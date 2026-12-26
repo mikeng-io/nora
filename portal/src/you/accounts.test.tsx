@@ -306,6 +306,7 @@ test("an account that nobody can sign in with here is not said to want a sign-in
 test("an account that cannot be linked has no button, and says why; what holds for all of them is said once", async () => {
   held.accounts = [{ ...signal, can: ["unlink"], reason: "linking_not_set_up" }, { ...signal, id: "a-2", can: [], reason: "linking_not_set_up" }, { ...signal, id: "a-3", can: [], reason: "account_not_proved" }, { ...signal, id: "a-4", can: null, reason: null }, { id: "a-5", platform: "discord", label: null }];
   await draw();
+  await sees(() => expect(client.isFetching()).toBe(0));
   const rows = [...box.querySelectorAll(".rows > li")];
   expect(rows.map((r) => [...r.querySelectorAll("button")].map((b) => b.textContent))).toEqual([["Unlink"], [], [], [], []]);
   expect(box.textContent!.split("Linking accounts is not set up on this Nora.")).toHaveLength(2);

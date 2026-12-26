@@ -37,6 +37,11 @@ async function open(to: string, real: boolean, search = {}, ways: object | null 
   await act(async () => void (await router.navigate({ to: to as never, search: search as never })));
 }
 const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
+/** Until the sign-in page has read which ways there are. On a slow machine that is long after it opened. */
+async function waysRead() {
+  const { q } = await import("../api/queries");
+  await sees(() => expect(cache!.getQueryData(q.ways.queryKey)).toBeDefined());
+}
 const buttons = () => [...box.querySelectorAll("button")].map((b) => b.textContent);
 
 const WAYS = ["Use a passkey", "Continue with Discord"];
@@ -106,6 +111,8 @@ test("a passkey that still waits signs nobody in once the person went on with a 
   vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: (o: object) => o });
   Object.defineProperty(navigator, "credentials", { configurable: true, value: { get: (o: { signal: AbortSignal }) => { signal = o.signal; return new Promise((go) => { answer = go; }); } } });
   await open("/sign-in", true);
+  // Only what is pressed is told below, and not what the page reads as it opens.
+  await waysRead();
   const { api } = await import("../api/client"), post = api.POST.bind(api) as (...a: unknown[]) => Promise<never>;
   vi.spyOn(api, "POST").mockImplementation(((path: string, init: object) => { asked.push(path); return post(path, init); }) as never);
   await sees(() => expect(buttons()).toContain("Use a passkey"));
@@ -143,9 +150,8 @@ async function atDoor(ways: object) {
   };
   door = now;
   await open("/sign-in", true);
-  // What a test changes from here on is news to the page, which has read the first answer by now.
-  const { q } = await import("../api/queries");
-  await sees(() => expect(cache!.getQueryData(q.ways.queryKey)).toEqual(ways));
+  // What a test changes from here on is news to the page.
+  await waysRead();
   return now;
 }
 const ask = async () => {
@@ -209,6 +215,8 @@ test("notices to a device are offered only over the sample, and what one proves 
     await open("/you", real, { view: "control" });
     // The passkeys stand in the same card as the devices, and are drawn with it or not at all.
     await sees(() => expect(box.textContent).toContain("This device"));
+    // Once it is read which ways there are, there is the button or the word that this browser cannot.
+    await sees(() => expect(buttons().includes("Add a passkey") || box.textContent!.includes("This browser")).toBe(true));
     const passkey = [box.textContent!.includes("Passkeys"), buttons().includes("Add a passkey")];
     const { router } = await import("../router");
     await act(async () => void (await router.navigate({ to: "/settings" as never })));
