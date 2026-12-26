@@ -73,6 +73,17 @@ state. From *lands* to *changes* it repeats until nothing new connects or a boun
 
 So talking uses what reflecting understood, and leaves the understanding of the talk to it.
 
+**Reflection looks two ways, and writes both into the same graph:**
+
+| | looks at | asks | changes |
+|---|---|---|---|
+| **consolidation** | what happened | what does it mean? | beliefs, desires, guesses |
+| **[study](loop.md#oodas)** | what she did | was it right, and why or why not? | the belief, the desire or the intention behind it, what followed from them, and a lesson |
+
+What she did is an event like any other, so looking back on it is no talk with herself. She looks
+back when it can be known how it came out, not when it is done. A correction that somebody gives in
+a conversation is answered there and settled in reflection.
+
 ## Noticing
 
 Much lands, and little of it deserves thought. A quick look tells what does, and understanding
