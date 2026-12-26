@@ -117,7 +117,7 @@ async def test_a_host_that_hangs_is_given_up_and_never_asked_for_more_than_a_few
     app.router.add_get("/{tail:.*}", _hang)
     base = str((await aiohttp_server(app)).make_url("/"))
     assert sound._PICTURE_FETCH.total == 8
-    monkeypatch.setattr(sound, "_PICTURE_FETCH", aiohttp.ClientTimeout(total=0.3))
+    monkeypatch.setattr(sound, "_PICTURE_FETCH", aiohttp.ClientTimeout(total=1))
     async with aiohttp.ClientSession() as session:
         source = SourceSounds(_Local(base), session)
         got = await asyncio.wait_for(asyncio.gather(*(
