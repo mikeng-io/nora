@@ -315,7 +315,7 @@
     "nora": {
       "mem_limit": "3g",
       "memswap_limit": "3g",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:87cbcb767c69947bbff16acb558e3b95421ce97f8f0d68df7cdc5af48d909a4d",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:fbdcfd37a1f31c6fec231eeeff8891465ab213f3348d4ab5684a922d976da3ef",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -402,7 +402,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:886b85143f03ab89664c158cfad8d8a53de12b1e04b66dc3f9e09efbb445e1ea",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:a6ae384127b193923179935c455d6bcd7ce2412a64c535e90152f65af90dd8f6",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -455,7 +455,7 @@
       ]
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:87cbcb767c69947bbff16acb558e3b95421ce97f8f0d68df7cdc5af48d909a4d",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:fbdcfd37a1f31c6fec231eeeff8891465ab213f3348d4ab5684a922d976da3ef",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "512m",
@@ -511,7 +511,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:87cbcb767c69947bbff16acb558e3b95421ce97f8f0d68df7cdc5af48d909a4d",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:fbdcfd37a1f31c6fec231eeeff8891465ab213f3348d4ab5684a922d976da3ef",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1015,7 +1015,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:87cbcb767c69947bbff16acb558e3b95421ce97f8f0d68df7cdc5af48d909a4d",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:fbdcfd37a1f31c6fec231eeeff8891465ab213f3348d4ab5684a922d976da3ef",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1097,7 +1097,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:1f6c5f44a89bf4699206d372f5904876197248a0ba9e5fb3178683e6790629f5",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:3587c72da955301881b68d4760185ddeabbf9ad0dda44113ea4177de0b796c29",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
