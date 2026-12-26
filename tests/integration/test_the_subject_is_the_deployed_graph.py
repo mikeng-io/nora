@@ -95,7 +95,7 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
         subject = await obtain(replace(spec, environment=environment))
     assert isinstance(subject.deps, Dependencies)
     fields = {f.name for f in dataclasses.fields(Dependencies)}
-    added = {"graph_observe", "managed_link_delivery", "profile_screen", "wake_poller",
+    added = {"graph_observe", "wake_poller",
              "recognition_loop", "area_loops", "owed_readings", "model_answers", "lapsed_files",
              "job_results", "computer"}
     retired = {
@@ -103,12 +103,12 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",
         "wake_tick_seconds", "graph_batches", "cognition_runner", "cognition_shutdown",
         "reminders", "events", "proactive_screen", "room_event_shown",
-        "participation_trigger", "relevance_gate",
+        "participation_trigger", "relevance_gate", "managed_link_delivery", "profile_screen",
     }
     assert added | {"drafts", "access", "managed_services", "managed_session", "slots"} <= fields
     assert retired.isdisjoint(fields), retired & fields
     assert "proactive_poller" in fields
-    assert len(fields) == 79
+    assert len(fields) == 66
     assert isinstance(subject.deps.wake_poller, WakePoller)
     assert subject.deps.wake_poller._review is not None
     assert not requests
@@ -117,7 +117,6 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     # A copied record's marks are the source's: the subject reads arrivals and keeps no marks.
     assert subject.deps.ingest._comprehension is subject.deps.owed_readings
     assert subject.deps.owed_readings._owed is None
-    assert subject.deps.managed_link_delivery is None  # the generated subject uses file identity
 
 
 @pytest.mark.asyncio
