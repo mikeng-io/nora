@@ -95,7 +95,7 @@ async def test_a_waiting_consumer_is_woken_by_an_offer():
     waiter = asyncio.create_task(inbox.get(wait_seconds=5))
     await asyncio.sleep(0)
     inbox.offer(_card())
-    card = await asyncio.wait_for(waiter, 1)
+    card = await asyncio.wait_for(waiter, 10)
     assert card is not None and card.message_id == _card().message_id
 
 

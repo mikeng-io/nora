@@ -192,7 +192,7 @@ async def test_create_returns_at_once_and_never_awaits_the_run():
     rig.worker.launch = never_ends         # type: ignore[method-assign]
     started = time.monotonic()
     out = await asyncio.wait_for(_create(rig), 20)
-    assert out["status"] == "started" and time.monotonic() - started < 10
+    assert out["status"] == "started" and time.monotonic() - started < 5
     row = await rig.store.get(UUID(out["id"]))
     assert row is not None and row.state is ComputeJobState.PENDING
 

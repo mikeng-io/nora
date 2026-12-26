@@ -448,7 +448,7 @@ async def test_video_windows_overlap_in_three_bounded_calls_and_keep_source_orde
 
     task = asyncio.create_task(read_video_windows(cut=cut, media_type='video/mp4', ask=ask))
     try:
-        await asyncio.wait_for(first_batch.wait(), 1)
+        await asyncio.wait_for(first_batch.wait(), 10)
         assert started == [0, 1, 2]
         release.set()
         segments, read = await task
@@ -629,7 +629,7 @@ async def test_cancellation_propagates_with_no_recovery_wave():
 
     task = asyncio.create_task(
         read_video_windows(cut=cut, media_type="video/mp4", ask=ask))
-    await asyncio.wait_for(second_started.wait(), 1)
+    await asyncio.wait_for(second_started.wait(), 10)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

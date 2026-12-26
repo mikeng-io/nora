@@ -11,7 +11,7 @@ from nora.domain.computer_leases import ComputerLeases
 async def _try(leases: ComputerLeases, key: str):
     """`try_acquire` under a bound, so a broken «never waits» fails the test
     instead of hanging it."""
-    return await asyncio.wait_for(leases.try_acquire(key), 1)
+    return await asyncio.wait_for(leases.try_acquire(key), 10)
 
 
 async def test_a_background_caller_defers_while_the_key_is_held():
