@@ -192,6 +192,12 @@ async def _confirmed_past(world: World, update_id: int) -> None:
     await _until(lambda: any(isinstance(o, int) and o > update_id for o in world.fake.offsets))
 
 
+async def _handed_over(bridge: TelegramBridge) -> None:
+    """Until every record the journal holds now was published or skipped."""
+    records = len(bridge.journal.recover())
+    await _until(lambda: bridge._publisher.offset >= records)
+
+
 # ---- 1 · inbound and outbound through the contracts ------------------------------------
 
 
@@ -395,8 +401,7 @@ async def test_a_crash_between_append_and_confirm_redelivers_and_the_key_recogni
     await _confirmed_past(world, uid)
     journaled = world.envelopes_in_journal()
     assert len(journaled) == 2 and journaled[0]["source_key"] == journaled[1]["source_key"]
-    # probe, message, probe, the same message again: every record was published or skipped
-    await _until(lambda: second._publisher.offset >= 4)
+    await _handed_over(second)
     assert [e.message["body"] for e in await world.stream()] == ["said once"]
 
 
@@ -412,8 +417,7 @@ async def test_what_waited_in_two_chats_is_queued_once_and_in_order_past_a_crash
     world.run(second.capture())
     world.run(second.publish())
     await _confirmed_past(world, waiting[-1])
-    # probe, 1, 2, probe, then all four again
-    await _until(lambda: second._publisher.offset >= 8)
+    await _handed_over(second)
     assert [e.message["body"] for e in await world.stream()] == ["1", "2", "3", "4"]
 
 
@@ -469,7 +473,7 @@ async def test_admitted_messages_survive_a_bridge_restart_and_an_app_restart(wor
     assert await world.stream() == []
     second = world.bridge()  # bridge restart: the journal is replayed into the queue
     world.run(second.publish())
-    await _until(lambda: second._publisher.offset >= 2)
+    await _handed_over(second)
     stream = f"nq:in:telegram:{ACCT}"
     await ensure_group(world.redis, stream)
     delivered = await world.redis.xreadgroup(CONSUMER_GROUP, "app-that-died", {stream: ">"})
