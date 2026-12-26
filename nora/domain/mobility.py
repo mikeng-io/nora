@@ -431,8 +431,8 @@ _HOME_MIN_NIGHTS_ABS = 8
 # Require a workday of cumulative dwell because incidental daytime visits can have a high share.
 _MIN_WORK_DWELL_MS = 8 * 3_600_000
 
-# That sum alone calls a daily lunch or gym stop work after a few weeks. Half a day's shift passes
-# this; a job of shorter days stays unlabeled, which is better than a made-up workplace.
+# That sum alone calls a daily lunch or gym stop work after a few weeks. Half a day within the work
+# hours passes this; a shorter one stays unlabeled, which is better than a made-up workplace.
 _MIN_USUAL_WORKDAY_MS = 3 * 3_600_000
 
 
@@ -543,21 +543,20 @@ def label_place(
         # high distinct-night count is accepted as home evidence on its own.
         len(night_days) >= _HOME_MIN_NIGHTS_ABS
     )
-    is_work = (
+    in_work_hours = (
         work_share >= 0.5
         and night_share < 0.1
         and work_dwell >= _MIN_WORK_DWELL_MS
         and len(work_days) >= min_weekdays
-        and median(work_days.values()) >= _MIN_USUAL_WORKDAY_MS
     )
-    if is_home and is_work:
+    if is_home and in_work_hours:
         # A cluster cannot be both — carrying substantial dwell in BOTH
         # windows is exactly the ambiguous signal
         # fail-closed labelling exists to catch. Never pick one arbitrarily.
         return LabelResult(kind="unlabeled", confidence=0.0, most_recent_support_ts=None)
     if is_home:
         support = max(night_days, default=None)
-    elif is_work:
+    elif in_work_hours and median(work_days.values()) >= _MIN_USUAL_WORKDAY_MS:
         support = max(work_days, default=None)
     else:
         return LabelResult(kind="unlabeled", confidence=0.0, most_recent_support_ts=None)

@@ -141,6 +141,15 @@ def test_a_place_is_work_only_when_a_usual_weekday_there_is_long(hours, start, k
     assert result.kind == kind
 
 
+def test_a_short_stop_with_brief_nights_is_no_home_either():
+    lunches = _weekday_visits([1.0] * 12, start=13.0)
+    nights = _weekday_visits([0.15] * 8, start=1.0)
+    result = label_place(
+        [*lunches, *nights], now_ms=NOW_MS, tz_name="Asia/Hong_Kong",
+        min_nights=3, min_weekdays=3, label_freshness_days=45)
+    assert result.kind == "unlabeled"
+
+
 def test_a_workday_in_pieces_counts_as_one_day():
     mornings, afternoons = (_weekday_visits([2.0] * 5, start=at) for at in (10.0, 14.0))
     result = label_place(
