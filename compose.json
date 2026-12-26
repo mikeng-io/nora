@@ -3,6 +3,7 @@
     "redis": {
       "image": "redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f",
       "container_name": "nora-redis",
+      "mem_reservation": "64m",
       "restart": "unless-stopped",
       "networks": [
         "nora"
@@ -343,8 +344,9 @@
     },
     "nora": {
       "mem_limit": "3g",
-      "memswap_limit": "3g",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:1e73f2c3f5c6abdb8a7c1245f215343f8c76b84e47006ad56fdde11c3240f922",
+      "memswap_limit": "3073m",
+      "mem_reservation": "512m",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:0318b43e92e3c5ed4165234da5f14143c8a150e73bd4ee3616faac2af41aaace",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -447,7 +449,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:ca8bb8365d126fda561601411b99cc5c5e5149d3cfbfc9163a2c5e2f9251d941",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:9b8eed746ac8efeb45a4f1b2f5ea98da497b9f5bf6a83b383ad1e2951a030074",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -500,10 +502,10 @@
       ]
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:1e73f2c3f5c6abdb8a7c1245f215343f8c76b84e47006ad56fdde11c3240f922",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:0318b43e92e3c5ed4165234da5f14143c8a150e73bd4ee3616faac2af41aaace",
       "container_name": "presence",
       "mem_limit": "512m",
-      "memswap_limit": "512m",
+      "memswap_limit": "513m",
       "restart": "unless-stopped",
       "entrypoint": [
         "uv",
@@ -556,7 +558,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:1e73f2c3f5c6abdb8a7c1245f215343f8c76b84e47006ad56fdde11c3240f922",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:0318b43e92e3c5ed4165234da5f14143c8a150e73bd4ee3616faac2af41aaace",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -683,7 +685,7 @@
       ],
       "cpus": 1.5,
       "mem_limit": "5500m",
-      "memswap_limit": "5500m",
+      "memswap_limit": "5501m",
       "volumes": [
         "${EMBEDDER_MODELS_DIR:-${NORA_RUNTIME_ROOT:?}/models/embedder}:/models:ro"
       ],
@@ -724,7 +726,7 @@
       ],
       "cpus": 2,
       "mem_limit": "1g",
-      "memswap_limit": "1g",
+      "memswap_limit": "1025m",
       "read_only": true,
       "cap_drop": [
         "ALL"
@@ -876,7 +878,8 @@
     },
     "db": {
       "mem_limit": "4g",
-      "memswap_limit": "4g",
+      "memswap_limit": "4097m",
+      "mem_reservation": "2g",
       "image": "pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782",
       "init": true,
       "restart": "unless-stopped",
@@ -1005,7 +1008,7 @@
         "nora"
       ],
       "mem_limit": "2g",
-      "memswap_limit": "2g",
+      "memswap_limit": "2049m",
       "environment": [
         "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
         "NORA_INTAKE_URL=http://nora:9110",
@@ -1066,7 +1069,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:1e73f2c3f5c6abdb8a7c1245f215343f8c76b84e47006ad56fdde11c3240f922",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:0318b43e92e3c5ed4165234da5f14143c8a150e73bd4ee3616faac2af41aaace",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1123,7 +1126,8 @@
         ],
         "pids_limit": 512,
         "mem_limit": "2g",
-        "memswap_limit": "2g",
+        "memswap_limit": "2049m",
+        "mem_reservation": "256m",
         "healthcheck": {
           "test": [
             "CMD",
@@ -1148,7 +1152,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:7dad495231cc32e7b567d2b2c8a27e38cf424fddf2935965aba22e5d61a3ceb7",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:4d051b47297330192274ce75a94286a1b22ded60bc81df8d7db23f77261f4099",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1409,6 +1413,7 @@
       },
       "kratos": {
         "image": "oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643",
+        "mem_reservation": "128m",
         "labels": {
           "io.nora.release.ory": "true"
         },
@@ -1454,6 +1459,7 @@
       },
       "keto": {
         "image": "oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2",
+        "mem_reservation": "128m",
         "labels": {
           "io.nora.release.ory": "true"
         },
@@ -1606,6 +1612,7 @@
       },
       "hydra": {
         "image": "oryd/hydra:v26.2.0@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9",
+        "mem_reservation": "64m",
         "labels": {
           "io.nora.release.issuer": "true"
         },
