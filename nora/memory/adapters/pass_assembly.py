@@ -14,7 +14,7 @@ from nora.memory.adapters.pass_anchors import AnchorRead, SqlPassAnchors
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
 from nora.memory.adapters.review_blocks import review_block
 from nora.memory.adapters.wake_blocks import wake_blocks
-from nora.memory.app.act_scope import active_act_authority
+from nora.memory.app.act_scope import active_act_authority, seed_pass_rooms
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration, PassName, declaration
@@ -159,6 +159,8 @@ class PassAssembler:
         seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
+        if isinstance(data, WakeInput) and result.status != "unavailable":
+            seed_pass_rooms(seeds.room_entities)
         builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
         due_ids: frozenset[str] = frozenset()
         agenda_stimuli: tuple[GraphStimulus, ...] = ()

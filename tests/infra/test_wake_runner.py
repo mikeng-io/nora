@@ -726,17 +726,20 @@ async def test_newer_facts_do_not_push_out_where_a_quiet_room_stands(scenario):
 
 async def test_a_first_note_links_to_the_conversation_it_is_about(scenario):
     await pointers(scenario)
+    here, other = (room_handle(f"signal:{key}") for key in (ROOM, OTHER_ROOM))
     await _stored_message(scenario, "plan", "Let us plan the lantern walk.")
     model = WakeModel([ScriptedTurn(tool_calls=[("graph_propose", {"operations": [{
         "op": "create_claim", "part": "situation",
         "content": "They are planning a lantern walk.",
         "reasoning": "deduced", "confidence": "high", "citations": ["plan"],
         "about": [{"target": subject, "reasoning": "deduced", "confidence": "high"}],
-    } for subject in ("room-here", "room-other")]})])])
+    } for subject in (here, other, "room-unknown")]})])])
     assert await runner(scenario, model).run(claim(observation("plan"))) == WakeClosed()
-    assert 'subject_id="room-here"' in model.prompt()
+    # `<rooms>` lists both by these IDs, and the profile of the one with a change has the same.
+    assert f'subject_id="{here}"' in model.prompt()
+    assert all(f'<rm id="{key}"' in model.prompt() for key in (here, other))
     async with scenario.engine.connect() as conn:
         subjects = (await conn.scalars(sa.select(EDGE.c.dst_id).where(
             EDGE.c.type == "about",
         ))).all()
-    assert subjects == ["room-here"]
+    assert sorted(subjects) == ["room-here", "room-other"]
