@@ -122,14 +122,15 @@ worth keeping.
 |---|---|---|
 | **delivered** | the act's outcome item reports it done; a document saved is delivered, never beneficial | delivery accounting |
 | **acknowledged** | any response | reception counts only |
-| **accepted** | an explicit pick, agreement or acceptance | the usual done-when of a suggestion |
+| **accepted** | an explicit pick that takes it up, agreement or acceptance; a pick that turns it down is an answer and no acceptance | the usual done-when of a suggestion |
 | **beneficial** | what it was for happened: they played it, they went | what learning ultimately grades, where it can be observed |
 
 A suggestion's verdict follows acceptance or benefit, never acknowledgement,
 so Nora learns to make suggestions worth taking, not to raise her reply rate. It is
 achieved only when what she proposed was taken up or somebody says so: that the lead had found
-a reviewer already is no success of hers. An offer that everybody answered is settled, and
-achieved only if somebody took it: all saying no is an answer and no success.
+a reviewer already is no success of hers. An [offer](../web/cards.md#offers) that
+suggests something is achieved when it is taken up and dropped when everybody turned it down; one that only
+asks is achieved when everybody has answered.
 
 ## Signals, strongest first
 

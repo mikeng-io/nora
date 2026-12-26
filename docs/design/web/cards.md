@@ -101,7 +101,9 @@ chose it.
 - The picks of one offer fold into a current head, as the votes of a poll do
   ([observation](../cognition/observation.md#aggregates)). The intention's
   condition is a predicate over that head, such as *everyone asked has picked*, so
-  code closes it with the head as witness. A pass interprets nothing.
+  code closes it with the head as witness. A pass interprets nothing. An offer that suggests
+  something names the options that take it up: it is done when one of them is picked, and dropped
+  when everyone asked has picked another.
 - A pick may be changed while the offer is open. The latest stands, and the
   earlier one is kept.
 - An offer is open while the intention that waits for it is, and until the time it was
