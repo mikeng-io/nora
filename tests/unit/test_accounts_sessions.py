@@ -145,6 +145,48 @@ async def test_a_doubt_that_was_answered_does_not_count_a_day_later(world: World
     assert await world.look(TEN) == "signed_in"
 
 
+@pytest.mark.parametrize("lost", ["cookie", "site"])
+async def test_a_new_sign_in_ends_signed_out_at_the_next_look_with_one_visit(
+    world: World, lost: str,
+) -> None:
+    await world.look()
+    world.sandbox.held = {"twitter": lost == "site"}
+    world.sandbox.ends = SITE_SAYS_NO
+    if lost == "site":
+        world.sessions.heard("twitter", "signed_out")  # A read of hers was refused.
+    await world.look()
+    assert await world.look(TEN) == "signed_out"
+    world.sandbox.held = {"twitter": False}
+    await world.look(TEN)
+    world.again()
+    world.sandbox.held, world.sandbox.ends = {"twitter": True}, FINE
+    before = len(world.sandbox.visits)
+    assert await world.look(TEN) == "signed_in"
+    assert await world.look(TEN) == "signed_in"
+    assert len(world.sandbox.visits) == before + 1
+
+
+async def test_a_returned_cookie_the_site_refuses_is_asked_about_once(world: World) -> None:
+    world.sandbox.held, world.sandbox.ends = {"twitter": False}, SITE_SAYS_NO
+    await world.look()
+    assert await world.look(TEN) == "signed_out"
+    world.sandbox.held = {"twitter": True}
+    for _ in range(3):
+        assert await world.look(TEN) == "signed_out"
+    assert len(world.sandbox.visits) == 1
+
+
+async def test_a_refusal_nothing_confirmed_does_not_count_days_later(world: World) -> None:
+    await world.look()
+    world.sandbox.ends = SITE_SAYS_NO
+    await world.look(DAY)
+    world.sandbox.ends = refused("Twitter/X viewer lookup failed (HTTP 403)")
+    await world.look(TEN)
+    world.sandbox.ends = SITE_SAYS_NO
+    assert await world.look(5 * DAY) == "signed_in"
+    assert await world.look(TEN) == "signed_out"
+
+
 async def test_a_record_that_cannot_be_read_starts_a_new_one(world: World) -> None:
     world.path.write_text("not json")
     world.again()

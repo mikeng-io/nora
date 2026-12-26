@@ -115,7 +115,8 @@ class AccountSessions:
             record.pop("doubt", None)
         elif answer == "signed_out":
             since = record.get("doubt")
-            if since is None:
+            # A doubt nothing confirmed within a day is not the first of two signs any more.
+            if since is None or now - datetime.fromisoformat(since) > PROOF_HOLDS:
                 record |= {"doubt": now.isoformat(), "source": source}
             elif now - datetime.fromisoformat(since) >= APART:
                 self._become(site, "signed_out")
@@ -135,8 +136,15 @@ class AccountSessions:
         for site, there in (await self._sandbox.cookies()).items():
             if site not in SITES:
                 continue
+            record = self._sites[site]
+            # A cookie that came back after a loss is somebody who signed in: ask at once.
+            back = there and "gone" in record and record.get("state") == "signed_out"
+            if there:
+                record.pop("gone", None)
+            else:
+                record["gone"] = "yes"
             self.heard(site, "signed_in" if there else "signed_out", "cookie")
-            if there and self._due(site):
+            if there and (back or self._due(site)):
                 self._sites[site]["asked"] = self._now().isoformat()
                 self._save()
                 code, out, _ = await self._sandbox([site, "whoami", "-f", "json"], _WHOAMI_SECONDS)

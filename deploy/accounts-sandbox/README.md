@@ -33,6 +33,10 @@ With SigNoz, install `docker-compose.signoz-accounts.yaml` of nora-observability
 before switching on, so that it can read the bridge, and remove it before switching off: Compose
 refuses a file about a service that is not there, and the deployment stops.
 
+After a new sign-in the alarm ends by itself: at the next look, within ten minutes, where the old
+cookie was gone; otherwise with the first read that works, or the check once a day. Do not sign in
+a second time because the alarm is still there.
+
 `NORA_ACCOUNTS_SCREEN_IP` is read when the machine is made. Without it no screen is published. The
 screen (VNC, port 5903) is where the operator does what a site asks of a person. VNC uses eight
 characters of its password, so make them random.
