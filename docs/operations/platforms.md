@@ -137,13 +137,10 @@ Telegram's bridge is not supported on a release host yet: the release wrapper do
 
 ### Credentials
 
-In `secret.toml` (`[credentials]`):
+In `.env` (matching the manual setup in [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge)):
 
 - `TELEGRAM_BOT_TOKEN`
 - Two `uv run nora auth service` pairs: `TELEGRAM_BRIDGE_CREDENTIAL` / `TELEGRAM_BRIDGE_RECOGNISER` and `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` / `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER` (plus optional `TELEGRAM_BRIDGE_OPERATOR_RECOGNISER`).
-
-In `.env`:
-
 - `TELEGRAM_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
@@ -172,7 +169,7 @@ Not supported through the release wrapper; follow [runbook 4b-2](runbook.md#4b-2
 
 ### How to disconnect
 
-Set `[platforms.telegram] enabled = false` in `config.toml`, stop the `telegram-bridge` container as described in [runbook 4b-2](runbook.md#4b-2-telegram-telegram-bridge), and revoke the bot token in `@BotFather` (`/revoke`) if retiring the bot.
+Set `[platforms.telegram] enabled = false` in `config.toml`, apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper), then `docker stop telegram-bridge`. Revoke the bot token in `@BotFather` (`/revoke`) if retiring the bot.
 
 ---
 
