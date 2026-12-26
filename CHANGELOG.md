@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.39](https://github.com/mikeng-io/nora/compare/v8.0.38...v8.0.39) (2026-12-26)
+
+
+### Bug Fixes
+
+* **ci:** name what the old web app's removal changes in two tests ([28e5a7e](https://github.com/mikeng-io/nora/commit/28e5a7eeb49b19a824a6d5eeb92c488e190bde1c))
+* **ci:** what the old web app's removal left behind ([9291697](https://github.com/mikeng-io/nora/commit/929169792b3ee05d55b1a415642fcc6ba7a2ed8d))
+* **deploy:** refuse a missing authentication key before Nora is replaced ([962c276](https://github.com/mikeng-io/nora/commit/962c276c2239a979e23705a95e117a137df7adef))
+* **deploy:** take a release without the old web app ([566984e](https://github.com/mikeng-io/nora/commit/566984eeea86062d2e51e3a4d96bf1c0f746872c))
+
 ## [8.0.38](https://github.com/mikeng-io/nora/compare/v8.0.37...v8.0.38) (2026-12-26)
 
 
