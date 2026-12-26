@@ -69,38 +69,47 @@ def git(*args: str) -> str:
     return subprocess.check_output([shutil.which("git") or "/usr/bin/git", *args], text=True)  # noqa: S603
 
 
+def changed(*revisions: str) -> set[str]:
+    listed = git(
+        "diff-tree",
+        "--root",
+        "--no-commit-id",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "-r",
+        "--diff-merges=first-parent",
+        *revisions,
+    )
+    return set(listed.rstrip("\0").split("\0")) - {""}
+
+
+def ships_nothing(paths: set[str]) -> bool:
+    return bool(paths) and all(
+        p in NON_RUNTIME_FILES or p.startswith(NON_RUNTIME_PREFIXES) for p in paths
+    )
+
+
 def releasable(base: str, head: str = "HEAD") -> Iterator[tuple[str, str]]:
     """Yield reachable shipped changes, preserving explicit release declarations.
 
     Dates and commit types never restrict eligibility. Include merges so a
     breaking declaration in a merge message cannot be hidden from the planner.
     """
+    # A branch's merge from master lists released code as its own change.
+    nothing_new = ships_nothing(changed(base, head))
     for row in git("log", "--format=%H %s", f"{base}..{head}").splitlines():
         sha, subject = row.split(" ", 1)
-        paths = set(
-            git(
-                "diff-tree",
-                "--root",
-                "--no-commit-id",
-                "--name-only",
-                "-z",
-                "--no-renames",
-                "-r",
-                "--diff-merges=first-parent",
-                sha,
-            )
-            .rstrip("\0")
-            .split("\0")
-        ) - {""}
         message = git("show", "-s", "--format=%B", sha)
         if DECLARATION.search(message):
             yield sha, subject
             continue
+        if nothing_new:
+            continue
+        paths = changed(sha)
         if GENERATED.fullmatch(subject) and paths == METADATA_FILES:
             continue
-        if paths and all(
-            p in NON_RUNTIME_FILES or p.startswith(NON_RUNTIME_PREFIXES) for p in paths
-        ):
+        if ships_nothing(paths):
             continue
         yield sha, subject
 

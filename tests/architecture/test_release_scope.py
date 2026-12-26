@@ -158,6 +158,46 @@ def test_docs_only_merge_is_excluded(repo):
     assert not scope.eligible("v1.0.0")
 
 
+def docs_branch_that_took_master_in(repo):
+    """A documents branch brings released code in from master, then lands after that release."""
+    run("switch", "-qc", "docs-topic")
+    commit(repo, "docs/new.md", "docs: add guidance")
+    run("switch", "-q", "master")
+    commit(repo, "nora/feature.py", "feat: implement a feature")
+    run("tag", "v1.1.0")
+    run("switch", "-q", "docs-topic")
+    run("merge", "--no-ff", "master", "-m", "chore: bring master into the guide")
+    run("switch", "-q", "master")
+    run("merge", "--no-ff", "docs-topic", "-m", "Merge pull request #1 from docs-topic")
+
+
+def test_docs_branch_that_took_released_code_in_from_master_is_excluded(repo):
+    docs_branch_that_took_master_in(repo)
+    assert not scope.eligible("v1.1.0")
+
+
+def test_shipped_change_beside_such_a_docs_branch_still_qualifies(repo):
+    docs_branch_that_took_master_in(repo)
+    commit(repo, "nora/feature_two.py", "docs: describe a feature")
+    assert scope.eligible("v1.1.0")
+
+
+def test_shipped_change_made_inside_a_merge_from_master_qualifies(repo):
+    docs_branch_that_took_master_in(repo)
+    run("switch", "-qc", "docs-again")
+    commit(repo, "docs/more.md", "docs: add more")
+    run("switch", "-q", "master")
+    commit(repo, "docs/other.md", "docs: add another")
+    run("switch", "-q", "docs-again")
+    run("merge", "--no-ff", "--no-commit", "master")
+    (repo / "nora/feature.py").write_text("changed while merging")
+    run("add", ".")
+    run("commit", "-qm", "chore: bring master into the guide")
+    run("switch", "-q", "master")
+    run("merge", "--no-ff", "docs-again", "-m", "Merge pull request #2 from docs-again")
+    assert scope.eligible("v1.1.0")
+
+
 def test_runtime_rename_into_docs_still_qualifies(repo):
     commit(repo, "nora/input.md", "fix: add runtime input")
     run("tag", "v1.1.0")

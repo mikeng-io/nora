@@ -128,7 +128,8 @@ release-please publish merged pending metadata, then fetches the new tags and
 plans the complete reachable range on latest master. Shipped changes qualify; docs, tests, CI, agent tooling and repository-only
 maintenance paths are excluded. Unknown paths and runtime Markdown qualify, and
 breaking declarations remain visible. Generated metadata is
-excluded to avoid loops. Internal types can stay hidden in the changelog.
+excluded to avoid loops. A range whose two ends differ in no shipped file prepares nothing, whatever
+its commits are called; only a breaking declaration still does. Internal types can stay hidden in the changelog.
 Existing tags and version history remain unchanged.
 
 Every releasable master push opens or renews the patch's PR at once, so that its own checks run
