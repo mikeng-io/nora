@@ -658,6 +658,7 @@ def _serialize(
             due=proposal.due,
             owed_by=proposal.owed_by,
             owed_to=proposal.owed_to,
+            repeats=proposal.repeats,
         )
         if context.occasion == "operator" and proposal.told_at is not None:
             planes["occurred_at"] = proposal.told_at

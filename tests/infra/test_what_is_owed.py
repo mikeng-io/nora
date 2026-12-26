@@ -85,3 +85,20 @@ async def test_a_pass_is_told_what_is_due_before_what_has_no_day(world):
         told = [(one.title, one.due) for one in await open_matters(
             conn, UNIT, datetime.now(HKT), 9)]
     assert told == [("Soon", None), ("The slip", DAY), ("Some day", None)]
+
+
+async def test_what_comes_back_is_a_fact_that_a_revision_keeps(scenario):
+    await scenario.item("observed-source")
+    said = claim_payload(title="Training", summary="Training on Tuesdays at seven.",
+                         content="They train every Tuesday at seven.")
+    with wake_scope("observed-source"):
+        [held] = (await propose(scenario, [{**said, "repeats": {
+            "every": "weekly", "at": "2026-12-01T19:00+08:00"}}]))["operations"]
+        assert held["status"] == "admitted" and "Comes back every week" in str(
+            held["neighbourhood"]), held
+        [again] = (await propose(scenario, [{
+            **said, "op": "revise", "base": held["id"], "content": "Training moved indoors."}]))[
+                "operations"]
+    rows = await _claims(scenario)
+    assert rows[again["id"]]["repeats"] == rows[held["id"]]["repeats"] == {
+        "every": "weekly", "at": "2026-12-01T19:00:00+08:00", "interval": 1}

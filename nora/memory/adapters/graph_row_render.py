@@ -24,6 +24,7 @@ from nora.memory.app.act_scope import (
     remember_kept_here,
     remember_own_note,
 )
+from nora.memory.domain import comes_back
 from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.matters import overdue
@@ -207,6 +208,8 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
         over = row.state != "live" or (row.valid_to is not None and row.valid_to <= now)
         late = not over and overdue(row.due, now)
         parts.append(f"To be done by {row.due:%a %Y-%m-%d}{', overdue' if late else ''}")
+    if row.state == "live" and (again := comes_back.told(row.repeats, now, row.valid_to)):
+        parts.append(again)
     if any(row.owed):
         parts.append(" ".join(("Owed", *(
             f"{word} {who}" for word, who in zip(("by", "to"), row.owed, strict=True) if who))))
