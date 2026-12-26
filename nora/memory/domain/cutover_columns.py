@@ -52,6 +52,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("claim", "sort"): _ENUM_OR_LABEL,
     ("claim", "part_of_day"): _ENUM_OR_LABEL,
     ("claim", "places"): _ENUM_OR_LABEL,
+    ("claim", "repeats"): _ENUM_OR_LABEL,
     ("claim", "owed_by"): _ENUM_OR_LABEL,
     ("claim", "owed_to"): _ENUM_OR_LABEL,
     ("cognition_self_wake", "subject_rows"): "pre-graph self-wake row refs; production table",

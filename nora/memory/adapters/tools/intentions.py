@@ -663,6 +663,8 @@ def _field_note(field: str, raw: dict) -> str:
         return "Write the time as an ISO 8601 timestamp with an offset."
     if field == "due":
         return "Write due as a day alone, such as 2026-10-02."
+    if field == "repeats":
+        return "Give every (daily, weekly, monthly or yearly) and at, one time it takes place."
     if field in ("trigger", "trigger.kind", "trigger.form"):
         return "Use a time or an act_event, identity_event, predicate or item_match condition."
     if field.startswith("trigger.value.where"):

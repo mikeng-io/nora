@@ -151,6 +151,12 @@ _PART_FIELDS = {
         "what somebody was only asked. Empty when nobody owes it any more."
     ),
     "owed_to": "For whom they have to do it: nora, or a person ID.",
+    "repeats": (
+        "For a fact about what comes back at fixed times, such as training every Tuesday at seven. "
+        "every: how often. at: one time it takes place, an ISO time with offset, or the day alone "
+        "while no hour is known. interval: 2 for every second week. until: its last day. Empty "
+        "when it comes back no more."
+    ),
 }
 
 
