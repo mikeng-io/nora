@@ -145,9 +145,9 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
-Under managed identity, set `[presence] managed_circle_ids` to the circles the
-presence service should track. When it is empty, the presence service refuses to
-start (`PresenceStartupError: managed presence requires explicit circle selection`).
+Under managed identity with `[presence] enabled = true`, set `[presence] managed_circle_ids`
+to the circles the presence service should track. When it is empty, the presence
+service refuses to start (`managed presence requires explicit circle selection`).
 
 ## The database connection
 
@@ -1026,7 +1026,7 @@ Nora model occasion and its trace/model route, read-only DB query, authenticated
 bridge read, presence refresh if enabled, portal login, computer status, and
 image OAuth keeper refresh outcome without any paid image generation. Check
 keeper metrics and current-chain persistence; health alone cannot prove these.
-No live success is claimed by offline tests.
+Offline tests do not prove live success.
 
 On failure restore backed-up private files under the installed lock and recreate
 only affected readers through native Stack. Keep current OAuth state unless a
