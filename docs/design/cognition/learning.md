@@ -63,6 +63,7 @@ the operator retired is not relearned from evidence no newer than that retiremen
 |---|---|---|---|
 | the world | orient | items and aggregates | claims, read as profiles and likes |
 | her own practice | study | verdicts and corrections | lessons |
+| what she wants | study | what came of things for the people she is with | [desires of her own](cycle.md#growing) |
 | how she gets things done | study | requests answered the same way, a person's teaching | learned skills |
 | how far a lesson or learned skill holds | none: computed | verdicts resting on it | its support and contradiction |
 

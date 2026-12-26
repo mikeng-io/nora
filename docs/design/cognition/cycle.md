@@ -5,6 +5,7 @@ owns:
   - Cognitive Cycle: "how one thing that happens changes what Nora knows and does, and how what comes of it returns; the loops run it, the graph is its state"
   - remember: "what Nora holds comes back by itself when something touches it; storing alone is not remembering"
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
+  - grow: "what Nora lives through changes what she believes, how she does things and what she wants"
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
   - noticing: "telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction or answers something open"
   - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
@@ -18,7 +19,7 @@ links:
 
 # The Cognitive Cycle
 
-Nora has to **remember** and to **understand**. The graph holds the state of her mind.
+Nora has to **remember**, to **understand** and to **grow**. The graph holds the state of her mind.
 The Cognitive Cycle is how that state moves. It belongs to neither loop: the
 [loops](loop.md) are two ways of running it.
 
@@ -36,7 +37,7 @@ The graph holds and never moves by itself; the cycle moves and holds nothing. "L
 two that run it.
 
 Remembering without understanding is an archive. Understanding without remembering starts
-from nothing each time.
+from nothing each time. With both and no growth she is as good on the last day as on the first.
 
 What the state holds, belief, desire and intention among it, is [the frame of the whole
 design](README.md#what-the-graph-holds).
@@ -61,9 +62,21 @@ The [stages](loop.md#oodas) say who may write what; the movements say what happe
 state. From *lands* to *changes* it repeats until nothing new connects or a bound stops it.
 **Consolidation** is *means* and *changes*, as reflection runs them.
 
+| movement | reflection | engagement | leaves in the graph |
+|---|---|---|---|
+| happens | shared | shared | the event and its certain links |
+| lands, notices | over the unit | for this answer | nothing of its own |
+| means, changes, expects | in full | for this answer only | from reflection: beliefs, desires, guesses |
+| intends | every other intention | what its reply promises | intentions |
+| acts | never where people see it | yes, or stays silent | what was done, as an event |
+| returns | judges, corrects, learns | no | outcomes, lessons, skills, changed beliefs and desires |
+
+So talking uses what reflecting understood, and leaves the understanding of the talk to it.
+
 ## Noticing
 
-Much lands, and little of it deserves thought. Nora notices what
+Much lands, and little of it deserves thought. A quick look tells what does, and understanding
+follows only there. Nora notices what
 
 | | among friends | at work |
 |---|---|---|
@@ -91,7 +104,8 @@ near comes back:
 
 - **Several events that land in one area are thought about together.** What they share is seen
   only there.
-- **A point reached by several ways counts more** than one reached by one.
+- **A point reached by several ways comes first.** That says how near it is and never that it is
+  true: it adds no support.
 - **A belief is a point like any other.** A trait, a topic or a guess is what shows where
   several paths meet. Later events land on it, join it or change it.
 - An area is bounded by how near and how many, never by a fixed span of time.
@@ -113,13 +127,39 @@ has a memory of its own, and all of it brings back an area in the same way.
 | **checks herself** | finding out whether she was right | an expected day that has come | right, wrong or unknown |
 | **learns** | doing better next time | outcomes, or a correction | a lesson or a skill |
 
-Talking runs the cycle fast and over little; reflecting runs it slowly and over much. One that
-finds nothing leaves that too.
+One that finds nothing leaves that too.
+
+## Growing
+
+What comes of things changes her in three ways:
+
+| | grows by | among friends | at work |
+|---|---|---|---|
+| **what she believes** | being right or wrong | it was not the exam | the reviewer was there, so it was something else |
+| **how she does things** | [lessons and skills](learning.md) | Ana likes to be asked in the evening | warn two days before, not one |
+| **what she wants** | what she lives through with people | nobody should miss a changed plan | no surprise on the last day |
+
+Where wanting comes from in the end is not known, of people either. How a desire of Nora's grows is
+stated here:
+
+- **From a seed** in her doctrine, given and small. It is what everything else grows from.
+- **From the people she is with**: what matters to them comes to matter to her.
+- **From what happened**: what went badly for them more than once, or did them good.
+- **From another desire**: wanting nobody left out, she comes to want to know who has not heard.
+
+A desire that grows can grow wrong, so:
+
+- It never carries her past her law or anybody's limits.
+- It says what it grew from, and the operator can see it and end it.
+- Being liked, answered or used more is never what one grows from.
 
 ## Rules
 
-- **Only the world starts the cycle**: an event, or a time at which something expected did not
-  come. Her own conclusion never does, or she would confirm herself.
+- **The world starts the cycle**: an event, or the day on which something expected did not come.
+- **Her own conclusion may point her attention and is never support.** It can open the next area; it
+  makes nothing truer, or she would confirm herself.
+- **Silence says something only where something was expected**, and only while the source that would
+  have shown it was working. Any other silence is unknown.
 - **A belief rests on events.** It may draw on other beliefs, and names the events behind it.
 - **A conclusion is a guess** until events settle it. Two possible causes are two guesses about
   the same trait.

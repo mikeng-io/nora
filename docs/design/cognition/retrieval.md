@@ -104,7 +104,8 @@ return x1: a transcript, not an answer.
 
 ## Prefetch anchors
 
-Each occasion declares its anchors and bounds ([context](context.md)). The
+Prefetch brings back the [area](cycle.md#the-area) the pass's input lands in: near by link, by meaning
+and by time. Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
 - **called, proactive, wake**: the input, its room, its people, the
@@ -158,7 +159,7 @@ the read partial.
   items they cite. When a read names a query or exact terms, a derived row
   answers only by matching them; being linked to a scoping anchor answers only
   a read that names nothing else, and a vector neighbour alone answers
-  nothing. Items stand in only when no derived row answers, and the read says
+  nothing: it may bring an area back, and is no answer to a question. Items stand in only when no derived row answers, and the read says
   so. Rows containing an exact term are never suppressed: they are returned or
   counted after the derived rows. Newer items about a returned claim's subject
   still come with it (above).

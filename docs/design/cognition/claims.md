@@ -89,6 +89,7 @@ by the operator first.
 |---|---|---|
 | **fact**, **trait** | when a revision says that it is over | time, silence |
 | **guess** | when its window closes, by its verdict | silence |
+| **[desire](README.md#what-the-graph-holds)** | when it is fulfilled, or given up by the word of whoever has it | silence |
 | **situation with a last day** | with that day | silence |
 | **any other situation**, due by a day or not | when somebody's word or a record shows that it is done, or will not be | time, silence |
 | the same, **owed** by one to another | done, by whatever shows it; or let go, by the word of either of the two | the word of a third |
@@ -244,8 +245,8 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 - Attendance, a compromise, a group pick or silence establishes no individual
   like. Only a person's own explicit liking or dislike is personal response
   evidence.
-- A [desire](README.md#what-the-graph-holds) is a claim about whoever has it, told or concluded. It asks
-  nothing of Nora: a request is a statement of its own.
+- A [desire](README.md#what-the-graph-holds) is a claim about whoever has it, told or concluded, and one
+  Nora has is a claim about her. It asks nothing of her: a request is a statement of its own.
 - A **constraint** is an explicit, applicable restriction: diet, budget,
   compatibility, size, an exclusion. Low affinity, a question or a guess is
   never a constraint.

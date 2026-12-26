@@ -18,7 +18,7 @@ and how it turned out as one continuous, evidence-grounded cognitive state.**
 
 That state is the **Cognitive Graph** — Nora's own term, not an industry
 category. The **[Cognitive Cycle](cycle.md)** is how that state moves, so that
-Nora remembers and understands. Two loops run it: the **engagement loop** is
+Nora remembers, understands and grows. Two loops run it: the **engagement loop** is
 Nora in a room; the **reflection loop** is Nora between conversations. The
 cycle has five stages, OODAS, and each loop runs a declared subset of them.
 Each pass is a controlled transition: from the graph as it stands, new
@@ -63,10 +63,14 @@ They are joined, and the joins make it a mind:
   looked at again when either changes.
 - An outcome **corrects** the belief, the intention and the prediction it came
   from.
-- Desires may contradict each other, even one person's. Deciding is choosing
-  among them, so what Nora intends does not contradict itself.
-- Nora's own desires come from what the people she serves want and from her
-  doctrine. A want is never taken for a request.
+- Nora has **desires of her own**, which [grow](cycle.md#growing) from a seed in
+  her doctrine and from what she lives through. With none she could only obey or
+  stay silent.
+- **What she does follows from what she wants and what she believes.** Desires
+  may contradict each other, even one person's. She chooses what she does
+  herself, never between people: what they want of each other is theirs to
+  settle.
+- A want is never taken for a request.
 
 ## What Nora is
 
