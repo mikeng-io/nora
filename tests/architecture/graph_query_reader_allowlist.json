@@ -3239,7 +3239,7 @@
       "consumer": {
         "module": "nora.app.revisions",
         "symbol": "RevisionRecorder.measure_history",
-        "fingerprint": "e21acb7f5660cb69b613",
+        "fingerprint": "cc1cb87cf50991a174a2",
         "gauges": [
           "nora_row_history_rows",
           "nora_row_history_bytes"

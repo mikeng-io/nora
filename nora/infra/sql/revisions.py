@@ -26,7 +26,7 @@ from nora.infra.sql.schema import (
 
 __all__ = ["SqlRevisionStore", "content_sha256", "tree_sha256"]
 
-#: 32 MB. The whole table (3.7 GB) took 8 to 11 s of disk each hour and after each start.
+#: About 32 MB. The whole table (3.7 GB) took 8 to 11 s of disk each hour and after each start.
 HISTORY_SAMPLE_PAGES = 4096
 
 

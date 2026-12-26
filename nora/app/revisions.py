@@ -138,7 +138,9 @@ class RevisionRecorder:
             self._failed("history_size")
             return
         for table in HISTORY_TABLES:
-            rows, size = sizes.get(table, (0, 0))
+            if table not in sizes:  # a sample that missed it is not a zero
+                continue
+            rows, size = sizes[table]
             self._metrics.gauge("nora_row_history_rows", rows, table=table)
             self._metrics.gauge("nora_row_history_bytes", size, table=table)
 

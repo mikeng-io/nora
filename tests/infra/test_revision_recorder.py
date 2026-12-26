@@ -283,7 +283,8 @@ async def test_history_growth_is_exact_when_small_and_projected_from_a_few_pages
     async with engine.begin() as conn:
         await conn.execute(sa.text(
             "INSERT INTO row_history (table_name, row_key, op, image, recorded_at) "
-            "SELECT CASE WHEN i % 4 = 0 THEN 'edge' ELSE 'messages' END, jsonb_build_object('id', i), 'insert', "
+            "SELECT CASE WHEN i % 4 = 0 THEN 'edge' ELSE 'messages' END, "
+            "jsonb_build_object('id', i), 'insert', "
             "jsonb_build_object('text', repeat('x', 900)), now() FROM generate_series(1, 8000) i"
         ))
     store = SqlRevisionStore(engine)
@@ -294,6 +295,14 @@ async def test_history_growth_is_exact_when_small_and_projected_from_a_few_pages
         pages = (await conn.execute(sa.text(
             "SELECT pg_relation_size('row_history') / 8192"))).scalar_one()
     sampled = await store.history_sizes(sample_pages=pages // 4)
+
+    metrics = Metrics()
+    recorder: Any = RevisionRecorder.__new__(RevisionRecorder)
+    recorder._store, recorder._metrics = store, metrics
+    await recorder.measure_history()
+    told = metrics.render()
+    assert 'nora_row_history_rows{table="edge"} 2000.0' in told
+    assert 'nora_row_history_rows{table="entity"}' not in told  # not met is not a zero
 
     assert sampled != exact  # it read a part, not the whole table
     for table, (rows, size) in exact.items():
