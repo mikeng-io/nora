@@ -112,8 +112,8 @@ other's note. Words that many matters share count for nothing. What happens then
 who is coming or a question about the bill, may be a situation that **hangs under** it: it [draws
 on](graph.md#rows-edges-and-two-axes) the matter, which is its premise, so it is weighed again when
 the matter changes. It keeps hanging there when it is revised. Old ones that turn out to be one
-matter are hung together as upkeep, after the operator looked at which; nothing is merged or
-deleted. A question about a matter is a part of it, however small, and a matter that has parts never
+matter are [joined by the reflection](reflection.md#joining-and-never-melting-together), by itself; nothing
+is merged or deleted. A question about a matter is a part of it, however small, and a matter that has parts never
 becomes one.
 
 **What can change on its own is a claim of its own**: of a list of things, tasks or candidates, each

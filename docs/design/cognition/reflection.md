@@ -113,7 +113,7 @@ lands where it belongs.
 
 | what she sees | what she does | among friends | at work |
 |---|---|---|---|
-| two notes about one matter | brings them together, with the evidence and history of both | "Ana's exam" and "the test on the 12th" | "the client's date" and "the Friday deadline" |
+| two notes about one matter | [joins them](#joining-and-never-melting-together) | "Ana's exam" and "the test on the 12th" | "the client's date" and "the Friday deadline" |
 | many things meet, and nothing stands there | gives it a name, and it becomes something to land on | the Thursday evenings | the move to the new system |
 | one note that has become several | makes each its own, joined to what they belong to | the trip: who comes, where, who pays | the release: review, date, sign-off |
 | something held as open that is over | ends it, and says how it came out | the exam was last month | the ticket is closed |
@@ -130,6 +130,23 @@ lands where it belongs.
 - **A place is taken up once**, and again only after something in it has changed. So she never circles
   around her own conclusions.
 - What came in goes first, always.
+
+### Joining, and never melting together
+
+Nora joins notes herself and asks nobody first, because it can always be taken back. The operator can
+see what was joined.
+
+| two notes are | she | later |
+|---|---|---|
+| **clearly one matter** | lets one lead and say how things stand; the other hangs under it, readable as it was, with what it came from | what comes in lands on the one that leads |
+| **maybe one matter** | leaves them apart and holds "maybe the same" between them, as a guess | what happens settles it |
+| **joined by mistake** | takes them apart, and each is what it was before | what came in since goes to the one it is about |
+
+- **When in doubt, apart.** Two notes about one thing are untidy. Two things in one note make everything
+  after it wrong: Ana's exam and Ben's exam are two.
+- **Joining makes nothing truer.** Two notes that rest on one message still rest on one message.
+- **The one that leads shows no more than each of them may**: what came from where it may not show
+  stays in its own note ([claims](claims.md#when-something-new-comes-in)).
 
 ## Intend
 
