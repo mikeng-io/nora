@@ -65,9 +65,9 @@ async def test_one_provider_puts_conversation_and_reflection_on_one_connection(
 
 
 def test_an_unusable_model_stops_the_start(example_config_path):
-    cfg = _config(example_config_path, model=ERGO)
+    cfg = _config(example_config_path, model="global.amazon.made-up-1.0")
     wiring = lane(cfg)
-    with pytest.raises(ModelChoiceError, match=r"amazon\.ergo-1\.0"):
+    with pytest.raises(ModelChoiceError, match=r"amazon\.made-up-1\.0"):
         source(wiring.client, wiring.route_model, wiring.tier)
 
 

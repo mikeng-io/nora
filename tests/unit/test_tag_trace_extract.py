@@ -1,3 +1,4 @@
+import json
 from types import SimpleNamespace
 
 from nora.agent.tag_trace_extract import extract_tag_trace
@@ -55,3 +56,22 @@ def test_counts_truncations_on_the_declared_metric():
     assert metrics.get(
         "nora_tagtrace_truncations_total", what="assistant_narration",
     ) == 1
+
+
+def test_reasoning_that_came_encrypted_is_left_out_and_the_record_can_be_stored():
+    sealed = {"reasoningContent": {"redactedContent": b"rsn_made-up"}}
+    call = {"toolUse": {"toolUseId": "c1", "name": "message_send", "input": {"text": "hi"}}}
+    readable = {"reasoningContent": {"reasoningText": {"text": "They said hi."}}}
+    agent = _agent([
+        {"role": "assistant", "content": [sealed, call]},
+        {"role": "assistant", "content": [sealed]},
+        {"role": "assistant", "content": [readable]},
+    ])
+    trace = extract_tag_trace(
+        agent, baseline=0, tag_id="t1", conversation_id="c1", transcript=(),
+        outcome=TOOL_DELIVERY_OUTCOME, max_chars=10_000, metrics=Metrics(),
+    )
+    assert json.loads(json.dumps(trace.messages)) == [
+        {"role": "assistant", "content": [call]}, {"role": "assistant", "content": [readable]}]
+    # The conversation goes on with it: AWS asks for it back as it was.
+    assert agent.messages[0]["content"][0] == sealed

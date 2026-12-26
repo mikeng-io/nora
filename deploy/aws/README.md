@@ -83,7 +83,7 @@ them, six at once, and can start six copies: a thousand such visits cost about $
 not measured yet. A thousand starts of her work from its snapshot cost
 $0.24. A thousand messages that she answers in 10 seconds each cost
 about $0.30, which is an estimate, and what [the model](https://aws.amazon.com/bedrock/pricing/) takes
-for them: 3 to 4 cents a message. She also reflects on what was said, for about 20 cents each time. That
+for them: with Ergo 2 to 5 cents for most messages. She also reflects on what was said, for about 20 cents each time. That
 can be the largest part: one an hour, day and night, would be about $146 a month. AWS asks the queue for messages about 650,000 times a month, and
 [the first million](https://aws.amazon.com/sqs/pricing/) are free.
 
@@ -145,14 +145,15 @@ region = "REGION"
 
 [llm]
 provider = "aws"
-model = "global.amazon.nova-2-lite-v1:0"
-reasoning_effort = "none"
+model = "global.amazon.ergo-1.0"
+reasoning_effort = "low"           # it takes no "none", and reasons as much with each of the others
+max_tokens = 16000
 defer_tools = true                 # or each question carries the description of every tool
 
 [llm.limits]                       # a model that goes in circles is stopped here, and paid until here
-turns = 8
+turns = 9
 total_tokens = 200000
-output_tokens = 6000
+output_tokens = 20000
 
 [dreamer]
 model = "global.amazon.ergo-1.0"
@@ -190,8 +191,16 @@ Telegram call her](../../docs/operations/work-door.md#let-telegram-call-her), wh
 bot. In `policy.toml` a Telegram group must name its persons: with `persons = "*"` she has no memory
 there and says no reminder. A reminder also needs `proactive = true` on the room.
 
-**The stack lets her call these two models and no other.** Nova 2 Lite answers in the room, and Ergo 1.0
-reflects. Nova is not enough for a reflection. On the same 63 made-up events, both first stopped at a
+**The stack lets her call these two models and no other.** Ergo 1.0 answers in the room and reflects. Nova 2
+Lite can answer too, with `reasoning_effort = "none"`, and is much weaker: [the ten sums](#her-computer) show
+it.
+
+**Try Ergo in your Region before you show her to anybody.** AWS limits how often an account may ask it, and does
+not say how often in Service Quotas. On 2026-12-26 our account got about 35 answers in an hour from Singapore, and
+then nearly every call was refused for more than half an hour, also one a minute. From N. Virginia 40 calls in
+31 seconds were all answered. Her database has to be in the same Region.
+
+Nova is not enough for a reflection. On the same 63 made-up events, both first stopped at a
 limit of 600,000 tokens: Nova twice, for 25 and 37 cents, with one poor memory kept, and Ergo once,
 with good ones. With 1.5 million Ergo finished, in 15 calls and for about 20 cents. Nova was not tried
 with that limit. Nearly all that Ergo takes in is
@@ -391,8 +400,13 @@ cd deploy/aws && uv run python computer_times.py --region ap-southeast-1 --stack
 AWS's own meter, which it prints last, can be an hour late. On 2026-12-26 in Singapore, seven pieces of work
 with Nova 2 Lite took 9 to 16 seconds each. A machine opened in 0.7 to 1.4 of them and cost less than 0.05 cents;
 the model cost 4 to 7 cents at most. Of the ten sums Nova had 3 right with her computer and none without it. The
-wrong ones were not the machine's: she often did not get to it, although she was asked to use it, and Nova is
-the only model on Bedrock that can hold her conversations. So try yours on the ten sums before you show it.
+wrong ones were not the machine's: she often did not get to it, although she was asked to use it.
+
+With Ergo in N. Virginia, the same day, all ten were right with her computer, in 13 to 28 seconds each, for 3.6 to
+4.6 cents. Without it nine were right. For the tenth she sent six half sentences and no answer, for 29 cents. So
+try yours on the ten sums before you show it, and ask for the computer by name: for a small sum she takes her
+calculator. The command above counts at Nova's prices; give it Ergo's with `--prices`, and for what is taken in the
+higher price of what AWS keeps to read back.
 
 This runs on yours the tests that every computer of
 hers has to pass, for a few cents, and one that tries to reach something from it:
