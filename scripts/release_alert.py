@@ -26,6 +26,9 @@ TITLES = {
 _RED = ("failure", "timed_out", "startup_failure")
 #: These jobs only sum up the others.
 _VERDICTS = ("checks", "complete-verdict")
+#: The step that reads the verdict on CI and Complete, and ends red when they are.
+_VERDICT_STEP = "Open or update the release PR from the complete unreleased range"
+_OUT_OF_TIME = "ran out of time"
 _SHOWN = 10
 _NAME_CHARS = 200
 
@@ -45,7 +48,7 @@ def _failed_jobs(reports: ci_ledger.GitHubReports, run: dict) -> dict[str, str]:
     failed = {}
     for job in jobs:
         if _out_of_time(reports, job):
-            failed[job["name"]] = "ran out of time"
+            failed[job["name"]] = _OUT_OF_TIME
         elif job["conclusion"] in _RED:
             failed[job["name"]] = next(
                 (step["name"] for step in job["steps"] if step["conclusion"] in _RED), "failed")
@@ -55,13 +58,30 @@ def _failed_jobs(reports: ci_ledger.GitHubReports, run: dict) -> dict[str, str]:
 def _red_tests(repo: Path, reports: ci_ledger.GitHubReports, run: dict) -> list[str]:
     if run["path"] != ci_ledger.COMPLETE_WORKFLOW:
         return []
-    entries = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
     try:
+        entries = ci_ledger.parse_ledger((repo / ci_ledger.LEDGER).read_text())
         attempts = reports.attempts(run)
     except ci_ledger.EVIDENCE_ERRORS as exc:
         print(f"red tests unknown: {exc}")
         return []
     return sorted(ci_ledger.compare_attempts(attempts, entries, lambda _: True).red)
+
+
+def _is_red(run: dict, failed: dict[str, str]) -> bool:
+    """GitHub calls a run cancelled when a job of it ran out of time, and when someone ended it."""
+    return run["conclusion"] in _RED or (
+        run["conclusion"] == "cancelled" and _OUT_OF_TIME in failed.values())
+
+
+def _repeats_a_red_run(
+    reports: ci_ledger.GitHubReports, run: dict, failed: dict[str, str],
+) -> bool:
+    """Whether this release step only refused a red run, which has its own message."""
+    return run["path"] == RELEASE and _VERDICT_STEP in failed.values() and any(
+        _is_red(other, _failed_jobs(reports, other))
+        for other in reports.base_push_runs(run["head_sha"]).values()
+        if other["conclusion"] not in (None, "success")
+    )
 
 
 def _version(reports: ci_ledger.GitHubReports, run: dict) -> str | None:
@@ -77,38 +97,39 @@ def _version(reports: ci_ledger.GitHubReports, run: dict) -> str | None:
     return None
 
 
-def _bullets(lines: list[str]) -> list[str]:
+def _part(title: str, lines: list[str]) -> str:
     more = [f"… and {len(lines) - _SHOWN} more"] if len(lines) > _SHOWN else []
-    return [f"• {line[:_NAME_CHARS]}" for line in lines[:_SHOWN]] + more
+    return "\n".join(
+        [f"**{title}**", *(f"• {line[:_NAME_CHARS]}" for line in lines[:_SHOWN]), *more])
 
 
 def alert(repo: Path, reports: ci_ledger.GitHubReports, run: dict) -> dict | None:
     """The message's embed, or None when there is nothing to say."""
     failed = _failed_jobs(reports, run)
-    if run["conclusion"] not in _RED and not (run["conclusion"] == "cancelled" and failed):
+    if not _is_red(run, failed) or _repeats_a_red_run(reports, run, failed):
         return None
-    if run["path"] == RELEASE and any(
-        other["conclusion"] in _RED for other in reports.base_push_runs(run["head_sha"]).values()
-    ):
-        return None  # The verdict refused a red run, which has its own message.
     tests = _red_tests(repo, reports, run)
     jobs = {name: why for name, why in failed.items() if name not in _VERDICTS}
     if not jobs and not tests:
         jobs = failed
-    version, attempt = _version(reports, run), run["run_attempt"]
-    subject = run["head_commit"]["message"].partition("\n")[0]
-    text = [f"`{run['head_sha'][:9]}` {subject}"]
+    parts = []
     if tests:
-        text += ["", f"**Red tests: {len(tests)}**", *_bullets(tests)]
+        parts.append(_part(f"Red tests: {len(tests)}", tests))
     if jobs:
-        text += ["", "**Failed jobs**", *_bullets([f"{name}: {why}" for name, why in jobs.items()])]
+        parts.append(_part("Failed jobs", [f"{name}: {why}" for name, why in jobs.items()]))
+    return _embed(reports.name, run, parts, _version(reports, run))
+
+
+def _embed(name: str, run: dict, parts: list[str], version: str | None = None) -> dict:
+    attempt = run["run_attempt"]
+    subject = run["head_commit"]["message"].partition("\n")[0]
     return {
         "title": TITLES[run["path"]] + (f" · {version}" if version else "")
         + (f" · attempt {attempt}" if attempt > 1 else ""),
         "url": f"{run['html_url']}/attempts/{attempt}",
-        "description": "\n".join(text),
+        "description": "\n\n".join([f"`{run['head_sha'][:9]}` {subject}", *parts]),
         "color": 0xEF4444,
-        "footer": {"text": reports.name},
+        "footer": {"text": name},
     }
 
 
@@ -134,8 +155,16 @@ def main() -> None:
         raise SystemExit("DISCORD_RELEASE_WEBHOOK is unset; nothing was sent")
     repo = Path.cwd()
     reports = ci_ledger.GitHubReports(repo, testmon_record._repo_name(repo))
-    run_id, attempt = int(os.environ["RUN_ID"]), int(os.environ["RUN_ATTEMPT"])
-    embed = alert(repo, reports, reports._api(f"actions/runs/{run_id}/attempts/{attempt}"))
+    # GitHub hands over the run itself; only one named by hand is asked for.
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    run = event.get("workflow_run") or reports._api(
+        f"actions/runs/{int(event['inputs']['run'])}/attempts/{int(event['inputs']['attempt'])}")
+    run["path"] = run["path"].partition("@")[0]  # GitHub may add the branch it was read from.
+    try:
+        embed = alert(repo, reports, run)
+    except ci_ledger.EVIDENCE_ERRORS as exc:
+        print(f"details unknown: {exc}")  # What fails the release may fail these questions too.
+        embed = _embed(reports.name, run, []) if run["conclusion"] in _RED else None
     if embed is None:
         print("nothing to say")
     else:

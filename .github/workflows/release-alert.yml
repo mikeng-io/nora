@@ -24,19 +24,16 @@ permissions:
 
 jobs:
   alert:
-    # A fork may call its branch master too, so a pull request's run is refused by its event.
-    # A release step that ran out of time ends as cancelled; the script tells it from a stopped one.
+    # A fork may call its branch master too. A run with a job that ran out of time ends as
+    # cancelled; the script tells it from one that was stopped.
     if: >-
       vars.RELEASE_NOTIFY_ENABLED == 'true' &&
       (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.event != 'pull_request' &&
+       (github.event.workflow_run.head_repository.full_name == github.repository &&
         (github.event.workflow_run.head_branch == 'master' ||
          github.event.workflow_run.event == 'release') &&
-        (contains(fromJSON('["failure", "timed_out", "startup_failure"]'),
-                  github.event.workflow_run.conclusion) ||
-         (github.event.workflow_run.conclusion == 'cancelled' &&
-          contains(fromJSON('["release-please", "Release images"]'),
-                   github.event.workflow_run.name)))))
+        contains(fromJSON('["failure", "timed_out", "startup_failure", "cancelled"]'),
+                 github.event.workflow_run.conclusion)))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -52,6 +49,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.attempt }}
         run: python3 -m scripts.release_alert

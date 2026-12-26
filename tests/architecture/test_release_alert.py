@@ -8,11 +8,13 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import ci_ledger, release_alert
+from scripts import ci_ledger, release_alert, testmon_record
+from tests.architecture.release_repo import release_workflow
 from tests.architecture.test_ci_plan_ledger import NODE, REPO
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = "a" * 40
+STOPPED = "The operation was canceled."
 OUT_OF_TIME = "The job has exceeded the maximum execution time of 10m0s"
 
 
@@ -33,7 +35,7 @@ def _job(name, conclusion="failure", step="Do it"):
 class _Reports(ci_ledger.GitHubReports):
     """GitHub's answers: the run's jobs, its reports, and how the commit's own runs ended."""
 
-    def __init__(self, jobs, *, red=(), note="The operation was canceled.", pulls=(), beside=None):
+    def __init__(self, jobs, *, red=(), note=STOPPED, pulls=(), beside=None):
         super().__init__(ROOT, REPO, gh=self._answer)
         self.jobs, self.red, self.note, self.pulls = jobs, red, note, pulls
         self.beside = beside or {}
@@ -42,6 +44,8 @@ class _Reports(ci_ledger.GitHubReports):
         endpoint = path.removeprefix(f"repos/{REPO}/")
         if endpoint.startswith("actions/runs/7/attempts/"):
             return json.dumps({"jobs": self.jobs})
+        if endpoint == "actions/runs/8/attempts/1/jobs?per_page=100":
+            return json.dumps({"jobs": [_job("ory", *self.beside.values())]})
         if endpoint.startswith("pulls?"):
             return json.dumps(list(self.pulls))
         assert endpoint == "check-runs/70/annotations"
@@ -54,7 +58,8 @@ class _Reports(ci_ledger.GitHubReports):
 
     def base_push_runs(self, sha):
         assert sha == SHA
-        return {path: {"conclusion": conclusion} for path, conclusion in self.beside.items()}
+        return {path: {"id": 8, "run_attempt": 1, "conclusion": conclusion}
+                for path, conclusion in self.beside.items()}
 
 
 def test_a_red_full_run_names_its_version_commit_and_red_tests_but_not_its_verdict_job():
@@ -102,22 +107,47 @@ def test_a_green_or_stopped_run_says_nothing(path, conclusion):
     ) is None
 
 
-def test_a_release_step_that_ran_out_of_time_is_told_from_a_stopped_one():
+@pytest.mark.parametrize("path", release_alert.TITLES)
+def test_a_run_with_a_job_out_of_time_is_told_though_github_calls_it_cancelled(path):
     embed = release_alert.alert(
-        ROOT, _Reports([_job("release-please", "cancelled")], note=OUT_OF_TIME),
-        _run(release_alert.RELEASE, conclusion="cancelled"))
-    assert embed["description"].endswith("• release-please: ran out of time")
+        ROOT, _Reports([_job("ory", "cancelled"), _job("checks")], note=OUT_OF_TIME),
+        _run(path, conclusion="cancelled"))
+    assert embed["description"].endswith("**Failed jobs**\n• ory: ran out of time")
 
 
 @pytest.mark.parametrize("path", ci_ledger.WORKFLOWS)
-def test_the_release_step_is_silent_only_beside_a_red_run_that_has_its_own_message(path):
-    def told(conclusion):
-        return release_alert.alert(
-            ROOT, _Reports([_job("release-please")], beside={path: conclusion}),
-            _run(release_alert.RELEASE))
+def test_a_run_stopped_for_a_newer_push_says_nothing_though_its_verdict_job_failed(path):
+    jobs = [_job("complete-shard (3)", "cancelled"), _job("complete-verdict")]
+    assert release_alert.alert(ROOT, _Reports(jobs), _run(path, conclusion="cancelled")) is None
 
-    assert told("failure") is None
-    assert told("success")["title"] == "A release step failed"
+
+@pytest.mark.parametrize("path", ci_ledger.WORKFLOWS)
+@pytest.mark.parametrize(("beside", "note", "step", "told"), [
+    ("failure", STOPPED, release_alert._VERDICT_STEP, False),
+    ("cancelled", OUT_OF_TIME, release_alert._VERDICT_STEP, False),
+    ("cancelled", STOPPED, release_alert._VERDICT_STEP, True),
+    ("success", STOPPED, release_alert._VERDICT_STEP, True),
+    ("failure", STOPPED, "Publish", True),
+])
+def test_the_release_step_is_silent_only_when_it_refused_a_run_that_has_its_own_message(
+    path, beside, note, step, told,
+):
+    embed = release_alert.alert(
+        ROOT, _Reports([_job("release-please", step=step)], beside={path: beside}, note=note),
+        _run(release_alert.RELEASE))
+    assert (embed is not None) is told
+
+
+def test_no_other_run_is_silent_beside_a_red_one():
+    reports = _Reports([_job("build", step=release_alert._VERDICT_STEP)],
+                       beside={ci_ledger.CI_WORKFLOW: "failure"})
+    assert release_alert.alert(ROOT, reports, _run(release_alert.IMAGES)) is not None
+
+
+def test_the_step_that_reads_the_verdict_has_the_name_the_message_goes_by():
+    steps = release_workflow()["jobs"]["release-please"]["steps"]
+    [step] = [step for step in steps if step.get("name") == release_alert._VERDICT_STEP]
+    assert "scripts.ci_plan release-verdict" in step["run"]
 
 
 @pytest.mark.parametrize(("run", "title"), [
@@ -136,6 +166,29 @@ def test_a_run_that_never_started_is_still_told():
     assert embed["title"] == "Building the release failed"
 
 
+@pytest.mark.parametrize(("event", "sent"), [
+    ({"workflow_run": _run()}, True),
+    ({"workflow_run": _run(path=ci_ledger.COMPLETE_WORKFLOW + "@master")}, True),
+    ({"workflow_run": _run(conclusion="cancelled")}, False),
+])
+def test_when_github_answers_nothing_the_plain_message_still_goes_out(
+    event, sent, monkeypatch, tmp_path,
+):
+    def refuse(*_args, **_kwargs):
+        raise RuntimeError("gh api failed: HTTP 502")
+
+    (tmp_path / "event.json").write_text(json.dumps(event))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "event.json"))
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("WEBHOOK", "https://example.test/hook")
+    monkeypatch.setattr(testmon_record, "_gh", refuse)
+    posted = []
+    monkeypatch.setattr(release_alert, "send", lambda hook, embed: posted.append(embed))
+    release_alert.main()
+    assert [(embed["title"], embed["description"]) for embed in posted] == (
+        [("The full test run failed", f"`{SHA[:9]}` fix: keep the place")] if sent else [])
+
+
 def test_a_message_without_its_webhook_is_a_failure(monkeypatch):
     monkeypatch.delenv("WEBHOOK", raising=False)
     with pytest.raises(SystemExit, match="nothing was sent"):
@@ -151,9 +204,9 @@ def test_the_workflow_hears_every_run_that_can_stop_a_release():
     assert set(heard.pop("workflows")) == set(names.values())
     assert heard == {"types": ["completed"]}, "a branch filter may drop the runs on a tag"
     job = workflow["jobs"]["alert"]
-    assert "github.event.workflow_run.event != 'pull_request'" in job["if"]
-    for path in (release_alert.RELEASE, release_alert.IMAGES):
-        assert f'"{names[path]}"' in job["if"], "its lack of time ends as cancelled"
+    assert ("github.event.workflow_run.head_repository.full_name == github.repository"
+            in job["if"]), "a fork may call its branch master"
+    assert '"cancelled"' in job["if"], "a job out of time ends its run as cancelled"
     checkout, say = job["steps"]
     assert "ref" not in checkout["with"], "the webhook is only ever given to master's own code"
     assert "${{" not in say["run"]
