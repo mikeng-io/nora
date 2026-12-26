@@ -25,6 +25,10 @@ APART = timedelta(minutes=10)
 #: How long a proof holds, and so how seldom a check of our own visits a site.
 PROOF_HOLDS = timedelta(days=1)
 _WHOAMI_SECONDS = 45.0
+#: The alarm rules in nora-observability read these names.
+SIGNED_OUT, UNPROVED, SILENT = METRICS = (
+    "nora_own_account_signed_out", "nora_own_account_unproved_seconds",
+    "nora_accounts_sandbox_unavailable")
 #: The site's own refusal of the session, under whichever error OpenCLI puts it.
 _REFUSED = re.compile(r"\bHTTP 401\b")
 
@@ -94,11 +98,10 @@ class AccountSessions:
             since = record.get("proved") or record["first"]
             age = (now - datetime.fromisoformat(since)).total_seconds()
             lines += [
-                f'nora_own_account_signed_out{{account="{platform}"}} '
-                f'{int(record.get("state") == "signed_out")}',
-                f'nora_own_account_unproved_seconds{{account="{platform}"}} {age:.0f}']
+                f'{SIGNED_OUT}{{account="{platform}"}} {int(record.get("state") == "signed_out")}',
+                f'{UNPROVED}{{account="{platform}"}} {age:.0f}']
         down = int(self._sandbox.health == "unavailable")
-        return "\n".join([*sorted(lines), f"nora_accounts_sandbox_unavailable {down}", ""])
+        return "\n".join([*sorted(lines), f"{SILENT} {down}", ""])
 
     def heard(self, site: str, answer: Answer, source: str = "site") -> None:
         """Take one answer in. `source` is the cookie or the site: only the same one can take its

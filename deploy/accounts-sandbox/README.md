@@ -29,6 +29,10 @@ systemctl --user enable --now nora-accounts
 Then `[social.accounts] enabled = true` in `config.toml`: the next deployment runs the bridge and
 Nora reads through it. `false` goes back to `[social] bridge_url`.
 
+With SigNoz, install `docker-compose.signoz-accounts.yaml` of nora-observability in `compose.d` just
+before switching on, so that it can read the bridge, and remove it before switching off: Compose
+refuses a file about a service that is not there, and the deployment stops.
+
 `NORA_ACCOUNTS_SCREEN_IP` is read when the machine is made. Without it no screen is published. The
 screen (VNC, port 5903) is where the operator does what a site asks of a person. VNC uses eight
 characters of its password, so make them random.
