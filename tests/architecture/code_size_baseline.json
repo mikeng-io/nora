@@ -152,7 +152,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2218
+  "file_lines": 2215
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -234,7 +234,7 @@
   }
  },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4506
+  "file_lines": 4487
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -1120,7 +1120,7 @@
  },
  "tests/unit/test_installed_ory.py": {
   "functions": {
-   "test_base_wrapper_accepts_the_key_off_release": 134
+   "test_base_wrapper_accepts_the_key_off_release": 131
   }
  },
  "tests/unit/test_judge_source_names_speakers.py": {

@@ -36,9 +36,8 @@ def test_prepare_delivers_scoped_redis_reference(tmp_path, alias, credential_sou
     assert arguments
     overlay = json.loads(Path(arguments[-1]).read_text())
     assert overlay["services"]["nora"]["environment"] == {key: value}
-    assert overlay["services"]["app"]["environment"] == {"NORA_IDENTITY_BACKEND": "file"}
     assert all(not service["environment"] for name, service in overlay["services"].items()
-               if name not in {"nora", "app"})
+               if name != "nora")
     assert "UNRELATED_PRIVATE_KEY" not in Path(arguments[1]).read_text()
 
 
@@ -77,7 +76,7 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
             + "networks:\n  extra:\n    name: extra-net\n")
     synthetic = dict.fromkeys([
         "SIGNAL_ACCOUNT", "NORA_BRIDGE_TOKEN", "POSTGRES_PASSWORD", "DISCORD_CLIENT_ID",
-        "DISCORD_CLIENT_SECRET", "AUTH_SECRET", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD",
+        "DISCORD_CLIENT_SECRET", "RUSTFS_ROOT_USER", "RUSTFS_ROOT_PASSWORD",
         "CUSTOM_ENDPOINT_KEY", "CUSTOM_OTP", "CUSTOM_DISCORD", "CUSTOM_LIFE360", "CUSTOM_MAPS",
     ], "synthetic-canary")
     # Every name compose refuses to interpolate without must be DELIVERED —
@@ -89,10 +88,7 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
         (root / "docker-compose.yml").read_text(encoding="utf-8"))
     for name in required:
         synthetic.setdefault(name, "synthetic-canary")
-    synthetic["AUTH_URL"] = "https://example.invalid"
     synthetic["CUSTOM_PORTAL"] = "synthetic-portal-signing-key-32-bytes"
-    synthetic["AUTH_TELEGRAM_ID"] = "synthetic-telegram-client"
-    synthetic["AUTH_TELEGRAM_SECRET"] = "synthetic-telegram-credential"  # noqa: S105 - generated
     synthetic["CUSTOM_ENDPOINT_KEY"] = "synthetic-dollar$literal"
     (tmp_path / "secret.toml").write_text(
         '[credentials]\n' + ''.join(f'{k}={json.dumps(v)}\n' for k, v in synthetic.items()))
@@ -115,17 +111,11 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
             assert "extra" not in services[service]["networks"]
     delivered = services["nora"]["environment"]["CUSTOM_ENDPOINT_KEY"].replace("$$", "$")
     assert delivered == synthetic["CUSTOM_ENDPOINT_KEY"]
-    assert services["app"]["environment"]["NORA_OTP_API_TOKEN"] == synthetic["CUSTOM_OTP"]
-    portal = services["app"]["environment"]
-    assert portal["NORA_IDENTITY_BACKEND"] == ("managed" if managed else "file")
-    assert portal["AUTH_TELEGRAM_ID"] == synthetic["AUTH_TELEGRAM_ID"]
-    assert portal["AUTH_TELEGRAM_SECRET"] == synthetic["AUTH_TELEGRAM_SECRET"]
+    # An overlay that names a service no release describes makes Compose refuse the whole of it.
+    overlay = json.loads(Path(next(a for a in arguments if a.endswith("compose.json"))).read_text())
+    assert "app" not in overlay["services"]
     if managed:
-        assert portal["NORA_AUTHENTICATION_ISSUER"] == "portal"
-        assert portal["NORA_AUTHENTICATION_KEY"] == synthetic["CUSTOM_PORTAL"]
         assert services["nora"]["environment"]["CUSTOM_PORTAL"] == synthetic["CUSTOM_PORTAL"]
-    else:
-        assert "NORA_AUTHENTICATION_KEY" not in portal
     assert (services["voice-sidecar"]["environment"]["DISCORD_BOT_TOKEN"]
             == synthetic["CUSTOM_DISCORD"])
     assert "alert-bridge" not in services
@@ -136,68 +126,20 @@ def test_native_compose_consumes_projection_without_shared_secret_mount(
     assert holders == {"presence"}  # only the collector signs in to the position provider
     assert "CUSTOM_MAPS" not in services["presence"]["environment"]
     assert services["nora"]["environment"]["CUSTOM_MAPS"] == synthetic["CUSTOM_MAPS"]
-    assert "CUSTOM_ENDPOINT_KEY" not in services["app"]["environment"]
     assert "CUSTOM_ENDPOINT_KEY" not in services["presence"]["environment"]
     assert services["db"]["environment"]["POSTGRES_PASSWORD"] == synthetic["POSTGRES_PASSWORD"]
     assert not any("secret.toml" in str(volume) for service in services.values()
                    for volume in service.get("volumes", []))
 
 
-@pytest.mark.parametrize("issuer", ["portal", "alternate"])
-def test_managed_portal_uses_only_its_configured_key_and_preserves_otp(tmp_path, issuer):
-    (tmp_path / "config.toml").write_text(
-        '[identity]\nbackend="managed"\n'
-        '[identity.authentication.portal]\nkey_env="PORTAL_KEY"\n'
-        '[identity.authentication.alternate]\nkey_env="ALTERNATE_KEY"\n'
-        '[identity.managed]\nkratos_admin_key_env="ORY_KEY"\n'
-        '[identity.provisioning.bridge]\ntoken_env="PROVISIONER_TOKEN"\n'
-        '[otp]\napi_token_env="CUSTOM_OTP"\n')
-    values = {"PORTAL_KEY": "synthetic-portal-signing-key-32-bytes",
-              "ALTERNATE_KEY": "synthetic-alternate-signing-key-32-bytes",
-              "ORY_KEY": "synthetic-private-admin", "PROVISIONER_TOKEN": "synthetic-provisioner",
-              "CUSTOM_OTP": "synthetic-otp-bearer"}
-    (tmp_path / "secret.toml").write_text('[credentials]\n' + ''.join(
-        f'{key}={json.dumps(value)}\n' for key, value in values.items()))
-    arguments = prepare(tmp_path, {"NORA_AUTHENTICATION_ISSUER": issuer,
-                                   "NORA_IDENTITY_BACKEND": "file"})
-    services = json.loads(Path(arguments[-1]).read_text())["services"]
-    assert services["app"]["environment"] == {
-        "NORA_IDENTITY_BACKEND": "managed", "NORA_AUTHENTICATION_ISSUER": issuer,
-        "NORA_AUTHENTICATION_KEY": values["PORTAL_KEY" if issuer == "portal" else "ALTERNATE_KEY"],
-        "NORA_OTP_API_TOKEN": values["CUSTOM_OTP"],
-    }
-    assert services["nora"]["environment"]["ORY_KEY"] == values["ORY_KEY"]
-    for reader in ("app", "presence", "analytics"):
-        assert "ORY_KEY" not in services[reader]["environment"]
-        assert "PROVISIONER_TOKEN" not in services[reader]["environment"]
-
-
-def test_missing_configured_portal_key_refuses_without_values(tmp_path):
+def test_a_missing_authentication_key_is_refused_before_anything_is_replaced(tmp_path):
     (tmp_path / "config.toml").write_text(
         '[identity]\nbackend="managed"\n'
         '[identity.authentication.portal]\nkey_env="PORTAL_KEY"\n')
-    with pytest.raises(ValueError, match="configured portal authentication key unavailable"):
+    with pytest.raises(ValueError, match="authentication key unavailable"):
         prepare(tmp_path, {})
     assert not (tmp_path / ".secret-delivery/compose.json").exists()
-
-
-def test_unconfigured_gateway_cannot_borrow_another_issuers_key(tmp_path):
-    (tmp_path / "config.toml").write_text(
-        '[identity]\nbackend="managed"\n'
-        '[identity.authentication.other]\nkey_env="OTHER_KEY"\n')
-    arguments = prepare(tmp_path, {"OTHER_KEY": "synthetic-unrelated-signing-key-32-bytes"})
-    services = json.loads(Path(arguments[-1]).read_text())["services"]
-    assert services["app"]["environment"] == {
-        "NORA_IDENTITY_BACKEND": "managed", "NORA_AUTHENTICATION_ISSUER": "portal"}
-    assert services["nora"]["environment"]["OTHER_KEY"]
-
-
-def test_managed_without_a_portal_issuer_still_refuses_file_fallback(tmp_path):
-    (tmp_path / "config.toml").write_text('[identity]\nbackend="managed"\n')
-    arguments = prepare(tmp_path, {})
-    services = json.loads(Path(arguments[-1]).read_text())["services"]
-    assert services["app"]["environment"] == {
-        "NORA_IDENTITY_BACKEND": "managed", "NORA_AUTHENTICATION_ISSUER": "portal"}
+    assert prepare(tmp_path, {"PORTAL_KEY": "synthetic-portal-signing-key-32-bytes"})
 
 
 def test_only_files_in_compose_d_are_layered(tmp_path):

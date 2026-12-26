@@ -144,36 +144,14 @@ def public_door_credentials(config: dict, values: dict[str, str]) -> dict[str, s
     return {name: values[name] for name in sorted(references(read)) if name in values}
 
 
-def _portal_environment(config: dict, values: dict[str, str]) -> dict[str, str]:
-    identity = config.get("identity", {})
-    backend = identity.get("backend", "file")
-    if backend not in {"file", "managed"}:
-        raise ValueError("invalid identity backend")
-    environment = {"NORA_IDENTITY_BACKEND": backend}
-    if backend == "managed":
-        issuer = values.get("NORA_AUTHENTICATION_ISSUER", "portal")
-        configured = identity.get("authentication", {}).get(issuer)
-        if not issuer.strip():
-            raise ValueError("invalid portal authentication issuer")
-        environment["NORA_AUTHENTICATION_ISSUER"] = issuer
-        if configured is not None:
-            key = values.get(configured["key_env"], "")
-            if not key:
-                raise ValueError("configured portal authentication key unavailable")
-            environment["NORA_AUTHENTICATION_KEY"] = key
-    return environment
-
-
 def projection(config: dict, values: dict[str, str]) -> dict:
-    """Project scoped aliases and the app backend, issuer/key and OTP environment."""
+    """Project each reader's credentials under the names it reads."""
     scopes = service_references(config)
     services = {
         service: {"environment": {k: values[k] for k in sorted(keys) if k in values}}
         for service, keys in scopes.items()
     }
-    services["app"] = {"environment": _portal_environment(config, values)}
     native = {
-        "app": {"NORA_OTP_API_TOKEN": config.get("otp", {}).get("api_token_env", "")},
         "voice-sidecar": {"DISCORD_BOT_TOKEN": config.get("platforms", {}).get(
             "discord", {}).get("token_env", "")},
     }
@@ -252,13 +230,15 @@ def prepare(runtime: Path, environ: dict[str, str] | None = None,
     if not (runtime / "secret.toml").exists() and not resolved and not dropins and not managed:
         return []
     values = source(runtime, environ)
+    if managed and any(not values.get(issuer["key_env"]) for issuer in
+                       config["identity"].get("authentication", {}).values()):
+        # Nora does not start without one, and by then her earlier container is gone.
+        raise ValueError("configured authentication key unavailable")
     file_keys = set(dotenv(runtime / ".env"))
     secret_path = runtime / "secret.toml"
     if secret_path.exists():
         file_keys.update(tomllib.loads(secret_path.read_text()).get("credentials", {}))
     file_keys.update(resolved)
-    if config.get("identity", {}).get("backend") == "managed":
-        file_keys.add("NORA_AUTHENTICATION_ISSUER")
     values = {k: v for k, v in values.items() if k in file_keys}
     _canonicalize_google_cloud_sa(config, values)
     directory = output_directory if output_directory is not None else runtime / ".secret-delivery"
