@@ -9,6 +9,7 @@ owns:
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
   - noticing: "telling, of all that landed, what deserves thought: what touches a desire, contradicts a prediction, answers something open or lands where nothing is held"
   - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
+  - prediction: "what a belief says will be seen next, on a day, at its rhythm or when something else happens, and what would speak against it"
   - association: "judging which things in an area belong together, and why"
   - conclusion: "what Nora takes to be behind things that belong together, held as a guess until events settle it"
 area: cognition
@@ -129,6 +130,40 @@ near comes back:
 - An area is bounded by how near and how many, never by a fixed span of time.
 - It is cut to what the reader may see before it is brought back, and nothing hints at the rest.
 
+## Expecting
+
+**What Nora believes of tomorrow goes on expecting, however sure she is.** If only guesses did, a belief
+would stop being tested on the day it is settled, and she would never see that it has become wrong.
+
+| expects | among friends | at work |
+|---|---|---|
+| **on a day** | calmer after the 12th | the release goes out on Friday |
+| **at its rhythm** | badminton on Thursdays | the report every Friday |
+| **when something else happens** | asked where to eat, Ana says noodles | a late review moves the date |
+
+- **It could fail**, and she says what would speak against it. "Something will happen" expects nothing.
+- What is only so, such as a birthday, expects nothing, and neither does a want somebody told: people
+  want much and do little of it.
+- **Code sees what came** where the thing has a form: a stay, a game, a report. The rest she sees
+  herself when something lands near it. What was passed over is looked through before anything counts
+  as missed.
+- **Missed is an answer only where it would have shown.** With its source down it is unknown.
+- **A named day answers at once.** At a rhythm one miss is small and stays with the belief; **several in a
+  row, and more than it ever missed before, are news**. So each belief is measured by its own past, and
+  what often has gaps is doubted later than what never had one.
+- **The surer she was, the more a miss says.** What came as expected needs no thought.
+
+When something expected did not come, she asks which it is:
+
+| it is | then | among friends | at work |
+|---|---|---|---|
+| an exception | the belief stays, with the reason | Ana is ill | a holiday |
+| a change | it was so until then, and something else is so now | badminton has become climbing | the report is now a page |
+| a mistake | it never was so, and what rested on it is looked at again | it was Ben who played | the report was another team's |
+| not to be told yet | she doubts, and may want to find out | nobody has said why | nobody has said why |
+
+That Nora sees a change is no reason to speak of it.
+
 ## Who runs it
 
 Everything Nora does reads the state, does something and leaves the state better. None of it
@@ -214,7 +249,7 @@ can answer where people do not:
 - **A belief rests on events.** It may draw on other beliefs, and names the events behind it.
 - **A conclusion is a guess** until events settle it. Two possible causes are two guesses about
   the same trait.
-- **A prediction closes the cycle.** With one she can be wrong, and only then can she learn.
+- **A [prediction](#expecting) closes the cycle.** With one she can be wrong, and only then can she learn.
 - **What returns goes to everything it came from**, not only to what was being checked.
 - **What she does not know is part of the state**: something open is held as open.
 - **Only what could change a later thought is kept.** A passing thought is not.

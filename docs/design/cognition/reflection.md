@@ -68,7 +68,7 @@ is there before she looks:
 |---|---|---|
 | Nora's own desires | [claims](claims.md) about her, marked as a desire | always |
 | what the people here want | claims about them, marked as a desire | near a gathering |
-| what she expects | the prediction of a guess, the conditions of an intention | near a gathering, or its day has come |
+| what she expects | the [prediction](cycle.md#expecting) of a belief, the conditions of an intention | near a gathering, or its day has come |
 | what she wants to find out | an [intention](graph.md#intentions) to find out, with what would answer it and a day to look again | near a gathering, or its day has come |
 
 A gathering deserves thought when it touches one of these, or when it **lands where nothing is held**:
@@ -142,11 +142,12 @@ The cycle is closed only if everything she expected returns as something that ca
 | what she held | comes back when | who says how it came out |
 |---|---|---|
 | the prediction of a guess | what it names happens, or its day has passed | the [judge](learning.md#the-chain), who did not write it: right, wrong, expired or unknown |
+| what a settled belief expects | it is missed several times in a row, and more than ever before, or something speaks against it | code counts, she asks why |
 | what she meant to do | its condition is met, or its time has passed | code, by the [verdict](graph.md#intentions) |
 | what she wants to find out | something lands near it, or its day has come | she herself, from what is there now |
 | a lesson | decisions that rest on it come out well or badly | code counts, the judge grades |
 
-**Each such answer is a change like any other**: it wakes a reflection, lands in the area of the
+**Each such answer is a change like any other**: it reaches a reflection, lands in the area of the
 belief it came from and is thought about there. One that is only written down teaches nothing. That
 something expected did not come is an answer too, where its source was working.
 

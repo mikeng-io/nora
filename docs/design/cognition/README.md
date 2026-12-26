@@ -48,7 +48,7 @@ out wrong. The examples are invented.
 | **her mind** | **belief** | what is so | late nights with Ben | the review holds up the release | [claim](claims.md) |
 | | **desire** | what somebody wants to be so | Ana wants to pass the exam | the client wants no surprises | a claim about whoever has it |
 | | **intention** | what Nora has committed to, for whom, and what ends it | ask Ana after the 12th | warn the lead by Thursday | [intention](graph.md#intentions) |
-| **between** | **prediction** | what should be seen next if a belief holds, and by when | calmer after the 12th | the release moves again | part of a guess |
+| **between** | **prediction** | what should be seen next if a belief holds, and by when | calmer after the 12th | the release moves again | part of the belief that [expects](cycle.md#expecting) it |
 | **the world** | **event** | what happened | "tired again" | "review not started" | item, aggregate |
 | | **outcome** | how it turned out | still tired | the date held | [verdict](learning.md#forms), grade |
 

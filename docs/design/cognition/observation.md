@@ -208,6 +208,7 @@ time it becomes eligible. It is not a conclusion and not an instruction.
 | the first successful media perception of a recorded social item | record the attempt and raise the visible post again at that instant |
 | a watched source changed | a watch result item; when its intention has a delivery trigger, it only rides along |
 | an aggregate crossed its baseline | compute |
+| a belief missed what it [expects](cycle.md#expecting) several times in a row, and more than ever before | compute, where every source that would have shown it was healthy |
 | a presence or activity change: arriving at or leaving a place, starting or ending travel, a settled play or voice session, or a discrete activity milestone | record: a presence event or an activity event admitted by [wake policy](wake-policy.md); never a computed episode or a raw availability flap |
 | an intention due, a review time, a valid-to time ending, a deadline passing | the clock |
 | a verdict written | study's verify |
@@ -229,8 +230,8 @@ time it becomes eligible. It is not a conclusion and not an instruction.
   due: a revision's dependency stimulus, a pass's leftovers, and delegated work
   that ended after its pass.
 - Every source's intake disposition and wake cadence follow the canonical
-  [wake policy](wake-policy.md); an aggregate crossing carries the `ride_along`
-  disposition so it rides with a wake started for any reason and never forces
+  [wake policy](wake-policy.md); an aggregate crossing and a missed expectation carry the `ride_along`
+  disposition, so each rides with a wake started for any reason and never forces
   speech.
 - [Source coverage](#source-coverage) can qualify a change or suppress a
   wake. A health reading alone never starts one.
