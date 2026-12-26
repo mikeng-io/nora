@@ -47,12 +47,12 @@ class ChromeState:
 
 
 class LiveCheck(Enum):
-    """Result of the hourly `opencli <net> whoami`, when one ran this cycle."""
+    """Result of a read of the own account, when one ran this cycle."""
 
     NOT_RUN = "not_run"
     LOGGED_IN = "logged_in"
     LOGGED_OUT = "logged_out"
-    ERROR = "error"  # includes HTTP 429: rate limited is not logged out
+    ERROR = "error"  # the tool could not tell, a rate limit included
 
 
 @dataclass(frozen=True)

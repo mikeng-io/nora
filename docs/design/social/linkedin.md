@@ -12,7 +12,7 @@ links:
 
 ## Provider and supported surfaces
 
-A read-only backend behind the dedicated account serves person profiles,
+A read-only backend behind [Nora's own account](accounts.md) serves person profiles,
 experience, recent posts, company pages and a **people** search; it is not a
 jobs search. Each page kind is a separate backend read, never one expensive
 browse hoping every section exists.
@@ -53,7 +53,8 @@ LinkedIn has no summons surface.
 
 ## Failure and coverage
 
-A missing backend is not a reason to route through an arbitrary page reader, and
+A missing backend is not a reason to route through an arbitrary page reader; only the
+[free public reader](accounts.md#reading) stands in, for a profile or a people search. And
 Nora never executes a write on the network. Provider limits, account challenges
 and credential expiry are observed limits and are reported, not counters to
 invent.

@@ -106,7 +106,7 @@ test("what was put away is out of the list and in one of its own", async () => {
   await open("/documents");
   await shows(() => expect(titles().length).toBe(ACTIVE));
   expect(titles()).not.toContain("Who cleans what");
-  await act(async () => [...box.querySelectorAll<HTMLElement>("[role=radio], .lg-segmented button")].find((b) => b.textContent === "Archived")!.click());
+  await act(async () => [...box.querySelectorAll<HTMLElement>("[data-slot=toggle-group-item]")].find((b) => b.textContent === "Archived")!.click());
   await shows(() => expect(titles()).toEqual(["Who cleans what"]));
   expect(box.querySelector(".tabs [aria-current]")?.textContent).toBe("Documents");
 });

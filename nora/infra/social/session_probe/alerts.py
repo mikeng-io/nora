@@ -16,6 +16,7 @@ class AlertMessage:
     network: str  # instagram | x | linkedin | probe
     reason: str
     summary: str
+    ended: bool = False
 
 
 class AlertSink(Protocol):
@@ -23,10 +24,12 @@ class AlertSink(Protocol):
 
 
 class LogSink:
-    """Always-on floor: a log line the journal keeps. The alert rule selects on its `alert`."""
+    """Always-on floor: a log line the journal keeps. The alert rule stays on from a line with
+    `alert` to the one with the same `network` and reason in `alert_ended`."""
 
     def send(self, message: AlertMessage) -> bool:
-        log.warning(message.summary, extra={"alert": message.reason, "network": message.network})
+        key = "alert_ended" if message.ended else "alert"
+        log.warning(message.summary, extra={key: message.reason, "network": message.network})
         return True
 
 

@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { SegmentedControl } from "glisse";
 import type { CSSProperties } from "react";
 import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
 import { signal } from "../circle/signal";
 import { parts, t, type MessageKey } from "../i18n";
+import { OneOf } from "../shell/OneOf";
 import { Avatar, useNames } from "../shell/people";
 import { store } from "../shell/store";
 import { Waiting } from "../shell/states";
@@ -39,7 +39,7 @@ export function Statistics({ person }: { person: string }) {
     <section className="blk stat">
       <div className="stat-top">
         <h2>{t("stat.title")}</h2>
-        <SegmentedControl aria-label={t("stat.span")} value={String(days)} onValueChange={(n) => span.set(n === "30" ? 30 : 7)} items={[7, 30].map((n) => ({ value: String(n), label: t("stat.days", { count: n }) }))} />
+        <OneOf label={t("stat.span")} value={String(days)} onChoose={(n) => span.set(n === "30" ? 30 : 7)} items={[7, 30].map((n) => ({ value: String(n), label: t("stat.days", { count: n }) }))} />
       </div>
       <ReadNotice error={read.error} what={t("stat.title")} />
       {read.isPending && <Waiting what={t("stat.title")} many={4} />}

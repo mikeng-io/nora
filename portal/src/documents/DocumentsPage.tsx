@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { SegmentedControl } from "glisse";
+import { Button } from "@portal/ui/button";
+import { Input } from "@portal/ui/input";
 import { CircleAlert, Search } from "lucide-react";
 import { useDeferredValue, useMemo } from "react";
 import type { Schemas } from "../api/client";
@@ -9,6 +10,7 @@ import { useNear } from "../blocks/shared";
 import { t } from "../i18n";
 import { First } from "../shell/First";
 import { Cut, Nothing, NotThere, Waiting } from "../shell/states";
+import { OneOf } from "../shell/OneOf";
 import { Select } from "../shell/Select";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
@@ -76,9 +78,9 @@ function Documents({ state, room }: { state: "active" | "archived"; room: string
         <div className="search">
           <Search className="i" aria-hidden="true" />
           <label className="sr" htmlFor="doc-search">{t("documents.search")}</label>
-          <input id="doc-search" className="input" maxLength={200} placeholder={t("documents.search")} value={text} onChange={(e) => sought.set(e.target.value)} />
+          <Input id="doc-search" maxLength={200} placeholder={t("documents.search")} value={text} onChange={(e) => sought.set(e.target.value)} />
         </div>
-        <SegmentedControl aria-label={t("documents.which")} value={state} onValueChange={(to) => void navigate({ to: "/documents", search: at(to === "archived" ? to : "documents", room), replace: true })} items={(["active", "archived"] as const).map((value) => ({ value, label: t(`documents.${value}`) }))} />
+        <OneOf label={t("documents.which")} value={state} onChoose={(to) => void navigate({ to: "/documents", search: at(to === "archived" ? to : "documents", room), replace: true })} items={(["active", "archived"] as const).map((value) => ({ value, label: t(`documents.${value}`) }))} />
       </div>
       <ReadNotice error={list.error} what={t("read.documents")} shownAt={list.data ? list.dataUpdatedAt : undefined} />
       {list.isPending && <Waiting what={t("read.documents")} like="leaves" />}
@@ -87,7 +89,7 @@ function Documents({ state, room }: { state: "active" | "archived"; room: string
         : <First of="documents" title="documents.none"><p className="soft">{t("documents.noneBrings")}</p></First>)}
       <ul className="leaves">{items.map((d) => <Sheet key={d.id} item={d} />)}</ul>
       {partly && <p className="small soft">{t("read.partly")}</p>}
-      {query && found.hasNextPage && <button type="button" className="b further" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{t("documents.further")}</button>}
+      {query && found.hasNextPage && <Button variant="outline" className="further" disabled={found.isFetchingNextPage} onClick={() => void found.fetchNextPage()}>{t("documents.further")}</Button>}
     </>
   );
 }

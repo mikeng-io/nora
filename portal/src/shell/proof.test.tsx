@@ -104,6 +104,23 @@ test("what is answered only once their page is gone is not asked of the next eit
   expect(box.querySelector("[role=dialog]")).toBeNull();
 });
 
+test("once their page is gone, nothing looks for the keyboard any more", async () => {
+  const pressed = document.body.appendChild(document.createElement("button"));
+  pressed.focus();
+  const asked = await ask();
+  pressed.disabled = true; // It cannot take the keyboard yet, so it is tried again and again.
+  pressed.blur();
+  await press("Leave it as it is");
+  await sees(() => expect(asked.end).not.toBeNull());
+  const looks = vi.spyOn(Document.prototype, "activeElement", "get");
+  await sees(() => expect(looks).toHaveBeenCalled());
+  await act(async () => root.unmount());
+  looks.mockClear();
+  await new Promise((go) => setTimeout(go, 200));
+  expect(looks).not.toHaveBeenCalled();
+  pressed.remove();
+});
+
 test("each way that Nora names is offered and no other, and where she wants something stronger by then that is", async () => {
   await ask(["code"]);
   await sees(() => expect(box.querySelector("#acct")).not.toBeNull());

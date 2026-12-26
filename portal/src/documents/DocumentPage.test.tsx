@@ -302,9 +302,11 @@ test("to delete is asked once more, and leads back to the list", async () => {
   const { at } = await open("/documents/doc-hill"), kept = () => !!merged.documentItem("doc-hill");
   await shows(() => expect(named("More to do with it")).toBeDefined());
   await choose("Delete");
-  await shows(() => expect(named("Delete it")).toBeDefined());
+  // The window that asks stands at the end of the page.
+  const yes = () => [...document.querySelectorAll<HTMLElement>("[role=dialog] button")].find((b) => b.textContent === "Delete it")!;
+  await shows(() => expect(yes()).toBeDefined());
   expect(kept()).toBe(true);
-  await press(named("Delete it"));
+  await press(yes());
   await shows(() => expect([at(), kept()]).toEqual(["/documents", false]));
 });
 

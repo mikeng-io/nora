@@ -1,8 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Dialog, Menu } from "glisse";
+import { Menu } from "glisse";
 import { Archive, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
+import { Button } from "@portal/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@portal/ui/dialog";
 import { acted, api, type Schemas } from "../api/client";
 import { t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
@@ -43,7 +45,7 @@ function useChange({ id, revision, state }: Document) {
 export function Actions({ of }: { of: Document }) {
   const { change, again, busy, words } = useChange(of);
   const navigate = useNavigate();
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState(false), box = useRef<HTMLDivElement>(null);
   const archive = async () => { await change({ kind: "archive" }); await again(); };
   const remove = async () => {
     // The page is left before anything is read again, or it would say that nothing is here.
@@ -51,18 +53,25 @@ export function Actions({ of }: { of: Document }) {
     await again();
   };
   return (
-    <div className="doings" onTouchEnd={onlyOnce}>
+    <div className="doings" ref={box} onTouchEnd={onlyOnce}>
       <Menu aria-label={t("document.more")} align="end" items={[
         ...(of.state === "active" ? [{ label: t("document.archive"), icon: <Archive aria-hidden="true" />, disabled: busy, onSelect: () => void archive() }] : []),
         { label: t("document.delete"), icon: <Trash2 aria-hidden="true" />, destructive: true, disabled: busy, onSelect: () => setAsked(true) },
       ]} />
       {!asked && words}
-      <Dialog open={asked} onOpenChange={setAsked} title={t("document.deleteAsk")} description={t("document.deleteNote")} actions={
-        <>
-          <button type="button" className="b" onClick={() => setAsked(false)}>{t("document.keep")}</button>
-          <button type="button" className="b bad" disabled={busy} onClick={() => void remove()}>{t("document.deleteYes")}</button>
-        </>
-      }>{words}</Dialog>
+      <Dialog open={asked} onOpenChange={setAsked}>
+        <DialogContent showCloseButton={false} finalFocus={() => box.current?.querySelector("button")} onKeyDown={(e) => e.stopPropagation()}>
+          <DialogHeader>
+            <DialogTitle>{t("document.deleteAsk")}</DialogTitle>
+            <DialogDescription>{t("document.deleteNote")}</DialogDescription>
+          </DialogHeader>
+          {words}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setAsked(false)}>{t("document.keep")}</Button>
+            <Button variant="destructive" disabled={busy} onClick={() => void remove()}>{t("document.deleteYes")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -75,5 +84,5 @@ export function Restore({ of, version, done }: { of: Document; version?: number 
     await again();
     if (did) done?.();
   };
-  return <><button type="button" className="b sm" disabled={busy} onClick={() => void restore()}>{t(version ? "document.restoreVersion" : "document.restore")}</button>{words}</>;
+  return <><Button variant="outline" size="sm" disabled={busy} onClick={() => void restore()}>{t(version ? "document.restoreVersion" : "document.restore")}</Button>{words}</>;
 }

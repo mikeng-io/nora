@@ -49,6 +49,9 @@ def commit(repo, path, subject):
         ("README.md", "feat: decorate README", False),
         ("tests/test_new.py", "fix: improve test", False),
         (".github/workflows/ci.yml", "feat: add a check", False),
+        ("scripts/ci_shards.py", "ci: use more machines", False),
+        ("scripts/release_alert.py", "ci: say what failed", False),
+        ("scripts/cite.py", "fix: a script of another name", True),
         ("nora/feature.py", "docs: describe a feature", True),
         ("nora/feature.py", "feat: implement a feature", True),
         ("nora/feature.py", "fix(feature)!: change runtime behavior", True),
@@ -68,6 +71,18 @@ def commit(repo, path, subject):
 def test_eligibility_follows_paths_not_commit_types(repo, path, subject, expected):
     commit(repo, path, subject)
     assert scope.eligible("v1.0.0") is expected
+
+
+def test_no_image_takes_in_a_file_that_starts_no_release():
+    recipes = [ROOT / "Dockerfile", *ROOT.glob("deploy/**/Dockerfile*")]
+    taken = [word.removeprefix("./") for recipe in recipes
+             for line in recipe.read_text().splitlines() if line.startswith("COPY ")
+             for word in line.split()[1:-1]]
+    assert "scripts/check_version_stamp.py" in taken
+    assert not [path for path in taken
+                if path in scope.NON_RUNTIME_FILES or path.startswith("scripts/ci_")
+                or path.rstrip("/") in ("", ".", "scripts")
+                or (path.startswith("scripts/") and "*" in path)]
 
 
 def test_later_docs_do_not_release_after_the_previous_range_is_published(repo):
@@ -96,6 +111,7 @@ def test_git_generated_revert_of_released_runtime_code_qualifies(repo):
     [
         ".dockerignore",
         "scripts/check_version_stamp.py",
+        "scripts/release_bundle.py",
         "scripts/gen_version_manifest.py",
         "scripts/build-image.sh",
         "config.example.toml",
