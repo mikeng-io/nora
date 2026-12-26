@@ -89,7 +89,7 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
           </ul>
         </section>
       ))}
-      {none && (end ? text.trim() && !waits : true) && <p className="small soft" role="status">{end ? t("graph.nothingFound") : back || waits ? t("graph.nothingYet") : t("graph.nothingSince", { day: reaches })}</p>}
+      {none && (!end || !!text.trim()) && <p className="small soft" role="status">{end && !waits ? t("graph.nothingFound") : back ? t("graph.nothingYet") : waits ? t("graph.stillReading") : t("graph.nothingSince", { day: reaches })}</p>}
       {found.length > most ? <button className="b sm" onClick={() => setMost(most + PAGE)}>{tn("graph.more", found.length - most)}</button>
         : !end && !(none && back) && <button className="b sm" aria-disabled={back} onClick={() => held.earlier(graph.since)}>{t(back ? "graph.readingOlder" : "graph.older")}</button>}
     </Glaze>

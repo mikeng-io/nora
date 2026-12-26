@@ -397,6 +397,7 @@ export const en = {
   "graph.readingOlder": "Reading further back…",
   "graph.nothingFound": "Nothing here has those words.",
   "graph.nothingYet": "Nothing so far. Reading further back…",
+  "graph.stillReading": "Nothing so far. Some of it is still being read.",
   "graph.nothingSince": "Nothing since {day}.",
   "graph.nothing": "What is said in your rooms becomes a stitch here. Threads rise from it to what Nora believes and what she means to do, and come down once it is done.",
   "graph.nothingLately": "There is nothing from the last months. Reading further back.",

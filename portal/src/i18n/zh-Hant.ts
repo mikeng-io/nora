@@ -389,6 +389,7 @@ export const hant: Catalogue = {
   "graph.readingOlder": "正在讀更早的部分⋯⋯",
   "graph.nothingFound": "沒有相符的內容。",
   "graph.nothingYet": "暫時沒有，正在讀更早的部分⋯⋯",
+  "graph.stillReading": "暫時沒有，還有一些正在讀取。",
   "graph.nothingSince": "{day}以來沒有。",
   "graph.nothing": "你們在聊天室裏說的話，會成為這裏的一針。線由此升起，連到 Nora 相信的和她打算做的，事情辦妥便落下。",
   "graph.nothingLately": "最近幾個月沒有內容，正在讀取更早的部分。",
