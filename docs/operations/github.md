@@ -227,7 +227,14 @@ to the full notes, `#` headings become bold because Discord renders no headings,
 `allowed_mentions` is empty so changelog text cannot ping. Re-send a past release from
 Actions → release-notify → Run workflow.
 
-It uses no third-party action — `gh` and `python3` only. That is also a constraint:
+`.github/workflows/release-alert.yml` posts to the same channel when something keeps a release
+back: a red `CI` or `Complete` run on master, a failed `release-please` run, or a failed image
+build. The message names the version, the commit, the red tests or the failed jobs, and links the
+run; it carries no log text. A green run and one that was stopped say nothing, and a release step
+that only refused a red run leaves the message to that run. To report a past run again: Actions →
+release-alert → Run workflow, with the run's ID.
+
+Both workflows use no third-party action — `gh` and `python3` only. That is also a constraint:
 `scripts/configure_public_github.py` allows GitHub-owned actions plus `astral-sh/setup-uv`
 and `googleapis/release-please-action`, so a marketplace Discord action would be refused at
 run time.

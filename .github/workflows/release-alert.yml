@@ -1,0 +1,57 @@
+# One Discord message, in the release channel, for each run that keeps a release back. It stands
+# apart from the workflows it speaks about, so it still speaks when one of them cannot start.
+name: release-alert
+
+on:
+  workflow_run:
+    workflows: [CI, Complete, release-please, Release images]
+    types: [completed]
+    # No branch filter: the images are built on a tag, which such a filter may drop.
+  workflow_dispatch:
+    inputs:
+      run:
+        description: ID of a failed run to report again
+        required: true
+        type: string
+      attempt:
+        description: Which attempt of it
+        required: true
+        type: string
+        default: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  alert:
+    # A fork may call its branch master too, so a pull request's run is refused by its event.
+    # A release step that ran out of time ends as cancelled; the script tells it from a stopped one.
+    if: >-
+      vars.RELEASE_NOTIFY_ENABLED == 'true' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.event != 'pull_request' &&
+        (github.event.workflow_run.head_branch == 'master' ||
+         github.event.workflow_run.event == 'release') &&
+        (contains(fromJSON('["failure", "timed_out", "startup_failure"]'),
+                  github.event.workflow_run.conclusion) ||
+         (github.event.workflow_run.conclusion == 'cancelled' &&
+          contains(fromJSON('["release-please", "Release images"]'),
+                   github.event.workflow_run.name)))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Say what failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt || inputs.attempt }}
+        run: python3 -m scripts.release_alert
