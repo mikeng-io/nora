@@ -13,6 +13,7 @@
 | access statement | a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | account room | an identity's direct room for its conversation with Nora on its chat accounts, keyed on the identity |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
+| accounts sandbox | the one virtual machine that holds the signed-in browser of Nora's own site accounts and nothing else |  | [design/social/accounts.md](design/social/accounts.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | administration pass | the called pass a marked request opens, holding the administration tool class and the reply and nothing else |  | [design/identity/administration.md](design/identity/administration.md) |
@@ -243,6 +244,7 @@
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| own site account | an account of Nora's on a site she reads, held by a signed-in browser and not by a messaging bridge |  | [design/social/accounts.md](design/social/accounts.md) |
 | page fault | that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own |  | [design/web/README.md](design/web/README.md) |
 | page visit | one opening of a page until it can be used, with the requests it made for that, told to Nora in patterns and numbers |  | [design/web/README.md](design/web/README.md) |
 | paper and thread | the visual system's North Star: ivory paper, indigo ink and a copper thread running through both, the colours of her clothes |  | [design/appearance/README.md](design/appearance/README.md) |
