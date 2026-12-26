@@ -680,8 +680,7 @@ The tracing backend, its endpoint and how to read a span back are owned by
 container by `docker-compose.yml`.
 
 **Design points worth not breaking:**
-- The exporter is **HTTP/protobuf**, not gRPC. Langfuse does not speak the gRPC OTLP
-  protocol, and the gRPC exporter package is not installed.
+- The exporter is **HTTP/protobuf**, not gRPC; the gRPC exporter package is not installed.
 - `headers_env` names an environment **variable**, never the value (DEC-8). There is no
   `${VAR}` interpolation in this config system.
 - Compose passes `LANGFUSE_OTLP_HEADERS` with `:-` (optional), not `:?` (required),
@@ -949,7 +948,7 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
 
 ```
 ~/workspace/nora/
-  docker-compose.yml        every service: nora, db, signal-cli, whatsapp-bridge,
+  docker-compose.yml        every service: nora, db, signal-bridge, whatsapp-bridge,
                             presence, analytics, rustfs, stt,
                             telemetry-backend overlays live in compose.d/ (nora-observability)
   deploy/signal-cli/        Dockerfile + fetch.sh (16K; the 115MB tarball is
@@ -1021,8 +1020,10 @@ docker compose cp rustfs:/data "$BACKUP/rustfs"
 ```
 
 Check every command's exit code and inspect the archive and dump before resuming
-Komodo deployment. Back up the external memory backend and sandbox
-workspace through their own procedures; neither is included in this Compose dump.
+Komodo deployment. The Cognitive Graph lives in PostgreSQL (`db`). Back up the
+computer sandbox workspace separately through
+[deploy/computer/README.md](../../deploy/computer/README.md#backup-and-restore);
+it is not included in this Compose dump.
 A restore rehearsal on isolated storage is the verification that the set works.
 
 **Restore:** stop the stack and use the matching image/configuration revision.
