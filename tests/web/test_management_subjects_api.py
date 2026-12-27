@@ -234,6 +234,8 @@ async def test_each_filter_alone_and_together(aiohttp_client: Any, tmp_path: Any
 
     assert await holders("&action=view") == ["plain", "bob"]
     assert await holders("&action=view&action=speak") == ["anyone", "pct", "plain", "bob"]
+    every = "".join(f"&action={action.value}" for action in Action)
+    assert await holders(every) == await holders("")
     assert await holders("&person=anyone") == ["anyone"]
     assert await holders("&person=bob&action=view") == ["bob"]
     assert await holders("&person=bob&action=speak") == []

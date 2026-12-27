@@ -187,7 +187,7 @@ class SubjectsQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     within: _Id
-    action: list[_ActionName] = Field(default_factory=list, max_length=6)
+    action: list[_ActionName] = Field(default_factory=list, max_length=len(Action))
     person: _Id | None = None
 
 
