@@ -19,8 +19,10 @@ from aiohttp.test_utils import TestServer, unused_port
 
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.models import ConversationTarget
+from nora.domain.platform_state import NOT_SET_UP
 from nora.domain.ports import AdapterHealth
 from nora.domain.self_presence import transport_state
+from nora.domain.source_health import STATUS_SCOPE
 from nora.obs.health import LLMState, build_health_app, measure_health
 from nora.obs.health_api import _parts_from_measurement
 from nora.obs.metrics import Metrics
@@ -139,11 +141,11 @@ async def test_a_bridge_that_is_given_its_credential_goes_live_without_nora_rest
 
 async def test_a_waiting_platform_is_told_as_not_set_up_and_never_recorded_as_down(waiting):
     registry = await _registry(waiting)
-    written: list[str] = []
+    written: list[tuple[str, str]] = []
 
     class _Log:
-        async def record(self, *, source, **_kwargs):
-            written.append(source)
+        async def record(self, *, scope, outcome, **_kwargs):
+            written.append((scope, outcome))
             return True
 
     await AdapterHealthRecorder(log=_Log(), metrics=Metrics()).sample(
@@ -151,7 +153,7 @@ async def test_a_waiting_platform_is_told_as_not_set_up_and_never_recorded_as_do
     measured = await measure_health(
         adapters=registry.adapters, registry=registry, store=_Store(), doctrine_store=_Doctrine())
 
-    assert written == []
+    assert written == [(STATUS_SCOPE, NOT_SET_UP)], "for Status only, and no outage"
     part = next(p for p in _parts_from_measurement(measured) if p.id == "platform.telegram")
     assert (part.state, part.reason) == ("unavailable", "not_set_up")
 

@@ -262,6 +262,28 @@ async def test_a_part_that_is_off_or_never_was_is_nothing_found(door: Door) -> N
             assert (status, json.loads(body)["outcome"]) == (200, "nothing_found")
 
 
+async def test_a_platform_that_was_never_set_up_is_no_part_of_status(door: Door) -> None:
+    await door.write("signal", STATUS_SCOPE, "not_set_up", 0)
+    for person in ("spaceadmin", "viewer"):
+        listed = json.loads((await door.get(HEALTH, person))[1])["payload"]["items"]
+        assert "platform.signal" not in [item["id"] for item in listed]
+        for path in (f"{HEALTH}/platform.signal", PAST):
+            body = (await door.get(path, person))[1]
+            assert person != "spaceadmin" or json.loads(body)["outcome"] == "nothing_found"
+    _, body = await door.get(f"{HEALTH}/platform.signal", "viewer")
+    assert json.loads(body)["outcome"] == "nothing_found"
+
+
+@pytest.mark.parametrize("scope, outcome", [("", "up"), (STATUS_SCOPE, "down")])
+async def test_a_platform_set_up_since_is_part_of_status_again(
+    door: Door, scope: str, outcome: str,
+) -> None:
+    await door.write("signal", STATUS_SCOPE, "not_set_up", 5)
+    await door.write("signal", scope, outcome, 0)
+    listed = json.loads((await door.get(HEALTH, "spaceadmin"))[1])["payload"]["items"]
+    assert "platform.signal" in [item["id"] for item in listed]
+
+
 async def test_interruptions_say_which_time_they_speak_for(door: Door) -> None:
     await _recorded(door)
     payload = json.loads((await door.get(PAST, "spaceadmin"))[1])["payload"]
