@@ -42,7 +42,6 @@ from nora.platform.bridge.contract import (
     platform_files,
     platform_operations,
 )
-from nora.platform.bridge.custody import Custody
 from nora.web.v1 import (
     CollectionRoute,
     HealthPart,
@@ -196,8 +195,8 @@ def bridge_part(
 
 
 class _NotSetUp:
-    """A platform that nothing was given for: every read and every record is unavailable, never
-    «nobody» or «nothing»."""
+    """A platform that nothing was given for: every read, record, file and act is unavailable,
+    never «nobody», «nothing» or a thing it cannot do."""
 
     def __init__(self, source: str) -> None:
         self._source = source
@@ -214,7 +213,13 @@ class _NotSetUp:
     async def activity(self, _query: Any) -> None:
         return None
 
-    async def get(self, _request: ReadRequest) -> Read[Any]:
+    async def file(self, _caller: Any, _key: str) -> Read[Any]:
+        return await self.get(None)
+
+    async def take(self, _caller: Any, _key: Any, _sha256: str, _pieces: Any) -> Read[Any]:
+        return await self.get(None)
+
+    async def get(self, _request: ReadRequest | None) -> Read[Any]:
         return Read(
             outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=datetime.now(UTC),
             source=self._source, scope=Scope(kind=ScopeKind.INSTALLATION),
@@ -233,7 +238,7 @@ async def _no_effect(_request: OperationRequest) -> Ended:
 
 def not_set_up_part(platform: str, *, services: Services) -> web.Application:
     """What a bridge serves while it waits for its credential or account: its health says so, and
-    it offers no act."""
+    every act is unavailable, so whoever asks asks again."""
     nothing = _NotSetUp(f"{platform}-bridge")
 
     async def _health() -> Sequence[HealthPart]:
@@ -241,7 +246,7 @@ def not_set_up_part(platform: str, *, services: Services) -> web.Application:
 
     return bridge_part(
         platform, services=services, reads=nothing, records=nothing, effect=_no_effect,
-        offers=frozenset(), files=Custody(None, source=f"{platform}-bridge").files(),
+        offers=KIND_NAMES, files=BridgeFiles(nothing.file, nothing.take),
         health=_health, metrics=Metrics())
 
 

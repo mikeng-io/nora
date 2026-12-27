@@ -10,6 +10,7 @@ import os
 import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from uuid import uuid4
 
 import aiohttp
 import pytest
@@ -23,6 +24,7 @@ from nora.domain.self_presence import transport_state
 from nora.obs.health import LLMState, build_health_app, measure_health
 from nora.obs.health_api import _parts_from_measurement
 from nora.obs.metrics import Metrics
+from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.contract import OwnAccountItem
 from nora.platform.bridge.serving import bridge_services, not_set_up_part
 from nora.platform.registry import AdapterRegistry
@@ -81,6 +83,24 @@ async def test_a_waiting_bridge_is_healthy_and_says_it_is_not_set_up(aiohttp_cli
     assert said["session"] == said["sign-in"] == ("unavailable", "not_set_up")
     accounts = await (await client.get("/v1/platform/own-accounts", headers=_AUTH)).json()
     assert accounts["outcome"] == "unavailable", "never an account list that is empty"
+
+
+async def test_a_waiting_bridge_cannot_say_whether_it_holds_a_file(waiting):
+    async with BridgeCalls(BridgeEndpoint(str(waiting.make_url("")), _CREDENTIAL)) as calls:
+        with pytest.raises(BridgeUnavailableError):
+            await calls.get_file("some-key")  # None would say there is no such file
+        with pytest.raises(BridgeUnavailableError):
+            await calls.put_file(str(uuid4()), b"bytes")
+
+
+async def test_a_waiting_bridge_leaves_every_act_to_be_asked_again(waiting):
+    async with BridgeCalls(BridgeEndpoint(str(waiting.make_url("")), _CREDENTIAL)) as calls:
+        for kind, said in (("relink", {}), ("send", {
+            "authority": {"kind": "live_invocation", "id": "app"}, "direct": False,
+            "subject": "1", "text": "hello",
+        })):
+            outcome, _item = await calls.submit({"id": str(uuid4()), "kind": kind, **said})
+            assert outcome == "unavailable", f"{kind}: `unsupported` would never be asked again"
 
 
 async def test_nora_starts_beside_a_waiting_bridge_and_takes_it_for_no_fault(waiting):
