@@ -52,6 +52,33 @@ load it; host precedence is process environment, then legacy `.env`, then secret
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
 
+## Settings in the database
+
+`[settings] source` says where the declared settings are held: `file`, the default, or
+`database`. They are listed with their meaning in `nora/config_settings.py`: her main model and
+how much she thinks, the time zone, the quiet before she reflects, search, voice, pictures, and
+whether she reads social networks, follows positions or speaks up by herself. Every other key
+stays in `config.toml`, whatever `source` says. An installation on AWS stays on `file`.
+
+To move an installation:
+
+1. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
+   none. A setting the file does not name stays as it is, and a second import changes nothing.
+2. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
+   some do, and 1 when it could not compare.
+3. Set `source = "database"`, take the declared settings out of the file and start again. One left
+   there with the stored value does no harm. With another value the start is refused, and the
+   message names the keys.
+
+To go back, put the settings into the file again and set `source = "file"`.
+
+A process reads them once, at its start. A value that the running release no longer allows is
+logged by its name and the default holds, or, for a setting that guards something, the value that
+keeps it shut. A database that cannot be read stops the start. `nora config validate` and the
+processes without a database (the bridges, the Telegram receiver and the call host) read the file
+alone, and none of them uses a declared setting. `nora config set` changes the file, so in
+`database` mode it is not the way to change one.
+
 ## File access
 
 A room or server's `persons` lists its users. Use `"*"` to allow anyone to

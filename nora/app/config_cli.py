@@ -27,9 +27,9 @@ def _cli_error(message: str) -> Exception:
 
 
 def _load_config(args: argparse.Namespace) -> Config:
-    """Load the config for CLI use, without the deferred import cycle."""
+    """Load the file alone: these commands look at config.toml, never at the database."""
     try:
-        return load(Path(args.config), require_secrets=False)
+        return load(Path(args.config), require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         raise _cli_error(str(exc)) from exc
 
@@ -143,7 +143,7 @@ def _validate_candidate(path: Path, doc: tomlkit.container.Container) -> None:
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(tomlkit.dumps(doc))
-        load(tmp, require_secrets=False)
+        load(tmp, require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         raise _cli_error(f"change rejected: {exc}") from exc
     except OSError as exc:
@@ -194,7 +194,7 @@ def _cmd_set(args: argparse.Namespace) -> int:
 
     _atomic_write(path, tomlkit.dumps(doc))
     try:
-        load(path, require_secrets=False)
+        load(path, require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         # The file is invalid — restore the old bytes so a failed edit
         # never leaves the operator with a config the daemon refuses.
@@ -226,7 +226,7 @@ def _cmd_unset(args: argparse.Namespace) -> int:
 
     _atomic_write(path, tomlkit.dumps(doc))
     try:
-        load(path, require_secrets=False)
+        load(path, require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         _atomic_write(path, old_text)
         raise _cli_error(f"change rejected: invalid resulting config: {exc}") from exc
@@ -244,7 +244,8 @@ def _check_instruction_folders(path: Path, cfg: Config) -> None:
     # A deploy validates a copy of the file outside the installed tree, so a folder also counts
     # where it would be with the file in its installed place.
     source = path.expanduser().read_bytes()
-    installed = load(_INSTALLED / path.name, require_secrets=False, source=source)
+    installed = load(_INSTALLED / path.name, require_secrets=False, source=source,
+                     reads_settings=False)
     for key, default, here, there in (
         ("[doctrine] dir", "nora/doctrine", cfg.doctrine.dir, installed.doctrine.dir),
         ("[dreamer] dir", DreamerConfig.model_fields["dir"].default,

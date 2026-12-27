@@ -57,6 +57,7 @@ _CLOCKLESS = {
     "graph_media_revocation_candidates",  # Derived candidate deny keys.
     "graph_replay_receipt_input",  # Membership of a timestamped receipt.
     "resource_channel_observation",  # Existence and updates from row history.
+    "setting",  # The same.
     "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
     "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
 }

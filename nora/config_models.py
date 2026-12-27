@@ -12,6 +12,8 @@ from nora.agent.bedrock_models import ADDRESS_SCHEME
 BEDROCK = "bedrock-converse"
 _REGION = re.compile(r"[a-z]{2}(-[a-z]+)+-\d")
 MediaModality = Literal["image", "audio", "video"]
+#: What a provider takes for how much a model thinks.
+REASONING_EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 ALL_MEDIA_MODALITIES: tuple[MediaModality, ...] = ("image", "audio", "video")
 _FORBIDDEN_HEADER_NAMES = frozenset({
     "authorization", "proxy-authorization", "x-api-key", "api-key",

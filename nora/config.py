@@ -7,7 +7,6 @@ failure, not a default."""
 from __future__ import annotations
 
 import re
-import tomllib
 from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -19,7 +18,6 @@ from pydantic import (
     ConfigDict,
     Field,
     PrivateAttr,
-    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -46,6 +44,7 @@ from nora.config_plugins import (
 )
 from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
+from nora.config_settings import SettingsConfig, read_config
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import (
     AccountsSandboxConfig,
@@ -2026,6 +2025,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     live_call: LiveCallConfig = LiveCallConfig()  # Optional and defaulted. Ships OFF.
     identity_file: Path
     policy_file: Path
+    settings: SettingsConfig = SettingsConfig()
     # `[identity]` — backend selection: `file` (default, unchanged
     # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
     identity: IdentityBackendConfig = IdentityBackendConfig()
@@ -2173,24 +2173,13 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
 
 def load(
     path: Path, *, require_secrets: bool = True, source: bytes | None = None,
-    starting: bool = False,
+    starting: bool = False, reads_settings: bool = True,
 ) -> Config:
-    """Validate settings; runtime loading also resolves required credentials.
-
-    Schema-only callers pass require_secrets=False, Nora's own start `starting`. Credential-source
-    and restart semantics are documented in docs/operations/configuration.md."""
+    """Validate settings; runtime loading also resolves required credentials. Schema-only callers
+    pass require_secrets=False, Nora's own start `starting`, and a process without the database
+    `reads_settings=False`. More: docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
-    if source is None and not path.exists():
-        raise ConfigError(f"config file not found: {path}")
-    try:  # `source`: the bytes already read, so what is parsed is what is recorded
-        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
-    data.pop("record_query", None)  # Accept older configuration files after tool retirement.
-    try:
-        cfg = Config.model_validate(data, context={"base": path.parent})
-    except ValidationError as exc:
-        raise ConfigError(str(exc)) from exc
+    cfg = read_config(path, source, reads_settings=reads_settings)
     if cfg.llm.provider:
         provider = cfg.providers[cfg.llm.provider]
         cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={

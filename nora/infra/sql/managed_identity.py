@@ -27,7 +27,6 @@ from nora.domain.managed import (
     ManagedMembership,
     ManagedPerson,
     MembershipState,
-    OperationConflictError,
     OperationJournalState,
     OperationRecord,
     Outcome,
@@ -52,6 +51,7 @@ from nora.infra.sql.identity_views import (
     stored_standings,
 )
 from nora.infra.sql.managed_client_sign_ins import SignInsEnded, SqlClientSignIns
+from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.managed_publication import (
     consolidate_people,
     drop_membership_support,
@@ -697,38 +697,8 @@ class SqlBindingStore(SqlClientSignIns):
         conflicting id reuse cannot masquerade as replay.
         """
         async with self._engine.begin() as conn:
-            result = await conn.execute(
-                pg_insert(MANAGED_OPERATION)
-                .values(
-                    operation_id=record.operation_id,
-                    kind=record.kind,
-                    state=record.state.value,
-                    steps=dict(record.steps),
-                    snapshot=dict(record.snapshot),
-                    outcome=record.outcome,
-                    detail=record.detail,
-                    actor=record.actor,
-                )
-                .on_conflict_do_nothing(index_elements=["operation_id"])
-            )
-            if result.rowcount:
-                return complete()
-            existing = (
-                await conn.execute(
-                    sa.select(MANAGED_OPERATION).where(
-                        MANAGED_OPERATION.c.operation_id == record.operation_id
-                    )
-                )
-            ).fetchone()
-            if existing is not None and (
-                existing.kind == record.kind
-                and dict(existing.snapshot) == dict(record.snapshot)
-            ):
-                return complete()
-            raise OperationConflictError(
-                f"operation {record.operation_id!r} was recorded with a "
-                "different effect"
-            )
+            await record_once(conn, record)
+            return complete()
 
     async def operation(self, operation_id: str) -> OperationRecord | None:
         async with self._reads.connect() as conn:

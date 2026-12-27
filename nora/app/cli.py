@@ -268,7 +268,7 @@ def add_migrate_subcommand(
 
 async def cmd_migrate(args: argparse.Namespace) -> int:
     """Run the migrations a start would run, under the same lock."""
-    url = _database_url(_config(args))
+    url = _database_url(_config(args, reads_settings=False))
     try:
         await asyncio.to_thread(run_migrations, url)
     except Exception as exc:  # a message, never a traceback
@@ -329,9 +329,9 @@ async def execute(args: argparse.Namespace) -> int:
         return 1
 
 
-def _config(args: argparse.Namespace) -> Config:
+def _config(args: argparse.Namespace, *, reads_settings: bool = True) -> Config:
     try:
-        return load(Path(args.config), require_secrets=False)
+        return load(Path(args.config), require_secrets=False, reads_settings=reads_settings)
     except ConfigError as exc:
         raise CliError(str(exc)) from exc
 

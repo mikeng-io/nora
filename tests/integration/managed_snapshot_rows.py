@@ -56,6 +56,9 @@ ROWS = {
         "person_id": "generated-person-0", "scope_kind": "unit",
         "scope_id": f"generated-unit-{i}", "nickname": f"Generated Scoped {i}",
         "operation_id": "generated-operation-0"},
+    "setting": lambda i: {
+        "name": f"generated.setting_{i}", "text_value": f"Generated {i}",
+        "operation_id": "generated-operation-0"},
 }
 
 REVISE = {
@@ -74,6 +77,7 @@ REVISE = {
     "managed_link_request": ("snapshot", lambda i: {"generated": i, "revised": True}),
     "managed_observation": ("effect", lambda i: f"generated-revised-effect-{i}"),
     "managed_scoped_name": ("nickname", lambda i: f"Generated New Scoped {i}"),
+    "setting": ("text_value", lambda i: f"Generated New {i}"),
 }
 
 APPEND = {
