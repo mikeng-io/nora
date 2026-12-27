@@ -23,7 +23,7 @@ processes there are, what each holds, and what passes between them. How she thin
 ```mermaid
 flowchart TB
     accTitle: The processes and stores of Nora
-    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process, through a queue or through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces. The public door asks the face recogniser about a picture somebody opened.
+    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process, through a queue or through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces. The public door asks the face recogniser about a picture somebody opened, and passes a live call's sound and pictures to the call host, which calls the main process and a speech model.
 
     People(["People"]) --> Platforms["Chat platforms"]
     People --> Portal["Portal<br>in the browser"]
@@ -36,6 +36,9 @@ flowchart TB
     Bridges -->|"events, by queue or intake"| Nora["Main process<br>ingest, engagement loop,<br>reflection loop, delivery"]
     Nora -->|"acts"| Bridges
     Audio <--> Nora
+    Door <-->|"a call's sound and pictures"| CallHost["Call host"]
+    CallHost <--> Nora
+    CallHost <--> Speech["Speech model"]
 
     Nora <--> DB[("PostgreSQL<br>record, Cognitive Graph,<br>operations")]
     Door <--> DB
@@ -72,7 +75,7 @@ flowchart TB
 | **social writer** | the one way to a like or another act on a social network: its own allowlist, ceilings and halt, kept through restarts; the platform's bridge performs it | [social actions](../social/actions.md) |
 | **analytics** | folding what was recorded into counts and baselines that can be recomputed | [observation](../cognition/observation.md#aggregates) |
 | **audio controller**, **wake gate**, **speech to text** | the voice connection and its sound; hearing the wake phrase; turning one woken utterance into text | [voice](../voice/README.md) |
-| **call host** | the sound of a [live call](../voice/live-call.md#parts), between its page and a model that hears and speaks | [live call](../voice/live-call.md) |
+| **call host** | the sound and the camera's pictures of a [live call](../voice/live-call.md#parts), between its page and a model that hears and speaks | [live call](../voice/live-call.md) |
 | **computer** | commands, files and a browser for content nobody vouches for | [computer](../computer/README.md) |
 | **web reader** | fetching a public page, with no way out but the outbound gateway | [public web](../social/public-web.md) |
 | **embedder**, **face recogniser** | turning text or a picture into numbers, holding nothing between calls | [retrieval](../cognition/retrieval.md), [recognition](../media/recognition.md) |
@@ -114,7 +117,7 @@ takes the same path from step 3.
 
 A message written in the portal takes the same path from step 2: the public door records it
 with the turn it is owed, and the main process answers it. In a [live call](../voice/live-call.md#parts)
-the public door passes the sound to the call host, which asks the main process for all that is
+the public door passes sound and pictures to the call host, which asks the main process for all that is
 known, looked up, guarded and recorded.
 
 ## Rules between processes
@@ -123,8 +126,8 @@ known, looked up, guarded and recorded.
   what they observed or what a person did; none of them writes what Nora believes.
 - **Stored, not called.** What passes between the main process and the public door, the
   collector or analytics is in the database, so each can stop without the others. The
-  public door and the main process never call each other; a live call's sound, which cannot be
-  stored first, goes from the door to the call host. The main process may ask the
+  public door and the main process never call each other; a live call's sound and
+  pictures, which cannot be stored first, go from the door to the call host. The main process may ask the
   collector to read now; the position still arrives through the database. The one thing
   read from the collector directly, by both, is who shares a location circle at this moment,
   which is never stored as current and is unavailable while the collector is down.

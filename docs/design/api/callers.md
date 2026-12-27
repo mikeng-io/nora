@@ -58,7 +58,7 @@ Both doors serve the same routes from the same code. They differ in who is let t
   outside.
 - **The public door is a process of its own** beside Nora, from the same image, and exactly
   one runs. The two share the database and the identity services, and never call each
-  other: what passes between them is stored. A live call's sound it passes to the call host. It records a
+  other: what passes between them is stored. A live call's sound and pictures it passes to the call host. It records a
   [sign-in code's request](../web/sign-in.md#a-sign-in-code), and
   [a person's message](../web/chat.md#one-conversation) with the turn it is owed. Nora
   takes both up, sends the code, answers the message and stores the answer, which the door
