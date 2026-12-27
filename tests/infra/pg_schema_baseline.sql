@@ -61,6 +61,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -94,7 +95,6 @@ $q$, rows_query) INTO content;
 'hide'::text AS owner_kind,
 'instance'::text AS parent_kind,
 'origin_room', d.platform || ':' || d.conversation_id,
-'pause_connection', 'resume_connection', 'disconnect') THEN
 'place_label', coalesce((
 'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
 'strict $.root.** ? (@.type() == "object" && @.type == "Markdown")') #>> '{props,text}', 400)
@@ -107,6 +107,7 @@ $q$, rows_query) INTO content;
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
 (SELECT jsonb_agg(DISTINCT jsonb_build_array(unit, was)) FROM pairs
 (SELECT jsonb_agg(DISTINCT k) FROM (
+(SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 (SELECT string_agg(node #>> '{props,title}', ' / ' ORDER BY ord)
 (SELECT to_jsonb(mo) FROM media_objects mo WHERE mo.sha256 = p_sha256)
 (excluded.text, excluded.table_name, excluded.state, excluded.exposure, excluded.origin_room, excluded.identities, excluded.lineage, excluded.occurred_at, excluded.asserted_at, excluded.valid_from, excluded.valid_to);
@@ -1565,6 +1566,8 @@ AND NOT nora_graph_revoked(p_unit, p_id, 'messages', image->>'message_id')
 AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
 AND NOT nora_graph_revoked(s.unit, place.graph_id)
 AND NOT nora_media_revoked(p_unit, image->>'sha256');
+AND NOT pg_has_role(current_user,
+AND NOT pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_daybook') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.rooms ? touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_response') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR concat(a.platform, ':', a.conversation_id) = touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_tie') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.build_lineage @> jsonb_build_array(jsonb_build_array('message', NULL, touch.room)))))
@@ -1672,6 +1675,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1681,6 +1685,7 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2673,6 +2678,7 @@ CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
 CREATE FUNCTION public.nora_aggregate_unavailable(p_unit text, p_family text, p_native text) RETURNS boolean
 CREATE FUNCTION public.nora_ask_connection(p_id text, p_kind text, p_person text, p_asked jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_attachment_digests(p_media text) RETURNS SETOF text
+CREATE FUNCTION public.nora_connection_operation_is_mains() RETURNS trigger
 CREATE FUNCTION public.nora_credential_event_refuse_change() RETURNS trigger
 CREATE FUNCTION public.nora_deed_revoked(p_unit text, p_started text, p_intention text, p_items jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_document_anchor(dest text) RETURNS public.nora_act_outcome
@@ -3227,6 +3233,7 @@ CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.com
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_exports_append_only BEFORE DELETE OR UPDATE ON public.computer_exports FOR EACH ROW EXECUTE FUNCTION public.computer_exports_refuse_change();
 CREATE TRIGGER computer_exports_no_truncate BEFORE TRUNCATE ON public.computer_exports FOR EACH STATEMENT EXECUTE FUNCTION public.computer_exports_refuse_change();
+CREATE TRIGGER connection_operation_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.managed_operation FOR EACH ROW EXECUTE FUNCTION public.nora_connection_operation_is_mains();
 CREATE TRIGGER credential_event_append_only BEFORE DELETE OR UPDATE OR TRUNCATE ON public.credential_event FOR EACH STATEMENT EXECUTE FUNCTION public.nora_credential_event_refuse_change();
 CREATE TRIGGER document_search AFTER INSERT ON public.document_revision FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
 CREATE TRIGGER document_search AFTER INSERT ON public.document_state FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
@@ -3639,9 +3646,11 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3800,6 +3809,7 @@ FROM source_health h WHERE h.source = p_source AND h.scope = p_scope AND h.at_ms
 FROM source_health h WHERE true
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
+IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
 IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
 IF EXISTS (SELECT FROM claim
@@ -3875,7 +3885,7 @@ IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_keys IS NULL THEN
-IF p_kind IS NULL OR p_kind NOT IN ('give_credential', 'accept_account', 'leave_connecting',
+IF p_kind IS NULL OR p_kind NOT IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect') THEN
 IF p_native_message IS NOT NULL THEN
 IF p_outcome = newest.outcome AND p_at - newest.until_ms <= 300000 THEN
 IF p_source = 'activity_event' AND image->>'event' <> 'milestone' THEN
@@ -3983,6 +3993,7 @@ JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
 JOIN public.resource r ON ((r.kind = 'instance'::text)))
+LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
@@ -4202,6 +4213,7 @@ ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
+OR (TG_OP <> 'INSERT' AND OLD.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect')))
 OR (p_state = 'retired' AND p_part = 'situation'))
 OR EXISTS (SELECT FROM edge e
 OR EXISTS (SELECT FROM forget_request
@@ -4269,12 +4281,14 @@ PERFORM pg_notify('nora_changes', p_payload);
 PERFORM set_config('nora.graph_notices_' || p_kind,
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
+RAISE EXCEPTION 'the main process alone records what became of a connection'
 RAISE EXCEPTION 'this kind is not asked of a connection'
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
+RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN FOUND;
 RETURN NEW;
 RETURN NEW;
@@ -4613,6 +4627,7 @@ UPDATE registry SET table_name = candidates[1]
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
+USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 VALUES (p_id, p_kind, 'pending', p_asked, p_person)
 VALUES (p_source, p_scope, p_outcome, p_at, p_at);

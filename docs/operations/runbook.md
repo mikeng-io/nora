@@ -422,7 +422,9 @@ answers text; media arrives as sent and unavailable.
 
 1. In @BotFather: `/newbot`, then keep the token it prints. The token is the
    bot's whole credential: put it in `.env` as `TELEGRAM_BOT_TOKEN`, never in a
-   file in the repo, a ticket or a chat.
+   file in the repo, a ticket or a chat. It can also be [given while Nora
+   runs](configuration.md#credentials-given-while-she-runs); the bridge then waits
+   for it, healthy.
 2. In @BotFather: `/mybots` → the bot → Bot Settings → Group Privacy → Turn
    off. With privacy on, the bot receives only what is addressed to it, so the
    room's record is never complete.

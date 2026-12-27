@@ -4,8 +4,9 @@ process's loop, each with a database login of its own, against stand-ins for the
 from __future__ import annotations
 
 import functools
+import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -26,7 +27,7 @@ from nora.app.status_api import RecordedHealth
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.connections import NoOutsideKeyError, OutsideAccount, key_now
 from nora.domain.credentials import SecretValue
-from nora.infra.credentials import FileLockingKey, FileMasterKey, make_master_key
+from nora.infra.credentials import FileMasterKey, make_master_key
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
 from nora.infra.sql.engine import create_sql_engine
@@ -35,7 +36,7 @@ from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
 from nora.obs.tracing import root_span
 from nora.people import looks_after_primary, read_by_management
-from tests.infra.test_credential_custody import _as_login
+from tests.process_logins import own_logins
 from tests.web.test_management_reach_api import World, _h, _seeded
 
 CONNECTIONS, OPERATIONS = "/v1/management/connections", "/v1/management/operations"
@@ -118,24 +119,20 @@ class Nora:
 
 
 @pytest.fixture
+def logins(clean_pg_url: str) -> Iterator[dict[str, str]]:
+    with own_logins(clean_pg_url) as made:
+        yield made
+
+
+@pytest.fixture
 async def nora(
-    clean_pg_url: str, aiohttp_client: Any, tmp_path: Path, example_config: Any,
+    clean_pg_url: str, logins: dict[str, str], aiohttp_client: Any, tmp_path: Path,
+    example_config: Any,
 ) -> AsyncIterator[Nora]:
     world: World = await _seeded(tmp_path)
     owner = create_sql_engine(clean_pg_url)
-    logins = {part: f"{part}_{uuid4().hex[:12]}" for part in ("door", "main")}
-    async with owner.begin() as conn:
-        for part, login in logins.items():
-            for statement in (
-                f"CREATE ROLE {login} LOGIN PASSWORD 'made-up'",
-                f"GRANT SELECT ON messages, managed_operation TO {login}",
-                f"GRANT nora_credential_{'door' if part == 'door' else 'opener'} TO {login}",
-            ):
-                await conn.execute(sa.text(statement))
-        await conn.execute(sa.text(f"GRANT UPDATE ON managed_operation TO {logins['main']}"))
-    engines = {part: create_sql_engine(_as_login(clean_pg_url, login))
-               for part, login in logins.items()}
-    make_master_key(tmp_path / "master", tmp_path / "master.pub")
+    engines = {part: create_sql_engine(logins[part]) for part in ("door", "main")}
+    public = make_master_key(tmp_path / "master")
     services = tuple(
         replace(service, connects=service.id in ("telegram", "tavily"), part=None)
         for service in known_services(example_config))
@@ -147,8 +144,7 @@ async def nora(
         services, world.policy, RecordedHealth((), SqlHealthHistory(owner)),
         SqlSetupReads(engines["door"]),
         SqlConnections(engines["door"], sealing=CredentialDoor(
-            engines["door"], instance="nora",
-            key=FileLockingKey.read(tmp_path / "master.pub"))),
+            engines["door"], instance="nora", key=public)),
         person_names(world.bindings.person))
     made = Nora(None, owner, None, keyring, connections)  # type: ignore[arg-type]
 
@@ -181,10 +177,6 @@ async def nora(
     finally:
         for engine in engines.values():
             await engine.dispose()
-        async with owner.begin() as conn:
-            for login in logins.values():
-                await conn.execute(sa.text(f"DROP OWNED BY {login}"))
-                await conn.execute(sa.text(f"DROP ROLE {login}"))
         await owner.dispose()
 
 
@@ -276,6 +268,27 @@ async def test_a_door_that_lies_about_the_right_still_connects_no_first_account(
     await nora.main.once()
     assert (await nora.told(forged))["reason"] == "not_allowed"
     assert (await nora.shown("telegram"))["state"] == "waiting"
+
+
+async def test_a_door_that_forges_whose_account_it_is_changes_nothing(nora: Nora) -> None:
+    """As it can where it still has the login of the tables' owner."""
+    await nora.connect_telegram()
+    nora.answers[OTHER] = Tried("no_answer")
+    seen = (await nora.shown("telegram"))["revision"]
+    given = await nora.give("telegram", OTHER)
+    accepted, forged = str(uuid4()), {"now": "answered", "account": {
+        "key": HERS.key, "name": HERS.name}}
+    await nora.sql("UPDATE managed_operation SET steps = cast(:steps AS jsonb) "
+                   "WHERE operation_id = :id", steps=json.dumps(forged), id=given["id"])
+    await nora.sql("INSERT INTO managed_operation (operation_id, kind, state, snapshot) VALUES "
+                   "(:id, 'accept_account', 'pending', cast(:asked AS jsonb))", id=accepted,
+                   asked=json.dumps({"subject": "telegram", "trying": given["id"],
+                                     "account": HERS.name, "everything": True}))
+    nora.answers[OTHER] = Tried("works", ANOTHER)
+    await nora.main.once()
+    assert (await nora.shown("telegram"))["revision"] == seen
+    [used] = await nora.sql("SELECT operation_id FROM credential WHERE state = 'active'")
+    assert used[0] != given["id"]
 
 
 async def test_another_account_is_refused_also_after_a_disconnect(nora: Nora) -> None:
@@ -377,12 +390,19 @@ async def test_a_disconnect_takes_what_is_being_tried_with_it(nora: Nora) -> Non
 
 
 async def test_the_door_can_ask_and_can_neither_settle_nor_ask_anything_else(nora: Nora) -> None:
+    asked = await nora.give("tavily", VALUE)
     door = nora.connections.reads._engine
+    async with door.begin() as conn:  # what it carries out itself today
+        await conn.execute(sa.text("INSERT INTO managed_operation (operation_id, kind, state) "
+                                   "VALUES ('of-people', 'update_profile', 'pending')"))
     for statement in (
         "INSERT INTO managed_operation (operation_id, kind, state) VALUES ('x', 'disconnect', "
         "'complete')",
-        "UPDATE managed_operation SET state = 'complete'",
-        "SELECT 1 FROM row_history",
+        "UPDATE managed_operation SET state = 'complete' WHERE kind = 'give_credential'",
+        "UPDATE managed_operation SET kind = 'update_profile' WHERE kind = 'give_credential'",
+        "UPDATE managed_operation SET kind = 'disconnect' WHERE operation_id = 'of-people'",
+        "DELETE FROM managed_operation WHERE kind = 'give_credential'",
+        "DELETE FROM row_history",
         "SELECT 1 FROM credential",
         "UPDATE connection SET account_key = '7002'",
         "INSERT INTO host_connection (service) VALUES ('telegram')",
@@ -392,6 +412,7 @@ async def test_the_door_can_ask_and_can_neither_settle_nor_ask_anything_else(nor
             async with door.begin() as conn:
                 await conn.execute(sa.text(statement))
         assert getattr(refused.value.orig, "sqlstate", None) == "42501", statement
+    assert (await nora.told(asked["id"]))["outcome"] == "pending"
 
 
 async def test_asked_again_after_a_lost_reply_it_is_told_and_nothing_is_given_twice(

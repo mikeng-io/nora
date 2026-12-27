@@ -1,0 +1,105 @@
+"""A database login of its own for each process (docs/design/security/credential-custody.md).
+
+Each reads and writes rows. None changes the schema or writes `row_history`, and of the custody
+of outside credentials each has what its part says. The login that migrates is another."""
+
+from __future__ import annotations
+
+import json
+import secrets
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from nora.infra.sql.engine import create_sync_engine
+
+#: Which role of the custody each process has; most have none.
+PROCESSES: dict[str, str | None] = {
+    "main": "nora_credential_opener",
+    "door": "nora_credential_door",
+    "presence": None,
+    "analytics": None,
+    "signal_bridge": None,
+    "discord_bridge": None,
+    "whatsapp_bridge": None,
+    "instagram_bridge": None,
+    "telegram_bridge": None,
+}
+
+#: `nora_process` is what they share. The default privileges are for what later migrations add,
+#: when the login that ran this runs them.
+_RIGHTS = """
+    GRANT USAGE ON SCHEMA public TO nora_process;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO nora_process;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO nora_process;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nora_process;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO nora_process;
+    -- Only the roles of the custody reach these.
+    REVOKE ALL ON connection, credential, credential_event, host_connection FROM nora_process;
+    -- A trigger writes the first with its owner's rights, a migration the second.
+    REVOKE INSERT, UPDATE, DELETE ON row_history, alembic_version FROM nora_process;
+"""
+
+#: The server quotes the names and gets no password, only what it checks one with. The right to
+#: connect is each login's: every database of the server shares the groups. A grant holds its role
+#: until the end, so the roles come last and always in this order.
+_LOGINS = """
+DO $$
+DECLARE
+    login record;
+    role text;
+BEGIN
+    FOR login IN SELECT * FROM jsonb_to_recordset(current_setting('nora.logins')::jsonb)
+                          AS made(name text, checked text, custody text) LOOP
+        EXECUTE format(
+            '%s ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS '
+            'PASSWORD %L',
+            CASE WHEN to_regrole(quote_ident(login.name)) IS NULL THEN 'CREATE' ELSE 'ALTER' END,
+            login.name, login.checked);
+        EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), login.name);
+    END LOOP;
+    FOREACH role IN ARRAY ARRAY['nora_process', 'nora_credential_door', 'nora_credential_opener']
+    LOOP
+        FOR login IN SELECT * FROM jsonb_to_recordset(current_setting('nora.logins')::jsonb)
+                              AS made(name text, checked text, custody text)
+                      WHERE role IN ('nora_process', custody) LOOP
+            EXECUTE format('GRANT %I TO %I', role, login.name);
+        END LOOP;
+    END LOOP;
+END $$
+"""
+
+
+class LoginsExistError(RuntimeError):
+    """The logins are there. New passwords would shut out what runs with the old ones."""
+
+
+def make_process_logins(url: str, *, renew: bool = False) -> dict[str, str]:
+    """Make every login over a connection of the schema's owner who may make roles, and answer each
+    process's database address, with a new password that is kept nowhere."""
+    address = make_url(url)
+    passwords = {process: secrets.token_urlsafe(32) for process in PROCESSES}
+    logins = {process: f"{address.database}_{process}" for process in PROCESSES}
+    engine = create_sync_engine(url)
+    try:
+        with engine.begin() as conn:
+            known = conn.scalars(text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:names)"),
+                                 {"names": list(logins.values())}).all()
+            if known and not renew:
+                raise LoginsExistError(", ".join(sorted(known)))
+            driver: Any = conn.connection.driver_connection
+            made = [{"name": logins[process], "custody": custody,
+                     "checked": driver.pgconn.encrypt_password(
+                         passwords[process].encode(), logins[process].encode(),
+                         b"scram-sha-256").decode()}
+                    for process, custody in PROCESSES.items()]
+            conn.execute(text("SELECT set_config('nora.logins', :made, true)"),
+                         {"made": json.dumps(made)})
+            conn.exec_driver_sql(_RIGHTS)
+            conn.execute(text(_LOGINS))
+    finally:
+        engine.dispose()
+    return {process: address.set(username=logins[process], password=password)
+            .render_as_string(hide_password=False) for process, password in passwords.items()}

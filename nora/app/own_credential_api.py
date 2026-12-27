@@ -39,7 +39,7 @@ class OwnCredentialQuery(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    held: str | None = Field(
+    version: str | None = Field(
         default=None, max_length=128,
         description="The version it runs with, or `host` where it was given one there.")
 
@@ -82,16 +82,19 @@ class OwnCredentials:
                                  value=opened.value.reveal())
 
 
-def own_credentials_route(credentials: OwnCredentials) -> CollectionRoute[OwnCredentialItem]:
-    """Declare it for services alone. One that is registered for no connection finds nothing."""
+def own_credentials_route(
+    credentials: OwnCredentials | None,
+) -> CollectionRoute[OwnCredentialItem]:
+    """Declare it for services alone. One that is registered for no connection finds nothing, and
+    so does each while no credential is taken here."""
 
     async def _list(request: ReadRequest) -> Read[Page[OwnCredentialItem]]:
         now, scope = datetime.now(UTC), Scope(kind=ScopeKind.SELF)
         service, query = request.caller.service, request.params
-        if service is None or service.connection is None:
+        if credentials is None or service is None or service.connection is None:
             return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=now,
                         source=_SOURCE, scope=scope)
-        held = query.held if isinstance(query, OwnCredentialQuery) else None
+        held = query.version if isinstance(query, OwnCredentialQuery) else None
         try:
             item = await credentials.hand(service.connection, held, process=service.name)
         except CredentialError as exc:

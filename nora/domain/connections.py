@@ -61,7 +61,7 @@ class KnownService:
     part: str | None = None
     #: The variables of the host that hold its key.
     host_keys: tuple[str, ...] = ()
-    #: Whether the settings switch on what it is for.
+    #: Whether the settings have her use it now.
     enabled: bool = False
     connects: bool = False
 

@@ -29,7 +29,7 @@ from nora.domain.credentials import (
     SealBrokenError,
     SecretValue,
 )
-from nora.infra.credentials import FileLockingKey, FileMasterKey, make_master_key
+from nora.infra.credentials import FileMasterKey, make_master_key
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
@@ -46,7 +46,7 @@ TABLES = ("connection", "credential", "credential_event")
 
 
 def _key(directory: Path, name: str) -> FileMasterKey:
-    make_master_key(directory / name, directory / f"{name}.pub")
+    make_master_key(directory / name)
     return FileMasterKey.read(directory / name)
 
 
@@ -112,7 +112,7 @@ async def world(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[World]:
         yield World(
             owner, engines["door"], engines["main"], names, key,
             CredentialDoor(engines["door"], instance="nora",
-                           key=FileLockingKey.read(tmp_path / "master.pub")),
+                           key=key.public_half),
             CredentialCustody(engines["main"], instance="nora", keys=[key]))
     finally:
         for engine in engines.values():

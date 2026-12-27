@@ -3,6 +3,7 @@ stand-in for it, and that a call made after a change carries the new one without
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -14,13 +15,16 @@ from aiohttp import web
 from nora.app.composition_models import lane
 from nora.app.composition_readers import search_provider
 from nora.app.connection_trials import trials
+from nora.app.given_keys import outside_custody
 from nora.app.known_services import known_services
+from nora.app.startup import StartupError
 from nora.config import ConfigError, RouteConfig, load
 from nora.config_custody import CustodyConfig
 from nora.config_models import ModelRoute, ProviderConfig
 from nora.config_search import SearchConfig
 from nora.domain.connections import NoOutsideKeyError
 from nora.domain.credentials import SecretValue
+from nora.infra.credentials import make_master_key
 from nora.infra.geocode import GoogleGeocoder
 from nora.infra.routes.client import RouteClient
 from tests.builders import override_config
@@ -38,6 +42,9 @@ class Service:
         self.asked: list[tuple[str, str, Any]] = []
         self.refusal: Callable[[], web.Response] = lambda: web.json_response(
             {"error": f"no such key: {BAD}"}, status=401)
+        self.said: Callable[[], web.Response] = lambda: web.json_response(ANSWER)
+        #: Whether it lists its models to anybody.
+        self.lists_freely = False
 
     @property
     def keys(self) -> list[str]:
@@ -49,10 +56,12 @@ class Service:
                or request.headers.get("x-api-key") or request.headers.get("X-Goog-Api-Key")
                or request.query.get("key", ""))
         self.asked.append((request.path, key, body))
-        if key != GOOD:
+        if key != GOOD and not (self.lists_freely and request.path.endswith("/models")):
             return self.refusal()
         if request.path.endswith("/chat/completions"):
-            return web.json_response(ANSWER)
+            return self.said()
+        if request.path.endswith("/models"):
+            return web.json_response({"object": "list", "data": [{"id": "listed-one"}]})
         return web.json_response({"status": "OK", "results": [], "places": [], "routes": []})
 
 
@@ -70,7 +79,7 @@ def _cfg(example_config: Any, url: str, tmp_path: Path, **more: Any) -> Any:
                  "small": ProviderConfig(base_url=f"{url}/small/v1", headers={"X-App": "nora"},
                                          api_key_env="SMALL_KEY_NOBODY_SET")}
     return override_config(example_config, {
-        "custody": CustodyConfig(instance="nora", public_key_file=tmp_path / "pub",
+        "custody": CustodyConfig(instance="nora", public_key="made-up",
                                  master_key_file=tmp_path / "master"),
         "providers": providers,
         "llm": example_config.llm.model_copy(update={
@@ -135,6 +144,28 @@ async def test_only_an_answer_counts_as_working(
     there.refusal = refusal
     tried = await trials(_cfg(example_config, url, tmp_path))["models.big"](SecretValue(BAD))
     assert (tried.end, len(there.asked)) == (end, 1)
+
+
+@pytest.mark.parametrize("lists_freely", [True, False])
+async def test_a_provider_nothing_is_sent_to_yet_is_listed_and_its_key_is_tried(
+    example_config: Any, service: tuple[Service, str], tmp_path: Path, lists_freely: bool,
+) -> None:
+    there, url = service
+    there.lists_freely = lists_freely
+    cfg = _cfg(example_config, url, tmp_path, model_routes={})
+    [big, small] = [s for s in known_services(cfg) if s.use == "models"]
+    assert (big.id, big.enabled, big.connects) == ("models.big", True, True)
+    assert (small.id, small.enabled, small.connects) == ("models.small", False, True)
+
+    trial = trials(cfg)[small.id]
+    assert (await trial(SecretValue(GOOD))).end == "works"
+    path, _, body = there.asked[-1]
+    assert (path, body["model"]) == ("/small/v1/chat/completions", "listed-one")
+    assert (await trial(SecretValue(BAD))).end == "turned_away"
+    # The first it lists may be one that cannot talk, which says nothing against the key.
+    for status, end in ((400, "works"), (404, "works"), (402, "failed"), (500, "no_answer")):
+        there.said = functools.partial(web.Response, status=status)
+        assert (await trial(SecretValue(GOOD))).end == end
 
 
 async def test_a_service_nobody_answers_at_is_no_answer(
@@ -208,9 +239,28 @@ def test_a_start_needs_the_models_key_at_the_host_unless_it_can_be_given(
     path.write_text(text)
     with pytest.raises(ConfigError, match="OMNIROUTE_API_KEY"):
         load(path)
-    path.write_text(f'{text}\n[custody]\ninstance = "nora"\npublic_key_file = "/run/pub"\n'
+    path.write_text(f'{text}\n[custody]\ninstance = "nora"\npublic_key = "made-up"\n'
                     'master_key_file = "/run/master"\n')
     assert load(path).custody.on
     path.write_text(f'{text}\n[custody]\ninstance = "nora"\n')
-    with pytest.raises(ConfigError, match="needs instance, public_key_file and master_key_file"):
+    with pytest.raises(ConfigError, match="needs instance, public_key and master_key_file"):
         load(path)
+
+
+async def test_a_start_is_refused_where_what_is_given_would_never_open(
+    example_config: Any, tmp_path: Path,
+) -> None:
+    file, other = tmp_path / "master", make_master_key(tmp_path / "other")
+
+    async def refused() -> str:
+        with pytest.raises(StartupError) as why:
+            await outside_custody(override_config(example_config, {"custody": CustodyConfig(
+                instance="nora", public_key=other.text, master_key_file=file)}),
+                None)  # type: ignore[arg-type]  # no database is asked before the keys are right
+        return str(why.value)
+
+    assert "cannot be read" in await refused()
+    make_master_key(file)
+    assert "is not the public half of the master key" in await refused()
+    file.chmod(0o640)
+    assert "must be a file of mode 0600 or 0400" in await refused()

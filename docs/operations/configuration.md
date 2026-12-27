@@ -188,6 +188,55 @@ Redis has one reader, which holds a lock on one connection. The WhatsApp bridge
 closes an idle connection after 10 s. The Instagram bridge keeps one for
 30 minutes unless its own address also says `&pool_max_conn_idle_time=10s`.
 
+## Credentials given while she runs
+
+With `[custody]` the [API](../design/system/connections.md) takes the key of a model provider, of search or of maps,
+and Telegram's bot token, tries it and uses it without a restart. Without `[custody]` nothing changes: the host's files
+hold every credential. **A key the host holds always counts first**, so take it out of `secret.toml` for a given
+one to be used. Nora's own passwords and the other processes' keys stay at the host.
+
+1. **The master key.** Run it inside `nora`, whose user must own the file. It refuses to replace one that is there.
+
+   ```bash
+   docker exec nora uv run --no-sync python -m nora auth master-key /app/state/master-key
+   ```
+
+   Of all containers only `nora` mounts the whole of `state/`. Copy the file to where the backups of the database
+   are not ([backup](backup-and-upgrade.md)). Without it every given credential has to be given again.
+2. **`config.toml`**: `[custody]` as in the example, with the `public_key` that was printed. Nora does not start where the
+   key cannot be read or the two do not belong together.
+3. **The door's own database login**, [below](#a-database-login-for-each-process). Until then the door has every
+   right on the database, and only the seal keeps it from reading a credential.
+4. **Restart `nora` and `public-door` together.**
+
+For Telegram's token also register the bridge as `[api.services.telegram-bridge]`, as in the example. Give the
+bridge the credential `nora auth service` prints as `TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL`, and Nora's private door as
+`TELEGRAM_BRIDGE_CONNECTION_URL`, and leave `TELEGRAM_BOT_TOKEN` empty.
+
+**Another master key.** Write it beside the present one, name it as `master_key_file` with its `public_key`, name
+the present one as `former_key_file`, and restart both. Nora locks every credential anew as she starts and logs how
+many. Then take `former_key_file` out, restart, and delete the old file.
+
+## A database login for each process
+
+Unless told otherwise every process uses the login `nora`, a superuser that owns the tables. This makes one for each
+instead, which reads and writes rows and cannot change the schema. Only the door may add a credential and only `nora` may open one.
+
+```bash
+docker exec nora uv run --no-sync python -m nora auth database-logins
+```
+
+It prints an address for each process once: put the lines under `[credentials]` in `secret.toml`, or in `.env`. A
+process whose line is there uses it from its next start; the others stay as they are. Going back is taking the line out.
+`--renew` makes new passwords for all of them. Both need the owner's address: once `nora` has a login of its own, add
+`-e DATABASE_URL=<the owner's address>` after `exec`.
+
+- **`NORA_MAIN_DATABASE_URL` needs a migration step of its own.** With it Nora cannot migrate at her start. Run
+  `nora migrate` with the owner's address before each release that has a migration, or she does not start. The release wrapper
+  has no such step, so on a host that updates by itself leave this line out.
+- The other processes cannot migrate either. After a release with a migration they restart until `nora` has done it.
+- Commands that repair or import the graph need the owner's address.
+
 ## The public API door
 
 `[api.public]` configures `nora public-door`, a process that serves Nora's public

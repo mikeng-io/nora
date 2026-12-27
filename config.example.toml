@@ -930,5 +930,18 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # quiet_seconds = 30               # a call in which nobody speaks ends after so long
 # longest_seconds = 600
 
+# [custody] — credentials given while Nora runs; off while absent. One the host holds always counts
+# first. How it is switched on: docs/operations/configuration.md «Credentials given while she runs».
+
+# [custody]
+# instance = "nora"                # what each sealed value is bound to; never change it
+
+# public_key = "<printed by nora auth master-key>"
+# master_key_file = "/app/state/master-key"  # former_key_file: the one before, for one start
+
+# [api.services.telegram-bridge]   # contracts = ["system"], collections = ["system.own-credentials"]
+# connection = "telegram"          # it is handed Telegram's token; private_host as above
+# recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
+
 # An audio controller, only where Nora holds the Discord connection herself (mode = "direct"):
 # contracts = ["voice"], kinds = ["voice.playback_event"], and private_host as above.

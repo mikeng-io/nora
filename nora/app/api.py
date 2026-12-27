@@ -324,8 +324,8 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     ]
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
-    if (custody := getattr(deps, "custody", None)) is not None:
-        routes.append(own_credentials_route(custody.own))
+    custody = getattr(deps, "custody", None)
+    routes.append(own_credentials_route(None if custody is None else custody.own))
     return tuple(routes)
 
 

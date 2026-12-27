@@ -65,7 +65,7 @@ class PrivateDoor:
         try:
             async with (
                 aiohttp.ClientSession(timeout=_TIMEOUT) as session,
-                session.get(f"{self.url}{_PATH}", params={"held": held} if held else None,
+                session.get(f"{self.url}{_PATH}", params={"version": held} if held else None,
                             headers={"Authorization": f"Bearer {self.credential}"},
                             allow_redirects=False) as response,
             ):

@@ -142,7 +142,7 @@ class Connecting:
             if asked.state != "answered":  # then somebody has to say that it is meant
                 await self._try(asked, service, name, custody)
         elif asked.kind in (ACCEPT, LEAVE):
-            await self._decide(asked, service, name)
+            await self._decide(asked, service, name, custody)
         else:
             refused = (await self._desk.end_connection(asked, name) if asked.kind == END else
                        await self._desk.set_paused(asked, paused=asked.kind == PAUSE))
@@ -155,30 +155,39 @@ class Connecting:
     ) -> None:
         """Have the service say whether it takes what was given, and whose account it is."""
         await self._desk.come_to(asked, "trying")
+        tried = await self._tried(asked, service, name, custody)
+        if isinstance(tried, str):
+            return await self._told(asked, tried, name)
+        if tried.account is not None and await self._desk.account_on_record(service.id) is None:
+            return await self._desk.come_to(asked, "answered", tried.account)
+        await self._told(asked, await self._desk.put_in_use(asked, name, tried.account), name)
+
+    async def _tried(
+        self, asked: Attempt, service: KnownService, name: str, custody: CredentialCustody,
+    ) -> Tried | ConnectionRefusal:
         try:
             candidate = await custody.open_credential(
                 service.id, name, by=CredentialActor(process="main"), state="candidate")
         except NoCredentialError:
-            return await self._told(asked, "waiting", name)
+            return "waiting"
         except CredentialError as exc:
             log.error("what was given for %s does not open (%s)", service.id, type(exc).__name__)
-            return await self._told(asked, "failed", name)
+            return "failed"
         if candidate.version != asked.id:  # another was there before it, so it was never kept
-            return await self._told(asked, "waiting", name)
+            return "waiting"
         never_log(candidate.value.reveal())
         try:
             tried = await self._trials[service.id](candidate.value)
         except Exception as exc:  # noqa: BLE001 — its text may quote the value; asked once
             log.error("trying %s broke (%s)", service.id, type(exc).__name__)
-            tried = Tried("failed")
-        if tried.end != "works" or (service.names_account and tried.account is None):
-            return await self._told(
-                asked, "failed" if tried.end == "works" else tried.end, name)
-        if tried.account is not None and await self._desk.account_on_record(service.id) is None:
-            return await self._desk.come_to(asked, "answered", tried.account)
-        await self._told(asked, await self._desk.put_in_use(asked, name, tried.account), name)
+            return "failed"
+        if tried.end != "works":
+            return tried.end
+        return "failed" if service.names_account and tried.account is None else tried
 
-    async def _decide(self, asked: Attempt, service: KnownService, name: str) -> None:
+    async def _decide(
+        self, asked: Attempt, service: KnownService, name: str, custody: CredentialCustody,
+    ) -> None:
         """A first account counts once somebody who may choose it said that this one is meant."""
         target = await self._desk.attempt_of(str(asked.asked.get("trying")))
         if (target is None or target.outcome or target.lapsed or target.kind != GIVE
@@ -189,11 +198,15 @@ class Connecting:
             return await self._told(asked, None)
         if asked.asked.get("everything") is not True:
             return await self._told(asked, "not_allowed")
-        account = target.account
-        if target.state != "answered" or account is None or (
-                account.name != asked.asked.get("account")):
+        # The service says once more whose account it is: its answer may be old, and the row it
+        # stands in is no safer than the rights on that table.
+        tried = await self._tried(target, service, name, custody)
+        if isinstance(tried, str):
+            await self._told(target, tried, name)
+            return await self._told(asked, tried)
+        if tried.account is None or tried.account.name != asked.asked.get("account"):
             return await self._told(asked, "no_such_attempt")
-        refused = await self._desk.put_in_use(target, name, account, accepted=asked)
+        refused = await self._desk.put_in_use(target, name, tried.account, accepted=asked)
         if refused is not None:
             await self._told(target, refused, name)
         await self._told(asked, refused)

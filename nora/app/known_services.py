@@ -35,7 +35,7 @@ def known_services(cfg: Config) -> tuple[KnownService, ...]:
     searches = {search.provider, *search.fetch_order} if search.enabled else set()
     hosted = tuple(
         KnownService(name, "search", called, "paste", (KEY,), host_keys=(env,),
-                     enabled=name in searches, connects=here and name in searches)
+                     enabled=name in searches, connects=here)
         for name, called, env in (
             (TAVILY, "Tavily", search.tavily.api_key_env), (EXA, "Exa", search.exa.api_key_env)))
     return (
@@ -56,12 +56,14 @@ def _maps_keys(cfg: Config) -> tuple[str, ...]:
 
 
 def _models(cfg: Config) -> tuple[KnownService, ...]:
-    """The providers her settings send a call to, the one that answers people first."""
+    """Those her settings send a call to, the one that answers people first, then the others."""
     describers = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
-    named = [cfg.llm.provider, *(route.provider for route in cfg.model_routes.values()),
-             *(d.provider for d in describers if d is not None and d.enabled)]
+    used = {name or cfg.llm.provider: None for name in (
+        cfg.llm.provider, *(route.provider for route in cfg.model_routes.values()),
+        *(d.provider for d in describers if d is not None and d.enabled))}
     found = []
-    for name in dict.fromkeys(name or cfg.llm.provider for name in named):
+    # The others can be given a key before one of her jobs is sent there.
+    for name in (*used, *(name for name in cfg.providers if name not in used)):
         endpoint = cfg.providers[name] if name else None
         if endpoint is not None and endpoint.api == BEDROCK:
             continue  # it signs in through AWS and holds no key
@@ -70,12 +72,12 @@ def _models(cfg: Config) -> tuple[KnownService, ...]:
         found.append(KnownService(
             model_service(name), "models", name or urlsplit(url).hostname or "models", "paste",
             (KEY,), part="model" if name == cfg.llm.provider else None, host_keys=(env,),
-            enabled=True, connects=cfg.custody.on))
+            enabled=name in used, connects=cfg.custody.on and bool(url)))
     return tuple(found)
 
 
-def tried_model(cfg: Config, service: str) -> tuple[str, str]:
-    """The address of a model provider, and a model that is asked for there."""
+def tried_model(cfg: Config, service: str) -> tuple[str, str | None]:
+    """The address of a model provider, and a model that is asked for there, if any is yet."""
     for purpose in ("tag", *cfg.model_routes):
         provider = cfg.model_routes.get(purpose, ModelRoute()).provider or cfg.llm.provider
         if model_service(provider) == service:
@@ -85,4 +87,5 @@ def tried_model(cfg: Config, service: str) -> tuple[str, str]:
         describer = cfg.media.describer_for(modality)
         if describer is not None and model_service(describer.provider) == service:
             return cfg.providers[describer.provider].base_url, describer.model
-    raise LookupError(f"nothing asks {service} for a model")
+    return next(p.base_url for name, p in cfg.providers.items()
+                if model_service(name) == service), None

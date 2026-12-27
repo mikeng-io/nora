@@ -121,7 +121,8 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
     assert items["tavily"] == {
         "id": "tavily", "kind": "search", "name": "Tavily", "way": "paste", "asks": ["key"],
         "account": None, "bound": False, "state": "not_set_up", "since": None,
-        "last_written_at": None, "credential": None, "at_host": False, "offers": [],
+        "last_written_at": None, "credential": None, "used": False, "at_host": False,
+        "offers": [],
         "trying": None, "revision": "none"}
     # Nothing is offered while no key seals what would be given.
     assert not any(item["offers"] for item in items.values())

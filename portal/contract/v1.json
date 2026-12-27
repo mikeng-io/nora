@@ -5505,6 +5505,11 @@
       "description": "The id of the operation that is making it now, for `GET management/operations/{id}`.",
       "title": "Trying"
      },
+     "used": {
+      "description": "Whether her settings have her use it now. One that is not used can be given a key first, and then be chosen.",
+      "title": "Used",
+      "type": "boolean"
+     },
      "way": {
       "description": "How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host.",
       "enum": [
@@ -5529,6 +5534,7 @@
      "since",
      "last_written_at",
      "credential",
+     "used",
      "at_host",
      "offers",
      "trying",

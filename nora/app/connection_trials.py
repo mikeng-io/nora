@@ -44,6 +44,8 @@ _SECONDS = 30.0
 _FEW_TOKENS = 16
 #: A place every map knows: what is asked for is only whether the key is taken.
 _ANYWHERE = "Victoria Peak"
+#: A model that is not there or cannot talk, asked with a key that was taken.
+_NOT_OF_THE_KEY = frozenset({400, 404, 422})
 _BOT_TOKEN = re.compile(r"\d{1,20}:[A-Za-z0-9_-]{1,128}")
 
 
@@ -66,6 +68,8 @@ class _Asked:
     headers: Mapping[str, str]
     body: Mapping[str, Any] | None = None
     query: Mapping[str, str] | None = None
+    #: What else says that the key was taken: a refusal of what was asked for.
+    taken: frozenset[int] = frozenset()
 
 
 async def _ask(what: str, asked: _Asked) -> tuple[TrialEnd, Any]:
@@ -89,6 +93,8 @@ async def _ask(what: str, asked: _Asked) -> tuple[TrialEnd, Any]:
         return "turned_away", None
     if status == 429 or status >= 500:
         return "no_answer", None
+    if status in asked.taken:
+        return "works", None
     if status != 200:
         return "failed", None
     try:
@@ -98,21 +104,37 @@ async def _ask(what: str, asked: _Asked) -> tuple[TrialEnd, Any]:
 
 
 async def _model(cfg: Config, service: str, value: SecretValue) -> Tried:
-    """A word of the model that is asked there, since a list of models is given without a key."""
+    """A word of the model that is asked there, since some list their models without a key."""
     address, model = tried_model(cfg, service)
+    address = address.rstrip("/")
     provider = next(
         (p for name, p in cfg.providers.items() if model_service(name) == service), None)
     headers = {**(provider.headers if provider else {}),
                "Authorization": f"Bearer {value.reveal()}"}
     if provider is not None and provider.session_header:
         headers[provider.session_header] = f"ses_{uuid.uuid4().hex}"
+    # Of one nothing is sent to yet a listed model is asked, and any may refuse to talk.
+    taken = _NOT_OF_THE_KEY if model is None else frozenset[int]()
+    if model is None:
+        end, listed = await _ask(service, _Asked(f"{address}/models", headers, taken=taken))
+        if end != "works":
+            return Tried(end)
+        model = _first_model(listed)
     end, answer = await _ask(service, _Asked(
-        f"{address.rstrip('/')}/chat/completions", headers, {
+        f"{address}/chat/completions", headers, {
             "model": model, "max_tokens": _FEW_TOKENS, "stream": False,
-            "messages": [{"role": "user", "content": "Say yes."}]}))
-    if end == "works" and not (isinstance(answer, dict) and answer.get("choices")):
+            "messages": [{"role": "user", "content": "Say yes."}]}, taken=taken))
+    if end == "works" and not (isinstance(answer, dict) and answer.get("choices")) and not (
+            taken and answer is None):
         return Tried("failed")  # such as an error in the body of a 200
     return Tried(end)
+
+
+def _first_model(listed: Any) -> str:
+    models = listed.get("data") if isinstance(listed, dict) else None
+    first = models[0] if isinstance(models, list) and models else None
+    named = first.get("id") if isinstance(first, dict) else None
+    return named if isinstance(named, str) else "any"
 
 
 async def _tavily(cfg: Config, value: SecretValue) -> Tried:

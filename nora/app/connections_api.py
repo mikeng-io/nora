@@ -31,7 +31,7 @@ from nora.domain.connections import KnownService, Offer, ServiceUse, Standing, W
 from nora.domain.credentials import MasterKeyError
 from nora.domain.managed import OutcomeStatus
 from nora.domain.source_health import PartNow
-from nora.infra.credentials import FileLockingKey
+from nora.infra.credentials import PublicHalf
 from nora.infra.sql.connections import ConnectionFacts, SqlConnections
 from nora.infra.sql.credentials import CredentialDoor
 from nora.infra.sql.setup_reads import SqlSetupReads
@@ -106,6 +106,9 @@ class OutsideConnection(BaseModel):
     last_written_at: datetime | None = Field(
         description="When anybody but Nora last wrote in a group there, never in private.")
     credential: CredentialInUse | None = Field(description="Null while there is none.")
+    used: bool = Field(
+        description="Whether her settings have her use it now. One that is not used can be given "
+        "a key first, and then be chosen.")
     at_host: bool = Field(
         description="Whether the host's file holds the credential. It works, and is changed "
         "there.")
@@ -157,7 +160,7 @@ class Connections:
                 asks=list(service.asks), account=fact.account_name,
                 bound=service.names_account and (
                     fact.at_host or fact.account_key is not None),
-                state=state, since=since, at_host=fact.at_host,
+                state=state, since=since, used=service.enabled, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
                 credential=_credential(fact, names),
                 offers=offers_of(
@@ -172,11 +175,11 @@ def door_connections(
 ) -> Connections:
     """The connections as the public door tells and takes them. It holds the public half of a key
     alone; without it, everything still runs and nothing can be given."""
-    sealing, file = None, cfg.custody.public_key_file
-    if file is not None:
+    sealing = None
+    if cfg.custody.on:
         try:
             sealing = CredentialDoor(engine, instance=cfg.custody.instance,
-                                     key=FileLockingKey.read(file))
+                                     key=PublicHalf.parse(cfg.custody.public_key))
         except MasterKeyError as exc:
             log.error("no credential can be given: %s", exc)
     return Connections(known_services(cfg), policy, health, SqlSetupReads(engine),

@@ -80,6 +80,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "setups"): "there is one, and it is the whole list",
     ("presence", "statistics"): "one answer for one person",
+    ("system", "own-credentials"): "one answer for the one connection a service is of",
     ("system", "queues"): "answers the whole list in one page",
     ("files", "media", "marks"): "answers the whole list in one page",
     ("files", "references"): "answers the whole list in one page",

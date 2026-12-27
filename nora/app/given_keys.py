@@ -10,8 +10,14 @@ from typing import TYPE_CHECKING
 
 from nora.app.known_services import known_services
 from nora.app.own_credential_api import OwnCredentials
+from nora.app.startup import StartupError
 from nora.domain.connections import KnownService, NoOutsideKeyError, OutsideKey
-from nora.domain.credentials import CredentialActor, CredentialError, SecretValue
+from nora.domain.credentials import (
+    CredentialActor,
+    CredentialError,
+    MasterKeyError,
+    SecretValue,
+)
 from nora.infra.credentials import FileMasterKey
 from nora.infra.sql.connections import ConnectionDesk
 from nora.infra.sql.credentials import CredentialCustody
@@ -96,9 +102,15 @@ async def outside_custody(cfg: Config, engine: AsyncEngine) -> OutsideCustody | 
     settings = cfg.custody
     if settings.master_key_file is None:
         return None
-    files = [settings.master_key_file, *filter(None, (settings.former_key_file,))]
-    custody = CredentialCustody(
-        engine, instance=settings.instance, keys=[FileMasterKey.read(path) for path in files])
+    try:
+        keys = [FileMasterKey.read(path) for path in (
+            settings.master_key_file, settings.former_key_file) if path is not None]
+    except MasterKeyError as exc:
+        raise StartupError(f"[custody] {exc}") from None
+    if keys[0].public_half.text != settings.public_key:
+        raise StartupError("[custody] public_key is not the public half of the master key: what "
+                           "is given would never open")
+    custody = CredentialCustody(engine, instance=settings.instance, keys=keys)
     if settings.former_key_file is not None:
         log.info("%d credentials were locked anew", await custody.relock_credentials(by=_MAIN))
     desk = ConnectionDesk(engine, custody)

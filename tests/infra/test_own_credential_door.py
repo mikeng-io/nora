@@ -39,6 +39,7 @@ from tests.infra.test_connection_operations_door import (
     OTHER,
     VALUE,
     Nora,
+    logins,  # noqa: F401 — the fixture
     nora,  # noqa: F401 — the fixture
 )
 
@@ -186,6 +187,19 @@ async def test_only_the_service_of_that_connection_is_handed_it(
         told = await private.door().ask(None)
     assert (told.state, told.value) == ("given", VALUE)
     assert VALUE not in repr(told) and VALUE not in caplog.text
+
+
+async def test_where_no_credential_is_taken_the_bridge_that_is_registered_finds_nothing(
+    aiohttp_client: Callable[..., Any],
+) -> None:
+    """And its registration does not keep the door, and so Nora, from starting."""
+    listed = replace(BRIDGE, collections=frozenset({"system.own-credentials"}))
+    credential, recogniser = issue_service_credential()
+    client = await aiohttp_client(build_private_door(
+        routes=(own_credentials_route(None),), metrics=Metrics(), token=OPERATOR,
+        services=Services([(listed, recogniser)])))
+    response = await client.get(PATH, headers={"Authorization": f"Bearer {credential}"})
+    assert (response.status, (await response.json())["outcome"]) == (200, "nothing_found")
 
 
 async def test_a_bridge_with_the_hosts_token_says_so_and_nothing_is_given_beside_it(
