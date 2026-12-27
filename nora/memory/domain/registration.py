@@ -231,6 +231,7 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "managed_operation": "operational",
     "managed_person": "operational",
     "managed_scoped_name": "operational",
+    "setting": "operational",
     "media_objects": "blob storage",
     "memo": "legacy",
     "memo_revision": "legacy",

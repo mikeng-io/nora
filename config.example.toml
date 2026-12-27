@@ -3,6 +3,11 @@
 identity_file = "identity.toml"
 policy_file = "policy.toml"   # who may talk to her, and where; see policy.example.toml
 
+# Where the declared settings are held: this file, or her database once `nora settings import` has
+# brought them in. Every other key stays here (docs/operations/configuration.md).
+[settings]
+source = "file"
+
 [agent]
 name = "nora"
 

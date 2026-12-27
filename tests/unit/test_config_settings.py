@@ -1,0 +1,207 @@
+"""How a declared setting is described, and how stored values and the file become one `Config`."""
+
+from __future__ import annotations
+
+import tomllib
+from pathlib import Path
+
+import pytest
+import tomlkit
+
+from nora import config_settings
+from nora.config import ConfigError, load
+from nora.config_settings import SETTINGS, Setting, build, in_two_places, read_file
+
+
+def _held_in_database(path: Path, *taken_out: str) -> None:
+    """The file switched to the database, without the declared settings and these keys."""
+    data = tomllib.loads(path.read_text("utf-8"))
+    data["settings"] = {"source": "database"}
+    for name in (*SETTINGS, *taken_out):
+        *tables, key = name.split(".")
+        table = data
+        for part in tables:
+            table = table.get(part, {})
+        table.pop(key, None)
+    path.write_text(tomlkit.dumps(data), "utf-8")
+
+
+@pytest.fixture
+def rows(monkeypatch):
+    """What the database is taken to hold; the reading itself has a test against PostgreSQL."""
+    held: dict[str, object] = {
+        "llm.model": "stored/model", "media.describe.image.model": "stored/eyes"}
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://generated@db/generated")
+    monkeypatch.setattr("nora.infra.sql.settings.read_settings", lambda url: held)
+    return held
+
+
+def test_every_declaration_takes_its_type_and_default_from_the_config_model():
+    assert {name: (one.kind, one.default) for name, one in SETTINGS.items()} == {
+        "llm.provider": ("text", ""), "llm.model": ("text", None),
+        "llm.reasoning_effort": ("text", "low"),
+        "cognition.timezone": ("text", "Asia/Hong_Kong"),
+        "cognition.quiet_seconds": ("number", 1800.0),
+        "heartbeat.enabled": ("flag", False), "search.enabled": ("flag", False),
+        "search.provider": ("text", "tavily"), "social.enabled": ("flag", False),
+        "presence.enabled": ("flag", False), "media.describe.image.model": ("text", ""),
+        "image_gen.enabled": ("flag", False), "speech.stt.enabled": ("flag", False),
+        "speech.tts.enabled": ("flag", False), "speech.tts.voice": ("text", ""),
+    }
+    assert SETTINGS["search.provider"].choices == ("tavily", "exa")
+    assert "high" in SETTINGS["llm.reasoning_effort"].choices
+    assert SETTINGS["cognition.quiet_seconds"].bounds == {"ge": 0}
+    assert all(one.says and one.area for one in SETTINGS.values())
+
+
+def test_no_setting_is_an_address_a_credential_or_a_guard_on_trust():
+    kept_out = ("_env", "url", "endpoint", "header", "headers", "arn", "socket", "path", "dir")
+    assert not [name for name in SETTINGS if name.split(".")[-1].endswith(kept_out)]
+    assert not {name.split(".")[0] for name in SETTINGS} & {
+        "providers", "identity", "api", "doctrine", "content_checks", "computer", "store"}
+
+
+def test_with_the_file_as_source_the_database_is_never_asked(example_config_path, monkeypatch):
+    def asked(url: str):
+        raise AssertionError("the database was asked")
+
+    monkeypatch.setattr("nora.infra.sql.settings.read_settings", asked)
+    with_key = load(example_config_path, require_secrets=False)
+    text = example_config_path.read_text("utf-8")
+    example_config_path.write_text(text.replace('[settings]\nsource = "file"\n', "", 1), "utf-8")
+    assert load(example_config_path, require_secrets=False) == with_key
+    _held_in_database(example_config_path)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://generated@db/generated")
+    with pytest.raises(AssertionError, match="was asked"):
+        load(example_config_path, require_secrets=False)
+
+
+def test_another_word_for_the_source_stops_the_start(example_config_path):
+    text = example_config_path.read_text("utf-8")
+    example_config_path.write_text(text.replace('source = "file"', 'source = "databse"'), "utf-8")
+    with pytest.raises(ConfigError, match=r"settings\.source"):
+        load(example_config_path, require_secrets=False)
+
+
+def test_stored_values_take_the_place_of_the_defaults(example_config_path, rows):
+    _held_in_database(example_config_path)
+    rows["cognition.quiet_seconds"] = 900
+    cfg = load(example_config_path, require_secrets=False)
+    assert (cfg.llm.model, cfg.cognition.quiet_seconds) == ("stored/model", 900.0)
+    assert cfg.llm.reasoning_effort == "low"
+
+
+def test_a_setting_that_stands_in_both_places_stops_the_start_by_its_name(
+    example_config_path, rows,
+):
+    data = tomllib.loads(example_config_path.read_text("utf-8"))
+    data["settings"] = {"source": "database"}
+    rows |= {name: value for name, setting in SETTINGS.items()
+             if (value := setting.in_file(data)) is not None}
+    example_config_path.write_text(tomlkit.dumps(data), "utf-8")
+    assert load(example_config_path, require_secrets=False).llm.model == rows["llm.model"]
+    rows["llm.model"] = "stored/other"
+    del rows["search.enabled"]
+    data["search"]["enabled"] = True
+    example_config_path.write_text(tomlkit.dumps(data), "utf-8")
+    with pytest.raises(ConfigError) as stopped:
+        load(example_config_path, require_secrets=False)
+    said = str(stopped.value)
+    assert "llm.model, search.enabled" in said
+    assert "stored/other" not in said and str(data["llm"]["model"]) not in said
+
+
+@pytest.mark.parametrize(("name", "stored"), [
+    ("cognition.quiet_seconds", -1), ("cognition.quiet_seconds", "900"),
+    ("cognition.timezone", "Nowhere/Generated"), ("search.provider", "generated"),
+    ("search.enabled", 1), ("llm.reasoning_effort", "very"),
+])
+def test_a_stored_value_the_release_does_not_allow_is_reported_and_the_default_holds(
+    example_config_path, rows, caplog, name, stored,
+):
+    _held_in_database(example_config_path)
+    rows[name] = stored
+    whole = load(example_config_path, require_secrets=False)
+    for part in SETTINGS[name].path:
+        whole = getattr(whole, part)
+    assert whole == SETTINGS[name].default
+    assert name in caplog.text
+
+
+def test_what_a_setting_guards_stays_shut_while_its_stored_value_is_not_allowed(
+    example_config_path, monkeypatch,
+):
+    # Its default is open, so that shut and default can be told apart.
+    guard = Setting("engagement.reactions.enabled", "generated", "generated", shut=False)
+    monkeypatch.setattr(config_settings, "SETTINGS", {guard.name: guard})
+    data, base = read_file(example_config_path), example_config_path.parent
+    assert guard.default is True
+    assert build(data, base, {}).config.engagement.reactions.enabled is True
+    built = build(data, base, {guard.name: "yes"})
+    assert built.refused == {guard.name}
+    assert built.config.engagement.reactions.enabled is False
+
+
+def test_a_stored_name_the_release_does_not_know_is_reported_and_not_used(
+    example_config_path, rows, caplog,
+):
+    _held_in_database(example_config_path)
+    rows["llm.base_url"] = "https://generated.invalid"
+    cfg = load(example_config_path, require_secrets=False)
+    assert "generated.invalid" not in cfg.llm.base_url
+    assert "llm.base_url" in caplog.text and "generated.invalid" not in caplog.text
+
+
+def test_a_model_named_alone_does_not_switch_picture_reading_off(example_config_path):
+    data = read_file(example_config_path)
+    del data["media"]["describe"]
+    built = build(data, example_config_path.parent, {
+        "llm.model": "stored/model", "media.describe.image.model": "stored/eyes"})
+    image = built.config.media.describe.image
+    assert (image.model, image.enabled) == ("stored/eyes", True)
+
+
+def test_a_required_setting_that_is_nowhere_stops_the_start(example_config_path, rows):
+    _held_in_database(example_config_path)
+    del rows["llm.model"]
+    with pytest.raises(ConfigError, match=r"llm\.model"):
+        load(example_config_path, require_secrets=False)
+
+
+def test_a_database_that_cannot_be_read_stops_the_start_and_quotes_no_address(
+    example_config_path, monkeypatch,
+):
+    from sqlalchemy.exc import OperationalError
+
+    def broken(url: str):
+        raise OperationalError(f"connect {url}", None, Exception(url))
+
+    _held_in_database(example_config_path)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    with pytest.raises(ConfigError, match=r"\[store\] database_url_env names is not set"):
+        load(example_config_path, require_secrets=False)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://generated:hidden@db/generated")
+    monkeypatch.setattr("nora.infra.sql.settings.read_settings", broken)
+    with pytest.raises(ConfigError) as stopped:
+        load(example_config_path, require_secrets=False)
+    assert "cannot be read" in str(stopped.value) and "hidden" not in str(stopped.value)
+
+
+def test_an_address_written_where_a_variables_name_belongs_is_not_printed(
+    example_config_path, rows,
+):
+    _held_in_database(example_config_path)
+    data = tomllib.loads(example_config_path.read_text("utf-8"))
+    data.setdefault("store", {})["database_url_env"] = "postgresql://generated:hidden@db/generated"
+    example_config_path.write_text(tomlkit.dumps(data), "utf-8")
+    with pytest.raises(ConfigError, match="database_url_env") as stopped:
+        load(example_config_path, require_secrets=False)
+    assert "hidden" not in str(stopped.value)
+
+
+def test_a_key_at_its_default_in_the_file_is_no_second_place(example_config_path):
+    data = read_file(example_config_path)
+    data["search"]["enabled"] = False
+    assert "search.enabled" not in in_two_places(data, {})
+    data["search"]["enabled"] = True
+    assert "search.enabled" in in_two_places(data, {})

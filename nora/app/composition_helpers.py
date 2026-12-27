@@ -8,6 +8,7 @@ from openai.types.shared.reasoning_effort import ReasoningEffort
 
 from nora.app.startup import StartupError
 from nora.config import Config
+from nora.config_models import REASONING_EFFORTS
 from nora.domain.ports import RosterSource
 from nora.engagement.self_presence import PresenceReader
 from nora.platform.discord.adapter import DiscordAdapter
@@ -16,14 +17,6 @@ from nora.platform.registry import AdapterRegistry
 from nora.policy import Policy
 
 """Small pure helpers the composition root's steps share."""
-
-
-_REASONING_EFFORTS: frozenset[str] = frozenset(
-    {"none", "minimal", "low", "medium", "high", "xhigh", "max"}
-)
-
-
-
 
 
 def _presence_reader(
@@ -51,10 +44,10 @@ def _presence_reader(
 def _reasoning_effort(value: str, *, source: str)-> ReasoningEffort:
 
     """Narrow a config string to the provider's closed set, or refuse to start."""
-    if value not in _REASONING_EFFORTS:
+    if value not in REASONING_EFFORTS:
         raise StartupError(
             f"{source} = {value!r} is not a reasoning effort the provider "
-            f"accepts ({', '.join(sorted(_REASONING_EFFORTS))}) — refusing to "
+            f"accepts ({', '.join(sorted(REASONING_EFFORTS))}) — refusing to "
             f"start rather than failing on the first call that uses it"
         )
     return cast(ReasoningEffort, value)

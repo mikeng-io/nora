@@ -460,6 +460,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
@@ -864,6 +865,8 @@ ADD CONSTRAINT room_unit_fkey FOREIGN KEY (unit_key) REFERENCES public.unit(key)
 ADD CONSTRAINT room_unit_label_key UNIQUE (unit_key, label);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
 ADD CONSTRAINT self_tension_pkey PRIMARY KEY (id);
+ADD CONSTRAINT setting_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id) ON DELETE RESTRICT;
+ADD CONSTRAINT setting_pkey PRIMARY KEY (name);
 ADD CONSTRAINT small_copy_pkey PRIMARY KEY (original_sha256);
 ADD CONSTRAINT social_item_count_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_pkey PRIMARY KEY (id);
@@ -1402,6 +1405,8 @@ ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
 ALTER TABLE ONLY public.row_history
 ALTER TABLE ONLY public.self_tension
+ALTER TABLE ONLY public.setting
+ALTER TABLE ONLY public.setting
 ALTER TABLE ONLY public.small_copy
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
@@ -2418,6 +2423,8 @@ CONSTRAINT ck_self_tension_names_its_writer CHECK ((length(btrim(established_by)
 CONSTRAINT ck_self_tension_quotes_the_law CHECK ((length(btrim(doctrine_text)) > 0)),
 CONSTRAINT ck_self_tension_says_what_it_would CHECK ((length(btrim(would_have_said)) > 0)),
 CONSTRAINT ck_self_tension_source CHECK ((source = ANY (ARRAY['lesson'::text, 'skill'::text])))
+CONSTRAINT ck_setting_name CHECK ((btrim(name) <> ''::text)),
+CONSTRAINT ck_setting_one_value CHECK ((num_nonnulls(text_value, number_value, flag_value) = 1))
 CONSTRAINT ck_small_copy_attempts CHECK ((attempts >= 0)),
 CONSTRAINT ck_small_copy_measured CHECK (((small_sha256 IS NULL) OR ((width > 0) AND (height > 0) AND (original_width > 0) AND (original_height > 0)))),
 CONSTRAINT ck_small_copy_names_its_bytes CHECK (((state = 'failed'::text) = (small_sha256 IS NULL))),
@@ -3196,6 +3203,7 @@ CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
 CREATE TABLE public.self_tension (
+CREATE TABLE public.setting (
 CREATE TABLE public.small_copy (
 CREATE TABLE public.social_item (
 CREATE TABLE public.social_item_count (
@@ -3373,6 +3381,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollu
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_response FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_tie FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.room FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.setting FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('name');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_item FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_item_count FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_item_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -3477,6 +3486,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_outing
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_response FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_tie FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.room FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.setting FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.space FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing_commitment FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -5610,6 +5620,7 @@ first_seen_ts bigint NOT NULL,
 first_ts bigint NOT NULL,
 fix_count integer,
 fix_count integer,
+flag_value boolean,
 fold_count integer DEFAULT 0 NOT NULL,
 fold_count integer NOT NULL,
 follows integer DEFAULT 0,
@@ -6335,6 +6346,7 @@ name text NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
+name text NOT NULL,
 name text,
 name text,
 name text,
@@ -6390,6 +6402,7 @@ now_playing_title text,
 nullif(current_setting('nora.graph_notices_' || p_kind, true), ''), ','), '{}')
 nullif(p_object->'provenance'->>'media_caveat', '') AS caveat
 number bigint NOT NULL,
+number_value numeric,
 object text NOT NULL,
 object_entity_id uuid,
 object_literal text NOT NULL,
@@ -6529,6 +6542,7 @@ opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
 operation text NOT NULL,
+operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
@@ -7930,6 +7944,7 @@ text text NOT NULL,
 text text NOT NULL,
 text text NOT NULL,
 text text NOT NULL,
+text_value text,
 thread text DEFAULT ''::text NOT NULL,
 thread text DEFAULT ''::text NOT NULL,
 through_ms bigint DEFAULT 0 NOT NULL,

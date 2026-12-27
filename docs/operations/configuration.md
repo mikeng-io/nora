@@ -62,6 +62,49 @@ load it; host precedence is process environment, then legacy `.env`, then secret
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
 
+## Settings in the database
+
+`[settings] source` says where the declared settings are held: `file`, the default, or
+`database`. They are listed with their meaning in `nora/config_settings.py`: her main model and
+how much she thinks, the time zone, the quiet before she reflects, search, voice, pictures, and
+whether she reads social networks, follows positions or speaks up by herself. Every other key
+stays in `config.toml`, whatever `source` says. An installation on AWS stays on `file`.
+
+To move an installation:
+
+1. On a release host, update the installed `komodo_deploy.py` first, as [below](#host-migration-and-installed-files). An older
+   one refuses every release of a host whose file no longer names the settings.
+2. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
+   none. A second import changes nothing. A setting that the file does not name stays as it is in
+   the database, one from an earlier import too.
+3. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
+   some do, and 1 when it could not compare. Go on only at 0: that also finds a value stored
+   earlier which the file no longer names. One that this release does not declare is reported too:
+   nothing reads it.
+4. Set `source = "database"`, take the declared settings out of the file and start again. One left
+   there with the stored value does no harm. With another value the start is refused, and the
+   message names the keys.
+
+To go back, put the settings into the file again and set `source = "file"`.
+
+A process reads them once, at its start. A value that the running release no longer allows is
+logged by its name and the default holds, or, for a setting that guards something, the value that
+keeps it shut. A database that cannot be read stops the start.
+
+`nora config validate`, `nora migrate`, the checks before a release, the bridges, the Telegram
+receiver and the call host read the file alone. None of them uses a declared setting, and in
+`database` mode they leave out each rule that asks for one, such as that `[social.linkedin]` needs
+`[social] enabled`. So a change of the file that goes against a stored setting passes there and is
+refused by Nora's start. Two more things are found only there:
+
+- where the file still has `[llm] base_url` and names no provider, the release check does not ask
+  for the main model's key, because it cannot know who answers it;
+- a stored value that goes against the other keys under the rules of a new release, such as a
+  provider that no longer fits. The release passes its checks, and Nora stops at her start.
+
+`nora config set` refuses a declared setting in that mode, and `unset`
+takes it out of the file alone.
+
 ## File access
 
 A room or server's `persons` lists its users. Use `"*"` to allow anyone to

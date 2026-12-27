@@ -57,6 +57,7 @@ _CLOCKLESS = {
     "graph_media_revocation_candidates",  # Derived candidate deny keys.
     "graph_replay_receipt_input",  # Membership of a timestamped receipt.
     "resource_channel_observation",  # Existence and updates from row history.
+    "setting",  # The same.
     # The registry's tables: likewise.
     "resource", "unit", "space", "room", "platform_address", "tool_permit",
     "resource_tree",  # A view of three of them.
