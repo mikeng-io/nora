@@ -411,8 +411,9 @@ the instance goes too, so somebody may have to be let in again.
 
    ```bash
    OLDER="ghcr.io/mikeng-io/nora-nora@sha256:..."
-   export BACK_TO="$(docker run --rm --network none --entrypoint /app/.venv/bin/python "$OLDER" -c \
+   BACK_TO="$(docker run --rm --network none --entrypoint /app/.venv/bin/python "$OLDER" -c \
      'from nora.infra.sql.migrations_runner import head_revision; print(head_revision())')"
+   [ -n "$BACK_TO" ] && export BACK_TO || echo "STOP: \$OLDER did not name its last migration"
    export DATABASE_URL="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' nora | sed -n 's/^DATABASE_URL=//p')"
    docker run --rm -i --network container:nora-db-1 -e DATABASE_URL -e BACK_TO \
      --entrypoint /app/.venv/bin/python "$(docker inspect -f '{{.Image}}' nora)" - <<'PY'
