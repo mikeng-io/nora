@@ -96,8 +96,12 @@ To tell "quiet" from "broken":
 
    **`platforms.<name>.state`** is the platform's liveness (`live`, `degraded`,
    `not_set_up`, `disabled`; also `nora_platform_state{platform,state}`). `not_set_up` is a bridge
-   that waits for its credential or account: no fault. Nora asks it again every 15 s, and `/health`
-   is `200` when nothing is set up. A platform whose
+   that waits for its credential or account, on a platform that never was up: no fault. Nora asks it
+   again every 15 s, and `/health` is `200` when nothing is set up. A platform that **was** up and is
+   told it has no credential any more (a lost session folder, a deleted `cookies.json`, a token or
+   `SIGNAL_ACCOUNT` gone from `.env`) is a fault: `degraded`, signed out, `detail` `account_lost`
+   (`account_unread` where her record could not be read). It stays so until somebody connects it
+   again or switches the platform off. A platform whose
    identity could not be resolved (a logged-out or still-starting bridge) is
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
@@ -391,7 +395,7 @@ cannot be listed; the file is refused.
 |---|---|---|
 | WhatsApp protocol update | bridge reconnect loop / messages stop | bump the Baileys pin in deploy/whatsapp-bridge/package.json, rebuild, re-pair if the session was invalidated |
 | Phone offline >~14 days (operational lore, not an SLA) | device unlinked | re-pair with the command above |
-| Session dir lost | the bridge's `sign-in` is `not_set_up`, and Nora's `/health` has `whatsapp` as `not_set_up` (no `503` for it) | re-pair (no data loss) |
+| Session dir lost | the bridge's `sign-in` is `not_set_up`; Nora's `/health` has `whatsapp` degraded with `detail` `account_lost`, and Status tells it as signed out | re-pair (no data loss) |
 | Session corrupt | the bridge's `sign-in` is `signed_out` once WhatsApp refuses it | re-pair (no data loss) |
 | Account restricted (ban) | login throttled/rejected | stop using the number; evaluate cause (docs/design/platform/whatsapp.md, posture) |
 | Network blip | transient disconnect | self-heals; the bridge reconnects with backoff |
