@@ -35,11 +35,10 @@ becomes a method of the shell runtime.
 
 ## Scope
 
-- **A group's computer belongs to its unit.** The unit is the read boundary
-  ([boundaries](../cognition/boundaries.md)), so work started in one platform's room resumes from
-  another room of the same unit, and two units never share a workspace even when their members
-  overlap. A room that needs privacy from its unit belongs in its own unit; no per-room file filter
-  exists.
+- **A group's computer belongs to its unit.** Two units never share one, even when their members
+  overlap. What was made on it keeps the room it was made for as its
+  [source](../principles.md#one-check): work started in one room is found, resumed and read from
+  another only where everybody there is among the first room's people.
 - **A private DM has its own scope,** bound by its [direct room](../identity/direct-messages.md), and is never reachable
   from a group's computer.
 - **An eval scope belongs to one evaluation run.** It uses the reserved eight-hex prefix
@@ -49,9 +48,10 @@ becomes a method of the shell runtime.
 - **Scope is resolved once, by code, from the admitted turn or job,** and carried through every
   call, handle, file path, tab and process. The model never names a scope, an owner or an endpoint.
   An unknown, conflicting or revoked scope is unavailable, with no shared fallback.
-- **Origin is provenance, never a grant.** Audit and sessions keep the room, actor and tag that
-  started work; reading a unit's sessions or files from another room of the unit depends on the
-  unit, not on the room that began it.
+- **Sessions and files keep the room, actor and tag that started them.** The room is their source;
+  the actor and the tag are provenance and grant nothing. Code that runs on the computer can read
+  all of its files, so what may be put before Nora is decided when she reads a session, a file or a
+  result, not on the computer.
 - **Reassigning a room to another unit moves no workspace.** That is an explicit operator data move.
 
 ## Invariants

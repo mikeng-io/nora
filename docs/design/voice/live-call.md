@@ -98,7 +98,8 @@ is told whenever who is there has changed. The talk never waits for it.
 - **Knowing is not announcing.** She speaks as anybody does who sees a friend come in, and
   reads out no list.
 - **A face settles nothing.** It proves neither who speaks nor whose call it is. That
-  somebody else is there may make her more careful in what she says, and never freer.
+  somebody else is there never makes her freer. A caller chooses where they take a call, so what the
+  call may use is theirs, as in any private chat.
 - **The caller may say that a face is theirs**, by a press on the page while one is in view whom
   she does not know, as far as they may be recognised themselves. She then knows them by it until the
   call ends. It is their word and proves nothing, it is never set on a face that may be somebody

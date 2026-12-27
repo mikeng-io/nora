@@ -78,7 +78,7 @@ group rooms. An unknown id and an id in another unit receive the same refusal.
 - The source and destination must have distinct room ids. Two rooms on the
   same platform can relay between each other.
 - **The trust boundary does not move.** The sender must resolve to an identity, both
-  rooms must share a unit, the asker must be admitted in the destination and the
+  rooms must share a unit, the asker must be among the people of both and the
   text passes the egress guards. Choosing among the unit's rooms changes which
   admitted room receives it, never whether a room is admitted. The reply
   identifies the destination of a confirmed send.
@@ -102,8 +102,8 @@ so the prompt and the tools cannot disagree about which rooms exist.
   unknown, never up. An unreadable directory, roster or record is unavailable,
   never zero members, zero activity or an empty history.
 - **Listing and reading are two disclosure levels.** Listing returns each room's
-  id, network, transport state, roster count where readable, and human activity,
-  with no message text or member names. Reading takes a room id and returns what
+  id, network and transport state, and its roster count and human activity only where everybody
+  present is among its people, with no message text or member names. Reading takes a room id and returns what
   people said there under the same disclosure rules as the current transcript.
   Another unit's room and an unknown one read the same.
 - Activity comes from the record, not from a capped transcript, and counts human

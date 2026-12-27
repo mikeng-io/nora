@@ -47,20 +47,21 @@ people's responses to her acts, never only her own earlier words. Her three
 Who may know what is decided by the [golden principles](../principles.md), with their
 [one check](../principles.md#one-check). This section holds what they mean for the graph.
 
-- The **unit** is the read boundary. Two rooms that must not share what is
-  said belong to different units.
+- The **unit** is the outer read boundary: nothing is read across it. Inside it, the rooms a
+  row came from decide.
 - The **origin room** binds where an act about a row lands. A named room that does not
   resolve is refused, and so is a delivery without one; neither is redirected.
 - **Nora keeps nothing from those who may know it.** The people of a room share all that comes
-  from it; beyond the exposure below, no rule hides a row from one of them. Something that must be kept from a member
+  from it. Only exposure, what somebody asked her to forget, disputed or opted out of, and what
+  is held about another person on a [member's pages](query-engine.md#authority) limit it further. Something that must be kept from a member
   does not belong with her in that room.
 - **A row shows where all of its evidence may show.** A row drawn from rooms that share no
   such place shows in none, though a pass over the unit still reads it. A row with no origin
   room belongs to the unit and says so by the sources it names: it shows in every room of the
   unit those allow. A row with an origin room and no stated source has that room for its
-  source. The one thing that crosses by choice is a
-  [document](../documents/lifecycle.md#owner-and-audience) someone in its room shared with
-  the unit.
+  source. What crosses because somebody asked is a
+  [document](../documents/lifecycle.md#owner-and-audience) shared with the unit, a
+  [relay](../identity/rooms.md#addressing-and-relay) and a matter changed on request, below.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
   internal rows without sharing them, but for the account of a
@@ -78,12 +79,12 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   unit**, sealed to everyone but its identity. It reads that unit's understanding
   through the one check and reads no affiliate unit. Neither its raw items nor a row
   citing them, a claim or what became of a job among them, is put before a model or shown
-  anywhere but in its holder's own direct rooms, the [portal
-  room](../identity/direct-messages.md#the-portal-room) included. There its origin adds no
+  to anybody but its holder: in their own direct rooms, the [portal
+  room](../identity/direct-messages.md#the-portal-room) included, and on their own pages. There its origin adds no
   mark, and its exposure still may, except for a fact, trait or guess about the holder
   alone, which is theirs to hear there and goes to no outside service. On the portal a claim
   resting on presence is shown only when the presence is its owner's alone. A pass over a
-  direct room changes no row that shows outside it.
+  direct room changes no row that shows outside it, but for a matter its holder asked to change, next.
 - **A room's own matter changed on request stays in its room.** When a person who may
   speak in a room asks Nora in their portal room to revise, drop or close an intention
   of that room, the change keeps the room, the audience and the exposure the intention
