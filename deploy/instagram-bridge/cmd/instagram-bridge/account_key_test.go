@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -26,13 +27,29 @@ func paste(t *testing.T, session string) {
 }
 
 func TestACredentialWithoutAnAccountKeyIsRefused(t *testing.T) {
-	for _, key := range []string{"", "default"} {
-		session := given(t, key)
-		paste(t, session)
-		if code := run([]string{"--port", "0", "--session", session}, nil); code != 2 {
-			t.Errorf("account key %q beside a credential ran (exit %d)", key, code)
-		}
+	session := given(t, "")
+	paste(t, session)
+	if code := run([]string{"--port", "0", "--session", session}, nil); code != 2 {
+		t.Errorf("no account key beside a credential ran (exit %d)", code)
 	}
+}
+
+// Nora reads the stream named "default" where her settings name none.
+func TestTheKeyDefaultRunsWithACredential(t *testing.T) {
+	session := given(t, "default")
+	paste(t, session)
+	ended := make(chan int, 1)
+	go func() { ended <- run([]string{"--port", "0", "--session", session}, nil) }()
+
+	select {
+	case code := <-ended:
+		t.Fatalf("it did not run (exit %d)", code)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil { // as compose stops it
+		t.Fatal(err)
+	}
+	<-ended
 }
 
 func TestWithoutACredentialItWaitsForNoKeyAndEndsWhenOneIsGiven(t *testing.T) {

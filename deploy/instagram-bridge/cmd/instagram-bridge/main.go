@@ -87,12 +87,13 @@ func run(args []string, instead *standIn) int {
 		slog.Error("NORA_BRIDGE_TOKEN is not set: the social addresses answer nobody")
 	}
 	store := session.Store{Dir: *sessionDir}
-	// Never empty or "default" once a credential is there: what is received would go to a stream
-	// nobody reads. Without one nothing is received, so the bridge may wait without the key.
+	// Never empty once a credential is there: what is received would go to a stream nobody reads.
+	// Without one nothing is received, so the bridge may wait without the key. "default" is a key
+	// like any other: it is what Nora reads where her settings name none.
 	accountKey := envStr("NORA_BRIDGE_ACCOUNT_KEY", "")
-	noAccountKey := accountKey == "" || accountKey == "default"
+	noAccountKey := accountKey == ""
 	if noAccountKey && store.HasCredential() {
-		slog.Error(`NORA_BRIDGE_ACCOUNT_KEY is not set, or is "default", and a credential is here; refusing to start`)
+		slog.Error("NORA_BRIDGE_ACCOUNT_KEY is not set and a credential is here; refusing to start")
 		return 2
 	}
 	self, _ := store.LoadSelf()
