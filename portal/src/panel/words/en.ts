@@ -390,22 +390,6 @@ export const en = {
   "set.noKeys": "She lacks a key that she would need to start with this.",
   "set.toKeys": "Look at her connections",
   "set.runsUntold": "What runs now isn't known until Nora has started again. What is shown is what is set.",
-  "rule.provider": "The file on Nora's own machine has no provider of this name.",
-  "rule.needsProvider": "She needs a model provider.",
-  "rule.needsModel": "She needs a main model.",
-  "rule.route": "The file on Nora's own machine sends one of her jobs to a provider without saying which model.",
-  "rule.looking": "Looking at pictures is switched on and needs a model.",
-  "rule.media": "The provider doesn't take the pictures, sound or videos it would get.",
-  "rule.kind": "Something that is switched on doesn't run at this kind of provider.",
-  "rule.social": "The file on Nora's own machine switches on a network that needs “Read social networks”.",
-  "rule.check": "A model may not check what it wrote itself.",
-  "rule.model": "The provider has no model of this name.",
-  "rule.longer": "The provider knows this model by a longer name.",
-  "rule.region": "The provider doesn't offer this model in its region.",
-  "rule.effort": "The model doesn't think this much or this little.",
-  "rule.tools": "The model can't think this much and use her tools.",
-  "rule.long": "The model doesn't take answers as long as the file on Nora's own machine allows.",
-  "rule.temperature": "The model doesn't take the temperature that the file on Nora's own machine gives.",
 
   "doctrine.since": "since {when}",
   "how.notYet": "Nora can't answer anybody yet. Her set-up isn't finished.",
@@ -423,4 +407,8 @@ export const en = {
   "did.failedOnly": "Failed only",
   "did.filters": "Filters",
   "did.filtersOn": "Filters ({count})",
+
+  "dash.missingBefore": "Some of the days before is missing: calls without a price, or whose provider gave no numbers.",
+
+  "set.everyStart": "It counts once all of Nora's services are started again. Until then she runs as she does now.",
 };

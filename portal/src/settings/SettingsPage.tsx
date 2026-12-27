@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Braces, FastForward, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, UsersRound, Utensils, WifiOff, Wind } from "lucide-react";
+import { Braces, FastForward, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Milestone, Moon, RadioTower, SlidersHorizontal, SunMoon, UsersRound, Utensils, WifiOff, Wind } from "lucide-react";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -79,13 +79,17 @@ const AFTER = {
   "zh-Hant-HK": ["控制台的下一個變更", "只影響一次，例如儲存設定時。", "順利完成", "有人搶先更改", "Nora 需要一點時間", "Nora 一直沒有處理"],
   "zh-Hans": ["控制台的下一个变更", "只影响一次，例如保存设置时。", "顺利完成", "有人抢先更改", "Nora 需要一点时间", "Nora 一直没有处理"],
 } satisfies Record<Language, string[]>;
+/** The words of the switch for the first release, which the build that asks Nora has not. */
+const FIRST: Record<Language, [string, string]> = {
+  en: ["Only what the first release has", "The control panel as a real Nora serves it first."], "zh-Hant-HK": ["只顯示首個版本的內容", "控制台最初能從真正的 Nora 取得的內容。"], "zh-Hans": ["只显示首个版本的内容", "控制台最初能从真正的 Nora 取得的内容。"],
+};
 /** Switches for the sample data, so each state a screen must handle can be seen. */
 function SampleControls() {
   const lost = demo.signalLost.use();
   const down = demo.locationDown.use();
   const offline = demo.offline.use();
   const manages = demo.manages.use(), oneGroup = demo.oneGroup.use();
-  const copies = demo.copies.use();
+  const copies = demo.copies.use(), first = demo.first.use(), [only, about] = FIRST[language.use()];
   const next = demo.next.use(), [after, note, ...befalls] = AFTER[language.use()];
   const answers = demo.answers.use(), client = useQueryClient();
   const [theo, setTheo] = useState(false);
@@ -104,6 +108,7 @@ function SampleControls() {
       {flip(<SlidersHorizontal className="i" aria-hidden="true" />, t("sample.manages"), t("sample.managesNote"), manages, () => demo.manages.set(!manages), "s-man")}
       {manages && flip(<UsersRound className="i" aria-hidden="true" />, t("sample.oneGroup"), t("sample.oneGroupNote"), oneGroup, () => demo.oneGroup.set(!oneGroup), "s-one")}
       {flip(<Images className="i" aria-hidden="true" />, t("sample.copies"), t("sample.copiesNote"), copies, () => demo.copies.set(!copies), "s-cop")}
+      {manages && flip(<Milestone className="i" aria-hidden="true" />, only, about, first, () => { demo.first.set(!first); void client.resetQueries(); }, "s-first")}
       <Row mark={<Hourglass className="i" aria-hidden="true" />} id="s-ans" name={t("sample.answers")} line={t("sample.answersNote")}>
         <Select aria-labelledby="s-ans" value={answers} onChange={(e) => { demo.answers.set(ANSWERS.find((a) => a === e.target.value)!); void client.resetQueries(); }}>
           {ANSWERS.map((a) => <option key={a} value={a}>{t(`sample.answers.${a}`)}</option>)}

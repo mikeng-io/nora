@@ -13,7 +13,7 @@ const words = (...three: [en: Say, hant: Say, hans: Say]): Setting["words"] => {
   return { en, "zh-Hant-HK": hant, "zh-Hans": hans };
 };
 
-type Told = Pick<Setting, "id" | "area" | "words" | "default" | "kind"> & Partial<Pick<Setting, "choices" | "least" | "most" | "whole" | "applies" | "more">>;
+type Told = Pick<Setting, "id" | "area" | "words" | "default" | "kind"> & Partial<Pick<Setting, "choices" | "least" | "most" | "whole" | "applies" | "more" | "read_by">>;
 const flag = (id: string, area: Setting["area"], of: Setting["words"], more: Partial<Told> = {}): Told => ({ id, area, words: of, default: false, kind: "flag", ...more });
 const text = (id: string, area: Setting["area"], standard: string | null, of: Setting["words"], more: Partial<Told> = {}): Told => ({ id, area, words: of, default: standard, kind: "text", ...more });
 
@@ -36,7 +36,7 @@ const DECLARED: Told[] = [
   text("search.provider", "does", "tavily", words(["Search service", "The service she searches the web with.", SEARCHES], ["搜尋服務", "她用來搜尋網頁的服務。", SEARCHES], ["搜索服务", "她用来搜索网页的服务。", SEARCHES]), { choices: ["tavily", "exa"] }),
   flag("image_gen.enabled", "does", words(["Make pictures", "She may make a picture. Each one costs extra."], ["製作圖片", "她可以製作圖片，每張都會額外收費。"], ["制作图片", "她可以制作图片，每张都会额外收费。"]), { more: "costs" }),
   flag("social.enabled", "does", words(["Read social networks", "She reads what members post on their linked accounts."], ["閱讀社交網絡", "她會閱讀成員在已連結帳戶上發佈的內容。"], ["阅读社交网络", "她会阅读成员在已关联账号上发布的内容。"]), { more: "keeps" }),
-  flag("presence.enabled", "does", words(["Follow where members are", "She keeps where members who share it are."], ["留意成員的位置", "她會保存願意分享位置的成員身在何處。"], ["留意成员的位置", "她会保存愿意分享位置的成员身在何处。"]), { more: "keeps" }),
+  flag("presence.enabled", "does", words(["Follow where members are", "She keeps where members who share it are."], ["留意成員的位置", "她會保存願意分享位置的成員身在何處。"], ["留意成员的位置", "她会保存愿意分享位置的成员身在何处。"]), { more: "keeps", read_by: ["position_collector"] }),
   flag("speech.stt.enabled", "does", words(["Listen to voice notes", "She turns voice notes into text, so that she can answer."], ["聆聽語音訊息", "她會把語音訊息轉成文字，從而能夠回答。"], ["聆听语音消息", "她会把语音消息转成文字，从而能够回答。"]), { more: "costs" }),
   flag("speech.tts.enabled", "does", words(["Speak in voice channels", "She answers aloud where people talk in a voice channel."], ["在語音頻道說話", "大家在語音頻道交談時，她會開口回答。"], ["在语音频道说话", "大家在语音频道交谈时，她会开口回答。"]), { more: "costs" }),
   text("speech.tts.voice", "does", "", words(["Voice", "The voice she speaks with, by the name its service gives it."], ["聲音", "她說話的聲音，以服務所用的名稱填寫。"], ["声音", "她说话的声音，用服务所用的名称填写。"])),
@@ -57,7 +57,7 @@ const fits = ({ kind, choices, least = null, most = null, whole = false, default
   kind === "flag" ? typeof value === "boolean" : kind === "number" ? typeof value === "number" && value >= (least ?? -Infinity) && value <= (most ?? Infinity) && (!whole || Number.isInteger(value)) : typeof value === "string" && (standard !== null || !!value.trim()) && (!choices || choices.includes(value));
 function told(of: Told): Setting {
   const is = stored.get(of.id), passed = !!is && !fits(of, is.value), value = is && !passed ? is.value : of.default, runs = started.get(of.id) ?? null;
-  return { choices: null, least: null, most: null, whole: false, applies: "next_start", more: null, at_host: false, ...of, value, standard: !is, runs: runs === value ? null : runs, runs_known: true, ignored: passed ? is.value : null, changed_at: is?.at ?? null, changed_by: is?.by ?? null };
+  return { choices: null, least: null, most: null, whole: false, applies: "next_start", more: null, read_by: [], at_host: false, ...of, value, standard: !is, runs: runs === value || of.read_by ? null : runs, runs_known: !of.read_by, ignored: passed ? is.value : null, changed_at: is?.at ?? null, changed_by: is?.by ?? null };
 }
 export const settings = (): Whole<Setting> => ({ complete: true, items: DECLARED.map(told) });
 export const layers = (): Whole<DoctrineLayer> => ({ complete: true, items: [{ id: "character", version: "3f9a1c", since: ago(31) }, { id: "law", version: "8.1.0", since: ago(31) }, { id: "practice", version: "8.1.0", since: ago(31) }] });
@@ -84,7 +84,7 @@ export function changeSetting(op: SetSetting | UnsetSetting): SettingChanged {
     const { value } = op, will = (id: string) => (of.id === id ? value : told(DECLARED.find((s) => s.id === id)!).value);
     if (!fits(of, value)) return { reason: "not_allowed", names };
     if (value === SECOND) return { reason: "no_credential", names };
-    if (will("llm.model") === "talker-small" && EFFORTS.indexOf(String(will("llm.reasoning_effort"))) > 3) return { reason: "clash", names, rule: "The model does not think this much or this little." };
+    if (will("llm.model") === "talker-small" && EFFORTS.indexOf(String(will("llm.reasoning_effort"))) > 3) return { reason: "clash", names, rule: { en: "The model does not think this much or this little.", "zh-Hant-HK": "這個模型不支援這麼高或這麼低的思考程度。", "zh-Hans": "这个模型不支持这么高或这么低的思考程度。" } };
   }
   put(of, op.kind === "set_setting" ? op.value : null);
   return { reason: null };

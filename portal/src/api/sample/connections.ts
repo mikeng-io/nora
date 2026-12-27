@@ -1,7 +1,7 @@
 // The outside services of the sample's Nora. Every account, key and address here is invented, and what is typed into a field is looked at and forgotten.
 import { attempt } from "../../shell/store";
 import { befalls } from "../demo";
-import type { AcceptAccount, Connecting, Connection, Disconnect, GiveCredential, InstanceAction, LeaveConnecting, LinkAccount, Offer, PauseConnection, SignInThere, Standing } from "../panel";
+import type { AcceptAccount, Connecting, Connection, Disconnect, GiveCredential, LeaveConnecting, LinkAccount, Offer, PauseConnection, SignInThere, Standing } from "../panel";
 import { ago, people } from "./common";
 import { setupList, standing } from "./manage";
 import { record } from "./record";
@@ -30,7 +30,9 @@ const BASE: () => Told[] = () => {
 };
 /** What was made of one while the page is open, and how often it was changed. */
 const changed = new Map<string, Partial<Told>>(), times = new Map<string, number>();
-const holdsAll = () => { const at = standing.places().find((p) => p.parent === null && (p.kind as string) !== "unit"), held = (at?.actions ?? []) as string[]; return (["manage_members", "manage_grants", "delegate", "manage_settings", "manage_credentials"] satisfies (InstanceAction | string)[]).every((a) => held.includes(a)); };
+/** The management actions that stand on the instance, all of which a first account asks for. */
+const EVERY = ["manage_members", "manage_grants", "delegate", "manage_settings", "manage_credentials"] as const;
+const holdsAll = () => { const held = standing.places().find((p) => p.kind === "instance")?.actions ?? []; return EVERY.every((a) => held.includes(a)); };
 function offered({ state, way: by, at_host, bound, kind }: Told): Offer[] {
   if (by === "host" || at_host) return [];
   // Whose phone or bot the first account is, only somebody chooses who holds everything.

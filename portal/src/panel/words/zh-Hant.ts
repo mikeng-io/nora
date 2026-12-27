@@ -391,22 +391,6 @@ export const hant: Said = {
   "set.noKeys": "她缺少這樣啟動所需的密鑰。",
   "set.toKeys": "查看她的連接",
   "set.runsUntold": "要等 Nora 重新啟動後，才知道現時運行的是甚麼。這裏顯示的是已設定的值。",
-  "rule.provider": "Nora 主機上的檔案沒有這個名稱的供應商。",
-  "rule.needsProvider": "她需要一個模型供應商。",
-  "rule.needsModel": "她需要一個主要模型。",
-  "rule.route": "Nora 主機上的檔案把她其中一項工作交給某個供應商，卻沒有說明用哪個模型。",
-  "rule.looking": "看圖片功能已開啟，需要一個模型。",
-  "rule.media": "供應商不接受會傳送給它的圖片、聲音或影片。",
-  "rule.kind": "有一項已開啟的功能，不能在這類供應商運行。",
-  "rule.social": "Nora 主機上的檔案開啟了一個社交網絡，而它需要「閱讀社交網絡」。",
-  "rule.check": "模型不可以檢查自己寫的內容。",
-  "rule.model": "供應商沒有這個名稱的模型。",
-  "rule.longer": "供應商用較長的名稱稱呼這個模型。",
-  "rule.region": "供應商在其地區不提供這個模型。",
-  "rule.effort": "這個模型不支援這麼高或這麼低的思考程度。",
-  "rule.tools": "以這個思考程度，模型不能同時使用她的工具。",
-  "rule.long": "Nora 主機上的檔案容許的回答長度，超出了這個模型的上限。",
-  "rule.temperature": "這個模型不接受 Nora 主機上的檔案所設的溫度值。",
 
   "doctrine.since": "自{when}起",
   "how.notYet": "Nora 還不能回答任何人，初始設定還未完成。",
@@ -424,4 +408,8 @@ export const hant: Said = {
   "did.failedOnly": "只看失敗",
   "did.filters": "篩選",
   "did.filtersOn": "篩選（{count}）",
+
+  "dash.missingBefore": "之前的日子有部分未計入：一些調用沒有價格，或供應商沒有提供數字。",
+
+  "set.everyStart": "要等 Nora 的所有服務重新啟動後才生效，在此之前維持現狀。",
 };

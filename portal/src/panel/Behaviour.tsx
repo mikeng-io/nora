@@ -29,7 +29,7 @@ export function meant(setting: Setting, words: string): boolean {
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. */
 export function Behaviour({ told: { setup, error }, item }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined }) {
   const read = useQuery(panel.settings), layers = useQuery(panel.layers).data?.payload?.items ?? [], unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView<"find">(), sought = useDeferredValue(find.trim());
-  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known);
+  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.read_by.length);
   const area = (of: Setting["area"]) => {
     const some = found.filter((s) => s.area === of);
     return some.length > 0 && <section><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} />)}</ul></section>;

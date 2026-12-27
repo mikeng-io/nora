@@ -7,7 +7,7 @@ import { settled, submit } from "./submit";
 /** What begins to make a connection. The answer to each comes by its id, a while later. */
 export type Begins = GiveCredential | LinkAccount | SignInThere;
 /** Whatever came back of an operation, by the names that ./panel.ts gives them. */
-export type Told = { id?: string; outcome?: Act["outcome"] | "pending"; reason?: string | null; current?: unknown; names?: string[]; rule?: string | null; people?: number | null; resource?: string; [more: string]: unknown };
+export type Told = { id?: string; outcome?: Act["outcome"] | "pending"; reason?: string | null; current?: unknown; names?: string[]; rule?: Partial<Record<string, string>> | null; people?: number | null; resource?: string; [more: string]: unknown };
 export type Came = Act & { payload?: Told };
 
 const DOOR = "/v1/management/operations", LOOK_MS = 1_500;

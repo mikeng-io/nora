@@ -7,11 +7,8 @@ import { Unavailable, Unserved } from "./client";
 import { answered, demo, sampled } from "./demo";
 import type { Person, Read, Whole } from "./proposed";
 
-/* ───── who may ─────
-   `actions` of *management* `resources` (nora#2014 adds the first two). Each page and each control goes by them and by what an item offers, and never works a right out. */
-
-/** Management actions that the contract of this checkout does not name yet. The first two stand on the instance alone. */
-export type InstanceAction = "manage_settings" | "manage_credentials" | "manage_rooms";
+/** The management action over groups, servers and rooms, which the contract does not name yet (docs/design/identity/access.md). */
+export const MANAGE_ROOMS = "manage_rooms";
 
 /* ───── settings: management/settings and doctrine-layers of feat/settings-operations, for manage settings ───── */
 
@@ -44,8 +41,10 @@ export type Setting = {
   applies: "at_once" | "next_start";
   /** What runs now, where that is another until the next start. */
   runs: Value | null;
-  /** Whether it is known what runs: not until a Nora that records it has started. */
+  /** Whether it is known what runs: not until a Nora that records it has started, and never of one that other processes read too. */
   runs_known: boolean;
+  /** The processes beside her own whose work goes by it, each from its own start. */
+  read_by: ("position_collector" | "public_door")[];
   /** What is stored and does not hold, because this release does not allow it. `value` holds instead, and a change names this one as `seen`. */
   ignored: Value | null;
   /** What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may. The page says so before. */
@@ -63,9 +62,9 @@ export type SetSetting = { kind: "set_setting"; subject: string; value: Value; s
 /** Sets one back to its default. */
 export type UnsetSetting = { kind: "unset_setting"; subject: string; seen: Value };
 /** What comes back of either. `reason`: `no_such_setting`; `stale_revision`, changed since, with what is set now in `current`; `not_allowed`, a value it does not take;
-    `clash`, with it the settings break a rule, told in English in `rule`; `no_credential`, a start with it would lack one; `in_file`, the host's file still gives `names` another value; `at_host`, that file holds them all;
+    `clash`, with it the settings break a rule, told in `rule` by language where anybody has words for it; `no_credential`, a start with it would lack one; `in_file`, the host's file still gives `names` another value; `at_host`, that file holds them all;
     `not_carried_out`, Nora did not take it in time and never will. `names` are the settings it is about. */
-export type SettingChanged = { reason?: string | null; names?: string[]; rule?: string | null; current?: Value | null };
+export type SettingChanged = { reason?: string | null; names?: string[]; rule?: Record<Language, string> | null; current?: Value | null };
 
 /* ───── connections: GET management/connections, for manage credentials ───── */
 
@@ -312,8 +311,10 @@ export type Asked = SetSetting | UnsetSetting | GiveCredential | LinkAccount | S
   | AddUnit | AddRoom | ChangeResource | MoveResource | RemoveResource | RestoreResource | PutAside | AwaitAccount | ClaimAccount | SetPrice | UnsetPrice;
 
 type Sample = typeof import("./sample/panel");
-async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
-  if (!sampled) throw new Unserved();
+/** Those of its reads that no route of the first release will serve. */
+const LATER = ["connections", "settings", "layers", "steps", "acts", "changed"];
+async function ask<T>(what: string, give: (sample: Sample) => T | null): Promise<Read<T>> {
+  if (!sampled || (demo.first.get() && LATER.includes(what))) throw new Unserved();
   if (demo.offline.get()) throw new Unavailable();
   const got = await answered(async (): Promise<Read<T>> => {
     const payload = give(await import("./sample/panel"));
@@ -325,20 +326,20 @@ async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
 
 const listed = <T,>(what: string, narrowed: Narrowed, read: (sample: Sample, cursor: string | null) => Page<T>) => infiniteQueryOptions({
   queryKey: ["managed", "panel", what, narrowed],
-  queryFn: ({ pageParam }) => ask((s) => read(s, pageParam)),
+  queryFn: ({ pageParam }) => ask(what, (s) => read(s, pageParam)),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   placeholderData: keepPreviousData,
 });
 /** Kept under what is managed, so that whatever makes that stale makes these so too. */
 export const panel = {
-  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask((s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
-  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask((s): Whole<Setting> => s.settings()), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
-  layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => ask((s): Whole<DoctrineLayer> => s.layers()) }),
-  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask((s): Whole<Step> => s.steps()) }),
+  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask("connections", (s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
+  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask("settings", (s): Whole<Setting> => s.settings()), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
+  layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => ask("layers", (s): Whole<DoctrineLayer> => s.layers()) }),
+  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask("steps", (s): Whole<Step> => s.steps()) }),
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (s, cursor) => { const page = s.passes(narrowed, cursor); return { ...page, items: page.items.map(toPass) }; }),
   acts: (narrowed: Narrowed) => listed("acts", narrowed, (s, cursor) => s.acts(narrowed, cursor)),
   changed: (narrowed: Narrowed) => listed("changed", narrowed, (s, cursor) => s.changed(narrowed, cursor)),
-  usage: (of: Span, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", of, grouping], queryFn: () => ask((s): Whole<UsageItem> => s.usage(of, grouping)), /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }) }),
-  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask((s): PassCounts => s.counts(days)) }),
+  usage: (of: Span, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", of, grouping], queryFn: () => ask("usage", (s): Whole<UsageItem> => s.usage(of, grouping)), /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }) }),
+  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask("counts", (s): PassCounts => s.counts(days)) }),
 };

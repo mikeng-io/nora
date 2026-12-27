@@ -15,7 +15,6 @@ import { clock } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange } from "./change";
 import { counted } from "./parts";
-import { ruled } from "./rules";
 import { p } from "./words";
 
 export const declared = (setting: Setting): Declared => setting.words[language.get()];
@@ -53,13 +52,13 @@ type Meant = { to: Value; typed: string; seen: Value | null; back?: boolean };
 
 /** One setting as its declaration draws it: what it does, its value with where that comes from, and the control that its kind asks for. Nothing counts before it was said what follows, and saved. */
 export function SettingRow({ setting, all, sought }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean }) {
-  const words = declared(setting), { id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
+  const words = declared(setting), { read_by: readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
   const [meant, setMeant] = useState<Meant | null>(null), [saved, setSaved] = useState(false);
   const called = (names: string[] = []) => listed(names.map((name) => { const one = all.find((s) => s.id === name); return one ? declared(one).name : name; }));
   const { ask, busy, noted, says, forget } = useChange(({ reason, names, rule }) => {
     // What it is now stands beside the question, and the way on with it.
     if (reason === "stale_revision") return null;
-    if (reason === "clash") return <>{p("set.clash")} {ruled(rule)}</>;
+    if (reason === "clash") return <>{p("set.clash")} {rule?.[language.get()]}</>;
     if (reason === "in_file") return p("set.inFile", { names: called(names) });
     if (reason === "no_credential") {
       // Of a provider it is known whose key that is, for its name is what was chosen.
@@ -105,7 +104,7 @@ export function SettingRow({ setting, all, sought }: { setting: Setting; all: Se
                 {meanwhile && <b>{now === null ? p("set.meanwhileBack") : p("set.meanwhile", { now: valued(now, words) })} </b>}
                 {meant.back ? p("set.willBack", { from: valued(ignored ?? now ?? meant.to, words), to: valued(meant.to, words) }) : value === null ? p("set.willFirst", { to: valued(meant.to, words) }) : p("set.will", { from: valued(value, words), to: valued(meant.to, words) })}
                 {less && more && <> <b>{p(`set.${less === "will" ? "more" : "may"}.${more}`)}</b></>}
-                {" "}<span className="soft">{p(applies === "at_once" ? "set.now" : "set.later")}</span>
+                {" "}<span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? "set.now" : "set.later")}</span>
               </p>
             )}
             {says}

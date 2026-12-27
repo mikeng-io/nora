@@ -20,9 +20,9 @@ export const monthsTo = (day: number, count: number) => Array.from({ length: cou
 export type Used = { day: string; spent: Spent };
 /** What each of the last days took and each of as many before them, oldest first, a day on which nothing was used among them. */
 export function useDays(length: Length) {
-  const { data, error, dataUpdatedAt } = useQuery(panel.usage(length, "day")), items = data?.payload?.items ?? [], today = calendarDay(nowMs());
+  const { data, error, isFetched, dataUpdatedAt } = useQuery(panel.usage(length, "day")), items = data?.payload?.items ?? [], today = calendarDay(nowMs());
   const days = Array.from({ length: 2 * length }, (_, i): Used => { const day = dateOfDay(today - 2 * length + 1 + i); return { day, spent: spent(items.filter((x) => x.value === day)) }; });
-  return { data: data && { payload: { items: items.length ? days : [], complete: true } }, error, dataUpdatedAt };
+  return { data: data && { payload: { items: items.length ? days : [], complete: true } }, error, isFetched, dataUpdatedAt };
 }
 
 /** What some days took together. What is not known is left out of a sum, and counted beside it. */

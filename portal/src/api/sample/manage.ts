@@ -1,6 +1,5 @@
 // The sample's unit as somebody who looks after it reads and changes it.
 import type { Schemas } from "../client";
-import type { InstanceAction } from "../panel";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
@@ -18,8 +17,7 @@ const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings =
 const channel = (name: string, more: Partial<Place> = {}): Place =>
   place({ id: `room-crag-${name}`, kind: "room", name: `#${name}`, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
 const places: Place[] = [
-  // The two actions that stand on her alone are not in the contract yet (../panel.ts), nor is her own name for what it calls a workspace.
-  place({ id: INSTANCE, kind: "workspace", name: "Nora", parent: null, actions: ["delegate", "manage_grants", "manage_members", ...(["manage_settings", "manage_credentials"] satisfies InstanceAction[] as unknown as Place["actions"])] }),
+  place({ id: INSTANCE, kind: "instance", name: "Nora", parent: null, actions: ["delegate", "manage_grants", "manage_members", "manage_settings", "manage_credentials"] }),
   place({ id: UNIT, kind: "unit", name: "Friends", parent: INSTANCE, primary: true }),
   place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: does(["Weather", "Places", "Transport", "Music"], { purpose: "Walks, weather and who brings what.", location_disclosure: true, home_room: true, proactive: true }) }),
   place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: does(["Places", "Transport"], { location_disclosure: true }) }),
@@ -104,7 +102,7 @@ export const standing = {
 function tells(place: Place | undefined, action: Action) {
   const holds = (...any: Place["actions"]) => !!place?.actions.some((a) => any.includes(a));
   if (action === "speak" || action === "view") return holds("manage_grants", "delegate");
-  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "workspace") : holds("delegate");
+  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "instance") : holds("delegate");
 }
 function shown(at: string): Statement[] {
   const place = standing.places().find((p) => p.id === at), all = standing.on(at).filter(({ action }) => tells(place, action));

@@ -11,19 +11,23 @@ const KINDS: Partial<Record<string, Connection["kind"]>> = { models: "models", m
 const ways = (states: Record<string, Standing>) => Object.entries({ signal: "connected", telegram: "connected", models: "connected", maps: "connected", life360: "connected", ...states }).map(([id, state]) => ({ id, kind: KINDS[id] ?? "chat", name: id, jobs: id === "models" ? ["talking"] : [], state })) as unknown as Connection[];
 const parts = (states: Record<string, HealthPart["state"]>) => Object.entries({ messages: "ok", model: "ok", positions: "ok", files: "ok", computer: "ok", "platform.signal": "ok", ...states }).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })) as unknown as HealthPart[];
 const steps = (states: Partial<Record<Step["id"], Step["state"]>>) => Object.entries({ model: "done", group: "done", ...states }).map(([id, state]) => ({ id, state })) as Step[];
-type Case = { her?: HerState; w?: Record<string, Standing> | null; h?: Record<string, HealthPart["state"]> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
+type Case = { her?: HerState | "unserved"; w?: Record<string, Standing> | null; h?: Record<string, HealthPart["state"]> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
 const ANSWERS = "Nora answers people.";
-test.each<[what: string, is: Case, says: string, mark: string, rows: number]>([
+test.each<[what: string, is: Case, says: string | null, mark: string, rows: number]>([
   ["all is well", {}, "Nora is well. Nothing needs you.", "ok", 0],
   ["what was paused or never set up is as somebody wants it", { w: { signal: "paused", maps: "not_set_up" } }, "Nora is well. Nothing needs you.", "ok", 0],
   ["she gives no answer, whatever else is so", { her: "silent", w: { signal: "needs_you" }, s: { model: "open" } }, "Nora gives no answer right now.", "bad", 2],
   ["there is no model yet", { her: "unavailable", h: { model: "unavailable" }, s: { model: "open" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 2],
-  ["there is no group yet, and somebody put that aside", { s: { group: "aside" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 0],
+  ["there is no group yet, and somebody put that aside", { s: { group: "aside" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 1],
+  ["a step that she can do without was put aside", { s: { room: "aside" } }, "Nora is well. Nothing needs you.", "ok", 0],
   ["her work on messages is down", { her: "unavailable", h: { messages: "unavailable" } }, "Nora can't answer anybody right now.", "bad", 1],
   ["the key of her models is refused, though her model was well when it was last looked at", { w: { models: "needs_you" } }, "Nora can't answer anybody right now.", "bad", 1],
   ["nobody can say whether she can answer", { her: "unknown", h: null }, "Whether Nora can answer people can't be told right now.", "unknown", 0],
   ["every chat account was signed out", { w: { signal: "needs_you", telegram: "not_working" } }, "Nobody can reach Nora in a chat right now.", "bad", 2],
   ["all but one that somebody paused were signed out", { w: { signal: "needs_you", telegram: "paused" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
+  ["every chat is down though its account is as it should be", { w: { telegram: "paused" }, h: { "platform.signal": "unavailable" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
+  ["one is down and the other was signed out", { w: { telegram: "needs_you" }, h: { "platform.signal": "unavailable" } }, "Nobody can reach Nora in a chat right now.", "bad", 2],
+  ["every chat is down, for somebody who can't see the accounts", { w: null, theirs: false, h: { "platform.signal": "unavailable" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
   ["one of two chat accounts was signed out", { w: { signal: "needs_you" } }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
   ["a step that is left is one of the things that are counted", { w: { signal: "needs_you" }, s: { own_account: "open", room: "open" } }, `${ANSWERS} 2 things need you.`, "bad", 2],
   ["where people are is down, beside another connection that is", { w: { maps: "needs_you" }, h: { positions: "unavailable" } }, `${ANSWERS} 2 things need you.`, "bad", 2],
@@ -38,16 +42,44 @@ test.each<[what: string, is: Case, says: string, mark: string, rows: number]>([
   ["the connections could not be read", { w: null }, `${ANSWERS} Whether anything needs you can't be told right now.`, "unknown", 0],
   ["what is known of them is old, and one of them was out then", { w: { signal: "needs_you" }, old: true }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
   ["what is known is old", { old: true }, `${ANSWERS} Whether anything needs you can't be told right now.`, "unknown", 0],
+  ["no route tells whether she can answer", { her: "unserved", h: null, w: { signal: "needs_you" } }, null, "unknown", 1],
   ["the connections are not theirs to see", { w: null, theirs: false }, "Nora is well. Nothing that you can see here needs you.", "ok", 0],
 ])("how she is, where %s", (_what, { her = "awake", w = {}, h = {}, s = {}, theirs = true, old = false }, says, mark, rows) => {
   const how = howSheIs({ her, parts: h && parts(h), ways: w && ways(w), theirs, steps: s && steps(s), old });
   expect([how.says, how.mark, how.down.length + how.out.length + (how.left.length ? 1 : 0)]).toEqual([says, mark, rows]);
   // The number in it is the number of rows below it.
-  const told = /(\d+) things? needs?/.exec(how.says)?.[1];
+  const told = /(\d+) things? needs?/.exec(how.says ?? "")?.[1];
   if (told) expect(Number(told)).toBe(rows);
 });
 
 /* the page */
+
+test("a Nora of the first release, who has no route for the steps, the connections by themselves and what was changed, says how she is all the same", async () => {
+  const { demo } = await import("../api/demo");
+  demo.first.set(true);
+  await open("overview", { until: ".cp-figures .cp-change" });
+  expect([how(), needs()]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["WhatsApp needs you."]]);
+  expect([...main().querySelectorAll(".cp-dash h2")].map((h) => h.textContent)).toEqual(["Connections", "Health", "How busy she was, and what it took", "What she did", "When she is busy", "What it went to", "Groups"]);
+  expect(main().querySelector(".unserved, .note")).toBeNull();
+  await gone();
+  (await import("../api/sample/state")).sampleState.linkedAgain = true;
+  await open("overview", { until: ".cp-figures .cp-change" });
+  expect(how()).toEqual(["Nora answers people. File storage is slow. Her computer can't be checked.", "soft"]);
+});
+
+test("days that were asked for after others failed are waited for, and not said to have failed", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { if (of[0] === 14) throw new Error("no line"); return usage(...of); } }));
+  await open("overview", { until: ".cp-figures .note.bad" });
+  (await import("../api/demo")).demo.answers.set("late");
+  await press(button(main(), "30 days"));
+  expect([main().querySelectorAll("[data-slot=skeleton]").length > 1, main().querySelector(".cp-dash .note.bad")]).toEqual([true, null]);
+});
+
+test("where only the days before have no price it is said, for the comparison is made with them", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), last = page.items.slice(-14).map((i) => i.value); return of[1] === "day" ? { ...page, items: page.items.map((i) => (last.includes(i.value) ? { ...i, calls_without_price: 0, calls_without_tokens: 0 } : i)) } : page; } }));
+  await open("overview", { until: ".cp-figures .cp-change" });
+  await sees(() => expect(figureOf("Cost at list price").textContent).toContain("Some of the days before is missing: calls without a price, or whose provider gave no numbers."));
+});
 
 const needs = () => [...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent);
 

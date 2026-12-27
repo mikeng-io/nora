@@ -11,7 +11,7 @@ const save = (name: string) => press(row(name).querySelector("button[type=submit
 const demo = async () => (await import("../api/demo")).demo;
 /** The sample with one more setting, or with another in place of its own. */
 async function declares(...some: (Partial<Setting> & Pick<Setting, "id">)[]) {
-  const sample = await import("../api/sample/panel"), { settings } = sample, plain: Setting = { ...settings().items[0]!, kind: "text", choices: null, value: "a", standard: true, default: "a", applies: "at_once", runs: null, more: null, at_host: false, changed_at: null, changed_by: null };
+  const sample = await import("../api/sample/panel"), { settings } = sample, plain: Setting = { ...settings().items[0]!, kind: "text", choices: null, value: "a", standard: true, default: "a", applies: "at_once", runs: null, runs_known: true, read_by: [], more: null, at_host: false, changed_at: null, changed_by: null };
   const named = (name: string) => { const words = { name, about: `About ${name}`, choices: {}, unit: null }; return { en: words, "zh-Hant-HK": words, "zh-Hans": words }; };
   vi.doMock("../api/sample/panel", () => ({ ...sample, settings: () => ({ ...settings(), items: some.map((s) => ({ ...plain, words: named(s.id), ...s })) }) }));
 }
@@ -96,17 +96,16 @@ test("what Nora refuses says why, and leads to what is missing", async () => {
   await sees(() => expect(holds("Main model")).toContain("Saved"));
   await choose("Effort", "Maximum");
   await save("Effort");
-  await sees(() => expect(alert("Effort")).toBe("Nora couldn't start with this. The model doesn't think this much or this little."));
+  await sees(() => expect(alert("Effort")).toBe("Nora couldn't start with this. The model does not think this much or this little."));
 });
 
-test("a rule that the page has no words for is told in Nora's own, and of a file that says otherwise which setting it is about", async () => {
-  await refuses({ reason: "clash", names: ["llm.model"], rule: "The moon is in the way." });
+test("a rule that nobody has words for is told as what it means, and of a file that says otherwise which setting it is about", async () => {
+  await refuses({ reason: "clash", names: ["llm.model"], rule: null });
   await open("behaviour");
   await proven();
   await type(field("Main model"), "talker-small");
   await save("Main model");
-  await sees(() => expect(alert("Main model")).toBe("Nora couldn't start with this. The moon is in the way."));
-  expect(row("Main model").querySelector("[role=alert] [lang=en]")!.textContent).toBe("The moon is in the way.");
+  await sees(() => expect(alert("Main model")).toBe("Nora couldn't start with this. "));
   await refuses({ reason: "in_file", names: ["speech.tts.voice"] });
   vi.resetModules();
   await gone();
@@ -195,4 +194,11 @@ test("a setting is found by typing, and what was typed stands in the address", a
 test("the address of one setting leads to it", async () => {
   await open("behaviour", { item: "cognition.quiet_seconds" });
   expect([...main().querySelectorAll("[data-sought]")].map((li) => li.querySelector("b")!.textContent)).toEqual(["Quiet before she reflects"]);
+});
+
+test("what other services read too counts once all of them were started again, and nothing is said of what runs", async () => {
+  await open("behaviour");
+  await press(row("Follow where members are").querySelector("[role=switch]"));
+  expect(asks("Follow where members are")).toBe("From On to Off. It counts once all of Nora's services are started again. Until then she runs as she does now.");
+  expect([...main().querySelectorAll(".note")].map((n) => n.textContent).filter((t) => t!.startsWith("What runs now"))).toEqual([]);
 });

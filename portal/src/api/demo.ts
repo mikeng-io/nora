@@ -25,6 +25,8 @@ export const demo = {
   copies: store(true),
   /** What happens to the next change that is asked for in the control panel. */
   next: store<Next>("done"),
+  /** Whether only what the first release serves of the control panel is there. */
+  first: store(false),
   answers,
 };
 

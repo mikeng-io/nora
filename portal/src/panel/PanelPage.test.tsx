@@ -26,7 +26,7 @@ test("whoever looks after one group finds People, Groups and rooms and Health, a
 });
 
 test("each of the two actions on the instance opens its own pages", async () => {
-  const only = (action: string) => ({ places: (all: Place[]) => all.filter((p) => p.kind === "workspace").map((p) => ({ ...p, actions: [action] as never })), real: (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "nothing_found", when: "2026-12-28T08:00:00Z", payload: null })) : null) });
+  const only = (action: string) => ({ places: (all: Place[]) => all.filter((p) => p.kind === "instance").map((p) => ({ ...p, actions: [action] as never })), real: (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "nothing_found", when: "2026-12-28T08:00:00Z", payload: null })) : null) });
   await open("overview", only("manage_credentials"));
   expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Health", "This instance"]);
   await gone();
@@ -41,8 +41,8 @@ test("whoever looks after nothing is told so and led to their own page", async (
 
 const FAULT = JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null });
 const noSetup = (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(FAULT, { status: 503 }) : null);
-/** The instance as the contract has it today: a workspace without the two actions of the panel, and with the name it has there. */
-const today = (all: Place[]) => all.map((p) => (p.kind === "workspace" ? { ...p, name: "default", actions: ["manage_grants"] as never } : p));
+/** The instance where nobody was given the two actions of the panel yet, and that nobody named. */
+const today = (all: Place[]) => all.map((p) => (p.kind === "instance" ? { ...p, name: null, actions: ["manage_grants"] as never } : p));
 
 test.each(["overview", "connections", "behaviour", "instance", "activity", "usage", "set-up"] as const)("once the right is gone %s is gone with it, and so is all that was read by it", async (page) => {
   let all = true;
@@ -99,9 +99,9 @@ test("that a group is not theirs any more is said once, and not on every page fr
   expect(main().textContent).not.toContain("any more");
 });
 
-test("the instance is called Nora while the contract has no name for it, and the page says so where the menu can't", async () => {
+test("the instance is called Nora where nobody named it, and the page says so where the menu can't", async () => {
   await open("overview", { places: today });
-  expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of")!.textContent, box.textContent!.includes("default")]).toEqual(["Nora", "Nora", false]);
+  expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of")!.textContent]).toEqual(["Nora", "Nora"]);
 });
 
 test("a chat that no longer lets her in says what to do, and so does a key that is refused", async () => {
@@ -141,7 +141,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
 });
 
 test("a fault in how she is set up hides no page, and is said", async () => {
-  await open("instance", { oneGroup: false, places: (all) => all.filter((p) => p.kind !== "workspace"), real: (url) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null) });
+  await open("instance", { oneGroup: false, places: (all) => all.filter((p) => p.kind !== "instance"), real: (url) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null) });
   expect(menu()).toContain("This instance");
   expect(main().textContent).toContain("How Nora is set up can't be read right now.");
   await gone();
