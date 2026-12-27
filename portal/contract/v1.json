@@ -1196,6 +1196,41 @@
     "title": "CreatedPasskey",
     "type": "object"
    },
+   "CredentialInUse": {
+    "description": "That there is one. Nothing tells what it is, or a part of it.",
+    "properties": {
+     "by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the host's file holds it."
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Since when it is in use. Null where the host's file holds it.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "since",
+     "by"
+    ],
+    "title": "CredentialInUse",
+    "type": "object"
+   },
    "DaySeconds": {
     "additionalProperties": false,
     "description": "What was observed of one day. The rest of it was not.",
@@ -5235,6 +5270,174 @@
     "title": "OperationOutcome",
     "type": "string"
    },
+   "OutsideConnection": {
+    "description": "One outside service that Nora uses or could use.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "By the name the service gives it: a handle, or a phone by its last four digits. Null where it has none or it is not known.",
+      "title": "Account"
+     },
+     "asks": {
+      "description": "What is pasted, by the names it is kept under.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Asks",
+      "type": "array"
+     },
+     "at_host": {
+      "description": "Whether the host's file holds the credential. It works, and is changed there.",
+      "title": "At Host",
+      "type": "boolean"
+     },
+     "bound": {
+      "description": "Whether it is known which account it was, also after it was disconnected: only that one is taken back here.",
+      "title": "Bound",
+      "type": "boolean"
+     },
+     "credential": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CredentialInUse"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while there is none."
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "description": "What it is used for.",
+      "enum": [
+       "chat",
+       "models",
+       "search",
+       "maps",
+       "positions"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When anybody but Nora last wrote in a group there, never in private.",
+      "title": "Last Written At"
+     },
+     "name": {
+      "description": "What the service is called.",
+      "title": "Name",
+      "type": "string"
+     },
+     "offers": {
+      "description": "What the caller can do with it now.",
+      "items": {
+       "enum": [
+        "connect",
+        "replace",
+        "pause",
+        "resume",
+        "disconnect"
+       ],
+       "type": "string"
+      },
+      "title": "Offers",
+      "type": "array"
+     },
+     "revision": {
+      "description": "Another value for each change, which an operation names back.",
+      "title": "Revision",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "state": {
+      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it has not answered. `needs_you` where the service turned the account away. `unknown` where nothing tells.",
+      "enum": [
+       "not_set_up",
+       "waiting",
+       "connecting",
+       "connected",
+       "needs_you",
+       "paused",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "trying": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The id of the operation that is making it now, for `GET management/operations/{id}`.",
+      "title": "Trying"
+     },
+     "way": {
+      "description": "How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host.",
+      "enum": [
+       "paste",
+       "scan",
+       "sign_in",
+       "host"
+      ],
+      "title": "Way",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "name",
+     "way",
+     "asks",
+     "account",
+     "bound",
+     "state",
+     "since",
+     "last_written_at",
+     "credential",
+     "at_host",
+     "offers",
+     "trying",
+     "revision"
+    ],
+    "title": "OutsideConnection",
+    "type": "object"
+   },
    "PageFaultFrame": {
     "additionalProperties": false,
     "description": "One place in the web app's own built files.",
@@ -6160,6 +6363,45 @@
      "complete"
     ],
     "title": "PagePayload[OfferItem]",
+    "type": "object"
+   },
+   "PagePayload_OutsideConnection_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OutsideConnection"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OutsideConnection]",
     "type": "object"
    },
    "PagePayload_PersonItem_": {
@@ -12250,6 +12492,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[ExportItem]]",
+    "type": "object"
+   },
+   "connections.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OutsideConnection_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OutsideConnection]]",
     "type": "object"
    },
    "document_blobs.envelope": {
@@ -23807,6 +24105,101 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "client_sign_ins",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/connections": {
+   "get": {
+    "description": "Every outside service this release knows that Nora uses or could use, in one page, for whoever may manage credentials on the instance, and nothing found for anybody else. No credential and no part of one is in it.",
+    "operationId": "list_connections",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/connections.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/connections.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Tell what Nora is connected to outside and how each stands.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "connections",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "connections",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

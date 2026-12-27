@@ -44,6 +44,7 @@ from nora.app.composition_recognition import (
     recognition_erasers,
 )
 from nora.app.composition_stores import build_doctrine, circle_observations, code_service
+from nora.app.connections_api import Connections, door_connections
 from nora.app.documents_service import primary_room
 from nora.app.herself_api import Herself
 from nora.app.installation_api import InstallationItem, installation_item
@@ -211,6 +212,8 @@ class DoorParts:
     installation: InstallationItem
     #: How she is connected and what is on, for whoever looks after the primary unit.
     setup: Setup
+    #: What she is connected to outside, for whoever may manage credentials.
+    connections: Connections
     relinks: SqlRelinks
     #: What of the web app is switched on under Manage.
     features: SqlFeatures
@@ -503,15 +506,15 @@ def _parts(
         recorded_health=recorded_health, herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
-        looked_at=open_portals(cfg, engine),
-        installation=installation_item(cfg), apps=cfg.api.named_apps(),
+        looked_at=open_portals(cfg, engine), installation=installation_item(cfg),
         setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine),
                                 features=features, names=names_of),
+        connections=door_connections(cfg, engine, policy, recorded_health, names_of),
         database_url=database_url, portal_origin=cfg.api.public.portal_origin,
         live_changes=cfg.api.public.live_changes, relinks=SqlRelinks(engine), features=features,
         fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
-        drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
+        drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled, apps=cfg.api.named_apps(),
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
             engine, member_units=access.member_units, names=names_of, blobs=shared.blobs,
@@ -587,7 +590,7 @@ def public_door(parts: DoorParts) -> web.Application:
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, setup=parts.setup, people=parts.people,
-        features=parts.features,
+        features=parts.features, connections=parts.connections,
         notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,

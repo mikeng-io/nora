@@ -8,7 +8,7 @@ import sqlalchemy as sa
 from nora.domain.credentials import CREDENTIAL_ACTS, CREDENTIAL_FAILURES, CREDENTIAL_STATES
 from nora.infra.sql.metadata import METADATA
 
-__all__ = ["CONNECTION", "CREDENTIAL", "CREDENTIAL_EVENT"]
+__all__ = ["CONNECTION", "CREDENTIAL", "CREDENTIAL_EVENT", "HOST_CONNECTION"]
 
 
 def _one_of(column: str, values: tuple[str, ...]) -> str:
@@ -21,12 +21,24 @@ CONNECTION = sa.Table(
     # Empty until the service said whose account it is, which the main process alone writes.
     sa.Column("account_key", sa.Text),
     sa.Column("wanted", sa.Text, nullable=False, server_default="on"),
+    # What changed it last. Whoever asks for a change names the one they saw.
     sa.Column("operation_id", sa.Text, nullable=False),
+    # What people know that account by, in the service's own words.
+    sa.Column("account_name", sa.Text),
     sa.ForeignKeyConstraint(["operation_id"], ["managed_operation.operation_id"],
                             name="connection_operation_fkey"),
     sa.CheckConstraint("btrim(service) <> ''", name="connection_service_check"),
     sa.CheckConstraint("btrim(account_key) <> ''", name="connection_account_check"),
     sa.CheckConstraint("wanted IN ('on', 'paused')", name="connection_wanted_check"),
+)
+
+# The services whose credential stands in the host's files, as the main process finds them: the
+# public door cannot see those files.
+HOST_CONNECTION = sa.Table(
+    "host_connection", METADATA,
+    sa.Column("service", sa.Text, primary_key=True),
+    sa.Column("account_name", sa.Text),
+    sa.CheckConstraint("btrim(service) <> ''", name="host_connection_service_check"),
 )
 
 CREDENTIAL = sa.Table(

@@ -28,6 +28,7 @@ from pydantic import (
 
 from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
+from nora.config_custody import OutsideKeys
 from nora.config_google_cloud import GoogleCloudConfig, VertexImageGenConfig, VertexTtsConfig
 from nora.config_identity import IdentityBackendConfig
 from nora.config_live_call import LiveCallConfig, check_live_call
@@ -57,6 +58,7 @@ from nora.config_telegram import TelegramPlatformConfig
 from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
 from nora.config_work_queue import WorkQueueConfig
+from nora.domain.connections import OutsideKey, model_service
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.standing import DEFAULT_STANDING_STORE_TIMEOUT_SECONDS
 
@@ -1710,7 +1712,7 @@ _REMOVED_MEMORY_KEYS = (
 )
 
 
-class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credential
+class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
     _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
@@ -1743,13 +1745,14 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         values = self.credentials
         return [values[name] for name in names if values.get(name)]
 
-    def endpoint(self, purpose: str, model: str = "") -> tuple[str, str, str]:
+    def endpoint(self, purpose: str, model: str = "") -> tuple[str, OutsideKey, str]:
         route = self.model_routes.get(purpose, ModelRoute())
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
         selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
         address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
-        return address, self.credentials.get(endpoint.api_key_env, ""), selected
+        return address, self.key_for(
+            model_service(provider), self.credentials.get(endpoint.api_key_env, "")), selected
 
     @model_validator(mode="after")
     def _validate_model_routes(self) -> Config:
@@ -2127,7 +2130,9 @@ def load(
             default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
             routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
             for endpoint in (default, *routed):
-                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+                # Where keys can be given here, one that is missing is given while she runs.
+                if not (cfg.custody.on or (isinstance(endpoint, ProviderConfig)
+                        and endpoint.api == BEDROCK)):
                     require(cfg.credentials, endpoint.api_key_env)
             if cfg.social.accounts.enabled:
                 require(cfg.credentials, cfg.social.accounts.credential_env)

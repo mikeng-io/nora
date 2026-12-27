@@ -976,7 +976,7 @@ async def _compose_dependencies(
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry, owed_readings=comprehension,
         area_loops=area_loops(
-            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters),
+            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry),
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),

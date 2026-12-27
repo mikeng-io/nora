@@ -1,0 +1,60 @@
+"""`[custody]`: where the keys lie that seal the outside credentials given to Nora, and which key a
+provider is called with (docs/design/system/connections.md)."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, PrivateAttr, model_validator
+
+from nora.domain.connections import OutsideKey
+
+#: Gives the key of a service that was given one here, or None where it keeps none.
+GivenKeys = Callable[[str], OutsideKey | None]
+
+
+class CustodyConfig(BaseModel):
+    """Off while empty: no credential is taken here, and the host's files hold them all. The public
+    door reads `public_key_file` alone; only the main process may read the other two."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # What a sealed value is bound to besides its place. It never changes: nothing opens under
+    # another.
+    instance: str = ""
+    public_key_file: Path | None = None
+    master_key_file: Path | None = None
+    # The one before, while the credentials are locked anew.
+    former_key_file: Path | None = None
+
+    @model_validator(mode="after")
+    def _whole(self) -> CustodyConfig:
+        named = (bool(self.instance.strip()), self.public_key_file is not None,
+                 self.master_key_file is not None)
+        if any(named) and not all(named):
+            raise ValueError("[custody] needs instance, public_key_file and master_key_file")
+        if self.former_key_file is not None and not all(named):
+            raise ValueError("[custody] former_key_file goes with a master_key_file")
+        return self
+
+    @property
+    def on(self) -> bool:
+        return self.master_key_file is not None
+
+
+class OutsideKeys(BaseModel):
+    """The part of the settings that says which key each provider is called with."""
+
+    custody: CustodyConfig = CustodyConfig()
+    _given: GivenKeys | None = PrivateAttr(default=None)
+
+    def use_given_keys(self, given: GivenKeys) -> None:
+        """The running Nora's own word on the keys she was given."""
+        self._given = given
+
+    def key_for(self, service: str, at_host: str) -> OutsideKey:
+        """The key the host holds; else the one given here, asked for at each call; else empty."""
+        if at_host:
+            return at_host
+        return (None if self._given is None else self._given(service)) or ""

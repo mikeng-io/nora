@@ -14,6 +14,7 @@ from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.connections_api import Connections
 from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
@@ -372,7 +373,8 @@ def public_routes(
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
-    offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
+    offers: OfferReads | None = None, connections: Connections | None = None,
+    gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -400,8 +402,7 @@ def public_routes(
         routes.append(computer_exports_route(
             store=exports, room_label=room_label, primary_room=primary_room,
             named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority),
-        ))
+                named_viewable_rooms, topology=topology, authority=authority)))
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
         if (presence is None or presence_circles is None or location_unit is None
                 or topology is None or authority is None):
@@ -451,7 +452,7 @@ def public_routes(
         statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features,
-    )
+        connections=connections)
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()

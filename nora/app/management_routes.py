@@ -6,6 +6,13 @@ import functools
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from nora.app.connections_api import (
+    Connections,
+    WhoConnects,
+    connections_route,
+    manages_credentials,
+    manages_everything,
+)
 from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.setup_api import Setup, setups_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
@@ -30,6 +37,13 @@ from nora.people import (
 from nora.web.v1 import CollectionRoute
 
 
+def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
+    """Who may manage credentials here, and who may choose a first account."""
+    asked = functools.partial(read_by_management, topology=topology, authority=authority)
+    return WhoConnects(credentials=functools.partial(asked, manages=manages_credentials),
+                       everything=functools.partial(asked, manages=manages_everything))
+
+
 def management_routes(
     *,
     bindings: BindingStore,
@@ -49,6 +63,7 @@ def management_routes(
     social: SocialChoiceOperations | None,
     setup: Setup | None,
     features: SqlFeatures | None,
+    connections: Connections | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -76,6 +91,10 @@ def management_routes(
         routes.append(setups_route(setup, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
             manages=looks_after_primary)))
+    if connections is not None:
+        if topology is None or authority is None:
+            raise ValueError("connections, topology and authority go together")
+        routes.append(connections_route(connections, who=who_connects(topology, authority)))
     if installation is not None:
         routes.append(installations_route(installation, features=features))
     if statement_reads is not None or statements is not None:

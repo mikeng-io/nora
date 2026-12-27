@@ -1,0 +1,84 @@
+"""Which outside services this Nora uses or could use, told from her settings alone, so that the
+public door and the main process name them alike."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
+
+from nora.config_models import BEDROCK, ModelRoute
+from nora.domain.connections import KnownService, Way, model_service
+
+if TYPE_CHECKING:
+    from nora.config import Config
+
+KEY, BOT_TOKEN = "key", "token"
+TAVILY, EXA, GOOGLE_MAPS, TELEGRAM = "tavily", "exa", "google_maps", "telegram"
+_CHATS: tuple[tuple[str, str, Way, tuple[str, ...]], ...] = (
+    (TELEGRAM, "Telegram", "paste", (BOT_TOKEN,)), ("discord", "Discord", "paste", (BOT_TOKEN,)),
+    ("whatsapp", "WhatsApp", "scan", ()), ("signal", "Signal", "scan", ()),
+    ("instagram", "Instagram", "host", ()))
+
+
+def known_services(cfg: Config) -> tuple[KnownService, ...]:
+    """Each once, in the order they are shown."""
+    here = cfg.custody.on
+    chats = tuple(
+        KnownService(name, "chat", called, way, asks, part=f"platform.{name}",
+                     enabled=getattr(cfg.platforms, name).enabled)
+        for name, called, way, asks in _CHATS)
+    search, maps = cfg.search, _maps_keys(cfg)
+    searches = {search.provider, *search.fetch_order} if search.enabled else set()
+    hosted = tuple(
+        KnownService(name, "search", called, "paste", (KEY,), host_keys=(env,),
+                     enabled=name in searches, connects=here and name in searches)
+        for name, called, env in (
+            (TAVILY, "Tavily", search.tavily.api_key_env), (EXA, "Exa", search.exa.api_key_env)))
+    return (
+        *chats, *_models(cfg), *hosted,
+        KnownService(GOOGLE_MAPS, "maps", "Google Maps", "paste", (KEY,), host_keys=maps,
+                     enabled=bool(maps), connects=here and bool(maps)),
+        KnownService("life360", "positions", "Life360", "sign_in", part="positions",
+                     enabled=cfg.presence.enabled),
+    )
+
+
+def _maps_keys(cfg: Config) -> tuple[str, ...]:
+    """The variables of the parts that ask Google Maps."""
+    presence = cfg.presence
+    asked = (cfg.route.api_key_env if cfg.route.enabled else "",
+             presence.geocode_api_key_env if presence.geocode_provider == "google" else "")
+    return tuple(dict.fromkeys(name for name in asked if name))
+
+
+def _models(cfg: Config) -> tuple[KnownService, ...]:
+    """The providers her settings send a call to, the one that answers people first."""
+    describers = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
+    named = [cfg.llm.provider, *(route.provider for route in cfg.model_routes.values()),
+             *(d.provider for d in describers if d is not None and d.enabled)]
+    found = []
+    for name in dict.fromkeys(name or cfg.llm.provider for name in named):
+        endpoint = cfg.providers[name] if name else None
+        if endpoint is not None and endpoint.api == BEDROCK:
+            continue  # it signs in through AWS and holds no key
+        env, url = ((cfg.llm.api_key_env, cfg.llm.base_url) if endpoint is None
+                    else (endpoint.api_key_env, endpoint.base_url))
+        found.append(KnownService(
+            model_service(name), "models", name or urlsplit(url).hostname or "models", "paste",
+            (KEY,), part="model" if name == cfg.llm.provider else None, host_keys=(env,),
+            enabled=True, connects=cfg.custody.on))
+    return tuple(found)
+
+
+def tried_model(cfg: Config, service: str) -> tuple[str, str]:
+    """The address of a model provider, and a model that is asked for there."""
+    for purpose in ("tag", *cfg.model_routes):
+        provider = cfg.model_routes.get(purpose, ModelRoute()).provider or cfg.llm.provider
+        if model_service(provider) == service:
+            address, _, model = cfg.endpoint(purpose)
+            return address, model
+    for modality in ("image", "video", "audio"):
+        describer = cfg.media.describer_for(modality)
+        if describer is not None and model_service(describer.provider) == service:
+            return cfg.providers[describer.provider].base_url, describer.model
+    raise LookupError(f"nothing asks {service} for a model")

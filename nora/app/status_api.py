@@ -114,6 +114,25 @@ class RecordedHealth:
         return frozenset(
             part.id.removeprefix(_PLATFORM) for part in parts if found[part.id].state == "ok")
 
+    async def stands_since(
+        self, parts: Sequence[RecordedPart], at: datetime,
+    ) -> dict[str, tuple[PartNow, datetime | None]]:
+        """How each part is, and since when it is so: from the last time it was otherwise or its
+        first record, and None where neither tells."""
+        now_ms = _ms(at)
+        states = await self.history.present(parts, now_ms=now_ms)
+        return {part.id: (states[part.id], await self._since(part, states[part.id], now_ms))
+                for part in parts}
+
+    async def _since(self, part: RecordedPart, now: PartNow, now_ms: int) -> datetime | None:
+        if now.state == "unknown":
+            return None
+        past = await self.history.past(part, since_ms=0, now_ms=now_ms, limit=1)
+        if past.stretches:
+            newest = past.stretches[0]
+            return _at(newest.from_ms if newest.until_ms is None else newest.until_ms)
+        return _at(past.since_ms) if past.since_ms == now.recorded_since_ms else None
+
 
 def _silence(pace_seconds: float) -> int:
     return max(_SHORTEST_SILENCE_MS, int(pace_seconds * 1000) * _READINGS_MISSED)
