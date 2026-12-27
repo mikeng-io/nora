@@ -259,9 +259,9 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 ## Disputes, deletion and decay
 
 - Every external claim about a person is visible to that person on the portal,
-  except one drawn from another person's direct room, or from a room that can no
-  longer be shown to be shared: what someone told Nora privately is not shown, hinted
-  at or counted. A source is shown only to someone who may view the room it was said
+  as far as they are among the people of each room it was drawn from
+  ([principles](../principles.md#one-check)): what was said where they are not, in another
+  person's direct room or in a room of others, is not shown, hinted at or counted. A source is shown only to someone who may view the room it was said
   in, now. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
 - A dispute or forget request from the claim's subject hides it from rendering
   and retrieval at once; a later revision renders only if it no longer makes

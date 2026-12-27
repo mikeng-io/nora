@@ -160,26 +160,12 @@ max_age_seconds = 3600                # wake when the oldest pending stimulus is
 sweep_seconds = 86400                 # a batch under batch_min, or a due look, waits at most this long
 cooldown_seconds = 300                # pause after each session, including for strong cues
 max_concurrent_sessions = 2           # sessions running at once across all units
-reply_quiet_seconds = 600             # a reply to Nora's message inside this window is recorded but never wakes a session alone
-time_floors = ["07:00", "00:00"]
 timezone = "Asia/Hong_Kong"
-floor_grace_seconds = 3600
-upcoming_days = 3
 intention_events = false              # true: Nora may note when and where what she holds takes place, as she was told; a thread then shows it
 store_timeout_seconds = 5
-max_items = 12                        # items per session
 # session_timeout_seconds = 3900
-max_self_wakes = 5
-max_self_wakes_per_day = 12
 backoff_max_seconds = 21600
-max_consecutive_failures = 5
-# model_window_tokens = 200000
-overflow_window_fraction = 0.8
 record_chars = 40000
-message_chars = 400
-register_lines = 40
-own_send_lookback_seconds = 1800.0
-own_sends_max = 6
 
 # Per-source wake rules, keyed "source[:platform[:event_kind]]"; the longest match wins.
 # "ride_along" never starts a wake, "ordinary" is never urgent, "urgent_capable" may be.
@@ -201,8 +187,6 @@ max_tokens = 20000
 dir = "nora/prompts/reflection"
 reload = "mtime"
 strict = true
-store_timeout_seconds = 15.0
-# max_unit_hold_seconds = 1200.0
 reasoning_effort = "none"
 
 model = "ollamacloud/deepseek-v4-flash:0731"
@@ -233,10 +217,6 @@ timeout_seconds = 120
 
 [lessons]
 enabled = false
-stale_seconds = 604800
-horizon_seconds = 5184000
-batch_limit = 100
-correction_quiet_seconds = 600
 check_reasoning_effort = ""            # "" = low
 check_timeout_seconds = 60
 check_max_tokens = 2048
@@ -245,18 +225,11 @@ check_max_tokens = 2048
 model = "nora-judge"
 
 [standing]
-timeout_seconds = 20.0
 store_timeout_seconds = 5.0
-max_slot_hold_seconds = 150.0
 model = ""
-reasoning_effort = "none"
 
 [assess]
 mode = "off"
-nightly_at = "03:00"                  # documentation only: nothing schedules a run; use your own cron or systemd timer
-timezone = "Asia/Hong_Kong"
-rollup_diff_window_seconds = 86400    # how far back the Rollup incremental-vs-batch check rebuilds when asked
-store_timeout_seconds = 5
 
 [media]
 enabled = true
@@ -339,7 +312,6 @@ refresh_interval_hours = 24.0
 # OAuth issuer used for refresh.
 issuer_url = "https://auth.openai.com"
 model = "gpt-image-2.6-flare"
-# responses_model is a legacy no-op; images go directly to the renderer.
 standard_quality = "medium"
 high_quality = "high"
 refresh_token_env = "OPENAI_CODEX_REFRESH_TOKEN"
@@ -410,8 +382,6 @@ vol = 1.0                      # volume, 0.1 to 10
 emotion = ""                   # e.g. "fluent"; "" lets MiniMax match the text.
 text_normalization = false     # vendor digit/English normalization (slightly slower)
 pronunciation = []             # entries "original/replacement", e.g. "RV/(aa1)(wai1)"; [] = off
-# duck_gain = 0.25             # music volume while she speaks (0<x<1); currently unread
-# duck_ramp_ms = 150           # ramp time for ducking, ms; currently unread
 
 [speech.tts.vertex]
 model = "gemini-3.8-flash-tts"
@@ -429,7 +399,6 @@ min_chars = 12                 # fewer letters+digits than this: no model call
 max_chars = 200                # more than this: no model call
 
 [speech.wake]
-enabled = false
 threshold = 0.5                    # wake score that starts utterance collection
 model_path = "/app/models/喂Nora.onnx"  # wake model baked into the voice-wake image
 stt_model = "sensevoice"           # STT engine for the wake path, preloaded by the stt
@@ -442,7 +411,6 @@ silence_rms = 400.0                # int16 RMS under this reads as silence (RMS 
 [music]
 enabled = false
 idle_timeout_seconds = 300.0
-crossfade_seconds = 0.0
 autoplay_enabled = false
 autoplay_prewarm_seconds = 0.0
 
@@ -654,21 +622,25 @@ enabled = false
 # [computer.scoped]
 # enabled = false               # one microVM per scope instead of one shared VM
 # registry = ""                 # the directory `nora-computer scope provision` writes
+
 # redis_url_env = "NORA_COMPUTER_REDIS_URL" # the dedicated nq:computer:* streams' Redis
 # lifecycle_socket = ""         # empty: manual VM provisioning; installed Unix controller socket enables demand
 # browser_idle_seconds = 600    # a tab idle this long expires (10 min)
+
 # browser_sweep_seconds = 30    # the expiry sweep's tick
-#
+
 # [computer.browse]
 # enabled = false
 # model = ""
+
 # max_tokens = 4096
-# temperature = 0.2
 # max_steps = 25
 # timeout_seconds = 240
+
 # turns = 40
 # output_tokens = 12000
 # total_tokens = 400000
+
 # read_chars = 6000
 
 [documents]

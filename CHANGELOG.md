@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.46](https://github.com/mikeng-io/nora/compare/v8.0.45...v8.0.46) (2026-12-27)
+
+
+### Maintenance
+
+* **design:** give who may know what one page, the golden principles ([6c0de45](https://github.com/mikeng-io/nora/commit/6c0de45d1d8297a1c0acdc29524a23e40e47e7fb))
+* Merge pull request #2001 from mikeng-io/docs/golden-principles ([01b7a5d](https://github.com/mikeng-io/nora/commit/01b7a5de50de5a00140ec731f665ad1a34c3fbd4))
+
 ## [8.0.45](https://github.com/mikeng-io/nora/compare/v8.0.44...v8.0.45) (2026-12-27)
 
 

@@ -108,7 +108,7 @@ and never read off a rule. Not knowing it is a reason to try something small and
 never asks never knows, and being wrong teaches most. Trying again what was not welcome is something else.
 
 Fixed is only what no judgement may change: what was told in private is never said elsewhere, somebody's
-stop holds, and everybody can see what is held about themselves ([boundaries](boundaries.md),
+stop holds, and everybody can see what is held about themselves from the rooms they are in ([boundaries](boundaries.md),
 [claims](claims.md#disputes-deletion-and-decay)).
 
 **She has a measure.** The more she starts, the less each start is worth. Where she was not welcome she holds

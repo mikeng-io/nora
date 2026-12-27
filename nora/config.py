@@ -60,10 +60,6 @@ from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
 from nora.config_work_queue import WorkQueueConfig
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
-from nora.domain.ports import (
-    DEFAULT_DREAM_STORE_TIMEOUT_SECONDS,
-    DREAM_MAX_STORE_CALLS_PER_TICK,
-)
 from nora.domain.standing import DEFAULT_STANDING_STORE_TIMEOUT_SECONDS
 
 # Share standing limits with the database so startup validation and storage cannot disagree.
@@ -339,11 +335,14 @@ class DescriberConfig(BaseModel):
     model: str = ""
     # Empty inherits `[model_routes.vision]` (or `[llm]`); otherwise names `[providers.<name>]`.
     provider: str = ""
+    # Zero inherits the shared byte ceiling; video can need a larger request than stills.
+    max_bytes: int = 0
+
+
+class VideoDescriberConfig(DescriberConfig):
     # Only video chunks; at the chunk cap, provenance and description record truncation.
     chunk_seconds: int = 30
     chunk_max: int = 30
-    # Zero inherits the shared byte ceiling; video can need a larger request than stills.
-    max_bytes: int = 0
 
 
 class DescribersConfig(BaseModel):
@@ -353,7 +352,7 @@ class DescribersConfig(BaseModel):
 
     image: DescriberConfig = DescriberConfig(enabled=True)
     audio: DescriberConfig = DescriberConfig()
-    video: DescriberConfig = DescriberConfig()
+    video: VideoDescriberConfig = VideoDescriberConfig()
 
 
 class RustfsBlobConfig(BaseModel):
@@ -431,12 +430,6 @@ class MediaConfig(BaseModel):
     join_timeout_seconds: float = 3.0
     # Concurrent reads multiply both buffered bytes and model quota usage.
     comprehension_max_concurrent: int = 4
-    # Accepted for config compatibility. Sticker reads share the comprehension budget.
-    sticker_prompt_max_tokens: int = 1024
-    # Accepted for compatibility. Spawned sticker reads ignore this limit.
-    sticker_timeout_seconds: float = 20.0
-    # Accepted for compatibility. Descriptions are rendered separately from the stored body.
-    sticker_description_max_chars: int = 200
     recognition: RecognitionConfig = RecognitionConfig()
 
     @model_validator(mode="after")
@@ -623,14 +616,12 @@ class AnalyticsConfig(BaseModel):
 
 class InstagramSummonsConfig(BaseModel):
     """Enable consumption and live posting separately. Dry runs stage replies. Live
-    posting also needs bridge permission. Events arrive by SSE, so poll_seconds
-    exists only for config compatibility."""
+    posting also needs bridge permission."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     enabled: bool = False
     mode: Literal["dry_run", "live"] = "dry_run"
-    poll_seconds: float | None = None  # DEPRECATED, read by nothing: see above
     # Only backlog brake: a card replayed later than this is recorded stale, never answered.
     max_age_minutes: float = Field(default=60.0, gt=0)
     handle: str = "noraexample"
@@ -869,9 +860,6 @@ class SpeechTtsConfig(BaseModel):
     format: SpeechTtsFormatConfig = SpeechTtsFormatConfig()
     # Vertex AI Gemini-TTS settings when provider = "vertex".
     vertex: VertexTtsConfig = VertexTtsConfig()
-    # Accepted and validated, but nothing reads them: the controller hard-cuts speech over music.
-    duck_gain: float = Field(default=0.25, gt=0, lt=1)
-    duck_ramp_ms: int = Field(default=150, gt=0)
     # Per-guild controller routing, and the join allow-list: empty leaves the voice seam unwired.
     sidecars: list[SidecarEntry] = Field(default_factory=list)
     # What the controllers know the process that owns their connections by.
@@ -917,7 +905,6 @@ class SpeechWakeConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    enabled: bool = False
     threshold: float = Field(default=0.5, ge=0, le=1)
     model_path: str = "/app/models/喂Nora.onnx"
     stt_model: str = "sensevoice"
@@ -994,7 +981,6 @@ class ComputerBrowseConfig(BaseModel):
     enabled: bool = False
     model: str = ""
     max_tokens: int = Field(default=4096, gt=0)
-    temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_steps: int = Field(default=25, gt=0)
     timeout_seconds: float = Field(default=240.0, gt=0)
     turns: int = Field(default=40, gt=0)
@@ -1111,8 +1097,6 @@ class OtpConfig(BaseModel):
     enabled: bool = False
     # HMAC key the codes are hashed under, so the table cannot be turned back into codes.
     secret_env: str = "NORA_OTP_SECRET"  # noqa: S105 — names an env var, not a secret
-    # Read no more; accepted because an installation's config.toml may still name it.
-    api_token_env: str = ""
     ttl_seconds: int = Field(default=300, gt=0, le=3600)
     max_attempts: int = Field(default=5, gt=0, le=20)
     max_per_hour: int = Field(default=5, gt=0, le=60)
@@ -1121,18 +1105,13 @@ class OtpConfig(BaseModel):
 
 
 class StandingConfig(BaseModel):
-    """Standing store budget. Older model settings remain valid for existing installations."""
+    """Standing store budget, and the model route the eval harness reads."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    timeout_seconds: float = Field(default=20.0, gt=0)
     store_timeout_seconds: float = Field(
         default=DEFAULT_STANDING_STORE_TIMEOUT_SECONDS, gt=0)
     model: str = ""
-    reasoning_effort: Literal[
-        "", "none", "minimal", "low", "medium", "high", "xhigh", "max"
-    ] = ""
-    max_slot_hold_seconds: float = Field(default=100.0, gt=0)
 
 
 class RetentionConfig(BaseModel):
@@ -1167,13 +1146,6 @@ class LessonsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    # Nothing reads the next four any more. They stay while a host's file may still hold one: a key
-    # this model does not name is refused at load, and Nora would not start.
-    stale_seconds: int = Field(default=604_800, ge=3600)
-    horizon_seconds: int = Field(default=5_184_000, ge=86_400)
-    batch_limit: int = Field(default=100, ge=1)
-    correction_quiet_seconds: int = Field(default=600, ge=0)
-
     #: The lesson check uses low effort by default to judge against the law.
     check_reasoning_effort: str = ""
     #: Its wall clock and output ceiling. The answer is one JSON object with a sentence in it; 2048
@@ -1229,7 +1201,6 @@ class OpenAICodexImageGenConfig(_GptImageLaneConfig):
 
     issuer_url: str = "https://auth.openai.com"
     base_url: str = "https://chatgpt.com/backend-api/codex"
-    responses_model: str = Field(default="gpt-5.5", min_length=1)
     refresh_token_env: str = Field(default="OPENAI_CODEX_REFRESH_TOKEN", min_length=1)
     keepalive: bool = True
     refresh_interval_hours: float = Field(default=24.0, ge=1, le=72)
@@ -1327,8 +1298,6 @@ class MusicConfig(BaseModel):
 
     enabled: bool = False
     idle_timeout_seconds: float = 300.0
-    # Accepted but effectively zero: the controller has no local playback to blend.
-    crossfade_seconds: float = 0.0
     autoplay_enabled: bool = False
     autoplay_prewarm_seconds: float = 0.0
 
@@ -1342,8 +1311,6 @@ class DoctrineConfig(BaseModel):
     # BCP 47 tag for deployment language, shared across prompts.
     language_hint: str
     canary: str
-    # Accepted for old private files; the authored identity owns the value.
-    legacy_display_name: str | None = Field(default=None, alias="display_name", exclude=True)
 
     @cached_property
     def display_name(self) -> str:
@@ -1398,18 +1365,12 @@ class DreamBudgetConfig(BaseModel):
         return value
 
 
-# Use a flat margin because the remaining local database calls do not scale with model budgets.
-_DREAM_UNIT_HOLD_MARGIN_SECONDS = 300.0
-
-
 class DreamerConfig(BaseModel):
-    """Dreamer model, instruction corpus and backward-compatible configuration fields."""
+    """Dreamer model, instruction corpus and budgets."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     dir: Path = Path("nora/prompts/reflection")
-    store_timeout_seconds: float = Field(
-        default=DEFAULT_DREAM_STORE_TIMEOUT_SECONDS, gt=0)
     reload: Literal["mtime", "startup"] = "mtime"
     strict: bool = True
     # Empty = `[llm].model`. Never read directly — `Config.dreamer_model()` is the only resolver.
@@ -1424,8 +1385,6 @@ class DreamerConfig(BaseModel):
         "", "none", "minimal", "low", "medium", "high", "xhigh", "max"
     ] = ""
     budgets: dict[str, DreamBudgetConfig] = Field(default_factory=dict)
-    # Legacy hold value validated when explicitly configured.
-    max_unit_hold_seconds: float | None = Field(default=None, gt=0)
 
     def budget_for(self, adaptor: str) -> DreamBudgetConfig:
         """Return a bounded fallback even for an adaptor without an explicit budget."""
@@ -1463,8 +1422,6 @@ class CognitionConfig(BaseModel):
     tick_seconds: float = Field(default=30.0, gt=0)
     quiet_seconds: float = Field(default=1800.0, ge=0)
     cue_quiet_seconds: float = Field(default=120.0, ge=0)
-    # Read by nothing. Kept so a host config.toml that still carries the line boots.
-    rollup_delay_seconds: float = Field(default=60.0, ge=0)
     batch_max: int = Field(default=80, ge=1)
     batch_min: int = Field(default=10, ge=1)
     max_age_seconds: float = Field(default=3600.0, gt=0)
@@ -1473,49 +1430,16 @@ class CognitionConfig(BaseModel):
     wake: WakeConfig = Field(default_factory=WakeConfig)
     reviser: ClaimReviserConfig = Field(default_factory=ClaimReviserConfig)
     max_concurrent_sessions: int = Field(default=2, ge=1)
-    reply_quiet_seconds: float = Field(default=600.0, ge=0)
-    # The daily floors, local wall-clock "HH:MM" in `timezone`: each wakes a
-    # session with a `time` item that reviews the notebook.
-    time_floors: list[str] = Field(default_factory=lambda: ["07:00", "00:00"])
     timezone: str = "Asia/Hong_Kong"
-    floor_grace_seconds: float = Field(default=3600.0, ge=0)
-    # Include room-bound time stimuli for upcoming open events at the floor wake.
-    upcoming_days: float = Field(default=3.0, ge=0)
     store_timeout_seconds: float = Field(default=5.0, gt=0)
     intention_events: bool = False  # An intention may say when and where it takes place.
-    max_items: int = Field(default=12, ge=1)  # Agenda items per session; a starting value.
     # The pass timeout must expire before this deadline. An expired wake releases its
     # unit and returns its stimuli to pending.
     session_timeout_seconds: float = Field(default=3900.0, gt=0)
-    #: At most this many self-set wakes pending per unit; a starting value.
-    max_self_wakes: int = Field(default=5, ge=1)
-    # A rolling 24-hour limit bounds repeated wake scheduling even when pending slots clear quickly.
-    max_self_wakes_per_day: int = Field(default=12, ge=1)
-    # Double the delay on consecutive failures up to the cap. A closed session resets
-    # backoff. Limit attempts so a failing agenda cannot retry forever.
+    # Double the delay on consecutive failures up to the cap. A closed session resets backoff.
     backoff_max_seconds: float = Field(default=21600.0, gt=0)
-    max_consecutive_failures: int = Field(default=5, ge=1)
-    # Prompt budget for Record rows and Register index lines; the oldest messages drop first.
+    # Prompt budget for Record rows; the oldest messages drop first.
     record_chars: int = Field(default=40000, ge=500)
-    message_chars: int = Field(default=400, ge=40)
-    register_lines: int = Field(default=40, ge=1)
-    # Include Nora's own sends with authorship so replies have context.
-    own_send_lookback_seconds: float = Field(default=1800.0, ge=0)
-    own_sends_max: int = Field(default=6, ge=0)
-    # Only strike a repeated overflow near a known model window. Strands can also classify rate
-    # limits or service errors as context overflow, so unknown windows require infra backoff.
-    model_window_tokens: int | None = Field(default=None, ge=1000)
-    overflow_window_fraction: float = Field(default=0.8, gt=0, le=1)
-
-    @field_validator("time_floors")
-    @classmethod
-    def _floors_are_wall_clock(cls, value: list[str]) -> list[str]:
-        for floor in value:
-            hh, _, mm = floor.partition(":")
-            if not (hh.isdigit() and mm.isdigit() and len(mm) == 2
-                    and 0 <= int(hh) < 24 and 0 <= int(mm) < 60):
-                raise ValueError(f"time_floors entry {floor!r} is not HH:MM")
-        return value
 
     @field_validator("timezone")
     @classmethod
@@ -1548,34 +1472,6 @@ class AssessConfig(BaseModel):
 
     # Off refuses `nora assess run-nightly`; it never skips a read silently.
     mode: Literal["off", "on"] = "off"
-    # Local HH:MM for the external scheduler, also shown in CLI help.
-    nightly_at: str = "03:00"
-    timezone: str = "Asia/Hong_Kong"
-    #: How far back `rollup_incremental_vs_batch` (`nora.app.assess_dq`) rebuilds when
-    #: asked to: a window, not the whole Record, because a full rebuild on the
-    #: deployment's real history is real work.
-    rollup_diff_window_seconds: float = Field(default=86_400.0, gt=0)
-    store_timeout_seconds: float = Field(default=5.0, gt=0)
-
-    @field_validator("nightly_at")
-    @classmethod
-    def _nightly_at_is_wall_clock(cls, value: str) -> str:
-        hh, _, mm = value.partition(":")
-        if not (hh.isdigit() and mm.isdigit() and len(mm) == 2
-                and 0 <= int(hh) < 24 and 0 <= int(mm) < 60):
-            raise ValueError(f"nightly_at {value!r} is not HH:MM")
-        return value
-
-    @field_validator("timezone")
-    @classmethod
-    def _zone_exists(cls, value: str) -> str:
-        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-        try:
-            ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError(f"unknown timezone {value!r}") from exc
-        return value
 
 
 class LineageConfig(BaseModel):
@@ -2062,29 +1958,6 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         """Inherit the main token ceiling when the Dreamer sets zero."""
         return self.dreamer.max_tokens or self.llm.max_tokens
 
-    def _dream_unit_hold_known_minimum(self) -> float:
-        """Minimum accepted by the legacy Dreamer hold validator."""
-        from nora.agent.reasoning_strip import DEFAULT_WRITE_TIMEOUT_SECONDS
-
-        max_timeout = max([
-            # Include the fallback budget because adaptors need not declare an override.
-            DreamBudgetConfig().timeout_seconds,
-            *(b.timeout_seconds for b in self.dreamer.budgets.values()),
-        ])
-        model_budget = max_timeout + DEFAULT_WRITE_TIMEOUT_SECONDS
-        store_budget = (2 * DREAM_MAX_STORE_CALLS_PER_TICK * self.dreamer.store_timeout_seconds)
-        media_budget = self.media.join_timeout_seconds
-        return model_budget + store_budget + media_budget
-
-    def dreamer_max_unit_hold_seconds(self) -> float:
-        """Resolve the legacy hold value or add the default margin."""
-        if self.dreamer.max_unit_hold_seconds is not None:
-            return self.dreamer.max_unit_hold_seconds
-        return (
-            self._dream_unit_hold_known_minimum()
-            + _DREAM_UNIT_HOLD_MARGIN_SECONDS
-        )
-
     @model_validator(mode="after")
     def _the_lesson_judge_is_not_the_writer(self, info: ValidationInfo) -> Config:
         """Require a distinct model so the lesson writer cannot judge itself."""
@@ -2166,24 +2039,71 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
             )
         return self
 
-    @model_validator(mode="after")
-    def _the_dream_unit_hold_exceeds_its_components(self) -> Config:
-        """Validate explicit legacy holds against the configuration minimum."""
-        explicit = self.dreamer.max_unit_hold_seconds
-        if explicit is None:
-            return self
-        minimum = self._dream_unit_hold_known_minimum()
-        if explicit <= minimum:
-            raise ValueError(
-                f"[dreamer] max_unit_hold_seconds ({explicit:g}) does not "
-                f"exceed the known-bounded minimum it must wrap: "
-                f"{minimum:g}s (model budget, both of #60's store bounds, "
-                f"and the media join's own bound — see Config."
-                f"_dream_unit_hold_known_minimum). Lower a timeout/sample "
-                f"count, raise max_unit_hold_seconds deliberately, or leave "
-                f"it unset to derive one; do not leave them disagreeing."
-            )
-        return self
+
+# Keys no code reads any more. A host's file may still hold one, so `load` drops exactly
+# these and names them in the log; every other unknown key is still refused.
+REMOVED_KEYS = (
+    "record_query",
+    "assess.nightly_at",
+    "assess.rollup_diff_window_seconds",
+    "assess.store_timeout_seconds",
+    "assess.timezone",
+    "cognition.floor_grace_seconds",
+    "cognition.max_consecutive_failures",
+    "cognition.max_items",
+    "cognition.max_self_wakes",
+    "cognition.max_self_wakes_per_day",
+    "cognition.message_chars",
+    "cognition.model_window_tokens",
+    "cognition.overflow_window_fraction",
+    "cognition.own_send_lookback_seconds",
+    "cognition.own_sends_max",
+    "cognition.register_lines",
+    "cognition.reply_quiet_seconds",
+    "cognition.rollup_delay_seconds",
+    "cognition.time_floors",
+    "cognition.upcoming_days",
+    "computer.browse.temperature",
+    "doctrine.display_name",
+    "dreamer.max_unit_hold_seconds",
+    "dreamer.store_timeout_seconds",
+    "identity.authentication",
+    "image_gen.openai_codex.responses_model",
+    "lessons.batch_limit",
+    "lessons.correction_quiet_seconds",
+    "lessons.horizon_seconds",
+    "lessons.stale_seconds",
+    "media.describe.audio.chunk_max",
+    "media.describe.audio.chunk_seconds",
+    "media.describe.image.chunk_max",
+    "media.describe.image.chunk_seconds",
+    "media.sticker_description_max_chars",
+    "media.sticker_prompt_max_tokens",
+    "media.sticker_timeout_seconds",
+    "music.crossfade_seconds",
+    "otp.api_token_env",
+    "social.instagram.summons.poll_seconds",
+    "speech.tts.duck_gain",
+    "speech.tts.duck_ramp_ms",
+    "speech.wake.enabled",
+    "standing.max_slot_hold_seconds",
+    "standing.reasoning_effort",
+    "standing.timeout_seconds",
+)
+
+
+def drop_removed_keys(data: dict[str, Any]) -> list[str]:
+    """Delete the removed keys a parsed file holds, and return their dotted names."""
+    found = []
+    for name in REMOVED_KEYS:
+        *sections, key = name.split(".")
+        table: Any = data
+        for section in sections:
+            table = table.get(section) if isinstance(table, dict) else None
+        if isinstance(table, dict) and key in table:
+            del table[key]
+            found.append(name)
+    return found
 
 
 def load(

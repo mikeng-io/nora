@@ -60,6 +60,7 @@ _CLOCKLESS = {
     "setting",  # The same.
     "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
     "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
+    "connection", "credential",  # Likewise: a sandbox connects nothing.
 }
 # Numeric durations and counters whose names resemble epoch milliseconds.
 _NOT_CLOCKS = {

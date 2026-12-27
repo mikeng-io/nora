@@ -166,7 +166,7 @@ SETTINGS: Mapping[str, Setting] = MappingProxyType({one.name: one for one in _DE
 
 def read_file(path: Path, source: bytes | None = None) -> dict[str, Any]:
     """The tables of config.toml; `source` is its bytes where they were read already."""
-    from nora.config import ConfigError
+    from nora.config import ConfigError, drop_removed_keys
 
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
@@ -174,7 +174,9 @@ def read_file(path: Path, source: bytes | None = None) -> dict[str, Any]:
         data = tomllib.loads((path.read_bytes() if source is None else source).decode())
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
-    data.pop("record_query", None)  # A key without a reader that old files hold.
+    if dropped := drop_removed_keys(data):  # names only: a value could be private
+        logging.getLogger("nora.config").warning(
+            "%s holds keys nothing reads any more, ignored: %s", path.name, ", ".join(dropped))
     return data
 
 

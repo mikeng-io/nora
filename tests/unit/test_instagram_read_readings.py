@@ -12,9 +12,9 @@ import asyncio
 import copy
 import json
 import re
-import time
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aiohttp import web
@@ -22,6 +22,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.domain import turn_deadline as turn_clock
 from nora.domain.turn_deadline import turn_deadline
 from nora.infra.social import (
     EXCEPTION_ROUTES,
@@ -57,7 +58,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeVideoReadingStore,
 )
-from tests.fakes import SinkSender
+from tests.fakes import SinkSender, SkippedTime
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
 _POST_LINK = "https://www.instagram.com/p/SynthPost01/"
@@ -176,35 +177,34 @@ async def test_a_look_that_raises_costs_only_its_own_item():
 async def test_a_look_that_runs_out_of_time_costs_only_its_own_item():
     items = _post(3).items
     look = ScriptedLook(hang={items[0].url})
-    started = time.monotonic()
-    out = await read_view(_post(3), TurnLook(look), item_timeout=0.2)
+    with SkippedTime() as time_:
+        out = await read_view(_post(3), TurnLook(look), item_timeout=0.2)
 
     assert [i.reading.state for i in out.items] == ["timed_out", "seen", "seen"]
-    assert time.monotonic() - started < 2.0
+    assert time_.passed == 0.2
 
 
 async def test_the_whole_call_deadline_ends_every_look_still_running():
     items = _post(4).items
     look = ScriptedLook(hang={items[2].url, items[3].url})
-    started = time.monotonic()
-    out = await read_view(_post(4), TurnLook(look), item_timeout=60, total_timeout=0.3)
+    with SkippedTime() as time_:
+        out = await read_view(_post(4), TurnLook(look), item_timeout=60, total_timeout=0.3)
 
     assert [i.reading.state for i in out.items] == ["seen", "seen", "timed_out", "timed_out"]
-    assert time.monotonic() - started < 2.0
+    assert time_.passed == 0.3
 
 
-async def test_the_turns_own_deadline_bounds_the_readings():
+async def test_the_turns_own_deadline_bounds_the_readings(monkeypatch):
     """Readings leave the turn its share: with 5 s left they end by 3 s, whatever the configured
-    ceilings say. (The per-look ceiling is 10 s so that a build ignoring the turn fails in seconds
-    rather than after the real 150.)"""
+    ceilings say."""
     look = ScriptedLook(hang={i.url for i in _post(2).items})
-    started = time.monotonic()
-    with turn_deadline(5):
-        out = await read_view(_post(2), TurnLook(look), item_timeout=10.0)
-    elapsed = time.monotonic() - started
+    with SkippedTime() as time_:
+        monkeypatch.setattr(turn_clock, "time", SimpleNamespace(monotonic=lambda: time_.t))
+        with turn_deadline(5):
+            out = await read_view(_post(2), TurnLook(look), item_timeout=150.0)
 
     assert [i.reading.state for i in out.items] == ["timed_out", "timed_out"]
-    assert elapsed < 5
+    assert time_.passed == 3
 
 
 async def test_cancelling_the_read_stops_every_look_before_it_returns():

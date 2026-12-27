@@ -923,11 +923,11 @@ class TestInspection:
         assert snap.pending_oldest_ms is not None
         assert snap.pending_oldest_ms < 60_000   # idle ≈ now, not ~3_600_000
 
-        # idle GROWS while unacked — it tracks the delivery, not the enqueue
-        first = snap.pending_oldest_ms
-        await asyncio.sleep(0.4)
+        # an entry that has waited an hour since its delivery says so
+        await redis_client.call(
+            "XCLAIM", stream, CONSUMER_GROUP, "c-1", 0, old_id, "IDLE", 3_600_000)
         snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.pending_oldest_ms >= first + 250
+        assert snap.pending_oldest_ms >= 3_600_000
 
         # a RECLAIM is a new delivery — the idle clock restarts (the
         # redelivery change the design measures against)
@@ -935,7 +935,7 @@ class TestInspection:
             stream, CONSUMER_GROUP, "c-2", 0, "0-0", count=1)
         assert claimed
         snap = await insp.inspect([stream], platform=PLATFORM)
-        assert snap.pending_oldest_ms < first + 250
+        assert snap.pending_oldest_ms < 3_600_000
 
     async def test_real_redis_client_shapes_the_contract(
             self, redis_server):

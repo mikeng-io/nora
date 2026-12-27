@@ -1300,8 +1300,7 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
     ),
     _GaugeSpec(
         "nora_stimulus_pending_age_seconds",
-        "Age of a unit's oldest pending stimulus that could wake it (a reply "
-        "to Nora inside reply_quiet_seconds does not count), set by the wake "
+        "Age of a unit's oldest pending stimulus that could wake it, set by the wake "
         "evaluator each tick; 0 when nothing is pending "
         "(docs/design/cognition/loop.md). ABSENT until the "
         "evaluator's first tick for the unit.",
