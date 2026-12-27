@@ -26,6 +26,7 @@ from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.platform.bridge import contract as platform
 from nora.voice.adapters import contract as voice
+from nora.voice.adapters.door_calls import DoorCalls
 from nora.voice.adapters.utterances import woken_utterance_operations
 from nora.web.v1 import ChangesRoute, build_contract_document, measured_health_route
 from scripts.api_contract import PARTS, ROOT, read_part, rendered
@@ -61,6 +62,7 @@ def _public_contract() -> str:
         operations=operations, blobs=blobs, changes=changes,
         reports=(page_faults_route(None), page_visits_route(enabled=False)),
         session_cookie=SESSION_COOKIE_NAME,
+        call=DoorCalls(None, (), _StandIn(), _StandIn()).route(),
     )
     return rendered(document)
 

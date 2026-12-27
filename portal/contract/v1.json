@@ -470,6 +470,45 @@
     "title": "BlobRef",
     "type": "object"
    },
+   "CallOfferItem": {
+    "description": "What a call is, for a person who may start one.",
+    "properties": {
+     "id": {
+      "description": "Always `call`: there is one.",
+      "title": "Id",
+      "type": "string"
+     },
+     "knows_faces": {
+      "description": "Whether she knows people in the camera's picture.",
+      "title": "Knows Faces",
+      "type": "boolean"
+     },
+     "longest_seconds": {
+      "description": "A call ends by itself after so long.",
+      "title": "Longest Seconds",
+      "type": "integer"
+     },
+     "provider": {
+      "description": "Who hears the call beside Nora: its voice, and the camera's pictures while it is on, are sent there.",
+      "title": "Provider",
+      "type": "string"
+     },
+     "quiet_seconds": {
+      "description": "A call ends by itself after so long without a word.",
+      "title": "Quiet Seconds",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "provider",
+     "knows_faces",
+     "quiet_seconds",
+     "longest_seconds"
+    ],
+    "title": "CallOfferItem",
+    "type": "object"
+   },
    "ChangeItem": {
     "description": "One statement given or taken back on `resource`, through one source: another\nsource may still hold it. `changed_by` is null where who did it is not recorded. Changes of\none act have the same `act`; null where what took a statement back is not recorded.",
     "properties": {
@@ -5284,6 +5323,45 @@
      "complete"
     ],
     "title": "PagePayload[AttachmentItem]",
+    "type": "object"
+   },
+   "PagePayload_CallOfferItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/CallOfferItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[CallOfferItem]",
     "type": "object"
    },
    "PagePayload_ChangeItem_": {
@@ -11158,6 +11236,531 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[AttachmentItem]]",
+    "type": "object"
+   },
+   "call_offers.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_CallOfferItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[CallOfferItem]]",
+    "type": "object"
+   },
+   "calls.from_page": {
+    "discriminator": {
+     "mapping": {
+      "camera_off": "#/components/schemas/calls.from_page.CameraOff",
+      "hang_up": "#/components/schemas/calls.from_page.HangUp",
+      "heard": "#/components/schemas/calls.from_page.Heard",
+      "picture": "#/components/schemas/calls.from_page.Picture",
+      "stay": "#/components/schemas/calls.from_page.Stay"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/calls.from_page.Picture"
+     },
+     {
+      "$ref": "#/components/schemas/calls.from_page.CameraOff"
+     },
+     {
+      "$ref": "#/components/schemas/calls.from_page.Heard"
+     },
+     {
+      "$ref": "#/components/schemas/calls.from_page.Stay"
+     },
+     {
+      "$ref": "#/components/schemas/calls.from_page.HangUp"
+     }
+    ]
+   },
+   "calls.from_page.CameraOff": {
+    "additionalProperties": false,
+    "description": "The camera went off, so who was in view is past.",
+    "properties": {
+     "type": {
+      "const": "camera_off",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "CameraOff",
+    "type": "object"
+   },
+   "calls.from_page.HangUp": {
+    "additionalProperties": false,
+    "description": "The person ends the call.",
+    "properties": {
+     "type": {
+      "const": "hang_up",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "HangUp",
+    "type": "object"
+   },
+   "calls.from_page.Heard": {
+    "additionalProperties": false,
+    "description": "How much of one of her lines came out of the device, told when it ends or is cut off.",
+    "properties": {
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "ms": {
+      "maximum": 3600000,
+      "minimum": 0,
+      "title": "Ms",
+      "type": "integer"
+     },
+     "type": {
+      "const": "heard",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "line",
+     "ms"
+    ],
+    "title": "Heard",
+    "type": "object"
+   },
+   "calls.from_page.Picture": {
+    "additionalProperties": false,
+    "description": "The newest picture of the camera, at most one a second.",
+    "properties": {
+     "jpeg": {
+      "description": "A JPEG in base64, its longer side at most 768 pixels.",
+      "maxLength": 400000,
+      "minLength": 4,
+      "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+      "title": "Jpeg",
+      "type": "string"
+     },
+     "type": {
+      "const": "picture",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "jpeg"
+    ],
+    "title": "Picture",
+    "type": "object"
+   },
+   "calls.from_page.Stay": {
+    "additionalProperties": false,
+    "description": "The person pressed to keep a call that was about to end for being quiet.",
+    "properties": {
+     "type": {
+      "const": "stay",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "Stay",
+    "type": "object"
+   },
+   "calls.to_page": {
+    "discriminator": {
+     "mapping": {
+      "asked": "#/components/schemas/calls.to_page.Asked",
+      "ended": "#/components/schemas/calls.to_page.Ended",
+      "in_view": "#/components/schemas/calls.to_page.InView",
+      "line": "#/components/schemas/calls.to_page.Line",
+      "looked": "#/components/schemas/calls.to_page.Looked",
+      "looking": "#/components/schemas/calls.to_page.Looking",
+      "opened": "#/components/schemas/calls.to_page.Opened",
+      "quiet": "#/components/schemas/calls.to_page.Quiet",
+      "speaking": "#/components/schemas/calls.to_page.Speaking",
+      "stop": "#/components/schemas/calls.to_page.Stop"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/calls.to_page.Opened"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Speaking"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Line"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Stop"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Looking"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Looked"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.InView"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Asked"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Quiet"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Ended"
+     }
+    ]
+   },
+   "calls.to_page.Asked": {
+    "description": "Something the call cannot do itself, which she sees to beside it and answers in writing.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "answered",
+       "failed"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "type": {
+      "const": "asked",
+      "default": "asked",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "Asked",
+    "type": "object"
+   },
+   "calls.to_page.Ended": {
+    "description": "The call is over; nothing follows.",
+    "properties": {
+     "reason": {
+      "description": "`stopped`: something kept her from speaking on. `replaced`: the person began another. `unavailable`: she could not be reached, or the line was lost.",
+      "enum": [
+       "hung_up",
+       "quiet",
+       "too_long",
+       "replaced",
+       "stopped",
+       "unavailable"
+      ],
+      "title": "Reason",
+      "type": "string"
+     },
+     "type": {
+      "const": "ended",
+      "default": "ended",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ],
+    "title": "Ended",
+    "type": "object"
+   },
+   "calls.to_page.InView": {
+    "description": "Who the camera shows, by name as far as she knows them.",
+    "properties": {
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "others": {
+      "description": "How many more she does not know.",
+      "minimum": 0,
+      "title": "Others",
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "ok",
+       "unavailable"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "type": {
+      "const": "in_view",
+      "default": "in_view",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status",
+     "names",
+     "others"
+    ],
+    "title": "InView",
+    "type": "object"
+   },
+   "calls.to_page.Line": {
+    "description": "What one of the two said, from its first words to its end. Each message carries the whole\ntext so far. Sound that follows a line of hers belongs to it.",
+    "properties": {
+     "by": {
+      "enum": [
+       "person",
+       "nora"
+      ],
+      "title": "By",
+      "type": "string"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "open",
+       "settled",
+       "cut_off"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "type": {
+      "const": "line",
+      "default": "line",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "by",
+     "text",
+     "state"
+    ],
+    "title": "Line",
+    "type": "object"
+   },
+   "calls.to_page.Looked": {
+    "description": "A look ended.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "found",
+       "nothing",
+       "unavailable"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "type": {
+      "const": "looked",
+      "default": "looked",
+      "title": "Type",
+      "type": "string"
+     },
+     "words": {
+      "description": "Some of what she found that the person may see.",
+      "items": {
+       "maxLength": 48,
+       "type": "string"
+      },
+      "title": "Words",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "outcome",
+     "words"
+    ],
+    "title": "Looked",
+    "type": "object"
+   },
+   "calls.to_page.Looking": {
+    "description": "She is looking something up.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "looking",
+      "default": "looking",
+      "title": "Type",
+      "type": "string"
+     },
+     "words": {
+      "description": "Some of what she looks for. Empty shows a plain step.",
+      "items": {
+       "maxLength": 48,
+       "type": "string"
+      },
+      "title": "Words",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "words"
+    ],
+    "title": "Looking",
+    "type": "object"
+   },
+   "calls.to_page.Opened": {
+    "description": "She is on the line: the page may send sound from now on.",
+    "properties": {
+     "type": {
+      "const": "opened",
+      "default": "opened",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "Opened",
+    "type": "object"
+   },
+   "calls.to_page.Quiet": {
+    "description": "The call is about to end because nobody speaks; null once somebody did.",
+    "properties": {
+     "ends_in_seconds": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends In Seconds"
+     },
+     "type": {
+      "const": "quiet",
+      "default": "quiet",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ends_in_seconds"
+    ],
+    "title": "Quiet",
+    "type": "object"
+   },
+   "calls.to_page.Speaking": {
+    "description": "Whether the person is heard speaking. While it is true her own sound has stopped.",
+    "properties": {
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     },
+     "type": {
+      "const": "speaking",
+      "default": "speaking",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "on"
+    ],
+    "title": "Speaking",
+    "type": "object"
+   },
+   "calls.to_page.Stop": {
+    "description": "Stop her sound now and forget what has not been played.",
+    "properties": {
+     "type": {
+      "const": "stop",
+      "default": "stop",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "Stop",
     "type": "object"
    },
    "changes.files_notice": {
@@ -30233,6 +30836,219 @@
      "unavailable"
     ]
    }
+  },
+  "/v1/voice/call-offers": {
+   "get": {
+    "description": "One item for a person who may start a live call at `/v1/voice/calls`, and none for anybody else, or while calls are off.",
+    "operationId": "list_call_offers",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/call_offers.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/call_offers.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Tell whether the caller may talk with Nora in a live call.",
+    "tags": [
+     "voice"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "call-offers",
+    "x-nora-contract": "voice",
+    "x-nora-kind": "list",
+    "x-nora-name": "call_offers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/voice/calls": {
+   "get": {
+    "description": "Binary messages are sound, 16 bits a sample, one channel, the low byte first: 16,000 samples a second to Nora and 24,000 from her. Text messages are JSON, as `x-nora-messages` says for each direction. Send nothing before `opened`. A second call of the same person ends the first.",
+    "operationId": "open_calls",
+    "responses": {
+     "101": {
+      "description": "The line is open."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not a WebSocket request, or unexpected parameters."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "A browser session whose request does not prove it comes from the portal's own origin."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Calls are not offered to this person."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The caller or access check failed."
+     }
+    },
+    "summary": "Talk with Nora aloud over a WebSocket that is open while the call lasts.",
+    "tags": [
+     "door"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-kind": "call",
+    "x-nora-messages": {
+     "from_page": {
+      "$ref": "#/components/schemas/calls.from_page"
+     },
+     "to_page": {
+      "$ref": "#/components/schemas/calls.to_page"
+     }
+    },
+    "x-nora-name": "calls"
+   }
   }
  },
  "security": [
@@ -30273,6 +31089,10 @@
   {
    "description": "A process's health, tools and skills; its queues, reload and pause.",
    "name": "system"
+  },
+  {
+   "description": "A voice connection, what it plays and what it reports; the player on it; a venue session.",
+   "name": "voice"
   },
   {
    "description": "The music a group plays: its list, the songs it has played, finding one and its sound.",

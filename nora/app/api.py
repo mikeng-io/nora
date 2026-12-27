@@ -134,8 +134,10 @@ from nora.people import (
     unavailable_sign_in_steps,
     viewer_scopes,
 )
+from nora.voice import DoorCalls, call_offers_route
 from nora.web.v1 import (
     BlobRoute,
+    CallRoute,
     ChangeHub,
     ChangesRoute,
     ChangeTimings,
@@ -209,7 +211,7 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
     identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
     in_a_unit: Callable[[str], Awaitable[bool]] | None = None,
-    app_sign_in: AppSignIn | None = None,
+    app_sign_in: AppSignIn | None = None, call: CallRoute | None = None,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), and the
     sign-in steps for `portal_origin`, of which one without its part is unavailable or refuses; an
@@ -225,7 +227,8 @@ def build_public_door(
     if (issuer is None) != (fresh_proof_seconds is None) or (
             issuer is not None and statements is None):
         raise ValueError("issuer, fresh_proof_seconds and statements go together")
-    stream = (changes,) if changes is not None else ()
+    stream: tuple[ChangesRoute | CallRoute, ...] = (changes,) if changes is not None else ()
+    stream += (call,) if call is not None else ()
     for declared in (*routes, *operations, *blobs, *stream, *reports):
         if CallerKind.PERSON not in declared.callers:
             raise ValueError(
@@ -272,6 +275,7 @@ def build_public_door(
         record_operation=api_operation_recorder(metrics),
         blobs=blobs,
         changes=changes, identities=identities, reports=reports, replaced=replaced.end,
+        call=call,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -369,6 +373,7 @@ def public_routes(
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
+    calls: DoorCalls | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -453,6 +458,8 @@ def public_routes(
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
     if notifications is not None:
         routes.append(notified_devices_route(notifications))
+    if calls is not None:
+        routes.append(call_offers_route(calls.offer, may_call=calls.may_call))
     return tuple(routes)
 
 

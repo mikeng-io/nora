@@ -8,6 +8,7 @@ from .blobs import BlobRoute as BlobRoute
 from .body import CALLER_KEY as CALLER_KEY
 from .body import COOKIE_AUTH_KEY as COOKIE_AUTH_KEY
 from .body import read_bounded_body as read_bounded_body
+from .call_route import CallRoute as CallRoute
 from .changes import ChangeHub as ChangeHub
 from .changes import ChangeTimings as ChangeTimings
 from .changes_route import ChangesRoute as ChangesRoute
