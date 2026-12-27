@@ -29,7 +29,7 @@ async function open(address: string) {
   router.subscribe("onBeforeNavigate", () => { moves++; });
   return { client, at: () => router.state.location.href, moves: () => moves, go: (to: string) => act(async () => { router.history.push(to); }) };
 }
-const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
+const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 2_000 });
 const named = (name: string, tag = "button, a") => [...box.querySelectorAll<HTMLElement>(tag)].find((e) => (e.getAttribute("aria-label") ?? e.textContent) === name)!;
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const key = (name: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));

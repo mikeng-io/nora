@@ -46,6 +46,7 @@ Shared modules at this level:
   store, the exported-spans provider, the two config fixtures.
 - `builders.py` — the ONLY module that constructs or copies a `nora.config`
   object (`override_config`, `make_*`, `copy_example_config`).
+- `ports.py` — `lease_port()`, for a port number that something else binds later.
 - `fakes.py` — doubles that are NOT port implementations (`SinkSender`,
   `FakeClock`, `FixedModelSource`). Port fakes live in `nora/testing/`.
 - `fixtures/` — captured data files.

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +19,7 @@ from nora.obs import bootstrap
 from nora.platform.bridge import serving
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, NeverSentError
 from tests.bridge_worlds import GOOD, GROUP, SENDER, WORLDS, SignalWorld, World, act, signal_wrapper
+from tests.ports import lease_port
 
 pytestmark = pytest.mark.integration
 every_platform = pytest.mark.parametrize("platform", sorted(WORLDS))
@@ -142,9 +142,7 @@ async def test_signal_cli_is_there_for_the_last_act_and_what_it_had_taken_is_kep
 
         monkeypatch.setattr(wrapper.asyncio, "create_subprocess_exec", _started)
         monkeypatch.setattr(wrapper.memory, "EffectRecorder", lambda _envelope: None)
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            port = free.getsockname()[1]
+        port = lease_port()
         running = asyncio.create_task(wrapper.run(replace(world.bridge.cfg, port=port)))
         async with BridgeCalls(BridgeEndpoint(f"http://127.0.0.1:{port}", GOOD)) as calls:
             async with asyncio.timeout(10):

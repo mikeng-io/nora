@@ -748,6 +748,12 @@ def main() -> int:
             _release_verdict, repo, event["pull_request"]["base"]["sha"],
         ), event["pull_request"].get("body")):
             plan = {**dict.fromkeys(JOBS, False), "contracts": True}
+        elif "after" in event:
+            plan["ory-journey"] = False  # Complete runs the same files on every push of code.
+            # The release's own commit: its code is the parent's, which passed or it was not merged.
+            if version_only := _release_diff(repo, event["before"], event["after"]) and (
+                ci_turn.holds(functools.partial(_release_verdict, repo, event["before"]))):
+                plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
@@ -762,8 +768,8 @@ def main() -> int:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
-        text_only = is_pr and not error and (
-            version_only or affected_tests.text_only(paths, repo))
+        text_only = not error and (
+            version_only or (is_pr and affected_tests.text_only(paths, repo)))
         print("text_only=" + str(text_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)

@@ -294,6 +294,9 @@ async def test_history_growth_is_exact_when_small_and_projected_from_a_few_pages
     async with engine.connect() as conn:
         pages = (await conn.execute(sa.text(
             "SELECT pg_relation_size('row_history') / 8192"))).scalar_one()
+    percents: list[float] = []
+    sa.event.listen(engine.sync_engine, "before_cursor_execute", lambda *args: percents.extend(
+        args[3] if "TABLESAMPLE" in args[2] else ()))
     sampled = await store.history_sizes(sample_pages=pages // 4)
 
     metrics = Metrics()
@@ -304,7 +307,8 @@ async def test_history_growth_is_exact_when_small_and_projected_from_a_few_pages
     assert 'nora_row_history_rows{table="edge"} 2000.0' in told
     assert 'nora_row_history_rows{table="entity"}' not in told  # not met is not a zero
 
-    assert sampled != exact  # it read a part, not the whole table
+    # It read a part. The numbers cannot tell: an estimate may hit the exact count.
+    assert percents[0] == pytest.approx(25, abs=0.1)
     for table, (rows, size) in exact.items():
         assert sampled[table][0] == pytest.approx(rows, rel=0.4)
         assert sampled[table][1] == pytest.approx(size, rel=0.4)

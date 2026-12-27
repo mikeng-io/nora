@@ -87,7 +87,7 @@ test("a message without an answer says so and that she may have it, also after a
   expect(c.unsent.get().waiting).toMatchObject([{ text: "first", tried: true, unanswered: true }, { text: "second" }]);
   up = true;
   await act(async () => void (await vi.advanceTimersByTimeAsync(5_100)));
-  await vi.waitFor(() => act(async () => expect(c.posts.map((p) => p.text)).toEqual(["first", "first", "second"])));
+  await vi.waitFor(async () => { await act(async () => {}); expect(c.posts.map((p) => p.text)).toEqual(["first", "first", "second"]); });
   expect(new Set(c.posts.slice(0, 2).map((p) => p.id)).size).toBe(1);
 });
 

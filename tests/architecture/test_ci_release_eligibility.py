@@ -319,3 +319,24 @@ def test_an_executable_release_file_is_not_eligible(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "mikeng-io/nora")
     event = _release_repo_with_symlink(tmp_path / "x", mode=0o100755)
     assert not ci_plan.release_eligible(tmp_path / "x", event)
+
+
+@pytest.mark.parametrize("verdict", [1, ci_plan.ci_turn.LATER])
+def test_a_release_commit_on_code_that_did_not_pass_runs_every_job(
+    tmp_path, monkeypatch, verdict,
+):
+    pr_event = _release_repo(tmp_path, _RELEASE_BUMP)["pull_request"]
+    (event := tmp_path / "event.json").write_text(json.dumps(
+        {"before": pr_event["base"]["sha"], "after": pr_event["head"]["sha"]}))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr("sys.argv", ["ci_plan"])
+    monkeypatch.setattr(ci_plan, "_release_verdict", lambda *_: verdict)
+    assert ci_plan.main() == 0
+    values = dict(
+        line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines())
+    assert values["text_only"] == "false"
+    assert {job for job, chosen in json.loads(values["plan"]).items() if chosen} == (
+        set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins", "ory-journey"})

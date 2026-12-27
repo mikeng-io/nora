@@ -491,8 +491,9 @@ jobs:
         run: |
           uv run python -m scripts.check_ory_policy --read-url http://127.0.0.1:4466 --write-url http://127.0.0.1:4467
           uv run python -m scripts.check_ory_clients --kratos-url http://127.0.0.1:4434 --keto-read-url http://127.0.0.1:4466 --keto-write-url http://127.0.0.1:4467
+      # On master the full run has these files, without this job's five minutes.
       - name: Managed identity contracts
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         run: uv run python -m scripts.ci_ory gate
       - name: Install Redis for isolated eval subjects
         if: github.event_name == 'workflow_dispatch'
