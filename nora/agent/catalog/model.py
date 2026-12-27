@@ -47,6 +47,9 @@ class NativeTool:
     as_of: bool = False
     # Only looks may declare True: platforms that notify the subject, refused unless a person asked.
     reported_to_subject: bool = False
+    # Only looks may declare True: it usually takes longer than a person waits in talk, so a live
+    # pass leaves it to a call request.
+    outlasts_talk: bool = False
     terminal: bool = False
     # None: no time dimension; False: the answer describes this instant and decays; True: it
     # accepts a target time.
@@ -92,6 +95,10 @@ class NativeTool:
         if self.as_of and self.tool_class != "look":
             raise ValueError(
                 f"as_of=True is valid only for 'look' tools, not {self.tool_class!r}"
+            )
+        if self.outlasts_talk and self.tool_class != "look":
+            raise ValueError(
+                f"outlasts_talk=True is valid only for 'look' tools, not {self.tool_class!r}"
             )
         if self.reported_to_subject and self.tool_class != "look":
             raise ValueError(

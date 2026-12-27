@@ -473,6 +473,24 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
          "and bits only."),
     )
 }
+#: The lines of a live call: each read names one exact call or line and hides what was withdrawn.
+CALL_SITES: dict[Site, tuple[str, str]] = {
+    Site("nora.infra.sql.spoken_lines", symbol, fingerprint): (owner, proof)
+    for symbol, fingerprint, owner, proof in (
+        ("call_lines", "44e92cde5375775caa2c",
+         "95939530dd976689659c",
+         "Lists the visible said lines of one exact call in its unit, for that call's "
+         "deed."),
+        ("close_open_lines", "f3bd5f066d47bf4b6fa2",
+         "ed945289279da582fcca",
+         "Lists the visible lines of one exact call by its handle, to end those still "
+         "open."),
+        ("settle_line_in", "3ecf1bfc770acb4e68d2",
+         "b076c4615564ac8dd9a3",
+         "Locks the exact line of a live call that the same transaction ends; a withdrawn "
+         "line is not read."),
+    )
+}
 #: The act check records the verdict
 #: and authority state already used by the act check. The wake and edit owners changed around
 #: their pinned reads, which keep their statements.
@@ -497,7 +515,8 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
          "9d829b6a1a03017a859f"): "d79cad7000ab44264bbe",
 }
 REVIEWED_SITES = (
-    BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | DRAFT_SITES | OFFER_SITES | WAKE_SITES)
+    BACKFILL_SITES | AS_OF_SITES | SERIES_SITES | DRAFT_SITES | OFFER_SITES | WAKE_SITES
+    | CALL_SITES)
 
 
 def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
@@ -505,7 +524,7 @@ def require_reviewed_read(site: Site, entry: dict, load: Callable[[str], str | N
     owner, proof = REVIEWED_SITES[site]
     assert node_fingerprint(site.module, site.symbol, load) == owner == entry["owner"], site
     assert entry["proof"] == proof, site
-    if site in AS_OF_SITES | SERIES_SITES | DRAFT_SITES | OFFER_SITES:
+    if site in AS_OF_SITES | SERIES_SITES | DRAFT_SITES | OFFER_SITES | CALL_SITES:
         assert entry["guard"] == "guarded", site
     elif entry["guard"] != "guarded":
         excuse = WAKE_EXCUSE if site in WAKE_SITES else BACKFILL_EXCUSE

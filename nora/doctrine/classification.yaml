@@ -98,6 +98,23 @@ files:
       bucket: seed
       reason: Audience and requested language guide register.
       sha: c937eb4b20c9
+  rooms/call.md:
+    You are on a call:
+      bucket: practice
+      reason: How to talk aloud with one person; a unit could want another register.
+      sha: a584117ec61e
+    Look before you speak of it:
+      bucket: practice
+      reason: Order of looking and speaking in talk.
+      sha: 0c0d44d6a306
+    What a call cannot do itself:
+      bucket: law
+      reason: A call claims no act that it cannot do.
+      sha: 2dda1bc8b419
+    What you see and hear beside the talk:
+      bucket: law
+      reason: Names a face only from the matcher and knows her own notes from their words.
+      sha: 2357df75d1fa
   rooms/conduct.md:
     Reading your context:
       bucket: practice

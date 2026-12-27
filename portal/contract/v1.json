@@ -4401,6 +4401,24 @@
       "title": "Sent At",
       "type": "string"
      },
+     "spoken": {
+      "anyOf": [
+       {
+        "enum": [
+         "open",
+         "settled",
+         "cut_off"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "On a line of a live call, null on every other: `open` while it is said, then `settled`, or `cut_off` where she was interrupted or the call was lost. Its text is a reading of sound and may be wrong.",
+      "title": "Spoken"
+     },
      "text": {
       "anyOf": [
        {

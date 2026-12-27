@@ -129,7 +129,7 @@ def test_a_proactive_turn_can_stay_silent(doctrine_store):
     text = " ".join(ProactiveHeader(rows=()).render().split())
     assert "silence is a complete answer here, not a failure" in text
     assert "most turns like this one end that way" in text
-    for audience in ("tag", "heartbeat", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive", "live"):
         assert 'name="silence"' not in doctrine_store.get(applies_to=audience).text
         assert SILENCE not in _bodies(doctrine_store, audience), audience
 
@@ -167,7 +167,7 @@ def test_the_summons_is_told_no_language_and_every_room_occasion_still_is(doctri
     assert not [line for line in summons.text.splitlines() if line.startswith("language:")]
     assert "language:" not in summons.runtime_context
     assert "canary: test-canary" in summons.runtime_context
-    for audience in ("tag", "heartbeat", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive", "live"):
         doctrine = doctrine_store.get(applies_to=audience)
         assert doctrine.runtime_context == _ROOM_RUNTIME_CONTEXT, audience
         assert doctrine.text.endswith(_ROOM_RUNTIME_CONTEXT), audience
@@ -179,7 +179,7 @@ def test_the_summons_carries_no_room_media_mechanics(doctrine_store):
     assert "Pictures, clips and voice notes" not in summons
     assert "transcript" not in summons
     assert "[image a3f2c1" not in summons
-    for audience in ("tag", "heartbeat", "proactive"):
+    for audience in ("tag", "heartbeat", "proactive", "live"):
         doctrine = doctrine_store.get(applies_to=audience)
         assert "# Pictures, clips and voice notes" in doctrine.text, audience
         assert "[image a3f2c1" in doctrine.text, audience

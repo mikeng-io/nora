@@ -261,7 +261,15 @@ ORY_OWN_RECORDS = {
 }
 
 # This inventory includes transport reads, custody and other non-act uses.
-KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.stream': 1,
+KNOWN_CALLS = {
+ # A look of a live call: the same pass record as a look of any other, and no act.
+ 'agent/live_looks.py': {'_run tool.stream': 1},
+ # The page's line and the host's carry sound and words; what is said is kept as a line.
+ 'calls/adapters/door.py': {
+     "DoorCalls.carry self.session.ws_connect self.host_url.rstrip('/') + '/v1/voice/calls'": 1,
+     'DoorCalls.carry page.send_str': 1, '_pass_on target.send_bytes': 1,
+     '_pass_on target.send_str': 1},
+ 'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.stream': 1,
                                'HistoricalRead.stream self._inner.stream': 1},
  'agent/bedrock.py': {'ConverseModel.stream super().stream': 1},
  'agent/punctuation.py': {'DashFreeOpenAIModel.stream super().stream': 1},
@@ -425,6 +433,7 @@ KNOWN_CALLS = {'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
+ 'infra/sql/spoken_lines.py': {'settle_line_in publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
  # So are a link request's, on the write of each step.
  'infra/sql/account_links.py': {'_tell_both publish': 1},
@@ -686,4 +695,5 @@ def test_mounted_mcp_invocation_has_one_executor():
         for key in source.calls
         if key.endswith(" tool.stream") or key.endswith(".call_tool_async")
     }
-    assert streams == {"agent/mcp.py:stream_mounted tool.stream"}
+    assert streams == {"agent/mcp.py:stream_mounted tool.stream",
+                       "agent/live_looks.py:_run tool.stream"}

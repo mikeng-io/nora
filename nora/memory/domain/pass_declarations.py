@@ -13,7 +13,7 @@ from nora.memory.domain.pass_inputs import (
 )
 from nora.memory.domain.retrieval import RetrievalBounds
 
-PassName = Literal["called", "proactive", "wake", "review"]
+PassName = Literal["called", "proactive", "live", "wake", "review"]
 Presentation = Literal["profile", "intentions_and_situations", "lessons", "connected_records"]
 
 
@@ -39,6 +39,8 @@ class PassDeclaration:
 
 # Provisional bounds.
 _ENGAGEMENT = (2, 8, 40, timedelta(days=180))
+#: All of it is paid for again at each answer of a call, and the rest is a look away.
+_LIVE = (1, 6, 16, timedelta(days=60))
 _WAKE = (3, 10, 80, timedelta(days=365))
 _REVIEW = (1, 10, 60, timedelta(days=365))
 
@@ -48,6 +50,8 @@ _PRESENTATIONS: tuple[Presentation, ...] = (
 _DECLARATIONS: dict[PassName, PassDeclaration] = {
     "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
+    "live": PassDeclaration(
+        CalledInput, ("profile", "intentions_and_situations"), ("read",), _LIVE),
     "wake": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
     "review": PassDeclaration(ReviewInput, (), ("read",), _REVIEW),
 }

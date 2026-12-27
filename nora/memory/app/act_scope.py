@@ -205,7 +205,8 @@ async def _store_started_by(active: ActPass) -> None:
     if active.envelope is None or active.started_stored:
         return
     context = active.authority.pass_context
-    if active.started_by is None and (context is None or context.occasion != "called"):
+    if active.started_by is None and (
+            context is None or context.occasion not in ("called", "live")):
         return
     await active.envelope.record_started(active.authority, active.started_by)
     active.started_stored = True
@@ -559,6 +560,8 @@ def declare_act(
             "wake", "review",
         } and not (context.occasion == "wake" and executor in _PRIVATE_EFFECTS):
             raise ActRefused("non_engagement_pass")
+        if context is not None and context.occasion == "live":
+            raise ActRefused("live_pass")  # it speaks and looks; an act is a call request's
         event = active.trigger_id
         request = (executor, request_id) if request_id else None
         if request is not None and request in active.requests:

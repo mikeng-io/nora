@@ -21,6 +21,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import DeliveryStatus, TranscriptRow
+from nora.domain.spoken import spoken_envelope
 from nora.domain.transcript_history import RecordHit
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -371,6 +372,17 @@ async def test_only_an_answer_she_works_on_has_a_step() -> None:
     assert read.payload is not None and {m.id: m.answer for m in read.payload.items} == {
         "1": ShownAnswer("working", "looking"), "2": ShownAnswer("waiting"),
         "3": ShownAnswer("ended")}
+
+
+async def test_a_line_of_a_call_is_marked_and_owed_an_answer_only_for_a_request() -> None:
+    aloud = [replace(line, row=replace(line.row, raw_json=json.dumps(spoken_envelope("c", n))))
+             for n, line in enumerate((portal_hit(1), portal_hit(2)), start=1)]
+    read, answers = await _answers(
+        *aloud, portal_hit(3), turns=FakeOwedTurns({2: OwedTurn(7, working=True, ended=False)}))
+
+    assert answers == {1: None, 2: "working", 3: "unknown"}
+    assert read.payload is not None
+    assert {int(m.id): m.spoken for m in read.payload.items} == {1: "open", 2: "open", 3: None}
 
 
 async def test_an_answer_past_the_page_is_found_and_no_cursor_changes_a_state() -> None:

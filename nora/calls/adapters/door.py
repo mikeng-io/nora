@@ -11,8 +11,8 @@ from dataclasses import dataclass
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from nora.voice.adapters.call_offers import CallOfferItem
-from nora.voice.adapters.call_stream import FROM_PAGE, MAX_TEXT_BYTES, TO_PAGE, Ended
+from nora.calls.adapters.offers import CallOfferItem
+from nora.calls.adapters.stream import FROM_PAGE, MAX_TEXT_BYTES, TO_PAGE, Ended
 from nora.web.v1 import CallRoute
 
 log = logging.getLogger("nora.voice.door_calls")
@@ -21,7 +21,7 @@ log = logging.getLogger("nora.voice.door_calls")
 PERSON_HEADER = "Nora-Person"
 _CONNECT_SECONDS = 5.0
 
-MayDirect = Callable[[str], Awaitable[bool | None]]
+MayWrite = Callable[[str], Awaitable[bool | None]]
 """`direct` on the primary unit for one person; None when it cannot be told."""
 
 
@@ -31,7 +31,7 @@ class DoorCalls:
 
     offer: CallOfferItem | None
     people: Collection[str]
-    may_direct: MayDirect
+    may_write: MayWrite
     session: aiohttp.ClientSession
     host_url: str = ""
     credential: str = ""
@@ -40,7 +40,7 @@ class DoorCalls:
         """Named by the installation, and allowed to write to her: a call says no more."""
         if self.offer is None or person_id not in self.people:
             return False
-        return await self.may_direct(person_id)
+        return await self.may_write(person_id)
 
     def route(self) -> CallRoute:
         return CallRoute(may_call=self.may_call, carry=self.carry, from_page=FROM_PAGE,

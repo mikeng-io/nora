@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 ExposureOrder = EXPOSURE_ORDER
 Occasion = Literal[
-    "called", "proactive", "wake", "review", "operator", "recognition",
+    "called", "proactive", "live", "wake", "review", "operator", "recognition",
 ]
 
 

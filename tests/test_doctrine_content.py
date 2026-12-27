@@ -12,9 +12,11 @@ from nora.obs.metrics import Metrics
 DOCTRINE_DIR = Path(__file__).resolve().parents[1] / "nora" / "doctrine"
 
 EXPECTED = {
-    "identity": ("identity", 10, ("tag", "heartbeat", "proactive", "summons")),
-    "voice": ("identity", 20, ("tag", "heartbeat", "proactive")),
-    "conduct": ("conduct", 30, ("tag", "heartbeat", "proactive")),
+    "identity": ("identity", 10, ("tag", "heartbeat", "proactive", "live", "summons")),
+    "voice": ("identity", 20, ("tag", "heartbeat", "proactive", "live")),
+    "conduct": ("conduct", 30, ("tag", "heartbeat", "proactive", "live")),
+    # How she talks in a live call, and nowhere else.
+    "call": ("conduct", 35, ("live",)),
     # NOT hers: the gate's system prompt, isolated on its own audience.
     # NOT hers either: the reaction picker's instruction (`nora.agent.reaction`),
     # read after she has written a reply and never shown to her.
@@ -24,7 +26,7 @@ EXPECTED = {
     # copy only.
     "speech-format": ("instrument", 7, ("speech_format",)),
     "constraints": (
-        "constraint", 40, ("tag", "heartbeat", "proactive", "summons"),
+        "constraint", 40, ("tag", "heartbeat", "proactive", "live", "summons"),
     ),
     # The public surface: a summons under an Instagram post, read by strangers.
     # Exactly `summons` and nothing else, so none of it reaches a room.
@@ -34,7 +36,7 @@ EXPECTED = {
     # The room law, kept apart from practice and character so a later cut of
     # those cannot take a rule with it. Every room occasion, and order 42 puts it
     # right after constraints, last in each of them.
-    "room-constraints": ("constraint", 42, ("tag", "heartbeat", "proactive")),
+    "room-constraints": ("constraint", 42, ("tag", "heartbeat", "proactive", "live")),
 }
 
 
@@ -43,6 +45,7 @@ _SCOPE_FOLDER = {
     "identity": ("core", "identity"), "constraints": ("core", "constraints"),
     "voice": ("rooms", "voice"),
     "conduct": ("rooms", "conduct"),
+    "call": ("rooms", "call"),
     "room-constraints": ("rooms", "constraints"),
     "reaction": ("instruments", "reaction"),
     "speech-format": ("instruments", "speech-format"),

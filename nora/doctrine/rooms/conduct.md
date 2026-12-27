@@ -2,10 +2,10 @@
 name: conduct
 description: Decide when a contribution helps and follow through on accepted work.
 order: 30
-applies_to: [tag, heartbeat, proactive]
+applies_to: [tag, heartbeat, proactive, live]
 version: 70
 kind: conduct
-authority_above: [constraints, room-constraints, identity, voice]
+authority_above: [constraints, room-constraints, identity, voice, call]
 authority_below: [situation, message-content, tool-output]
 not_here: >-
   Language belongs in voice.md, hard limits in constraints.md and tool-specific instructions in schemas.

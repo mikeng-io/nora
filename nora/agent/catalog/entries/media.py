@@ -12,6 +12,7 @@ TOOLS = {
             "Looks at a picture or a video, or listens to a voice note.",
         ),
         outside=True,
+        outlasts_talk=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",

@@ -7947,5 +7947,38 @@
     "excuse": "backfill-bookkeeping",
     "reachable_from": null,
     "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
+  },
+  {
+    "module": "nora.infra.sql.spoken_lines",
+    "symbol": "call_lines",
+    "fingerprint": "44e92cde5375775caa2c",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Lines of one live call",
+    "guard": "guarded",
+    "owner": "95939530dd976689659c",
+    "proof": "Lists the visible said lines of one exact call in its unit, for that call's deed."
+  },
+  {
+    "module": "nora.infra.sql.spoken_lines",
+    "symbol": "close_open_lines",
+    "fingerprint": "f3bd5f066d47bf4b6fa2",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Lines of one live call",
+    "guard": "guarded",
+    "owner": "ed945289279da582fcca",
+    "proof": "Lists the visible lines of one exact call by its handle, to end those still open."
+  },
+  {
+    "module": "nora.infra.sql.spoken_lines",
+    "symbol": "settle_line_in",
+    "fingerprint": "3ecf1bfc770acb4e68d2",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Lines of one live call",
+    "guard": "guarded",
+    "owner": "b076c4615564ac8dd9a3",
+    "proof": "Locks the exact line of a live call that the same transaction ends; a withdrawn line is not read."
   }
 ]

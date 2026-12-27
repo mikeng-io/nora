@@ -20,13 +20,13 @@ from nora.app.api import (
 from nora.app.blobs_api import public_blobs
 from nora.app.page_faults_api import page_faults_route
 from nora.app.page_visits_api import page_visits_route
+from nora.calls.adapters.door import DoorCalls
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.people import app_sign_in_steps, proof_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.platform.bridge import contract as platform
 from nora.voice.adapters import contract as voice
-from nora.voice.adapters.door_calls import DoorCalls
 from nora.voice.adapters.utterances import woken_utterance_operations
 from nora.web.v1 import ChangesRoute, build_contract_document, measured_health_route
 from scripts.api_contract import PARTS, ROOT, read_part, rendered

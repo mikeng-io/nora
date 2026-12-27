@@ -375,7 +375,7 @@ class SqlRecordStore:
         delivery_status: DeliveryStatus = DeliveryStatus.PENDING,
         person_id: str | None = None,
         tx_hook: Any = None,
-        owner_required: bool = False,
+        owner_required: bool = False, stimulate: bool = True,
     ) -> int:
         registration = self._registration
         if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
@@ -402,7 +402,7 @@ class SqlRecordStore:
                     mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
-                    linked=owner_required and not is_nora,
+                    linked=owner_required and not is_nora, stimulate=stimulate,
                 ))
             row_id = int((await conn.execute(stmt)).scalar_one())
             tells = is_nora and self._device_notices

@@ -39,7 +39,7 @@ KINDS = (*AUTHORED_KINDS, *DERIVED_KINDS)
 # Register each new audience here. A typo silently excludes rules on live reload. Public summons see
 # only core and public files. Speech formatting sees no personal doctrine.
 AUDIENCES = (
-    "tag", "heartbeat", "proactive",
+    "tag", "heartbeat", "proactive", "live",
     "dreamer", "reaction", "summons", "speech_format",
 )
 

@@ -218,7 +218,8 @@ name = "domain is framework-free"
 type = "forbidden"
 source_modules = [
     "nora.domain",
-    "nora.agenda.domain", "nora.computer.domain", "nora.conversation.domain",
+    "nora.agenda.domain", "nora.calls.domain", "nora.computer.domain",
+    "nora.conversation.domain",
     "nora.documents.domain", "nora.location.domain", "nora.media.domain",
     "nora.memory.domain", "nora.music.domain", "nora.people.domain", "nora.social.domain",
     "nora.subagents.domain", "nora.voice.domain",
@@ -323,7 +324,7 @@ forbidden_modules = [
     "nora.persons_file", "nora.platform",
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
     "nora.testing", "nora.web", "nora.config_reload", "nora.secret",
-    "nora.agenda", "nora.computer", "nora.conversation", "nora.location",
+    "nora.agenda", "nora.calls", "nora.computer", "nora.conversation", "nora.location",
     "nora.media", "nora.memory", "nora.music", "nora.people", "nora.social",
     "nora.subagents", "nora.voice",
 ]
@@ -406,6 +407,7 @@ name = "every area depends inward"
 type = "layers"
 containers = [
     "nora.agenda",
+    "nora.calls",
     "nora.computer",
     "nora.conversation",
     "nora.documents",
@@ -427,6 +429,14 @@ protected_modules = [
     "nora.agenda.domain", "nora.agenda.app", "nora.agenda.adapters", "nora.agenda.wire",
 ]
 allowed_importers = ["nora.agenda"]
+
+[[tool.importlinter.contracts]]
+name = "nora.calls is reachable only through its root"
+type = "protected"
+protected_modules = [
+    "nora.calls.domain", "nora.calls.app", "nora.calls.adapters", "nora.calls.wire",
+]
+allowed_importers = ["nora.calls"]
 
 [[tool.importlinter.contracts]]
 name = "nora.computer is reachable only through its root"

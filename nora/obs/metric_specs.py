@@ -49,6 +49,7 @@ from nora.domain.summons import (
     SUMMONS_OUTCOMES,
 )
 from nora.domain.video import CLIP_KEEP_OUTCOMES, VIDEO_OUTCOMES
+from nora.obs.live_call_counters import LIVE_CALL_COUNTERS
 from nora.obs.perception_counters import PERCEPTION_COUNTERS
 
 _DEFAULT_BUCKETS: tuple[float, ...] = (0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30)
@@ -1109,7 +1110,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "and occasion.",
         ("network", "verb", "status", "occasion"),
     ),
-    *(_CounterSpec(*counter) for counter in PERCEPTION_COUNTERS),
+    *(_CounterSpec(*counter) for counter in (*PERCEPTION_COUNTERS, *LIVE_CALL_COUNTERS)),
     _CounterSpec("nora_config_reloads_total", "Identity/policy reloads by outcome: "
                  + ", ".join(RELOAD_OUTCOMES), ("file", "outcome")),
     # Keep bridge labels within the platform's closed vocabularies.
@@ -1475,10 +1476,9 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
     ),
 )
 
-# Bounded fixed-cardinality `unavailable` series seeded at 0 on startup so
-# Prometheus `increase()` detects the very first 0 -> 1 failure instead of
-# missing an `absent -> 1` transition.
-_PASS_NAMES: tuple[str, ...] = ("called", "proactive", "wake", "review")
+# Bounded `unavailable` series seeded at 0 on startup, so Prometheus `increase()` detects the very
+# first 0 -> 1 failure instead of missing an `absent -> 1` transition.
+_PASS_NAMES: tuple[str, ...] = ("called", "proactive", "live", "wake", "review")
 _ADMISSION_KINDS: tuple[str, ...] = (
     "create_claim", "create_intention", "revise", "retire",
     "add_edge", "merge_entities", "close_intention", "answer_deed",

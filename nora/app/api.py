@@ -22,6 +22,7 @@ from nora.app.queues_api import queues_route
 from nora.app.relink_api import relink_operations_route
 from nora.app.setup_api import Setup
 from nora.app.status_api import RecordedHealth
+from nora.calls import DoorCalls, call_offers_route
 from nora.computer import (
     computer_exports_route,
 )
@@ -134,7 +135,6 @@ from nora.people import (
     unavailable_sign_in_steps,
     viewer_scopes,
 )
-from nora.voice import DoorCalls, call_offers_route
 from nora.web.v1 import (
     BlobRoute,
     CallRoute,
@@ -367,13 +367,12 @@ def public_routes(
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
-    music: DoorMusic | None = None,
+    music: DoorMusic | None = None, calls: DoorCalls | None = None,
     places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
-    calls: DoorCalls | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -456,10 +455,8 @@ def public_routes(
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
-    if notifications is not None:
-        routes.append(notified_devices_route(notifications))
-    if calls is not None:
-        routes.append(call_offers_route(calls.offer, may_call=calls.may_call))
+    routes += (notified_devices_route(notifications),) if notifications is not None else ()
+    routes += (call_offers_route(calls.offer, may_call=calls.may_call),) if calls else ()
     return tuple(routes)
 
 

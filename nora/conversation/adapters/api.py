@@ -35,6 +35,7 @@ from nora.domain.api import (
 )
 from nora.domain.asked_about import AboutKind, AboutNames
 from nora.domain.cards import Card, encode_card_key
+from nora.domain.spoken import SpokenState
 from nora.domain.turn_step import TurnStep
 from nora.web.v1 import BlobRef, CollectionRoute
 
@@ -120,6 +121,11 @@ class MessageItem(BaseModel):
     answer: MessageAnswer | None = None
     #: On a portal line of hers that carries one; the words say it all without it.
     card: MessageCard | None = None
+    spoken: SpokenState | None = Field(
+        default=None,
+        description="On a line of a live call, null on every other: `open` while it is said, "
+        "then `settled`, or `cut_off` where she was interrupted or the call was lost. Its text is "
+        "a reading of sound and may be wrong.")
 
 
 def _to_card(row_id: str, card: Card) -> MessageCard:
@@ -149,6 +155,7 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         answer=None if shown.answer is None else MessageAnswer(
             state=shown.answer.state, step=shown.answer.step),
         card=None if shown.card is None else _to_card(shown.id, shown.card),
+        spoken=shown.spoken,
     )
 
 

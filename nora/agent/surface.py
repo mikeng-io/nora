@@ -17,7 +17,7 @@ from nora.agent.catalog.model import ToolClass
 from nora.obs.tracing import record_eval_event
 
 #: Pass kinds that draw tools from the native catalog.
-PassKind = Literal["called", "proactive", "wake", "worker"]
+PassKind = Literal["called", "proactive", "live", "wake", "worker"]
 
 #: The classes each pass kind holds. A tool without a class is offered to no pass.
 #: Proactive passes omit `shared_work` until document write authority is wired for them.
@@ -26,6 +26,8 @@ PASS_CLASSES: Mapping[PassKind, frozenset[ToolClass]] = {
         {"look", "workspace", "shared_work", "noticed", "delegation", "people", "graph"}
     ),
     "proactive": frozenset({"look", "workspace", "noticed", "graph"}),
+    # It is heard as it is said, and any voice near the phone may ask: what reads and no more.
+    "live": frozenset({"look", "graph"}),
     "wake": frozenset({"look", "workspace", "graph"}),
     "worker": frozenset({"look", "workspace", "shared_work", "noticed", "runtime"}),
 }
@@ -55,9 +57,12 @@ class ToolScope:
     engagement: bool = False
     proactive_social_engage: bool = False
     group_music: bool = False
+    live: bool = False
 
     @property
     def pass_kind(self) -> PassKind:
+        if self.live:
+            return "live"
         if self.worker:
             return "worker"
         if self.dreamer:
@@ -73,6 +78,9 @@ class ToolScope:
         if spec is None:
             return False
         kind = self.pass_kind
+        if kind == "live" and (
+                spec.reported_to_subject or spec.outlasts_talk or not spec.read_only):
+            return False
         if spec.tool_class not in PASS_CLASSES[kind]:
             return False
         if name == "social_engage":
@@ -87,7 +95,7 @@ class ToolScope:
         if self.platform is None:
             return True
         if name in MUSIC_TOOLS and self.platform != "discord":
-            return self.group_music and kind == "called"
+            return self.group_music and kind in ("called", "live")
         if name == "document_list" and kind == "proactive" and self.engagement:
             return True
         return not (name in DREAMER_ONLY_TOOLS and not self.dreamer)

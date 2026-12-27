@@ -361,6 +361,15 @@ class ToolRegistry:
         scoped._clock, scoped._historical, scoped._refresher = clock, True, None
         return scoped
 
+    def for_talk(self) -> ToolRegistry:
+        """This registry for a live pass: where somebody is is read from the record, because a
+        fresh reading rings their phone and takes longer than a person waits in talk."""
+        from copy import copy
+
+        scoped = copy(self)
+        scoped._refresher = None
+        return scoped
+
     def withheld_tools(self) -> frozenset[str]:
         """Omit unwired reads and inactive memory tools consistently across occasions."""
         return self._withheld
@@ -687,10 +696,11 @@ class ToolRegistry:
         message: Any = None,
         engagement: bool = False,
         commit_intentions: bool | None = None,
+        live: bool = False,
     ) -> ToolSurface:
         """Build the resident tools, deferred shelf and catalogue from one admitted set."""
         if commit_intentions is None:
-            commit_intentions = engagement
+            commit_intentions = engagement and not live
         scope = ToolScope(
             platform=None if room is None else room.platform,
             dreamer=bool(dream_adaptor), grant=grant,
@@ -700,6 +710,7 @@ class ToolRegistry:
                 getattr(self._social_actions, "proactive_like_enabled", False)
             ),
             group_music=self._music is not None and self._music.group is not None,
+            live=live,
         )
         shelf = ToolShelf()
         specs = self.specs(
