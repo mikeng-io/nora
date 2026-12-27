@@ -13,8 +13,21 @@ from typing import Any, Protocol
 
 from aiohttp import web
 
-from nora.domain.api import ContractName, PartState, ServiceRegistration
-from nora.domain.operation_records import Effect, OperationRecords
+from nora.domain.api import (
+    ContractName,
+    OperationAnswer,
+    OperationOutcome,
+    OperationRequest,
+    PartState,
+    Read,
+    ReadOutcome,
+    ReadRequest,
+    Scope,
+    ScopeKind,
+    ServiceRegistration,
+)
+from nora.domain.operation_records import Effect, Ended, OperationRecords
+from nora.domain.platform_state import NOT_SET_UP
 from nora.obs.metrics import Metrics, api_operation_recorder, api_read_recorder
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.platform.bridge.contract import (
@@ -29,6 +42,7 @@ from nora.platform.bridge.contract import (
     platform_files,
     platform_operations,
 )
+from nora.platform.bridge.custody import Custody
 from nora.web.v1 import (
     CollectionRoute,
     HealthPart,
@@ -179,6 +193,69 @@ def bridge_part(
     instrument_aiohttp_app(app, known=lambda request: services.identify(
         request.headers.get("Authorization")) is not None)
     return app
+
+
+class _NotSetUp:
+    """A platform that nothing was given for: every read and every record is unavailable, never
+    «nobody» or «nothing»."""
+
+    def __init__(self, source: str) -> None:
+        self._source = source
+
+    async def own_accounts(self) -> None:
+        return None
+
+    async def rooms(self, _query: Any) -> None:
+        return None
+
+    async def members(self, _query: Any) -> None:
+        return None
+
+    async def activity(self, _query: Any) -> None:
+        return None
+
+    async def get(self, _request: ReadRequest) -> Read[Any]:
+        return Read(
+            outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=datetime.now(UTC),
+            source=self._source, scope=Scope(kind=ScopeKind.INSTALLATION),
+            failed_sources=(self._source,), complete=False)
+
+    async def submit(self, _request: OperationRequest, *, effect: Effect) -> OperationAnswer[Any]:
+        return OperationAnswer(
+            outcome=OperationOutcome.UNAVAILABLE, payload=None, observed_at=datetime.now(UTC),
+            source=self._source, scope=Scope(kind=ScopeKind.INSTALLATION),
+            failed_sources=(self._source,), complete=False)
+
+
+async def _no_effect(_request: OperationRequest) -> Ended:
+    return Ended(OperationOutcome.UNAVAILABLE)
+
+
+def not_set_up_part(platform: str, *, services: Services) -> web.Application:
+    """What a bridge serves while it waits for its credential or account: its health says so, and
+    it offers no act."""
+    nothing = _NotSetUp(f"{platform}-bridge")
+
+    async def _health() -> Sequence[HealthPart]:
+        return health_parts(session=NOT_SET_UP, sign_in=NOT_SET_UP)
+
+    return bridge_part(
+        platform, services=services, reads=nothing, records=nothing, effect=_no_effect,
+        offers=frozenset(), files=Custody(None, source=f"{platform}-bridge").files(),
+        health=_health, metrics=Metrics())
+
+
+async def serve_not_set_up(platform: str, *, services: Services, port: int) -> None:
+    """Serve `not_set_up_part` until cancelled. No client of the platform, journal, queue or
+    database is started."""
+    runner = web.AppRunner(not_set_up_part(platform, services=services), access_log=None)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "0.0.0.0", port).start()  # noqa: S104 — private nora network
+        log.info("%s-bridge is not set up and waits, serving :%d", platform, port)
+        await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
 
 
 class ActsUnderWay(Protocol):

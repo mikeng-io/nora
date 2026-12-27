@@ -95,13 +95,15 @@ To tell "quiet" from "broken":
    with `connected: false`. Those are different facts and the block distinguishes them.
 
    **`platforms.<name>.state`** is the platform's liveness (`live`, `degraded`,
-   `disabled`; also `nora_platform_state{platform,state}`). A platform whose
+   `not_set_up`, `disabled`; also `nora_platform_state{platform,state}`). `not_set_up` is a bridge
+   that waits for its credential or account: no fault. Nora asks it again every 15 s, and `/health`
+   is `200` when nothing is set up. A platform whose
    identity could not be resolved (a logged-out or still-starting bridge) is
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
    and promotes it to `live` without a restart. Re-pairing the bridge is the
    whole fix. A platform that is degraded, signed out or reconnecting never makes `/health`
-   `503` alone; no live platform at all does (docs/design/platform/README.md). A refused credential
+   `503` alone; platforms set up and none of them live does (docs/design/platform/README.md). A refused credential
    (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 
@@ -389,7 +391,8 @@ cannot be listed; the file is refused.
 |---|---|---|
 | WhatsApp protocol update | bridge reconnect loop / messages stop | bump the Baileys pin in deploy/whatsapp-bridge/package.json, rebuild, re-pair if the session was invalidated |
 | Phone offline >~14 days (operational lore, not an SLA) | device unlinked | re-pair with the command above |
-| Session dir lost/corrupt | the bridge's `sign-in` is `signed_out`, and Nora's `/health` says so for `whatsapp` | re-pair (no data loss) |
+| Session dir lost | the bridge's `sign-in` is `not_set_up`, and Nora's `/health` has `whatsapp` as `not_set_up` (no `503` for it) | re-pair (no data loss) |
+| Session corrupt | the bridge's `sign-in` is `signed_out` once WhatsApp refuses it | re-pair (no data loss) |
 | Account restricted (ban) | login throttled/rejected | stop using the number; evaluate cause (docs/design/platform/whatsapp.md, posture) |
 | Network blip | transient disconnect | self-heals; the bridge reconnects with backoff |
 
@@ -960,8 +963,8 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
                             all resolve to one person_id.
   policy.toml               WHO MAY TALK TO HER, AND WHERE. gitignored, deny by
                             default. She REFUSES TO START if it is missing or
-                            allows nothing — running mute would be
-                            indistinguishable from working (R-5).
+                            malformed; one that allows nothing starts her and
+                            she answers nobody.
   secret.toml               CREDENTIAL VALUES. gitignored, private to the host;
                             precedence in configuration.md.
   data/                     Nora's own state — media blobs; the record

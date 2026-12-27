@@ -20,6 +20,7 @@ from nora.memory import EffectRecorder
 from nora.platform.bridge.client import (
     BridgeAdapter,
     BridgeEndpoint,
+    BridgeNotSetUpError,
     BridgeUnavailableError,
     bridge_not_ready,
 )
@@ -232,6 +233,10 @@ def _refused(exc: BaseException) -> bool:
 RECOVERY_ATTEMPT_TIMEOUT_SECONDS = 10.0
 RECOVERY_FIRST_BACKOFF_SECONDS = 5.0
 RECOVERY_MAX_BACKOFF_SECONDS = 300.0
+#: How soon a platform that waits to be set up is asked again: somebody may be setting it up.
+SETUP_RECHECK_SECONDS = 15.0
+#: The states a platform leaves once its identity resolves.
+_UNRESOLVED: tuple[PlatformState, ...] = ("degraded", "not_set_up")
 
 
 async def _resolve(
@@ -292,8 +297,8 @@ class AdapterRegistry:
         table: tuple[PlatformEntry, ...] = PLATFORMS,
     ) -> AdapterRegistry:
         """Register ownership before awaiting identity so failure can unwind all acquired adapters.
-        Reject setup errors and 401/403 at startup. Other identity failures degrade only that
-        platform."""
+        Reject setup errors and 401/403 at startup. A bridge that is not set up waits, and other
+        identity failures degrade only that platform."""
         ctx = BuildContext(
             metrics=metrics, discord_token=discord_token,
             music_manager=music_manager, discord_speaker=discord_speaker,
@@ -326,6 +331,9 @@ class AdapterRegistry:
             try:
                 identity = await _resolve(
                     adapter, bridge=built.bridge, sleep=sleep, clock=clock)
+            except BridgeNotSetUpError:
+                adapter.await_setup()
+                states[entry.name] = "not_set_up"
             except Exception as exc:
                 kind = "bridge" if built.bridge else "adapter"
                 if _refused(exc):
@@ -394,17 +402,29 @@ class AdapterRegistry:
         wait_for: Callable[..., Awaitable[Any]] = asyncio.wait_for,
     ) -> None:
         """Retry bounded attempts indefinitely with capped backoff. Keep retrying 401/403 at runtime
-        so an operator credential repair can restore service."""
+        so an operator credential repair can restore service. One that waits to be set up is asked
+        at a steady pace."""
         adapter = self.adapters[platform]
         delay = RECOVERY_FIRST_BACKOFF_SECONDS
-        while self.states.get(platform) == "degraded":
+        while self.states.get(platform) in _UNRESOLVED:
             try:
                 identity = await wait_for(
                     adapter.resolve_identity(),
                     timeout=RECOVERY_ATTEMPT_TIMEOUT_SECONDS)
             except asyncio.CancelledError:
                 raise
+            except BridgeNotSetUpError:
+                if self.states[platform] != "not_set_up":
+                    adapter.await_setup()  # type: ignore[attr-defined]
+                    self._set_state(platform, "not_set_up")
+                delay = RECOVERY_FIRST_BACKOFF_SECONDS
+                await sleep(SETUP_RECHECK_SECONDS)
+                continue
             except Exception as exc:  # noqa: BLE001 — a failed attempt retries
+                if self.states[platform] == "not_set_up":
+                    adapter.degrade(  # type: ignore[attr-defined]
+                        f"{platform} could not resolve its own identity: {type(exc).__name__}")
+                    self._set_state(platform, "degraded")
                 if _refused(exc):
                     log.error("%s refused Nora's credentials: %s", platform, exc)
                 await sleep(delay)
@@ -415,11 +435,15 @@ class AdapterRegistry:
     async def recover_forever(
         self, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        """One `recover` per platform degraded at startup, concurrently —
+        """One `recover` per platform unresolved at startup, concurrently —
         one platform's backoff never delays another's promotion."""
-        degraded = self.degraded_platforms()
-        if degraded:
-            await asyncio.gather(*(self.recover(p, sleep=sleep) for p in degraded))
+        unresolved = tuple(p for p, s in self.states.items() if s in _UNRESOLVED)
+        if unresolved:
+            await asyncio.gather(*(self.recover(p, sleep=sleep) for p in unresolved))
+
+    def _set_state(self, platform: str, state: PlatformState) -> None:
+        self.states[platform] = state
+        self.publish_states()
 
     # ---- lookup ------------------------------------------------------------
 

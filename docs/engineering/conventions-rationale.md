@@ -369,7 +369,8 @@ workspace-binding edits refuse the whole reload until recreation. The
 refused changes (see `docs/design/identity/README.md`). `identity.toml` takes one
 `[[persons.<id>.<platform>]]` block **per account**, all resolving to one
 `person_id` (their Honcho peer, A2/DEC-14). `policy.toml` is deny-by-default and
-Nora **refuses to start** if it is missing or allows nothing (R-5). Memory's
+Nora **refuses to start** if it is missing or malformed; one that allows nothing
+starts her, and she answers nobody. Memory's
 hierarchy is split across them on the same lines (DEC-214): `policy.toml`
 `[units]` says which workspace each unit is in, `identity.toml` `[workspaces]`
 binds each workspace to its Honcho workspace, and `honcho.workspace_id` is only

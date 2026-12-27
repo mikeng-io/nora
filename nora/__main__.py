@@ -131,7 +131,7 @@ class App:
 
     @property
     def account(self) -> str | None:
-        """Her Signal account, or None while Signal is degraded."""
+        """Her Signal account, or None while Signal tells none."""
         return self.deps.account
 
     @property
@@ -280,7 +280,10 @@ class App:
             deps.metrics,
         )
         try:
-            await asyncio.gather(*adapter_tasks)
+            if adapter_tasks:
+                await asyncio.gather(*adapter_tasks)
+            else:  # no platform is on: she serves on until she is stopped
+                await asyncio.Event().wait()
         finally:
             if deps.computer_lifecycle is not None:
                 await deps.computer_lifecycle.close()

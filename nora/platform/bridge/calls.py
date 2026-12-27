@@ -42,6 +42,11 @@ class BridgeAwayError(BridgeUnavailableError, NeverSentError):
     """Nothing was begun, as without a connection nothing goes out, so it can be asked again."""
 
 
+class BridgeNotSetUpError(BridgeUnavailableError):
+    """The bridge is there and waits for its credential or account: no fault, and waiting for its
+    start cures nothing."""
+
+
 @dataclass(frozen=True)
 class BridgeEndpoint:
     """Where a bridge answers, and the credential it knows Nora by."""

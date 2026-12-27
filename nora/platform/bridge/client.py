@@ -19,6 +19,7 @@ from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
 from nora.domain.media import MediaBytes
 from nora.domain.models import ConversationTarget, NormalizedMessage
+from nora.domain.platform_state import NOT_SET_UP
 from nora.domain.ports import (
     AdapterHealth,
     LinkPreview,
@@ -36,6 +37,7 @@ from nora.platform.bridge.calls import (
     BridgeAwayError,
     BridgeCalls,
     BridgeEndpoint,
+    BridgeNotSetUpError,
     BridgeUnavailableError,
     moment_ms,
 )
@@ -51,7 +53,7 @@ from nora.platform.bridge.contract import (
 from nora.platform.bridge.wire import attachment_key_ok
 
 __all__ = [
-    "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource", "BridgeRoster",
+    "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource", "BridgeNotSetUpError", "BridgeRoster",
     "BridgeUnavailableError", "bridge_not_ready",
 ]
 
@@ -234,7 +236,10 @@ class BridgeAdapter(DegradeLatch):
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError as exc:
-            if exc.status == 503 and await self._refused_there():
+            sign_in = None if isinstance(exc, NeverSentError) else await self._sign_in_reason()
+            if sign_in == NOT_SET_UP:
+                raise BridgeNotSetUpError("the bridge is not set up") from exc
+            if exc.status == 503 and sign_in == "token_refused":
                 # A setting to be put right: no waiting cures it.
                 raise BridgeUnavailableError(
                     "the platform refused the bridge's token", status=403) from exc
@@ -251,12 +256,13 @@ class BridgeAdapter(DegradeLatch):
                               for form in account.get("accounts") or ()))
         return root._known
 
-    async def _refused_there(self) -> bool:
+    async def _sign_in_reason(self) -> object:
+        """Why the bridge says it is not signed in, None when it does not say."""
         try:
             sign_in = (await self._calls.health()).get(SIGN_IN, {})
         except BridgeUnavailableError:
-            return False
-        return bool(sign_in.get("reason") == "token_refused")
+            return None
+        return sign_in.get("reason")
 
     async def own_name(self) -> str | None:
         """What Nora's account is called there, None when the bridge does not say."""

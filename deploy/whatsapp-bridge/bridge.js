@@ -675,7 +675,9 @@ const server = PAIR_MODE ? null : http.createServer(createPart({
   }),
   operations,
   files: () => attachments,
-  health: () => healthParts({ signedIn: paired && !loggedOut, connected: Boolean(sock && connected),
+  // An account that WhatsApp shut out keeps its session on disk, so it stays set up.
+  health: () => healthParts({ setUp: paired || loggedOut, signedIn: paired && !loggedOut,
+    connected: Boolean(sock && connected),
     broken: journalBroken, unknown: projection?.accessUnknown ?? null,
     stale: Boolean(projection?.stale), queue: redisUp }),
   metrics, tracer, log,
@@ -739,6 +741,6 @@ if (PAIR_MODE) {
 } else if (paired) {
   scheduleReconnect.scheduleReconnect();
 }
-// Unpaired normal boot: serve HTTP, say `signed_out` and wait for the
+// Unpaired normal boot: serve HTTP, say `not_set_up` and wait for the
 // operator to run the pairing flow; do not open a socket that would only
 // emit QRs nobody is watching.

@@ -285,20 +285,14 @@ async def adapters(
     discord_box["adapter"] = registry.adapters.get("discord")
     if not loops:
         return AdaptersWiring(account=None, adapter=None, registry=registry)
-    if "signal" not in registry:
-        # The rest of this function (the engagement pipeline, delivery) has no code path that
-        # runs without an adapter — a disabled Signal with nothing else enabled is not a valid
-        # startup state, even though AdapterRegistry itself tolerates zero enabled platforms.
-        raise StartupError("no platform adapter is enabled (platforms.signal.enabled = false)")
-    signal_adapter = registry.get("signal")
+    adapter = registry.adapters.get("signal")
     # Narrow the registry port for Signal-specific wiring.
-    if not isinstance(signal_adapter, (SignalAdapter, BridgeAdapter)):
+    if adapter is not None and not isinstance(adapter, (SignalAdapter, BridgeAdapter)):
         raise StartupError("internal error: registry's 'signal' entry is not a SignalAdapter")
-    adapter = signal_adapter
     # Use static checks because runtime protocols check names without validating signatures.
-    _adapter_satisfies_platform_adapter: PlatformAdapter = adapter
-    # `None` while Signal is degraded: her Signal account is unknown until the
-    # registry's recovery promotes it, and no placeholder is ever invented.
+    _adapter_satisfies_platform_adapter: PlatformAdapter | None = adapter
+    # `None` without Signal, and while it is degraded or not set up: her Signal account is unknown
+    # until the registry's recovery promotes it, and no placeholder is ever invented.
     signal_identity = registry.identities.get("signal")
     account = signal_identity.primary if signal_identity is not None else None
     return AdaptersWiring(account=account, adapter=adapter, registry=registry)

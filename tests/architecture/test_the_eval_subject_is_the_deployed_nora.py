@@ -181,17 +181,8 @@ def test_a_deployment_key_the_example_never_mentions_is_written_not_lost():
 
 
 async def test_an_enabled_adapter_stays_enabled_and_its_endpoints_bind_to_the_case(tmp_path):
-    """Platform adapters stay ENABLED as the deployment has them, and declared
-    identity values (the account) are kept — what would dial out is the
-    ENDPOINT, which the case-owned environment rebinds at composition.
-
-    Forcing every `platforms.*.enabled` OFF would give
-    `StartupError: no platform adapter is enabled`, and it is wrong anyway: the
-    registry's `self_aliases()` feeds `self_ids` (`nora/app/composition.py`),
-    and `self_ids` is what `MentionPolicy`/`ReplyToNoraPolicy` match on. With
-    the deployment's text trigger off, mention-and-reply IS the engagement path,
-    so a disabled adapter deletes it.
-    """
+    """Adapters stay ENABLED with their declared identity; only the ENDPOINT is rebound to the case.
+    A disabled one would drop `self_ids`, and with it engagement by mention and reply."""
     from aiohttp import web
 
     from evals.subject_config import build

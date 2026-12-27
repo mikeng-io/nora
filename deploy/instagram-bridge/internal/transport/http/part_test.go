@@ -569,15 +569,20 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 		session domain.Session
 		capture string
 		young   bool
+		unset   bool
 		want    string
 	}{
 		"all is well": {session: signedIn, want: "capture=ok hand-over=ok session=ok sign-in=ok"},
 		"starting":    {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
 		"signed out":  {session: domain.Session{State: domain.StateLoggedOut}, want: "capture=ok hand-over=ok session=signed_out sign-in=signed_out"},
 		"a challenge": {session: domain.Session{State: domain.StateCheckpointed}, want: "capture=ok hand-over=ok session=checkpointed sign-in=checkpointed"},
-		"no client":   {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
-		"no socket":   {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
-		"no journal":  {session: signedIn, capture: "journal_broken", want: "capture=journal_broken hand-over=ok session=ok sign-in=ok"},
+		"never set up": {session: domain.Session{State: domain.StateLoggedOut}, unset: true, capture: "no_admission_list",
+			want: "capture=ok hand-over=ok session=not_set_up sign-in=not_set_up"},
+		"never set up, at the start": {session: domain.Session{State: domain.StateLoggedOut, Detail: app.DetailStarting}, unset: true,
+			want: "capture=ok hand-over=ok session=not_set_up sign-in=not_set_up"},
+		"no client":  {session: signedInWith(func(s *domain.Session) { s.HasClient = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"no socket":  {session: signedInWith(func(s *domain.Session) { s.Connected = false }), want: "capture=ok hand-over=ok session=reconnecting sign-in=ok"},
+		"no journal": {session: signedIn, capture: "journal_broken", want: "capture=journal_broken hand-over=ok session=ok sign-in=ok"},
 		"no socket and no journal": {session: signedInWith(func(s *domain.Session) { s.Connected = false }), capture: "journal_broken",
 			want: "capture=journal_broken hand-over=ok session=reconnecting sign-in=ok"},
 		"no socket and no admission list": {session: signedInWith(func(s *domain.Session) { s.Connected = false }), capture: "no_admission_list",
@@ -595,6 +600,7 @@ func TestHealthSaysWhichPartIsWrong(t *testing.T) {
 		w := newWorld(t, func(w *world, now *domain.Session) {
 			*now = c.session
 			w.part.NotCapturing = func() string { return c.capture }
+			w.part.NotSetUp = func() bool { return c.unset }
 			if c.young {
 				w.part.StartedAt = time.Now()
 			}

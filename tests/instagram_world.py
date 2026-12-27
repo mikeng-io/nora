@@ -78,6 +78,10 @@ class InstagramWorld(World):
     async def start(self) -> str:
         """Kill the process there is, in the middle of whatever it does, and start one anew."""
         await self._end_bridge()
+        # The bridge of a set-up account: its cookies lie there, signed in or not.
+        kept = self.kept / "session"
+        kept.mkdir(mode=0o700, exist_ok=True)
+        (kept / "cookies.json").touch(mode=0o600)
         port = _free_port()
         separator = "&" if "?" in self.database_url else "?"
         environment = {

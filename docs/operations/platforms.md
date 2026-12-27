@@ -21,9 +21,9 @@ Each chat platform runs in its own bridge container on the private `nora` Docker
 
 Do these for every platform you connect.
 
-### 1. Keep Signal enabled
+### 1. Turn on what you use
 
-Nora refuses to start without `[platforms.signal]` enabled (`StartupError: no platform adapter is enabled`), even when another platform is enabled (`nora/app/composition_platforms.py`). Signal must stay on, and every other platform runs beside it.
+No platform needs another, and Nora starts with none. A bridge without its credential or account (`SIGNAL_ACCOUNT`, a bot token, a linked session) waits: it is healthy, its health says `not_set_up`, and it starts nothing of the platform's. Once it is given one and restarted, Nora finds it without a restart of her own.
 
 ### 2. Create per-service credentials
 
@@ -122,7 +122,7 @@ Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrappe
 
 ### How to disconnect
 
-Signal cannot be turned off while Nora runs: setting `[platforms.signal] enabled = false` stops Nora at startup (`no platform adapter is enabled`), even if another platform is enabled. Keep `./state/signal-cli` backed up; retire the account only as an explicit decision.
+Set `[platforms.signal] enabled = false` in `config.toml` and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper) so Nora restarts. Keep `./state/signal-cli` backed up; retire the account only as an explicit decision.
 
 ---
 

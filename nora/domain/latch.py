@@ -9,6 +9,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from nora.domain.platform_state import NOT_SET_UP
 from nora.domain.ports import AdapterHealth, ReactionResult, SendResult
 
 log = logging.getLogger("nora.domain.latch")
@@ -31,8 +32,10 @@ def _refusal(name: str, adapter: Any) -> Any:
         # shape as a wiring gap (`indicate` counts the two differently).
         return ReactionResult(ok=False, supported=False)
     if name == "health":
+        # One that waits to be set up is closed, and nothing about it is amiss.
         return AdapterHealth(platform=adapter.platform, connected=False,
-                             degraded=True, detail=adapter._latch.reason)
+                             degraded=adapter._latch.reason != NOT_SET_UP,
+                             detail=adapter._latch.reason)
     # `send` and every extra send path a subclass names: NOT retryable — the
     # registry's recovery, not a caller's retry, is what clears it.
     return SendResult(ok=False)
@@ -88,6 +91,12 @@ class DegradeLatch:
         log.error("%s is ENABLED but DEGRADED: %s. It hears and sends nothing "
                   "until its identity resolves; the other platforms are "
                   "unaffected.", self.platform, self._latch.reason)
+
+    def await_setup(self) -> None:
+        """Latch a platform nothing was given for yet: closed as a degraded one is, and no
+        fault."""
+        self._latch.reason = NOT_SET_UP
+        log.info("%s is not set up: it hears and sends nothing until it is", self.platform)
 
     def promote(self) -> None:
         self._latch.reason = ""

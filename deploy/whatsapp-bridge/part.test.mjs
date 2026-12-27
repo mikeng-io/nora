@@ -219,6 +219,13 @@ test('a short drop is not what a person must mend, and a lost sign-in or a broke
   assert.deepEqual(said({ stale: true, queue: false }), ['capture: list_stale', 'hand-over: queue_unreachable']);
 });
 
+test('one that was never linked says it is not set up, and no fault besides', () => {
+  const said = healthParts({ setUp: false, signedIn: false, connected: false, broken: false,
+    unknown: 'list_unreadable', stale: true, queue: true });
+  assert.deepEqual(said.map(({ state, reason }) => [state, reason]), [['unavailable', 'not_set_up'],
+    ['unavailable', 'not_set_up'], ['ok', null], ['ok', null]]);
+});
+
 test('health is what the bridge measured; what cannot be measured is unavailable', async (t) => {
   const world = await door(t);
   assert.equal((await world.ask('GET', '/v1/system/health/session')).payload.state, 'ok');

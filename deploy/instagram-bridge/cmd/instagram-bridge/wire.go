@@ -67,6 +67,7 @@ func wire(o gateway.Options, startedAt time.Time, comments app.CommentPolicy, d 
 	part := &httptransport.Part{
 		App: svc, Callers: callers, Custody: d.custody, Metrics: d.metrics,
 		NotCapturing: sink.NotCapturing, StartedAt: startedAt,
+		NotSetUp: func() bool { return !o.Store.HasCredential() },
 	}
 	if d.actions != nil { // a nil store in the interface would not be nil
 		part.Store = d.actions

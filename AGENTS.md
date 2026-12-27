@@ -118,7 +118,7 @@ Four files: `config.toml` (deployment settings), `identity.toml` (people),
 `policy.toml` (trust) and `secret.toml` (credential values); the
 [configuration guide](docs/operations/configuration.md) owns them. All are
 gitignored, their shapes in `*.example.toml`; no config change reaches a
-process unvalidated (`nora-deploy`). Policy is deny-by-default (Nora refuses to start if it allows nothing); the host's file is authoritative.
+process unvalidated (`nora-deploy`). Policy is deny-by-default (where it allows nothing, Nora answers nobody; where it cannot be read, she refuses to start); the host's file is authoritative.
 
 ## Deployment and releases
 

@@ -4,6 +4,7 @@ receives dependencies. This test pins that property."""
 import ast
 import base64
 import os
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -246,14 +247,19 @@ async def test_the_nora_aipeer_id_is_reserved_and_no_human_may_hold_it(cfg):
         await build_dependencies(override_config(cfg, {"agent.name": "miles"}))
 
 
-async def test_no_enabled_platform_refuses_to_start(cfg):
-    """`platforms.signal.enabled = false` is honoured
-    (nora.platform.registry.AdapterRegistry): SignalAdapter does not start. With no
-    platform enabled there is nothing for the engagement pipeline to send through, so this
-    is a startup failure, not a degraded start."""
-    disabled = override_config(cfg, {"platforms.signal.enabled": False})
-    with pytest.raises(StartupError, match="no platform adapter is enabled"):
-        await build_dependencies(disabled)
+async def test_nora_starts_with_nothing_connected_and_is_well(cfg, tmp_path, aiohttp_client):
+    """No platform is on, Signal included, and the contract allows nothing yet: a first set-up,
+    not a fault (docs/design/platform/README.md «Without an account»)."""
+    (tmp_path / "policy.toml").write_text('default = "deny"\n')
+    nothing = override_config(cfg, {"platforms.signal.enabled": False})
+
+    deps = await build_dependencies(nothing)
+
+    assert (deps.adapter, deps.account, len(deps.registry)) == (None, None, 0)
+    client = await aiohttp_client(App(cfg=nothing, deps=deps).health_app(started_at=time.time()))
+    response = await client.get("/health")
+    body = await response.json()
+    assert (response.status, body["platforms"]) == (200, {}), body
 
 
 def test_build_dependencies_never_wires_the_real_database(cfg, tmp_path, clean_pg_url):
