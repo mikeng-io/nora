@@ -97,7 +97,7 @@ class Setting:
     more: Literal["costs", "reaches", "keeps"] | None = None
     #: The other processes whose work goes by it, each from its own start. One that only shows it,
     #: as the public door shows her models, is not named.
-    read_by: tuple[Reader, ...] = ()
+    readers: tuple[Reader, ...] = ()
     #: The key of the file that does its work while it is empty.
     falls_to: str = ""
 
@@ -215,13 +215,13 @@ _DECLARED = (
             falls_to="media.vision_model"),
     Setting("cognition.quiet_seconds", "cognition", "thinks"),
     Setting("cognition.timezone", "cognition", "thinks", one_of=_time_zones,
-            read_by=("public_door",)),
+            readers=("public_door",)),
     Setting("search.enabled", "agent", "does", more="costs"),
     Setting("search.provider", "agent", "does"),
     Setting("image_gen.enabled", "media", "does", more="costs"),
     Setting("social.enabled", "social", "does", more="keeps"),
     Setting("presence.enabled", "presence", "does", shut=False, more="keeps",
-            read_by=("position_collector", "public_door")),
+            readers=("position_collector", "public_door")),
     Setting("speech.stt.enabled", "voice", "does", more="costs"),
     Setting("speech.tts.enabled", "voice", "does", more="costs"),
     Setting("speech.tts.voice", "voice", "does"),

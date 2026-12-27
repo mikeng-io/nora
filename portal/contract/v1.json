@@ -9099,7 +9099,7 @@
       "description": "The most a number may be, itself allowed.",
       "title": "Most"
      },
-     "read_by": {
+     "readers": {
       "description": "The processes beside Nora's own whose work goes by it, each from its own start. The position collector stops at once where it is switched off.",
       "items": {
        "enum": [
@@ -9108,7 +9108,7 @@
        ],
        "type": "string"
       },
-      "title": "Read By",
+      "title": "Readers",
       "type": "array"
      },
      "runs": {
@@ -9133,7 +9133,7 @@
       "title": "Runs"
      },
      "runs_known": {
-      "description": "Whether it is known what runs. False until a Nora that records it started, and always with `read_by`: then nobody may say that a change is applied.",
+      "description": "Whether it is known what runs. False until a Nora that records it started, and always with `readers`: then nobody may say that a change is applied.",
       "title": "Runs Known",
       "type": "boolean"
      },
@@ -9192,7 +9192,7 @@
      "applies",
      "runs",
      "runs_known",
-     "read_by",
+     "readers",
      "ignored",
      "more",
      "at_host",
