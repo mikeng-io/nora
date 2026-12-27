@@ -753,7 +753,7 @@ def test_only_app_and_main_import_config():
         # exactly one. Without that pin this line would be the door the eighth
         # assembly walks through.
         if rel.parts[0] in ("app", "presence", "analytics", "subject") or str(rel) in (
-            "__main__.py", "config.py",
+            "__main__.py", "config.py", "config_settings.py",  # the loader's other half
         ):
             continue
         module_name = _resolved_module_name(rel)

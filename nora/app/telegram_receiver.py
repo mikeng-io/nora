@@ -78,7 +78,7 @@ async def receive(config_path: Path) -> int:
     """Take updates until a stop signal; refused, it opens no port and answers 1."""
     setup_logging(service=SERVICE, level="INFO", format="json", secrets=[])
     try:
-        cfg = load(config_path, require_secrets=False)
+        cfg = load(config_path, require_secrets=False, reads_settings=False)
         setup_logging(service=SERVICE, level=cfg.obs.logging.level, format=cfg.obs.logging.format,
                       secrets=cfg.redaction_values())
         process = TelegramReceiver(cfg)
