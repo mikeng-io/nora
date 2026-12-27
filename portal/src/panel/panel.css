@@ -113,6 +113,9 @@
 .cp-ask { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--copper-w); font-size: 14px; }
 .cp-ask > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .cp-ask .cp-go { font-size: inherit; }
+.cp-noted { display: flex; align-items: center; gap: 8px; }
+@media (prefers-reduced-motion: no-preference) { .cp-noted > .i { animation: turns 1.4s linear infinite; } }
+@keyframes turns { to { rotate: 1turn; } }
 .cp-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; } .cp-find > [data-slot=input-group] { width: min(100%, 360px); }
 .cp-empty { display: grid; justify-items: start; gap: 12px; padding: 24px 0 40px; }
 

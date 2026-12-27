@@ -1,6 +1,6 @@
 // The outside services of the sample's Nora. Every account, key and address here is invented, and what is typed into a field is looked at and forgotten.
 import { attempt } from "../../shell/store";
-import { demo } from "../demo";
+import { befalls } from "../demo";
 import type { AcceptAccount, Connecting, Connection, Disconnect, GiveCredential, InstanceAction, LeaveConnecting, LinkAccount, Offer, PauseConnection, SignInThere, Standing } from "../panel";
 import { ago, people } from "./common";
 import { setupList, standing } from "./manage";
@@ -61,7 +61,7 @@ export function beginConnecting(op: { id: string } & (GiveCredential | LinkAccou
   const at = all().find((c) => c.id === op.subject)!;
   const by = op.kind === "give_credential" ? "paste" : op.kind === "link_account" ? "scan" : "sign_in";
   const t: Try = { id: op.id, subject: op.subject, by, ends: op.kind === "give_credential" ? endsOf(Object.values(op.values)) : "well", first: !at.bound, looks: 0, ...(op.kind === "link_account" && { key: op.key }), outcome: "pending", state: by === "sign_in" ? "away" : "asked", reason: null, account: null };
-  if (demo.meanwhile.get()) { demo.meanwhile.set(false); make(op.subject, { credential: at.credential && key(0, theo), since: ago(0) }); record("credential_replaced", op.subject, { by: theo }); announce("manage"); return answer(ended(t, "stale_revision")); }
+  if (befalls("first")) { make(op.subject, { credential: at.credential && key(0, theo), since: ago(0) }); record("credential_replaced", op.subject, { by: theo }); announce("manage"); return answer(ended(t, "stale_revision")); }
   if (at.revision !== op.revision) return answer(ended(t, "stale_revision"));
   if ([...tries.values()].some((o) => o.subject === op.subject && o.outcome === "pending" && o.id !== op.id && o.looks > 0 && o.state !== "away")) return answer(ended(t, "waiting"));
   tries.set(t.id, t);
@@ -103,7 +103,7 @@ export function changeConnection(op: AcceptAccount | LeaveConnecting | PauseConn
     works(t);
     return { reason: null };
   }
-  if (demo.meanwhile.get()) { demo.meanwhile.set(false); make(op.subject, { since: ago(0) }); announce("manage"); }
+  if (befalls("first")) { make(op.subject, { since: ago(0) }); announce("manage"); }
   const at = all().find((c) => c.id === op.subject)!;
   if (at.revision !== op.revision) return { reason: "stale_revision" };
   if (op.kind === "disconnect") { make(op.subject, { state: "not_set_up", since: null, credential: null, lacks: [], jobs: [] }); record("disconnected", op.subject); }

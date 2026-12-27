@@ -1,18 +1,34 @@
 // Asks for what the control panel changes and no contract names yet (./panel.ts). Once one does, its operation goes by the generated types and leaves here.
-import { acted, api } from "./client";
+import { acted, api, read, SignedOut } from "./client";
 import type { Asked, Connecting, GiveCredential, LinkAccount, SignInThere } from "./panel";
 import type { Act } from "./proposed";
-import { submit } from "./submit";
+import { settled, submit } from "./submit";
 
 /** What begins to make a connection. The answer to each comes by its id, a while later. */
 export type Begins = GiveCredential | LinkAccount | SignInThere;
 /** Whatever came back of an operation, by the names that ./panel.ts gives them. */
-export type Told = { reason?: string | null; current?: unknown; names?: string[]; people?: number | null; resource?: string; [more: string]: unknown };
+export type Told = { id?: string; outcome?: Act["outcome"] | "pending"; reason?: string | null; current?: unknown; names?: string[]; rule?: string | null; people?: number | null; resource?: string; [more: string]: unknown };
 export type Came = Act & { payload?: Told };
 
-const DOOR = "/v1/management/operations";
-/** Does it in this person's name. The very same asked again after no answer is the same operation (./submit.ts), for which that remembers all that was asked. So nothing with a credential in it comes this way. */
-export const change = (person: string, asked: Exclude<Asked, Begins>) => submit(DOOR, person, asked as never) as Promise<Came>;
+const DOOR = "/v1/management/operations", LOOK_MS = 1_500;
+/** For how long the end of one is waited for that Nora has taken note of. She drops one herself that she did not take in half a minute. */
+const WAITS_MS = 60_000;
+/** Does it in this person's name. The very same asked again after no answer is the same operation (./submit.ts), for which that remembers all that was asked. So nothing with a credential in it comes this way.
+    One that Nora has only taken note of is asked after until it has ended, for which `follow` is told; it ends that by `signal`. */
+export async function change(person: string, asked: Exclude<Asked, Begins>, follow?: { noted: () => void; signal: AbortSignal }): Promise<Came> {
+  const came = (await submit(DOOR, person, asked as never)) as Came, id = came.payload?.outcome === "pending" ? came.payload.id : undefined;
+  if (!id || !follow) return came;
+  follow.noted();
+  for (const until = Date.now() + WAITS_MS; Date.now() < until && !follow.signal.aborted; ) {
+    await new Promise((go) => setTimeout(go, LOOK_MS));
+    // With the network gone for a moment it is asked again, for what was asked may be done all the same.
+    const now = await read(api.GET("/v1/management/operations/{id}", { params: { path: { id } } })).catch((e) => { if (e instanceof SignedOut) throw e; return null; }), payload = now?.payload as Told | null | undefined;
+    if (!payload || !payload.outcome || payload.outcome === "pending") continue;
+    settled(DOOR, person, asked as never);
+    return { outcome: payload.outcome, ...(payload.reason && { reason: payload.reason }), payload };
+  }
+  return { outcome: "unavailable" };
+}
 
 /** Begins to make a connection. What is given is in this one request and nowhere else, so a try without an answer is not made again: whoever asked looks by its id whether it came. */
 export async function begin(person: string, id: string, asked: Begins): Promise<Act & { payload?: Connecting }> {

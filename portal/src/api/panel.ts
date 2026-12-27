@@ -13,12 +13,12 @@ import type { Person, Read, Whole } from "./proposed";
 /** Management actions that the contract of this checkout does not name yet. The first two stand on the instance alone. */
 export type InstanceAction = "manage_settings" | "manage_credentials" | "manage_rooms";
 
-/* ───── settings: GET management/settings, for manage settings ───── */
+/* ───── settings: management/settings and doctrine-layers of feat/settings-operations, for manage settings ───── */
 
 /** One value of one type. */
 export type Value = string | number | boolean;
-/** What a setting is called, what it does in a sentence, what its choices are called and in what it is counted, in the words of its declaration. */
-export type Declared = { name: string; about: string; choices?: Record<string, string>; unit?: string };
+/** What a setting is called, what it does in a sentence, what its choices are called and in what it is counted, in the words of its declaration. A choice without a word is shown as it is. */
+export type Declared = { name: string; about: string; choices: Record<string, string>; unit: string | null };
 /** One declared choice of how she behaves. The form on the page is drawn from this alone, so one that is new needs nothing here. */
 export type Setting = {
   /** Its name in the declaration, such as `llm.reasoning_effort`. */
@@ -28,10 +28,8 @@ export type Setting = {
   /** In each language the portal has. */
   words: Record<Language, Declared>;
   kind: "text" | "number" | "flag";
-  /** Every value it takes, in the order they are offered in, or null where any that fits will do. A provider's are those the release knows; time zones are a list like any. */
+  /** Every value it takes, in the order they are offered in, or null where any that fits will do. */
   choices: string[] | null;
-  /** Whether `choices` are only what is known to fit, such as the models a provider named, and another may be typed. */
-  open: boolean;
   /** The least and the most a number may be, both allowed, and null where there is no bound. */
   least: number | null; most: number | null;
   /** Whether a number has to be a whole one. */
@@ -46,25 +44,28 @@ export type Setting = {
   applies: "at_once" | "next_start";
   /** What runs now, where that is another until the next start. */
   runs: Value | null;
-  /** What is stored and does not hold, because this release does not allow it any more. */
+  /** Whether it is known what runs: not until a Nora that records it has started. */
+  runs_known: boolean;
+  /** What is stored and does not hold, because this release does not allow it. `value` holds instead, and a change names this one as `seen`. */
   ignored: Value | null;
   /** What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may. The page says so before. */
   more: "costs" | "reaches" | "keeps" | null;
   /** Whether the host's file holds it, so that it is here to read and is changed there. */
   at_host: boolean;
-  /** Who set what is set, and when. Null while the default holds. `by` is null where a process did. */
-  changed: { at: string; by: Person | null } | null;
+  /** When what is set was set, and by whom. Null while the default or the host's file holds, and nobody is named where it was done at the host. */
+  changed_at: string | null; changed_by: Person | null;
 };
-/** Which version of each layer of her doctrine runs, and nothing of what it says. */
-export type Behaviour = { items: Setting[]; complete: boolean; doctrine: Record<"character" | "law" | "practice", string> };
+/** Which version of one layer of her doctrine runs, and nothing of what it says. */
+export type DoctrineLayer = { id: "character" | "law" | "practice"; version: string; /** When she loaded her doctrine last. */ since: string };
 
-/** Sets one. `seen` is what the page showed as set, null where the default held. Another there now refuses it. */
+/** Sets one. `seen` is what the page showed as stored, null where nothing was. Another there now refuses it. Its answer may be `pending`: she has noted it and may still refuse it. */
 export type SetSetting = { kind: "set_setting"; subject: string; value: Value; seen: Value | null };
 /** Sets one back to its default. */
 export type UnsetSetting = { kind: "unset_setting"; subject: string; seen: Value };
 /** What comes back of either. `reason`: `no_such_setting`; `stale_revision`, changed since, with what is set now in `current`; `not_allowed`, a value it does not take;
-    `clash`, it does not go with the settings in `names`; `no_credential`, a start with it would lack the key of the connection in `names`; `at_host`, the host's file holds it. */
-export type SettingChanged = { reason?: string | null; names?: string[]; current?: Value | null };
+    `clash`, with it the settings break a rule, told in English in `rule`; `no_credential`, a start with it would lack one; `in_file`, the host's file still gives `names` another value; `at_host`, that file holds them all;
+    `not_carried_out`, Nora did not take it in time and never will. `names` are the settings it is about. */
+export type SettingChanged = { reason?: string | null; names?: string[]; rule?: string | null; current?: Value | null };
 
 /* ───── connections: GET management/connections, for manage credentials ───── */
 
@@ -235,12 +236,12 @@ export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of
 /** One act that stands by itself. */
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
-/** PROPOSED: GET management/configuration-changes and /{id}. One change of a setting, a connection, a price or a resource, or of who looks after her. `by` is null where a process made it. The list and the one are the same. */
+/** GET management/configuration-changes, of feat/settings-operations for settings alone. PROPOSED: the rest of it, and an address for one, /{id}. One change of a setting, a connection, a price or a resource, or of who looks after her. `by` is null where a process made it. The list and the one are the same. */
 export type Changed = {
   id: string; what: "change"; at: string; kind: "change"; group: Group | null; outcome: Outcome; by: Person | null; process: "release" | "roster" | "service" | null;
   change: "setting" | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "price" | "manager_given" | "manager_taken" | "version";
   /** What was changed, by its id and by its name then, and from what to what where that is no secret. Null is not set, or not told. */
-  subject: string; name: string | null; from: string | null; to: string | null;
+  subject: string; name: string | null; before: Value | null; after: Value | null;
   /** Which part of it, such as `tools` of a room. */
   field: string | null;
   /** Why it failed, by the operation's own word. */
@@ -332,7 +333,8 @@ const listed = <T,>(what: string, narrowed: Narrowed, read: (sample: Sample, cur
 /** Kept under what is managed, so that whatever makes that stale makes these so too. */
 export const panel = {
   connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask((s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
-  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask((s) => s.settings()) }),
+  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask((s): Whole<Setting> => s.settings()), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
+  layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => ask((s): Whole<DoctrineLayer> => s.layers()) }),
   steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask((s): Whole<Step> => s.steps()) }),
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (s, cursor) => { const page = s.passes(narrowed, cursor); return { ...page, items: page.items.map(toPass) }; }),
   acts: (narrowed: Narrowed) => listed("acts", narrowed, (s, cursor) => s.acts(narrowed, cursor)),

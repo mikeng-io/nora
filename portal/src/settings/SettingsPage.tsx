@@ -1,10 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Braces, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, UsersRound, Utensils, WifiOff, Wind } from "lucide-react";
+import { Braces, FastForward, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, UsersRound, Utensils, WifiOff, Wind } from "lucide-react";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ANSWERS, demo, sampled } from "../api/demo";
+import { ANSWERS, demo, NEXT, sampled } from "../api/demo";
 import { proposed } from "../api/proposed";
 import { LegalLinks } from "../gate/Legal";
 import { language, LANGUAGES, learn, setLanguage, t, type Language } from "../i18n";
@@ -73,6 +73,12 @@ export function SettingsPage() {
   );
 }
 
+/** The words of the switch for the control panel, which the build that asks Nora has not. */
+const AFTER = {
+  en: ["The next change in the control panel", "What happens to it once, for example when a setting is saved.", "It is done", "Somebody else is first", "Nora takes her time", "Nora never takes it"],
+  "zh-Hant-HK": ["控制台的下一個變更", "只影響一次，例如儲存設定時。", "順利完成", "有人搶先更改", "Nora 需要一點時間", "Nora 一直沒有處理"],
+  "zh-Hans": ["控制台的下一个变更", "只影响一次，例如保存设置时。", "顺利完成", "有人抢先更改", "Nora 需要一点时间", "Nora 一直没有处理"],
+} satisfies Record<Language, string[]>;
 /** Switches for the sample data, so each state a screen must handle can be seen. */
 function SampleControls() {
   const lost = demo.signalLost.use();
@@ -80,6 +86,7 @@ function SampleControls() {
   const offline = demo.offline.use();
   const manages = demo.manages.use(), oneGroup = demo.oneGroup.use();
   const copies = demo.copies.use();
+  const next = demo.next.use(), [after, note, ...befalls] = AFTER[language.use()];
   const answers = demo.answers.use(), client = useQueryClient();
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
@@ -102,6 +109,11 @@ function SampleControls() {
           {ANSWERS.map((a) => <option key={a} value={a}>{t(`sample.answers.${a}`)}</option>)}
         </Select>
       </Row>
+      {manages && (
+        <Row mark={<FastForward className="i" aria-hidden="true" />} id="s-next" name={after!} line={note}>
+          <Select aria-labelledby="s-next" value={next} onChange={(e) => demo.next.set(NEXT.find((n) => n === e.target.value)!)}>{NEXT.map((n, i) => <option key={n} value={n}>{befalls[i]}</option>)}</Select>
+        </Row>
+      )}
       {flip(<WifiOff className="i" aria-hidden="true" />, t("sample.offline"), t("sample.offlineNote"), offline, () => demo.offline.set(!offline), "s-off")}
     </Pane>
   );

@@ -6,7 +6,7 @@ import type { Whole } from "../proposed";
 import { changesMade, GROUPS } from "./record";
 
 export { connections } from "./connections";
-export { settings } from "./settings";
+export { layers, settings } from "./settings";
 
 const HOUR = 3_600_000, MINUTE = 60_000;
 const whole = <T,>(items: T[]): Whole<T> => ({ items, complete: true });

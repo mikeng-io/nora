@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { change, type Came, type Told } from "../api/change";
 import type { Asked } from "../api/panel";
 import { withProof } from "../shell/proof";
@@ -8,29 +9,34 @@ import { p, type Word } from "./words";
 
 /** Why Nora did not do it, where that is the same wherever it was asked. */
 const WHY: Partial<Record<string, Word>> = {
-  at_host: "why.at_host", stale_revision: "why.stale_revision", not_allowed: "why.not_allowed", no_such_setting: "why.gone", no_such_resource: "why.gone", operation_conflict: "why.stale_revision", lapsed: "why.lapsed", waiting: "why.waiting",
+  at_host: "why.at_host", stale_revision: "why.stale_revision", not_allowed: "why.not_allowed", no_such_setting: "why.gone", no_such_resource: "why.gone", operation_conflict: "why.stale_revision", lapsed: "why.lapsed", waiting: "why.waiting", not_carried_out: "why.not_carried_out",
 };
 export type Refused = Told & { reason: string };
 
-/** Changes something of Nora's after fresh proof, says what she said against it, and reads all of it again whatever the answer was. `own` says a reason better where a page can, or takes it on itself with `null`. */
+/** Changes something of Nora's after fresh proof, says what she said against it, and reads all of it again whatever the answer was. `own` says a reason better where a page can, or takes it on itself with `null`.
+    One that she has only taken note of is said to be on its way until it has ended, and never to be done before. */
 export function useChange(own: (refused: Refused) => ReactNode | undefined = () => undefined) {
-  const client = useQueryClient(), { act, busy, failure } = useActHere(), [refused, setRefused] = useState<ReactNode>(null);
+  const client = useQueryClient(), { act, busy, failure } = useActHere(), [refused, setRefused] = useState<ReactNode>(null), [noted, setNoted] = useState(false), left = useRef<AbortController | null>(null);
+  // Whoever leaves the page no longer asks after it. It is done or not all the same, and read anew when they come back.
+  useEffect(() => () => left.current?.abort(), []);
   const ask = async (asked: Parameters<typeof change>[1]): Promise<Came | null> => {
     let came: Came | null = null;
+    const { signal } = (left.current = new AbortController());
     setRefused(null);
     await act(async (person) => {
-      came = await withProof(() => change(person, asked));
+      came = await withProof(() => change(person, asked, { noted: () => setNoted(true), signal }));
       const { reason, payload } = came as Came;
-      if (!reason || came.outcome !== "rejected") return came;
+      if (!reason || (came.outcome !== "rejected" && reason !== "not_carried_out")) return came;
       const said = own({ ...payload, reason });
       const text = said === undefined ? WHY[reason] && p(WHY[reason]) : said;
       if (text === undefined) return came;
       setRefused(text);
       // It is said here, and not once more in general words.
       return { outcome: "denied", reason: "left" };
-    }).finally(() => client.invalidateQueries({ queryKey: ["managed"] }));
+    }).finally(() => { setNoted(false); void client.invalidateQueries({ queryKey: ["managed"] }); });
     return came;
   };
-  return { ask, busy, /** Forgets what was said of the last one. */ forget: () => setRefused(null), failure: refused ? <p className="small danger" role="alert">{refused}</p> : failure };
+  const says = noted ? <p className="small cp-noted" role="status"><LoaderCircle className="i" aria-hidden="true" />{p("do.noted")}</p> : refused ? <p className="small danger" role="alert">{refused}</p> : failure;
+  return { ask, busy, /** Whether one is on its way. */ noted, /** Forgets what was said of the last one. */ forget: () => setRefused(null), /** What is to be said of it: that it is on its way, or why it was not done. */ says };
 }
 export type { Asked };

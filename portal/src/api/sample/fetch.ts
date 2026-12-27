@@ -11,7 +11,7 @@ import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
 import { askRelink, lookRelink } from "./relink";
 import { lookConnecting } from "./connections";
-import { ofPanel, operate } from "./operate";
+import { lookOperation, ofPanel, operate } from "./operate";
 import { access, changeList, holderList, peopleList, resourceList, setupList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -218,7 +218,7 @@ export const routes: [string, RegExp, Handler][] = [
     if (said === "unproven") return unproven(true);
     return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, recorded_at: new Date().toISOString(), ...said }), outcome: said.outcome }, said.outcome === "unavailable" || said.outcome === "uncertain" ? 503 : 200);
   }],
-  ["GET", /^\/v1\/management\/operations\/([^/]+)$/, async (m) => { const under = await lookConnecting(m[1]!); return json(under ? ok(under) : ((await lookRelink(m[1]!)) ?? nothing())); }],
+  ["GET", /^\/v1\/management\/operations\/([^/]+)$/, async (m) => { const under = await lookConnecting(m[1]!); return json(under ? ok(under) : ((await lookOperation(m[1]!)) ?? (await lookRelink(m[1]!)) ?? nothing())); }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
     const all = (await r.json()) as S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"] | S["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };

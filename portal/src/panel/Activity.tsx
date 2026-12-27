@@ -5,7 +5,7 @@ import { Button } from "@portal/ui/button";
 import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import type { Place } from "../api/managed";
-import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem } from "../api/panel";
+import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
 import { listed, t } from "../i18n";
 import { nowMs } from "../now";
 import { nameOf } from "../shell/people";
@@ -95,11 +95,12 @@ export function ChangeLine({ of: { change, subject, group, name: said }, called:
   return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
 }
 /** From what to what, in the words of what was changed. */
-function useFromTo({ change, subject, from, to }: Changed) {
+function useFromTo({ change, subject, before, after }: Changed) {
   const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
-  if (from === null || to === null) return null;
-  const say = (v: string) => (change === "feature" ? p(v === "on" ? "set.on" : "set.off") : one ? valued(v, declared(one)) : v);
-  return p("did.fromTo", { from: say(from), to: say(to) });
+  // Of a setting nothing stored means that the default holds. Of the rest it was not told.
+  if (before === after || (change !== "setting" && (before === null || after === null))) return null;
+  const say = (v: Value | null) => (v === null ? p("set.default") : valued(v, one ? declared(one) : { name: subject, about: "", choices: {}, unit: null }));
+  return p("did.fromTo", { from: say(before), to: say(after) });
 }
 
 const Ended = ({ row }: { row: Deed | Changed }) => {

@@ -235,11 +235,8 @@ test("a fault in how she is set up hides no page, and is said", async () => {
 test("a setting says what it does, its value and where that comes from, and what runs until the next start", async () => {
   await open("behaviour");
   const row = (name: string) => [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === name)!.textContent;
-  expect(row("Effort when talking")).toMatch(/^Effort when talkingHow long she thinks.*Low.?Set .* by Ines/);
-  expect(row("Reflection")).toMatch(/Default$/);
-  expect(row("Conversations at once")).toMatch(/Runs now: 2\. From the next start: 4\.$/);
-  // What the host's file holds is to read, and is no control.
-  expect([row("Looking at pictures"), [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === "Looking at pictures")!.querySelector("button, input")]).toEqual([expect.stringMatching(/looker-1Held by the file on Nora's own machine$/), null]);
+  expect(row("Effort")).toMatch(/^EffortHow much she thinks.*Medium.?Set .* by Ines.*Runs now: Low\. From the next start: Medium\.$/);
+  expect(row("Make pictures")).toMatch(/Default$/);
 });
 
 test("of a key it is told since when and by whom, and there is no field with anything in it", async () => {

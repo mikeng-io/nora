@@ -9,6 +9,10 @@ const KEPT = "nora.sample";
 const answers = store<(typeof ANSWERS)[number]>(ANSWERS.find((a) => a === attempt(() => sessionStorage.getItem(KEPT), null)) ?? "now");
 answers.subscribe(() => attempt(() => sessionStorage.setItem(KEPT, answers.get()), undefined));
 
+/** That it is done, that somebody else is first, that Nora takes her time over it, or that she never takes it. */
+export const NEXT = ["done", "first", "slow", "never"] as const;
+type Next = (typeof NEXT)[number];
+
 /** Switches for the sample data, so each state a screen must show can be seen. */
 export const demo = {
   offline: store(false),
@@ -19,8 +23,8 @@ export const demo = {
   /** Whether that is one group alone and nothing of Nora herself. */
   oneGroup: store(false),
   copies: store(true),
-  /** Whether somebody else is first the next time that something is changed in the control panel. */
-  meanwhile: store(false),
+  /** What happens to the next change that is asked for in the control panel. */
+  next: store<Next>("done"),
   answers,
 };
 
@@ -31,3 +35,6 @@ export async function answered<T>(give: () => T): Promise<Awaited<T>> {
   const how = answers.get();
   return (how === "nothing" || how === "unread") && (got as { payload?: unknown } | undefined)?.payload ? { ...got, outcome: how === "nothing" ? "nothing_found" : "unavailable", payload: null } : got;
 }
+
+/** Whether this is what happens to the next change. It then happens once. */
+export const befalls = (what: Next) => { const is = demo.next.get() === what; if (is) demo.next.set("done"); return is; };

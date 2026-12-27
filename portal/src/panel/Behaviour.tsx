@@ -22,14 +22,14 @@ import { p, pn } from "./words";
 type Setup = Schemas["SetupItem"];
 /** Whether a setting is meant by some words: by what it is called, what it does, what may be chosen there, or its name in the declaration. */
 export function meant(setting: Setting, words: string): boolean {
-  const { name, about, choices = {} } = declared(setting), all = [name, about, setting.id, p(`area.${setting.area}`), ...Object.values(choices)].join(" ").toLowerCase();
+  const { name, about, choices } = declared(setting), all = [name, about, setting.id, p(`area.${setting.area}`), ...Object.values(choices)].join(" ").toLowerCase();
   return words.toLowerCase().split(/\s+/).every((word) => all.includes(word));
 }
 
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. */
 export function Behaviour({ told: { setup, error }, item }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined }) {
-  const read = useQuery(panel.settings), unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView<"find">(), sought = useDeferredValue(find.trim());
-  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length;
+  const read = useQuery(panel.settings), layers = useQuery(panel.layers).data?.payload?.items ?? [], unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView<"find">(), sought = useDeferredValue(find.trim());
+  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known);
   const area = (of: Setting["area"]) => {
     const some = found.filter((s) => s.area === of);
     return some.length > 0 && <section><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} />)}</ul></section>;
@@ -47,6 +47,7 @@ export function Behaviour({ told: { setup, error }, item }: { told: Pick<ReturnT
         </div>
       )}
       {waits > 0 && !sought && <p className="note" role="status"><span><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</span></p>}
+      {untold && !sought && <p className="note" role="status">{p("set.runsUntold")}</p>}
       {all.length > 0 && !found.length && <div className="cp-empty"><p>{p("find.none")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
       {/* Each part keeps its side, for what is asked in one would else push the next to the other. */}
       <div className="cp-sides">
@@ -58,7 +59,7 @@ export function Behaviour({ told: { setup, error }, item }: { told: Pick<ReturnT
         </div>
         <div>
           {area("speaks")}{area("keeps")}
-          {!sought && read.data?.payload && <section><h2>{p("area.doctrine")}</h2><Facts all={(["character", "law", "practice"] as const).map((layer) => [p(`doctrine.${layer}`), p("doctrine.version", { version: read.data.payload!.doctrine[layer] })])} /></section>}
+          {!sought && layers.length > 0 && <section><h2>{p("area.doctrine")}</h2><Facts all={layers.map(({ id, version, since }) => [p(`doctrine.${id}`), <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></>])} /></section>}
         </div>
       </div>
       {!setup && <ReadNotice error={error} what={t("read.setup")} />}

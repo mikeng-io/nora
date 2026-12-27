@@ -128,7 +128,8 @@ export async function acted<P extends object>(call: Promise<Answer<{ outcome: Sc
   if (unproven) return unproven;
   // One she could not read was never taken, and the same again would not be either.
   const outcome = response.status === 400 || response.status === 413 ? "rejected" : data && ENDS[data.outcome];
-  if (!outcome) return { outcome: "unavailable" };
+  // One that she has taken note of can be asked after by its id.
+  if (!outcome) return { outcome: "unavailable", ...(data?.outcome === "pending" && data.payload && { payload: data.payload }) };
   const payload = data?.payload, reason = (payload as { reason?: string | null } | null | undefined)?.reason;
   return { outcome, ...(reason && { reason }), ...(payload && { payload }) };
 }

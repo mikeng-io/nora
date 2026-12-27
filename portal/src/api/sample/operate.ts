@@ -1,4 +1,5 @@
 // Carries out on the sample's Nora what the control panel asks for and no contract names yet (../panel.ts).
+import { befalls } from "../demo";
 import type { Asked } from "../panel";
 import { ok } from "./common";
 import { beginConnecting, changeConnection } from "./connections";
@@ -16,8 +17,24 @@ export const ofPanel = (op: { kind: string }): op is Op => op.kind in DOES;
 
 /** How each ended, by its id: asked again it is the same one, and is not done twice. What was given is not kept. */
 const ended = new Map<string, object>();
+/** Those that Nora has only taken note of, with how often was asked after them. She takes some at the third time and others never. */
+const noted = new Map<string, { op: Op; never: boolean; looks: number }>();
+const under = (op: Op) => { const item = { id: op.id, kind: op.kind, subject: "subject" in op ? op.subject : null, outcome: "pending", reason: null }; return { ...ok(item), outcome: "pending" }; };
+/** What became of one of those. */
+export async function lookOperation(id: string) {
+  const one = noted.get(id);
+  if (!one) return null;
+  if (++one.looks < 3) return ok(under(one.op).payload);
+  const { payload } = one.never ? { payload: { ...under(one.op).payload, outcome: "unavailable", reason: "not_carried_out" } } : await done(one.op);
+  return ok(payload);
+}
 export async function operate(op: Op) {
   await new Promise((go) => setTimeout(go, 240));
+  const never = !("values" in op) && befalls("never");
+  if (never || (!("values" in op) && befalls("slow"))) noted.set(op.id, { op, never, looks: 0 });
+  return noted.has(op.id) ? under(op) : done(op);
+}
+async function done(op: Op) {
   const came = ended.get(op.id) ?? (DOES[op.kind] as (op: Op) => object)(op);
   ended.set(op.id, came);
   const { reason, outcome = reason ? "rejected" : "complete" } = came as { reason?: string | null; outcome?: string };
