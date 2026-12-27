@@ -6,6 +6,8 @@ on:
   schedule:
     - cron: '30 21 * * *' # 05:30 in Hong Kong, after Complete's own nightly run.
   workflow_dispatch:
+  push: # Trial of this branch; goes before the merge.
+    branches: [ci/night-under-load]
 
 permissions:
   contents: read
