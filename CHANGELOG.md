@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.49](https://github.com/mikeng-io/nora/compare/v8.0.48...v8.0.49) (2026-12-27)
+
+
+### Features
+
+* **settings:** hold the declared settings in the database when config.toml says so ([f1f2ace](https://github.com/mikeng-io/nora/commit/f1f2ace1c8dc4faa3ae66222f917c45eda9bdeea))
+
+
+### Bug Fixes
+
+* **settings:** let a host that keeps its settings in the database be released and changed ([22639e6](https://github.com/mikeng-io/nora/commit/22639e680579ef5c7ba3e0ee3543b1ff95c73382))
+* **settings:** refuse at the release check and at the change what the next start would ([0f3dd2a](https://github.com/mikeng-io/nora/commit/0f3dd2aca3e93713dca3e5502f48af9ad879f251))
+
 ## [8.0.48](https://github.com/mikeng-io/nora/compare/v8.0.47...v8.0.48) (2026-12-27)
 
 
