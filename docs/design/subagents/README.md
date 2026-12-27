@@ -64,8 +64,8 @@ distinguishable from "Nora assumed". The brief is kept whole.
   Nora's own message, but never for sharing a document with the unit. It does not count for an export to a link or chat, which needs a person who
   asked in that turn.
 - **The job's computer work runs in its own folder under its own lease,** so a turn in the room never
-  blocks it. It shares the scope's workspace with the room's turns and is separated from them by
-  convention, not by enforcement.
+  blocks it. That folder is one of the room's own, which [no other room's work
+  opens](../computer/README.md#scope); from the room's turns it is separated by convention.
 
 ## The checkpoint
 

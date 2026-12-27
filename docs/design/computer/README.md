@@ -39,6 +39,10 @@ becomes a method of the shell runtime.
   overlap. What was made on it keeps the room it was made for as its
   [source](../principles.md#one-check): work started in one room is found, resumed and read from
   another only where everybody there is among the first room's people.
+- **Each room has its own folder, and the computer enforces it.** A command, a session or a job
+  runs with the folders of those rooms alone whose work may be used where it was asked for, and
+  writes in its own room's. It cannot open another, so what it prints has no source but those.
+  What is open in the browser belongs to the room it was opened for in the same way.
 - **A private DM has its own scope,** bound by its [direct room](../identity/direct-messages.md), and is never reachable
   from a group's computer.
 - **An eval scope belongs to one evaluation run.** It uses the reserved eight-hex prefix
@@ -49,14 +53,15 @@ becomes a method of the shell runtime.
   call, handle, file path, tab and process. The model never names a scope, an owner or an endpoint.
   An unknown, conflicting or revoked scope is unavailable, with no shared fallback.
 - **Sessions and files keep the room, actor and tag that started them.** The room is their source;
-  the actor and the tag are provenance and grant nothing. Code that runs on the computer can read
-  all of its files, so what may be put before Nora is decided when she reads a session, a file or a
-  result, not on the computer.
+  the actor and the tag are provenance and grant nothing. A result
+  carries every room whose folder was open to what made it.
 - **Reassigning a room to another unit moves no workspace.** That is an explicit operator data move.
 
 ## Invariants
 
-- The computer is the security boundary against Nora's side; a directory is not. A kernel or root
+- The computer is the security boundary against Nora's side; a directory is not. Between rooms of
+  one unit it is the system's own accounts that keep their folders apart: what a command opens is
+  bounded, and code that breaks out of its account is outside the claim. A kernel or root
   escape is outside the claim, which is why the VM, not the path check, is the boundary.
 - A computer call is an effect: it passes the [act envelope](../cognition/acts.md), and an uncertain
   outcome is read back by identity, never replayed.

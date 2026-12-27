@@ -52,8 +52,9 @@ Who may know what is decided by the [golden principles](../principles.md), with 
 - The **origin room** binds where an act about a row lands. A named room that does not
   resolve is refused, and so is a delivery without one; neither is redirected.
 - **Nora keeps nothing from those who may know it.** The people of a room share all that comes
-  from it. Only exposure, what somebody asked her to forget, disputed or opted out of, and what
-  is held about another person on a [member's pages](query-engine.md#authority) limit it further. Something that must be kept from a member
+  from it. Beyond the check, exposure, what somebody asked her to forget, disputed or opted out
+  of, what is held about another person on a [member's pages](query-engine.md#authority) and a
+  feature's own stricter limits narrow it. Something that must be kept from a member
   does not belong with her in that room.
 - **A row shows where all of its evidence may show.** A row drawn from rooms that share no
   such place shows in none, though a pass over the unit still reads it. A row with no origin
@@ -85,8 +86,8 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   alone, which is theirs to hear there and goes to no outside service. On the portal a claim
   resting on presence is shown only when the presence is its owner's alone. A pass over a
   direct room changes no row that shows outside it, but for a matter its holder asked to change, next.
-- **A room's own matter changed on request stays in its room.** When a person who may
-  speak in a room asks Nora in their portal room to revise, drop or close an intention
+- **A room's own matter changed on request stays in its room.** When a person among the
+  people of a room, who may speak in it, asks Nora in their portal room to revise, drop or close an intention
   of that room, the change keeps the room, the audience and the exposure the intention
   had, and never widens them. It is the one exception to showing a row only where all
   of its evidence may show: the request need not show there.

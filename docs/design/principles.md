@@ -3,8 +3,8 @@ class: design
 subject: the golden principles, who may know what between identities, rooms and units
 owns:
   - golden principle: "a rule between identities, rooms and units that every part of Nora obeys; where another document disagrees with one, the principle holds"
-  - people of a room: "the identities a room names now, or every identity of its unit where anyone may look at it; somebody Nora does not know is among them in no other room"
-  - source: "where a record came from, carried by the record and by everything made from it: one or more rooms, or the unit where it was given to the whole unit"
+  - people of a room: "the identities that may look at a room now; where anyone may, every identity Nora knows. Somebody she does not know is among the people of no room"
+  - source: "where a record came from, carried by the record and by everything made from it: one or more rooms, or the unit for what was given to the whole unit"
 area: design
 links:
   - {to: docs/design/identity/README.md, rel: uses}
@@ -21,7 +21,8 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 
 1. **An identity** is one human, bot or agent, across all its accounts. The same rules hold for
    all three.
-2. **A room** is one conversation and the identities in it.
+2. **A room** is one conversation and its people: the identities that may look at it now. Where
+   anyone may, that is every identity Nora knows.
 3. **A private chat** is one identity's own conversation with Nora. All private chats of one
    identity are open to it. A group stays a group, however few are in it.
 4. **A unit** is one circle of identities with one or more rooms. Being in the unit is not being
@@ -36,13 +37,16 @@ app, documents and jobs. Other documents say how; none may say otherwise.
    said and not what she concluded from it. Inside it she may use every room its identity is in.
 8. **What Nora makes keeps the limits of what she made it from.** A note, a plan, a summary, a
    file or the result of a job shows only where all of its sources may show, also when it is
-   about somebody who would like to see it.
+   about somebody who would like to see it. What she looks up outside has the room she looked it
+   up for.
 9. **Unknown means closed.** A record that does not say where it came from is a fault. If its room
    is known it stays there, else nobody is shown it. When Nora cannot tell who is present, she
    takes it that somebody is who may not know.
-10. **What belongs to the unit is open to the unit**: what was given to the whole unit, such as a
-    saved place, a member's post or a document somebody shared with it. What Nora makes herself
-    is the unit's only when all of its sources are.
+10. **What belongs to the unit is open to the unit, and to nobody else**: what was given to the
+    whole unit, such as a saved place, a member's post, where somebody is or what they play as
+    far as they let it be seen, or a document somebody shared with it. It is used only where
+    everybody is known and in the unit. What Nora makes herself is the unit's only when all of
+    its sources are.
 
 ## What may cross, and only when somebody asks
 
@@ -61,10 +65,11 @@ note, page and message asks one question before anything is shown:
 > Is everybody here among the people of each source?
 
 - Yes: it may be used. No, or not known: it reads as a record that does not exist.
-- In the one room it came from, a record may always be used, whoever is there. What the unit was
-  given may be used in each of its rooms. A record without a source is used nowhere.
+- In the one room it came from, a record may always be used, whoever is there. The people of the
+  unit are those of its rooms. A record without a source is used nowhere.
 - When nobody is here, as when she thinks over what came in, she may use the rooms of one unit
-  together, and never a private chat with them. What she makes of it carries all of its sources.
+  together, or one private chat with the rooms its identity is in; never a private chat with
+  more. What she makes of it carries all of its sources.
 - It is asked before a search picks its results, so that nothing is counted, hinted at or pushed
   out by what may not be shown.
 - It is asked with the people of today. Whoever leaves a room loses what came from it, in their
