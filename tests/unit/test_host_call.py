@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -93,7 +94,8 @@ class _Call:
         self.host = HostCall(
             page=self.page, held=self.held, speech=self.speech, limits=Limits(),
             recalls=changes.pop("recalls", False), knows_faces=changes.pop("knows_faces", False),
-            clock=lambda: self.now, sleep=self._sleep)
+            clock=lambda: self.now, sleep=self._sleep,
+            today=lambda: datetime(2026, 12, 27, 13, 0, tzinfo=UTC))
         self.running: asyncio.Task[Any] = asyncio.create_task(self.host.run())
 
     async def _sleep(self, _seconds: float) -> None:
@@ -169,6 +171,45 @@ async def test_speech_nobody_could_read_in_time_stops_and_twice_ends_the_call(ca
     assert await call.running == "stopped"
 
 
+SENTENCE = "我已經幫你安排好提醒，星期五放工之後會提你去買餸。"  # 4.4 s of her voice
+
+
+async def test_words_that_all_come_before_their_sound_let_all_of_it_be_heard(call):
+    await call.says(_sound(0.1), NoraSaid(SENTENCE), _sound(4.3), TurnOver())
+    assert call.page.sound == int(4.4 * SECOND)
+    await call.passes(3.5)
+    assert not call.shown("stop")
+
+
+async def test_sound_far_longer_than_the_words_that_were_read_is_still_stopped(call):
+    await call.says(_sound(0.1), NoraSaid("Well."), _sound(20), TurnOver())
+    assert call.page.sound < 4 * SECOND
+    await call.passes(3.5)
+    assert call.shown("stop")
+    # That turn was over, so what she says next is heard.
+    await call.says(PersonSaid("What?"), _sound(1), NoraSaid("Sorry."), TurnOver())
+    assert call.shown("line")[-1].text == "Sorry."
+
+
+async def test_cut_off_early_only_the_words_there_was_time_for_were_said(call):
+    await call.says(_sound(0.1), NoraSaid(SENTENCE), _sound(1.9), PersonSpeaking(True),
+                    Interrupted())
+    line = call.written("said")[-1].line
+    call.page.come.put_nowait(Heard(type="heard", line=line, ms=2000))
+    await call.settle()
+    [ended] = call.written("line_ended")
+    assert ended.cut_off and 5 <= len(ended.text) <= 14 and SENTENCE.startswith(ended.text)
+
+
+async def test_speaking_over_a_line_whose_turn_is_over_stops_it_too(call):
+    await call.says(_sound(0.1), NoraSaid(SENTENCE), _sound(4.3), TurnOver())
+    await call.passes(1.0)
+    await call.says(PersonSpeaking(True))
+    assert call.shown("stop")
+    await call.says(PersonSaid("Wait"), PersonSpeaking(False), _sound(1), NoraSaid("Yes?"))
+    assert call.shown("line")[-1].text == "Yes?"
+
+
 async def test_words_that_may_not_be_said_stop_the_sound_and_are_never_shown(call):
     call.held.reads = False
     await call.says(_sound(1), NoraSaid("The key is "), NoraSaid("SECRET"))
@@ -217,6 +258,25 @@ async def test_a_look_goes_to_the_pass_and_its_answer_to_the_model(call):
     assert [m.type for m in call.page.told if m.type.startswith("look")] == ["looking", "looked"]
 
 
+async def test_she_answers_after_a_few_looks_and_may_look_again_for_the_next_one(call):
+    async def looks(first: int, most: int) -> int:
+        """How many of `most` looks in a row were made."""
+        before = len(call.written("look_up"))
+        for n in range(first, first + most):
+            await call.says(ToolAsked(f"f{n}", "graph_search", {"query": "supper"}), TurnOver())
+            for asked in call.written("look_up")[before:]:
+                call.held.come.put_nowait(
+                    LookAnswer(id=asked.id, outcome="nothing", said="none", words=[]))
+            await call.settle()
+        return len(call.written("look_up")) - before
+
+    await call.says(PersonSaid("Who comes?"))
+    assert await looks(0, 9) == 6
+    assert "did not find it" in dict(t for t in call.speech.told if t[0] == "f8")["f8"]
+    await call.says(_sound(1), NoraSaid("I found nothing."), TurnOver(), PersonSaid("And Ben?"))
+    assert await looks(20, 2) == 2
+
+
 async def test_a_look_that_is_not_wanted_any_more_is_dropped(call):
     await call.says(ToolAsked("f1", "graph_search", {}), ToolsDropped(("f1",)))
     [asked] = call.written("look_up")
@@ -248,7 +308,8 @@ async def test_her_memory_is_asked_about_what_was_said_unless_she_looked():
     await call.says(PersonSaid("Remember the lighthouse trip?"), _sound(1), NoraSaid("Yes!"),
                     TurnOver())
     [asked] = call.written("look_up")
-    assert asked.arguments == {"exact_terms": ["Remember", "lighthouse", "trip"]}
+    assert asked.arguments == {"exact_terms": ["Remember", "lighthouse", "trip"],
+                               "until": "2026-12-27T13:00:00+00:00"}  # nothing of this call
     call.held.come.put_nowait(LookAnswer(id=asked.id, outcome="found", said="rows", words=[]))
     await call.settle()
     assert ("(from memory) rows", False) in call.speech.told
@@ -329,7 +390,9 @@ def test_a_line_that_stopped_in_a_word_holds_that_word():
     line.say("Tomorrow evening at seven")
     line.was_read()
     assert line.heard(0) == ""
-    assert line.heard(500) == "Tomorrow evening "
+    assert line.heard(700) == "Tomorrow evening "
+    assert line.heard(1000) == "Tomorrow evening at "  # the rest of its sound has not come
+    line.whole = True  # she speaks faster than most, and that was all of it
     assert line.heard(1000) == "Tomorrow evening at seven"
 
 

@@ -11,6 +11,17 @@ from dataclasses import dataclass, field
 #: Bytes of her sound in a second.
 SECOND = 2 * 24_000
 _WORD_END = re.compile(r"[^\w]|[\u3400-\u9fff]")
+#: How long the parts of words take her to say, in seconds: a Chinese character, a digit, a letter
+#: and a pause. Measured on her Cantonese; what she says slowly takes up to `_SLOW` as long.
+_HAN, _DIGIT, _LETTER, _PAUSE = 0.2, 0.3, 0.065, 0.2
+_SLOW = 1.4
+_KINDS = ((re.compile(r"[\u3400-\u9fff]"), _HAN), (re.compile(r"\d"), _DIGIT),
+          (re.compile(r"[^\W\d\u3400-\u9fff]"), _LETTER), (re.compile(r"[^\w\s]"), _PAUSE))
+
+
+def spoken_length(words: str) -> int:
+    """About how many bytes of sound it takes to say them."""
+    return int(SECOND * sum(len(kind.findall(words)) * each for kind, each in _KINDS))
 
 
 @dataclass(slots=True)
@@ -46,9 +57,11 @@ class HerLine:
             self._held.append(sound)
 
     def was_read(self) -> None:
-        """The oldest words not read yet were read."""
+        """The oldest words not read yet were read. They cover the sound that came before them, and
+        what it takes to say them: a sentence's words may all come ahead of its sound."""
         if self._unread:
-            self._covered, self.read = self._unread.popleft()
+            came, self.read = self._unread.popleft()
+            self._covered = max(came, int(_SLOW * spoken_length(self.read)))
 
     def may_play(self, now: float) -> bytes:
         """The sound that may be heard now."""
@@ -84,11 +97,14 @@ class HerLine:
 
     def _up_to(self, until: float) -> str:
         before, text = 0, ""
-        for at, longer in self._marks:
+        for came, longer in self._marks:
+            at = max(came, before + spoken_length(longer[len(text):]))
+            if self.whole:  # all of them are in what came
+                at = min(at, self.received)
             if at > until:
                 part = (until - before) / (at - before) if at > before else 0.0
                 more = longer[len(text):]
                 end = _WORD_END.search(more, round(len(more) * part))
-                return text + (more[:end.end()] if end and part > 0 else "")
+                return text + (more[:end.end() if end else None] if part > 0 else "")
             before, text = at, longer
         return text

@@ -14,6 +14,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal, Protocol
 
 from nora.calls.app.page_stream import (
@@ -80,6 +81,8 @@ _TICK = 0.5
 _RESTS_AFTER = 3.0
 #: Lines of hers stopped in one call before the call itself ends.
 _STOPS = 2
+#: Looks for one answer. With nothing found she goes on with other words, and the talk waits.
+_LOOKS = 6
 
 REQUEST_TOOL = Tool(
     name=CALL_REQUEST,
@@ -92,8 +95,9 @@ REQUEST_TOOL = Tool(
         "type": "object", "required": ["request"], "additionalProperties": False,
         "properties": {"request": {
             "type": "string",
-            "description": "All of what they asked for, so that it can be done without the call: "
-                           "what, for whom, when and where, with names and times as said."}}},
+            "description": "All of what they asked for, in the language they speak, so that it can "
+                           "be done without the call: what, for whom, when and where, with names "
+                           "and times as said."}}},
 )
 
 
@@ -135,6 +139,7 @@ class HostCall:
         self, *, page: PageLine, held: PassLine, speech: SpeechLine, limits: Limits,
         recalls: bool, knows_faces: bool, clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        today: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._page, self._held, self._speech = page, held, speech
         self._limits, self._recalls, self._knows_faces = limits, recalls, knows_faces
@@ -150,13 +155,16 @@ class HostCall:
         self._looks: dict[str, ToolAsked] = {}
         self._requests: dict[str, ToolAsked | None] = {}
         self._recalling: str | None = None
-        self._looked = False
+        self._looked = 0
+        self._asking = False  # her turn so far asked for something
         self._view: str | None = None
         self._memory: str | None = None
         self._answers: list[str] = []
         self._resting = True
         self._last = self._stir = self._began = clock()
         self._playing_until = 0.0
+        #: What was said in this call she has heard, so her memory is asked for what was before it.
+        self._before = today().isoformat(timespec="seconds")
         self._warned = False
 
     # ---- from open to end ---------------------------------------------------------------------
@@ -320,6 +328,11 @@ class HostCall:
         self._speaking, self._resting = on, False
         if on and self._theirs is not None and self._theirs.answered:
             await self._settle_theirs()
+        if on:  # the model says so itself only of a turn that is not over
+            now = self._clock()
+            for line in tuple(self._lines.values()):
+                if line.whole and not line.cut and now < line.ends_at():
+                    await self._break_off(line)
         await self._page.say(Speaking(on=on))
 
     async def _they_said(self, words: str) -> None:
@@ -334,7 +347,7 @@ class HostCall:
 
     async def _hers(self) -> HerLine:
         """Her line now: a new one with her first word or sound of a turn."""
-        self._resting = False
+        self._resting = self._asking = False
         if self._theirs is not None:
             self._theirs.answered = True
         if self._her is None:
@@ -361,7 +374,7 @@ class HostCall:
     async def _stop(self, line: HerLine) -> None:
         """What she says may not be heard on, so nothing more of this turn is."""
         self._stops += 1
-        self._muted = True
+        self._muted = not line.whole
         await self._break_off(line)
 
     async def _break_off(self, line: HerLine) -> None:
@@ -379,20 +392,22 @@ class HostCall:
         said = self._theirs.text if self._theirs is not None and self._theirs.answered else ""
         if said:
             await self._settle_theirs()
-        if self._looks:
-            return
+        asked, self._asking = self._asking, False
+        if asked or self._looks:
+            return  # she goes on with what she is given
         self._resting = True
         await self._between()
         # Her memory is asked about what was just said, also when she did not look.
         words = () if self._looked or not self._recalls else worth_asking(said)
-        self._looked = False
+        self._looked = 0
         if words and self._recalling is None:
             self._recalling = self._id("r")
             await self._held.tell(LookUp(
-                id=self._recalling, name=_MEMORY, arguments={"exact_terms": list(words)}))
+                id=self._recalling, name=_MEMORY, arguments={
+                    "exact_terms": list(words), "until": self._before}))
 
     async def _asked(self, asked: ToolAsked) -> None:
-        self._resting = False
+        self._resting, self._asking = False, True
         if self._theirs is not None:
             self._theirs.answered = True
         if asked.name == CALL_REQUEST:
@@ -405,7 +420,12 @@ class HostCall:
             self._requests[name] = asked
             await self._held.tell(Request(id=name, text=text))
             return
-        self._looked = True
+        self._looked += 1
+        if self._looked > _LOOKS:
+            await self._speech.give(asked, '{"status": "refused", "note": "You looked long enough '
+                                    'for one answer. Say what you found, or that you did not '
+                                    'find it."}')
+            return
         name = self._id("l")
         self._looks[name] = asked
         await self._held.tell(LookUp(
