@@ -19756,6 +19756,128 @@
     "title": "SignInSessionResponse",
     "type": "object"
    },
+   "sign_in.set-up-passkey.request": {
+    "additionalProperties": false,
+    "description": "Begins a passkey for whoever will look after her.",
+    "properties": {
+     "name": {
+      "description": "What they are called.",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "title": "Name",
+      "type": "string"
+     },
+     "secret": {
+      "description": "What stands behind the `#` of the link. It is sent in this body alone.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Secret",
+      "type": "string"
+     }
+    },
+    "required": [
+     "secret",
+     "name"
+    ],
+    "title": "SetUpPasskeyRequest",
+    "type": "object"
+   },
+   "sign_in.set-up-passkey.response": {
+    "properties": {
+     "ceremony": {
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "options": {
+      "additionalProperties": true,
+      "description": "WebAuthn's creation options in its own JSON form, for `PublicKeyCredential.parseCreationOptionsFromJSON`.",
+      "title": "Options",
+      "type": "object"
+     }
+    },
+    "required": [
+     "ceremony",
+     "options"
+    ],
+    "title": "SetUpPasskeyResponse",
+    "type": "object"
+   },
+   "sign_in.set-up-session.request": {
+    "additionalProperties": false,
+    "description": "The passkey that was made. Where no answer came, the same is sent again.",
+    "properties": {
+     "ceremony": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Ceremony",
+      "type": "string"
+     },
+     "credential": {
+      "$ref": "#/components/schemas/PasskeyCreation"
+     },
+     "secret": {
+      "description": "What stands behind the `#` of the link. It is sent in this body alone.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Secret",
+      "type": "string"
+     }
+    },
+    "required": [
+     "secret",
+     "ceremony",
+     "credential"
+    ],
+    "title": "SetUpSessionRequest",
+    "type": "object"
+   },
+   "sign_in.set-up-session.response": {
+    "description": "Response body for `POST /v1/sign-in/session` (token goes only in the cookie).",
+    "properties": {
+     "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "expires_at"
+    ],
+    "title": "SignInSessionResponse",
+    "type": "object"
+   },
+   "sign_in.set-up.request": {
+    "additionalProperties": false,
+    "description": "Asks whether the link still opens something, which uses nothing up.",
+    "properties": {
+     "secret": {
+      "description": "What stands behind the `#` of the link. It is sent in this body alone.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Secret",
+      "type": "string"
+     }
+    },
+    "required": [
+     "secret"
+    ],
+    "title": "SetUpRequest",
+    "type": "object"
+   },
+   "sign_in.set-up.response": {
+    "properties": {
+     "name": {
+      "description": "What this Nora is called.",
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "SetUpResponse",
+    "type": "object"
+   },
    "sign_in.ways.request": {
     "additionalProperties": false,
     "description": "Asks for nothing in particular: the answer is the same for everybody.",
@@ -32463,6 +32585,404 @@
     ],
     "x-nora-kind": "sign_in_step",
     "x-nora-step": "session"
+   }
+  },
+  "/v1/sign-in/set-up": {
+   "post": {
+    "operationId": "sign_in_set-up",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.set-up.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.set-up.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "security": [],
+    "summary": "Tell whether a set-up link still opens something.",
+    "tags": [
+     "sign-in"
+    ],
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "set-up"
+   }
+  },
+  "/v1/sign-in/set-up-passkey": {
+   "post": {
+    "operationId": "sign_in_set-up-passkey",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.set-up-passkey.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.set-up-passkey.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "security": [],
+    "summary": "Begin the passkey of the first person, with the set-up link.",
+    "tags": [
+     "sign-in"
+    ],
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "set-up-passkey"
+   }
+  },
+  "/v1/sign-in/set-up-session": {
+   "post": {
+    "operationId": "sign_in_set-up-session",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/sign_in.set-up-session.request"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/sign_in.set-up-session.response"
+        }
+       }
+      },
+      "description": "Sign-in step completed.",
+      "headers": {
+       "Set-Cookie": {
+        "description": "HttpOnly Secure session cookie.",
+        "schema": {
+         "type": "string"
+        }
+       }
+      }
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request body."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "`refused` what the device made, and it may be tried again; `forbidden` another origin."
+     },
+     "409": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Somebody else was first, and nothing was changed."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Sign-in step unavailable."
+     }
+    },
+    "security": [],
+    "summary": "Register the first person, who looks after Nora from then on, and open their session.",
+    "tags": [
+     "sign-in"
+    ],
+    "x-nora-kind": "sign_in_step",
+    "x-nora-step": "set-up-session"
    }
   },
   "/v1/sign-in/ways": {

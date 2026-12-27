@@ -113,6 +113,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    SetUp,
     SocialChoiceOperations,
     SqlStatementReads,
     app_sign_in,
@@ -208,6 +209,8 @@ class DoorParts:
     links: PortalLinks
     social: SocialChoiceOperations
     proofs: OwnProofs
+    #: How the first person comes in, while nobody looks after her.
+    set_up: SetUp
     recorded_health: RecordedHealth
     herself: Herself
     notifications: DeviceNotifications
@@ -508,6 +511,7 @@ def _parts(
         social=wires["people"].own_choices(shared.managed),
         proofs=wires["people"].own_proofs(
             shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None, engine=engine),
+        set_up=wires["people"].set_up(shared.managed, cfg=cfg, engine=engine, opener=opener),
         recorded_health=recorded_health, herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
@@ -643,7 +647,8 @@ def public_door(parts: DoorParts) -> web.Application:
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
         sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
-        proofs=parts.proofs, line=None if parts.calls is None else parts.calls.route(),
+        proofs=parts.proofs, set_up=parts.set_up,
+        line=None if parts.calls is None else parts.calls.route(),
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
         reports=(page_faults_route(parts.page_faults),

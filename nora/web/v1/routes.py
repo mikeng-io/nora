@@ -69,9 +69,10 @@ def _check_reserved_fields(
 @dataclass(frozen=True)
 class SignInStepResult:
     """Typed outcome of one sign-in step handler. Refused is 401 before anyone is signed in, and
-    403 to another site's server or after, where `needs` says which fresh proof is missing."""
+    403 to another site's server or after, where `needs` says which fresh proof is missing. A step
+    with `one_first` is 403 for what was shown alone, and 409 where somebody else was first."""
 
-    status: Literal[200, 202, 401, 403, 503]
+    status: Literal[200, 202, 401, 403, 409, 503]
     payload: BaseModel | None = None
     session_token: str | None = field(default=None, repr=False)
     session_expires_at: datetime | None = None
@@ -115,6 +116,8 @@ class SignInStep(Generic[ReqT, RespT]):
     needs_session: bool = False
     #: Asked by another site's own server, so a request that names an origin is refused.
     from_server: bool = False
+    #: Of two people at once it lets one in, and tells the other so.
+    one_first: bool = False
     #: What the step does, in one sentence of the contract document.
     summary: str = field(kw_only=True)
 

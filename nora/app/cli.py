@@ -24,6 +24,7 @@ from nora.app.place_backfill import render as render_place_backfill
 from nora.app.price_cli import add_price_subcommand
 from nora.app.registry_cli import add_registry_subcommand
 from nora.app.service_credentials import add_auth_subcommand
+from nora.app.set_up_cli import add_set_up_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
     add_sign_in_subcommands,
@@ -84,6 +85,7 @@ def add_subcommands(
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
     add_registry_subcommand(subparsers, parent, _config, _database_url)
+    add_set_up_subcommand(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(

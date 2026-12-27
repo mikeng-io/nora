@@ -114,6 +114,7 @@ from nora.people import (
     RecognitionOperations,
     ReplacedSessions,
     SessionAuthority,
+    SetUp,
     SocialChoiceOperations,
     SqlRecognitionChoice,
     StatementRecord,
@@ -133,6 +134,7 @@ from nora.people import (
     read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
+    set_up_steps,
     sign_in_routes,
     sign_in_steps,
     unavailable_sign_in_steps,
@@ -202,7 +204,7 @@ def build_public_door(
     sign_in: CodeSignIn | None = None,
     sign_in_unavailable: bool = False,
     providers: ProviderSignIn | None = None,
-    proofs: OwnProofs | None = None,
+    proofs: OwnProofs | None = None, set_up: SetUp | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -259,6 +261,7 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
+    steps += () if set_up is None else set_up_steps(set_up)
     steps += () if portal_origin is None else app_sign_in_steps(app_sign_in)
     replaced = ReplacedSessions(sessions)
     close_hooks = tuple(
