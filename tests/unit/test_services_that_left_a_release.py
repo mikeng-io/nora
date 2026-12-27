@@ -36,7 +36,7 @@ def test_a_release_takes_away_the_container_of_a_service_that_has_left(monkeypat
         return 'old-container' if stage == 'app-find-containers' else ''
 
     monkeypatch.setattr(wrapper, 'run', run)
-    wrapper.teardown_switched_off('nora', portal=True, issuer=True, ory=True,
+    wrapper.teardown_switched_off('nora', portal=True, issuer=True, ory=True, live_call=True,
                                   social=dict.fromkeys(wrapper.SOCIAL_PARTS))
     assert [c for c in commands if 'rm' in c] == [['docker', 'rm', '-f', 'old-container']]
     assert [c[3:] for c in commands if 'ps' in c] == [

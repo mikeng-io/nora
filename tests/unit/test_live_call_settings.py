@@ -36,12 +36,14 @@ def test_settings_that_cannot_work_are_refused(settings, said) -> None:
 
 
 def _whole(**changes: Any) -> SimpleNamespace:
-    given = {"checks": False, "public": True, "faces": True,
+    given = {"checks": False, "private_host": "0.0.0.0",
+             "public": True, "faces": True,
              "collections": ("voice.live-passes",), **changes}
     return SimpleNamespace(
         content_checks=SimpleNamespace(enabled=given["checks"]),
         media=SimpleNamespace(recognition=SimpleNamespace(enabled=given["faces"])),
         api=SimpleNamespace(
+            private_host=given["private_host"],
             public=SimpleNamespace(enabled=given["public"]),
             services={} if given["collections"] is None else {
                 "call-host": SimpleNamespace(collections=given["collections"])}))
@@ -49,6 +51,7 @@ def _whole(**changes: Any) -> SimpleNamespace:
 
 @pytest.mark.parametrize(("settings", "changes", "said"), [
     (ON, {"checks": True}, "[content_checks]"), (ON, {"public": False}, "[api.public]"),
+    (ON, {"private_host": "127.0.0.1"}, "private_host"),
     (SEEING, {"faces": False}, "[media.recognition]"),
     (ON, {"collections": None}, "[api.services.call-host]"),
     (ON, {"collections": ("voice.transcripts",)}, "voice.live-passes"),

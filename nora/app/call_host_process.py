@@ -33,7 +33,7 @@ from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.call_host")
 
-PORT = 9113
+PORT = 9114
 #: The one who may open a line here.
 PUBLIC_DOOR = ServiceRegistration(
     name="public-door", contracts=frozenset({ContractName.VOICE}),

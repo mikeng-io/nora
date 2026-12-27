@@ -42,11 +42,12 @@ people it names. Nothing else depends on it.
 **How sound and pictures travel.** The page reaches the [public door](../api/callers.md#two-doors-one-api),
 which asks who is calling and whether they may, as for everything it serves, and passes
 them on to the call host. The call host is [a service](../api/callers.md#her-services) to the
-main process and calls its private door: for the context when the call opens, for each look,
-with every word, and with the camera's pictures when [who is in
-them](#who-is-in-the-picture) is to be known. So one door still faces the internet, the public door and the main
-process still never call each other, and the main process carries no sound, as with the
-[audio controller](README.md#parts). When either of the two is gone, the call ends.
+main process and holds one line to its private door for as long as the call lasts. The context
+comes over it when the call opens, then each look, every word, and the camera's pictures when
+[who is in them](#who-is-in-the-picture) is to be known. So one door still faces the internet,
+the public door and the main process still never call each other, and the main process carries no
+sound, as with the [audio controller](README.md#parts). When either of the two is gone, the other
+notices at once and the call ends.
 
 The host speaks to the model through one port, so that another model can take its place.
 

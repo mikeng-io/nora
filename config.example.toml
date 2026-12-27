@@ -943,5 +943,20 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # kinds = ["intake.woken_utterance"]
 # recogniser_env = "NORA_SERVICE_VOICE_WAKE"
 
+# [live_call] — talking with Nora aloud from the web app, for the people named. A call sends their
+# voice, and the camera's pictures while it is on, to Google. What it needs beside this:
+# docs/operations/configuration.md «Live calls».
+
+# [api.services.call-host]         # contracts = ["voice"], collections = ["voice.live-passes"]
+# recogniser_env = "NORA_SERVICE_CALL_HOST"
+
+# [live_call]
+# enabled = true                   # false by default
+# people = ["<person id>"]
+
+# recognition = false              # true: she is told who the camera shows; needs [media.recognition]
+# quiet_seconds = 30               # a call in which nobody speaks ends after so long
+# longest_seconds = 600
+
 # An audio controller, only where Nora holds the Discord connection herself (mode = "direct"):
 # contracts = ["voice"], kinds = ["voice.playback_event"], and private_host as above.

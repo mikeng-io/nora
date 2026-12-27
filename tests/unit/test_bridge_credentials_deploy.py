@@ -9,8 +9,12 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.komodo_deploy import validate_bridge_credentials, validate_voice_credentials
-from scripts.secret_delivery import NATIVE_CREDENTIALS, projection
+from scripts.secret_delivery import (
+    NATIVE_CREDENTIALS,
+    projection,
+    validate_bridge_credentials,
+    validate_voice_credentials,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 _SERVICES = {

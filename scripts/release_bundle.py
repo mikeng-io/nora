@@ -39,6 +39,9 @@ BUILDS = {
 # An operator starts one by its Compose profile; the wrapper starts those of PORTAL_EXTENSION.
 OPT_IN = frozenset({'face-recogniser', 'portal'})
 PORTAL_EXTENSION = 'x-nora-portal'
+LIVE_CALL_EXTENSION = 'x-nora-live-call'
+#: Services of the extensions that run Nora's own image.
+OF_NORA = ('public-door', 'call-host')
 # Reviewed recipes: pinned external images, locked language dependencies, no
 # inputs outside their context. A changed recipe builds until reviewed here.
 REUSE_RECIPES = {
@@ -126,8 +129,10 @@ def validate_manifest(manifest: dict, *, previous: bool = False) -> None:
 
 
 def released_services(compose: dict) -> dict:
-    """Every service a release describes, those of the portal's extension included."""
-    return {**compose['services'], **compose.get(PORTAL_EXTENSION, {}).get('services', {})}
+    """Every service a release describes, those of the web app's and the calls' included."""
+    return {**compose['services'], **{
+        name: service for extension in (PORTAL_EXTENSION, LIVE_CALL_EXTENSION)
+        for name, service in compose.get(extension, {}).get('services', {}).items()}}
 
 
 def validate_builds(compose: dict) -> None:
@@ -164,7 +169,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
     services = {**images, 'presence': images['nora'], 'analytics': images['nora']}
     for name, svc in released_services(result).items():
         svc.pop('build', None)
-        if name in services or name == 'public-door':
+        if name in services or name in OF_NORA:
             svc['image'] = services.get(name, images['nora'])
         mounts = []
         for mount in svc.get('volumes', []):

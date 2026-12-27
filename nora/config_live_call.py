@@ -12,6 +12,7 @@ _Name = Annotated[str, StringConstraints(min_length=1, max_length=200, strip_whi
 #: What the call host is registered as in `[api.services]`, and the one line it may open there.
 CALL_HOST_SERVICE = "call-host"
 CALL_HOST_LINE = "voice.live-passes"
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 class LiveCallConfig(BaseModel):
@@ -38,7 +39,7 @@ class LiveCallConfig(BaseModel):
     longest_seconds: float = Field(default=600.0, ge=60, le=3600)
 
     #: Where the call host answers the public door, and where Nora answers the call host.
-    host_url: str = "http://call-host:9113"
+    host_url: str = "http://call-host:9114"
     nora_url: str = "http://nora:9110"
     #: The public door's credential for the call host, what recognises it there, and the call
     #: host's own for Nora. `nora auth service` issues each pair.
@@ -68,6 +69,9 @@ def check_live_call(settings: LiveCallConfig, cfg: Any) -> None:
                          "as she makes them, before anything could read them")
     if not cfg.api.public.enabled:
         raise ValueError("[live_call] needs [api.public] enabled")
+    if cfg.api.private_host in _LOOPBACK and urlsplit(settings.nora_url).hostname not in _LOOPBACK:
+        raise ValueError('[live_call] needs [api] private_host = "0.0.0.0": the call host is '
+                         "another container")
     if settings.recognition and not cfg.media.recognition.enabled:
         raise ValueError("[live_call] recognition needs [media.recognition] enabled")
     service = cfg.api.services.get(CALL_HOST_SERVICE)
