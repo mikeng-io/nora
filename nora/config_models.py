@@ -100,8 +100,28 @@ def provider_for(cfg: Any, purpose: str) -> ProviderConfig | None:
     return cfg.providers.get(name) if name else None
 
 
+def check_named_media_providers(cfg: Any) -> None:
+    """Refuse a media provider that is not declared, is no chat-completions one or does not take
+    the modality. It asks for no declared setting, so whoever reads the file alone applies it."""
+    for modality in ALL_MEDIA_MODALITIES:
+        describer = getattr(cfg.media.describe, modality)
+        if describer is None or not describer.provider:
+            continue
+        if describer.provider not in cfg.providers:
+            raise ValueError(
+                f"unknown media model provider: {describer.provider!r} "
+                f"(define [providers.{describer.provider}] or omit provider)"
+            )
+        endpoint = cfg.providers[describer.provider]
+        if endpoint.api == BEDROCK:
+            raise ValueError("a media provider must be openai-chat-completions")
+        if describer.enabled and modality not in endpoint.media_modalities:
+            raise ValueError(f"media provider {describer.provider!r} does not accept {modality}")
+
+
 def validate_media_providers(cfg: Any) -> None:
-    """Refuse undeclared, non-chat-completions, or modality-incapable media endpoints at start."""
+    """Refuse a media model that is missing, or an inherited provider that does not take the
+    modality."""
     vision_route = cfg.model_routes.get("vision", ModelRoute())
     inherited = vision_route.provider or cfg.llm.provider
     for modality in ALL_MEDIA_MODALITIES:
@@ -109,20 +129,8 @@ def validate_media_providers(cfg: Any) -> None:
         if describer is None:
             continue
         if describer.provider:
-            if describer.provider not in cfg.providers:
-                raise ValueError(
-                    f"unknown media model provider: {describer.provider!r} "
-                    f"(define [providers.{describer.provider}] or omit provider)"
-                )
             if describer.enabled and not describer.model:
                 raise ValueError("a media provider requires an explicit model")
-            endpoint = cfg.providers[describer.provider]
-            if endpoint.api == BEDROCK:
-                raise ValueError("a media provider must be openai-chat-completions")
-            if describer.enabled and modality not in endpoint.media_modalities:
-                raise ValueError(
-                    f"media provider {describer.provider!r} does not accept {modality}"
-                )
         elif describer.enabled:
             # Minimal configs (such as eval subjects) omit [media] altogether and leave
             # encryption_key_env empty (custody off). Refuse a missing image model only when

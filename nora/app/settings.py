@@ -14,7 +14,7 @@ from typing import Any, Literal
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.bedrock_models import ModelChoiceError
-from nora.app.model_start import check_models
+from nora.app.model_start import check_models, check_sign_in
 from nora.app.startup import StartupError
 from nora.config import ConfigError
 from nora.config_settings import (
@@ -117,6 +117,10 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
         check_models(cfg)
     except (ModelChoiceError, StartupError) as exc:
         raise SettingRefusedError("clash", list(asked), str(exc)) from None
+    try:
+        check_sign_in(cfg)
+    except ModelChoiceError as exc:
+        raise SettingRefusedError("credential", list(asked), str(exc)) from None
 
 
 async def _stored(engine: AsyncEngine) -> Stored:

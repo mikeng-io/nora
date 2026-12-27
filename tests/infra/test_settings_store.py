@@ -29,6 +29,7 @@ from nora.config_settings import SETTINGS
 from nora.domain.managed import OperationConflictError
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.settings import lock_settings, put_setting, read_settings
+from tests.unit.bedrock_wire import ERGO, NOVA, REGION, made_up_sign_in
 
 #: A value for every declared setting that is not its default.
 GENERATED: dict[str, Any] = {
@@ -204,6 +205,33 @@ async def test_a_provider_whose_key_is_not_set_is_not_stored(engine, config_path
     assert await _counts(engine) == before
     monkeypatch.setenv("GENERATED_ABSENT", "generated")
     await _change(engine, config_path, change)
+
+
+async def test_a_bedrock_provider_is_not_stored_where_there_is_no_aws_sign_in(
+    engine, config_path, monkeypatch, tmp_path,
+):
+    data = tomllib.loads(config_path.read_text("utf-8"))
+    data["providers"]["aws"] = {"api": "bedrock-converse", "region": REGION}
+    data["media"]["comprehension"] = False
+    data["speech"]["tts"]["format"] = {"mode": "normalise"}
+    data["proactive"]["reasoning_effort"] = "low"
+    data["dreamer"] |= {"model": ERGO, "reasoning_effort": "low", "max_tokens": 16_000}
+    data["judge"]["model"] = NOVA
+    config_path.write_text(tomlkit.dumps(data), "utf-8")
+    await _import(engine, config_path)
+    before = await _counts(engine)
+    changes = (Change("llm.provider", "aws", "second"),
+               Change("llm.model", NOVA, GENERATED["llm.model"]),
+               Change("llm.reasoning_effort", "none", "high"))
+    made_up_sign_in(monkeypatch, tmp_path)
+    monkeypatch.delenv("AWS_ACCESS_KEY_ID")
+    monkeypatch.delenv("AWS_SECRET_ACCESS_KEY")
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, *changes)
+    assert refused.value.why == "credential" and "AWS sign-in" in refused.value.detail
+    assert await _counts(engine) == before
+    made_up_sign_in(monkeypatch, tmp_path)
+    await _change(engine, config_path, *changes)
 
 
 async def test_a_model_that_would_judge_its_own_lessons_is_not_stored(engine, config_path):

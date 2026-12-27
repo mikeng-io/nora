@@ -68,13 +68,16 @@ stays in `config.toml`, whatever `source` says. An installation on AWS stays on 
 
 To move an installation:
 
-1. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
+1. On a release host, update the installed `komodo_deploy.py` first, as [below](#host-migration-and-installed-files). An older
+   one refuses every release of a host whose file no longer names the settings.
+2. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
    none. A second import changes nothing. A setting that the file does not name stays as it is in
    the database, one from an earlier import too.
-2. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
+3. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
    some do, and 1 when it could not compare. Go on only at 0: that also finds a value stored
-   earlier which the file no longer names.
-3. Set `source = "database"`, take the declared settings out of the file and start again. One left
+   earlier which the file no longer names. One that this release does not declare is reported too:
+   nothing reads it.
+4. Set `source = "database"`, take the declared settings out of the file and start again. One left
    there with the stored value does no harm. With another value the start is refused, and the
    message names the keys.
 
@@ -88,7 +91,14 @@ keeps it shut. A database that cannot be read stops the start.
 receiver and the call host read the file alone. None of them uses a declared setting, and in
 `database` mode they leave out each rule that asks for one, such as that `[social.linkedin]` needs
 `[social] enabled`. So a change of the file that goes against a stored setting passes there and is
-refused by Nora's start. `nora config set` refuses a declared setting in that mode, and `unset`
+refused by Nora's start. Two more things are found only there:
+
+- where the file still has `[llm] base_url` and names no provider, the release check does not ask
+  for the main model's key, because it cannot know who answers it;
+- a stored value that goes against the other keys under the rules of a new release, such as a
+  provider that no longer fits. The release passes its checks, and Nora stops at her start.
+
+`nora config set` refuses a declared setting in that mode, and `unset`
 takes it out of the file alone.
 
 ## File access

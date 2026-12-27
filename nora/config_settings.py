@@ -335,6 +335,8 @@ def with_credentials(
     from nora.config import ConfigError
 
     if cfg.llm.provider:
+        if cfg.llm.provider not in cfg.providers:  # unchecked where the settings are not read
+            raise ConfigError("llm.provider names none of the [providers]")
         provider = cfg.providers[cfg.llm.provider]
         cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
             "base_url": provider.address, "api_key_env": provider.api_key_env,

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
+from nora.agent.bedrock import BedrockConnection
 from nora.agent.bedrock_models import facts_for
 from nora.agent.factory import ModelSpec
 from nora.agent.tool_choice import AFTER_SPEAKING
@@ -40,6 +41,14 @@ def _specs(cfg: Config) -> Iterator[tuple[str, ModelSpec]]:
     if cfg.subagent.enabled:
         yield "subagent", spec(cfg.endpoint("subagent", cfg.dreamer_model())[2], long,
                                cfg.subagent.reasoning_effort)
+
+
+def check_sign_in(cfg: Config) -> None:
+    """Raise what a start would where a model runs on Bedrock and this process has no AWS sign-in:
+    `ModelChoiceError`. The connection is made as a start makes it, and asks no model."""
+    used = (provider_for(cfg, purpose) for purpose, _ in _specs(cfg))
+    for region in sorted({one.region for one in used if one is not None and one.api == BEDROCK}):
+        BedrockConnection(region=region, timeout_seconds=cfg.llm.timeout_seconds)
 
 
 def check_models(cfg: Config) -> None:

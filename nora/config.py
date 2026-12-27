@@ -32,6 +32,7 @@ from nora.config_models import (
     ModelRoute,
     ProviderConfig,
     check_bedrock_purposes,
+    check_named_media_providers,
     validate_media_providers,
 )
 from nora.config_plugins import (
@@ -1765,6 +1766,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
                 raise ValueError("unknown model route purpose")
             if route.provider and route.provider not in self.providers:
                 raise ValueError("unknown model route provider")
+        check_named_media_providers(self)
         return self
 
     @model_validator(mode="after")

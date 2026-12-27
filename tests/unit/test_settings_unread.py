@@ -4,7 +4,9 @@ that read the file alone, `nora migrate`, `nora config`, and the checks before a
 from __future__ import annotations
 
 import ast
+import contextlib
 import importlib.util
+import io
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,6 +17,8 @@ import tomlkit
 
 from nora.__main__ import build_parser
 from nora.app import cli, telegram_receiver
+from nora.app.call_host_process import CallHostStartupError
+from nora.app.public_door_process import PublicDoorStartupError
 from nora.config import Config, ConfigError, load
 from nora.config_settings import SETTINGS, UNREAD, build, read_file
 from nora.web.v1.services import issue_service_credential
@@ -102,7 +106,11 @@ def _projection(path: Path) -> None:
 
 def _validate(path: Path) -> None:
     args = build_parser().parse_args(["config", "validate", "--config", str(path)])
-    assert cli.run(args) == 0
+    said = io.StringIO()
+    with contextlib.redirect_stderr(said), contextlib.redirect_stdout(said):
+        code = cli.run(args)
+    if code:
+        raise cli.CliError(said.getvalue())
 
 
 def _migrate(path: Path) -> None:
@@ -139,6 +147,10 @@ READERS = {
     "bridge projection": _projection, "config validate": _validate, "migrate": _migrate,
     **{f"release check of {name}": _release_check(name) for name in MARKS},
 }
+
+
+#: How each reader says that it will not go on with a file.
+REFUSED = (ConfigError, cli.CliError, PublicDoorStartupError, CallHostStartupError)
 
 
 @pytest.mark.parametrize("reader", READERS)
@@ -239,3 +251,33 @@ def test_what_is_wrong_in_the_file_alone_is_still_refused(host):
     host.write_text(tomlkit.dumps(data), "utf-8")
     with pytest.raises(ConfigError, match="unknown model route provider"):
         load(host, require_secrets=False, reads_settings=False)
+
+
+@pytest.mark.parametrize(("endpoint", "named", "said"), [
+    (None, "nowhere", "unknown media model provider: 'nowhere'"),
+    ({"api": "bedrock-converse", "region": "us-east-1"}, "eyes", "must be openai-chat-completions"),
+    ({"base_url": "http://eyes.invalid/v1", "api_key_env": "EYES_KEY",
+      "accepts": ["audio"]}, "eyes", "does not accept image"),
+])
+@pytest.mark.parametrize("reader", READERS)
+def test_a_media_provider_that_cannot_be_is_refused_from_the_file_alone(
+    host, reader, endpoint, named, said,
+):
+    _keep_in_database(host, *SETTINGS)
+    data = tomllib.loads(host.read_text("utf-8"))
+    data["media"]["describe"]["image"]["provider"] = named
+    if endpoint is not None:
+        data["providers"]["eyes"] = endpoint
+    host.write_text(tomlkit.dumps(data), "utf-8")
+    with pytest.raises(REFUSED, match=said):
+        READERS[reader](host)
+
+
+@pytest.mark.parametrize("reader", READERS)
+def test_a_main_provider_that_the_file_does_not_have_is_refused_by_its_name(host, reader):
+    _keep_in_database(host, *(name for name in SETTINGS if name != "llm.provider"))
+    data = tomllib.loads(host.read_text("utf-8"))
+    data["llm"]["provider"] = "nowhere"
+    host.write_text(tomlkit.dumps(data), "utf-8")
+    with pytest.raises(REFUSED, match=r"llm\.provider names none"):
+        READERS[reader](host)
