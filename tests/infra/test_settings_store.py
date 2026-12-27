@@ -352,3 +352,14 @@ def test_the_commands_say_what_they_did_and_quote_no_address(config_path, clean_
     assert "nothing was stored" in refused and "unknown default model provider" in refused
     assert not [word for word in ("generated.invalid", "GENERATED_KEY", clean_pg_url)
                 if word in said + refused]
+
+
+@pytest.mark.parametrize("command", ["import", "compare"])
+def test_an_address_that_cannot_be_used_is_told_without_quoting_it(
+    config_path, monkeypatch, capsys, command,
+):
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://nora:planted@db.invalid:99999/nora")
+    assert _run("settings", command, "--config", str(config_path)) == 1
+    said = capsys.readouterr()
+    assert "a port out of range" in said.err
+    assert not [word for word in ("planted", "db.invalid") if word in said.out + said.err]
