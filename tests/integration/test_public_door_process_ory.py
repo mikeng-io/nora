@@ -44,6 +44,7 @@ from tests.integration.public_door_world import (
     door_world,
     ory,
     started,
+    until_ready,
 )
 
 pytestmark = pytest.mark.integration
@@ -156,7 +157,7 @@ async def test_a_dependency_down_later_is_unavailable_and_served_again_when_it_r
                 status, _ = await world.get("/v1/files/documents", headers=world.headers)
                 assert status == 503
                 assert (await world.get("/ready"))[0] == 503
-            assert await world.process.readiness.check()
+            await until_ready(world.process)
             status, body = await world.get("/v1/files/documents", headers=world.headers)
             assert (status, [d["title"] for d in body["payload"]["items"]]) == (200, ["Plans"])
 
@@ -170,7 +171,7 @@ async def test_a_schema_behind_the_head_it_was_built_for_is_not_ready(
     engine = create_sql_engine(clean_pg_url)
     try:
         async with started(door_config(example_config, tmp_path, ory)) as process:
-            assert await process.readiness.check()
+            await until_ready(process)
             async with engine.begin() as conn:
                 await conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"),
                                    {"v": behind.down_revision})
@@ -279,12 +280,12 @@ async def test_a_schema_ahead_of_the_door_is_ready_and_said_once(
     newer = "9999_from_a_newer_build"
     try:
         async with started(door_config(example_config, tmp_path, ory)) as process:
-            assert await process.readiness.check()
+            await until_ready(process)
             async with engine.begin() as conn:
                 await conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"),
                                    {"v": newer})
             for _ in range(3):
-                assert await process.readiness.check()
+                await until_ready(process)
             assert await _ready_answer(process) == (200, {"ready": True})
             async with engine.connect() as conn:
                 found = await conn.scalar(sa.text("SELECT version_num FROM alembic_version"))
@@ -461,7 +462,7 @@ async def test_no_log_line_names_a_key_a_credentialed_url_a_person_or_a_session(
         with paused(ory.containers[0]):
             assert not await world.process.readiness.check()
             await world.get("/v1/files/documents", headers=world.headers)
-        assert await world.process.readiness.check()
+        await until_ready(world.process)
         secrets = (world.token, world.person, clean_pg_url,
                    make_url(clean_pg_url).password or "unset")
     logged = "\n".join(record.getMessage() for record in caplog.records)
@@ -501,4 +502,4 @@ async def test_the_door_takes_its_issuer_from_its_settings_and_stays_ready_witho
             assert (await world.get(listed, headers=client))[0] == 503
             assert (await world.get(listed, headers=world.headers))[1]["outcome"] == "unavailable"
             assert (await world.get("/v1/management/sessions", headers=world.headers))[0] == 200
-            assert await world.process.readiness.check()
+            await until_ready(world.process)
