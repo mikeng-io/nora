@@ -6,6 +6,7 @@ from typing import Any
 
 from nora.agent.whereis import Circle, circles_from_persons
 from nora.app.composition_readers import reverse_geocoder
+from nora.app.known_services import GOOGLE_MAPS
 from nora.domain.changes import ChangeAudience
 from nora.domain.live import LiveSequence
 from nora.domain.managed_ports import BindingStore
@@ -82,7 +83,7 @@ def route(cfg) -> RouteWiring:
     # Require enablement and a key for Google routes.
     route_client = None
     if cfg.route.enabled:
-        route_key = cfg.credentials.get(cfg.route.api_key_env, "")
+        route_key = cfg.key_for(GOOGLE_MAPS, cfg.credentials.get(cfg.route.api_key_env, ""))
         if route_key:
             from nora.infra.routes.client import RouteClient
 

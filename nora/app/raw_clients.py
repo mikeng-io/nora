@@ -20,6 +20,7 @@ from nora.agent.telemetry import (
     use_model_span,
 )
 from nora.agent.telemetry import timed as telemetry_timed
+from nora.domain.connections import OutsideKey
 from nora.domain.speech_markup import normalise as normalise_for_speech
 
 """Raw chat-completions model clients used by ports above the agent."""
@@ -117,7 +118,7 @@ class _AgentCompletionClient:
         self,
         *,
         base_url: str,
-        api_key: str,
+        api_key: OutsideKey,
         model: str,
         timeout_seconds: float,
         reasoning_effort: ReasoningEffort,

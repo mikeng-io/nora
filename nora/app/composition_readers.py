@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.access import IdentityAccess
 from nora.agent.home_room import HomeRoom
 from nora.app.area_screen import screened_area
+from nora.app.known_services import GOOGLE_MAPS
 from nora.app.startup import StartupError
 from nora.config import Config
 from nora.domain.ports import (
@@ -53,7 +54,7 @@ async def graph_read_dependencies(
 def _hosted_provider(cfg: Config, name: str) -> SearchProvider | None:
     """The hosted backend `name` with its own key, or None when that key is unset."""
     backend = cfg.search.exa if name == "exa" else cfg.search.tavily
-    key = cfg.credentials.get(backend.api_key_env, "")
+    key = cfg.key_for(name, cfg.credentials.get(backend.api_key_env, ""))
     if not key:
         log.warning(
             "[search.%s] api_key_env names an unset variable — that backend is unavailable", name
@@ -234,7 +235,7 @@ def reverse_geocoder(
         screen = functools.partial(screened_area, content_checks=cfg.content_checks.enabled)
         geocoder: ReverseGeocoder | None = plugin_geocoder(cfg, environ, cache_store, screen)
         return geocoder
-    maps_key = environ.get(cfg.presence.geocode_api_key_env, "")
+    maps_key = cfg.key_for(GOOGLE_MAPS, environ.get(cfg.presence.geocode_api_key_env, ""))
     if maps_key:
         from nora.infra.geocode import GoogleGeocoder
 

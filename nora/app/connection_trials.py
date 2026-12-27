@@ -4,17 +4,32 @@ raised, for a service may quote the key in it."""
 
 from __future__ import annotations
 
+import functools
+import json
+import logging
+import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from nora.domain.connections import OutsideAccount
+import aiohttp
+
+from nora.app.known_services import EXA, GOOGLE_MAPS, TAVILY, known_services, tried_model
+from nora.domain.connections import OutsideAccount, model_service
 from nora.domain.credentials import SecretValue
 
 if TYPE_CHECKING:
     from nora.config import Config
 
+log = logging.getLogger("nora.app.connection_trials")
+
 TrialEnd = Literal["works", "turned_away", "no_answer", "failed"]
+#: Long enough for a model that thinks before its first word.
+_SECONDS = 30.0
+#: Some models refuse a smaller share of an answer.
+_FEW_TOKENS = 16
+#: A place every map knows: what is asked for is only whether the key is taken.
+_ANYWHERE = "Victoria Peak"
 
 
 @dataclass(frozen=True)
@@ -28,6 +43,102 @@ class Tried:
 Trial = Callable[[SecretValue], Awaitable[Tried]]
 
 
+@dataclass(frozen=True)
+class _Asked:
+    """One request, and how what came back is read."""
+
+    url: str
+    headers: Mapping[str, str]
+    body: Mapping[str, Any] | None = None
+    query: Mapping[str, str] | None = None
+
+
+async def _ask(what: str, asked: _Asked) -> tuple[TrialEnd, Any]:
+    """Ask once. One that is busy or broken said nothing about the key."""
+    status, text = 0, ""
+    try:
+        async with (
+            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=_SECONDS)) as session,
+            session.request(
+                "GET" if asked.body is None else "POST", asked.url, json=asked.body,
+                headers=asked.headers, params=asked.query,
+                # The key goes to the address in the settings and to no other.
+                allow_redirects=False) as response,
+        ):
+            status, text = response.status, await response.text()
+    except (aiohttp.ClientError, TimeoutError, UnicodeDecodeError) as exc:
+        log.info("%s gave no answer (%s)", what, type(exc).__name__)
+        return "no_answer", None
+    log.info("%s answered %d", what, status)
+    if status in (401, 403) or (status == 400 and "API_KEY_INVALID" in text):
+        return "turned_away", None
+    if status == 429 or status >= 500:
+        return "no_answer", None
+    if status != 200:
+        return "failed", None
+    try:
+        return "works", json.loads(text)
+    except ValueError:
+        return "failed", None
+
+
+async def _model(cfg: Config, service: str, value: SecretValue) -> Tried:
+    """A word of the model that is asked there, since a list of models is given without a key."""
+    address, model = tried_model(cfg, service)
+    provider = next(
+        (p for name, p in cfg.providers.items() if model_service(name) == service), None)
+    headers = {**(provider.headers if provider else {}),
+               "Authorization": f"Bearer {value.reveal()}"}
+    if provider is not None and provider.session_header:
+        headers[provider.session_header] = f"ses_{uuid.uuid4().hex}"
+    end, answer = await _ask(service, _Asked(
+        f"{address.rstrip('/')}/chat/completions", headers, {
+            "model": model, "max_tokens": _FEW_TOKENS, "stream": False,
+            "messages": [{"role": "user", "content": "Say yes."}]}))
+    if end == "works" and not (isinstance(answer, dict) and answer.get("choices")):
+        return Tried("failed")  # such as an error in the body of a 200
+    return Tried(end)
+
+
+async def _tavily(cfg: Config, value: SecretValue) -> Tried:
+    end, _ = await _ask("Tavily", _Asked(
+        cfg.search.tavily.url, {"Authorization": f"Bearer {value.reveal()}"},
+        {"query": _ANYWHERE, "max_results": 1, "search_depth": "basic"}))
+    return Tried(end)
+
+
+async def _exa(cfg: Config, value: SecretValue) -> Tried:
+    end, _ = await _ask("Exa", _Asked(
+        cfg.search.exa.url, {"x-api-key": value.reveal()},
+        {"query": _ANYWHERE, "numResults": 1, "type": "auto"}))
+    return Tried(end)
+
+
+async def _maps(cfg: Config, value: SecretValue) -> Tried:
+    """Every part of it that is used here, for a key may be good for one alone."""
+    if cfg.route.enabled:
+        end, _ = await _ask("Google Places", _Asked(cfg.route.places_url, {
+            "X-Goog-Api-Key": value.reveal(), "X-Goog-FieldMask": "places.id",
+        }, {"textQuery": _ANYWHERE, "maxResultCount": 1}))
+        if end != "works":
+            return Tried(end)
+    if cfg.presence.geocode_provider == "google":
+        end, answer = await _ask("Google Geocoding", _Asked(
+            cfg.presence.google_geocode_url, {},
+            query={"address": _ANYWHERE, "key": value.reveal()}))
+        said = answer.get("status") if isinstance(answer, dict) else None
+        if end == "works" and said != "OK":
+            end = "turned_away" if said == "REQUEST_DENIED" else "no_answer"
+        return Tried(end)
+    return Tried("works")
+
+
 def trials(cfg: Config) -> Mapping[str, Trial]:
     """How each service that can be connected here is asked."""
-    return {}
+    asked: dict[str, Trial] = {
+        TAVILY: functools.partial(_tavily, cfg), EXA: functools.partial(_exa, cfg),
+        GOOGLE_MAPS: functools.partial(_maps, cfg)}
+    for service in known_services(cfg):
+        if service.use == "models":
+            asked[service.id] = functools.partial(_model, cfg, service.id)
+    return asked
