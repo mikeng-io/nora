@@ -6,7 +6,7 @@ owns: []
 
 # 0054 · Settings, rooms and outside credentials live in the database
 
-- **Status:** proposed
+- **Status:** accepted (operator, 2026-12-28)
 - **Date:** 2026-12-28
 - **Amends:** [0033](0033-private-secrets-and-model-endpoints.md): `secret.toml` keeps only what her own
   processes use with each other, the secrets of her sign-in page at Discord and Telegram, and her own site accounts. Finishes [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)'s

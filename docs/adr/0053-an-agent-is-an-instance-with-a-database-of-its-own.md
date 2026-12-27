@@ -6,7 +6,7 @@ owns: []
 
 # 0053 · An agent is an instance with a database of its own
 
-- **Status:** proposed
+- **Status:** accepted (operator, 2026-12-28)
 - **Date:** 2026-12-28
 - **Index:** none until built
 
@@ -37,10 +37,10 @@ Three facts of the present design decide what can be shared:
 
 1. **An instance is one agent, whole**, and replaces the workspace as the top of the resource tree.
 2. **Each has its own database, with database users of its own, in the shared PostgreSQL server**, its own bucket and
-   key in the shared object store, and its own main process, public door, bridges, queue, Kratos, Keto and
-   Hydra. No table names the instance.
+   key in the shared object store, its own users and key prefix in the shared Redis, and its own main process,
+   public door, bridges, Kratos, Keto and Hydra. No table names the instance.
 3. **Each has its own address on its own host name**, and people sign in to each.
-4. **Shared are** the servers of PostgreSQL and the object store, the release, and the helpers that keep nothing between calls.
+4. **Shared are** the servers of PostgreSQL, Redis and the object store, the release, and the helpers that keep nothing between calls.
 5. **A name chooses the instance** in every command, with a default.
 6. **One is added by one command of the deployment**, never through a door.
 7. **What a bot or another agent says wakes nobody.**
@@ -60,6 +60,7 @@ Three facts of the present design decide what can be shared:
 - **A person signs in, and adds a passkey, at each agent.**
 - **Nothing sees two agents at once.** No page adds them up, and an account given to both is noticed only
   where the platform reports a second reader.
+- **A full Redis or PostgreSQL stops every agent**, since memory and connections are shared.
 - **Adding an agent needs somebody at the host.**
 
 ## Rejected
@@ -70,9 +71,11 @@ Three facts of the present design decide what can be shared:
   agent's memory in one process and every agent's load on the others.
 - **One sign-in for all.** It needs a directory of people and accounts that every agent reads and writes, and
   settles by it who may suspend whom.
-- **One Redis with a numbered database for each.** Redis calls the numbers a [namespace and advises against sharing one
-  server between applications](https://redis.io/docs/latest/commands/select/): its users are not held to a number, and all
-  share one memory and one file. An idle Redis takes a few megabytes.
+- **A numbered Redis database for each.** Redis calls the numbers a
+  [namespace](https://redis.io/docs/latest/commands/select/), and its users are held to key patterns and not to a number. So a
+  prefix that each user is held to keeps two agents apart, and a number does not.
+- **A Redis for each.** It would keep one agent's backlog from filling another's memory. The operator chose one
+  server to run.
 - **A PostgreSQL server for each.** It costs more memory and isolates little that the database user does not.
 - **Adding one from the web app.** The app would have to start containers, which is control of the host.
 
