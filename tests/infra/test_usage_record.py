@@ -280,7 +280,8 @@ async def test_a_call_that_ends_while_the_door_closes_is_written(kept):
     async with AsyncExitStack() as closing:
         _push_close_order(closing, usage=kept.record, background=kept.background,
                           api_runner=SimpleNamespace(cleanup=cleanup))
-    assert len(await kept.rows()) == 1
+    async with kept.engine.connect() as conn:  # at once: nothing runs on after the close
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(MODEL_CALL)) == 1
 
 
 async def test_calls_that_wait_when_nora_stops_are_written(kept):
