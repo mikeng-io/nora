@@ -125,7 +125,7 @@
  "nora/app/composition.py": {
   "file_lines": 1006,
   "functions": {
-   "_compose_dependencies": 719
+   "_compose_dependencies": 717
   }
  },
  "nora/app/computer_queue.py": {
@@ -147,7 +147,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2215
+  "file_lines": 2214
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -944,7 +944,7 @@
  },
  "tests/test_vision.py": {
   "comment_blocks": 8,
-  "file_lines": 1009,
+  "file_lines": 1006,
   "internal_docstrings": 2
  },
  "tests/test_web_fetch_tool.py": {
@@ -979,9 +979,6 @@
  "tests/unit/test_bridge_capture_review.py": {
   "file_lines": 963,
   "internal_docstrings": 3
- },
- "tests/unit/test_bridge_identity_startup_wait.py": {
-  "comment_blocks": 1
  },
  "tests/unit/test_bridge_projection.py": {
   "file_lines": 989,
@@ -1043,7 +1040,7 @@
  },
  "tests/unit/test_engagement_pipeline.py": {
   "comment_blocks": 14,
-  "file_lines": 2591,
+  "file_lines": 2555,
   "internal_docstrings": 4
  },
  "tests/unit/test_eval_backbone.py": {
@@ -1167,7 +1164,7 @@
   "comment_blocks": 1
  },
  "tests/unit/test_pii_scan.py": {
-  "file_lines": 1412,
+  "file_lines": 1410,
   "internal_docstrings": 1
  },
  "tests/unit/test_place_identity.py": {

@@ -20,7 +20,8 @@ from typing import Any
 import pytest
 
 from nora.documents import check as checker
-from nora.documents.check import MAX_BYTES, MAX_FINDINGS, Checked, check_document
+from nora.documents.check import MAX_BYTES, MAX_FINDINGS, Checked, _markdown, check_document
+from tests.fakes import ends
 
 CORPUS: dict[str, Any] = json.loads(
     (Path(checker.__file__).with_name("corpus.json")).read_text(encoding="utf-8")
@@ -443,14 +444,13 @@ def _json_doc(*children: Any, title: str = "T") -> str:
 
 
 def test_hostile_markdown_does_not_cost_seconds() -> None:
-    # `_LINK` must not rescan to the end from every `[`: twelve nodes of 20,000 of
-    # them, under the size cap, are refused without seconds of CPU.
-    started = time.process_time()
+    # `_LINK` must not rescan to the end from every `[`: a second at this length, or an hour.
+    with ends():
+        _markdown("[" * 2_000_000, drawn=True)
     nodes = [{"type": "Markdown", "props": {"text": "[" * 20000}}] * 12
     assert _rules(check_document(_page(*nodes))) == {"text"}
     folded = {"type": "Accordion", "props": {"items": [{"title": "t", "text": "[" * 4000}] * 30}}
     check_document(_page(folded, folded))
-    assert time.process_time() - started < 2.0
 
 
 def test_a_dict_is_judged_exactly_like_the_same_bytes() -> None:

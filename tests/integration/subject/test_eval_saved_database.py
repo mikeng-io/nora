@@ -11,6 +11,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from evals.case import Stimulus, Window
+from evals.journey_graph import JourneyGraph
 from evals.outcome import ERROR, FAIL, PASS
 from evals.runner import Runner
 from evals.runner_cli import OfflineRun
@@ -245,7 +246,7 @@ async def test_saved_database_runs_disposable_trials_and_refuses_older_revision(
 
 
 async def test_saved_database_runs_window_stimulus_end_to_end(
-    clean_pg_url, pg_template, tmp_path,
+    clean_pg_url, pg_template, tmp_path, monkeypatch,
 ):
     from types import SimpleNamespace
 
@@ -324,8 +325,13 @@ async def test_saved_database_runs_window_stimulus_end_to_end(
         assert settled[0]["receipt"]["captures"]["fact_ref"] == model.original_claim
 
         # A settled window whose wake wrote no captured intention fails immediately (no polling).
-        import time
+        looks, look = [], JourneyGraph._capture_ids
 
+        async def looked(self, conn, kind, cause):
+            looks.append(kind)
+            return await look(self, conn, kind, cause)
+
+        monkeypatch.setattr(JourneyGraph, "_capture_ids", looked)
         miss_window = Stimulus(
             id="win_miss",
             window=Window(duration=timedelta(minutes=30), item=msg_id),
@@ -335,14 +341,12 @@ async def test_saved_database_runs_window_stimulus_end_to_end(
         miss_runner = _saved_runner(
             clean_pg_url, saved_name, GeneratedModel(), tmp_path, overrides=overrides,
         )
-        started = time.monotonic()
         with evidence_run(tmp_path / "win-miss") as miss_ev:
             miss_trial = await miss_runner.run(miss_case)
             miss_events = read_events(miss_ev.path)
-        elapsed = time.monotonic() - started
         assert miss_trial.verdict == ERROR
         assert miss_trial.error and "graph capture found no canonical row" in miss_trial.error
-        assert elapsed < 30.0
+        assert looks == ["intention"]
         assert any(row.get("kind") == "window.wake" and row.get("state") == "closed"
                    for row in miss_events)
 

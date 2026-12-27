@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from aiohttp.test_utils import TestServer
 from nora.obs.metrics import Metrics
 from nora.platform import registry as reg
 from nora.platform.registry import AdapterRegistry
+from tests.fakes import SkippedTime
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
@@ -310,29 +310,25 @@ async def test_a_request_in_flight_at_the_bound_is_not_accepted():
             bridge_credentials=CREDENTIALS, sleep=clock.sleep, clock=clock)
         assert registry.state_of("discord") == "degraded"
 
-    # The call was allowed to start — it began inside the budget — but
-    # its late answer is refused. The fake records the request's whole
-    # 10 s because the injected seam cannot cancel it mid-flight; in real
-    # time `asyncio.wait_for` ends the attempt at the bound — the next
-    # test measures that.
+    # The call began inside the budget, but its late answer is refused. A fake clock cannot
+    # cancel it in flight; the next test shows that it is cut at the bound.
     assert state["calls"] == early + 1
 
 
-async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
-    """In real time the attempt is really cut at the bound: an
-    answer that would arrive after it is cancelled in flight — measured
-    against the real clock, not the fake one."""
-    bound = 0.3
-    monkeypatch.setattr(reg, "_BRIDGE_IDENTITY_WAIT_SECONDS", bound)
-    monkeypatch.setattr(reg, "_BRIDGE_IDENTITY_INTERVAL_SECONDS", 0.05)
-    state = _state(not_ready=0, response_delay=5.0)
-    async with _serve(state) as base_url:
-        started = time.monotonic()
-        registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_credentials=CREDENTIALS)
-        assert registry.state_of("discord") == "degraded"
-        elapsed = time.monotonic() - started
+async def test_an_attempt_that_never_answers_is_cut_at_the_bound():
+    """The attempt itself is cancelled in flight, whatever limit the adapter's client has."""
+    cut = asyncio.Event()
 
-    assert state["calls"] == 1
-    assert elapsed <= bound + 3
+    class _Silent:
+        platform = "discord"
+
+        async def resolve_identity(self):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cut.set()
+
+    with SkippedTime() as time_, pytest.raises(TimeoutError):
+        await reg._resolve_bridge_identity(
+            _Silent(), sleep=asyncio.sleep, clock=lambda: time_.t)
+    assert time_.passed == reg._BRIDGE_IDENTITY_WAIT_SECONDS and cut.is_set()

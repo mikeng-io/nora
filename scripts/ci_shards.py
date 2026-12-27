@@ -26,6 +26,7 @@ NAMED_TEST_FILES = frozenset({
     "tests/infra/test_graph_query_acceptance.py",
     "tests/infra/test_graph_query_cutover.py",
     "tests/infra/test_graph_query_wall_time.py",
+    "tests/infra/test_register_stored_rows_wall_time.py",
 })
 
 SHARDS = 16

@@ -353,19 +353,18 @@ async def test_a_statement_over_the_limit_ends_unavailable(
 ) -> None:
     cfg = door_config(example_config, tmp_path, ory, statement_timeout_seconds=0.5)
     async with door_world(cfg, clean_pg_url) as world:
+        async with world.process.parts.documents._engine.connect() as conn:
+            assert await conn.scalar(sa.text("SHOW statement_timeout")) == "500ms"
         engine = create_sql_engine(clean_pg_url)
         try:
             async with engine.begin() as conn:
-                # A writer holds the table; the door's read may not wait past its limit.
+                # A writer holds the table until the door has answered.
                 await conn.execute(sa.text("LOCK TABLE documents IN ACCESS EXCLUSIVE MODE"))
-                started_at = time.monotonic()
                 status, body = await world.get("/v1/files/documents", headers=world.headers,
-                                               timeout=aiohttp.ClientTimeout(total=10))
-                waited = time.monotonic() - started_at
+                                               timeout=aiohttp.ClientTimeout(total=60))
         finally:
             await engine.dispose()
     assert (status, body["outcome"]) == (503, "unavailable")
-    assert waited < 3.0
 
 
 async def _connections(conn: Any) -> dict[str, int]:
