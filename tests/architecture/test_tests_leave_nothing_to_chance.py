@@ -84,6 +84,7 @@ def timed_limits(source: str) -> int:
     return found
 
 
+_ANSWER = re.compile(r"\.json\(\)")
 _TIME_KEY = re.compile(r"^(?:when|since|until|at)$|_at$")
 
 
@@ -99,7 +100,7 @@ def times_as_text(source: str, *, answers: bool) -> Iterator[int]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
             end = node.slice.upper
-            whole = isinstance(end, ast.Constant) and 0 <= end.value <= len("2026-01-01T00:00:00")
+            whole = isinstance(end, ast.Constant) and end.value in range(20)  # to the seconds
             if _told_time(node.value) and not whole:
                 yield node.lineno
         elif answers and isinstance(node, ast.Compare):
@@ -168,12 +169,13 @@ def test_no_test_measures_the_machine() -> None:
 def test_no_test_reads_a_time_as_text() -> None:
     cut, order = 'assert a["until"][:23] == b["when"][:23]', 'assert a["sent_at"] > b["sent_at"]'
     assert len(list(times_as_text(cut, answers=False))) == 2
+    assert list(times_as_text('a["at"][:None]', answers=False)) == [1]
     assert len(list(times_as_text(order, answers=True))) == 1
     assert not list(times_as_text(order, answers=False))
     assert not list(times_as_text('assert a["since"][11:16] == "03:00"', answers=True))
     assert not list(times_as_text('assert a["items"][:2] == b and a["at"] == c', answers=True))
     found = [f"{path}:{line}" for path, source in _python_tests()
-             for line in times_as_text(source, answers=path.startswith("tests/web/"))]
+             for line in times_as_text(source, answers=bool(_ANSWER.search(source)))]
     assert not found, f"compare `datetime.fromisoformat` of both: {found}"
 
 
