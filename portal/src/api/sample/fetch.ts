@@ -306,6 +306,10 @@ export const routes: [string, RegExp, Handler][] = [
     await access.prove();
     return json({ until: new Date(Date.now() + 5 * 60_000).toISOString() });
   }],
+  ["POST", /^\/v1\/sign-in\/set-up(-passkey|-session)?$/, async (m, r) => {
+    const at = await import("./begin"), body = await r.json(), { status, body: said } = m[1] === "-passkey" ? at.askPasskey(body, makes()) : m[1] ? at.beginSession(body) : at.openLink(body);
+    return json(said, status);
+  }],
   ["POST", /^\/v1\/sign-in\/new-proof$/, async (_m, r) => {
     if (!demo.signedIn.get()) return json({ error: "unauthorized" }, 401);
     if (!sampleState.signedInAgain) return unproven();

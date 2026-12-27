@@ -21,7 +21,8 @@ export const addressOf = (page: PageName) => (page === "overview" ? "/panel" : `
 const isInstance = ({ kind }: Place) => kind === "instance";
 /** What this instance is called, where somebody named it. */
 export const calledOf = (places: Place[]) => places.find(isInstance)?.name ?? "Nora";
-const onIt = (places: Place[], action?: Place["actions"][number]) => places.some((p) => isInstance(p) && (action ? p.actions.includes(action) : p.actions.length > 0));
+/** Whether something may be done on the whole of it. */
+export const onIt = (places: Place[], action?: Place["actions"][number]) => places.some((p) => isInstance(p) && (action ? p.actions.includes(action) : p.actions.length > 0));
 
 /** How she is set up. It is asked for only by somebody of whom she might tell it, and then whether she does decides what they see. What was told before is nobody's once they may not ask any more. */
 export function useSetup(places: Place[]) {

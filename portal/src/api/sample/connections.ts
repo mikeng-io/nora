@@ -69,6 +69,11 @@ function make(id: string, to: Partial<Told>) {
   changed.set(id, { ...changed.get(id), ...to });
   times.set(id, (times.get(id) ?? 0) + 1);
 }
+/** As it is before anything was connected. */
+export function forgetConnections() {
+  for (const { id } of BASE()) if (id !== "instagram") make(id, { account: null, bound: false, state: "not_set_up", since: null, last_written_at: null, credential: null, at_host: false, lacks: [] });
+  make("instagram", { account: null, bound: false, state: "not_set_up", since: null, last_written_at: null, credential: null });
+}
 /** What the sample's services make of what was typed: anything is taken but these words. */
 const endsOf = (values: string[]): Try["ends"] => (values.some((v) => /wrong/i.test(v)) ? "turned_away" : values.some((v) => /other/i.test(v)) ? "other_account" : values.some((v) => /late/i.test(v)) ? "no_answer" : "well");
 export function beginConnecting(op: { id: string } & (GiveCredential | LinkAccount | SignInThere)): Connecting {

@@ -52,7 +52,7 @@ addEventListener("push", (e) => e.waitUntil((async () => {
 })()));
 
 /** Where there is no conversation: a file in a tab of its own, and what is read without signing in. */
-const NO_TALK = /^\/(v1|sign-in|approve|privacy|terms)(\/|$)/;
+const NO_TALK = /^\/(v1|sign-in|set-up|approve|privacy|terms)(\/|$)/;
 addEventListener("notificationclick", (e) => {
   e.notification.close();
   e.waitUntil((async () => {

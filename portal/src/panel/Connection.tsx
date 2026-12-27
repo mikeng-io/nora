@@ -35,38 +35,46 @@ const Back = () => <Link to={"/panel/connections" as never} className="cp-back-t
 /** One that this page asked for. `key`: what opens its code, held by this page alone. */
 type Own = { id: string; key?: CryptoKey };
 function One({ way, all }: { way: Way; all: Way[] }) {
-  const { offers, state, at_host: atHost, kind, account, since, last_written_at: last, lacks = [] } = way, name = nameOfWay(way);
+  const { state, kind, account, since, last_written_at: last } = way;
+  const facts: [string, ReactNode][] = [
+    [p("ways.since"), since && clock(since)], [p("ways.account"), account ?? (way.bound ? p("con.bound") : null)], [p(way.asks[0] === "token" ? "con.token" : "ways.key"), givenAs(way)], [p("ways.wrote"), kind === "chat" && last && age(last)],
+  ];
+  return (
+    <>
+      <Back />
+      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><h1>{nameOfWay(way)}</h1><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
+      <div className="cp-one-way">
+        <Connect way={way} all={all} />
+        {(facts.some(([, is]) => is) || kind === "chat") && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && <p className="small soft">{p("ways.private")}</p>}</aside>}
+      </div>
+    </>
+  );
+}
+
+/** Makes one, follows how that goes, and does whatever else can be done with it. */
+export function Connect({ way, all }: { way: Way; all: Way[] }) {
+  const { offers, state, at_host: atHost, kind, lacks = [] } = way, name = nameOfWay(way);
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== said?.id) setSeen(way.trying);
   const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), begins = !trying && gives && (wants || giving);
   const ended = (how: Connecting) => { setSaid(how); setOwn(null); setSeen(null); setGiving(how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
-  const facts: [string, ReactNode][] = [
-    [p("ways.since"), since && clock(since)], [p("ways.account"), account ?? (way.bound ? p("con.bound") : null)], [p(way.asks[0] === "token" ? "con.token" : "ways.key"), givenAs(way)], [p("ways.wrote"), kind === "chat" && last && age(last)],
-  ];
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
   const main = useRef<HTMLDivElement>(null), did = useRef(false);
   useEffect(() => { if (did.current && !own) settle(main.current); }, [state, said, own]);
   return (
-    <>
-      <Back />
-      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><h1>{name}</h1><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
-      <div className="cp-one-way">
-        <div ref={main} tabIndex={-1}>
-          {said && <Ended how={said} way={way} />}
-          {needs(state) && state !== "waiting" && !trying && !said && <p className="note bad"><span>{whyOut(way)}</span></p>}
-          {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
-          {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
-          {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
-          {!trying && way.id === "whatsapp" && !gives && <LinkAgain out={state === "needs_you"} />}
-          {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
-          {!offers.length && !trying && <p className="soft">{p(atHost ? "con.heldAtHost" : wants && gives === undefined && way.way !== "host" && kind === "chat" && !way.bound ? "con.everyAction" : "con.doneAtHost")}</p>}
-          {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}
-        </div>
-        {(facts.some(([, is]) => is) || kind === "chat") && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && <p className="small soft">{p("ways.private")}</p>}</aside>}
-      </div>
-    </>
+    <div ref={main} tabIndex={-1}>
+      {said && <Ended how={said} way={way} />}
+      {needs(state) && state !== "waiting" && !trying && !said && <p className="note bad"><span>{whyOut(way)}</span></p>}
+      {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
+      {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
+      {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
+      {!trying && way.id === "whatsapp" && !gives && <LinkAgain out={state === "needs_you"} />}
+      {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
+      {!offers.length && !trying && <p className="soft">{p(atHost ? "con.heldAtHost" : wants && gives === undefined && way.way !== "host" && kind === "chat" && !way.bound ? "con.everyAction" : "con.doneAtHost")}</p>}
+      {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}
+    </div>
   );
 }
 

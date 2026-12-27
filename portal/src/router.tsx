@@ -29,6 +29,8 @@ import { Weave } from "./thread/Weave";
 const SignIn = lazyRouteComponent(() => import("./gate/SignIn"), "SignIn");
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
 const PanelPage = lazyRouteComponent(() => import("./panel/PanelPage"));
+/** The page behind the link that a new Nora is set up by. */
+const Begin = lazyRouteComponent(() => import("./panel/Begin"));
 const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");
 const YouPage = lazyRouteComponent(() => import("./you/YouPage"), "YouPage");
 const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
@@ -68,6 +70,7 @@ const handOn = createRoute({
 });
 /** What it asks for is invented, so outside the sample there is no such page. */
 const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: () => <><Opened /><Approve /></> });
+const setUp = createRoute({ getParentRoute: () => root, path: "/set-up", staticData: { called: "signin.go" }, loader: () => Begin.preload?.(), component: () => <><Opened /><Begin /></> });
 const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <><Opened /><Legal page="privacy" /></> });
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <><Opened /><Legal page="terms" /></> });
 
@@ -243,7 +246,7 @@ const other = createRoute({
 });
 
 const routeTree = root.addChildren([
-  signIn, handOn, approve, privacy, terms,
+  signIn, handOn, approve, setUp, privacy, terms,
   frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, status, other]),
 ]);
 

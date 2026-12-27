@@ -18,6 +18,7 @@ let changes: Changed[] = [
   change("c8", 24 * 9 + 2, "credential_replaced", "google_maps", { name: "Google Maps", by: theo, outcome: "failed", reason: "turned_away" }),
 ];
 export const changesMade = () => changes;
+export const forgetChanges = () => { changes = []; };
 
 let next = 0;
 /** Writes down what was just changed. */

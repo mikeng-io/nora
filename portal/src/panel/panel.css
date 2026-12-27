@@ -165,9 +165,15 @@
 /* set-up */
 .cp-left { font-weight: 500; margin-bottom: 12px; }
 .cp-steps { max-width: 860px; padding: 0; list-style: none; border-top: 1px solid var(--p6); }
-.cp-steps li { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 16px 0; border-bottom: 1px solid var(--p6); }
-.cp-steps li > span:first-child { display: grid; gap: 2px; justify-items: start; } .cp-steps b { font-weight: 550; } .cp-steps [data-slot=button] { margin-top: 8px; }
-.cp-steps li[data-state=done] b { font-weight: 500; }
+.cp-steps > li { border-bottom: 1px solid var(--p6); } .cp-steps > li[data-open] { margin-block: -1px 20px; border: 1px solid var(--p6); border-radius: 20px; padding-inline: 24px; background: var(--raised); }
+.cp-step { position: relative; display: flex; align-items: flex-start; gap: 8px 24px; padding: 16px 0; } .cp-step > span:first-child { flex: 1; min-width: 0; display: grid; gap: 2px; } .cp-step b { font-weight: 500; } .cp-step .st { flex: none; }
+.cp-steps > li[data-open] .cp-over { font: 600 19px/1.35 var(--display); } .cp-steps > li[data-open] .cp-over::after { content: none; } .cp-steps > li[data-state=done] .cp-step { align-items: center; } .cp-steps > li[data-state=done] .cp-go { position: relative; }
+.cp-doing { display: grid; gap: 16px; padding: 4px 0 20px; outline: 0; } .cp-doing > * { margin: 0; min-width: 0; } .cp-doing .cp-give { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; } .cp-doing h2, .cp-doing h3 { font: 600 16px/1.35 var(--display); } .cp-doing > [role=combobox] { justify-self: start; }
+.cp-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-top: 12px; border-top: 1px solid var(--p6); } .cp-wait [data-slot=button] { margin-left: -12px; }
+.cp-sets + .cp-wait { border-top: 0; padding-top: 0; } .cp-doing > .cp-another { margin-left: -12px; } .cp-begin { outline: 0; }
+.cp-have { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; } .cp-have b { font-weight: 550; }
+.cp-how-to { display: grid; gap: 16px; padding-left: 22px; list-style: decimal; max-width: 640px; } .cp-how-to > li::marker { font-weight: 600; } .cp-how-to form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .cp-how-to form > input { flex: 0 1 240px; font-family: var(--mono, ui-monospace, monospace); } .cp-how-to .cp-ask { margin-top: 8px; }
+.cp-own { outline: 0; display: grid; gap: 16px; } .cp-reach { margin-top: 8px; border-top: 1px solid var(--p6); } .cp-reach > li { display: flex; align-items: center; gap: 12px; min-height: 56px; border-bottom: 1px solid var(--p6); } .cp-reach > li > span { flex: 1; min-width: 0; display: grid; line-height: 1.35; overflow-wrap: anywhere; } .cp-reach b { font-weight: 550; }
 
 /* health is read across, and no thread is longer than the eye follows */
 .cp .weft, .cp .fuller { max-width: 1240px; }

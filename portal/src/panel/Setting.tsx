@@ -105,7 +105,7 @@ export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; 
             {fault ? <p id={`${uid}-fault`} role="alert" className="danger">{fault}{note && fault !== note ? ` ${note}.` : ""}</p> : (
               <p role="status">
                 {meanwhile && <b>{now === null ? p("set.meanwhileBack") : p("set.meanwhile", { now: valued(now, words) })} </b>}
-                {meant.back ? p("set.willBack", { from: valued(ignored ?? now ?? meant.to, words), to: valued(meant.to, words) }) : value === null ? p("set.willFirst", { to: valued(meant.to, words) }) : p("set.will", { from: valued(value, words), to: valued(meant.to, words) })}
+                {meant.back ? p("set.willBack", { from: valued(ignored ?? now ?? meant.to, words), to: valued(meant.to, words) }) : value === null || value === "" ? p("set.willFirst", { to: valued(meant.to, words) }) : p("set.will", { from: valued(value, words), to: valued(meant.to, words) })}
                 {less && more && <> <b>{p(`set.${less === "will" ? "more" : "may"}.${more}`)}</b></>}
                 {" "}<span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? "set.now" : "set.later")}</span>
               </p>
@@ -141,7 +141,7 @@ function Control({ setting: { kind, choices, whole, most }, words, value, typed,
   if (typeof value === "string" && value && !choices.includes(value)) items.unshift({ value, label: value });
   if (choices.length <= MANY) return (
     <Select items={items} value={value as string | null} onValueChange={(to) => { if (to !== null) onMean(to); }}>
-      <SelectTrigger {...says}><SelectValue /></SelectTrigger>
+      <SelectTrigger {...says}><SelectValue placeholder={p("set.choose")} /></SelectTrigger>
       <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}{keyOf?.(i.value)?.how === "none" && <span className="small soft"> {p("set.withoutKey")}</span>}</SelectItem>)}</SelectContent>
     </Select>
   );

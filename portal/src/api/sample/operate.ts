@@ -1,6 +1,7 @@
 // Carries out on the sample's Nora what the control panel asks for and no contract names yet (../panel.ts).
 import { befalls } from "../demo";
 import type { Asked } from "../panel";
+import { awaitAccount, claimAccount, putAside } from "./begin";
 import { ok } from "./common";
 import { beginConnecting, changeConnection } from "./connections";
 import { addRoom, addUnit, changeResource, moveResource, removeResource, restoreResource } from "./registry";
@@ -14,6 +15,7 @@ const DOES: { [K in Asked["kind"]]?: (op: Extract<Op, { kind: K }>) => object } 
   give_credential: beginConnecting, link_account: beginConnecting, sign_in_there: beginConnecting,
   accept_account: changeConnection, leave_connecting: changeConnection, pause_connection: changeConnection, resume_connection: changeConnection, disconnect: changeConnection,
   add_unit: addUnit, add_room: addRoom, add_space: addRoom, change_resource: changeResource, move_resource: moveResource, remove_resource: removeResource, restore_resource: restoreResource,
+  put_aside_step: putAside, take_up_step: putAside, await_account: awaitAccount, claim_account: claimAccount,
 };
 export const ofPanel = (op: { kind: string }): op is Op => op.kind in DOES;
 
@@ -39,7 +41,7 @@ export async function operate(op: Op) {
 async function done(op: Op) {
   const came = ended.get(op.id) ?? (DOES[op.kind] as (op: Op) => object)(op);
   // One that asks back is not over: the same is asked again by the same id.
-  if ((came as { reason?: string }).reason !== "unconfirmed") ended.set(op.id, came);
+  if (!["unconfirmed", "account_unconfirmed"].includes((came as { reason?: string }).reason ?? "")) ended.set(op.id, came);
   const { reason, outcome = reason ? "rejected" : "complete" } = came as { reason?: string | null; outcome?: string };
   if (outcome === "complete") announce("manage");
   return { ...ok({ ...("values" in op || "key" in op ? {} : { id: op.id }), kind: op.kind, subject: "subject" in op ? op.subject : null, recorded_at: new Date().toISOString(), reason: null, ...came, outcome }), outcome };

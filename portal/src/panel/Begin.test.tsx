@@ -1,0 +1,164 @@
+// The page behind the link that a new Nora is set up by: its secret stays in the page alone, and is used up by the last step only.
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+
+const SECRET = "A-SECRET-OF-THIS-LINK";
+type Reply = [status: number, body?: object] | "nothing";
+let box: HTMLElement, root: Root | undefined, asked: { path: string; body: unknown; referrer: string; from: string }[], replies: Record<string, Reply[]>, create: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("scrollTo", () => {});
+  vi.stubGlobal("EventSource", class { close() {} });
+  vi.stubGlobal("isSecureContext", true);
+  for (const watcher of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(watcher, class { observe() {} unobserve() {} disconnect() {} });
+  localStorage.clear();
+  sessionStorage.clear();
+  const bytes = (text: string) => new TextEncoder().encode(text).buffer;
+  create = vi.fn(async () => ({ rawId: bytes("made"), response: { clientDataJSON: bytes("{}"), attestationObject: bytes("one") } }));
+  vi.stubGlobal("PublicKeyCredential", { parseRequestOptionsFromJSON: (o: object) => o, parseCreationOptionsFromJSON: (o: object) => o });
+  Object.defineProperty(navigator, "credentials", { configurable: true, value: { create } });
+  asked = [];
+  replies = { "/v1/sign-in/set-up": [[200, { name: "Nora" }]], "/v1/sign-in/set-up-passkey": [[200, { ceremony: "CEREMONY", options: { challenge: "x" } }]], "/v1/sign-in/set-up-session": [[200, {}]] };
+  vi.stubGlobal("fetch", async (request: Request, beside?: RequestInit) => {
+    const { pathname } = new URL(request.url), all = replies[pathname];
+    if (!all) return (await import("../api/sample/fetch")).sampleFetch(request);
+    asked.push({ path: pathname.slice("/v1/sign-in/".length), body: await request.clone().json(), referrer: (beside ? beside.referrerPolicy : request.referrerPolicy) ?? "", from: location.href });
+    const reply = all.length > 1 ? all.shift()! : all[0]!;
+    if (reply === "nothing") throw new TypeError("no line");
+    return new Response(JSON.stringify(reply[1] ?? { error: "refused" }), { status: reply[0], headers: { "Content-Type": "application/json" } });
+  });
+  document.body.append((box = document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  document.body.replaceChildren();
+  Reflect.deleteProperty(navigator, "credentials");
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Loads the app at an address, in the order that main.tsx does. */
+async function load(to = `/set-up#${SECRET}`) {
+  history.pushState(null, "", to);
+  await import("../start");
+  const at = location.pathname + location.search + location.hash;
+  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./Begin")]);
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  return at;
+}
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 6_000 });
+const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
+const press = (name: string) => act(async () => button(name)!.click());
+const says = () => box.querySelector(".box")!.textContent;
+const field = () => box.querySelector<HTMLInputElement>(".box input");
+const everywhere = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.title, document.documentElement.outerHTML]);
+async function called(name: string) {
+  await sees(() => expect(field()).not.toBeNull());
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field(), name); field()!.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press("Go on");
+}
+
+test("the secret leaves the address before anything else, goes into the body of each step alone, and is gone once it is used", async () => {
+  expect(await load()).toBe("/set-up");
+  await called(" Ines ");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  expect(everywhere()).not.toContain(SECRET);
+  const { secretNow } = await import("../gate/returned"), { anyOnlyHere } = await import("../shell/onlyHere");
+  // A newer version must not take the page away with it.
+  expect([secretNow(), anyOnlyHere()]).toEqual([SECRET, true]);
+  await press("Make my passkey");
+  await sees(() => expect(location.pathname).toBe("/panel/set-up"));
+  expect(asked.map(({ path, body }) => [path, body])).toEqual([
+    ["set-up", { secret: SECRET }], ["set-up-passkey", { secret: SECRET, name: "Ines" }],
+    ["set-up-session", { secret: SECRET, ceremony: "CEREMONY", credential: expect.objectContaining({ type: "public-key" }) }],
+  ]);
+  expect(asked.every(({ referrer, from }) => referrer === "no-referrer" && !from.includes(SECRET))).toBe(true);
+  await sees(() => expect([secretNow(), anyOnlyHere(), everywhere().includes(SECRET)]).toEqual([null, false, false]));
+});
+
+test.each<[string, string, Reply | null, string, string[]]>([
+  ["without a secret", "/set-up", null, "Open the whole link that was printed when Nora was installed", []],
+  ["that was used, is too old or is made up", `/set-up#${SECRET}`, [401], "This link opens nothing.", ["Sign in"]],
+  ["that is no secret at all", `/set-up#${SECRET}`, [400], "This link opens nothing.", ["Sign in"]],
+  ["while she can't look", `/set-up#${SECRET}`, [503], "Nora can't say right now whether this link is good.", ["Ask again"]],
+  ["with the network gone", `/set-up#${SECRET}`, "nothing", "Nora can't say right now whether this link is good.", ["Ask again"]],
+  ["to a Nora who has no such page yet", `/set-up#${SECRET}`, [404, { error: "not_found" }], "This Nora can't be set up in a browser yet.", []],
+])("a link %s says so, and what leads on", async (_which, to, reply, why, ways) => {
+  if (reply) replies["/v1/sign-in/set-up"] = [reply];
+  await load(to);
+  await sees(() => expect(says()).toContain(why));
+  expect([[...box.querySelectorAll(".box button, .box a[href='/sign-in']")].map((b) => b.textContent), field(), asked.length]).toEqual([ways, null, reply ? 1 : 0]);
+});
+
+test("where nobody could say whether it is good the same link is asked for again", async () => {
+  replies["/v1/sign-in/set-up"] = [[503], [200, { name: "Nora" }]];
+  await load();
+  await sees(() => expect(button("Ask again")).toBeDefined());
+  await press("Ask again");
+  await sees(() => expect(document.activeElement).toBe(field()));
+  expect([field() !== null, asked.map((a) => a.body)]).toEqual([true, [{ secret: SECRET }, { secret: SECRET }]]);
+});
+
+test("another link that is pasted over the page takes the place of the first, and leaves the address as well", async () => {
+  replies["/v1/sign-in/set-up"] = [[401], [200, { name: "Nora" }]];
+  await load();
+  await sees(() => expect(says()).toContain("This link opens nothing."));
+  await act(async () => { history.replaceState(null, "", "/set-up#ANOTHER"); dispatchEvent(new Event("hashchange")); });
+  await sees(() => expect(field()).not.toBeNull());
+  expect([asked.at(-1)!.body, location.hash]).toEqual([{ secret: "ANOTHER" }, ""]);
+});
+
+test("without a name nothing is asked of Nora, and the field says why", async () => {
+  await load();
+  await called("  ");
+  expect([box.querySelector("[role=alert]")?.textContent, field()!.getAttribute("aria-invalid"), document.activeElement === field(), asked.length]).toEqual(["She has to call you something.", "true", true, 1]);
+});
+
+test("a passkey window that is closed asks for nothing of Nora, and can be opened again", async () => {
+  create.mockRejectedValueOnce(new DOMException("closed", "NotAllowedError"));
+  await load();
+  await called("Ines");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await press("Make my passkey");
+  await sees(() => expect(box.querySelector(".box [role=status]")?.textContent).toBeTruthy());
+  expect([asked.some((a) => a.path === "set-up-session"), button("Make my passkey")!.disabled]).toEqual([false, false]);
+  await press("Change the name");
+  expect(field()!.value).toBe("Ines");
+});
+
+test("the passkey that was made is sent once more where Nora did not answer, for the device makes it only once", async () => {
+  replies["/v1/sign-in/set-up-session"] = ["nothing", [200, {}]];
+  await load();
+  await called("Ines");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await press("Make my passkey");
+  await sees(() => expect(button("Send it once more")).toBeDefined());
+  // The name went into it, so it can be changed no more.
+  expect(button("Change the name")).toBeUndefined();
+  await press("Send it once more");
+  await sees(() => expect(location.pathname).toBe("/panel/set-up"));
+  const [first, again] = asked.filter((a) => a.path === "set-up-session").map((a) => a.body);
+  expect([create.mock.calls.length, again]).toEqual([1, first]);
+});
+
+test("whoever was not the first is told so, and nobody is signed in by it", async () => {
+  replies["/v1/sign-in/set-up-session"] = [[409]];
+  await load();
+  await called("Ines");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await press("Make my passkey");
+  await sees(() => expect(says()).toContain("Somebody else was first and looks after this Nora now."));
+  expect([location.pathname, button("Make my passkey"), box.querySelector(".box a[href='/sign-in']") !== null]).toEqual(["/set-up", undefined, true]);
+});
+
+test.each([[true, "Open the link in another one."], [false, "https"]])("a browser that makes no passkeys is told so before a name is asked (secure: %s)", async (secure, why) => {
+  vi.stubGlobal("PublicKeyCredential", undefined);
+  vi.stubGlobal("isSecureContext", secure);
+  await load();
+  await sees(() => expect(box.querySelector(".box .note")?.textContent).toContain(why));
+  expect(field()).toBeNull();
+});

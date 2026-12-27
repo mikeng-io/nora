@@ -1,15 +1,15 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type Span, type Split, type Step, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { changesMade, GROUPS } from "./record";
 
+export { steps } from "./begin";
 export { connections } from "./connections";
 export { layers, settings } from "./settings";
 
 const HOUR = 3_600_000, MINUTE = 60_000;
-const whole = <T,>(items: T[]): Whole<T> => ({ items, complete: true });
 
 /* what she did and who changed what */
 
@@ -100,7 +100,3 @@ export function counts(length: Length): PassCounts {
     middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2, uncounted_before: 0,
   };
 }
-
-/* the first set-up, of which one step is left */
-
-export const steps = (): Whole<Step> => whole([{ id: "passkey", state: "done" }, { id: "model", state: "done" }, { id: "group", state: "done" }, { id: "account", state: "done" }, { id: "own_account", state: "open" }, { id: "room", state: "done" }]);

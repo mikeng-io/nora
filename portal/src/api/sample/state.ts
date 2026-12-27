@@ -39,6 +39,8 @@ export const sampleState = {
   /** WhatsApp being linked again: how often the page looked, and how it ends. */
   relink: null as { id: string; key: string; looks: number; ends: string } | null,
   linkedAgain: false,
+  /** Whether she is one who was only just set up, whether she answered anybody since, and whether the person brought their first chat account. */
+  anew: false, answered: false, claimed: false,
   /** The pictures are switched on in the sample, so that they can be looked at. */
   gallery: { on: true, by: "theo" as "theo" | "you", since: null as string | null },
   /** By picture: which of its faces the signed-in person said is theirs, or that they are not in it. */

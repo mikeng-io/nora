@@ -30,7 +30,7 @@ export function AddPage({ what, on }: { what: "new" | "new-group"; on: string[] 
     <>
       <BackToRooms />
       <Head title={p(group ? "rooms.new.groupTitle" : "rooms.new.title")} lede={group ? p("rooms.new.groupNote") : undefined} />
-      <Held read={read} what={t("read.managed")} many={3}>{() => (can ? group ? <Group first={!places.some((x) => x.kind === "unit")} /> : <Room units={units} mayAll={changes(top)} on={on} /> : <p className="soft">{why ? whyNot(why) : p("rooms.unknown")}</p>)}</Held>
+      <Held read={read} what={t("read.managed")} many={3}>{() => (can ? group ? <AddGroup first={!places.some((x) => x.kind === "unit")} /> : <Room units={units} mayAll={changes(top)} on={on} /> : <p className="soft">{why ? whyNot(why) : p("rooms.unknown")}</p>)}</Held>
     </>
   );
 }
@@ -39,14 +39,17 @@ const Row = ({ id, name, note, wrong, children }: { id: string; name: string; no
   <div className="cp-asks"><label htmlFor={id} id={`${id}-name`}>{name}</label>{children}{wrong ? <p id={`${id}-note`} role="alert" className="small danger">{wrong}</p> : note && <p id={`${id}-note`} className="small soft">{note}</p>}</div>
 );
 
-function Group({ first }: { first: boolean }) {
+/** Names a group and adds it. `onMade`: what follows, in place of the page of the new one. */
+export function AddGroup({ first, onMade }: { first: boolean; onMade?: () => void }) {
   const [name, setName] = useState(""), [wrong, setWrong] = useState<string | null>(null), { ask, busy, says } = useRegistry(), go = useNavigate(), id = useId();
   useOnlyHere(!!name);
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return setWrong(p("rooms.new.noName"));
     const came = await ask({ kind: "add_unit", name: name.trim() });
-    if (came?.payload?.subject && !came.reason) void go({ to: addressOfPlace(came.payload.subject) as never });
+    if (!came?.payload?.subject || came.reason) return;
+    if (onMade) onMade();
+    else void go({ to: addressOfPlace(came.payload.subject) as never });
   };
   return (
     <form className="cp-give" onSubmit={(e) => void add(e)}>

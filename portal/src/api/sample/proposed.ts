@@ -143,6 +143,8 @@ async function answer(said: Said, own: string) {
   const { text, ...more } = reply(said, own);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   stands(own, "answered");
+  sampleState.answered = true;
+  announce("manage");
 }
 
 /** A page of the room, newest first, back from a line. */

@@ -89,7 +89,7 @@ test("the overview begins with how she is, and each thing that needs somebody is
   await open("overview", { until: ".cp-lately li" });
   expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["WhatsApp needs you.", "Still to set up: Your own chat account."]]);
   expect([...main().querySelectorAll(".cp-needs a")].map((a) => [a.getAttribute("href"), a.textContent!.includes("Go to")])).toEqual([["/panel/connections/whatsapp", true], ["/panel/set-up", true]]);
-  expect(main().querySelector(".cp-needs li:last-child")!.textContent).toContain("5 of 6 steps done");
+  expect(main().querySelector(".cp-needs li:last-child")!.textContent).toContain("6 of 7 steps done");
 });
 
 test("that nothing needs somebody is said only when her parts, every connection and the steps were read and are as they should be", async () => {

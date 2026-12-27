@@ -106,6 +106,8 @@ export const standing = {
   among: (...at: string[]) => statements.filter((s) => at.includes(s.resource)),
   /** Ends what anyone, or with `listed` what a member list, lets people do on some places. */
   ends: (at: string[], listed: boolean) => { const gone = statements.filter((s) => at.includes(s.resource) && s.effect === "allow" && (s.subject === "anyone" || (listed && s.sources.every((from) => from.kind === "member_list")))); statements = statements.filter((s) => !gone.includes(s)); return gone; },
+  /** Leaves the instance alone, with what its first person holds there. */
+  empty: () => { places.splice(0, places.length, ...places.filter((p) => p.id === INSTANCE)); statements = statements.filter((s) => s.resource === INSTANCE && idOf(s.subject) === you.id); changed = []; },
   people: (within: string) => (within === BOOKS ? known.filter((p) => [you, mei, lin].some((m) => m.id === p.id)) : known),
   /** Somebody who looks after one group alone finds nothing of what is around it. */
   places: () => (demo.oneGroup.get() ? places.filter((p) => p.id !== INSTANCE && p.id !== BOOKS && p.parent !== BOOKS).map((p) => (p.id === UNIT ? { ...p, parent: null, primary: null } : p)) : places),

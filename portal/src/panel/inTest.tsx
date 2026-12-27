@@ -6,13 +6,15 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 import type { Place } from "../api/managed";
 import type { PageName } from "./names";
 
-const held = vi.hoisted(() => { const heard = new Set<() => void>(); const all = { search: {} as Record<string, string | undefined>, went: [] as string[], heard, set(search: Record<string, string | undefined>) { all.search = search; heard.forEach((h) => h()); } }; return all; });
+const held = vi.hoisted(() => { const heard = new Set<() => void>(); const all = { search: {} as Record<string, string | undefined>, went: [] as string[], heard, set(search: Record<string, string | undefined>) { all.search = search; heard.forEach((h) => h()); },
+  // The very same each time, as the router's own is: an effect that waits for it would run without end.
+  async go({ to, search }: { to: string; search?: (was: object) => Record<string, string | undefined> }) { if (to !== ".") all.went.push(to); all.set(typeof search === "function" ? Object.fromEntries(Object.entries(search(all.search)).filter(([, v]) => v !== undefined)) : (search ?? {})); } }; return all; });
 /** The address, as far as the panel reads and writes it. */
 export const at = held;
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search: _s, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
-  useNavigate: () => async ({ to, search }: { to: string; search?: (was: object) => Record<string, string | undefined> }) => { if (to !== ".") held.went.push(to); held.set(typeof search === "function" ? Object.fromEntries(Object.entries(search(held.search)).filter(([, v]) => v !== undefined)) : (search ?? {})); },
+  useNavigate: () => held.go,
 }));
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 

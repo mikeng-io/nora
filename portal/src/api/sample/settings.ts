@@ -64,6 +64,12 @@ export const settings = (): Whole<Setting> => ({ complete: true, items: DECLARED
 export const holds = (id: string) => told(DECLARED.find((s) => s.id === id)!).value;
 export const layers = (): Whole<DoctrineLayer> => ({ complete: true, items: [{ id: "character", version: "3f9a1c", since: ago(31) }, { id: "law", version: "8.1.0", since: ago(31) }, { id: "practice", version: "8.1.0", since: ago(31) }] });
 
+/** As it is before anything was set. Her model is read at once while none runs yet. */
+export function unsetAll() {
+  stored.clear();
+  started.clear();
+  for (const one of DECLARED) if (one.id.startsWith("llm.")) one.applies = "at_once";
+}
 function put(of: Told, value: Value | null, who = you) {
   const now = told(of);
   // What ran before the first of the changes since the start runs on until the next one.
