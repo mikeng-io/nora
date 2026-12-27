@@ -407,7 +407,9 @@ the instance goes too, so somebody may have to be let in again.
    `config.toml` the units in its place. The older release refuses both files otherwise.
 3. Do steps 1 to 4 of [Take a backup](#take-a-backup) and stay in that shell. Only the database runs now.
 4. Take the database back to the last migration of the older release, with the newer image in a container of its own.
-   `OLDER` is the image of `nora` in the `release.json` you go back to.
+   `OLDER` is the image of `nora` in the `release.json` you go back to, and names that migration itself:
+   `0227_setting` for 8.0.49, `0229_setting_request` for 8.0.50, `0230_model_usage` for a release that keeps
+   the usage record.
 
    ```bash
    OLDER="ghcr.io/mikeng-io/nora-nora@sha256:..."
