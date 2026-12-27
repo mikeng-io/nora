@@ -7628,6 +7628,141 @@
     "title": "PartItem",
     "type": "object"
    },
+   "PassActItem": {
+    "description": "One thing it did besides sending.",
+    "properties": {
+     "act": {
+      "description": "`outside_tool` is one of a server that is not Nora's own.",
+      "enum": [
+       "document",
+       "social",
+       "vote",
+       "music",
+       "voice",
+       "computer",
+       "helper",
+       "outside_tool"
+      ],
+      "title": "Act",
+      "type": "string"
+     },
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "done",
+       "failed",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "act",
+     "state"
+    ],
+    "title": "PassActItem",
+    "type": "object"
+   },
+   "PassCallItem": {
+    "description": "One call of a model.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "cached_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Those of the input read from a cache.",
+      "title": "Cached Tokens"
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the provider did not tell.",
+      "title": "Input Tokens"
+     },
+     "job": {
+      "description": "What it was for, as `usage` tells it.",
+      "title": "Job",
+      "type": "string"
+     },
+     "model": {
+      "description": "As it was asked for.",
+      "title": "Model",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "ok",
+       "failed",
+       "timeout"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the provider did not tell.",
+      "title": "Output Tokens"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "number"
+     },
+     "served_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The model that answered. Null where the provider did not say.",
+      "title": "Served Model"
+     }
+    },
+    "required": [
+     "at",
+     "job",
+     "model",
+     "served_model",
+     "seconds",
+     "outcome",
+     "input_tokens",
+     "cached_tokens",
+     "output_tokens"
+    ],
+    "title": "PassCallItem",
+    "type": "object"
+   },
    "PassCount": {
     "description": "What she did in the last days, today among them, in units alone.",
     "properties": {
@@ -7705,6 +7840,212 @@
      "uncounted_before"
     ],
     "title": "PassCount",
+    "type": "object"
+   },
+   "PassDetail": {
+    "description": "All that the record may tell of one pass: each thing in the order of time.",
+    "properties": {
+     "acts": {
+      "items": {
+       "$ref": "#/components/schemas/PassActItem"
+      },
+      "title": "Acts",
+      "type": "array"
+     },
+     "began_at": {
+      "description": "When it first asked a model.",
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "calls": {
+      "items": {
+       "$ref": "#/components/schemas/PassCallItem"
+      },
+      "title": "Calls",
+      "type": "array"
+     },
+     "calls_without_price": {
+      "description": "With any, the cost is not whole.",
+      "title": "Calls Without Price",
+      "type": "integer"
+     },
+     "calls_without_tokens": {
+      "description": "With any, the cost is not whole.",
+      "title": "Calls Without Tokens",
+      "type": "integer"
+     },
+     "costs": {
+      "description": "Empty where nothing is priced, which is not free.",
+      "items": {
+       "$ref": "#/components/schemas/Cost"
+      },
+      "title": "Costs",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kept": {
+      "$ref": "#/components/schemas/PassKept"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "answer",
+         "reflection",
+         "own"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
+      "title": "Kind"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/PassModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "occasion": {
+      "anyOf": [
+       {
+        "enum": [
+         "called",
+         "proactive",
+         "wake",
+         "review"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What woke her. Null where the record does not say.",
+      "title": "Occasion"
+     },
+     "outcome": {
+      "description": "`failed` also where nothing it sent arrived. Where that is uncertain it is `done`, and `sent` says so.",
+      "enum": [
+       "done",
+       "silent",
+       "failed",
+       "running",
+       "unknown"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The rule that woke a `wake`, where there was one.",
+      "title": "Rule"
+     },
+     "seconds": {
+      "description": "Until its last answer, leaving out its helpers.",
+      "title": "Seconds",
+      "type": "number"
+     },
+     "sendings": {
+      "items": {
+       "$ref": "#/components/schemas/PassSendingItem"
+      },
+      "title": "Sendings",
+      "type": "array"
+     },
+     "sent": {
+      "anyOf": [
+       {
+        "enum": [
+         "arrived",
+         "partly",
+         "not_arrived",
+         "uncertain"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether what it sent arrived. Null: it sent nothing.",
+      "title": "Sent"
+     },
+     "tools": {
+      "description": "The names of the tools it used, each once.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "trace_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its trace, where one was made.",
+      "title": "Trace Id"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
+     },
+     "uses": {
+      "items": {
+       "$ref": "#/components/schemas/PassToolItem"
+      },
+      "title": "Uses",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "began_at",
+     "seconds",
+     "unit",
+     "unit_name",
+     "occasion",
+     "kind",
+     "rule",
+     "outcome",
+     "models",
+     "tools",
+     "sent",
+     "trace_id",
+     "calls",
+     "uses",
+     "sendings",
+     "acts",
+     "kept",
+     "costs",
+     "calls_without_tokens",
+     "calls_without_price"
+    ],
+    "title": "PassDetail",
     "type": "object"
    },
    "PassItem": {
@@ -7856,6 +8197,27 @@
     "title": "PassItem",
     "type": "object"
    },
+   "PassKept": {
+    "description": "How much it wrote down that is still held, and nothing of what.",
+    "properties": {
+     "claims": {
+      "description": "What she took to be so.",
+      "title": "Claims",
+      "type": "integer"
+     },
+     "intentions": {
+      "description": "What she means to do.",
+      "title": "Intentions",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "claims",
+     "intentions"
+    ],
+    "title": "PassKept",
+    "type": "object"
+   },
    "PassModelItem": {
     "description": "What one model took in a pass.",
     "properties": {
@@ -7913,6 +8275,65 @@
      "output_tokens"
     ],
     "title": "PassModelItem",
+    "type": "object"
+   },
+   "PassSendingItem": {
+    "description": "One thing it sent. What, and to whom, is not told.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "platform": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where it went to the room she was in. Null for any other place.",
+      "title": "Platform"
+     },
+     "verdict": {
+      "enum": [
+       "arrived",
+       "not_arrived",
+       "uncertain"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "platform",
+     "verdict"
+    ],
+    "title": "PassSendingItem",
+    "type": "object"
+   },
+   "PassToolItem": {
+    "description": "One use of a tool. What was asked of it and what it gave are not told.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "tool": {
+      "description": "Its name.",
+      "title": "Tool",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "tool"
+    ],
+    "title": "PassToolItem",
     "type": "object"
    },
    "PasskeyAssertion": {
@@ -13983,6 +14404,62 @@
     "title": "ReadEnvelope[PagePayload[ExportItem]]",
     "type": "object"
    },
+   "configuration_changes.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ConfigurationChangeItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ConfigurationChangeItem]",
+    "type": "object"
+   },
    "configuration_changes.list": {
     "properties": {
      "from": {
@@ -18324,6 +18801,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[PassCount]]",
+    "type": "object"
+   },
+   "passes.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PassDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PassDetail]",
     "type": "object"
    },
    "passes.list": {
@@ -26288,6 +26821,110 @@
     ]
    }
   },
+  "/v1/management/configuration-changes/{id}": {
+   "get": {
+    "operationId": "get_configuration_changes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/configuration_changes.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/configuration_changes.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one configuration change by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "configuration-changes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "configuration_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/doctrine-layers": {
    "get": {
     "description": "Her character, law and practice by the version that runs, and nothing of what they say; for whoever may manage settings, and nothing found for anybody else. The answer is not complete where her last start recorded none.",
@@ -27583,7 +28220,7 @@
   },
   "/v1/management/passes": {
    "get": {
-    "description": "The passes in which Nora asked a model, the latest first: when, what woke her, in which unit, how it ended, which models and tools, and whether what she sent arrived. Never what was said or by whom, and none of a private room. Of one kind, outcome or day a page may hold few or none and still name the next. For whoever may manage settings, and nothing found for anybody else.",
+    "description": "The passes in which Nora asked a model, the latest first: when, what woke her, in which unit, how it ended, which models and tools, and whether what she sent arrived. Never what was said or by whom, and none of a private room. Of one kind, outcome or day a page may hold few or none and still name the next. One is told with each thing it did, and one of a private room as if it was not there. For whoever may manage settings, and nothing found for anybody else.",
     "operationId": "list_passes",
     "parameters": [
      {
@@ -27773,6 +28410,110 @@
     "x-nora-collection": "passes",
     "x-nora-contract": "management",
     "x-nora-kind": "list",
+    "x-nora-name": "passes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/passes/{id}": {
+   "get": {
+    "operationId": "get_passes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/passes.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/passes.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one pass by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "passes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
     "x-nora-name": "passes",
     "x-nora-outcomes": [
      "ok",

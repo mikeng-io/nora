@@ -5,7 +5,6 @@ settings (docs/design/web/control-panel.md «Behaviour»)."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -28,7 +27,13 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.infra.sql.setting_reads import ConfigurationChange, Layer, Set, SqlSettingReads
+from nora.infra.sql.setting_reads import (
+    ConfigurationChange,
+    Layer,
+    Set,
+    SqlSettingReads,
+    change_id,
+)
 from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.people import Reach
 from nora.web.v1 import CollectionRoute, PersonRef
@@ -215,6 +220,13 @@ class DoorSettings:
                 "v": 1, "at": found[-1].at.astimezone(UTC).isoformat(),
                 "o": found[-1].operation_id, "n": found[-1].name}) if more else None)
 
+    async def change(self, id_: str) -> ConfigurationChangeItem | None:
+        # What no database holds, it would refuse to look for.
+        found = () if not id_.isprintable() else await self.record.configuration_changes(
+            limit=1, only=id_)
+        people = await self._people(one.by for one in found)
+        return next((_change(one, people) for one in found), None)
+
     async def _people(self, ids: Any) -> dict[str | None, PersonRef]:
         asked = frozenset(one for one in ids if one is not None)
         names = await self.names(asked)
@@ -225,13 +237,8 @@ def _change(
     one: ConfigurationChange, people: Mapping[str | None, PersonRef],
 ) -> ConfigurationChangeItem:
     return ConfigurationChangeItem.model_validate({
-        "id": _id_of(one), "change": one.of, "subject": one.name, "before": one.before,
+        "id": change_id(one), "change": one.of, "subject": one.name, "before": one.before,
         "after": one.after, "at": one.at, "by": people.get(one.by)})
-
-
-def _id_of(one: ConfigurationChange) -> str:
-    """The operation's own id names who asked for it."""
-    return hashlib.sha256(f"{one.operation_id}\n{one.name}".encode()).hexdigest()[:32]
 
 
 def _before(cursor: str | None) -> tuple[datetime, str, str] | None:
@@ -272,6 +279,10 @@ def settings_routes(
         return await _told(request, "management.configuration-changes", lambda: reads.changes(
             request.cursor, request.limit or DEFAULT_PAGE_LIMIT))
 
+    async def _one_change(request: ReadRequest) -> Read[ConfigurationChangeItem]:
+        return await _told(request, "management.configuration-changes",
+                           lambda: reads.change(request.item_id or ""))
+
     people = frozenset({CallerKind.PERSON})
     return (
         CollectionRoute(
@@ -296,6 +307,7 @@ def settings_routes(
             stable_name="configuration_changes", item_name="configuration change",
             summary="List what was changed of how Nora is set up.",
             item_type=ConfigurationChangeItem, callers=people, list_handler=_changes, paged=True,
+            item_handler=_one_change,
             description="Each setting and price that was changed, from what to what, when and by "
             "whom, the latest first; for whoever may manage settings, and nothing found for "
             "anybody else. What was refused changed nothing and is not here.",

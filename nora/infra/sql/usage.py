@@ -21,10 +21,10 @@ from nora.infra.list_prices import Price
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS_CLAIM,
     NORA_ACT,
-    NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.one_pass import PassSteps, pass_steps, tool_of, verdict_of
 from nora.infra.sql.prices import ANSWERED, price_columns, price_of
 from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
 
@@ -183,8 +183,8 @@ class SqlUsage:
             "unit": _C.unit_key, "job": _C.job, "model": ANSWERED}[by]
         found: dict[str, Used] = {}
         for value, used in await self._sums(
-            key, _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
-            since=since, until=until,
+            key, _C.at >= since, _C.at < until,
+            _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
         ):
             found[value] = _both(found.get(value, Used()), used)
         return sorted(found.items())
@@ -193,16 +193,15 @@ class SqlUsage:
         """One sum of what belongs to no unit, over a time that the caller chose to tell of."""
         total: Used | None = None
         for _, used in await self._sums(
-            sa.literal(""), _C.unit_key.is_(None), since=since, until=until,
+            sa.literal(""), _C.unit_key.is_(None), _C.at >= since, _C.at < until,
         ):
             total = used if total is None else _both(total, used)
         return total
 
     async def _sums(
-        self, key: sa.ColumnElement[Any], which: sa.ColumnElement[bool], *, since: datetime,
-        until: datetime,
+        self, key: sa.ColumnElement[Any], *which: sa.ColumnElement[bool],
     ) -> list[tuple[str, Used]]:
-        within = sa.and_(which, _C.at >= since, _C.at < until)
+        within = sa.and_(*which)
         async with self._engine.connect() as conn:
             named = await self._price_names(conn, within)
             rows = (await conn.execute(self._priced(key, within, named))).all()
@@ -280,11 +279,29 @@ class SqlUsage:
                 following = found[-1].began, found[-1].id
             else:
                 following = None if ended else places[-1]
-            told = {one.id: one for one in found}
-            if told:
-                for tell in (self._models, self._outputs, self._deliveries, self._rules):
-                    await tell(conn, told)
-        return list(told.values()), following
+            return await self._whole(conn, found), following
+
+    async def unit_pass(self, id_: str) -> tuple[PassFacts, PassSteps, Used] | None:
+        """One of a unit's passes with each thing it did and what its calls took. None where there
+        is none, and a call of a private room names no pass at all."""
+        async with self._engine.connect() as conn:
+            found = await self._whole(conn, await self._facts_of(conn, [id_]))
+            if not found:
+                return None
+            steps = await pass_steps(conn, found[0].unit, id_)
+        used = Used()
+        for _, some in await self._sums(
+            sa.literal(""), _C.pass_id == id_, _C.unit_key == found[0].unit,
+        ):
+            used = _both(used, some)
+        return found[0], steps, used
+
+    async def _whole(self, conn: Any, found: list[PassFacts]) -> list[PassFacts]:
+        told = {one.id: one for one in found}
+        if told:
+            for tell in (self._models, self._outputs, self._deliveries, self._rules):
+                await tell(conn, told)
+        return list(told.values())
 
     @staticmethod
     async def _places(
@@ -373,11 +390,8 @@ class SqlUsage:
 
     @staticmethod
     async def _outputs(conn: Any, found: dict[str, PassFacts]) -> None:
-        # A call's record is one JSON text whose first field is the tool's name; the arguments
-        # and the result after it stay in the database.
-        tool = sa.func.substring(_OUT.content[0].astext, r'^\{"tool": "([^"]+)"')
         for row in (await conn.execute(sa.select(
-            _OUT["pass"].label("pass_id"), tool.label("tool"),
+            _OUT["pass"].label("pass_id"), tool_of().label("tool"),
         ).where(sa.tuple_(_OUT.unit, _OUT["pass"]).in_(_keys(found)), _OUT.state == "live",
                 _OUT.output_kind == "tool_call", graph_visible(NORA_PASS_OUTPUT)).order_by(
             _OUT.asserted_at, _OUT.id))).all():
@@ -388,7 +402,7 @@ class SqlUsage:
     @staticmethod
     async def _deliveries(conn: Any, found: dict[str, PassFacts]) -> None:
         for row in (await conn.execute(sa.select(
-            _ACT["pass"].label("pass_id"), _verdict().label("verdict"),
+            _ACT["pass"].label("pass_id"), verdict_of().label("verdict"),
         ).where(sa.tuple_(_ACT.unit, _ACT["pass"]).in_(_keys(found)),
                 _ACT.act_kind == "delivery", _ACT.state == "live",
                 graph_visible(NORA_ACT)))).all():
@@ -401,14 +415,6 @@ class SqlUsage:
             _CLAIM.pass_id, sa.func.max(_CLAIM.trigger_rule).label("rule"),
         ).where(_CLAIM.pass_id.in_(found)).group_by(_CLAIM.pass_id))).all():
             found[row.pass_id] = replace(found[row.pass_id], trigger_rule=row.rule)
-
-
-def _verdict() -> sa.ColumnElement[str]:
-    """How a delivery ended, by the last that is known of it."""
-    outcome = NORA_ACT_OUTCOME.c
-    latest = sa.select(outcome.verdict).where(outcome.act_id == _ACT.id).order_by(
-        outcome.id.desc()).limit(1).correlate(NORA_ACT).scalar_subquery()
-    return sa.func.coalesce(latest, "uncertain")
 
 
 def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
@@ -437,7 +443,7 @@ def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
             _OUT.state == "live", graph_visible(NORA_PASS_OUTPUT)).limit(1).scalar_subquery()
 
     # False where nothing it sent arrived, for sure; NULL where it sent nothing.
-    sends = sa.select(sa.func.bool_or(_verdict() != "failed").label("arrived")).where(
+    sends = sa.select(sa.func.bool_or(verdict_of() != "failed").label("arrived")).where(
         _ACT.unit == calls.unit, _ACT["pass"] == calls.pass_id, _ACT.act_kind == "delivery",
         _ACT.state == "live", graph_visible(NORA_ACT)).lateral("sends")
     arrived = sends.c.arrived

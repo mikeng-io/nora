@@ -8,7 +8,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
@@ -25,6 +25,7 @@ Layer = Literal["character", "law", "practice"]
 #: Each kind of doctrine file by the layer it belongs to.
 _LAYERS: Mapping[str, Layer] = {
     "identity": "character", "constraint": "law", "conduct": "practice", "instrument": "practice"}
+_ID_LENGTH = 32
 _KIND = re.compile(r"^kind:\s*([a-z]+)\s*$", re.MULTILINE)
 _O = MANAGED_OPERATION.c
 #: Who asked, as the person they are now.
@@ -67,6 +68,17 @@ class DoctrineLayer:
     since: datetime
 
 
+def change_id(one: ConfigurationChange) -> str:
+    """What one is told by: the operation's own id names who asked for it."""
+    return hashlib.sha256(f"{one.operation_id}\n{one.name}".encode()).hexdigest()[:_ID_LENGTH]
+
+
+def _change_id(operation_id: Any, name: Any) -> sa.ColumnElement[str]:
+    """`change_id`, as the database reckons it."""
+    text = sa.func.convert_to(sa.func.concat(operation_id, "\n", name), "UTF8")
+    return sa.func.left(sa.func.encode(sa.func.sha256(text), "hex"), _ID_LENGTH)
+
+
 class SqlSettingReads:
     """Every read raises when the database cannot be read."""
 
@@ -93,8 +105,9 @@ class SqlSettingReads:
 
     async def configuration_changes(
         self, *, limit: int, before: tuple[datetime, str, str] | None = None,
+        only: str | None = None,
     ) -> tuple[ConfigurationChange, ...]:
-        """The latest changes, those after the one `before` names."""
+        """The latest changes, those after the one `before` names, or the one whose id is `only`."""
         changed = sa.func.jsonb_each(_O.snapshot["changes"]).table_valued(
             sa.column("key", sa.Text), sa.column("value", pg.JSONB)).lateral("changed")
         place = sa.tuple_(_O.created_at, _O.operation_id, changed.c.key)
@@ -103,6 +116,8 @@ class SqlSettingReads:
             _O.created_at,
         ).select_from(_ASKED.join(changed, sa.true())).where(_O.kind.in_(_CHANGES)).order_by(
             _O.created_at.desc(), _O.operation_id.desc(), changed.c.key.desc()).limit(limit)
+        if only is not None:
+            query = query.where(_change_id(_O.operation_id, changed.c.key) == only)
         if before is not None:
             query = query.where(place < sa.tuple_(*(sa.literal(part) for part in before)))
         async with self._engine.connect() as conn:

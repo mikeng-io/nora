@@ -91,8 +91,11 @@ day.
 
 - **Of a pass** it tells when, what woke her, in which group, how it ended, how long it took, which models with how many
   tokens, which tools by name, and whether what she sent arrived.
+- **One pass by itself** also tells each of these things in its order, what it did besides sending, such as a document or a
+  song, and how many claims and intentions it left. Where something was sent is told only of the room she was in, as it can
+  otherwise be a private one.
 - **Never what was said**, looked up, believed or sent, nor who said it.
-- **Of a change** it tells what was changed, by whom or by which process, and how it ended. A credential's is told
+- **Of a change**, in the list and by itself, it tells what was changed, by whom or by which process, and how it ended. A credential's is told
   without the credential.
 - **What happens in private rooms has no row**, neither a pass nor an act there. Its usage is one sum a month for all of them
   together, in no group's figure and in no day's, so the page does not show who talks with her privately or when.
