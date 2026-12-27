@@ -293,6 +293,25 @@ async def test_a_platform_on_record_as_up_is_signed_out_when_its_bridge_waits(
     assert (await after.registry.get("telegram").health()).signed_out
 
 
+@pytest.mark.parametrize("had_rooms", [True, False])
+async def test_a_start_that_allows_nothing_warns_and_says_when_rooms_were_allowed_before(
+    cfg, tmp_path, caplog, had_rooms,
+):
+    boot = tmp_path / "config.toml"
+    boot.write_text("# booted\n")
+    nothing = override_config(cfg, {"platforms.signal.enabled": False})
+    if had_rooms:
+        await build_dependencies(nothing, boot_config=(boot, boot.read_bytes()))
+    (tmp_path / "policy.toml").write_text('default = "deny"\n')
+    caplog.clear()
+
+    await build_dependencies(nothing, boot_config=(boot, boot.read_bytes()))
+
+    (said,) = [r.getMessage() for r in caplog.records
+               if r.levelname == "WARNING" and "lists no conversation" in r.getMessage()]
+    assert ("listed rooms" in said) is had_rooms
+
+
 def test_build_dependencies_never_wires_the_real_database(cfg, tmp_path, clean_pg_url):
     """A fixture that forgot to point the store at a throwaway database would wire a real
     SqlRecordStore against production. The store's URL comes from DATABASE_URL, which

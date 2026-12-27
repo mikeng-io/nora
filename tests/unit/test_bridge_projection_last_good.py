@@ -18,7 +18,9 @@ from nora.platform.bridge.projection import KEEP_LAST_GOOD_SECONDS, ProjectionPu
 from tests.unit.test_bridge_projection import (
     _POLICY,
     _POLICY_GUILD,
+    _SIGNAL_ENABLED_LINE,
     ROOM_SIGNAL,
+    _edit_config,
     _enable_discord,
     _publisher,
     _read,
@@ -266,3 +268,67 @@ async def test_ready_is_refused_until_the_settings_load(
 def test_the_container_is_healthy_only_when_its_settings_loaded():
     service = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
     assert service["bridge-projection"]["healthcheck"]["test"][-1].endswith(":8091/ready")
+
+
+#: A file that reads well and allows nothing, as an editor or a botched copy leaves it.
+_EMPTIED = ['default = "deny"\n', ""]
+
+
+@pytest.mark.parametrize("emptied", _EMPTIED)
+async def test_an_emptied_policy_takes_no_room_from_a_running_publisher(
+        example_config_path: Path, emptied: str):
+    root = example_config_path.parent
+    pub, good = await _published(root)
+    _write(root / "policy.toml", emptied)
+
+    await pub.tick()
+
+    assert pub.target.read_bytes() == good
+    assert pub.status()["ok"] is False
+
+
+@pytest.mark.parametrize("emptied", _EMPTIED)
+async def test_a_publisher_started_on_an_emptied_policy_keeps_the_confirmed_rooms(
+        example_config_path: Path, emptied: str, caplog: pytest.LogCaptureFixture):
+    root = example_config_path.parent
+    first, good = await _published(root)
+    _write(root / "policy.toml", emptied)
+    _age(first, KEEP_LAST_GOOD_SECONDS + 600)  # as old as a running publisher would still hold it
+
+    restarted = _publisher(root)
+    await restarted.tick()
+
+    assert restarted.target.read_bytes() == good
+    assert restarted.ready
+    assert (restarted.status()["ok"], restarted.status()["rooms_kept"]) == (False, True)
+    assert "lists no conversation" in caplog.text
+    _write(root / "policy.toml", _POLICY)
+    mended = _publisher(root)
+    await mended.tick()
+    assert mended.status()["rooms_kept"] is False
+    assert ROOM_SIGNAL in _read(mended)["rooms"]
+
+
+async def test_switching_the_platform_off_takes_the_rooms_an_emptied_policy_would_not(
+        example_config_path: Path):
+    root = example_config_path.parent
+    await _published(root)
+    _write(root / "policy.toml", _EMPTIED[0])
+    _edit_config(example_config_path, **{_SIGNAL_ENABLED_LINE: "enabled = false"})
+
+    off = _publisher(root)
+    await off.tick()
+
+    assert (_read(off)["enabled"], _read(off)["rooms"]) == (False, [])
+
+
+async def test_a_first_set_up_that_allows_nothing_is_published_as_it_is(
+        example_config_path: Path):
+    root = example_config_path.parent
+    _sources(root, policy=_EMPTIED[0])
+    pub = _publisher(root)
+
+    await pub.tick()
+    await pub.tick()
+
+    assert (_read(pub)["rooms"], pub.status()["rooms_kept"]) == ([], False)

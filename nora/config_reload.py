@@ -65,6 +65,10 @@ class RestartRequiredError(ValueError):
     """A field's consumer is built at boot; refuse this entire candidate."""
 
 
+class ReloadRefusedError(ValueError):
+    """A candidate that is read well and must not be applied; its text is ours, safe to log."""
+
+
 #: The agent's config.toml: its path and the bytes it was parsed from.
 BootConfig = tuple[Path, bytes]
 
@@ -122,6 +126,9 @@ class FileReload(Generic[T]):
         except RestartRequiredError as exc:
             log.warning("%s reload requires restart: %s", self.path.name, exc)
             record_reload(self.metrics, self.path.name, "restart_required")
+        except ReloadRefusedError as exc:
+            log.warning("%s reload refused: %s; the last good one stays", self.path.name, exc)
+            record_reload(self.metrics, self.path.name, "refused")
         except Exception as exc:  # noqa: BLE001 — retain the last good state on any validation failure
             # Loader exceptions may quote private TOML values. Name the error
             # class, never serialize their input or a source path into logs.
@@ -217,6 +224,10 @@ class ReloadFiles:
         boot_policy = self.policy.current
 
         def check_policy(candidate: Policy) -> None:
+            # Nothing allowed is a first set-up only: an emptied file would have the bridges drop
+            # what arrives, for good.
+            if self.policy.conversations and not candidate.conversations:
+                raise ReloadRefusedError("it lists no conversation and the running one does")
             if candidate.registry.primary_unit() != boot_policy.registry.primary_unit():
                 raise RestartRequiredError("policy.units primary unit")
             if (candidate.units_declared, candidate._unit_workspace) != (

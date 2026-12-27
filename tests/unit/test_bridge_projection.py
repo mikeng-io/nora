@@ -102,7 +102,7 @@ persons = ["miles"]
 # literal is present so a template drift fails the test, not silently passes.
 _SIGNAL_ENABLED_LINE = (
     "enabled = true                   "
-    "# false with no other platform enabled refuses to start"
+    "# without SIGNAL_ACCOUNT its bridge waits, not set up"
 )
 
 _POLICY_GUILD = f"""\

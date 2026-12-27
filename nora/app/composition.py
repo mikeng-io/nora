@@ -78,6 +78,7 @@ from nora.app.otp import OtpService
 from nora.app.plugins import plugin_skill_dirs
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.proactive_poller import ProactivePoller
+from nora.app.revisions import warn_if_nothing_allowed
 from nora.app.social_expiry import StoryMediaExpiry
 from nora.app.social_perception import SocialPerception
 from nora.app.social_poller import SocialPoller
@@ -314,6 +315,7 @@ async def _compose_dependencies(
         semantic_clock=None if clock is wall_clock else clock, record=boot_config is not None)
     engine = _stores_backend.database.engine
     await reload_files.record_with(SqlRevisionStore(engine), boot_config=boot_config)  # before live
+    await warn_if_nothing_allowed(reload_files.policy, SqlRevisionStore(engine))
     _stores_managed = _stores_backend.managed
     access = _stores_backend.access
     persons_view = _stores_backend.persons_view

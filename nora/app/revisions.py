@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import socket
+import tomllib
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,10 +22,11 @@ from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.version import DEFAULT_MANIFEST_PATH
 from nora.instructions import Loaded
 from nora.obs.metrics import Metrics
+from nora.policy import Policy
 
 log = logging.getLogger("nora.app.revisions")
 
-__all__ = ["RevisionRecorder", "read_manifest"]
+__all__ = ["RevisionRecorder", "read_manifest", "warn_if_nothing_allowed"]
 
 #: How often `watch` looks for a hot reload. A reload is dated by the
 #: watcher's own scan time, so this bounds how late a row is WRITTEN, not how
@@ -53,6 +55,27 @@ class _Digested(Protocol):
 
 class _Doctrine(_Corpus, Protocol):
     def get(self, *, applies_to: str = "tag") -> _Digested: ...
+
+
+def _lists_rooms(content: str) -> bool:
+    try:
+        return bool(tomllib.loads(content).get("conversations"))
+    except ValueError:
+        return False
+
+
+async def warn_if_nothing_allowed(policy: Policy, store: SqlRevisionStore) -> None:
+    """A start that allows nothing is worth a line, the more so where rooms were allowed before."""
+    if policy.conversations:
+        return
+    said = ""
+    try:
+        if any(_lists_rooms(one) for one in await store.recorded_contents("policy.toml")):
+            said = (". An earlier policy.toml recorded here listed rooms: check this is the file "
+                    "you mean")
+    except Exception as exc:  # noqa: BLE001 — a warning never stops a start
+        said = f". Whether an earlier one listed rooms cannot be read ({type(exc).__name__})"
+    log.warning("policy.toml lists no conversation, so Nora answers no room%s", said)
 
 
 def read_manifest(path: Path) -> dict[str, str | None]:
