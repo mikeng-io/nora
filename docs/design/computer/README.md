@@ -43,7 +43,7 @@ becomes a method of the shell runtime.
   runs with those folders alone whose work may be used where it was asked for, and it cannot open
   another, so what it prints has no source but those. What it writes carries every room whose
   folder it had open, and is kept apart from what carries fewer: a copy opens no further than
-  what it was copied from. A pass over the unit writes with all of the unit's rooms for its source.
+  what it was copied from. A pass over the unit writes with every room it reads for its source.
   What is open in the browser belongs to the room it was opened for in the same way.
 - **A private DM has its own scope,** bound by its [direct room](../identity/direct-messages.md), and is never reachable
   from a group's computer.

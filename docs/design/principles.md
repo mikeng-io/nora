@@ -66,7 +66,7 @@ note, page and message asks one question before anything is shown:
 
 - Yes: it may be used. No, or not known: it reads as a record that does not exist.
 - In the one room it came from, a record may always be used, whoever is there. The people of the
-  unit are those its rooms allow by name, never whoever an open room lets in. A record without a source is used nowhere.
+  unit are those its rooms allow by name to look, never whoever an open room lets in. A record without a source is used nowhere.
 - When nobody is here, as when she thinks over what came in, she may use the rooms of one unit
   together, or one private chat with the rooms its identity is in; never a private chat with
   more. What she makes of it carries all of its sources.
