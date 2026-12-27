@@ -113,7 +113,7 @@
  },
  "nora/app/api.py": {
   "functions": {
-   "public_routes": 121
+   "public_routes": 122
   }
  },
  "nora/app/bridge_queue.py": {
@@ -150,7 +150,7 @@
  },
  "nora/app/public_door.py": {
   "functions": {
-   "_parts": 121
+   "_parts": 122
   }
  },
  "nora/app/social_poller.py": {
@@ -1112,7 +1112,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_managed_authority.py": {
-  "file_lines": 876
+  "file_lines": 873
  },
  "tests/unit/test_markdown.py": {
   "internal_docstrings": 2
@@ -1217,7 +1217,7 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_room_management.py": {
-  "file_lines": 902
+  "file_lines": 901
  },
  "tests/unit/test_routine_read.py": {
   "internal_docstrings": 3

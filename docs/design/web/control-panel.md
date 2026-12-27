@@ -96,7 +96,7 @@ day.
   without the credential.
 - **What happens in private rooms has no row**, neither a pass nor an act there. Its usage is one sum a month for all of them
   together, in no group's figure and in no day's, so the page does not show who talks with her privately or when.
-- **Of changes it holds only those of settings, connections and resources**, each for whoever may make such a change, and those
+- **Of changes it holds only those of settings, prices, connections and resources**, each for whoever may make such a change, and those
   of access as far as the reader [may read statements](../identity/access.md#reading-access). What a person chose or did for themselves, such as recognition, social reading, a
   link, a proof or a device, has no row for anybody, and neither has a suspension.
 - Where a trace viewer is named, a pass leads to it. Whoever follows needs their own way in there.
@@ -104,6 +104,15 @@ day.
 **Usage** adds up the [usage records](../obs/README.md#her-record-and-her-telemetry). What a provider did not tell is counted as
 not known and shown beside the sum. A model without a price reads *not priced*, and a sum with one in it says that it is
 not whole.
+
+A **price** is what a maker lists, which comes with each release, until whoever may manage settings sets another.
+Zero is one, for a plan that is paid by the month.
+
+- **It counts from now on or for every recorded call**, and taking it back lets the list price hold again, also for what was
+  used before. Cost is worked out when it is read, so nothing recorded changes with it.
+- **One model has one price**, by whatever names it answered.
+- **A model only private rooms used is not listed**, since its first row would tell that somebody just talked with her there.
+- The door carries the change out itself, since no start depends on a price.
 
 ## What it never shows
 

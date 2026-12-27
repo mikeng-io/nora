@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from nora.app.status_api import ByManagement
+from nora.app.status_api import ByManagement, managed_read
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -28,14 +28,10 @@ from nora.domain.api import (
     InvalidCursorError,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
-    Scope,
-    ScopeKind,
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.managed import OutcomeStatus
 from nora.infra.sql.usage import (
     KEPT,
     Did,
@@ -383,27 +379,8 @@ def usage_routes(
     anybody else is answered as if there were none."""
 
     async def _told(request: ReadRequest, source: str, page: Callable[[], Any]) -> Read[Any]:
-        observed_at, scope = reads.clock(), Scope(kind=ScopeKind.SELF)
-
-        async def _read(theirs: bool) -> Any:
-            return await page() if theirs else None
-
-        def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
-            return Read(outcome=outcome, payload=payload, observed_at=observed_at, source=source,
-                        scope=scope)
-
-        try:
-            outcome, found = await by_management(request.caller, _read)
-        except InvalidCursorError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
-            log.error("%s read unavailable: %s", source, type(exc).__name__)
-            return answer(ReadOutcome.UNAVAILABLE)
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return answer(ReadOutcome.UNAVAILABLE)
-        if found is None:
-            return answer(ReadOutcome.NOTHING_FOUND)
-        return answer(ReadOutcome.OK, found)
+        return await managed_read(request, source, page, by_management=by_management,
+                                  clock=reads.clock, log=log)
 
     async def _usage_page(request: ReadRequest) -> Read[Page[UsageItem]]:
         return await _told(request, "management.usage", lambda: reads.usage(request.params))

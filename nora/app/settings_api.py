@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from nora.app.status_api import ByManagement
+from nora.app.status_api import ByManagement, managed_read
 from nora.config_settings import SETTINGS, Reader, Setting, same
 from nora.domain.access_contract import Action
 from nora.domain.api import (
@@ -24,15 +24,11 @@ from nora.domain.api import (
     InvalidCursorError,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
-    Scope,
-    ScopeKind,
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.managed import OutcomeStatus
-from nora.infra.sql.setting_reads import Layer, Set, SettingChange, SqlSettingReads
+from nora.infra.sql.setting_reads import ConfigurationChange, Layer, Set, SqlSettingReads
 from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.people import Reach
 from nora.web.v1 import CollectionRoute, PersonRef
@@ -114,16 +110,27 @@ class DoctrineLayerItem(BaseModel):
     since: datetime = Field(description="When she loaded her doctrine last.")
 
 
+class SetRates(BaseModel):
+    """What was set as the price of a model: what a million tokens cost, as decimal numbers."""
+
+    currency: str
+    input: str
+    cached: str
+    output: str
+    since: datetime | None = Field(
+        description="From when it counts. Null: for every recorded call.")
+
+
 class ConfigurationChangeItem(BaseModel):
     """One change of how this Nora is set up."""
 
     model_config = ConfigDict(populate_by_name=True)
 
     id: str
-    change: Literal["setting"]
+    change: Literal["setting", "price"]
     subject: str = Field(description="What was changed, by its id. It may be there no more.")
-    before: SettingValue | None = Field(description="Null: nothing was set.")
-    after: SettingValue | None = Field(description="Null: it was set back.")
+    before: SettingValue | SetRates | None = Field(description="Null: nothing was set.")
+    after: SettingValue | SetRates | None = Field(description="Null: it was set back.")
     at: datetime
     by: PersonRef | None = Field(description="Null where it was done at the host.")
 
@@ -199,13 +206,11 @@ class DoorSettings:
             order="authority", complete=bool(found))
 
     async def changes(self, cursor: str | None, limit: int) -> Page[ConfigurationChangeItem]:
-        found = await self.record.setting_changes(limit=limit + 1, before=_before(cursor))
+        found = await self.record.configuration_changes(limit=limit + 1, before=_before(cursor))
         more, found = len(found) > limit, found[:limit]
         people = await self._people(one.by for one in found)
         return Page(
-            items=tuple(ConfigurationChangeItem(
-                id=_id_of(one), change="setting", subject=one.name, before=one.before,
-                after=one.after, at=one.at, by=people.get(one.by)) for one in found),
+            items=tuple(_change(one, people) for one in found),
             order="at desc", next_cursor=encode_cursor({
                 "v": 1, "at": found[-1].at.astimezone(UTC).isoformat(),
                 "o": found[-1].operation_id, "n": found[-1].name}) if more else None)
@@ -216,7 +221,15 @@ class DoorSettings:
         return {one: PersonRef(id=one, name=names.get(one)) for one in asked}
 
 
-def _id_of(one: SettingChange) -> str:
+def _change(
+    one: ConfigurationChange, people: Mapping[str | None, PersonRef],
+) -> ConfigurationChangeItem:
+    return ConfigurationChangeItem.model_validate({
+        "id": _id_of(one), "change": one.of, "subject": one.name, "before": one.before,
+        "after": one.after, "at": one.at, "by": people.get(one.by)})
+
+
+def _id_of(one: ConfigurationChange) -> str:
     """The operation's own id names who asked for it."""
     return hashlib.sha256(f"{one.operation_id}\n{one.name}".encode()).hexdigest()[:32]
 
@@ -246,28 +259,8 @@ def settings_routes(
     answered as if there were none."""
 
     async def _told(request: ReadRequest, source: str, page: Callable[[], Any]) -> Read[Any]:
-        observed_at, scope = reads.clock(), Scope(kind=ScopeKind.SELF)
-
-        async def _read(theirs: bool) -> Any:
-            return await page() if theirs else None
-
-        def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
-            told = outcome is not ReadOutcome.UNAVAILABLE
-            return Read(outcome=outcome, payload=payload, observed_at=observed_at, source=source,
-                        scope=scope, complete=told, failed_sources=() if told else (source,))
-
-        try:
-            outcome, found = await by_management(request.caller, _read)
-        except InvalidCursorError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
-            log.error("%s read unavailable: %s", source, type(exc).__name__)
-            return answer(ReadOutcome.UNAVAILABLE)
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return answer(ReadOutcome.UNAVAILABLE)
-        if found is None:
-            return answer(ReadOutcome.NOTHING_FOUND)
-        return answer(ReadOutcome.OK, found)
+        return await managed_read(request, source, page, by_management=by_management,
+                                  clock=reads.clock, log=log)
 
     async def _settings(request: ReadRequest) -> Read[Page[SettingItem]]:
         return await _told(request, "management.settings", reads.settings)
@@ -303,8 +296,8 @@ def settings_routes(
             stable_name="configuration_changes", item_name="configuration change",
             summary="List what was changed of how Nora is set up.",
             item_type=ConfigurationChangeItem, callers=people, list_handler=_changes, paged=True,
-            description="Each setting that was changed, from what to what, when and by whom, the "
-            "latest first; for whoever may manage settings, and nothing found for anybody else. "
-            "What was refused changed nothing and is not here.",
+            description="Each setting and price that was changed, from what to what, when and by "
+            "whom, the latest first; for whoever may manage settings, and nothing found for "
+            "anybody else. What was refused changed nothing and is not here.",
         ),
     )

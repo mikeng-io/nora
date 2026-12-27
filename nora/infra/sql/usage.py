@@ -25,6 +25,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.prices import ANSWERED, price_columns, price_of
 from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
 
 #: How long a call is kept: thirteen months, so that a month can be held against last year's.
@@ -49,8 +50,6 @@ _LONGEST_PASS = timedelta(days=1)
 _C, _P = MODEL_CALL.c, MODEL_PRICE.c
 _OUT, _ACT, _CLAIM = NORA_PASS_OUTPUT.c, NORA_ACT.c, GRAPH_STIMULUS_CLAIM.c
 _MILLION = 1_000_000
-#: What a call is told and priced by: the model that answered, else the one asked for.
-_ANSWERED = sa.func.coalesce(_C.served_model, _C.model)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,13 +69,6 @@ class Cost:
     currency: str
     listed: bool
     amount: Decimal
-
-
-@dataclass(frozen=True, slots=True)
-class HeldPrice:
-    price: Price
-    source: str
-    valid_from: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,41 +165,13 @@ class SqlUsage:
         latest = sa.select(MODEL_PRICE).distinct(_P.model).where(
             _P.source == "listed").order_by(_P.model, _P.valid_from.desc())
         async with self._engine.begin() as conn:
-            held = {row.model: _price(row) for row in (await conn.execute(latest)).all()}
-            new = [_columns(price) for price in prices if held.get(price.model) != price]
+            held = {row.model: price_of(row) for row in (await conn.execute(latest)).all()}
+            new = [price_columns(price) for price in prices if held.get(price.model) != price]
             if new:
                 await conn.execute(pg_insert(MODEL_PRICE).values(
                     source="listed", valid_from=sa.func.now(), **{
                         name: sa.bindparam(name) for name in new[0]}), new)
         return len(new)
-
-    async def set_price(self, price: Price, *, valid_from: datetime) -> None:
-        """Say what a model costs from `valid_from` until its next price, whatever is listed."""
-        columns = _columns(price)
-        async with self._engine.begin() as conn:
-            await conn.execute(pg_insert(MODEL_PRICE).values(
-                source="set", valid_from=valid_from, **columns,
-            ).on_conflict_do_update(
-                index_elements=[_P.model, _P.source, _P.valid_from], set_=columns))
-
-    async def unset_price(self, model: str) -> int:
-        """Take back every price that was set for a model; how many there were."""
-        async with self._engine.begin() as conn:
-            gone = await conn.execute(sa.delete(MODEL_PRICE).where(
-                _P.model == model, _P.source == "set"))
-        return gone.rowcount
-
-    async def prices(self) -> list[HeldPrice]:
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(sa.select(MODEL_PRICE).order_by(
-                _P.model, _P.source, _P.valid_from))).all()
-        return [HeldPrice(_price(row), row.source, row.valid_from) for row in rows]
-
-    async def meets_a_call(self, model: str) -> bool:
-        """Whether any recorded call goes by a name that a price of `model` is for."""
-        async with self._engine.connect() as conn:
-            names = (await conn.execute(sa.select(_ANSWERED).distinct())).scalars().all()
-        return any(same_model(name, {model}) for name in names)
 
     async def used(
         self, by: UsageBy, *, since: datetime, until: datetime, timezone: str,
@@ -216,7 +180,7 @@ class SqlUsage:
         """What the units' calls took between the two times, by one thing they have in common."""
         key: sa.ColumnElement[Any] = {
             "day": sa.cast(sa.cast(sa.func.timezone(timezone, _C.at), sa.Date), sa.Text),
-            "unit": _C.unit_key, "job": _C.job, "model": _ANSWERED}[by]
+            "unit": _C.unit_key, "job": _C.job, "model": ANSWERED}[by]
         found: dict[str, Used] = {}
         for value, used in await self._sums(
             key, _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
@@ -255,7 +219,7 @@ class SqlUsage:
         by_source = {source: {row.model for row in held if row.source == source}
                      for source in ("set", "listed")}
         names = (await conn.execute(
-            sa.select(_ANSWERED).select_from(MODEL_CALL).where(within).distinct())).scalars().all()
+            sa.select(ANSWERED).select_from(MODEL_CALL).where(within).distinct())).scalars().all()
         return sa.values(
             sa.column("name", sa.Text), sa.column("set", sa.Text), sa.column("listed", sa.Text),
             name="named",
@@ -289,7 +253,7 @@ class SqlUsage:
             sa.func.count().filter(price.c.model.is_(None)).label("without_price"),
             sa.func.count().filter(_C.served_model.is_(None)).label("without_served"),
             sa.func.sum(cost).label("cost"),
-        ).select_from(MODEL_CALL.outerjoin(named, named.c.name == _ANSWERED).outerjoin(
+        ).select_from(MODEL_CALL.outerjoin(named, named.c.name == ANSWERED).outerjoin(
             price, sa.true())).where(within).group_by("key", price.c.currency, price.c.source)
 
     async def unit_passes(
@@ -506,16 +470,6 @@ def _both(one: Used, other: Used) -> Used:
         at = cost.currency, cost.listed
         costs[at] = costs.get(at, Decimal(0)) + cost.amount
     return Used(**added, costs=tuple(sorted(Cost(*at, amount) for at, amount in costs.items())))
-
-
-def _columns(price: Price) -> dict[str, Any]:
-    return {"model": price.model, "currency": price.currency, "input_per_million": price.input,
-            "cached_per_million": price.cached, "output_per_million": price.output}
-
-
-def _price(row: Any) -> Price:
-    return Price(row.model, row.currency, row.input_per_million, row.cached_per_million,
-                 row.output_per_million)
 
 
 def _keys(found: dict[str, PassFacts]) -> list[tuple[str, str]]:

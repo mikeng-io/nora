@@ -27,7 +27,7 @@ from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
 from nora.domain.usage import ModelCall
-from nora.infra.sql.setting_reads import SettingChange
+from nora.infra.sql.setting_reads import ConfigurationChange
 from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
@@ -90,6 +90,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("files", "media", "marks"): "answers the whole list in one page",
     ("files", "references"): "answers the whole list in one page",
     ("management", "pass-counts"): "there is one, and it is the whole list",
+    ("management", "prices"): "answers the whole list in one page",
     ("management", "usage"): "answers in one page, false while something is left out of its sums",
     ("system", "tools"): "answers the whole list in one page",
     ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
@@ -469,10 +470,10 @@ async def _passes(env: dict[str, Any]) -> list[Page]:
 class _HeldChanges:
     """Three changes of one setting, the newest first, and those after a place among them."""
 
-    rows = tuple(SettingChange(f"generated-{n}", "llm.model", None, f"generated/{n}", None,
-                               ago(hours=n)) for n in (1, 2, 3))
+    rows = tuple(ConfigurationChange(f"generated-{n}", "setting", "llm.model", None,
+                                     f"generated/{n}", None, ago(hours=n)) for n in (1, 2, 3))
 
-    async def setting_changes(self, *, limit: int, before: Any = None) -> tuple[Any, ...]:
+    async def configuration_changes(self, *, limit: int, before: Any = None) -> tuple[Any, ...]:
         left = [r for r in self.rows
                 if before is None or (r.at, r.operation_id, r.name) < before]
         return tuple(left[:limit])
