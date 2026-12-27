@@ -21,6 +21,7 @@ from nora.calls.app.page_stream import (
     TO_PAGE,
     Ended,
     FromPage,
+    Stop,
     ToPage,
 )
 from nora.calls.app.pass_stream import (
@@ -126,6 +127,8 @@ class _NoCall(Exception):  # noqa: N818 — an answer, not a fault
 class _Page:
     def __init__(self, line: web.WebSocketResponse) -> None:
         self._line = line
+        self._playing = asyncio.Lock()
+        self._stops = 0
 
     async def messages(self) -> AsyncIterator[FromPage | bytes]:
         async for message in self._line:
@@ -141,12 +144,17 @@ class _Page:
                 return
 
     async def say(self, message: ToPage) -> None:
+        self._stops += isinstance(message, Stop)
         if not self._line.closed:
             await self._line.send_str(message.model_dump_json())
 
     async def play(self, sound: bytes) -> None:
-        for start in range(0, len(sound), _SOUND_BYTES):
-            if not self._line.closed:
+        """In order, also where the page takes it slowly; what a stop overtook is not sent."""
+        stops = self._stops
+        async with self._playing:
+            for start in range(0, len(sound), _SOUND_BYTES):
+                if self._line.closed or stops != self._stops:
+                    return
                 await self._line.send_bytes(sound[start:start + _SOUND_BYTES])
 
 

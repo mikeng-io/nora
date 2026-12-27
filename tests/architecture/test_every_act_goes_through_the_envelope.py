@@ -272,7 +272,7 @@ KNOWN_CALLS = {
      '_pass_on target.send_bytes': 1, '_pass_on target.send_str': 1},
  'calls/adapters/gemini.py': {
      'GeminiLive.connect self._session.ws_connect self._address': 1,
-     'GeminiLive.connect line.send': 1, '_Line._live self.send': 1, '_Line.give self.send': 1,
+     'GeminiLive.connect line.send': 1, '_Line._live self.send': 1, '_Line._answer self.send': 1,
      '_Line.send self._socket.send_json': 1, '_Line.tell self.send': 1},
  'calls/adapters/host.py': {
      'CallHost._call self._session.ws_connect self._url': 1, '_Page.play self._line.send_bytes': 1,

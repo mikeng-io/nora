@@ -15,8 +15,8 @@ _WORD_END = re.compile(r"[^\w]|[\u3400-\u9fff]")
 #: and a pause. Measured on her Cantonese; what she says slowly takes up to `_SLOW` as long.
 _HAN, _DIGIT, _LETTER, _PAUSE = 0.2, 0.3, 0.065, 0.2
 _SLOW = 1.4
-#: Words cover no more sound than this many times what they take to say, and a second.
-_MOST = 4
+#: Sound that came before its words is covered by them only so far beyond what they take to say.
+_BEYOND = 2 * SECOND
 _KINDS = ((re.compile(r"[\u3400-\u9fff]"), _HAN), (re.compile(r"\d"), _DIGIT),
           (re.compile(r"[^\W\d\u3400-\u9fff]"), _LETTER), (re.compile(r"[^\w\s]"), _PAUSE))
 
@@ -65,9 +65,8 @@ class HerLine:
         what it takes to say them: a sentence's words may all come ahead of its sound."""
         if self._unread:
             came, self.read = self._unread.popleft()
-            length = spoken_length(self.read)
-            self._covered = max(
-                self._covered, int(_SLOW * length), min(came, _MOST * length + SECOND))
+            length = int(_SLOW * spoken_length(self.read))
+            self._covered = max(self._covered, length, min(came, length + _BEYOND))
 
     def may_play(self, now: float) -> bytes:
         """The sound that may be heard now."""

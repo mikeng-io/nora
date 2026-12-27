@@ -152,7 +152,7 @@ async def test_a_call_opens_and_both_lines_reach_the_page_and_the_record(call):
 
 async def test_sound_runs_no_further_than_a_short_way_ahead_of_words_that_were_read(call):
     call.held.reads = False
-    await call.says(_sound(10), NoraSaid("Well, here is what I found."))
+    await call.says(_sound(10), NoraSaid(SENTENCE * 2))
     assert call.page.sound == 3 * SECOND
     call.held.come.put_nowait(Read(line=call.written("said")[-1].line))
     await call.settle()
@@ -389,7 +389,7 @@ async def test_a_quiet_call_says_so_and_ends_and_a_press_keeps_it(call):
 
 
 async def test_a_waiting_request_or_her_own_long_answer_is_not_quiet(call):
-    await call.says(_sound(40), NoraSaid("A long story. " * 12), TurnOver())
+    await call.says(_sound(40), NoraSaid("A long story. " * 30), TurnOver())
     await call.passes(35)
     assert not call.shown("quiet")
     await call.says(ToolAsked("f1", "call_request", {"request": "Find a hotel"}))

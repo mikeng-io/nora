@@ -7,7 +7,7 @@ import asyncio
 import base64
 import json
 import logging
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -101,6 +101,9 @@ class GeminiLive:
 class _Line:
     def __init__(self, socket: aiohttp.ClientWebSocketResponse) -> None:
         self._socket = socket
+        #: What she asked for in each turn, and the answers there are to it by now.
+        self._asked: list[dict[str, dict[str, Any] | None]] = []
+        self._same_turn = False
 
     async def send(self, message: Mapping[str, Any]) -> None:
         try:
@@ -124,7 +127,17 @@ class _Line:
 
     async def events(self) -> AsyncIterator[SpeechEvent]:
         async for told in self._told():
-            for event in read(told):
+            events = read(told)
+            for event in events:
+                if isinstance(event, ToolAsked):
+                    if not (self._same_turn and self._asked):
+                        self._asked.append({})
+                    self._asked[-1][event.id], self._same_turn = None, True
+            for event in events:
+                if isinstance(event, ToolsDropped):
+                    await self._dropped(event.ids)
+                elif isinstance(event, TurnOver):
+                    self._same_turn = False
                 yield event
         log.info("the speech model closed the line: %s", self._socket.close_code)
 
@@ -143,8 +156,25 @@ class _Line:
             "turns": [{"role": "user", "parts": [{"text": text}]}], "turnComplete": answer}})
 
     async def give(self, asked: ToolAsked, answer: str) -> None:
-        await self.send({"toolResponse": {"functionResponses": [
-            {"id": asked.id, "name": asked.name, "response": {"result": answer}}]}})
+        """The model goes on once for each message of answers, so what it asked for together is
+        answered together: else it says the same twice."""
+        for together in self._asked:
+            if asked.id in together:
+                together[asked.id] = {
+                    "id": asked.id, "name": asked.name, "response": {"result": answer}}
+        await self._answer()
+
+    async def _dropped(self, ids: Collection[str]) -> None:
+        for together in self._asked:
+            for each in ids:
+                together.pop(each, None)
+        await self._answer()
+
+    async def _answer(self) -> None:
+        ready = [one for one in self._asked if None not in one.values()]
+        self._asked = [one for one in self._asked if None in one.values()]
+        for together in filter(None, ready):
+            await self.send({"toolResponse": {"functionResponses": list(together.values())}})
 
 
 def read(told: Mapping[str, Any]) -> list[SpeechEvent]:
