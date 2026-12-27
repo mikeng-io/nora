@@ -460,6 +460,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
+);
 ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
 ADD CONSTRAINT activity_event_pkey PRIMARY KEY (id);
@@ -866,6 +867,7 @@ ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
 ADD CONSTRAINT self_tension_pkey PRIMARY KEY (id);
 ADD CONSTRAINT setting_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id) ON DELETE RESTRICT;
 ADD CONSTRAINT setting_pkey PRIMARY KEY (name);
+ADD CONSTRAINT setting_request_pkey PRIMARY KEY (person_id, id);
 ADD CONSTRAINT small_copy_pkey PRIMARY KEY (original_sha256);
 ADD CONSTRAINT social_item_count_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_pkey PRIMARY KEY (id);
@@ -1406,6 +1408,7 @@ ALTER TABLE ONLY public.row_history
 ALTER TABLE ONLY public.self_tension
 ALTER TABLE ONLY public.setting
 ALTER TABLE ONLY public.setting
+ALTER TABLE ONLY public.setting_request
 ALTER TABLE ONLY public.small_copy
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
@@ -2424,6 +2427,8 @@ CONSTRAINT ck_self_tension_says_what_it_would CHECK ((length(btrim(would_have_sa
 CONSTRAINT ck_self_tension_source CHECK ((source = ANY (ARRAY['lesson'::text, 'skill'::text])))
 CONSTRAINT ck_setting_name CHECK ((btrim(name) <> ''::text)),
 CONSTRAINT ck_setting_one_value CHECK ((num_nonnulls(text_value, number_value, flag_value) = 1))
+CONSTRAINT ck_setting_request_refusal CHECK (((refusal IS NOT NULL) = (state = 'refused'::text))),
+CONSTRAINT ck_setting_request_state CHECK ((state = ANY (ARRAY['asked'::text, 'taken'::text, 'complete'::text, 'refused'::text, 'denied'::text, 'undone'::text])))
 CONSTRAINT ck_small_copy_attempts CHECK ((attempts >= 0)),
 CONSTRAINT ck_small_copy_measured CHECK (((small_sha256 IS NULL) OR ((width > 0) AND (height > 0) AND (original_width > 0) AND (original_height > 0)))),
 CONSTRAINT ck_small_copy_names_its_bytes CHECK (((state = 'failed'::text) = (small_sha256 IS NULL))),
@@ -2812,7 +2817,7 @@ CREATE INDEX idx_graph_media_revocation_owner ON public.graph_media_revocation U
 CREATE INDEX idx_graph_replay_ready_input_order ON public.graph_replay_ready_input USING btree (unit, event_time, graph_id);
 CREATE INDEX idx_graph_replay_receipt_input_parent ON public.graph_replay_receipt_input USING btree (unit, pass_id);
 CREATE INDEX idx_graph_search_embedding_256 ON public.graph_search USING hnsw (((public.subvector(embedding, 1, 256))::public.halfvec(256)) public.halfvec_cosine_ops);
-CREATE INDEX idx_graph_search_lexical_room_time ON public.graph_search USING btree (unit, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at) WHERE (table_name IS NOT NULL);
+CREATE INDEX idx_graph_search_lexical_room_time ON public.graph_search USING btree (unit, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at, origin_room, table_name) WHERE (table_name IS NOT NULL);
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);
 CREATE INDEX idx_graph_search_vector_room_time ON public.graph_search USING btree (unit, embedding_model, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at) WHERE (embedding IS NOT NULL);
@@ -2973,6 +2978,7 @@ CREATE INDEX idx_room_roster_room_observed ON public.room_roster USING btree (pl
 CREATE INDEX idx_row_history_key ON public.row_history USING btree (table_name, row_key, recorded_at);
 CREATE INDEX idx_row_history_table_recorded ON public.row_history USING btree (table_name, recorded_at);
 CREATE INDEX idx_self_tension_unit ON public.self_tension USING btree (unit, written_at);
+CREATE INDEX idx_setting_request_open ON public.setting_request USING btree (asked_at) WHERE (state = ANY (ARRAY['asked'::text, 'taken'::text]));
 CREATE INDEX idx_small_copy_small ON public.small_copy USING btree (small_sha256);
 CREATE INDEX idx_social_item_count_item ON public.social_item_count USING btree (network, item_id, recorded_at);
 CREATE INDEX idx_social_item_person ON public.social_item USING btree (network, person, taken_at);
@@ -3203,6 +3209,7 @@ CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
 CREATE TABLE public.self_tension (
 CREATE TABLE public.setting (
+CREATE TABLE public.setting_request (
 CREATE TABLE public.small_copy (
 CREATE TABLE public.social_item (
 CREATE TABLE public.social_item_count (
@@ -4866,6 +4873,7 @@ as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 as_of_ms bigint NOT NULL,
 asked_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+asked_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 asker text NOT NULL,
 assembled_sha256 text,
 asserted_at bigint NOT NULL,
@@ -5865,6 +5873,7 @@ id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
 id uuid NOT NULL,
+id uuid NOT NULL,
 idempotency_key text,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
 identities text[] DEFAULT '{}'::text[] NOT NULL,
@@ -6347,6 +6356,7 @@ name text NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
+name text NOT NULL,
 name text,
 name text,
 name text,
@@ -6807,6 +6817,7 @@ person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
 person_id text NOT NULL,
+person_id text NOT NULL,
 person_id text,
 person_id text,
 person_id text,
@@ -7105,6 +7116,7 @@ recurrence_interval integer DEFAULT 1 NOT NULL,
 recurrence_tz text,
 recurrence_until timestamp with time zone,
 ref text CONSTRAINT signal_ref_not_null NOT NULL,
+refusal jsonb,
 refusal_detail text,
 refusal_reason text,
 registered boolean NOT NULL,
@@ -7577,6 +7589,7 @@ sealed_data_key bytea NOT NULL,
 sealed_value bytea NOT NULL,
 seconds double precision,
 seconds integer NOT NULL,
+seen jsonb,
 seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 seen_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -7617,6 +7630,7 @@ sessions jsonb NOT NULL
 set_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 set_by text NOT NULL,
 set_by text NOT NULL,
+settings jsonb,
 settled timestamp with time zone,
 settled_at bigint,
 settled_at timestamp with time zone,
@@ -7740,6 +7754,7 @@ started_ts bigint NOT NULL,
 state jsonb NOT NULL,
 state text CONSTRAINT entity_state_not_null1 NOT NULL,
 state text DEFAULT 'active'::text NOT NULL,
+state text DEFAULT 'asked'::text NOT NULL,
 state text DEFAULT 'asked'::text NOT NULL,
 state text DEFAULT 'bound'::text NOT NULL,
 state text DEFAULT 'candidate'::text NOT NULL,
@@ -8313,6 +8328,7 @@ valid_to_ms bigint NOT NULL,
 valid_to_ms bigint NOT NULL,
 valid_to_ms bigint NOT NULL,
 valid_until bigint,
+value jsonb,
 value text NOT NULL,
 value text,
 vector public.vector(128) NOT NULL,

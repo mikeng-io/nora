@@ -23,7 +23,7 @@ from nora.memory.adapters.query_engine_member import (
     member_scope,
 )
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, _rooms
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.read_turns import ReadTurns
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
@@ -112,7 +112,7 @@ class SqlGraphQueryEngine:
             if target.room is None:
                 raise RetrievalUnavailableError("reading_room_unavailable")
             aliases = (
-                (scope.search_rooms or frozenset()) if scope.whole_unit else _rooms(target.room)
+                (scope.search_rooms or frozenset()) if scope.whole_unit else target.room.references
             )
             authority = _Audience(self._access.access, target, scope, dm_rooms, aliases, room)
             async with _read_snapshot(self._engine, consume_bound=consume_request_snapshot) as conn:
@@ -218,7 +218,9 @@ class SqlGraphQueryEngine:
             target, scope, rooms = await self._access.authority(room, frozenset(), time.system_at)
         if target.room is None or scope.unit != unit:
             raise RetrievalUnavailableError("reading_room_unavailable")
-        aliases = (scope.search_rooms or frozenset()) if scope.whole_unit else _rooms(target.room)
+        aliases = target.room.references
+        if scope.whole_unit:
+            aliases = scope.search_rooms or frozenset()
         audience = _Audience(self._access.access, target, scope, rooms, aliases, room)
         async with _read_snapshot(self._engine, transaction) as conn:
             session = SqlGraphRead(conn, unit, "audience", time, budget, deadline, audience)

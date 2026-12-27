@@ -364,6 +364,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "registry_rows.py",
         "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
         "features.py", "relinks.py", "room_names.py", "room_roster.py", "setup_reads.py",
+        "setting_reads.py", "setting_requests.py",
         "snapshot_at.py", "social_choice_store.py", "social_stream.py", "spoken_lines.py",
         "stimuli.py",
         "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",

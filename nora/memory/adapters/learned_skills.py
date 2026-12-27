@@ -54,7 +54,8 @@ class SqlLearnedSkills:
         async with self._reads.open_mechanical(scope.unit, GraphReadTime(now), _BUDGET) as probe:
             if not await any_live_skill(probe._conn, scope.unit):
                 return []  # most units hold none: no audience read for them
-        room = ReadingRoom(scope.platform, scope.conversation_id, expected_unit=scope.unit)
+        room = ReadingRoom(
+            scope.platform, scope.conversation_id, scope.live, expected_unit=scope.unit)
         async with self._reads.open_audience(
             room, frozenset(), GraphReadTime(now), _BUDGET,
         ) as session:

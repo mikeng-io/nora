@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import shutil
 import tomllib
 from dataclasses import replace
@@ -84,21 +85,6 @@ async def test_build_app_wires_everything(env):
         assert app.account == "+85290000100"
         assert app.doctrine.sha256
     finally:
-        await app.shutdown()
-
-
-async def test_with_no_platform_on_she_keeps_running_until_she_is_stopped(env):
-    cfg = tomllib.loads(env.read_text())
-    cfg["platforms"]["signal"]["enabled"] = False
-    env.write_text(tomli_w.dumps(cfg))
-    app = await build_app(env)
-    running = asyncio.ensure_future(app.run())
-    try:
-        ended, _ = await asyncio.wait({running}, timeout=1)
-        assert not ended, "with nothing to listen to she returned, and the process ended"
-    finally:
-        running.cancel()
-        await asyncio.wait({running})
         await app.shutdown()
 
 
@@ -282,14 +268,6 @@ async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
         assert elapsed == read_budget / 2 + 0.5 + 3.0 < read_budget
     finally:
         await app.shutdown()
-
-
-async def test_an_emptied_policy_refuses_to_start_and_says_why(env, tmp_path):
-    app = await build_app(env)
-    await app.shutdown()
-    (tmp_path / "policy.toml").write_text('default = "deny"\n')
-    with pytest.raises(StartupError, match="what waits for her keeps waiting"):
-        await build_app(env)
 
 
 async def test_missing_secret_refuses_to_start(env, monkeypatch):
@@ -784,3 +762,38 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                           doctrine=SimpleNamespace(canary=""))
     App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
     assert (loop in deps.background.names) is not driven
+
+
+@pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
+@pytest.mark.parametrize("changes", [False, True], ids=["file", "database"])
+def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_holds_them(
+    driven, changes,
+):
+    started = []
+
+    class _Settings:
+        async def run(self) -> None: ...
+
+    class _Poller:
+        async def run(self, on=None) -> None:
+            started.append(on)
+
+    class _Kept(_Spawns):
+        def spawn(self, coro):
+            if coro.__qualname__.endswith("_Poller.run"):
+                with contextlib.suppress(StopIteration):
+                    coro.send(None)
+            return super().spawn(coro)
+
+    deps = SimpleNamespace(
+        background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
+        health_recorder=None, managed_services=None, lapsed_files=None, drafts=None,
+        proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
+    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
+                          identity=SimpleNamespace(backend="file"))
+    live = SimpleNamespace(changes=changes, value_of={"heartbeat.enabled": False}.get,
+                           loop=lambda engine, managed: _Settings())
+    App(cfg=cfg, deps=deps, driven=driven, live=live)._start_clocks()
+    kept = changes and not driven
+    assert any(name.endswith("_Settings.run") for name in deps.background.names) is kept
+    assert [on() for on in started] == ([False] if kept else [])

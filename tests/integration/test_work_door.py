@@ -19,10 +19,12 @@ import tomli_w
 import nora
 from nora.__main__ import build_app
 from nora.app.bridge_reader import record_intake_event
+from nora.app.settings import import_settings
 from nora.app.startup import StartupError
 from nora.domain.computer import computer_unit_scope
 from nora.domain.work_nudges import WorkKind
 from nora.infra.computer import code_interpreter
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.work_nudges import nudges_of
 from nora.people import OPERATOR_TOKEN_ENV
 from nora.platform.bridge.intake import IntakeSettings
@@ -252,6 +254,17 @@ async def test_it_refuses_the_computer_of_home_whose_jobs_live_in_one_process(ma
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", "generated")
     with pytest.raises(StartupError, match=r"\[computer\] enabled is true"):
         async with make(computer={"enabled": True}).door():
+            pass
+
+
+async def test_it_refuses_settings_that_nobody_there_would_carry_a_change_of_out(make):
+    world = make()
+    engine = create_sql_engine(world.database_url)
+    await import_settings(engine, world.config, operation_id="generated-import", actor="ash")
+    await engine.dispose()
+    door = make(settings={"source": "database"}).door()
+    with pytest.raises(StartupError, match="the work door starts none"):
+        async with door:
             pass
 
 

@@ -23,6 +23,8 @@ from nora.app.management_routes import management_routes, who_connects
 from nora.app.own_credential_api import own_credentials_route
 from nora.app.queues_api import queues_route
 from nora.app.relink_api import relink_operations_route
+from nora.app.settings_api import DoorSettings, manages_settings
+from nora.app.settings_operations_api import setting_operations_route
 from nora.app.setup_api import Setup
 from nora.app.status_api import RecordedHealth
 from nora.calls import DoorCalls, call_offers_route
@@ -347,8 +349,7 @@ def public_routes(
     *,
     bindings: BindingStore, sessions: SessionAuthority,
     documents: DocumentStore | None = None,
-    topology: TopologySource | None = None,
-    authority: AuthorityService | None = None,
+    topology: TopologySource | None = None, authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
     server_label: Callable[[str, str], str] | None = None,
     unit_label: Callable[[str], str] = readable_key,
@@ -377,6 +378,7 @@ def public_routes(
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
+    settings: DoorSettings | None = None,
     offers: OfferReads | None = None, connections: Connections | None = None,
     gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
@@ -455,7 +457,7 @@ def public_routes(
         server_label=server_label, unit_label=unit_label, statement_reads=statement_reads,
         statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
-        recognition=recognition, social=social, setup=setup, features=features,
+        recognition=recognition, social=social, setup=setup, features=features, settings=settings,
         connections=connections)
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
@@ -538,11 +540,12 @@ def _member_graph_routes(
     return routes
 
 
-def _looked_after(
-    relinks: SqlRelinks | None, features: SqlFeatures | None, connections: Connections | None,
+def _instance_operations(
+    relinks: SqlRelinks | None, features: SqlFeatures | None, settings: DoorSettings | None,
+    connections: Connections | None,
     topology: TopologySource, authority: AuthorityService, fresh_proof: FreshProofCheck,
 ) -> list[OperationRoute]:
-    """What only whoever looks after the primary unit, or manages credentials, may do."""
+    """What only whoever looks after the primary unit, or manages settings or credentials, may."""
     theirs = functools.partial(read_by_management, topology=topology, authority=authority,
                                manages=looks_after_primary)
     routes = []
@@ -555,6 +558,12 @@ def _looked_after(
     if connections is not None:
         routes.append(connection_operations_route(
             connections, who=who_connects(topology, authority), fresh_proof=fresh_proof))
+    if settings is not None:
+        routes.append(setting_operations_route(
+            settings.requests, at_host=settings.at_host, fresh_proof=fresh_proof,
+            by_management=functools.partial(
+                read_by_management, topology=topology, authority=authority,
+                manages=manages_settings)))
     return routes
 
 
@@ -590,7 +599,8 @@ def public_operations(
     drafts: Drafts | None = None, cards_on: bool = False,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
     relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
-    connections: Connections | None = None) -> tuple[OperationRoute, ...]:
+    settings: DoorSettings | None = None, connections: Connections | None = None,
+) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
     `transcript`, `screen`, one with files without `sent_files`, a pick until `cards_on`."""
@@ -613,7 +623,8 @@ def public_operations(
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
         if topology is not None and authority is not None:
-            routes += _looked_after(relinks, features, connections, topology, authority, fresh)
+            routes += _instance_operations(
+                relinks, features, settings, connections, topology, authority, fresh)
     elif notifications is not None:
         raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
     intake = (memory_operations, claims, thread_stops, thread_graph)

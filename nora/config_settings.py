@@ -11,17 +11,19 @@ import copy
 import logging
 import math
 import tomllib
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cache, cached_property
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args, get_origin
+from zoneinfo import available_timezones
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, ValidationInfo
 
 from nora import secret
 from nora.config_models import BEDROCK, REASONING_EFFORTS, ProviderConfig
+from nora.config_settings_words import WORDS, Language, Words
 
 if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
@@ -57,18 +59,51 @@ def same(one: Value | None, other: Value | None) -> bool:
     return isinstance(one, bool) is isinstance(other, bool) and one == other
 
 
+#: A process of its own that reads the settings at its start.
+Reader = Literal["position_collector", "public_door"]
+#: Longer than any name of a model, a voice or a zone.
+LONGEST_TEXT = 200
+
+
+def _at(cfg: Config, path: tuple[str, ...]) -> Value | None:
+    found: Any = cfg
+    for part in path:
+        found = getattr(found, part) if found is not None else None
+    value: Value | None = found
+    return value
+
+
+@cache
+def _time_zones() -> tuple[str, ...]:
+    return tuple(sorted(available_timezones()))
+
+
 @dataclass(frozen=True)
 class Setting:
-    """One declared setting. `shut` is given where it guards something: the value that keeps that
-    shut, which holds while the stored one is not allowed. Else the default holds then."""
+    """One declared setting; what people are told of it is in `config_settings_words`. `shut` is
+    given where it guards something: the value that keeps that shut, which holds while the stored
+    one is not allowed. Else the default holds then."""
 
     name: str
-    says: str
-    area: str
+    owner: str
+    #: The question it stands under: how she thinks, what she may do, when she speaks unasked.
+    area: Literal["thinks", "does", "speaks", "keeps"]
+    #: `at_once` only where the running Nora asks `LiveSettings` for it each time.
     applies: Literal["at_once", "next_start"] = "next_start"
     shut: Value | None = None
     #: For a text whose closed set the config model does not hold.
-    one_of: tuple[str, ...] = ()
+    one_of: Callable[[], tuple[str, ...]] | None = None
+    #: What there is more of the further up its value is.
+    more: Literal["costs", "reaches", "keeps"] | None = None
+    #: The other processes whose work goes by it, each from its own start. One that only shows it,
+    #: as the public door shows her models, is not named.
+    readers: tuple[Reader, ...] = ()
+    #: The key of the file that does its work while it is empty.
+    falls_to: str = ""
+
+    @property
+    def words(self) -> Mapping[Language, Words]:
+        return WORDS[self.name]
 
     @property
     def path(self) -> tuple[str, ...]:
@@ -99,7 +134,9 @@ class Setting:
     @property
     def choices(self) -> tuple[str, ...]:
         kind = self._found[0].annotation
-        return get_args(kind) if get_origin(kind) is Literal else self.one_of
+        if get_origin(kind) is Literal:
+            return get_args(kind)
+        return () if self.one_of is None else self.one_of()
 
     @property
     def kind(self) -> Literal["text", "number", "flag"]:
@@ -114,6 +151,33 @@ class Setting:
         return {name: getattr(limit, name) for limit in self._found[0].metadata
                 for name in ("ge", "gt", "le", "lt") if hasattr(limit, name)}
 
+    @property
+    def whole(self) -> bool:
+        """Whether a number has to be a whole one."""
+        return self._found[0].annotation is int
+
+    def of(self, cfg: Config) -> Value | None:
+        """What holds in a configuration that was built."""
+        found = _at(cfg, self.path)
+        return self.unset(cfg) if found is None or (found == "" and self.falls_to) else found
+
+    def unset(self, cfg: Config) -> Value | None:
+        """What holds while it is not set."""
+        return (_at(cfg, tuple(self.falls_to.split("."))) if self.falls_to else None
+                ) or self.default
+
+    def allows(self, value: Value) -> bool:
+        """Whether this release takes the value by itself, its bounds included."""
+        field = self._found[0]
+        kind: Any = field.annotation
+        if field.metadata:
+            kind = Annotated[(kind, *field.metadata)]
+        try:
+            TypeAdapter(kind).validate_python(value)
+        except ValidationError:
+            return False
+        return self.takes(value)
+
     def takes(self, value: Value) -> bool:
         """Whether the value is of its kind and choices. `build` checks the rest."""
         if self.kind == "flag":
@@ -122,8 +186,9 @@ class Setting:
             return (isinstance(value, int | float) and not isinstance(value, bool)
                     and math.isfinite(value))
         return (isinstance(value, str) and value.isprintable()
+                and value == value.strip() and len(value) <= LONGEST_TEXT
                 and (not self.choices or value in self.choices)
-                and (self.default is not None or bool(value.strip())))
+                and (bool(value) or (self.default is not None and not self.falls_to)))
 
     def in_file(self, data: Mapping[str, Any]) -> Any:
         """What the file says, read as the config model reads it; None where it says nothing."""
@@ -132,6 +197,8 @@ class Setting:
             if not isinstance(found, dict) or part not in found:
                 return None
             found = found[part]
+        if found == "" and self.falls_to:
+            return None
         try:
             kind: Any = self._found[0].annotation
             return TypeAdapter(kind).validate_python(found)
@@ -140,25 +207,25 @@ class Setting:
 
 
 _DECLARED = (
-    Setting("llm.provider", "The provider of her main model, one of those config.toml names",
-            "agent"),
-    Setting("llm.model", "Her main model", "agent"),
-    Setting("llm.reasoning_effort", "How much she thinks before she answers", "agent",
-            one_of=REASONING_EFFORTS),
-    Setting("cognition.timezone", "The time zone she lives in", "cognition"),
-    Setting("cognition.quiet_seconds", "How long a room is quiet before she reflects on it",
-            "cognition"),
-    Setting("heartbeat.enabled", "Whether she speaks up by herself when something is due",
-            "agent"),
-    Setting("search.enabled", "Whether she searches the web", "agent"),
-    Setting("search.provider", "The service she searches the web with", "agent"),
-    Setting("social.enabled", "Whether she reads social networks", "social"),
-    Setting("presence.enabled", "Whether she follows where members are", "presence", shut=False),
-    Setting("media.describe.image.model", "The model that reads pictures for her", "media"),
-    Setting("image_gen.enabled", "Whether she makes pictures", "media"),
-    Setting("speech.stt.enabled", "Whether she turns voice notes into text", "voice"),
-    Setting("speech.tts.enabled", "Whether she speaks in voice channels", "voice"),
-    Setting("speech.tts.voice", "The voice she speaks with", "voice"),
+    Setting("llm.provider", "agent", "thinks"),
+    Setting("llm.model", "agent", "thinks", more="costs"),
+    Setting("llm.reasoning_effort", "agent", "thinks", one_of=lambda: REASONING_EFFORTS,
+            more="costs"),
+    Setting("media.describe.image.model", "media", "thinks", more="costs",
+            falls_to="media.vision_model"),
+    Setting("cognition.quiet_seconds", "cognition", "thinks"),
+    Setting("cognition.timezone", "cognition", "thinks", one_of=_time_zones,
+            readers=("public_door",)),
+    Setting("search.enabled", "agent", "does", more="costs"),
+    Setting("search.provider", "agent", "does"),
+    Setting("image_gen.enabled", "media", "does", more="costs"),
+    Setting("social.enabled", "social", "does", more="keeps"),
+    Setting("presence.enabled", "presence", "does", shut=False, more="keeps",
+            readers=("position_collector", "public_door")),
+    Setting("speech.stt.enabled", "voice", "does", more="costs"),
+    Setting("speech.tts.enabled", "voice", "does", more="costs"),
+    Setting("speech.tts.voice", "voice", "does"),
+    Setting("heartbeat.enabled", "agent", "speaks", applies="at_once", more="reaches"),
 )
 #: Every declared setting, by name.
 SETTINGS: Mapping[str, Setting] = MappingProxyType({one.name: one for one in _DECLARED})

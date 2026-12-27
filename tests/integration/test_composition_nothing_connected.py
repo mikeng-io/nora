@@ -1,12 +1,15 @@
 """The root builds Nora with nothing connected: well on a first set-up, and not quiet about an
 installation that had something."""
 
-# ruff: noqa: F811 — `cfg` is the shared composition fixture, imported below
+# ruff: noqa: F811 — `cfg` and `env` are shared fixtures, imported below
+import asyncio
 import time
+import tomllib
 
 import pytest
+import tomli_w
 
-from nora.__main__ import App
+from nora.__main__ import App, StartupError, build_app
 from nora.app.composition import build_dependencies
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
@@ -16,6 +19,7 @@ from nora.policy import PolicyError
 from nora.web.v1.services import issue_service_credential
 from tests.builders import override_config
 from tests.test_composition import cfg, owned_dependencies  # noqa: F401
+from tests.test_main import env as env
 
 
 async def test_nora_starts_with_nothing_connected_and_is_well(cfg, tmp_path, aiohttp_client):
@@ -102,3 +106,26 @@ async def test_a_start_that_allows_nothing_warns_and_says_when_rooms_were_allowe
     (said,) = [r.getMessage() for r in caplog.records
                if r.levelname == "WARNING" and "lists no conversation" in r.getMessage()]
     assert ("listed rooms" in said) is had_rooms
+
+
+async def test_with_no_platform_on_she_keeps_running_until_she_is_stopped(env):
+    cfg = tomllib.loads(env.read_text())
+    cfg["platforms"]["signal"]["enabled"] = False
+    env.write_text(tomli_w.dumps(cfg))
+    app = await build_app(env)
+    running = asyncio.ensure_future(app.run())
+    try:
+        ended, _ = await asyncio.wait({running}, timeout=1)
+        assert not ended, "with nothing to listen to she returned, and the process ended"
+    finally:
+        running.cancel()
+        await asyncio.wait({running})
+        await app.shutdown()
+
+
+async def test_an_emptied_policy_refuses_to_start_and_says_why(env, tmp_path):
+    app = await build_app(env)
+    await app.shutdown()
+    (tmp_path / "policy.toml").write_text('default = "deny"\n')
+    with pytest.raises(StartupError, match="what waits for her keeps waiting"):
+        await build_app(env)

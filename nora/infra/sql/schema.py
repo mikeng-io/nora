@@ -3019,7 +3019,8 @@ IDX_CONFIG_REVISION_FILE_LOADED = sa.Index(
     CONFIG_REVISION.c.file, CONFIG_REVISION.c.loaded_at,
 )
 
-# Bind each process start to its code version, including packaged skills.
+# Bind each process start to its code version, including packaged skills, and to the declared
+# settings it ran with, by name: NULL where it did not say.
 DEPLOY_REVISION = sa.Table(
     "deploy_revision",
     METADATA,
@@ -3027,11 +3028,10 @@ DEPLOY_REVISION = sa.Table(
     sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("manifest_status", sa.Text, nullable=False),
     sa.Column("version", sa.Text, nullable=True),
-    sa.Column("git_sha", sa.Text, nullable=True),
-    sa.Column("built_at", sa.Text, nullable=True),
+    sa.Column("git_sha", sa.Text, nullable=True), sa.Column("built_at", sa.Text, nullable=True),
     sa.Column("image_id", sa.Text, nullable=True),
-    sa.Column("hostname", sa.Text, nullable=False, server_default=""),
-    _recorded_at(),
+    sa.Column("hostname", sa.Text, nullable=False, server_default=""), _recorded_at(),
+    sa.Column("settings", pg.JSONB(none_as_null=True), nullable=True),
     sa.CheckConstraint(
         "manifest_status IN ('ok', 'absent', 'unreadable')",
         name="deploy_revision_manifest_status_check",

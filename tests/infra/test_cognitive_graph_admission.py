@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.agent.egress import LeakGuard
 from nora.doctrine.loader import Doctrine
 from nora.domain import graph_registration
+from nora.domain.lineage import ROW, Lineage, LiveRoom, message
 from nora.domain.models import PersonRef
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
@@ -705,6 +706,7 @@ async def test_a_verdict_keeps_the_limits_of_what_closed_it(scenario):
     from tests.infra.test_retrieval_scope import (
         AT,
         BOUNDS,
+        OTHER,
         OTHER_ROOM,
         PERSON,
         READ,
@@ -721,7 +723,12 @@ async def test_a_verdict_keeps_the_limits_of_what_closed_it(scenario):
     )
     await _health(scenario.engine, "signal", "up", unit=UNIT, at=AT)
     await scenario.item("closing-message", body)
-    await scenario.claim("public-control", origin_room=None)
+    # Said in a room both are in, so it may come up in either; the verdict's room is one's alone.
+    scenario.policy = Policy(tuple(
+        replace(room, persons=frozenset({PERSON, OTHER}))
+        if room.primary_id == OTHER_ROOM else room for room in scenario.policy.rooms()))
+    await scenario.claim("public-control", origin_room=None, lineage=Lineage.of(
+        {ROW: (message(f"signal:{OTHER_ROOM}"),)}).to_json())
     await condition_matcher(scenario.engine).run_once()
     now = await scenario.now()
     await intention_verifier(
@@ -736,7 +743,7 @@ async def test_a_verdict_keeps_the_limits_of_what_closed_it(scenario):
     svc = scenario.service()
     for reading, expected in (
         (READ, {"public-control", verdict["graph_id"]}),
-        (ReadingRoom("signal", OTHER_ROOM), {"public-control"}),
+        (ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER}))), {"public-control"}),
     ):
         result = await svc.retrieve(reading, request, replace(BOUNDS, depth=0))
         assert result.status == "ok"

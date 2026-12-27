@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0230_connections"
-down_revision = "0227_setting"
+down_revision = "0229_setting_request"
 branch_labels = None
 depends_on = None
 

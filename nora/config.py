@@ -1423,7 +1423,7 @@ class CognitionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     tick_seconds: float = Field(default=30.0, gt=0)
-    quiet_seconds: float = Field(default=1800.0, ge=0)
+    quiet_seconds: float = Field(default=1800.0, ge=0, le=604_800)  # a week
     cue_quiet_seconds: float = Field(default=120.0, ge=0)
     batch_max: int = Field(default=80, ge=1)
     batch_min: int = Field(default=10, ge=1)
