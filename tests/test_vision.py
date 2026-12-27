@@ -872,7 +872,7 @@ class _RecordingSpans:
                              # call must still answer, never inherit telemetry's
                              # failure
 
-    def start(self, *, messages, model_id, provider):
+    def start(self, *, messages, model_id, provider, job):
         if self.broken:
             raise RuntimeError("recorder down")
         self.events.append("start")

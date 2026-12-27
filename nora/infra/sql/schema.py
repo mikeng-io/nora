@@ -136,6 +136,7 @@ from nora.infra.sql.schema_registry import RESOURCE as RESOURCE
 from nora.infra.sql.schema_source_health import SOURCE_HEALTH as SOURCE_HEALTH
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE
+from nora.infra.sql.schema_usage import MODEL_CALL as MODEL_CALL
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -2278,9 +2279,8 @@ TURN_VERDICT = sa.Table(
     sa.Column("tag_id", sa.Text, primary_key=True),
     sa.Column("conversation_id", sa.Text, nullable=False),
     sa.Column("grounded", sa.Boolean, nullable=False),
-    # Model-authored, and capped in BOTH places like every other injected or
-    # re-read model text in this schema: the domain type refuses before the
-    # sink, the CHECK refuses whatever bypasses the type.
+    # Model-authored, so capped twice: the domain type refuses before the sink, the CHECK
+    # refuses whatever bypasses the type.
     sa.Column("unsupported", pg.ARRAY(sa.Text), nullable=False,
               server_default=sa.text("'{}'")),
     sa.Column("created_at", sa.BigInteger, nullable=False),

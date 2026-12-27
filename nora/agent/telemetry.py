@@ -15,6 +15,8 @@ from strands.telemetry.tracer import get_tracer, serialize
 from strands.types.content import Message, Messages
 from strands.types.event_loop import Metrics, StopReason, Usage
 
+from nora.domain.usage import UsageJob, told_model
+
 from .eval_span import REQUEST_PROBE, add_eval_event, capture_active
 from .replay_capture import (
     current_attempt,
@@ -24,6 +26,7 @@ from .replay_capture import (
     record,
 )
 from .story_telemetry import story_withheld, withhold_story_content
+from .usage_spans import end_usage, measure_usage, name_job, name_served
 
 log = logging.getLogger("nora.agent.telemetry")
 
@@ -42,18 +45,21 @@ def start_raw_model_span(
     *, messages: Messages, model_id: str,
     system_prompt: str | None = None,
     custom_trace_attributes: Mapping[str, Any] | None = None,
-    provider: str = "",
+    provider: str = "", job: UsageJob = "other",
 ) -> Span | None:
     """Trace raw completions without allowing instrumentation failures to affect grading. Returns
     None on any failure; the end functions treat None as nothing to close."""
     try:
+        protect_strands_telemetry()
         attributes = dict(custom_trace_attributes or {})
         if provider:
             attributes["gen_ai.provider.name"] = provider
-        return get_tracer().start_model_invoke_span(
+        span = get_tracer().start_model_invoke_span(
             messages=messages, model_id=model_id, system_prompt=system_prompt,
             custom_trace_attributes=attributes or None,
         )
+        name_job(span, job)
+        return span
     except Exception:
         log.debug("raw model span could not start; continuing untraced", exc_info=True)
         return None
@@ -63,12 +69,14 @@ def end_raw_model_span(
     *, span: Span | None, content: str, finish_reason: str,
     input_tokens: int | None = None, output_tokens: int | None = None,
     total_tokens: int | None = None, latency_seconds: float | None = None,
-    response_model: str = "", provider: str = "",
+    response_model: str = "", provider: str = "", cached_tokens: int | None = None,
 ) -> None:
     """Close a raw span with SDK-compatible output and usage. A missing span or tracer failure must
     never invalidate a model verdict."""
     if span is None:
         return
+    response_model = told_model(response_model)
+    name_served(span, response_model)
     if story_withheld(span):
         content = ""
     try:
@@ -88,6 +96,8 @@ def end_raw_model_span(
                 "outputTokens": output_tokens,
                 "totalTokens": total_tokens,
             }
+            if cached_tokens is not None:
+                usage["cacheReadInputTokens"] = cached_tokens
             metrics: Metrics = {
                 "latencyMs": int((latency_seconds or 0.0) * 1000),
             }
@@ -97,6 +107,8 @@ def end_raw_model_span(
             )
             return
         # Report only observed counts because a missing usage field is unknown.
+        end_usage(span, input_tokens=input_tokens, output_tokens=output_tokens,
+                  cached_tokens=cached_tokens)
         tracer = get_tracer()
         if tracer.use_latest_genai_conventions:
             parts = tracer._map_content_blocks_to_otel_parts(message["content"])
@@ -141,6 +153,7 @@ def end_raw_model_span_with_error(
     if span is None:
         return
     try:
+        end_usage(span, error=exception or RuntimeError(error_message))
         get_tracer()._end_span(
             span, error_message=_model_error(exception) if exception is not None else error_message,
         )
@@ -152,7 +165,7 @@ class RawSpanRecorder:
     """Inject span recording into vision without importing higher layers there."""
 
     def start(
-        self, *, messages: list, model_id: str, provider: str = "",
+        self, *, messages: list, model_id: str, provider: str = "", job: UsageJob = "other",
     ) -> Span | None:
         # The gen_ai attribute NAMES stay inside this module (the dialect gate
         # in tests/architecture forbids them elsewhere); the provider VALUE is
@@ -160,30 +173,29 @@ class RawSpanRecorder:
         attrs: dict[str, Any] = {}
         if provider:
             attrs["gen_ai.provider.name"] = provider
-        # A look at a story must not open an unguarded span in a process with no agent yet.
-        protect_strands_telemetry()
         return start_raw_model_span(
             messages=messages, model_id=model_id,
-            custom_trace_attributes=attrs or None,
+            custom_trace_attributes=attrs or None, job=job,
         )
 
     def finish(
         self, span: Any, *, content: str, finish_reason: str,
         input_tokens: int | None = None, output_tokens: int | None = None,
         total_tokens: int | None = None, latency_seconds: float | None = None,
-        response_model: str = "", provider: str = "",
+        response_model: str = "", provider: str = "", cached_tokens: int | None = None,
     ) -> None:
         end_raw_model_span(
             span=span, content=content, finish_reason=finish_reason,
             input_tokens=input_tokens, output_tokens=output_tokens,
             total_tokens=total_tokens, latency_seconds=latency_seconds,
-            response_model=response_model, provider=provider,
+            response_model=response_model, provider=provider, cached_tokens=cached_tokens,
         )
 
     def fail(self, span: Any, *, error: BaseException) -> None:
         # `CancelledError` arrives here on outer wait_for timeouts; it is a
         # BaseException, so the span carries its NAME — the strands error
         # payload only takes an Exception.
+        end_usage(span, error=error)
         end_raw_model_span_with_error(
             span=span, error_message=type(error).__name__,
             exception=error if isinstance(error, Exception) else None,
@@ -266,6 +278,22 @@ def protect_strands_telemetry() -> None:
     end_with_safe_error._nora_error_policy = True  # type: ignore[attr-defined]
     tracer._end_span = end_with_safe_error  # type: ignore[method-assign]
     withhold_story_content(tracer)
+    _count_input_once(tracer)
+    measure_usage(tracer, served_as="gen_ai.response.model")
+
+
+def _count_input_once(tracer: Any) -> None:
+    # Our model classes tell the cache as part of the input. The SDK adds it a second time where
+    # the total is not input and output, as with a provider that counts reasoning in it alone.
+    add_optional = tracer._add_optional_usage_and_metrics_attributes
+
+    def with_the_input_as_told(attributes, usage, metrics):
+        for name in ("gen_ai.usage.prompt_tokens", "gen_ai.usage.input_tokens"):
+            if name in attributes:
+                attributes[name] = usage["inputTokens"]
+        add_optional(attributes, usage, metrics)
+
+    tracer._add_optional_usage_and_metrics_attributes = with_the_input_as_told
 
 
 async def forward_structured_output(
@@ -298,6 +326,7 @@ async def forward_structured_output(
                     yield event
             wire = slot.get("response", {}) if isinstance(slot, dict) else {}
             if not captured:
+                end_usage(span)
                 if span is not None:
                     span.end()
                 return

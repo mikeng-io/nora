@@ -16,6 +16,7 @@ from typing import Any, Protocol
 import httpx
 
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
+from nora.domain.usage import measured
 from nora.domain.video import ReferenceKind, VideoReference, VideoRequest, VideoStart
 from nora.infra.video_refs import Fitted, Runner, fit_audio, fit_video
 
@@ -231,12 +232,22 @@ class MiniMaxVideoBackend:
         body = {"content": content, **params}
         launched = self._clock()
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, transport=self._transport,
-            ) as client:
-                response = await client.post(
-                    f"{self._host}/v2/video_generation", headers=self._headers(), json=body,
-                )
+            with measured("filming", self._model) as call:
+                async with httpx.AsyncClient(
+                    timeout=self._timeout, transport=self._transport,
+                ) as client:
+                    response = await client.post(
+                        f"{self._host}/v2/video_generation", headers=self._headers(), json=body,
+                    )
+                try:
+                    payload: Any = response.json()
+                except ValueError:
+                    payload = None
+                base = payload.get("base_resp") if isinstance(payload, dict) else None
+                base = base if isinstance(base, dict) else {}
+                refused = response.status_code != 200 or base.get("status_code", 0) != 0
+                if refused:
+                    call.refused()
         except asyncio.CancelledError:
             raise
         except httpx.HTTPError as exc:
@@ -249,13 +260,7 @@ class MiniMaxVideoBackend:
             self._count("unavailable")
             return VideoStart("unavailable", reason="the video service could not be reached",
                               uncertain=sent)
-        try:
-            payload: Any = response.json()
-        except ValueError:
-            payload = None
-        base = (payload or {}).get("base_resp") if isinstance(payload, dict) else None
-        base = base if isinstance(base, dict) else {}
-        if response.status_code != 200 or base.get("status_code", 0) != 0:
+        if refused:
             log.warning(
                 "video create refused (http %s, status_code=%s: %s)",
                 response.status_code, base.get("status_code"), base.get("status_msg"),

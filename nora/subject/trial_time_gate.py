@@ -67,6 +67,7 @@ _CLOCKLESS = {
 }
 # Numeric durations and counters whose names resemble epoch milliseconds.
 _NOT_CLOCKS = {
+    ("model_call", "duration_ms"),
     ("presence_occupancy", "dwell_ms"),
     ("presence_place_rhythm", "duration_median_ms"),
     ("presence_place_rhythm", "duration_mad_ms"),

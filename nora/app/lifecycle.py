@@ -28,12 +28,15 @@ def _push_close_order(
     bridge_stop: Callable[[], None] | None = None,
     health_runner: Any = None,
     api_runner: Any = None,
+    usage: Any = None,
     background: Any = None,
     subagent_backend: Any = None,
 ) -> None:
     """Push every closable onto `stack` in the one close order (see `StartupOwner`)."""
     if audit is not None:
         stack.push_async_callback(audit.aclose)
+    if usage is not None:  # once nothing is left that could still end a call
+        stack.push_async_callback(usage.close)
     if managed_session is not None:
         stack.push_async_callback(managed_session.close)
     blob_close = getattr(blobs, "aclose", None)
@@ -97,6 +100,7 @@ async def close_dependencies(
             ),
             health_runner=health_runner,
             api_runner=api_runner,
+            usage=getattr(deps, "usage", None),
             background=deps.background,
             subagent_backend=deps.subagent_backend,
         )

@@ -24,6 +24,7 @@ from nora.app.settings_api import DoorSettings, manages_settings
 from nora.app.settings_operations_api import setting_operations_route
 from nora.app.setup_api import Setup
 from nora.app.status_api import RecordedHealth
+from nora.app.usage_api import UsageReads
 from nora.calls import DoorCalls, call_offers_route
 from nora.computer import (
     computer_exports_route,
@@ -373,7 +374,7 @@ def public_routes(
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
-    settings: DoorSettings | None = None,
+    settings: DoorSettings | None = None, usage: UsageReads | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -453,6 +454,7 @@ def public_routes(
         statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features, settings=settings,
+        usage=usage,
     )
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()

@@ -4,8 +4,6 @@ the SDK drops messages without content or tool calls."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
 from typing import Any
 
 from .punctuation import DashFreeOpenAIModel
@@ -14,7 +12,6 @@ from .reasoning_strip import (
     REASONING_BLOCK_KEY,
     reasoning_text,
 )
-from .tool_begun import HeardClient
 
 
 def carried_reasoning(message: Any) -> str:
@@ -31,14 +28,6 @@ def carried_reasoning(message: Any) -> str:
 class ReasoningCarryingOpenAIModel(DashFreeOpenAIModel):
     """`DashFreeOpenAIModel` whose request carries each assistant message's
     reasoning as `reasoning`, instead of dropping it."""
-
-    #: Told each tool's name as its call begins to arrive; for one turn, as the model itself is.
-    on_tool_begun: Callable[[str], None] | None = None
-
-    @asynccontextmanager
-    async def _get_client(self) -> AsyncIterator[Any]:
-        async with super()._get_client() as client:
-            yield client if self.on_tool_begun is None else HeardClient(client, self.on_tool_begun)
 
     @classmethod
     def _format_regular_messages(cls, messages: Any, **kwargs: Any) -> list[dict[str, Any]]:

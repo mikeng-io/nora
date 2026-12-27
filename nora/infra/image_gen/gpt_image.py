@@ -17,6 +17,7 @@ from nora.domain.ports import (
     ImageSize,
     ReferenceResolver,
 )
+from nora.domain.usage import measured
 
 from .xai_adapter import _hex_handle, _reference_limit
 
@@ -163,10 +164,16 @@ class GptImageGenerator:
             payload.update(output_format="gif", frame_count=frames, size="auto")
         if images:
             payload["images"] = images
-        sent = await self._send(payload, "edits" if images else "generations")
-        if isinstance(sent, ImageResult):
-            return sent
-        status, body = sent
+        with measured("drawing", self._model) as call:
+            sent = await self._send(payload, "edits" if images else "generations")
+            if isinstance(sent, ImageResult):
+                call.never_sent()
+                return sent
+            status, body = sent
+            if status != 200:
+                call.refused()
+            else:
+                call.read(body, input="input_tokens", output=("output_tokens",))
         if status is None:
             return self._unavailable("down")
         if status == 200:
