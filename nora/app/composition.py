@@ -172,11 +172,11 @@ class Dependencies:
     #: The clock this graph runs on, named so a harness can ask for it.
     clock: Callable[[], datetime]
 
-    adapter: SignalAdapter | BridgeAdapter
+    adapter: SignalAdapter | BridgeAdapter | None  # None without Signal
     # Keep the concrete Signal adapter available for platform-specific callers alongside the full
     # registry.
     registry: AdapterRegistry
-    account: str | None  # her Signal account; None while Signal is degraded
+    account: str | None  # her Signal account; None while Signal tells none
     doctrine: Doctrine
     doctrine_store: DoctrineStore
     debounce: Debounce

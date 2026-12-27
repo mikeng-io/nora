@@ -134,7 +134,7 @@
  "tests/test_output_contracts.py": 9,
  "tests/test_persons.py": 4,
  "tests/test_platform_registry.py": 1,
- "tests/test_policy.py": 4,
+ "tests/test_policy.py": 3,
  "tests/test_ports.py": 1,
  "tests/test_prefill.py": 7,
  "tests/test_preview_source.py": 3,

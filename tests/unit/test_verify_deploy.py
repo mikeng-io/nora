@@ -181,3 +181,22 @@ def test_a_degraded_scoped_computer_is_a_warning_not_a_failure(monkeypatch, comp
     lines = vd.platform_warnings([dict(_row(), service="nora", container_id="c1")])
 
     assert sum("scoped computer is degraded" in line for line in lines) == warned
+
+
+@pytest.mark.parametrize(("entry", "said"), [
+    ({"state": "not_set_up", "connected": False, "detail": "not_set_up"}, "never had an account"),
+    ({"state": "degraded", "degraded": True, "detail": "account_lost"}, "HAS LOST ITS ACCOUNT"),
+    ({"state": "live", "degraded": True, "detail": "account_lost"}, "HAS LOST ITS ACCOUNT"),
+    ({"state": "degraded", "degraded": True, "detail": "account_unread"}, "could not say"),
+])
+def test_a_release_says_plainly_whether_an_account_was_never_there_or_is_gone(
+        monkeypatch, entry, said):
+    import json
+
+    vd = _load()
+    monkeypatch.setattr(vd, "_docker", lambda *a: json.dumps({"platforms": {"whatsapp": entry}}))
+
+    (line,) = vd.platform_warnings([dict(_row(), service="nora", container_id="c1")])
+
+    assert said in line
+    assert "rejoins by itself" not in line

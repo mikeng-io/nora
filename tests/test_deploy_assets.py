@@ -1,4 +1,7 @@
+import re
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / "deploy"
@@ -140,6 +143,16 @@ def test_the_subagent_doctrine_is_data_declared_as_package_data():
     assert not (ROOT / "nora" / "subagent" / "__init__.py").exists()
 
 
+@pytest.mark.parametrize("path", ("docker-compose.yml", "deploy/telegram-bridge/compose.yaml"))
+def test_compose_demands_nothing_of_a_platform_that_is_not_used(path):
+    """`:?` refuses every compose command in the project, so none may name a platform's own
+    variable (docs/design/platform/README.md «Without an account»)."""
+    demanded = re.findall(r"\$\{([A-Z0-9_]+):?\?", (ROOT / path).read_text(encoding="utf-8"))
+    assert demanded, "the infrastructure's own secrets are still demanded"
+    assert not [name for name in demanded
+                if name.startswith(("SIGNAL_", "DISCORD_", "WHATSAPP_", "INSTAGRAM_", "TELEGRAM_"))]
+
+
 def test_signal_cli_runs_as_the_account_the_deployment_states_in_env():
     """The account is the deployment's own number: it comes from `.env`
     (`SIGNAL_ACCOUNT`), never a literal in git. A committed literal would be
@@ -154,7 +167,7 @@ def test_signal_cli_runs_as_the_account_the_deployment_states_in_env():
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     service = compose["services"]["signal-bridge"]
     env = {e.split("=", 1)[0]: e.split("=", 1)[1] for e in service["environment"]}
-    assert env["SIGNAL_ACCOUNT"].startswith("${SIGNAL_ACCOUNT:?")
+    assert env["SIGNAL_ACCOUNT"] == "${SIGNAL_ACCOUNT:-}"
     assert "./state/signal-cli:/data/signal-cli" in service["volumes"]
 
     dockerfile = (DEPLOY / "signal-bridge" / "Dockerfile").read_text(encoding="utf-8")

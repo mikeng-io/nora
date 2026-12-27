@@ -28,7 +28,7 @@ mode = "bridge"
 # SIGNAL_BRIDGE_ACCOUNT_KEY at bridge-projection; never derived from the number.
 account_key = "signal-acct-1"
 account = ""                     # empty = derive from the signal-cli daemon
-enabled = true                   # false with no other platform enabled refuses to start
+enabled = true                   # without SIGNAL_ACCOUNT its bridge waits, not set up
 
 [platforms.discord]
 enabled = false                  # off by default
@@ -39,18 +39,18 @@ token_env = "DISCORD_BOT_TOKEN"  # env var holding the bot token; never the valu
 # bridge and publisher both carry (DISCORD_BRIDGE_ACCOUNT_KEY).
 # mode = "bridge"
 base_url = "http://discord-bridge:18093"
-# account_key = "default"
+# account_key = "discord-acct-1"
 
 [platforms.whatsapp]
 enabled = false                  # off by default; requires pairing first
 base_url = "http://whatsapp-bridge:18081"  # bridge holds the paired session; no token or account here
 # mode = "bridge"                 # the one way there is
-# account_key = "default"
+# account_key = "whatsapp-acct-1"
 
 [platforms.instagram]
 enabled = false                  # off by default; requires a session first
 base_url = "http://instagram-bridge:18082"  # bridge holds the cookie session; no token or account here
-# account_key = "default"
+# account_key = "instagram-acct-1"
 
 [platforms.telegram]
 enabled = false                  # off by default; needs a bot token and deploy/telegram-bridge/compose.yaml

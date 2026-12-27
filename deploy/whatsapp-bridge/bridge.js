@@ -84,9 +84,9 @@ const JOURNAL_PATH = process.env.NORA_BRIDGE_JOURNAL || '';
 const REDIS_URL = process.env.NORA_REDIS_URL || '';
 const CORRELATION_KEY_HEX = process.env.NORA_BRIDGE_CORRELATION_KEY || '';
 const KEY_VERSION = parseInt(process.env.NORA_BRIDGE_CORRELATION_KEY_VERSION || '1', 10) || 1;
-// Required, opaque: the stream/account leg the app's account_key must match.
-// Never derived from a platform id, never a silent 'default' — a bridge that
-// guesses its account leg publishes to a stream nobody consumes.
+// Required once a session is here, opaque: the stream/account leg the app's account_key must
+// match. Never derived from a platform id, never a silent 'default' — a bridge that guesses its
+// account leg publishes to a stream nobody consumes.
 const ACCOUNT_KEY = process.env.NORA_BRIDGE_ACCOUNT_KEY || '';
 const PROJECTION_DIR = process.env.NORA_BRIDGE_PROJECTION_DIR || '/bridge-projection';
 const ATTACH_DIR = process.env.NORA_BRIDGE_ATTACH_DIR
@@ -112,7 +112,6 @@ if (!PAIR_MODE) {
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
     refuse('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes)');
   }
-  if (!ACCOUNT_KEY) refuse('NORA_BRIDGE_ACCOUNT_KEY is not set (opaque account leg)');
   if (!DATABASE_URL) log('DATABASE_URL is not set: every operation is unavailable', 'WARNING');
   try {
     callers = new Callers(registeredIn(process.env));
@@ -133,6 +132,11 @@ let connected = false;
 // paired = usable auth state exists. Seeded from the presence of creds.json;
 // cleared if WhatsApp tells us loggedOut; set on connection open.
 let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
+// Without a session nothing is received, so the bridge may wait without the key.
+if (!PAIR_MODE && paired && (!ACCOUNT_KEY || ACCOUNT_KEY === 'default')) {
+  log('NORA_BRIDGE_ACCOUNT_KEY is not set, or is "default", and a session is here; refusing to start', 'ERROR');
+  process.exit(2);
+}
 let loggedOut = false;
 let journalBroken = false;
 let stopping = false;
@@ -675,7 +679,9 @@ const server = PAIR_MODE ? null : http.createServer(createPart({
   }),
   operations,
   files: () => attachments,
-  health: () => healthParts({ signedIn: paired && !loggedOut, connected: Boolean(sock && connected),
+  // An account that WhatsApp shut out keeps its session on disk, so it stays set up.
+  health: () => healthParts({ setUp: paired || loggedOut, signedIn: paired && !loggedOut,
+    connected: Boolean(sock && connected),
     broken: journalBroken, unknown: projection?.accessUnknown ?? null,
     stale: Boolean(projection?.stale), queue: redisUp }),
   metrics, tracer, log,
@@ -739,6 +745,6 @@ if (PAIR_MODE) {
 } else if (paired) {
   scheduleReconnect.scheduleReconnect();
 }
-// Unpaired normal boot: serve HTTP, say `signed_out` and wait for the
+// Unpaired normal boot: serve HTTP, say `not_set_up` and wait for the
 // operator to run the pairing flow; do not open a socket that would only
 // emit QRs nobody is watching.

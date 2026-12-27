@@ -50,7 +50,7 @@ def test_nora_has_the_audio_controllers_credential_only_where_she_asks_them(mode
     assert not named or given["discord-bridge"]["environment"] == {name: "made-up"}
 
 
-def test_nora_starts_after_every_bridge_and_only_signal_can_hold_her_back():
+def test_nora_starts_after_every_bridge_and_none_can_hold_her_back():
     telegram = yaml.safe_load((ROOT / "deploy/telegram-bridge/compose.yaml").read_text())
     waits = _SERVICES["nora"]["depends_on"] | telegram["services"]["nora"]["depends_on"]
     bridges = {name for name in _SERVICES if name.endswith("-bridge")}
@@ -58,7 +58,7 @@ def test_nora_starts_after_every_bridge_and_only_signal_can_hold_her_back():
         "signal", "discord", "whatsapp", "instagram", "telegram")}
     for bridge in bridges:
         assert waits[bridge]["condition"] == "service_healthy"
-        assert waits[bridge].get("required", True) is (bridge == "signal-bridge")
+        assert waits[bridge].get("required", True) is False  # no platform needs another
 
 
 @pytest.mark.parametrize("platform", ["WHATSAPP", "INSTAGRAM"])

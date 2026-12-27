@@ -40,6 +40,9 @@ var stopWithin = 8 * time.Second
 
 func main() { os.Exit(run(os.Args[1:], nil)) }
 
+// How often a bridge without an account key looks for a credential it must not use.
+var credentialCheck = 5 * time.Second
+
 // standIn puts a session of a test's own in place of Instagram's: options for the gateway, and
 // what is told once the bridge listens. Nil in production, where the supervisor builds the session.
 type standIn struct {
@@ -84,6 +87,14 @@ func run(args []string, instead *standIn) int {
 		slog.Error("NORA_BRIDGE_TOKEN is not set: the social addresses answer nobody")
 	}
 	store := session.Store{Dir: *sessionDir}
+	// Never empty or "default" once a credential is there: what is received would go to a stream
+	// nobody reads. Without one nothing is received, so the bridge may wait without the key.
+	accountKey := envStr("NORA_BRIDGE_ACCOUNT_KEY", "")
+	noAccountKey := accountKey == "" || accountKey == "default"
+	if noAccountKey && store.HasCredential() {
+		slog.Error(`NORA_BRIDGE_ACCOUNT_KEY is not set, or is "default", and a credential is here; refusing to start`)
+		return 2
+	}
 	self, _ := store.LoadSelf()
 	commentPolicy, problems := commentPolicyFromEnv(os.Getenv)
 	for _, p := range problems {
@@ -108,7 +119,7 @@ func run(args []string, instead *standIn) int {
 		envStr("NORA_REDIS_URL", ""),
 		envStr("DATABASE_URL", ""),
 		envStr("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"),
-		envStr("NORA_BRIDGE_ACCOUNT_KEY", ""),
+		accountKey,
 		envStr("NORA_BRIDGE_CORRELATION_KEY", ""),
 		envInt("NORA_BRIDGE_CORRELATION_KEY_VERSION", 1),
 	)
@@ -195,7 +206,19 @@ func run(args []string, instead *standIn) int {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			gw.Supervise(ctx, libLog)
+			// No account key: given a credential now it ends, and its next start says why.
+			if !noAccountKey {
+				gw.Supervise(ctx, libLog)
+				return
+			}
+			for !store.HasCredential() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(credentialCheck):
+				}
+			}
+			stop()
 		}()
 	} else {
 		instead.started(parts)
