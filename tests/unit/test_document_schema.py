@@ -7,12 +7,13 @@ and `\\d` mean what they mean in Zod; Python's `$` also matches before a trailin
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+
+from tests.fakes import ends
 
 DOCS = Path(__file__).resolve().parents[2] / "nora" / "documents"
 SCHEMA: dict[str, Any] = json.loads((DOCS / "document.schema.json").read_text())
@@ -94,11 +95,10 @@ def _chain(kind: str, levels: int) -> dict[str, Any]:
 def test_a_hostile_chain_is_refused_fast_and_never_overflows_the_stack() -> None:
     # `anyOf` over every component is exponential in depth and recurses without
     # bound. `if`/`then` stops at the first mismatch and the nesting is unrolled
-    # to the depth cap, so depth is bounded. The limits are computing time.
+    # to the depth cap, so depth is bounded.
     for levels in (9, 12, 60, 400):
-        started = time.process_time()
-        assert not VALIDATOR.is_valid(_chain("Card", levels))
-        assert time.process_time() - started < 2.0, f"depth {levels} took too long"
+        with ends():
+            assert not VALIDATOR.is_valid(_chain("Card", levels))
 
 
 def test_a_wide_document_at_the_depth_cap_validates_in_linear_time() -> None:
@@ -106,9 +106,8 @@ def test_a_wide_document_at_the_depth_cap_validates_in_linear_time() -> None:
     node: dict[str, Any] = leaf
     for _ in range(6):
         node = {"type": "Card", "props": {}, "children": [node, leaf, leaf, leaf]}
-    started = time.process_time()
-    assert VALIDATOR.is_valid(_page(node))
-    assert time.process_time() - started < 2.0
+    with ends():
+        assert VALIDATOR.is_valid(_page(node))
 
 
 def test_a_non_finite_number_is_refused() -> None:

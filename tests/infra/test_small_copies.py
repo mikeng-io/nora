@@ -6,9 +6,9 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import signal
 import subprocess
 import sys
-import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from io import BytesIO
 from typing import Any
@@ -155,18 +155,34 @@ async def test_a_copy_is_made_in_a_process_of_its_own() -> None:
     assert refused.value.size == (1000, 2000)
 
 
-async def test_decoding_is_stopped_at_the_time_limit_and_nothing_is_left_running() -> None:
+@pytest.fixture
+def started(monkeypatch: pytest.MonkeyPatch) -> list[asyncio.subprocess.Process]:
+    """Every decoder that was started; one that was killed never finished its picture."""
+    found, start = [], asyncio.create_subprocess_exec
+
+    async def kept(*args: Any, **how: Any) -> asyncio.subprocess.Process:
+        found.append(await start(*args, **how))
+        return found[-1]
+
+    monkeypatch.setattr(small_copy_maker.asyncio, "create_subprocess_exec", kept)
+    return found
+
+
+async def test_decoding_is_stopped_at_the_time_limit_and_nothing_is_left_running(
+    started: list[asyncio.subprocess.Process],
+) -> None:
     slow = _slow_photo()
     assert len(slow) < limits.MOST_PICTURE_BYTES
-    began = time.monotonic()
     with pytest.raises(TimeoutError):
         async with asyncio.timeout(2):
             await SmallCopyProcess().make(slow, video=False)
-    assert time.monotonic() - began < 5
+    assert [process.returncode for process in started] == [-signal.SIGKILL]
     assert _decoders() == 0
 
 
-async def test_stopping_nora_stops_the_decoding_at_once(world: GalleryWorld) -> None:
+async def test_stopping_nora_stops_the_decoding_at_once(
+    world: GalleryWorld, started: list[asyncio.subprocess.Process],
+) -> None:
     await world.post("quick", "ada", ago=1)
     await world.post("slow", "ada", _slow_photo(), ago=2)
     tick = asyncio.create_task(world.copies(maker=SmallCopyProcess()))
@@ -174,10 +190,9 @@ async def test_stopping_nora_stops_the_decoding_at_once(world: GalleryWorld) -> 
         while not (await world.small() and _decoders()):  # noqa: ASYNC110 - it sets no event
             await asyncio.sleep(0.05)
     tick.cancel()
-    began = time.monotonic()
     with pytest.raises(asyncio.CancelledError):
         await tick
-    assert time.monotonic() - began < 3
+    assert started[-1].returncode == -signal.SIGKILL
     assert _decoders() == 0
     assert [i["small"] is not None for i in await world.items()] == [True, False], "it is kept"
 

@@ -7,8 +7,8 @@ import json
 import re
 import threading
 from datetime import UTC, datetime, timedelta
-from time import monotonic
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -20,9 +20,11 @@ from pydantic import ValidationError
 from nora.app.loop_nudges import LoopNudges
 from nora.config_work_queue import WorkQueueConfig
 from nora.domain.work_nudges import WorkKind
+from nora.infra import work_queue as work_queue_module
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.work_nudges import nudge_after_commit, send_after_commit
 from nora.infra.work_queue import SEND_SECONDS, QueueNudges, work_queue
+from tests.fakes import FakeClock
 from tests.unit.bedrock_wire import made_up_sign_in
 
 QUEUE = "arn:aws:sqs:ap-southeast-1:123456789012:generated-work.fifo"
@@ -148,34 +150,49 @@ async def test_an_aws_that_refuses_does_not_fail_the_write(engine, queue, caplog
     assert "AccessDenied" in caplog.text and "generated secret text" not in caplog.text
 
 
+class _Aws:
+    """AWS's side of the sender's threads: each call takes `seconds` of a held clock."""
+
+    def __init__(self, clock: FakeClock, seconds: float) -> None:
+        self._clock, self._seconds = clock, seconds
+
+    def submit(self, *_work: Any) -> _Aws:
+        return self
+
+    def result(self, timeout: float) -> None:
+        self._clock.advance(min(timeout, self._seconds))
+        if timeout < self._seconds:
+            raise TimeoutError
+
+    def cancel(self) -> None:
+        pass
+
+
 @pytest.mark.parametrize(("seconds", "lost"), [(30, 3), (0.9, 1)], ids=["silent", "slow"])
 async def test_an_aws_that_is_slow_costs_one_write_two_seconds_in_all(
     engine, queue, monkeypatch, caplog, seconds, lost,
 ):
+    clock = FakeClock()
+    monkeypatch.setattr(work_queue_module, "monotonic", clock)
+    monkeypatch.setattr(queue, "_threads", _Aws(clock, seconds))
+    assert await _written(engine) == 1
+    assert clock.t - 1000 == pytest.approx(SEND_SECONDS)
+    assert caplog.text.count("nudge not sent (TimeoutError)") == lost
+
+
+async def test_an_aws_that_never_answers_fails_no_write(engine, queue, monkeypatch, caplog):
     """Below the library's last step, so that its own limits and threads are the real ones."""
     answer = threading.Event()
 
     def send(_session, request):
-        answer.wait(seconds)
+        answer.wait()
         return AWSResponse(request.url, 200, HeadersDict(), SimpleNamespace(
             stream=lambda *_, **__: iter([b"{}"])))
 
     monkeypatch.setattr(URLLib3Session, "send", send)
-    waited, nudge = [], queue.send
-
-    def timed(*work):  # the write's own time is the database's, and no part of the limit
-        began = monotonic()
-        try:
-            nudge(*work)
-        finally:
-            waited.append(monotonic() - began)
-
-    monkeypatch.setattr(queue, "send", timed)
     try:
         assert await _written(engine) == 1
-        assert len(waited) == 3
-        assert SEND_SECONDS <= sum(waited) < SEND_SECONDS + 1.5
-        assert caplog.text.count("nudge not sent (TimeoutError)") == lost
+        assert caplog.text.count("nudge not sent (TimeoutError)") == 3
     finally:
         answer.set()
 

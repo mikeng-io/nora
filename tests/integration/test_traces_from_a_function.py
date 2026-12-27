@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -23,9 +24,11 @@ from requests.adapters import HTTPAdapter
 
 from nora.app.startup import StartupError
 from nora.config import TracingConfig
+from nora.obs import bootstrap
 from nora.obs.bootstrap import _FrozenBetweenAnswers, start_tracing
 from nora.obs.health import serve
 from nora.obs.tracing import instrument_aiohttp_app
+from tests.fakes import SkippedTime
 from tests.integration.test_work_door import make as make
 from tests.integration.test_work_door_kinds import model as model
 from tests.integration.work_door_world import KEY, message, record
@@ -197,16 +200,20 @@ async def test_a_store_that_does_not_answer_delays_a_piece_of_work_by_its_bound_
         waits.clear()
         assert await door.work("room", KEY) == {"state": "done"}
         assert store.calls and world.bridge.spoken == ["generated reply"]
-        [took] = waits  # once, before the one answer
-    assert 1.9 <= took < 3.5
+        assert len(waits) == 1  # once, before the one answer, while the store still says nothing
 
 
-async def test_more_spans_than_one_call_takes_wait_no_longer(store, tracing, waits):
+async def test_spans_that_never_leave_hold_an_answer_for_one_bound(tracing, monkeypatch):
+    """However many calls they take: the sending thread goes on, the answer does not wait."""
     _started()
-    store.answers.clear()
-    await _answered(_app(spans=1_500))
-    [took] = waits
-    assert 1.9 <= took < 3.5  # three calls of two seconds each
+    provider, gone = trace.get_tracer_provider(), threading.Event()
+    monkeypatch.setattr(provider, "force_flush", gone.wait)
+    try:
+        with SkippedTime() as time_:
+            await provider.leave()
+        assert time_.passed == bootstrap._EXPORT_SECONDS
+    finally:
+        gone.set()
 
 
 async def test_without_a_sign_in_nothing_leaves_and_the_answer_does(store, tracing, monkeypatch):

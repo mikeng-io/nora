@@ -32,9 +32,9 @@ on:
 permissions:
   contents: read
 
-# A push runs every job, and the commit of a release follows one that passed them, so master's
-# newest run answers for the ones that waited before it:
-# one works, the newest waits, GitHub cancels those between. A re-run stays out of that line.
+# A push of code runs every job, and the commit of a release follows one that passed, so master's
+# newest run answers for the ones that waited before it: one works, the newest waits, GitHub
+# cancels those between. A re-run stays out of that line.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_attempt == 1 && 'master') || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

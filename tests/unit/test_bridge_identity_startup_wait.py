@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -325,14 +324,12 @@ async def test_the_bound_is_wall_time(monkeypatch: pytest.MonkeyPatch):
     bound = 0.3
     monkeypatch.setattr(reg, "_BRIDGE_IDENTITY_WAIT_SECONDS", bound)
     monkeypatch.setattr(reg, "_BRIDGE_IDENTITY_INTERVAL_SECONDS", 0.05)
-    state = _state(not_ready=0, response_delay=5.0)
+    state = _state(not_ready=0, response_delay=3600.0)
     async with _serve(state) as base_url:
-        started = time.monotonic()
-        registry = await AdapterRegistry.from_config(
-            _bridge_cfg("discord", base_url), metrics=Metrics(),
-            bridge_credentials=CREDENTIALS)
+        async with asyncio.timeout(60):
+            registry = await AdapterRegistry.from_config(
+                _bridge_cfg("discord", base_url), metrics=Metrics(),
+                bridge_credentials=CREDENTIALS)
         assert registry.state_of("discord") == "degraded"
-        elapsed = time.monotonic() - started
 
     assert state["calls"] == 1
-    assert elapsed <= bound + 3

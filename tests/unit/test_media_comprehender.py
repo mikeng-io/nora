@@ -9,6 +9,7 @@ from nora.domain.blocks import wrap_outside_text
 from nora.infra.vision import MediaComprehender, VisionResult
 from nora.infra.vision.comprehend import _SUMMARIZE_SOURCE
 from nora.infra.vision.preprocess import VideoCut, VideoWindow
+from tests.fakes import SkippedTime
 
 
 class _ChunkingVision:
@@ -578,7 +579,6 @@ async def test_a_spent_budget_starts_no_recovery_wave():
     recovery wave starts and no further window is asked — the read returns
     what it has rather than borrowing from the enclosing turn."""
     import asyncio
-    import time
 
     from nora.infra.vision.comprehend import read_video_windows
 
@@ -593,12 +593,12 @@ async def test_a_spent_budget_starts_no_recovery_wave():
         await asyncio.sleep(30)
         return VisionResult(available=True, description="slow")
 
-    started = time.monotonic()
-    segments, read = await read_video_windows(
-        cut=cut, media_type="video/mp4", ask=ask, budget_seconds=0.05)
+    with SkippedTime() as time_:
+        segments, read = await read_video_windows(
+            cut=cut, media_type="video/mp4", ask=ask, budget_seconds=0.05)
 
     assert calls == 2, "each window once, no recovery wave"
-    assert time.monotonic() - started < 10, "the budget capped the calls it contained"
+    assert time_.passed == 0.05, "the budget capped the calls it contained"
     assert read == ()
     assert segments == ("0:00 — this part could not be read",
                         "0:30 — this part could not be read")

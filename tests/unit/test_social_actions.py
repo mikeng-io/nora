@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -47,6 +46,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
     InMemoryActStore,
 )
+from tests.fakes import ends
 
 _SECRET = b"unit-test-signing-secret-32bytes"
 _NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
@@ -758,10 +758,9 @@ def test_social_actions_config_is_disabled_by_default_and_fail_closed() -> None:
 
 def test_many_polite_words_cost_no_time() -> None:
     target = ResolvedTarget("account:1001", "user_explicit", handle="alice.ig")
-    began = time.perf_counter()
-    assert not commands("follow @alice.ig" + " thx" * 200 + " x", WriteCap.FOLLOW, target)
+    with ends():
+        assert not commands("follow @alice.ig" + " thx" * 200 + " x", WriteCap.FOLLOW, target)
     assert commands("follow @alice.ig, please, thx", WriteCap.FOLLOW, target)
-    assert time.perf_counter() - began < 10
 
 
 async def test_a_question_mark_behind_a_link_is_no_command_to_follow() -> None:

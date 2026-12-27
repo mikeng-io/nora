@@ -7,8 +7,10 @@ import base64
 import copy
 import heapq
 import json
+import signal
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -570,3 +572,51 @@ class HeldLoopTime(FakeClock):
         while not await check():
             assert time.monotonic() < deadline, "it did not happen while time stood still"
             await asyncio.sleep(0)
+
+
+class SkippedTime:
+    """The running loop's own time. It jumps to the next timer when nothing else is ready, so any
+    wait ends at once and `passed` is exact. Only for code that awaits nothing outside the loop:
+    an open socket is refused, and a thread finds its time gone."""
+
+    def __enter__(self) -> SkippedTime:
+        self._loop: Any = asyncio.get_running_loop()
+        self._selector: Any = self._loop._selector
+        self.start = self.t = float(int(self._loop.time()) + 1)
+        self._loop.time, self._loop._selector = lambda: self.t, self
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        del self._loop.time
+        self._loop._selector = self._selector
+
+    @property
+    def passed(self) -> float:
+        return round(self.t - self.start, 6)
+
+    def select(self, timeout: float | None = None) -> Any:
+        events = self._selector.select(timeout if timeout is None else 0)
+        if not events and timeout:
+            outside = self._selector.get_map().keys() - {self._loop._ssock.fileno()}
+            assert not outside, "time cannot be skipped while a socket is open"
+            self.t += timeout
+        return events
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._selector, name)
+
+
+@contextmanager
+def ends(seconds: int = 120) -> Iterator[None]:
+    """Break off what would never end. It is no measure: give the code so much that the right
+    way takes a second and the wrong way hours."""
+    def stop(*_: object) -> None:
+        raise AssertionError(f"still at work after {seconds} seconds")
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
