@@ -12,13 +12,14 @@ import aiohttp
 from aiohttp import WSMsgType, web
 
 from nora.calls.adapters.offers import CallOfferItem
-from nora.calls.adapters.stream import FROM_PAGE, MAX_TEXT_BYTES, TO_PAGE, Ended
-from nora.web.v1 import CallRoute
+from nora.calls.app.page_stream import FROM_PAGE, MAX_TEXT_BYTES, TO_PAGE, Ended
+from nora.calls.app.pass_stream import OnBehalf
+from nora.domain.api import Caller, CallerKind
+from nora.web.v1 import LineRoute
 
-log = logging.getLogger("nora.voice.door_calls")
+log = logging.getLogger("nora.calls.door")
 
-#: Names the caller to the call host, which believes it of this door alone.
-PERSON_HEADER = "Nora-Person"
+CALLS_PATH = "/v1/voice/calls"
 _CONNECT_SECONDS = 5.0
 
 MayWrite = Callable[[str], Awaitable[bool | None]]
@@ -42,19 +43,37 @@ class DoorCalls:
             return False
         return await self.may_write(person_id)
 
-    def route(self) -> CallRoute:
-        return CallRoute(may_call=self.may_call, carry=self.carry, from_page=FROM_PAGE,
-                         to_page=TO_PAGE, max_message_bytes=MAX_TEXT_BYTES)
+    def route(self) -> LineRoute:
+        return LineRoute(
+            stable_name="calls", path=CALLS_PATH, callers=frozenset({CallerKind.PERSON}),
+            may_open=self._may_open, carry=self._carry,
+            incoming=("from_page", FROM_PAGE), outgoing=("to_page", TO_PAGE),
+            max_message_bytes=MAX_TEXT_BYTES,
+            summary="Talk with Nora aloud over a WebSocket that is open while the call lasts.",
+            description="Binary messages are sound, 16 bits a sample, one channel, the low "
+                        "byte first: 16,000 samples a second to Nora and 24,000 from her. Text "
+                        "messages are JSON, as `x-nora-messages` says for each direction. "
+                        "Send nothing before `opened`. A second call of the same person ends "
+                        "the first.",
+            not_offered="Calls are not offered to this person.")
+
+    async def _may_open(self, caller: Caller) -> bool | None:
+        return False if caller.person_id is None else await self.may_call(caller.person_id)
+
+    async def _carry(self, caller: Caller, page: web.WebSocketResponse) -> None:
+        if caller.person_id is not None:
+            await self.carry(caller.person_id, page)
 
     async def carry(self, person_id: str, page: web.WebSocketResponse) -> None:
         """Join the page's line to one at the call host until either ends."""
         try:
             async with self.session.ws_connect(
-                self.host_url.rstrip("/") + "/v1/voice/calls", heartbeat=15.0, compress=0,
+                self.host_url.rstrip("/") + CALLS_PATH, heartbeat=15.0, compress=0,
                 max_msg_size=MAX_TEXT_BYTES,
                 timeout=aiohttp.ClientWSTimeout(ws_close=_CONNECT_SECONDS),
-                headers={"Authorization": f"Bearer {self.credential}", PERSON_HEADER: person_id},
+                headers={"Authorization": f"Bearer {self.credential}"},
             ) as host:
+                await host.send_str(OnBehalf(person=person_id).model_dump_json())
                 await _join(page, host)
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
             log.error("the call host could not be reached: %s", type(exc).__name__)

@@ -13,7 +13,9 @@ from opentelemetry import baggage
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import CARD_TOOLS, COMPUTER_TOOLS
-from nora.agent.catalog.model import ToolClass
+from nora.agent.catalog.model import ToolClass, turn_occasion
+from nora.domain.models import NormalizedMessage
+from nora.domain.spoken import said_in_call
 from nora.obs.tracing import record_eval_event
 
 #: Pass kinds that draw tools from the native catalog.
@@ -31,6 +33,35 @@ PASS_CLASSES: Mapping[PassKind, frozenset[ToolClass]] = {
     "wake": frozenset({"look", "workspace", "graph"}),
     "worker": frozenset({"look", "workspace", "shared_work", "noticed", "runtime"}),
 }
+
+#: What a request of a live call may use beside looking and her own computer: an answer here,
+#: words for another room that wait for a press, a promise kept here, a video that is brought here.
+_CALL_REQUEST_ACTS: frozenset[str] = frozenset({
+    "message_send", "draft_create", "graph_commit", "graph_search", "graph_read", "video_create",
+    "subagent_list", "subagent_read",
+})
+
+
+def call_request_tools() -> frozenset[str]:
+    """What a turn that answers a live call may use. Whoever was near the phone may have asked, and
+    a word can be misheard, so nobody but the caller notices any of it. Her browser is signed in to
+    accounts of hers and a sub-agent acts by itself, so neither is among it."""
+    return _CALL_REQUEST_ACTS | {
+        name for name, spec in NATIVE_TOOLS.items()
+        if spec.tool_class in ("look", "workspace") and not spec.reported_to_subject
+        and name != "web_browse"}
+
+
+def turn_reach(message: NormalizedMessage, room: Any) -> tuple[
+    frozenset[str], frozenset[str] | None, str | None,
+]:
+    """A called turn's tool servers, the tools it is limited to, and the occasion that keeps voice
+    tools resident, to avoid an audible pause for loading. A request of a live call reaches less."""
+    if said_in_call(message.raw):
+        return frozenset(), call_request_tools(), turn_occasion(voice=False)
+    return (room.tools if room is not None else frozenset(), None,
+            turn_occasion(voice=message.voice))
+
 
 #: The music verbs. In a Discord room they control the voice channel's player; elsewhere they
 #: control the group's shared list, for the person who asks and only where that list is served.

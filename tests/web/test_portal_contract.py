@@ -21,6 +21,7 @@ from nora.app.blobs_api import public_blobs
 from nora.app.page_faults_api import page_faults_route
 from nora.app.page_visits_api import page_visits_route
 from nora.calls.adapters.door import DoorCalls
+from nora.calls.adapters.pass_line import PassLines
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.people import app_sign_in_steps, proof_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
@@ -62,7 +63,7 @@ def _public_contract() -> str:
         operations=operations, blobs=blobs, changes=changes,
         reports=(page_faults_route(None), page_visits_route(enabled=False)),
         session_cookie=SESSION_COOKIE_NAME,
-        call=DoorCalls(None, (), _StandIn(), _StandIn()).route(),
+        line=DoorCalls(None, (), _StandIn(), _StandIn()).route(),
     )
     return rendered(document)
 
@@ -79,7 +80,8 @@ class _AllOfVoice(_StandIn):
 
 def _private_contract() -> str:
     s = _AllOfVoice()
-    return rendered(build_contract_document(private_routes(s), operations=private_operations(s)))
+    return rendered(build_contract_document(
+        private_routes(s), operations=private_operations(s), line=PassLines(s, s).route()))
 
 
 def _controller_contract() -> str:

@@ -54,6 +54,7 @@ from nora.app.room_names import RoomNames
 from nora.app.setup_api import Setup
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.calls import DoorCalls
 from nora.conversation import (
     CardPictureReads,
     DeviceNotifications,
@@ -133,7 +134,7 @@ log = logging.getLogger("nora.app.public_door")
 Close = Callable[[], Awaitable[None]]
 
 #: The areas whose wiring builds the door's parts, loaded when it starts.
-AREAS = ("documents", "location", "media", "memory", "music", "people")
+AREAS = ("calls", "documents", "location", "media", "memory", "music", "people")
 #: Connections for what is asked about people and access, beside the requests' pool: each is
 #: asked for a moment, so a read that holds one connection never waits for its own pool.
 IDENTITY_CONNECTIONS = 4
@@ -240,6 +241,8 @@ class DoorParts:
     gallery: Callable[[Any, LineFileReads], Any] | None = None
     #: The files people sent, given the same and the reads of a direct line's files.
     attachments: Callable[[Any, LineFileReads], Any] | None = None
+    #: Who may call her, and the line on to the call host.
+    calls: DoorCalls | None = None
     #: Whether the change stream is served.
     live_changes: bool = True
     owned: tuple[Close, ...] = ()
@@ -473,8 +476,7 @@ def _parts(
         past_days=wires["location"].past_days(
             cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
         screen=screen,
-        transcript=SqlTranscriptHistory(engine),
-        owed_turns=SqlOwedTurns(engine),
+        transcript=SqlTranscriptHistory(engine), owed_turns=SqlOwedTurns(engine),
         statement_reads=SqlStatementReads(engine),
         roster_services={
             name: service.sources for name, service in cfg.identity.provisioning.items()},
@@ -527,6 +529,7 @@ def _parts(
         gallery=door_gallery(cfg, engine, shared, policy, registration, screen, thread_graph,
                              functools.partial(_beside, cfg, database_url, owned=owned), names),
         attachments=door_attachments(engine, shared, policy, screen, names),
+        calls=wires["calls"].door(cfg, may_write=_may_send, session=shared.session),
         owned=tuple(owned),
     )
 
@@ -587,7 +590,7 @@ def public_door(parts: DoorParts) -> web.Application:
         features=parts.features,
         notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
-        issuer=parts.issuer, drafts=parts.drafts, offers=offers,
+        issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,
     )
     operations = public_operations(
         documents=parts.documents, topology=topology, authority=authority,
@@ -630,7 +633,7 @@ def public_door(parts: DoorParts) -> web.Application:
         routes=routes, metrics=parts.shared.metrics, bindings=managed.bindings,
         sessions=parts.sessions, sign_in=parts.sign_in,
         sign_in_unavailable=parts.sign_in is None, providers=parts.providers,
-        proofs=parts.proofs,
+        proofs=parts.proofs, line=None if parts.calls is None else parts.calls.route(),
         portal_origin=parts.portal_origin,
         operations=operations, blobs=blobs, changes=changes, identities=parts.identities,
         reports=(page_faults_route(parts.page_faults),

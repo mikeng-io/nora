@@ -46,6 +46,7 @@ class PassContext:
     ceiling: datetime | None = None  # reads show nothing that happened after this
     asked: str | None = None  # the message a called pass answers
     answered: str | None = None  # the words of Nora's that message answers
+    spoken: bool = False  # it answers a request of a live call
 
     def __post_init__(self) -> None:
         if self.room is not None and split_room(self.room)[0] is None:

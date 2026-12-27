@@ -16,6 +16,7 @@ from nora.conversation.adapters.tools.rooms import _culture_preview
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, RoomFacts
 from nora.domain.models import NormalizedMessage, PersonRef
+from nora.domain.spoken import spoken_envelope
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import ActAuthority, act_event
 from nora.memory.adapters.graph_row_render import render_graph_row
@@ -27,12 +28,12 @@ from tests.unit.test_graph_row_render import CLAIM
 
 def _tool(world: World, *, tagger: str | None = ADA, platform: str = "signal",
           conversation: str = HERE, relay_turn: bool = False, line: str = "",
-          asked: str = "") -> Any:
+          asked: str = "", raw: dict[str, Any] | None = None) -> Any:
     class Deps:
         store = world.records
         message = SimpleNamespace(conversation_id=conversation, sender_id=conversation,
                                   message_id=line, timestamp=1, body=asked,
-                                  ) if line or asked else None
+                                  raw=raw or {}) if line or asked else None
         metrics, relay, grant = world.metrics, world.relay(), None
         relay_requester = PersonRef(tagger, tagger.title()) if tagger else None
         relay_platform, conversation_id = platform, conversation
@@ -77,6 +78,19 @@ async def test_the_tool_keeps_from_a_room_what_it_may_not_hear(
         relayed = await _relay(world, KEPT)
     assert result["status"] == status, result
     assert relayed == ("refused" if exposure == "internal" else "ok")  # a relay is as it was
+
+
+async def test_words_said_aloud_in_a_call_are_not_the_askers_own_writing(world):
+    world.members(there={ADA, BEN})
+    row = replace(CLAIM, content=KEPT, exposure="external", origin_room=f"{PORTAL}:{ADA}")
+    here = RoomFacts(PORTAL, frozenset({ADA}), UNIT, None, location=True)
+    with act_event("generated-pass", ActAuthority(UNIT)):
+        render_graph_row(row, now=T0, reading_room=here, dm_rooms=frozenset({f"{PORTAL}:{ADA}"}))
+        results = [await _tool(
+            world, platform=PORTAL, conversation=ADA, asked=f"Tell them: {KEPT}", raw=raw,
+        )(room=room_handle(f"signal:{THERE}"), text=f"By the way, {KEPT}.")
+            for raw in (spoken_envelope("generated-call", 0), {})]
+    assert [result["status"] for result in results] == ["refused", "ok"]
 
 
 @pytest.mark.parametrize(("exposure", "direct", "status"), [

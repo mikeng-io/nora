@@ -21,4 +21,17 @@ LIVE_CALL_COUNTERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
         "Lines of a live call that were stopped because their words may not be said.",
         ("reason",),
     ),
+    (
+        "nora_call_host_calls_total",
+        "Calls the call host carried, by why they ended (hung_up, quiet, too_long, replaced, "
+        "stopped, unavailable).",
+        ("reason",),
+    ),
+    ("nora_call_host_seconds_total", "Seconds of the calls the call host carried.", ()),
+    (
+        "nora_call_host_tokens_total",
+        "Tokens the speech model charged for, by direction and kind (in_audio, out_audio, "
+        "in_text, out_text, in_image, in_video).",
+        ("kind",),
+    ),
 )

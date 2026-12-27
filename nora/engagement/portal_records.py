@@ -13,6 +13,8 @@ from nora.domain.lineage import PORTAL
 from nora.domain.media import TranscriptKind
 from nora.domain.models import DeliveryStatus, TagContext, TranscriptRow
 from nora.domain.ports import RecordStore
+from nora.domain.prompt import one_line
+from nora.domain.spoken import spoken_state
 from nora.memory import remember_answered, remember_in_portal
 
 #: How much of a card a later turn reads back.
@@ -25,9 +27,22 @@ async def portal_owners(access: Any, conversation_id: str) -> frozenset[str]:
     return frozenset({person, *await access.former_persons(person)})
 
 
+def as_heard(row: TranscriptRow) -> TranscriptRow:
+    """A line of a live call says that it was spoken, and where it broke off: a reading of sound
+    may hold a wrong word, and what follows a cut was never said."""
+    state = spoken_state(row.raw_json)
+    if state is None or not row.body:
+        return row
+    broken = " [cut off]" if state == "cut_off" else ""
+    return replace(row, body=f"[aloud] {one_line(row.body)}{broken}")
+
+
 def with_card(row: TranscriptRow) -> TranscriptRow:
     """Her line with the start of what its card said after her words, so an answer that picks
-    something off the card has a subject. A line without a card is as it was."""
+    something off the card has a subject, or a spoken line as it was heard. Any other is as it
+    was."""
+    if spoken_state(row.raw_json) is not None:
+        return as_heard(row)
     if not row.is_nora or not row.body or not row.raw_json or '"card"' not in row.raw_json:
         return row
     card = read_card(row.raw_json)

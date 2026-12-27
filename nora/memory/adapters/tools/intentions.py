@@ -1,7 +1,7 @@
 """Model surface for committing intentions through admission."""
 
 import json
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -30,20 +30,19 @@ from nora.memory.app.admission import AdmissionService, Unavailable
 from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
-    CloseIntention,
     CreateClaim,
     CreateIntention,
     PassContext,
     Proposal,
-    Retire,
     Revise,
 )
 from nora.memory.domain.conditions import MATCH_FAMILIES
 from nora.memory.domain.intention_operations import (
     EventIntentionOperation,
     IntentionOperation,
-    IntentionProposal,
     limit_to_delivery,
+    limit_to_passive,
+    limit_to_spoken,
     parse_intention_operation,
 )
 from nora.memory.domain.time_trigger import decode_time_trigger
@@ -70,6 +69,8 @@ _REFUSALS = {
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
+    "asked_aloud": "In a call you can only open a new intention for this room. Say that they can "
+        "ask you for the change in writing.",
     "invalid_field": "Fix the named field and submit that operation again.",
     "series_over": "Nothing of that series is still to come. Drop it instead, or open a new one if "
         "they want more.",
@@ -313,28 +314,14 @@ def _parse_commit(
             entry if isinstance(entry, Refusal) else limit_to_delivery(entry, delivery) or entry
             for entry in parsed
         ]
-    if context.occasion == "proactive":
+    if context.spoken or context.occasion == "proactive":
+        limit = limit_to_spoken if context.spoken else limit_to_passive
         created = pass_created_intentions() or ()
         return [
-            entry if isinstance(entry, Refusal) else _limit_passive_commit(entry, created) or entry
+            entry if isinstance(entry, Refusal) else limit(entry, created) or entry
             for entry in parsed
         ]
     return list(parsed)
-
-
-def _limit_passive_commit(entry: IntentionProposal, created: Collection[str]) -> Refusal | None:
-    if isinstance(entry, (Retire, CloseIntention)):
-        return Refusal("passive_commit_only", "op")
-    if isinstance(entry, Revise) and entry.base not in created:
-        return Refusal("passive_commit_only", "base")
-    intention = entry.replacement if isinstance(entry, Revise) else entry
-    if not isinstance(intention, CreateIntention):
-        return Refusal("invalid_field", "op")
-    if intention.rooms:
-        return Refusal("passive_commit_only", "rooms")
-    if intention.delivery_mode != "when_it_comes_up":
-        return Refusal("passive_commit_only", "delivery")
-    return None
 
 
 _DAY_START = frozenset({"at", "review_time", "valid_from"})

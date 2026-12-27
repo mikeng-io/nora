@@ -4,6 +4,7 @@ whether it is still being said."""
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any, Literal
 
 SPOKEN_KEY = "spoken"
@@ -31,6 +32,12 @@ def _mark(raw_json: str | None) -> dict[str, Any]:
     raw = json.loads(raw_json) if raw_json and f'"{SPOKEN_KEY}"' in raw_json else {}
     mark = raw.get(SPOKEN_KEY) if isinstance(raw, dict) else None
     return mark if isinstance(mark, dict) else {}
+
+
+def said_in_call(raw: Mapping[str, Any]) -> bool:
+    """Whether a message is a line of a live call, by its envelope. A turn that answers one is a
+    call request: a voice asked, which may be anybody's and may have been misheard."""
+    return isinstance(raw.get(SPOKEN_KEY), dict)
 
 
 def spoken_state(raw_json: str | None) -> SpokenState | None:

@@ -264,11 +264,21 @@ ORY_OWN_RECORDS = {
 KNOWN_CALLS = {
  # A look of a live call: the same pass record as a look of any other, and no act.
  'agent/live_looks.py': {'_run tool.stream': 1},
- # The page's line and the host's carry sound and words; what is said is kept as a line.
+ # The lines of a live call carry its sound and words; what is said is kept as a line of the record,
+ # and what is asked for is a portal turn, whose acts are its own.
  'calls/adapters/door.py': {
-     "DoorCalls.carry self.session.ws_connect self.host_url.rstrip('/') + '/v1/voice/calls'": 1,
-     'DoorCalls.carry page.send_str': 1, '_pass_on target.send_bytes': 1,
-     '_pass_on target.send_str': 1},
+     "DoorCalls.carry self.session.ws_connect self.host_url.rstrip('/') + CALLS_PATH": 1,
+     'DoorCalls.carry host.send_str': 1, 'DoorCalls.carry page.send_str': 1,
+     '_pass_on target.send_bytes': 1, '_pass_on target.send_str': 1},
+ 'calls/adapters/gemini.py': {
+     'GeminiLive.connect self._session.ws_connect self._address': 1,
+     'GeminiLive.connect line.send': 1, '_Line._live self.send': 1, '_Line.give self.send': 1,
+     '_Line.send self._socket.send_json': 1, '_Line.tell self.send': 1},
+ 'calls/adapters/host.py': {
+     'CallHost._call self._session.ws_connect self._url': 1, '_Page.play self._line.send_bytes': 1,
+     '_Page.say self._line.send_str': 1, '_Pass.tell self._socket.send_str': 1},
+ 'calls/adapters/pass_line.py': {
+     'PassLines._carry line.send_str': 2, '_Conversation._tell self._line.send_str': 1},
  'agent/comprehend_tools.py': {'ComprehendRead.stream self._inner.stream': 1,
                                'HistoricalRead.stream self._inner.stream': 1},
  'agent/bedrock.py': {'ConverseModel.stream super().stream': 1},

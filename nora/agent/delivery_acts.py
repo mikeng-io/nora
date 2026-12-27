@@ -8,6 +8,7 @@ from typing import Protocol, TypeVar
 
 from nora.domain.lineage import room_key
 from nora.domain.models import ConversationTarget, TagContext
+from nora.domain.spoken import said_in_call
 from nora.memory import (
     Act,
     ActAuthority,
@@ -64,7 +65,7 @@ class DeliveryActs:
             occasion, "engagement", ctx.tag_id, current_trace_id() or "", model,
             revisions.get("rev_code") or "", doctrine, "",
             revisions.get("rev_config") or "", revisions.get("rev_identity") or "",
-            revisions.get("rev_policy") or "",
+            revisions.get("rev_policy") or "", spoken=said_in_call(message.raw),
         )
         with act_pass(
             ActAuthority(

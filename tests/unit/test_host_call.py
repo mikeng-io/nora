@@ -1,0 +1,340 @@
+"""One live call at the call host, between a scripted page, live pass and speech model, on a clock
+the test moves (docs/design/voice/live-call.md)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from typing import Any
+
+import pytest
+
+from nora.calls.app.host_call import HostCall, Limits
+from nora.calls.app.page_stream import CameraOff, HangUp, Heard, InView, Picture, Stay
+from nora.calls.app.pass_stream import (
+    LookAnswer,
+    LookShown,
+    PassEnded,
+    PeopleInView,
+    Read,
+    RequestState,
+    StopLine,
+)
+from nora.calls.domain.her_line import SECOND, HerLine
+from nora.calls.domain.recall import worth_asking
+from nora.calls.domain.speech import (
+    Interrupted,
+    NoraSaid,
+    NoraSound,
+    PersonSaid,
+    PersonSpeaking,
+    ToolAsked,
+    ToolsDropped,
+    TurnOver,
+)
+
+END = object()
+
+
+class _End:
+    """One end of a line: what the test puts in comes out in order, and what is told is kept."""
+
+    def __init__(self) -> None:
+        self.come: asyncio.Queue[Any] = asyncio.Queue()
+        self.told: list[Any] = []
+
+    async def messages(self) -> AsyncIterator[Any]:
+        while (told := await self.come.get()) is not END:
+            yield told
+
+    events = messages
+
+
+class _Page(_End):
+    sound = 0
+
+    async def say(self, message: Any) -> None:
+        self.told.append(message)
+
+    async def play(self, sound: bytes) -> None:
+        self.sound += len(sound)
+
+
+class _Pass(_End):
+    """Reads her words at once, unless the test wants to say when."""
+
+    reads = True
+
+    async def tell(self, message: Any) -> None:
+        self.told.append(message)
+        if self.reads and message.type == "said" and message.by == "nora":
+            self.come.put_nowait(Read(line=message.line))
+
+
+class _Speech(_End):
+    async def hear(self, sound: bytes) -> None:
+        self.told.append(sound)
+
+    async def see(self, jpeg: bytes) -> None:
+        self.told.append(("picture", jpeg))
+
+    async def tell(self, text: str, *, answer: bool) -> None:
+        self.told.append((text, answer))
+
+    async def give(self, asked: ToolAsked, answer: str) -> None:
+        self.told.append((asked.id, answer))
+
+
+class _Call:
+    def __init__(self, **changes: Any) -> None:
+        self.page, self.held, self.speech = _Page(), _Pass(), _Speech()
+        self.now = 1000.0
+        self._tick: asyncio.Queue[None] = asyncio.Queue()
+        self.host = HostCall(
+            page=self.page, held=self.held, speech=self.speech, limits=Limits(),
+            recalls=changes.pop("recalls", False), knows_faces=changes.pop("knows_faces", False),
+            clock=lambda: self.now, sleep=self._sleep)
+        self.running: asyncio.Task[Any] = asyncio.create_task(self.host.run())
+
+    async def _sleep(self, _seconds: float) -> None:
+        await self._tick.get()
+
+    async def settle(self) -> None:
+        for _ in range(30):
+            await asyncio.sleep(0)
+
+    async def says(self, *events: Any) -> None:
+        for event in events:
+            self.speech.come.put_nowait(event)
+        await self.settle()
+
+    async def passes(self, *seconds: float) -> None:
+        for each in seconds:
+            self.now += each
+            self._tick.put_nowait(None)
+            await self.settle()
+
+    def shown(self, kind: str) -> list[Any]:
+        return [m for m in self.page.told if m.type == kind]
+
+    def written(self, kind: str) -> list[Any]:
+        return [m for m in self.held.told if m.type == kind]
+
+
+@pytest.fixture
+async def call() -> AsyncIterator[_Call]:
+    made = _Call()
+    await made.settle()
+    yield made
+    made.running.cancel()
+    await asyncio.gather(made.running, return_exceptions=True)
+
+
+def _sound(seconds: float) -> NoraSound:
+    return NoraSound(b"\0" * int(seconds * SECOND))
+
+
+async def test_a_call_opens_and_both_lines_reach_the_page_and_the_record(call):
+    assert call.shown("opened") and call.speech.told == [("(The call has connected.)", True)]
+    await call.says(PersonSpeaking(True), PersonSaid("Where "), PersonSaid("is it?"),
+                    PersonSpeaking(False), _sound(1), NoraSaid("By the quay."), TurnOver())
+    assert [(m.by, m.text) for m in call.written("said")] == [
+        ("person", "Where "), ("person", "Where is it?"), ("nora", "By the quay.")]
+    call.page.come.put_nowait(Heard(type="heard", line=call.written("said")[-1].line, ms=1000))
+    await call.settle()
+    assert [(m.text, m.cut_off, m.heard) for m in call.written("line_ended")] == [
+        (None, False, True), ("By the quay.", False, True)]
+    assert [(m.by, m.text) for m in call.shown("line") if m.state == "settled"] == [
+        ("person", "Where is it?"), ("nora", "By the quay.")]
+
+
+async def test_sound_runs_no_further_than_a_short_way_ahead_of_words_that_were_read(call):
+    call.held.reads = False
+    await call.says(_sound(10), NoraSaid("Well"))
+    assert call.page.sound == 3 * SECOND
+    call.held.come.put_nowait(Read(line=call.written("said")[-1].line))
+    await call.settle()
+    assert call.page.sound == 10 * SECOND
+
+
+async def test_speech_nobody_could_read_in_time_stops_and_twice_ends_the_call(call):
+    call.held.reads = False
+    await call.says(_sound(10), NoraSaid("Well"))
+    await call.passes(3.5)
+    assert call.shown("stop")
+    await call.says(_sound(1), NoraSaid(" never"))
+    assert call.page.sound == 3 * SECOND  # nothing more of that turn
+    await call.says(TurnOver(), _sound(10))
+    await call.passes(3.5)
+    assert await call.running == "stopped"
+
+
+async def test_words_that_may_not_be_said_stop_the_sound_and_are_never_shown(call):
+    call.held.reads = False
+    await call.says(_sound(1), NoraSaid("The key is "), NoraSaid("SECRET"))
+    line = call.written("said")[-1].line
+    call.held.come.put_nowait(Read(line=line))
+    call.held.come.put_nowait(StopLine(line=line))
+    await call.settle()
+    call.page.come.put_nowait(Heard(type="heard", line=line, ms=1000))
+    await call.settle()
+    assert call.shown("stop")
+    assert not [m for m in call.shown("line") if "SECRET" in m.text]
+    [ended] = call.written("line_ended")
+    assert ended.cut_off and "SECRET" not in ended.text
+
+
+async def test_being_spoken_over_keeps_only_what_was_heard(call):
+    await call.says(_sound(1), NoraSaid("At seven by the quay"), _sound(1),
+                    NoraSaid(" and bring a coat"), PersonSpeaking(True), Interrupted())
+    line = call.written("said")[-1].line
+    call.page.come.put_nowait(Heard(type="heard", line=line, ms=1000))
+    await call.settle()
+    [ended] = call.written("line_ended")
+    assert (ended.text, ended.cut_off) == ("At seven by the quay", True)
+    await call.says(TurnOver(), PersonSaid("Wait"))
+    assert call.written("said")[-1].text == "Wait"
+
+
+async def test_a_page_that_says_nothing_of_what_was_heard_does_not_leave_a_line_open(call):
+    await call.says(_sound(2), NoraSaid("At seven."), TurnOver())
+    await call.passes(1.0)
+    assert not call.written("line_ended")
+    await call.passes(1.0, 4.5)
+    [ended] = call.written("line_ended")
+    assert (ended.text, ended.cut_off) == ("At seven.", False)
+
+
+async def test_a_look_goes_to_the_pass_and_its_answer_to_the_model(call):
+    await call.says(PersonSaid("Who comes?"),
+                    ToolAsked("f1", "graph_search", {"exact_terms": ["supper"]}), TurnOver())
+    [asked] = call.written("look_up")
+    assert (asked.name, asked.arguments) == ("graph_search", {"exact_terms": ["supper"]})
+    call.held.come.put_nowait(LookShown(id=asked.id, words=["supper"]))
+    call.held.come.put_nowait(LookAnswer(id=asked.id, outcome="found", said="Ada", words=[]))
+    await call.settle()
+    assert ("f1", "Ada") in call.speech.told
+    assert [m.type for m in call.page.told if m.type.startswith("look")] == ["looking", "looked"]
+
+
+async def test_a_look_that_is_not_wanted_any_more_is_dropped(call):
+    await call.says(ToolAsked("f1", "graph_search", {}), ToolsDropped(("f1",)))
+    [asked] = call.written("look_up")
+    assert [m.id for m in call.written("drop_look")] == [asked.id]
+    call.held.come.put_nowait(LookAnswer(id=asked.id, outcome="found", said="late", words=[]))
+    await call.settle()
+    assert ("f1", "late") not in call.speech.told
+
+
+async def test_a_request_is_taken_at_once_and_its_answer_is_said_when_the_talk_rests(call):
+    await call.says(PersonSaid("Remind me"), ToolAsked("f1", "call_request", {
+        "request": "Remind Ada of supper on Friday"}))
+    [asked] = call.written("request")
+    call.held.come.put_nowait(RequestState(id=asked.id, state="waiting"))
+    await call.settle()
+    assert ("f1", '{"status": "taken"}') in call.speech.told
+    await call.says(_sound(1), NoraSaid("I'll see to it."))
+    call.held.come.put_nowait(RequestState(id=asked.id, state="answered", text="Done: Friday."))
+    await call.settle()
+    assert ("(answer) Done: Friday.", True) not in call.speech.told  # it would cut her off
+    await call.says(TurnOver())
+    assert ("(answer) Done: Friday.", True) in call.speech.told
+    assert [m.state for m in call.shown("asked")] == ["waiting", "answered"]
+
+
+async def test_her_memory_is_asked_about_what_was_said_unless_she_looked():
+    call = _Call(recalls=True)
+    await call.settle()
+    await call.says(PersonSaid("Remember the lighthouse trip?"), _sound(1), NoraSaid("Yes!"),
+                    TurnOver())
+    [asked] = call.written("look_up")
+    assert asked.arguments == {"exact_terms": ["Remember", "lighthouse", "trip"]}
+    call.held.come.put_nowait(LookAnswer(id=asked.id, outcome="found", said="rows", words=[]))
+    await call.settle()
+    assert ("(from memory) rows", False) in call.speech.told
+    assert not call.shown("looked")  # nobody asked for it
+    call.running.cancel()
+
+
+async def test_a_picture_goes_to_the_model_and_to_the_pass_only_where_faces_are_known():
+    for knows in (False, True):
+        call = _Call(knows_faces=knows)
+        await call.settle()
+        call.page.come.put_nowait(Picture(type="picture", jpeg="/9j/4AAQ"))
+        call.page.come.put_nowait(CameraOff(type="camera_off"))
+        await call.settle()
+        assert ("picture", b"\xff\xd8\xff\xe0\x00\x10") in call.speech.told
+        assert [m.type for m in call.held.told] == (["seen", "unseen"] if knows else [])
+        call.running.cancel()
+
+
+async def test_who_is_in_view_is_told_between_two_turns(call):
+    await call.says(_sound(1), NoraSaid("Hello"))
+    view = InView(status="ok", names=["Ada"], others=0)
+    call.held.come.put_nowait(PeopleInView(view=view, said="(camera) In view: Ada."))
+    await call.settle()
+    assert call.shown("in_view") and ("(camera) In view: Ada.", False) not in call.speech.told
+    await call.says(TurnOver())
+    assert ("(camera) In view: Ada.", False) in call.speech.told
+
+
+async def test_a_quiet_call_says_so_and_ends_and_a_press_keeps_it(call):
+    await call.says(TurnOver())
+    await call.passes(21)
+    assert call.shown("quiet")[-1].ends_in_seconds == 9
+    call.page.come.put_nowait(Stay(type="stay"))
+    await call.settle()
+    await call.passes(1)
+    assert call.shown("quiet")[-1].ends_in_seconds is None
+    await call.passes(30)
+    assert await call.running == "quiet"
+    assert call.shown("ended")[-1].reason == "quiet"
+
+
+async def test_a_waiting_request_or_her_own_long_answer_is_not_quiet(call):
+    await call.says(_sound(40), NoraSaid("A long story."), TurnOver())
+    await call.passes(35)
+    assert not call.shown("quiet")
+    await call.says(ToolAsked("f1", "call_request", {"request": "Find a hotel"}))
+    await call.passes(20, 20, 20)
+    assert not call.running.done()
+
+
+async def test_a_very_long_call_ends(call):
+    for _ in range(30):
+        await call.says(PersonSaid("on "))
+        await call.passes(20)
+    assert await call.running == "too_long"
+
+
+@pytest.mark.parametrize(("which", "message", "reason"), [
+    ("page", HangUp(type="hang_up"), "hung_up"), ("page", END, "hung_up"),
+    ("held", PassEnded(reason="replaced"), "replaced"), ("held", END, "unavailable"),
+    ("speech", END, "unavailable"),
+])
+async def test_when_one_of_the_three_is_gone_the_call_ends_and_its_lines_are_closed(
+    call, which, message, reason,
+):
+    await call.says(PersonSaid("Tell me"), _sound(2), NoraSaid("It began in"))
+    call.now += 1.0
+    getattr(call, which).come.put_nowait(message)
+    assert await call.running == reason
+    assert [(m.cut_off, m.heard) for m in call.written("line_ended")] == [
+        (True, True), (False, True)]
+
+
+def test_a_line_that_stopped_in_a_word_holds_that_word():
+    line = HerLine("n1", lead=3.0)
+    line.sound(b"\0" * SECOND)
+    line.say("Tomorrow evening at seven")
+    line.was_read()
+    assert line.heard(0) == ""
+    assert line.heard(500) == "Tomorrow evening "
+    assert line.heard(1000) == "Tomorrow evening at seven"
+
+
+@pytest.mark.parametrize(("said", "words"), [
+    ("聽日去唔去燒烤呀？", ("燒烤",)), ("What about the BBQ?", ("BBQ",)), ("好呀", ()),
+])
+def test_only_what_tells_something_is_asked_of_her_memory(said, words):
+    assert worth_asking(said) == words

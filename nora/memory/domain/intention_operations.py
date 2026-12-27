@@ -1,6 +1,6 @@
 """Parse the intention operations shared by engagement and reflection."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Literal, NotRequired
 from uuid import uuid4
 
@@ -441,6 +441,30 @@ def limit_to_delivery(proposal: IntentionProposal, intention: str) -> Refusal | 
         return Refusal("not_this_delivery", "op")
     base = proposal.id if isinstance(proposal, CloseIntention) else proposal.base
     return None if base == intention else Refusal("not_this_delivery", "base")
+
+
+def limit_to_spoken(entry: IntentionProposal, created: Collection[str]) -> Refusal | None:
+    """A voice in a live call may ask for a new promise that is kept in this room, and no more."""
+    intention = entry.replacement if isinstance(entry, Revise) else entry
+    if not isinstance(intention, CreateIntention) or intention.rooms or (
+            isinstance(entry, Revise) and entry.base not in created):
+        return Refusal("asked_aloud", "op")
+    return None
+
+
+def limit_to_passive(entry: IntentionProposal, created: Collection[str]) -> Refusal | None:
+    if isinstance(entry, (Retire, CloseIntention)):
+        return Refusal("passive_commit_only", "op")
+    if isinstance(entry, Revise) and entry.base not in created:
+        return Refusal("passive_commit_only", "base")
+    intention = entry.replacement if isinstance(entry, Revise) else entry
+    if not isinstance(intention, CreateIntention):
+        return Refusal("invalid_field", "op")
+    if intention.rooms:
+        return Refusal("passive_commit_only", "rooms")
+    if intention.delivery_mode != "when_it_comes_up":
+        return Refusal("passive_commit_only", "delivery")
+    return None
 
 
 def _principal(raw: Mapping[str, object], field: str, context: PassContext) -> str:

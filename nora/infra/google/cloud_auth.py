@@ -30,6 +30,7 @@ __all__ = [
     "load_google_cloud_credentials",
     "read_bounded_response",
     "vertex_generate_content_url",
+    "vertex_live_address",
 ]
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105 — endpoint URL, not a secret
@@ -76,6 +77,19 @@ def vertex_generate_content_url(
     Rejects malformed location, project, or model segments so operator config
     cannot alter the request host or escape the path.
     """
+    host, path = _vertex_place(project_id, location, model)
+    return f"{base_url.rstrip('/') or f'https://{host}'}/v1/{path}:generateContent"
+
+
+def vertex_live_address(project_id: str, location: str, model: str) -> tuple[str, str]:
+    """The WebSocket address of Gemini Live on Vertex AI, and the name its model has there. Checked
+    as `vertex_generate_content_url` is."""
+    host, path = _vertex_place(project_id, location, model)
+    return (f"wss://{host}/ws/google.cloud.aiplatform.v1beta1.LlmBidiService/BidiGenerateContent",
+            path)
+
+
+def _vertex_place(project_id: str, location: str, model: str) -> tuple[str, str]:
     loc = location.strip()
     proj = project_id.strip()
     mdl = model.strip()
@@ -85,19 +99,13 @@ def vertex_generate_content_url(
         raise ValueError("invalid google_cloud project_id")
     if not _MODEL_RE.fullmatch(mdl) or ".." in mdl:
         raise ValueError("invalid vertex model")
-
-    if base_url:
-        host = base_url.rstrip("/")
-    elif loc == "global":
-        host = "https://aiplatform.googleapis.com"
+    if loc == "global":
+        host = "aiplatform.googleapis.com"
     elif loc in ("us", "eu"):
-        host = f"https://aiplatform.{loc}.rep.googleapis.com"
+        host = f"aiplatform.{loc}.rep.googleapis.com"
     else:
-        host = f"https://{loc}-aiplatform.googleapis.com"
-    return (
-        f"{host}/v1/projects/{proj}/locations/{loc}"
-        f"/publishers/google/models/{mdl}:generateContent"
-    )
+        host = f"{loc}-aiplatform.googleapis.com"
+    return host, f"projects/{proj}/locations/{loc}/publishers/google/models/{mdl}"
 
 
 async def read_bounded_response(resp: httpx.Response, max_bytes: int) -> bytes | None:

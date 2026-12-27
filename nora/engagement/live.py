@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
-import time
 import uuid
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from contextlib import ExitStack
@@ -91,8 +90,11 @@ class LiveCall:
     ) -> None:
         self.person_id, self.unit, self.pass_id = person_id, unit, pass_id
         self.hold = hold
-        self.touched = time.monotonic()
         self.ended = asyncio.Event()
+        #: Why it ended, where it was not its host that ended it.
+        self.replaced = False
+        #: The row of the person's newest line: what a call request answers.
+        self.asked_in: int | None = None
         self._lines, self._guard, self._metrics = lines, guard, metrics
         self._context = contextvars.copy_context()
         self._scope = ExitStack()
@@ -162,6 +164,7 @@ class LiveCall:
                 row = await self.within(self._lines.write_line(
                     self.person_id, self.unit, self.pass_id, ordinal, by, text))
                 self._open[ordinal] = _Line(row, by, text)
+                self.asked_in = row if by == "person" else self.asked_in
         if refused is not None:
             self._stopped(refused)
         return ordinal, refused
@@ -271,6 +274,7 @@ class LivePasses:
     async def _opened(self, person_id: str, unit: str) -> tuple[LiveCall, Opening]:
         async with self._opening:
             if (before := self._calls.get(person_id)) is not None:
+                before.replaced = True
                 await self.end(before)
             hold = RoomHold(call_hold(person_id), self._holds)
             if not await hold.take(None):
@@ -302,17 +306,6 @@ class LivePasses:
     async def end_all(self) -> None:
         for call in self.calls:
             await self.end(call, failed="cancelled")
-
-    async def watch(self, *, silent_seconds: float) -> None:
-        """Keep each call's hold, and end a call whose host has not been heard of for so long."""
-        while True:
-            await asyncio.sleep(min(5.0, silent_seconds / 3))
-            for call in self.calls:
-                if time.monotonic() - call.touched > silent_seconds:
-                    log.warning("a call's host went silent")
-                    await self.end(call, failed="cut_off")
-                elif not await call.hold.confirm():
-                    await self.end(call, failed="cut_off")
 
     async def _admitted(self, person: str) -> tuple[str, str]:
         try:
@@ -351,7 +344,7 @@ class LivePasses:
         call.enter_here(acts.pass_scope(ctx, "live", self._model, doctrine.sha256))
         room = Room(platform=PORTAL, conversation_id=call.person_id, roster_source=None,
                     access=self._access, tagger=ctx.tagger, self_ids=frozenset(),
-                    trigger_message_ids=frozenset())
+                    trigger_message_ids=())
         registry = self._registry.for_talk()
         surface = registry.surface(
             live=True, engagement=True, conversation_id=call.person_id, conversation_type="dm",
