@@ -100,6 +100,25 @@ def test_what_says_nothing_goes_and_the_rest_stays_forward_back_and_forward(
     assert {name: _held(engine)[name] for name in kept} == kept
 
 
+def test_the_registrys_instance_takes_the_one_key_and_gives_it_back(
+    engine: sa.Engine, clean_pg_url: str,
+) -> None:
+    """An import by the release before called it as policy.toml called the workspace."""
+    _back(clean_pg_url)
+    _write(engine, "INSERT INTO resource (kind, key, operation_id) VALUES "
+           "('instance', 'home', 'given'), ('unit', 'home', 'given')")
+    _write(engine, "INSERT INTO unit (key) VALUES ('home')")
+    keys = sa.text("SELECT kind, key FROM resource ORDER BY 1")
+    standing = sa.text("SELECT row_key->>'key' FROM row_history WHERE table_name = 'resource' AND "
+                       "superseded_at IS NULL AND op <> 'delete' AND row_key->>'kind' = 'instance'")
+    for move, key in ((run_migrations, "instance"), (_back, "default"),
+                      (run_migrations, "instance")):
+        move(clean_pg_url)
+        with engine.connect() as conn:
+            assert conn.execute(keys).tuples().all() == [("instance", key), ("unit", "home")]
+            assert conn.scalars(standing).all() == [key]
+
+
 @pytest.mark.parametrize(("sql", "said", "values"), [
     (_STATEMENT, "1 deny statement(s) on instance 'instance'", {"effect": "deny"}),
     (_CHANGE, "1 unfinished change(s) on instance 'instance'", {"state": "incomplete"}),

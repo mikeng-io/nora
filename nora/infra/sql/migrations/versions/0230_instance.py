@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0229_instance"
+revision = "0230_instance"
 down_revision = "0227_setting"
 branch_labels = None
 depends_on = None
@@ -63,6 +63,11 @@ def _change_top(top: str, to: str, actions: str) -> None:
         f"OR (effect = 'deny' AND resource_kind IN ('unit','{to}'))")
 
 
+def _call_the_instance(key: str) -> None:
+    """The registry's rows, if there are any: nothing refers to the instance's own row."""
+    op.execute(f"UPDATE resource SET key = '{key}' WHERE kind = 'instance' AND key <> '{key}'")  # noqa: S608
+
+
 def upgrade() -> None:
     _refuse_what_stands("workspace", {
         "statement(s)": _STATEMENTS, "member(s)": _MEMBERS, "nickname(s)": _NICKNAMES,
@@ -73,17 +78,20 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_access_statement_instance_action", "access_statement",
         f"action NOT IN ({_OWN_ACTIONS}) OR resource_kind = 'instance'")
+    _call_the_instance("instance")
 
 
 def downgrade() -> None:
-    """What is allowed on the instance goes, which lets nobody in; a deny there stops this."""
+    """What is allowed on the instance goes, which lets nobody in; a deny there stops this. The
+    guide names the one workspace of `policy.toml` as this names the registry's row."""
     _refuse_what_stands("instance", {
         "deny statement(s)": f"{_STATEMENTS} AND effect = 'deny'",
         "unfinished change(s)": _UNFINISHED,
-    }, "the release before this one knows no instance, so deny it on the units first, or let the "
-       "change finish")
+    }, "the release before this one knows no instance, so with this one deny it on the units and "
+       "take it back on the instance, or let the change finish")
     op.drop_constraint("ck_access_statement_instance_action", "access_statement", type_="check")
     op.execute("DELETE FROM access_statement WHERE resource_kind = 'instance' AND effect = 'allow'")
     op.execute("DELETE FROM managed_scoped_name WHERE scope_kind = 'instance'")
     op.execute("DELETE FROM managed_membership WHERE scope_kind = 'instance'")
     _change_top("instance", "workspace", _ACTIONS)
+    _call_the_instance("default")
