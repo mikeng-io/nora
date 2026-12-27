@@ -1053,6 +1053,66 @@ a.site:hover { border-color: var(--p8); }
 .say .ib { width: 40px; height: 40px; color: var(--soft); }
 .say .ib ~ textarea { padding-left: 0; }
 .say .b { width: 40px; min-height: 40px; padding: 0; }
+/* A call with Nora (src/call). It is always night: she is drawn in light, and the page takes the dark that the device has. */
+.callpage[data-slot] { inset: 0; translate: none; display: block; width: 100%; max-width: none; height: 100dvh; padding: 0; border-radius: 0; background: var(--canvas); color: var(--ink); font-size: 15px; line-height: 1.5; box-shadow: none; overflow: hidden; --tw-enter-scale: 1; --tw-exit-scale: 1; }
+.callpage[data-slot]:focus-visible { outline: 0; }
+.callbefore { height: 100%; overflow-y: auto; display: grid; align-content: safe center; justify-self: center; gap: 14px; width: min(480px, 100%); margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom)); font-size: 17px; }
+.callbefore h2 { font-size: 28px; margin-bottom: 4px; } .callbefore .soft { min-height: 1.5em; }
+.callwarn { color: var(--bad); text-wrap: pretty; }
+.callrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.callbefore .callrow { justify-content: flex-start; }
+.calling { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+.callher { position: relative; grid-area: 1 / 1 / 3 / 2; min-height: 0; }
+.callher canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--canvas); touch-action: none; }
+.callmark { position: absolute; left: 50%; top: 38%; translate: -50% -50%; width: min(46vw, 34dvh); }
+.callfoot { position: relative; grid-area: 2 / 1; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; padding: 24px max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); text-align: center; pointer-events: none; background: linear-gradient(transparent, color-mix(in srgb, var(--canvas) 78%, transparent) 40%); text-shadow: 0 0 14px var(--canvas), 0 0 5px var(--canvas); }
+.callfoot > .callrow > *, .callbar, .callquiet, .callwords { pointer-events: auto; }
+.callnotes { display: grid; justify-items: center; gap: 8px; max-width: 520px; }
+.callnotes p:empty { display: none; }
+.callquiet { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 18px; border-radius: 99px; background: var(--copper-w); color: var(--copper-t); font-weight: 500; font-variant-numeric: tabular-nums; text-shadow: none; }
+.callpassing { animation: call-over .3s 8s both; }
+@keyframes call-over { to { opacity: 0; visibility: hidden; } }
+.callmood { font-weight: 500; color: var(--petal); }
+.callmood[data-mood=listening] { color: var(--indigo); } .callmood[data-mood=thinking] { color: var(--copper); }
+.callwords { display: grid; align-content: end; gap: 6px; width: min(640px, 100%); min-height: 88px; }
+.callwords p { max-height: 2.9em; overflow-y: auto; scrollbar-width: none; font-size: 19px; line-height: 1.4; text-wrap: balance; overflow-wrap: anywhere; }
+.callwords [data-by=person] { font-size: 15px; color: var(--soft); }
+.callmore:empty { display: none; }
+.callbar { display: grid; grid-template-columns: repeat(5, minmax(0, 84px)); justify-content: center; width: 100%; text-shadow: none; }
+.callkey { display: grid; justify-items: center; align-content: start; gap: 4px; font-size: 13px; line-height: 1.3; color: var(--soft); }
+.callkey [data-slot] { width: 56px; height: 56px; padding: 0; border: 1.5px solid var(--p9); background: color-mix(in srgb, var(--canvas) 70%, transparent); color: var(--soft); }
+.callkey [data-slot] svg { width: 24px; height: 24px; }
+.callkey [data-slot=toggle][aria-pressed=true] { border-color: var(--indigo); background: color-mix(in srgb, var(--indigo) 30%, var(--canvas)); color: var(--ink); }
+.callkey .callend[data-slot] { border-color: transparent; background: var(--bad); color: var(--canvas); }
+.callyours { position: relative; grid-area: 1 / 1; justify-self: end; align-self: start; display: grid; gap: 6px; width: clamp(112px, 22vw, 220px); margin: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 0; font-size: 13px; line-height: 1.35; text-shadow: 0 0 10px var(--canvas), 0 0 4px var(--canvas); }
+.callview { display: grid; min-height: 0; }
+.callview video { display: block; width: 100%; max-height: 36dvh; object-fit: contain; border-radius: 14px; scale: -1 1; }
+.callyours[data-back] video { scale: none; }
+.callsends { display: flex; align-items: baseline; gap: 6px; font-weight: 500; }
+.callsends i { flex: none; width: 9px; height: 9px; border-radius: 99px; background: var(--bad); }
+.callseen { overflow-wrap: anywhere; } .callseen:empty { display: none; }
+.callyours[data-own=hidden] { width: auto; max-width: min(220px, 60vw); justify-items: end; text-align: end; }
+[data-own=hidden] > .callview { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.callyours[data-own=beside] { justify-self: stretch; align-self: stretch; width: auto; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; text-align: center; }
+[data-own=beside] > .callview { position: relative; width: 100%; } [data-own=beside] > .callview video { position: absolute; inset: 0; height: 100%; max-height: none; }
+@media (min-aspect-ratio: 1/1) {
+  .calling[data-own=beside] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* Her light goes out before the picture beside her begins. */
+  .calling[data-own=beside] canvas { mask-image: linear-gradient(to right, #000 86%, transparent); }
+  .calling[data-own=beside] .callyours { grid-area: 1 / 2; } .calling[data-own=beside] .callfoot { grid-area: 2 / 1 / 3 / 3; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .calling[data-own=beside] { grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr) auto; }
+  .calling[data-own=beside] canvas { mask-image: linear-gradient(#000 86%, transparent); }
+  .calling[data-own=beside] .callher { grid-area: 1 / 1; } .calling[data-own=beside] .callfoot { grid-area: 3 / 1; padding-top: 8px; }
+  .calling[data-own=beside] .callyours { grid-area: 2 / 1; margin: 0 12px; }
+}
+/* A phone on its side: what is said and what is switched share its little height. */
+@media (max-height: 480px) {
+  .callfoot { gap: 6px; padding-top: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); } .callwords { min-height: 0; } .callwords p { max-height: 1.45em; font-size: 16px; }
+  .callkey [data-slot] { width: 44px; height: 44px; min-height: 44px; } .callkey [data-slot] svg { width: 20px; height: 20px; }
+}
+@media (forced-colors: active) { .callkey [data-slot=toggle][aria-pressed=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; } .callsends i { forced-color-adjust: none; } }
 .scrim { display: none; }
 
 /* figures that roll into place */

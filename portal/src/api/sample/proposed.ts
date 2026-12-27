@@ -165,6 +165,12 @@ export function sampleSay({ id, text, about = null, reply_to = null, attachments
   return { line: own, at };
 }
 
+/** Records what was said aloud in the sample's call. */
+export function sampleSpoken(by: SaidLine["author"], text: string) {
+  lines = [...lines, line(`spoken-${seq++}`, by, clockNow().toISOString(), text)];
+  announce("conversation");
+}
+
 /* threads */
 
 export const sampleProposed = {
