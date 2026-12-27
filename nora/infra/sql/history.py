@@ -335,6 +335,10 @@ NOT_RESTORED: dict[str, str] = {
     "bridge_action": "live action ledger; reservations belong to the running deployment",
     "compute_job_lease": "live process leases on open compute jobs; no restore holds one",
     "account_relink": "asked in the web app and carried out at once; no turn reads it",
+    # A version kept here would outlive the credential somebody replaced or removed.
+    "connection": "what the running Nora is connected to; a sandbox connects nothing",
+    "credential": "sealed credentials keep no history and are copied nowhere",
+    "credential_event": "who did what to a live credential; no turn reads it",
     "feature_change": "switches of the web app's own pages; no turn reads one",
     "room_name": "what the web app calls a room, read again from its platform; no turn reads it",
     "room_hold": "live holds on rooms' speaking slots; no restore speaks",
