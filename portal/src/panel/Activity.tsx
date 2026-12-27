@@ -29,7 +29,7 @@ const one = <T extends string>(of: readonly T[], asked: string | undefined) => o
 
 /** Everything she did and everything that was changed, as one list, newest first. By what it is narrowed stands in its address. */
 export function ActivityPage({ places }: { places: Place[] }) {
-  const [view, show] = useView<Filter>(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
+  const [view, show] = useView(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
   const some = { ...(group && { unit: group }), ...(outcome && { outcome }), ...(day && { date: day }) } satisfies Narrowed;
   // Who changed something is asked of changes alone, and of her own doings there is nobody to name.
   const does = kind !== "change" && !by, changes = !kind || kind === "change";
