@@ -7,11 +7,16 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from aiohttp import WSServerHandshakeError
 from pydantic import ValidationError
 
+from nora.app.api import build_private_door
 from nora.app.call_host_process import CallHostProcess, CallHostStartupError, serve_host
+from nora.calls import wire
 from nora.config_live_call import LiveCallConfig, check_live_call
-from nora.web.v1.services import issue_service_credential
+from nora.domain.api import ContractName, ServiceRegistration
+from nora.obs.metrics import Metrics
+from nora.web.v1.services import Services, issue_service_credential
 from tests.builders import override_config
 
 ON = LiveCallConfig(enabled=True, people=("ada",))
@@ -91,6 +96,20 @@ def test_the_call_host_does_not_start_without_a_credential(host_config, name, sa
     CallHostProcess(host_config(), host="127.0.0.1", port=0)
     with pytest.raises(CallHostStartupError, match=re.escape(said)):
         CallHostProcess(host_config(**{name: ""}), host="127.0.0.1", port=0)
+
+
+async def test_while_calls_are_off_a_registered_call_host_finds_a_closed_line(
+        example_config, aiohttp_client) -> None:
+    credential, recogniser = issue_service_credential()
+    line = wire.passes(example_config.live_call, engine=None, access=None, policy=None,
+                       records=None, metrics=None, owe=None, may_write=None)
+    client = await aiohttp_client(build_private_door(
+        routes=(), metrics=Metrics(), token="", line=line, services=Services([(
+            ServiceRegistration(name="call-host", contracts=frozenset({ContractName.VOICE}),
+                                collections=frozenset({"voice.live-passes"})), recogniser)])))
+    with pytest.raises(WSServerHandshakeError) as refused:
+        await client.ws_connect(line.path, headers={"Authorization": f"Bearer {credential}"})
+    assert refused.value.status == 404
 
 
 async def test_the_call_host_answers_1_while_calls_are_off(example_config_path) -> None:

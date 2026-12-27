@@ -19,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.act_store import LostRecords, publish_pass, queue_recovery
 from nora.memory.adapters.ended_parents import held_intentions
+from nora.memory.adapters.intention_lineage import asked_aloud
 from nora.memory.domain.proactive import (
     RECHECK_UNAVAILABLE,
     DueIntention,
@@ -193,6 +194,10 @@ class SqlProactiveClaims:
                       "pass_id": claim.pass_id}, where=C.state == "released",
             ).returning(C.pass_id)
             return claim if await conn.scalar(stmt) is not None else None
+
+    async def asked_aloud(self, due: DueIntention) -> bool:
+        async with self._engine.connect() as conn:
+            return await asked_aloud(conn, due.unit, due.intention)
 
     async def settle(
         self, claim: ProactiveClaim, now: datetime, *, lost: int = 0, room: str | None = None,

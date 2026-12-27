@@ -652,8 +652,10 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     social = social_overlays(prefix, settings, images['nora'], private)
     images = {**images, **{SOCIAL_PARTS[section][2]: images['nora'] for section in social}}
     prefix = [*prefix, *itertools.chain(*social.values())]
-    live_call = release.get(LIVE_CALL_EXTENSION) if (
-        portal and delivery.live_call_settings(settings)) else None
+    wanted = bool(portal and delivery.live_call_settings(settings))
+    live_call = release.get(LIVE_CALL_EXTENSION) if wanted else None
+    if wanted and not live_call:
+        print('LIVE CALLS: this release carries no call host; nobody can call', flush=True)
     if live_call:
         prefix = [*prefix, *overlay_file(delivery.live_call_overlay(
             live_call, images['nora'], settings, delivery.source(runtime)), 'live-call', private)]

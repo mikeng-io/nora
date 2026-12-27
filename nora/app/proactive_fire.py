@@ -16,6 +16,7 @@ from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.surface import call_request_tools
 from nora.app.proactive_poller import ClaimStore
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.audience import PROACTIVE
@@ -414,6 +415,9 @@ class ProactiveFire:
                     location_trusted=bool(policy_room and policy_room.location), links=handle.links,
                     supplied_unit=claim.due.unit, defer=agent.defer_tools,
                     message=message, engagement=True,
+                    # A promise a voice asked for is kept with no more than that request had.
+                    grant=call_request_tools() if await self._claims.asked_aloud(claim.due)
+                    else None,
                 )
                 floor = engagement_floor(
                     ctx, display_name=agent.display_name, tagger_name="", now=now,

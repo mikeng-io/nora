@@ -50,6 +50,14 @@ class Said(_Told):
     text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_WORDS)]
 
 
+class HeardSoFar(_Told):
+    """What was heard until now of a line of hers that still sounds."""
+
+    type: Literal["heard_so_far"] = "heard_so_far"
+    line: LineId
+    text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_WORDS)]
+
+
 class LineEnded(_Told):
     """A line is over."""
 
@@ -99,7 +107,7 @@ class Unseen(_Told):
 
 
 FromHost = Annotated[
-    Open | Said | LineEnded | LookUp | DropLook | Request | Seen | Unseen,
+    Open | Said | HeardSoFar | LineEnded | LookUp | DropLook | Request | Seen | Unseen,
     Field(discriminator="type")]
 FROM_HOST: TypeAdapter[FromHost] = TypeAdapter(FromHost)
 

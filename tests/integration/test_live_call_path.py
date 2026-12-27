@@ -7,7 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +22,7 @@ from nora.calls.adapters.host import CallHost
 from nora.calls.adapters.pass_line import PassLines
 from nora.calls.adapters.requests import CallRequests
 from nora.calls.app.host_call import Limits
+from nora.calls.app.page_stream import MAX_TEXT_BYTES
 from nora.calls.domain.speech import (
     NoraSaid,
     NoraSound,
@@ -33,6 +34,7 @@ from nora.calls.domain.speech import (
 )
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.spoken import spoken_state
+from nora.engagement.live import LiveCall
 from nora.engagement.portal_records import portal_owners
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -221,6 +223,31 @@ async def test_while_she_looks_the_page_shows_only_the_words_she_looks_for(path)
         "query": "supper", "kind": "message", "since": "2026-12-01"}), TurnOver())
     assert (await path.until("looking"))["words"] == ["supper"]
     assert (await path.until("looked"))["outcome"] == "nothing"
+
+
+async def test_a_look_or_a_request_that_fails_is_told_and_leaves_nobody_waiting(
+        path, monkeypatch):
+    async def broken(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("generated")
+
+    monkeypatch.setattr(LiveCall, "look", broken)
+    monkeypatch.setattr(CallRequests, "ask", broken)
+    await path.until("opened")
+    await path.says(PersonSaid("Who comes?"), ToolAsked("f1", "graph_search", {"query": "supper"}),
+                    ToolAsked("f2", "call_request", {"request": "Ask them"}))
+    assert (await path.until("looked"))["outcome"] == "unavailable"
+    assert (await path.until("asked"))["state"] == "failed"
+
+
+async def test_long_sound_reaches_the_page_in_pieces_a_message_may_hold(path):
+    await path.until("opened")
+    await path.says(NoraSaid("A long story. " * 12), NoraSound(b"\0" * 480_000), TurnOver())
+    await path.until("line", lambda m: m["text"])
+    with suppress(TimeoutError):
+        while True:
+            path.came.append((await path.page.receive(0.2)).data)
+    pieces = [m for m in path.came if isinstance(m, bytes)]
+    assert sum(map(len, pieces)) == 480_000 and max(map(len, pieces)) < MAX_TEXT_BYTES
 
 
 @pytest.mark.parametrize("path", [True], indirect=True)

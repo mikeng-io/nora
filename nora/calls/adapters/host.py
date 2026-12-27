@@ -33,6 +33,7 @@ from nora.calls.app.pass_stream import (
     Open,
     PassOpened,
 )
+from nora.calls.domain.her_line import SECOND
 from nora.calls.domain.speech import SpeechModel, SpeechUnavailableError, Tool
 from nora.domain.api import Caller, CallerKind
 from nora.web.v1 import LineRoute
@@ -44,6 +45,8 @@ _FIRST_WORD_SECONDS = 10.0
 #: How long the main process may take to build what a call begins with.
 _OPEN_SECONDS = 40.0
 _MEMORY = "graph_search"
+#: Two seconds of her sound: a message of the line holds no more than `MAX_TEXT_BYTES`.
+_SOUND_BYTES = 2 * SECOND
 
 
 class CallHost:
@@ -142,8 +145,9 @@ class _Page:
             await self._line.send_str(message.model_dump_json())
 
     async def play(self, sound: bytes) -> None:
-        if not self._line.closed:
-            await self._line.send_bytes(sound)
+        for start in range(0, len(sound), _SOUND_BYTES):
+            if not self._line.closed:
+                await self._line.send_bytes(sound[start:start + _SOUND_BYTES])
 
 
 class _Pass:

@@ -472,6 +472,21 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
          "is settled and was said, for the revision that replaces the last one; times, triggers "
          "and bits only."),
     )
+} | {
+    # What a voice asked for is kept with less, so a due promise reads how it was asked for.
+    Site("nora.memory.adapters.intention_lineage", "asked_aloud", fingerprint): (
+        "ff4b23f3a88b50c8ca35",
+        "Tests whether the turn that opened one exact intention of a unit, or one it replaces, "
+        "answered a live call; only pass names are compared and one yes or no is returned.",
+    )
+    for fingerprint in (
+        "2cc7ce07f8f65d5876ed",
+        "5eec4740e1d6836f035c",
+        "ad208fe4a00111a39273",
+        "b03ba29835b1679d0e62",
+        "bd9940127f6cd7e2a642",
+        "e1276ba629401c1e89dc",
+    )
 }
 #: The lines of a live call: each read names one exact call or line and hides what was withdrawn.
 CALL_SITES: dict[Site, tuple[str, str]] = {
@@ -481,10 +496,14 @@ CALL_SITES: dict[Site, tuple[str, str]] = {
          "95939530dd976689659c",
          "Lists the visible said lines of one exact call in its unit, for that call's "
          "deed."),
-        ("close_open_lines", "f3bd5f066d47bf4b6fa2",
-         "ed945289279da582fcca",
+        ("close_open_lines", "a84760b16020881e826a",
+         "b86c2b5ce29dc20bc895",
          "Lists the visible lines of one exact call by its handle, to end those still "
          "open."),
+        ("heard_line_in", "8dcc3d675ab82842631b",
+         "85d55ae84b139557a337",
+         "Locks the exact open line of hers that is being heard; a withdrawn line is not "
+         "read."),
         ("settle_line_in", "3ecf1bfc770acb4e68d2",
          "b076c4615564ac8dd9a3",
          "Locks the exact line of a live call that the same transaction ends; a withdrawn "

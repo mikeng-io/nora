@@ -137,7 +137,8 @@ def test_a_missing_credential_refuses_the_release_before_anything_changes(
 
 @DOCKER_CLI
 @pytest.mark.parametrize("how", ["switched off", "without the door", "an older release"])
-def test_without_calls_the_call_host_is_removed(calls: Host, how: str) -> None:
+def test_without_calls_the_call_host_is_removed(
+        calls: Host, how: str, capsys: pytest.CaptureFixture[str]) -> None:
     calls.answers = {"live-call-find-containers": "generated-container"}
     config = CALLS
     if how == "switched off":
@@ -150,6 +151,7 @@ def test_without_calls_the_call_host_is_removed(calls: Host, how: str) -> None:
     assert "call-host" not in calls.deploy()["services"]
     assert calls.stage("live-call-remove-containers") == [
         ["docker", "rm", "-f", "generated-container"]]
+    assert ("carries no call host" in capsys.readouterr().out) is (how == "an older release")
 
 
 def test_names_that_config_gives_are_followed_and_a_loose_switch_is_refused() -> None:

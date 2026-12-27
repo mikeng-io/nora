@@ -50,6 +50,7 @@ class LiveView:
         self._came = asyncio.Event()
         self._last: list[_Seen | None] = []
         self._told: object = None
+        self._times_off = 0
 
     def see(self, picture: bytes) -> None:
         self._newest = picture
@@ -58,6 +59,7 @@ class LiveView:
     def off(self) -> None:
         """The camera went off, so who was there is past."""
         self._newest = None
+        self._times_off += 1
         self._came.set()
 
     async def run(self, told: Told) -> None:
@@ -69,11 +71,19 @@ class LiveView:
                 self._last.clear()
                 self._told = None
                 continue
-            self._last = [*self._last, await self._look(picture)][-LOOKED:]
+            before = self._times_off
+            seen = await self._look(picture)
+            if before != self._times_off:  # what the picture showed is past
+                self._last.clear()
+                self._told = None
+                continue
+            self._last = [*self._last, seen][-LOOKED:]
             if (now := self._now()) is None or now == self._told:
                 continue
             status, people, others = now
             names = [name for person in people if (name := await self._name_of(person))]
+            if before != self._times_off:
+                continue
             await told(status, names, others + len(people) - len(names))
             self._told = now
 

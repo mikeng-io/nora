@@ -7962,13 +7962,24 @@
   {
     "module": "nora.infra.sql.spoken_lines",
     "symbol": "close_open_lines",
-    "fingerprint": "f3bd5f066d47bf4b6fa2",
+    "fingerprint": "a84760b16020881e826a",
     "count": 1,
     "tables": "messages",
     "purpose": "Lines of one live call",
     "guard": "guarded",
-    "owner": "ed945289279da582fcca",
+    "owner": "b86c2b5ce29dc20bc895",
     "proof": "Lists the visible lines of one exact call by its handle, to end those still open."
+  },
+  {
+    "module": "nora.infra.sql.spoken_lines",
+    "symbol": "heard_line_in",
+    "fingerprint": "8dcc3d675ab82842631b",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Lines of one live call",
+    "guard": "guarded",
+    "owner": "85d55ae84b139557a337",
+    "proof": "Locks the exact open line of hers that is being heard; a withdrawn line is not read."
   },
   {
     "module": "nora.infra.sql.spoken_lines",
@@ -7980,5 +7991,71 @@
     "guard": "guarded",
     "owner": "b076c4615564ac8dd9a3",
     "proof": "Locks the exact line of a live call that the same transaction ends; a withdrawn line is not read."
+  },
+  {
+    "module": "nora.memory.adapters.intention_lineage",
+    "symbol": "asked_aloud",
+    "fingerprint": "2cc7ce07f8f65d5876ed",
+    "count": 1,
+    "owner": "ff4b23f3a88b50c8ca35",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.memory.adapters.intention_lineage",
+    "symbol": "asked_aloud",
+    "fingerprint": "5eec4740e1d6836f035c",
+    "count": 1,
+    "owner": "ff4b23f3a88b50c8ca35",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.memory.adapters.intention_lineage",
+    "symbol": "asked_aloud",
+    "fingerprint": "ad208fe4a00111a39273",
+    "count": 1,
+    "owner": "ff4b23f3a88b50c8ca35",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.memory.adapters.intention_lineage",
+    "symbol": "asked_aloud",
+    "fingerprint": "b03ba29835b1679d0e62",
+    "count": 1,
+    "owner": "ff4b23f3a88b50c8ca35",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.memory.adapters.intention_lineage",
+    "symbol": "asked_aloud",
+    "fingerprint": "bd9940127f6cd7e2a642",
+    "count": 1,
+    "owner": "ff4b23f3a88b50c8ca35",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.memory.adapters.intention_lineage",
+    "symbol": "asked_aloud",
+    "fingerprint": "e1276ba629401c1e89dc",
+    "count": 1,
+    "owner": "ff4b23f3a88b50c8ca35",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
   }
 ]

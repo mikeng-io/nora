@@ -15,6 +15,8 @@ _WORD_END = re.compile(r"[^\w]|[\u3400-\u9fff]")
 #: and a pause. Measured on her Cantonese; what she says slowly takes up to `_SLOW` as long.
 _HAN, _DIGIT, _LETTER, _PAUSE = 0.2, 0.3, 0.065, 0.2
 _SLOW = 1.4
+#: Words cover no more sound than this many times what they take to say, and a second.
+_MOST = 4
 _KINDS = ((re.compile(r"[\u3400-\u9fff]"), _HAN), (re.compile(r"\d"), _DIGIT),
           (re.compile(r"[^\W\d\u3400-\u9fff]"), _LETTER), (re.compile(r"[^\w\s]"), _PAUSE))
 
@@ -38,6 +40,8 @@ class HerLine:
     played: int = 0
     received: int = 0
     first_played_at: float | None = None
+    #: How many characters of what was heard were told on.
+    told: int = 0
     #: Since when sound waits for words to be read; None while none does.
     waits_since: float | None = None
     _held: deque[bytes] = field(default_factory=deque)
@@ -61,7 +65,9 @@ class HerLine:
         what it takes to say them: a sentence's words may all come ahead of its sound."""
         if self._unread:
             came, self.read = self._unread.popleft()
-            self._covered = max(came, int(_SLOW * spoken_length(self.read)))
+            length = spoken_length(self.read)
+            self._covered = max(
+                self._covered, int(_SLOW * length), min(came, _MOST * length + SECOND))
 
     def may_play(self, now: float) -> bytes:
         """The sound that may be heard now."""
@@ -77,7 +83,10 @@ class HerLine:
         if out and self.first_played_at is None:
             self.first_played_at = now
         self.played += len(out)
-        self.waits_since = (self.waits_since or now) if self._held else None
+        if not self._held:
+            self.waits_since = None
+        elif out or self.waits_since is None:
+            self.waits_since = now
         return bytes(out)
 
     def stop(self) -> None:

@@ -142,6 +142,22 @@ async def test_after_the_camera_was_off_who_is_there_is_told_anew(camera) -> Non
     assert camera.told() == [("ok", ["Ada"], 0)]
 
 
+async def test_a_picture_looked_at_while_the_camera_went_off_counts_for_nothing(camera) -> None:
+    await camera.show(ADA)
+    slow, find = asyncio.Event(), camera.finder.find_faces
+
+    async def held_up(data: bytes):
+        await slow.wait()
+        return await find(data)
+
+    camera.view._finder = SimpleNamespace(find_faces=held_up)
+    await camera.show(ADA)
+    camera.view.off()
+    slow.set()
+    await camera.looked()
+    assert camera.told() == []
+
+
 async def test_only_the_newest_picture_waits(camera) -> None:
     slow = asyncio.Event()
     find = camera.finder.find_faces

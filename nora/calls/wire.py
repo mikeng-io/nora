@@ -39,12 +39,13 @@ def passes(
     settings: Any, *, engine: Any, access: Any, policy: Any, records: Any, metrics: Any,
     owe: Callable[..., Awaitable[None]], may_write: Callable[[str], Awaitable[bool]],
     watching: Any = None, **parts: Any,
-) -> LineRoute | None:
-    """The main process's end of every call, for its private door; None while calls are off.
+) -> LineRoute:
+    """The main process's end of every call, for its private door; closed while calls are off.
     `parts` are what a pass is made of besides (`nora.engagement.live.LivePasses`)."""
+    from nora.calls.adapters.pass_line import PassLines, closed_route
+
     if not settings.enabled:
-        return None
-    from nora.calls.adapters.pass_line import PassLines
+        return closed_route()
     from nora.calls.adapters.requests import CallRequests
     from nora.engagement.live import LivePasses
     from nora.engagement.portal_records import portal_owners

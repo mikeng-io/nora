@@ -40,6 +40,7 @@ from nora.calls.app.pass_stream import (
     DropLook,
     FromHost,
     FromPass,
+    HeardSoFar,
     LineEnded,
     LookAnswer,
     LookShown,
@@ -328,10 +329,11 @@ class HostCall:
         self._speaking, self._resting = on, False
         if on and self._theirs is not None and self._theirs.answered:
             await self._settle_theirs()
-        if on:  # the model says so itself only of a turn that is not over
+        if on:  # the page falls silent by itself, so nothing more of what she says now is heard
             now = self._clock()
             for line in tuple(self._lines.values()):
-                if line.whole and not line.cut and now < line.ends_at():
+                if not line.cut and (not line.whole or now < line.ends_at()):
+                    self._muted = self._muted or not line.whole
                     await self._break_off(line)
         await self._page.say(Speaking(on=on))
 
@@ -458,6 +460,13 @@ class HostCall:
         since = self._clock() - line.first_played_at
         return min(max(0.0, since), line.played / SECOND) * 1000
 
+    async def _tell_heard(self, line: HerLine) -> None:
+        """Should this host be lost, the main process knows what was heard of her line."""
+        heard = line.heard(self._so_far(line)).strip()
+        if len(heard) > line.told:
+            line.told = len(heard)
+            await self._held.tell(HeardSoFar(line=line.id, text=heard))
+
     async def _settle(self, line: HerLine, ms: float) -> None:
         if self._lines.pop(line.id, None) is None:
             return
@@ -501,6 +510,8 @@ class HostCall:
                 await self._settle(line, self._so_far(line))
             elif line.whole and now - line.ends_at() > limits.unheard:
                 await self._settle(line, line.played * 1000 / SECOND)
+            elif not line.cut:
+                await self._tell_heard(line)
         busy = self._speaking or self._looks or self._requests or now < self._playing_until
         if busy or self._stir > self._last:
             self._last = max(self._last, now if busy else self._stir)

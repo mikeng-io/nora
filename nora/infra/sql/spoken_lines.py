@@ -72,11 +72,26 @@ async def settle_line_in(
     return True
 
 
+async def heard_line_in(conn: AsyncConnection, row_id: int, body: str) -> None:
+    """An open line of hers is being heard: it was said, as far as `body`."""
+    exchanges = SqlExchanges()
+    old_ts = await exchanges.lock_message(conn, row_id)
+    raw_json = await conn.scalar(sa.select(_M.raw_json).where(
+        _M.id == row_id, _M.is_nora == 1, graph_visible(MESSAGES)).with_for_update())
+    if spoken_state(raw_json) != "open":
+        return
+    await conn.execute(sa.update(MESSAGES).where(_M.id == row_id).values(
+        body=body, delivery_status=DeliveryStatus.SENT.value))
+    await exchanges.refresh_message(conn, row_id, old_ts=old_ts)
+
+
 async def close_open_lines(conn: AsyncConnection, room: str, pass_id: str) -> int:
-    """Settle as cut off whatever a call left open, and say how many lines that was."""
-    left = (await conn.execute(sa.select(_M.id, _M.raw_json).where(*_of_call(room, pass_id),
-                               graph_visible(MESSAGES)).order_by(_M.id))).all()
-    ended = [await settle_line_in(conn, row.id, body=None, state="cut_off")
+    """Settle as cut off whatever a call left open, and say how many lines that was. One of hers
+    that nobody is known to have heard was not said."""
+    left = (await conn.execute(sa.select(_M.id, _M.raw_json, _M.delivery_status).where(
+        *_of_call(room, pass_id), graph_visible(MESSAGES)).order_by(_M.id))).all()
+    ended = [await settle_line_in(conn, row.id, body=None, state="cut_off",
+                                  heard=row.delivery_status == DeliveryStatus.SENT.value)
              for row in left if spoken_state(row.raw_json) == "open"]
     return sum(ended)
 
@@ -120,6 +135,10 @@ class SqlSpokenLines:
             delivery_status=DeliveryStatus.PENDING if hers else DeliveryStatus.SENT,
             owner_required=True, stimulate=False)
         return row_id
+
+    async def heard_line(self, row_id: int, text: str) -> None:
+        async with self._engine.begin() as conn:
+            await heard_line_in(conn, row_id, text)
 
     async def close_line(
         self, row_id: int, *, text: str | None, cut_off: bool, heard: bool,

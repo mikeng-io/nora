@@ -251,7 +251,7 @@ class Dependencies:
     drafts: DraftSender | None = None
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
-    live_passes: Any = None  # the private door's line for live calls; None while they are off
+    live_passes: Any = None  # the private door's line for live calls
 
 
 def wall_clock() -> datetime:

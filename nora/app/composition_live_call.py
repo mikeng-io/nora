@@ -17,10 +17,8 @@ def build_live_passes(
     cfg: Any, *, access: Any, policy: Any, assembler: Any, graph: Any, registry: Any,
     doctrine: Any, records: Any, engine: Any, metrics: Any,
 ) -> Any:
-    """The private door's line for live calls; None while they are off."""
+    """The private door's line for live calls, which nobody may open while they are off."""
     settings = cfg.live_call
-    if not settings.enabled:
-        return None
     conversation = importlib.import_module("nora.conversation")
 
     async def may_write(person_id: str) -> bool:
@@ -39,7 +37,7 @@ def build_live_passes(
         may_write=may_write,
         watching=importlib.import_module("nora.media").wire.live_views(
             cfg.media.recognition, references=face_references(cfg, engine, access),
-            name_of=name_of) if settings.recognition else None,
+            name_of=name_of) if settings.enabled and settings.recognition else None,
         assembler=assembler, graph=graph, registry=registry, doctrine=doctrine,
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         context_window=cfg.store.context_window)

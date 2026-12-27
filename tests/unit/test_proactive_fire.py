@@ -47,6 +47,9 @@ class _Claims:
     def __init__(self) -> None:
         self.settlements = 0
 
+    async def asked_aloud(self, _due) -> bool:
+        return False
+
     async def settle(
         self, _claim: ProactiveClaim, _now: datetime, *, lost: int = 0, room: str | None = None,
         unfinished: str = "",

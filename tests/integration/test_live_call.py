@@ -90,6 +90,21 @@ async def test_what_both_said_is_kept_in_order_and_leaves_one_stimulus(calls):
     assert lines[2]["graph_id"] is None or lines[2]["graph_id"] not in kept
 
 
+async def test_a_call_that_is_lost_keeps_of_her_line_only_what_was_heard(calls):
+    call, _ = await calls.open()
+    theirs, _ = await call.begin_line("person", "When is")
+    call.hear(theirs, "When is supper?")
+    told, _ = await call.begin_line("nora", "At seven")
+    call.hear(told, "At seven, by the quay, and bring a coat")
+    await call.heard_so_far(told, "At")
+    await call.heard_so_far(told, "At seven, by")
+    await call.begin_line("nora", "Nobody heard this")
+    await calls.passes.end(call, failed="cut_off")
+    assert _states(await portal_lines(calls.world)) == [
+        ("When is supper?", "cut_off", "sent"), ("At seven, by", "cut_off", "sent"),
+        ("Nobody heard this", "cut_off", "withheld")]
+
+
 async def test_words_that_may_not_be_said_stop_the_line_and_are_not_kept(calls):
     call, _ = await calls.open()
     canary = calls.world.cfg.doctrine.canary
@@ -113,13 +128,17 @@ async def _died(calls: Calls, call: LiveCall) -> None:
 
 async def test_a_call_whose_process_died_is_closed_as_cut_off_with_one_deed(calls):
     call, _ = await calls.open()
-    await call.begin_line("nora", "I was just")
+    heard, _ = await call.begin_line("nora", "I was")
+    call.hear(heard, "I was just about to say")
+    await call.heard_so_far(heard, "I was just")
+    await call.begin_line("nora", "Nobody heard this")
     await calls.recover()
     assert await calls.rows(GRAPH_DEED) == []  # it is still held, so it may still run
     await _died(calls, call)
     await calls.recover()
     await calls.recover()
-    assert _states(await portal_lines(calls.world)) == [("I was just", "cut_off", "sent")]
+    assert _states(await portal_lines(calls.world)) == [
+        ("I was just", "cut_off", "sent"), ("Nobody heard this", "cut_off", "withheld")]
     assert len(await calls.rows(GRAPH_DEED)) == 1
     assert [row["kind"] for row in await calls.stimuli()] == ["leftovers"]
 
@@ -129,7 +148,7 @@ async def test_a_person_has_one_call_and_the_later_ends_the_earlier(calls):
     second, _ = await calls.open()
     assert first.ended.is_set() and calls.passes.call(first.pass_id) is None
     assert calls.passes.call(second.pass_id) is second
-    await calls.passes.end_all()
+    await calls.passes.end(second)
     assert len(await calls.rows(GRAPH_DEED)) == 2
 
 

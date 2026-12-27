@@ -152,7 +152,7 @@ async def test_a_call_opens_and_both_lines_reach_the_page_and_the_record(call):
 
 async def test_sound_runs_no_further_than_a_short_way_ahead_of_words_that_were_read(call):
     call.held.reads = False
-    await call.says(_sound(10), NoraSaid("Well"))
+    await call.says(_sound(10), NoraSaid("Well, here is what I found."))
     assert call.page.sound == 3 * SECOND
     call.held.come.put_nowait(Read(line=call.written("said")[-1].line))
     await call.settle()
@@ -191,6 +191,31 @@ async def test_sound_far_longer_than_the_words_that_were_read_is_still_stopped(c
     assert call.shown("line")[-1].text == "Sorry."
 
 
+async def test_an_early_word_lets_no_long_sound_that_came_before_it_be_heard(call):
+    await call.says(_sound(30), NoraSaid("Well."))
+    assert call.page.sound < 7 * SECOND
+    await call.passes(3.5)
+    assert call.shown("stop")
+
+
+async def test_sound_that_goes_on_between_two_waits_is_not_late(call):
+    call.held.reads = False
+    await call.says(_sound(4), NoraSaid(SENTENCE))
+    await call.passes(2.5)
+    call.held.come.put_nowait(Read(line=call.written("said")[-1].line))
+    await call.says(_sound(8))
+    await call.passes(1.0)
+    assert not call.shown("stop")
+
+
+async def test_what_was_heard_so_far_is_told_as_it_grows(call):
+    await call.says(_sound(2), NoraSaid("At seven by the quay"), _sound(3),
+                    NoraSaid(" and bring a coat"))
+    await call.passes(0.5, 1.0, 0.0)
+    first, then = [told.text for told in call.written("heard_so_far")]
+    assert "At seven by the quay".startswith(then) and then.startswith(first) and first
+
+
 async def test_cut_off_early_only_the_words_there_was_time_for_were_said(call):
     await call.says(_sound(0.1), NoraSaid(SENTENCE), _sound(1.9), PersonSpeaking(True),
                     Interrupted())
@@ -208,6 +233,17 @@ async def test_speaking_over_a_line_whose_turn_is_over_stops_it_too(call):
     assert call.shown("stop")
     await call.says(PersonSaid("Wait"), PersonSpeaking(False), _sound(1), NoraSaid("Yes?"))
     assert call.shown("line")[-1].text == "Yes?"
+
+
+async def test_speaking_over_a_line_she_is_still_making_stops_it_at_once(call):
+    await call.says(_sound(1), NoraSaid("At seven by the quay"), PersonSpeaking(True))
+    assert call.shown("stop")
+    await call.says(_sound(1), NoraSaid(" and bring a coat"))
+    assert call.page.sound == SECOND  # nothing more of that turn is heard
+    await call.says(TurnOver(), PersonSaid("Wait"), PersonSpeaking(False), _sound(1),
+                    NoraSaid("Yes?"))
+    assert call.shown("line")[-1].text == "Yes?"
+    assert not call.running.done()
 
 
 async def test_words_that_may_not_be_said_stop_the_sound_and_are_never_shown(call):
@@ -353,7 +389,7 @@ async def test_a_quiet_call_says_so_and_ends_and_a_press_keeps_it(call):
 
 
 async def test_a_waiting_request_or_her_own_long_answer_is_not_quiet(call):
-    await call.says(_sound(40), NoraSaid("A long story."), TurnOver())
+    await call.says(_sound(40), NoraSaid("A long story. " * 12), TurnOver())
     await call.passes(35)
     assert not call.shown("quiet")
     await call.says(ToolAsked("f1", "call_request", {"request": "Find a hotel"}))

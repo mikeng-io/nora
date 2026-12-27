@@ -70,6 +70,8 @@ class SpokenLines(Protocol):
     async def write_line(self, person_id: str, unit: str, pass_id: str, ordinal: int, by: By,
                          text: str) -> int: ...
 
+    async def heard_line(self, row_id: int, text: str) -> None: ...
+
     async def close_line(self, row_id: int, *, text: str | None, cut_off: bool,
                          heard: bool) -> None: ...
 
@@ -79,6 +81,8 @@ class _Line:
     row_id: int
     by: By
     text: str
+    #: What is known to have been heard of one of hers.
+    heard: str = ""
 
 
 class LiveCall:
@@ -95,6 +99,7 @@ class LiveCall:
         self.replaced = False
         #: The row of the person's newest line: what a call request answers.
         self.asked_in: int | None = None
+        self.spoken_to = asyncio.Event()
         self._lines, self._guard, self._metrics = lines, guard, metrics
         self._context = contextvars.copy_context()
         self._scope = ExitStack()
@@ -164,7 +169,9 @@ class LiveCall:
                 row = await self.within(self._lines.write_line(
                     self.person_id, self.unit, self.pass_id, ordinal, by, text))
                 self._open[ordinal] = _Line(row, by, text)
-                self.asked_in = row if by == "person" else self.asked_in
+                if by == "person":
+                    self.asked_in = row
+                    self.spoken_to.set()
         if refused is not None:
             self._stopped(refused)
         return ordinal, refused
@@ -179,6 +186,19 @@ class LiveCall:
             return refused  # the refused words are not kept: the line ends as it last was
         line.text = text[:MAX_LINE_CHARS]
         return None
+
+    async def heard_so_far(self, ordinal: int, text: str) -> None:
+        """What was heard until now of a line of hers. The record is told once, with the first of
+        it, so that a line nobody ends is not taken for one nobody heard."""
+        line = self._open.get(ordinal)
+        if line is None or line.by != "nora" or not (text := text[:MAX_LINE_CHARS].strip()) \
+                or self.refuses(text) is not None:
+            return
+        first, line.heard = not line.heard, text
+        if first:
+            async with self._writes:
+                if ordinal in self._open:
+                    await self.within(self._lines.heard_line(line.row_id, text))
 
     async def settle_line(self, ordinal: int, *, said: str | None, cut_off: bool,
                           heard: bool = True) -> None:
@@ -210,9 +230,11 @@ class LiveCall:
         for task in tuple(self._tasks.values()):
             task.cancel()
         await asyncio.gather(*self._tasks.values(), return_exceptions=True)
-        for ordinal in tuple(self._open):
+        for ordinal, line in tuple(self._open.items()):
+            hers = line.by == "nora"
             try:
-                await self.settle_line(ordinal, said=None, cut_off=True)
+                await self.settle_line(ordinal, said=line.heard if hers else None, cut_off=True,
+                                       heard=bool(line.heard) or not hers)
             except Exception as exc:  # noqa: BLE001 — the deed closes what is still open
                 log.error("a call's line was left open (%s)", type(exc).__name__)
 
@@ -302,10 +324,6 @@ class LivePasses:
             del self._calls[call.person_id]
             self._metrics.inc("nora_live_calls_total", outcome=failed or "ended")
         await call.end(failed=failed)
-
-    async def end_all(self) -> None:
-        for call in self.calls:
-            await self.end(call, failed="cancelled")
 
     async def _admitted(self, person: str) -> tuple[str, str]:
         try:

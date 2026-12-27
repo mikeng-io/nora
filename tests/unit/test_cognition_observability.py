@@ -6,6 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
@@ -506,6 +507,7 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
             return None
 
     class _Claims:
+        asked_aloud = AsyncMock(return_value=False)
         async def settle(self, *_a, **_k):
             return "closed"
 
@@ -615,6 +617,7 @@ async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence
             return None
 
     class _Claims:
+        asked_aloud = AsyncMock(return_value=False)
         async def settle(self, *_a, **_k):
             return "closed"
 

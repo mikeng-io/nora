@@ -882,6 +882,7 @@
     "discriminator": {
      "mapping": {
       "drop_look": "#/components/schemas/live_passes.from_host.DropLook",
+      "heard_so_far": "#/components/schemas/live_passes.from_host.HeardSoFar",
       "line_ended": "#/components/schemas/live_passes.from_host.LineEnded",
       "look_up": "#/components/schemas/live_passes.from_host.LookUp",
       "open": "#/components/schemas/live_passes.from_host.Open",
@@ -898,6 +899,9 @@
      },
      {
       "$ref": "#/components/schemas/live_passes.from_host.Said"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.HeardSoFar"
      },
      {
       "$ref": "#/components/schemas/live_passes.from_host.LineEnded"
@@ -939,6 +943,35 @@
      "id"
     ],
     "title": "DropLook",
+    "type": "object"
+   },
+   "live_passes.from_host.HeardSoFar": {
+    "additionalProperties": false,
+    "description": "What was heard until now of a line of hers that still sounds.",
+    "properties": {
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 6000,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+     },
+     "type": {
+      "const": "heard_so_far",
+      "default": "heard_so_far",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "line",
+     "text"
+    ],
+    "title": "HeardSoFar",
     "type": "object"
    },
    "live_passes.from_host.LineEnded": {

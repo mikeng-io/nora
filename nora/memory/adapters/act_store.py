@@ -377,9 +377,10 @@ def _call_room(items: tuple[DeedItem, ...]) -> str | None:
 
 async def write_deed(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+    items: tuple[DeedItem, ...] | None = None,
 ) -> tuple[str, FoldedDeed] | None:
     """Fold stored pass items into one deed row and its computed edges."""
-    items = await read_deed_items(conn, unit, pass_id)
+    items = await read_deed_items(conn, unit, pass_id) if items is None else items
     folded = fold_deed(unit, pass_id, proactive, now, items)
     if folded is None or await _deed_forgotten(conn, unit, pass_id, folded.room_key):
         return None
@@ -578,9 +579,11 @@ async def publish_pass(
     """A failed append must not roll back a settled reply or replay the delivery."""
     try:
         async with conn.begin_nested():
-            if (room := _call_room(await read_deed_items(conn, unit, pass_id))) is not None:
-                await close_open_lines(conn, room, pass_id)
-            result = await write_deed(conn, unit, pass_id, proactive, now)
+            items = await read_deed_items(conn, unit, pass_id)
+            if (room := _call_room(items)) is not None and await close_open_lines(
+                    conn, room, pass_id):
+                items = await read_deed_items(conn, unit, pass_id)
+            result = await write_deed(conn, unit, pass_id, proactive, now, items)
             if result is not None:
                 deed_id, folded = result
                 if folded.occasion != "wake":

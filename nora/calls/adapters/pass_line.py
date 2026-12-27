@@ -9,11 +9,13 @@ import base64
 import binascii
 import logging
 from collections.abc import Callable, Coroutine
+from contextlib import suppress
 from typing import Any, Protocol
 
 from aiohttp import WSCloseCode, WSMsgType, web
 from pydantic import ValidationError
 
+from nora.agent.live_looks import unmade
 from nora.calls.adapters.requests import CallRequests
 from nora.calls.app.page_stream import InView
 from nora.calls.app.pass_stream import (
@@ -23,6 +25,7 @@ from nora.calls.app.pass_stream import (
     PASSES_PATH,
     DropLook,
     FromPass,
+    HeardSoFar,
     LineEnded,
     LookAnswer,
     LookOffered,
@@ -44,12 +47,13 @@ from nora.calls.app.pass_stream import (
 from nora.domain.api import Caller, CallerKind
 from nora.domain.room_hold import HoldLost
 from nora.engagement.live import CallRefused, LiveCall, LivePasses, Opening
-from nora.web.v1 import LineRoute
+from nora.web.v1 import Carry, LineRoute, MayOpen
 
 log = logging.getLogger("nora.calls.pass_line")
 
 _FIRST_WORD_SECONDS = 10.0
 _ASK_AGAIN_SECONDS = 1.0
+_WORDS_SECONDS = 2.0
 _WORDS, _WORD_CHARS = 6, 48
 #: The arguments of her looks that hold words she looks for, and not a kind, a day or an id.
 _SOUGHT = ("query", "exact_terms", "text", "words", "name", "place")
@@ -67,6 +71,31 @@ class Watching(Protocol):
         ...
 
 
+def passes_route(may_open: MayOpen, carry: Carry) -> LineRoute:
+    return LineRoute(
+        stable_name="live_passes", path=PASSES_PATH,
+        callers=frozenset({CallerKind.SERVICE}), may_open=may_open, carry=carry,
+        incoming=("from_host", FROM_HOST), outgoing=("from_pass", FROM_PASS),
+        max_message_bytes=MAX_HOST_BYTES,
+        summary="Hold one live pass open over a WebSocket for as long as a call lasts.",
+        description="Text messages only, as `x-nora-messages` says for each direction. The "
+                    "first is `open`. Closing the line ends the call, as cut off unless it is "
+                    "closed as a normal end.",
+        not_offered="There are no live calls here.")
+
+
+def closed_route() -> LineRoute:
+    """The line while calls are off: still declared, for the call host's registration names it,
+    and opened for nobody."""
+    async def may_open(_caller: Caller) -> bool:
+        return False
+
+    async def carry(_caller: Caller, _line: web.WebSocketResponse) -> None:
+        return None
+
+    return passes_route(may_open, carry)
+
+
 class PassLines:
     """Holds one live pass for each open line. `watching` makes what recognises who is in view for
     a unit; None while nobody is recognised in a call."""
@@ -79,16 +108,7 @@ class PassLines:
         async def may_open(_caller: Caller) -> bool:
             return True
 
-        return LineRoute(
-            stable_name="live_passes", path=PASSES_PATH,
-            callers=frozenset({CallerKind.SERVICE}), may_open=may_open, carry=self._carry,
-            incoming=("from_host", FROM_HOST), outgoing=("from_pass", FROM_PASS),
-            max_message_bytes=MAX_HOST_BYTES,
-            summary="Hold one live pass open over a WebSocket for as long as a call lasts.",
-            description="Text messages only, as `x-nora-messages` says for each direction. The "
-                        "first is `open`. Closing the line ends the call, as cut off unless it is "
-                        "closed as a normal end.",
-            not_offered="There are no live calls here.")
+        return passes_route(may_open, self._carry)
 
     async def _carry(self, _caller: Caller, line: web.WebSocketResponse) -> None:
         try:
@@ -132,7 +152,9 @@ class _Conversation:
             looks=[LookOffered(name=look["name"], description=look["description"],
                                parameters=look["schema"]) for look in opening.looks]))
         if watching is not None:
-            self._start(watching.run(self._in_view))
+            nobody_told = InView(status="unavailable", names=[], others=0)
+            self._start(watching.run(self._in_view), PeopleInView(
+                view=nobody_told, said=_in_words(nobody_told)))
         ways = [asyncio.create_task(self._listen()), asyncio.create_task(self._call.ended.wait())]
         try:
             await asyncio.wait(ways, return_when=asyncio.FIRST_COMPLETED)
@@ -153,16 +175,20 @@ class _Conversation:
         match told:
             case Said():
                 await self._said(told)
+            case HeardSoFar():
+                if (number := self._numbers.get(told.line)) is not None:
+                    await self._call.heard_so_far(number, told.text)
             case LineEnded():
                 if (number := self._numbers.pop(told.line, None)) is not None:
                     await self._call.settle_line(
                         number, said=told.text, cut_off=told.cut_off, heard=told.heard)
             case LookUp():
-                self._start(self._look(told))
+                self._start(self._look(told), LookAnswer(
+                    id=told.id, outcome="unavailable", said=unmade().said, words=[]))
             case DropLook():
                 self._call.drop_look(told.id)
             case Request():
-                self._start(self._request(told))
+                self._start(self._request(told), RequestState(id=told.id, state="failed"))
             case Seen() if self._watching is not None:
                 with_picture = _bytes(told.jpeg)
                 if with_picture is not None:
@@ -196,6 +222,8 @@ class _Conversation:
 
     async def _request(self, asked: Request) -> None:
         call = self._call
+        with suppress(TimeoutError):  # her model may ask before their words have come
+            await asyncio.wait_for(call.spoken_to.wait(), _WORDS_SECONDS)
         if (row_id := call.asked_in) is None or call.refuses(asked.text) is not None:
             await self._tell(RequestState(id=asked.id, state="failed"))
             return
@@ -213,12 +241,15 @@ class _Conversation:
         view = InView(status="ok" if status == "ok" else "unavailable", names=names, others=others)
         await self._tell(PeopleInView(view=view, said=_in_words(view)))
 
-    def _start(self, work: Coroutine[Any, Any, None]) -> None:
+    def _start(self, work: Coroutine[Any, Any, None], lost: FromPass) -> None:
+        """Do `work` beside the talk. Should it fail, `lost` is said, so nobody waits for it."""
         async def guarded() -> None:
             try:
                 await work
             except Exception as exc:  # noqa: BLE001 — the talk goes on; its text may hold words
                 log.error("something beside a call failed: %s", type(exc).__name__)
+                with suppress(ConnectionError):
+                    await self._tell(lost)
 
         task = asyncio.create_task(guarded())
         self._beside.add(task)
