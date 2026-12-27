@@ -18,7 +18,9 @@ from nora.app.setup_api import Setup
 from nora.app.source_health import state_of
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config import PresenceConfig
+from nora.domain.access_contract import Action
 from nora.domain.ports import AdapterHealth
+from nora.domain.resource_registry import INSTANCE
 from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.features import SqlFeatures
@@ -28,7 +30,7 @@ from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
 from tests.builders import override_config
 from tests.infra.test_health_history import MINUTE
-from tests.web.test_management_reach_api import World, _h, _seeded
+from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 PATH = "/v1/system/setups"
 NOW = datetime(2026, 5, 6, 7, 30, tzinfo=UTC)
@@ -39,6 +41,7 @@ SECRETS = ("sig-north", "generated-detail", "+1555", "omniroute", "http", "API_K
 @dataclass
 class Door:
     client: Any
+    world: World
     engine: Any
 
     async def get(self, person: str) -> dict[str, Any]:
@@ -80,7 +83,7 @@ async def door(
     app = build_public_door(routes=routes, metrics=world.metrics, bindings=world.bindings,
                             sessions=world.sessions)
     try:
-        yield Door(await aiohttp_client(app), engine)
+        yield Door(await aiohttp_client(app), world, engine)
     finally:
         await engine.dispose()
 
@@ -92,6 +95,13 @@ async def test_whoever_looks_after_the_primary_unit_is_told_and_nobody_else(door
     for person in ("spaceadmin", "roomadmin", "viewer", "bob"):
         found = await door.get(person)
         assert (found["outcome"], found["payload"]) == ("nothing_found", None), person
+
+
+async def test_whoever_manages_the_instance_alone_is_told_too(door: Door) -> None:
+    assert (await door.get("bob"))["outcome"] == "nothing_found"
+    # An action that is held at the top and reaches no unit.
+    await door.world.add(_allow("bob", Action.MANAGE_SETTINGS, INSTANCE))
+    assert (await door.get("bob"))["outcome"] == "ok"
 
 
 async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wrote(

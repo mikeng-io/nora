@@ -33772,7 +33772,7 @@
   },
   "/v1/system/setups": {
    "get": {
-    "description": "How this Nora is connected, which model does what and which parts are on: one item, for whoever holds a management action on the primary unit, and nothing found for anybody else.",
+    "description": "How this Nora is connected, which model does what and which parts are on: one item, for whoever holds a management action on the primary unit or the instance, and nothing found for anybody else.",
     "operationId": "list_setups",
     "responses": {
      "200": {

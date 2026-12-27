@@ -344,6 +344,13 @@ def looks_after_primary(reach: Reach) -> bool:
     return any(item.primary and item.actions for item in reach.resources)
 
 
+def looks_after_instance(reach: Reach) -> bool:
+    """Whether they hold a management action on the primary unit or on the instance itself, which
+    has no unit yet while she is being set up."""
+    return any((item.primary or item.address == INSTANCE) and item.actions
+               for item in reach.resources)
+
+
 async def read_by_management(
     caller: Caller, read: Callable[[bool], Awaitable[T]], *, topology: TopologySource,
     authority: AuthorityService, manages: Callable[[Reach], bool] = lambda r: bool(r.resources),

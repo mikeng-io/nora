@@ -21,7 +21,7 @@ from nora.people import (
     SocialChoiceOperations,
     StatementRecord,
     identities_route,
-    looks_after_primary,
+    looks_after_instance,
     manage_people_routes,
     read_by_management,
     resources_route,
@@ -79,7 +79,7 @@ def management_routes(
             raise ValueError("setup, topology and authority go together")
         routes.append(setups_route(setup, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
-            manages=looks_after_primary)))
+            manages=looks_after_instance)))
     if settings is not None:
         if topology is None or authority is None:
             raise ValueError("settings, topology and authority go together")

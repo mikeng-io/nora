@@ -1,5 +1,6 @@
 """Route declaration for `system` `setups`: how this Nora is connected, which model does what and
-which parts are on, for whoever looks after the primary unit (docs/design/web/manage.md).
+which parts are on, for whoever looks after the primary unit or the instance
+(docs/design/web/manage.md).
 
 It is told from the settings the door started with and from what the running Nora recorded. No key,
 address, phone number or account is ever read for it."""
@@ -245,8 +246,8 @@ def _at(ms: int | None) -> datetime | None:
 
 
 def setups_route(setup: Setup, *, by_management: ByManagement) -> CollectionRoute[SetupItem]:
-    """Declare `system` `setups`: one item. `by_management` says who looks after the primary
-    unit; anybody else is answered as if there were none."""
+    """Declare `system` `setups`: one item. `by_management` says who may be told; anybody else
+    is answered as if there were none."""
 
     async def _list(request: ReadRequest) -> Read[Page[SetupItem]]:
         observed_at = setup.clock()
@@ -274,6 +275,6 @@ def setups_route(setup: Setup, *, by_management: ByManagement) -> CollectionRout
         summary="Tell how this Nora is connected and which parts are on.",
         item_type=SetupItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="How this Nora is connected, which model does what and which parts are on: "
-        "one item, for whoever holds a management action on the primary unit, and nothing found "
-        "for anybody else.",
+        "one item, for whoever holds a management action on the primary unit or the instance, and "
+        "nothing found for anybody else.",
     )
