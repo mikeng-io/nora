@@ -193,7 +193,7 @@ the read partial.
   searched.
 - **A time, a person or a kind is a question without words.** It lists what is remembered of it,
   of every kind unless one is named, and the kinds take turns, so many claims never hide what
-  was said and done. A plan is found from the day it was told to its own day. A person can be
+  was said and done. It lists a row only where its words would find it. A plan is found from the day it was told to its own day. A person can be
   asked for wherever the search may read: in a room those there, in a private conversation and
   in a pass for the whole unit whoever is in one of its rooms.
 - **A profile reads the claims about its entity**, never every item about it,

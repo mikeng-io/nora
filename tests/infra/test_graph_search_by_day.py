@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+import json
 from dataclasses import replace
 from datetime import timedelta
 
@@ -88,9 +89,19 @@ async def test_what_she_did_in_another_room_is_not_listed_in_this_one(scenario):
         await acts.observe(act, Outcome("done", {"report": f"Generated report {number}"}))
     search = specs(scenario, clock=lambda: clock)["graph_search"]
     since = (clock - timedelta(days=1)).date().isoformat()
-    for asked in ({}, {"kind": "item"}, {"person": PERSON}):
-        rows = (await search(since=since, **asked))["rows"]
-        assert "Generated report 0" in rows and "Generated report 1" not in rows, asked
+    rows = (await search(since=since, kind="item"))["rows"]
+    assert "Generated report 0" in rows and "Generated report 1" not in rows
+    for asked in ({}, {"person": PERSON}):
+        assert "Generated report" not in json.dumps(await search(since=since, **asked)), asked
+
+
+async def test_what_was_said_in_a_room_is_listed_only_where_its_people_are(scenario):
+    await scenario.exchange("exchange:here", "Generated words here", lineage={})
+    await scenario.exchange("exchange:other", "Generated words there", room=OTHER_ROOM,
+                            person=OTHER, lineage={})
+    search = specs(scenario)["graph_search"]
+    for asked in ({}, {"kind": "exchange"}):
+        assert (await search(**asked, **DAY))["keys"] == [["aggregate", "exchange:here"]], asked
 
 
 async def test_many_claims_of_a_day_do_not_hide_what_else_is_held_of_it(scenario):

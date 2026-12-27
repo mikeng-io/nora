@@ -25,7 +25,7 @@ from nora.memory.adapters.query_engine_clock import clock_search, join_held_epis
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import _search_scope, called_text
+from nora.memory.adapters.query_engine_search import _search_scope, called_text, document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
@@ -278,6 +278,14 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
     )
     if joined is not table:
         statement = statement.select_from(joined)
+    # Without words a row is listed where the same row would be found by its words.
+    scope = read._audience.scope if read._audience is not None else None
+    if kind == "graph_exchange" and scope is not None and scope.search_rooms is not None:
+        statement = statement.where(c.origin_room.in_(sorted(scope.search_rooms)))
+    if kind == "nora_act_outcome" and request.kind is None:
+        s = GRAPH_SEARCH.c
+        statement = statement.where(key.in_(sa.select(s.graph_id).where(
+            s.unit == read.unit, s.table_name == kind, document_scope(read._time, scope))))
     if ceiling is not None:
         # An episode open at the clock is shown as it stood then, so it is listed by its start.
         statement = statement.where((lower if kind in EPISODE_SOURCES else upper) <= ceiling)
