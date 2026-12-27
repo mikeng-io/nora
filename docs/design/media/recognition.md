@@ -2,7 +2,7 @@
 class: design
 subject: recognition, naming the people and things a held picture shows, learned from pictures Nora already holds
 owns:
-  - recognition: "comparing the faces and things in a held picture with learned references, off the ingest path and beside its reading"
+  - recognition: "comparing the faces and things in a picture with learned references: a held one off the ingest path and beside its reading, a live call's camera as it comes"
   - reference: "the numbers made from one picture of a face or a thing Nora has learned, which later pictures are compared with"
   - sighting: "the claim that a held item shows one person or thing, cited to the item"
   - possible match: "a likeness too weak to be a sighting, worked out when a person opens a picture, shown to them alone and never stored"
@@ -172,6 +172,13 @@ only a sure match is named, beside its reading.
   could not be finished is tried again for a few days. Until then she says that she could not check
   all of it, also where only one person could not be read, and before the first look that she has not
   looked yet: never that nobody was there.
+
+## On the camera of a live call
+
+A [live call](../voice/live-call.md#who-is-in-the-picture) compares what its camera shows as it
+comes, with the references of the primary unit. These pictures are not held: they are no item, so
+none has a sighting, none is learned from, and all that was measured goes with the picture. Nora
+herself asks the matcher, never the call host, and never a [managed one](#the-matcher-is-replaceable).
 
 ## In the graph
 

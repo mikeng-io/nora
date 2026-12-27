@@ -73,7 +73,8 @@ admitted account of that identity on every admitted platform shares the account 
 - One turn slot per scope covers assembling the transcript, the pass, the guarded
   delivery and the state it updates. A message arriving on another platform is
   recorded and waits; it cannot run a simultaneous turn over the same transcript.
-  Another person's scope is independent.
+  Another person's scope is independent. A [live call](../voice/live-call.md#whose-call-it-is) takes no
+  slot: what is said in it is recorded as it is said, and only what it asks for in writing takes one.
 - A reply goes only to the inbound platform and the original direct target. Scope
   is a key for reading and serialising, never a destination or a fallback account;
   retries never choose another linked account.

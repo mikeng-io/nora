@@ -208,7 +208,7 @@ where it lands, never from the operation.
 ## Between Nora's own parts
 
 `platform`, `sources`, `voice` and `computer` connect Nora's own processes; a person
-reaches only their [venue](#sound) part of `voice`. They follow the same conventions, so a
+reaches only their [venue](#sound) part of `voice` and their own [live call](../voice/live-call.md#parts). They follow the same conventions, so a
 bridge in any language is checked by the same suite. No contract calls back up: a bridge
 never reads the graph, and what it needs arrives in the operation it was given.
 

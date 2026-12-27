@@ -1,0 +1,221 @@
+---
+class: design
+subject: "the live call: one person talking with Nora aloud, in one open pass of the engagement loop"
+owns:
+  - live call: "a spoken conversation with Nora that one signed-in person starts from their portal and either side ends"
+  - live pass: "the one engagement pass that lasts as long as a live call and speaks for itself"
+  - speech model: "a model that hears sound and answers in sound by itself, with no text step between"
+  - call host: "the process that carries a live call's sound between its page and the speech model, for the live pass that the main process holds"
+  - call request: "what a person asks for in a live call that the live pass may not or cannot do itself, answered in writing by a called pass of the same room and then said aloud"
+area: voice
+links:
+  - {to: docs/design/voice/README.md, rel: uses}
+  - {to: docs/design/cognition/loop.md, rel: uses}
+  - {to: docs/design/cognition/surface.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/identity/direct-messages.md, rel: uses}
+  - {to: docs/design/web/chat.md, rel: uses}
+  - {to: docs/design/media/recognition.md, rel: uses}
+  - {to: docs/design/media/consent.md, rel: uses}
+---
+
+# The live call
+
+A live call is a person talking with Nora aloud, as on a telephone. It is **not a
+second Nora and not a third loop**: it is one more [pass](../cognition/loop.md#passes) of
+the engagement loop, with the same doctrine, the same graph and the same boundaries. Only
+its executor differs. A [speech model](#parts) listens, thinks and speaks by itself, so
+the pass stays open and holds many exchanges, where a called pass answers once and ends.
+
+It is an experiment. It is off unless an installation turns it on, and then only for the
+people it names. Nothing else depends on it.
+
+## Parts
+
+| part | does | never does |
+|---|---|---|
+| **the call page** | takes the microphone, and the camera when asked; plays her voice; shows what she is doing | hold a credential, or reach the speech model itself |
+| **the call host** | a process of its own: holds the line to the speech model and carries sound both ways | read the graph, build a context, or decide what she says |
+| **the live pass**, in the main process | gives the call its context, runs its looks, guards and records its words, opens its call requests, ends it | carry sound |
+| **the speech model** | hears, thinks, asks for a look, speaks | read the graph, or act, by itself |
+
+**How sound and pictures travel.** The page reaches the [public door](../api/callers.md#two-doors-one-api),
+which asks who is calling and whether they may, as for everything it serves, and passes
+them on to the call host. The call host is [a service](../api/callers.md#her-services) to the
+main process and calls its private door: for the context when the call opens, for each look,
+with every word, and with the camera's pictures when [who is in
+them](#who-is-in-the-picture) is to be known. So one door still faces the internet, the public door and the main
+process still never call each other, and the main process carries no sound, as with the
+[audio controller](README.md#parts). When either of the two is gone, the call ends.
+
+The host speaks to the model through one port, so that another model can take its place.
+
+## Whose call it is
+
+- **Only the person starts one**, by a press beside the message box of their own
+  [conversation](../web/chat.md) in the portal. Nora never calls anybody, and nothing
+  listens before the press or after the end.
+- **The call page is that conversation, spoken.** It covers the window while the call
+  lasts, has no place in the navigation, and ends where it began, with the call's lines
+  there to be read.
+- It is held in the person's [portal room](../identity/direct-messages.md#the-portal-room),
+  under that room's scope and seal. What may be said in it is what may be written there.
+- One person has one call at a time. It does not take the room's turn slot, so a message
+  typed meanwhile is answered as always. What is said in the call is owed no written answer;
+  only a [call request](#call-requests) is.
+- **A voice is never recognised as a person.** Whoever speaks near the microphone is
+  heard. A line of the call is evidence that it was said in that person's call, and is not
+  proof of who said it.
+- **A quiet call ends by itself, soon.** Quiet is when neither speaks, she is looking
+  nothing up and no [call request](#call-requests) is waiting for its answer, the camera on or off. The page says so shortly before, and a word keeps the
+  call. A very long call ends too.
+
+## What she knows
+
+[Context assembly](../agent/assembly.md) builds the live pass's context once, when the call
+starts, from an occasion of its own: the doctrine, the person, the room's recent
+transcript, the clock and what is on her mind about them. It is the called pass's context
+made shorter, never a prompt written beside it. What the call needs later, it
+looks up; only [who is in the picture](#who-is-in-the-picture) is it told as it goes.
+
+If that context cannot be built, there is no call.
+
+### Who is in the picture
+
+While the camera is on she knows whom she is looking at, without being asked. The call
+host gives the main process the newest picture, one at a time. There
+[recognition](../media/recognition.md) compares it and consent is asked, and the speech model
+is told whenever who is there has changed. The talk never waits for it.
+
+- **It has a switch of its own**, off until the operator turns it on, and recognises only
+  whom [consent](../media/consent.md) lets it. A no counts from the next picture on.
+- **A name needs a *sure* answer that holds over several pictures**, because a name said
+  aloud cannot be taken back. Everybody else is somebody she does not know, and nothing
+  says why.
+- *Nobody is there*, *somebody she does not know* and *she could not look* are three
+  different things to be told. When the camera goes off, who was there is past.
+- **Knowing is not announcing.** She speaks as anybody does who sees a friend come in, and
+  reads out no list.
+- **A face settles nothing.** It proves neither who speaks nor whose call it is. That
+  somebody else is there may make her more careful in what she says, and never freer.
+- **Nothing of it is learned or kept**: no reference, no sighting, and what was measured
+  goes with the picture. A name she says stands in her line like any other word.
+
+## What she can do
+
+| | in the live pass |
+|---|---|
+| **look** tools that answer quickly | yes, by herself |
+| every other tool, a slow look among them | no; a [call request](#call-requests) |
+| propose or commit to the graph | no |
+
+- **What she says about people, plans or the world comes from her context or from a
+  look.** She looks before she speaks of it. A look that was cut short or could not be made
+  is *unavailable*; only a finished look can say that there is *nothing*.
+- No look that its platform reports to its subject is made in a call or for a call request:
+  a voice near the phone may have asked for it.
+- A look that has not answered within the pass's wait window is stopped and is unavailable.
+  It never becomes delegated work, which a live pass could not commit.
+- **While she looks, the page may show words of it**: some of what she looks for and of what
+  she found. They pass the same guards as her speech, and what was found shows only from
+  items its person could open in the portal. Anything else, her own notes and working rows
+  among it, shows as [a plain step](../web/chat.md#while-she-works) and nothing more.
+
+### Call requests
+
+What needs thought, an act or a promise becomes a **call request**: a **called pass** of the
+same room, which takes the room's turn slot, reads the call's lines so far and answers with
+`message_send` through the guards, like any answer. The talk goes on meanwhile. The answer is
+a line of the portal room, and the call then says it aloud, or it is there to be read.
+
+**Nobody but the caller notices anything without a press on the screen**, because a word can
+be misheard and a voice can be anybody's. So code gives this pass less than a typed message
+gets:
+
+| it may | it may not, whatever was said |
+|---|---|
+| look, slowly too, and work on her own computer | touch what a room keeps, or a matter of another room |
+| start work that reports to the portal room | send, react, play, post or act where anybody else would notice, now or later |
+| commit a promise that is delivered in the portal room | change who somebody is, what is remembered or forgotten, a consent, or who is admitted |
+| make a [draft](../web/cards.md#drafts) of words for another room, for its person to approve | count spoken words as the asker's own in the draft's check: they are a reading of sound |
+
+What it may not do she says, and that it can be asked in writing. The live pass promises
+nothing itself: it says that she will see to it once the call request is recorded.
+
+## Speaking without a guard before it
+
+Everywhere else the guards read her words before anybody does. In a call the words are
+heard as they are made, so protection moves to the two places where it can stand:
+
+- **Before**: what the room may not show is never put into the live pass's context or its
+  looks ([enforced at assembly](../cognition/boundaries.md)). No credential is ever there.
+- **During**: the words of her speech are read by credential and doctrine leak protection as
+  they arrive, and a hit stops the sound. So does speech whose words are late beyond a short
+  bound, cannot be read or cannot be checked: sound that nobody can read is not played on.
+
+A beginning may be heard before the stop, by the caller and by whoever is in earshot. That is
+the accepted risk of a call. Where [content checks](../cognition/boundaries.md#egress) are
+switched on there are no calls, because those promise that nothing unread is said.
+
+A spoken line is a delivery in the portal room and nowhere else. An exact value, such as
+an address, a link or a number to copy, is [written, not read
+aloud](README.md#speaking).
+
+**Being cut off is normal.** When the person speaks over her, the sound stops at once, and
+what she had not yet said was not said.
+
+## What stays
+
+- **The words of both are recorded as lines of the portal room**, marked as spoken. A line
+  is recorded when it begins and settled when it ends, however it ends, so one that a lost
+  line or a crash cut off stands there as cut off. A line of hers holds what was played and
+  no more.
+- What the person said is the model's reading of sound, so it may be wrong and is marked as
+  a reading, as a voice note's words are.
+- However the call ends, it leaves its [deed](../cognition/observation.md#deeds) and one
+  stimulus. The reflection loop learns from it as from any conversation, so what was said
+  aloud is known in writing afterwards.
+- **Sound and camera pictures are never kept**, by Nora or in a trace.
+- A call whose lines cannot be recorded ends.
+
+## What leaves the house
+
+A live call sends the person's **voice**, and the **camera's pictures** while it is on, to
+the speech model's provider, together with the live pass's context and what its looks find.
+The voice channel's inbound sound stays on [local speech services](README.md#hearing). A
+call is the exception to that, and this narrow:
+
+- It covers only a call its person started, and the page says so before the first one.
+- The camera is a press of its own and shows, all the while, what it sends.
+- Other people may be in earshot or in the picture. They are the caller's to tell.
+- [Who is in the picture](#who-is-in-the-picture) is worked out by Nora's own matcher. The
+  names reach the provider as words of the live pass's context. References and what was
+  measured of a face never do.
+- The provider's credential stays with the call host.
+
+## When it fails
+
+| | then |
+|---|---|
+| the model cannot be reached, or the line is lost | she says nothing more, the page says that the call ended, and the lines so far stay |
+| a look fails | she says that she cannot get at it now |
+| faces cannot be compared | the call goes on, and she says when asked that she cannot tell who is there |
+| a call request fails | it ends as any [answer](../web/chat.md#while-she-works) that will not come |
+
+The written conversation works throughout. A call is never the only way to reach her.
+
+## Why this shape
+
+- **A pass, not a loop.** A voice loop with its own memory, tools or character would be a
+  second Nora that drifts from the first.
+- **A model that hears and speaks**, not a transcript, a model and a voice in a row: talk
+  needs an answer within about a second, and tone and hesitation are lost in text.
+- **Looks by herself, call requests for the rest.** Quick answers keep the talk alive. The
+  acts keep the one place that guards, records and settles them, at the price of a wait.
+- **What others see is never the speech model's to decide.** It is the fastest of her
+  models and not her most careful one.
+- **A call host of its own**, as voice and every platform have one: a stream of sound stays
+  out of the process that thinks, and the main process stays unreachable from the internet.
+
+**The reading that would reopen this**: calls in which she says what no look supports, though
+told to look first; or in which call requests are so slow that people stop making them.

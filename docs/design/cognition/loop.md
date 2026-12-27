@@ -114,7 +114,7 @@ nothing new connects or a bound stops it, and *decide* follows in the same thoug
 | act | every act a person sees or uses, delivered or silent | none a person sees; it may work on her own [computer and browser](surface.md) |
 | study | none | learn; the review pass verifies, grades and reports |
 | writes | committed rows | inferred rows; committed rows through its own decide |
-| executor | conscious turn, fire path | Dreamer runtime: reflection session, verifier, judge |
+| executor | conscious turn, fire path, [live call](../voice/live-call.md#parts) | Dreamer runtime: reflection session, verifier, judge |
 
 There are two loops and no third. They talk only through the graph: what one
 writes, the other reads, and a change reaches the other as a stimulus.
@@ -151,15 +151,15 @@ pass's input**; everything after the input is the same run.
 |---|---|---|---|---|---|
 | **called** | engagement | a person addresses Nora: a tag, mention or reply | the message and what it quotes | tag pipeline | yes; a reply is owed |
 | **proactive** | engagement | Nora's own intention: its [delivery trigger](../agenda/README.md#delivery-triggers), a time or a typed condition, holds — a reminder, a gathering, a finished job's result, a relay | the due intention, what it rests on and serves, and why it is due now | fire path | yes; may stay silent |
+| **live** | engagement | a person starts a [live call](../voice/live-call.md) | what they say, for as long as the call is open | live call | yes, by speaking |
 | **wake** | reflection | stimuli the wake evaluator claims | everything waiting in the unit, whichever room it came from or none | Dreamer runtime | never |
 | **review** | reflection | a schedule | the rows due for verification and grading | verifier, judge | never |
 
-- A proactive pass digests its intention: is it still wanted, what does the
-  room look like now, and what should be done — deliver, act elsewhere, move
-  its trigger with evidence, or stay silent.
-- Only the engagement loop composes deliveries, through the tag pipeline or the
-  fire path. Deterministic notifications and public publication have their own
-  admitted routes ([acts](acts.md)); every delivery passes the common guards.
+- A proactive pass digests its intention: is it still wanted, what does the room look like now, and
+  what should be done — deliver, act elsewhere, move its trigger with evidence, or stay silent.
+- Only the engagement loop composes deliveries, through the tag pipeline, the fire path or a live
+  call. Deterministic notifications and public publication have their own admitted routes
+  ([acts](acts.md)); every delivery passes the common guards, [speech](boundaries.md#egress) included.
 - **One unit has one reflection loop.** A wake takes the unit's waiting changes
   together: every room's messages, a post, an arrival, a verdict. Rooms are how
   people gather, not how events divide: a message, a photo and someone leaving a

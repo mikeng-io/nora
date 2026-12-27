@@ -60,6 +60,8 @@
 | brief | the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room |  | [design/subagents/README.md](design/subagents/README.md) |
 | browser task | one objective with its own tabs in a scope's browser, observed and acted on step by step |  | [design/computer/browser.md](design/computer/browser.md) |
 | calibration set | the constructed accepted and rejected pairs that prove a judge can apply each rubric family |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
+| call host | the process that carries a live call's sound between its page and the speech model, for the live pass that the main process holds |  | [design/voice/live-call.md](design/voice/live-call.md) |
+| call request | what a person asks for in a live call that the live pass may not or cannot do itself, answered in writing by a called pass of the same room and then said aloud |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | canary | a string planted in the doctrine whose appearance in a reply blocks it, a tripwire and not a watermark |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | canonical alias |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | canonical person id | the permanent identifier assigned to a registered identity at creation |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -98,7 +100,7 @@
 | contract document | the machine-readable description of what one process serves, generated from the types it serves, and the one description put together from all of them |  | [design/api/README.md](design/api/README.md) |
 | conversation | one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room |  | [design/identity/rooms.md](design/identity/rooms.md) |
-| conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| conversation slot | the one in-flight engagement pass per room, a live pass apart, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | conversational nicknames | names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims |  | [design/identity/identity.md](design/identity/identity.md) |
 | core | the tools every installation carries; region-, city- and provider-specific sources are never core |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | corpus binding | the trial count k and statistic by which a corpus binds repeated trials |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -208,7 +210,9 @@
 | link owner | the network reader that alone recognises, and is redirected to for, one family of page shapes |  | [design/social/README.md](design/social/README.md) |
 | linkedin reader | the read-only reader for a person's profile, experience and recent posts and for a company page, plus a people search |  | [design/social/linkedin.md](design/social/linkedin.md) |
 | list limit | the largest member list registered as a whole, one number for every platform |  | [design/identity/registration.md](design/identity/registration.md) |
+| live call | a spoken conversation with Nora that one signed-in person starts from their portal and either side ends |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | live movement | a moving person drawn from received positions, always between two that arrived and never past the last |  | [design/web/map.md](design/web/map.md) |
+| live pass | the one engagement pass that lasts as long as a live call and speaks for itself |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | live policy change |  |  | [design/identity/resources.md](design/identity/resources.md) |
 | live structured data |  |  | [design/location/README.md](design/location/README.md) |
 | location reads |  |  | [design/location/README.md](design/location/README.md) |
@@ -301,7 +305,7 @@
 | reading join | the one shared step that puts an item's reading beside its handle in every presentation |  | [design/media/comprehension.md](design/media/comprehension.md) |
 | Real-Text Rule | every word on the stage is live text in the document, even when a scene draws it over WebGL |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | reasoning | how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| recognition | comparing the faces and things in a held picture with learned references, off the ingest path and beside its reading |  | [design/media/recognition.md](design/media/recognition.md) |
+| recognition | comparing the faces and things in a picture with learned references: a held one off the ingest path and beside its reading, a live call's camera as it comes |  | [design/media/recognition.md](design/media/recognition.md) |
 | recognition anchors | the features that must survive in every image of her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | recorded run | the model outputs of one live trial, kept so the same trial can be replayed deterministically |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | recorded social stream | the background observation of listed, opted-in members' own posts and stories |  | [design/social/instagram.md](design/social/instagram.md) |
@@ -369,6 +373,7 @@
 | space | one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |
 | spatial collector |  |  | [design/presence/README.md](design/presence/README.md) |
 | speakability |  |  | [design/voice/README.md](design/voice/README.md) |
+| speech model | a model that hears sound and answers in sound by itself, with no text step between |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |

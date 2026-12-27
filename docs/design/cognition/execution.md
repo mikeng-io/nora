@@ -4,7 +4,7 @@ subject: "executors, tool calls and their wait window, waking, replay, time and 
 owns:
   - Dreamer: "the reflection loop's runtime for wake passes: admission, single-flight per unit, global concurrency, cancellation, budgets and the model call; never a data layer"
   - fire turn: "a proactive pass run by the fire path with the same stages and guards as a called pass"
-  - conversation slot: "the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews"
+  - conversation slot: "the one in-flight engagement pass per room, a live pass apart, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews"
   - tick: "a logical position on a stable UTC grid, never a count of passes"
   - nudge: "the word, sent once recorded work has committed, that makes the executor owning it look before its own interval ends"
   - work door: "the way to ask Nora for one piece of recorded work when she runs without intervals of her own"
@@ -31,6 +31,7 @@ settles.
 | **Dreamer runtime** | the reflection loop's wake pass (the reflection session): admission, single-flight per unit, global concurrency, cancellation, the model call, budgets |
 | **tag pipeline** | the engagement loop's called pass for one room |
 | **fire path** | the proactive pass for a due intention and delivery of compute results, lost job notices and relays |
+| **live call** | the live pass, for as long as its [call](../voice/live-call.md#parts) is open; it takes no conversation slot, and its call requests are called passes, which do |
 | **bridge work runner** | durable intake from transport bridges: owns each event before acknowledging it, and launches the pass |
 | **job executors** | delegated work of each kind: service jobs, sub-agent jobs and computer tasks, including tool calls handed over to them ([acts](acts.md#delegated-work)) |
 | **verifier** | study's verify and report |
@@ -91,6 +92,8 @@ never a pass.
   the engagement reserve, and the step receives **started** with the work's
   identity in place of a result. The pass continues and ends as usual,
   holding the room's slot no longer than its own steps.
+- In a live pass a call still running when its window ends is stopped and is unavailable:
+  nothing is handed over, because that pass commits nothing.
 - A step continues once each of its calls has settled or been handed over.
 - Deliveries and writes to the graph are never handed over: they
   mean something only inside their pass.
@@ -191,7 +194,8 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - Each acquisition of a slot is its own **hold**, which expires unless its
   holder renews it. A holder that dies frees the room when its hold expires, a
   clean stop frees it at once, and a holder that loses its hold stops its pass.
-  A message leaves only under a confirmed hold: the outbound path renews the
+  A message leaves only under a confirmed hold, speech in a [live call](../voice/live-call.md#whose-call-it-is)
+  apart: the outbound path renews the
   hold before each message and sends nothing once it is gone.
 - Starting one executor process never cancels or fails live work owned by
   another process; only work whose lease has expired enters recovery.
