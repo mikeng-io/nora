@@ -151,11 +151,11 @@
 }
 @container (max-width: 620px) {
   .cp-dash > :is([data-size-of="3"], [data-size-of="4"], [data-size-of="8"]):nth-child(n) { grid-column: 1 / -1; } .cp-dash { gap: 14px; }
-  .cp-sheet:not([data-few]) :is([data-slot=table], [data-slot=table-body]) { display: block; } .cp-sheet:not([data-few]) [data-slot=table-header] { display: none; }
-  .cp-sheet:not([data-few]) [data-slot=table-body] [data-slot=table-row] { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 20px; padding: 12px 0; }
-  .cp-sheet:not([data-few]) [data-slot=table-body] :is([data-slot=table-head], [data-slot=table-cell]) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; height: auto; padding: 0; white-space: normal; }
-  .cp-sheet:not([data-few]) [data-slot=table-body] [data-slot=table-head] { grid-column: 1 / -1; padding-bottom: 2px; }
-  .cp-sheet:not([data-few]) [data-slot=table-cell]:empty { display: none; } .cp-sheet:not([data-few]) [data-name]::before { content: attr(data-name); font-size: 13px; color: var(--soft); }
+  .cp-sheet :is([data-slot=table], [data-slot=table-body]) { display: block; } .cp-sheet [data-slot=table-header] { display: none; }
+  .cp-sheet [data-slot=table-body] [data-slot=table-row] { display: grid; gap: 4px; padding: 12px 0; }
+  .cp-sheet [data-slot=table-body] :is([data-slot=table-head], [data-slot=table-cell]) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; height: auto; padding: 0; white-space: normal; }
+  .cp-sheet [data-slot=table-body] [data-slot=table-head] { padding-bottom: 2px; }
+  .cp-sheet [data-slot=table-cell]:empty { display: none; } .cp-sheet [data-name]::before { content: attr(data-name); font-size: 13px; color: var(--soft); }
   .cp-one .told { padding-left: 0; }
   .cp-sets li { grid-template-columns: minmax(0, 1fr); } .cp-sets li > span:nth-child(2) { text-align: left; max-width: none; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
   .cp-needs li { flex-wrap: wrap; } .cp-needs li > span { flex: 1 1 calc(100% - 60px); }

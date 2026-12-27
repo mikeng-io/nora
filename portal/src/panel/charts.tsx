@@ -22,13 +22,15 @@ function Hatch({ id, colour }: { id: string; colour: string }) {
 /** Bars on one shared zero, each of its parts on the other. `across`: they lie, each beside its name. */
 export function Bars({ rows, series, say, across = false, broken = false, every }: { rows: Row[]; series: Series[]; say: Say; across?: boolean; /** What is counted is no whole number, as money is. */ broken?: boolean; /** Which names stand under it, where not as many as fit. */ every?: string[] }) {
   const id = useId().replace(/\W/g, "");
+  // As wide as its longest number, which one a third as high may have, for the library measures them before the letters are there.
+  const most = Math.max(0, ...rows.map((r) => series.reduce((n, s) => n + Number(r[s.id] ?? 0), 0))), wide = 14 + 8 * Math.max(...[most, most / 3, 10 * most / 9].map((n) => say(broken ? n : Math.ceil(n)).length));
   const names = { dataKey: "label", type: "category", tickLine: false, axisLine: false } as const, numbers = { type: "number", tickLine: false, axisLine: false, tickCount: 4, allowDecimals: broken, tickFormatter: say } as const;
   return (
     <ChartContainer config={configOf(series)}>
       <BarChart data={rows} layout={across ? "vertical" : "horizontal"} margin={{ top: 10, right: across ? 12 : 0, bottom: 0, left: 0 }} accessibilityLayer={false}>
         <defs>{series.filter((s) => s.hatched).map((s) => <Hatch key={s.id} id={`${id}${s.id}`} colour={s.colour} />)}</defs>
         <CartesianGrid vertical={across} horizontal={!across} stroke="var(--p6)" />
-        {across ? <><XAxis {...numbers} /><YAxis {...names} width={104} /></> : <><XAxis {...names} minTickGap={28} {...(every && { ticks: every, interval: 0 })} /><YAxis {...numbers} width="auto" /></>}
+        {across ? <><XAxis {...numbers} /><YAxis {...names} width={104} /></> : <><XAxis {...names} minTickGap={28} {...(every && { ticks: every, interval: 0 })} /><YAxis {...numbers} width={wide} /></>}
         {near(series, say)}
         {series.map((s) => <Bar key={s.id} dataKey={s.id} stackId="all" fill={s.hatched ? `url(#${id}${s.id})` : s.colour} stroke="var(--raised)" strokeWidth={1} radius={2} maxBarSize={24} />)}
       </BarChart>

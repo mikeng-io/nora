@@ -38,9 +38,9 @@ export const needs = (state: Standing) => state === "needs_you" || state === "wa
 /** What every row has in this column, and whether that is a number. */
 type Column = { name: string; number?: boolean };
 /** A table that has all its columns wherever there is room for them. On a narrow page each row is a block of its own, in which every value says what it is. */
-export function Sheet({ label, columns, rows, few = false }: { label: string; /** So little that it fits everywhere as it is. */ few?: boolean; columns: Column[]; rows: { id: string; cells: ReactNode[] }[] }) {
+export function Sheet({ label, columns, rows }: { label: string; columns: Column[]; rows: { id: string; cells: ReactNode[] }[] }) {
   return (
-    <div className="cp-sheet" data-few={few || undefined}>
+    <div className="cp-sheet">
       <Table aria-label={label} role="table">
         <TableHeader role="rowgroup"><TableRow role="row">{columns.map((c) => <TableHead key={c.name} role="columnheader" scope="col" data-number={c.number || undefined}>{c.name}</TableHead>)}</TableRow></TableHeader>
         <TableBody role="rowgroup">
@@ -48,7 +48,7 @@ export function Sheet({ label, columns, rows, few = false }: { label: string; /*
             <TableRow key={id} role="row">
               {cells.map((cell, i) => (i === 0
                 ? <TableHead key={i} role="rowheader" scope="row">{cell}</TableHead>
-                : <TableCell key={i} role="cell" data-number={columns[i]!.number || undefined} data-name={columns[i]!.name}>{cell}</TableCell>))}
+                : <TableCell key={i} role="cell" data-number={columns[i]!.number || undefined} data-name={columns[i]!.name}>{cell && <span>{cell}</span>}</TableCell>))}
             </TableRow>
           ))}
         </TableBody>
