@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.42](https://github.com/mikeng-io/nora/compare/v8.0.41...v8.0.42) (2026-12-27)
+
+
+### Bug Fixes
+
+* **portal:** keep the next song silent until its turn ([47dee94](https://github.com/mikeng-io/nora/commit/47dee940f65be22bbdcd5323c6a1208ee423bb14))
+
 ## [8.0.41](https://github.com/mikeng-io/nora/compare/v8.0.40...v8.0.41) (2026-12-27)
 
 
