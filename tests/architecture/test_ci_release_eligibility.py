@@ -122,8 +122,8 @@ def test_a_release_repeats_no_job_that_passed_on_the_same_code(
 
 
 def test_a_release_verdict_that_hangs_is_no():
-    # Left to end, it would answer yes.
-    assert not ci_turn.holds(lambda: time.sleep(30) or 0, seconds=0.05)
+    # Left to end, it would answer yes, and the limit without `seconds` would let it.
+    assert not ci_turn.holds(lambda: time.sleep(10) or 0, seconds=0.05)
 
 
 def test_the_job_that_asks_for_the_verdict_can_read_runs():

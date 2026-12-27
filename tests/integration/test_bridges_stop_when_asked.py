@@ -197,15 +197,17 @@ async def test_a_collector_that_never_answers_does_not_hold_the_end(
 
     class _Away(InMemorySpanExporter):
         def export(self, spans: Any) -> SpanExportResult:
-            answers.wait(120)
+            answers.wait()
             return super().export(spans)
 
     provider, exporter = TracerProvider(shutdown_on_exit=False), _Away()
     provider.add_span_processor(BatchSpanProcessor(exporter))
     monkeypatch.setattr(bootstrap.trace, "get_tracer_provider", lambda: provider)
     provider.get_tracer("made-up").start_span("one").end()
+    stopped, stop = threading.Event(), provider.shutdown
+    monkeypatch.setattr(provider, "shutdown", lambda: (stop(), stopped.set()))
     await asyncio.to_thread(bootstrap.end_tracing, within=0.2)
-    assert not exporter.get_finished_spans(), "it waited for the collector"
+    assert not stopped.is_set(), "it waited until the SDK gave up"
     answers.set()
     async with asyncio.timeout(20):
         while not exporter.get_finished_spans():  # noqa: ASYNC110 — another thread

@@ -24,7 +24,6 @@ from requests.adapters import HTTPAdapter
 
 from nora.app.startup import StartupError
 from nora.config import TracingConfig
-from nora.obs import bootstrap
 from nora.obs.bootstrap import _FrozenBetweenAnswers, start_tracing
 from nora.obs.health import serve
 from nora.obs.tracing import instrument_aiohttp_app
@@ -211,7 +210,7 @@ async def test_spans_that_never_leave_hold_an_answer_for_one_bound(tracing, monk
     try:
         with SkippedTime() as time_:
             await provider.leave()
-        assert time_.passed == bootstrap._EXPORT_SECONDS
+        assert time_.passed == 2
     finally:
         gone.set()
 

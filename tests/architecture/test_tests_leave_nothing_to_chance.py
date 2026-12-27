@@ -35,7 +35,18 @@ def _calls(node: ast.AST, names: set[str]) -> bool:
 def _length(node: ast.AST) -> bool:
     """A clock's reading less another moment; less a constant it is still a moment."""
     return (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub)
-            and _calls(node, _CLOCKS) and not isinstance(node.right, ast.Constant))
+            and _calls(node, _CLOCKS) and not _constant(node.right))
+
+
+def _constant(node: ast.AST) -> bool:
+    return not any(isinstance(n, ast.Call) or (isinstance(n, ast.Name) and not n.id.isupper())
+                   for n in ast.walk(node))
+
+
+def _soon(now: ast.AST, limit: ast.AST) -> bool:
+    """The clock itself against a moment and so many seconds. A named deadline only ends a hang."""
+    return (isinstance(now, ast.Call) and _calls(now, _CLOCKS)
+            and isinstance(limit, ast.BinOp) and isinstance(limit.op, ast.Add))
 
 
 def _time_passed(side: ast.AST, passed: set[str]) -> bool:
@@ -64,8 +75,10 @@ def timed_limits(source: str) -> int:
                     continue
                 sides = [test.left, *test.comparators]
                 found += any(
-                    (isinstance(op, ast.Lt | ast.LtE) and _time_passed(sides[at], passed))
-                    or (isinstance(op, ast.Gt | ast.GtE) and _time_passed(sides[at + 1], passed))
+                    (isinstance(op, ast.Lt | ast.LtE) and (
+                        _time_passed(sides[at], passed) or _soon(sides[at], sides[at + 1])))
+                    or (isinstance(op, ast.Gt | ast.GtE) and (
+                        _time_passed(sides[at + 1], passed) or _soon(sides[at + 1], sides[at])))
                     for at, op in enumerate(test.ops))
     return found
 
@@ -116,7 +129,8 @@ def test_no_test_measures_the_machine() -> None:
     assert timed_limits(  # A bound that only ends a hang names a deadline.
         "def test_a():\n    while waiting():\n        assert time.monotonic() < deadline\n") == 0
     assert timed_limits(  # A moment, not a length.
-        "def test_a():\n    since = time.time() - 60\n    assert since < seen\n") == 0
+        "def test_a():\n    since = time.time() - HOUR\n    assert since < seen\n") == 0
+    assert timed_limits("def test_a():\n    assert time.monotonic() < began + 5\n") == 1
     now = [path for path, source in _python_tests()
            if path not in NAMED_TEST_FILES and timed_limits(source)]
     assert not now, (

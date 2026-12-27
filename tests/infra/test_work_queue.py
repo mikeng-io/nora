@@ -24,7 +24,7 @@ from nora.infra import work_queue as work_queue_module
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.work_nudges import nudge_after_commit, send_after_commit
 from nora.infra.work_queue import SEND_SECONDS, QueueNudges, work_queue
-from tests.fakes import FakeClock
+from tests.fakes import FakeClock, ends
 from tests.unit.bedrock_wire import made_up_sign_in
 
 QUEUE = "arn:aws:sqs:ap-southeast-1:123456789012:generated-work.fifo"
@@ -191,7 +191,8 @@ async def test_an_aws_that_never_answers_fails_no_write(engine, queue, monkeypat
 
     monkeypatch.setattr(URLLib3Session, "send", send)
     try:
-        assert await _written(engine) == 1
+        with ends():
+            assert await _written(engine) == 1
         assert caplog.text.count("nudge not sent (TimeoutError)") == 3
     finally:
         answer.set()

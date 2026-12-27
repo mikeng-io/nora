@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import discord
+import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from nora.app.otp import OtpService
@@ -595,7 +596,8 @@ class SkippedTime:
         return round(self.t - self.start, 6)
 
     def select(self, timeout: float | None = None) -> Any:
-        events = self._selector.select(timeout if timeout is None else 0)
+        events = self._selector.select(60 if timeout is None else 0)
+        assert events or timeout is not None, "it waits for what never comes, without a limit"
         if not events and timeout:
             outside = self._selector.get_map().keys() - {self._loop._ssock.fileno()}
             assert not outside, "time cannot be skipped while a socket is open"
@@ -611,7 +613,7 @@ def ends(seconds: int = 120) -> Iterator[None]:
     """Break off what would never end. It is no measure: give the code so much that the right
     way takes a second and the wrong way hours."""
     def stop(*_: object) -> None:
-        raise AssertionError(f"still at work after {seconds} seconds")
+        pytest.fail(f"still at work after {seconds} seconds")  # no `except Exception` holds it
 
     before = signal.signal(signal.SIGALRM, stop)
     signal.alarm(seconds)

@@ -46,11 +46,14 @@ def _slow_pdf(pages: int = 400, mb: float = 1.0) -> bytes:
 
 
 async def test_a_parse_past_its_deadline_is_killed_and_refused_too_slow(monkeypatch):
-    children, start = [], asyncio.create_subprocess_exec
+    children, killed, start = [], [], asyncio.create_subprocess_exec
 
     async def kept(*args, **how):
-        children.append(await start(*args, **how))
-        return children[-1]
+        child = await start(*args, **how)
+        kill = child.kill
+        child.kill = lambda: (killed.append(child), kill())  # its own limit uses the same signal
+        children.append(child)
+        return child
 
     monkeypatch.setattr(parse.asyncio, "create_subprocess_exec", kept)
     with pytest.raises(ExternalFileError) as raised:
@@ -58,7 +61,7 @@ async def test_a_parse_past_its_deadline_is_killed_and_refused_too_slow(monkeypa
             "pdf", _slow_pdf(), max_bytes=10 << 20, max_chars=2_000_000, deadline_seconds=1.5,
         )
     assert (raised.value.status, raised.value.reason) == ("refused", TOO_SLOW)
-    assert [child.returncode for child in children] == [-signal.SIGKILL]
+    assert killed == children and children[0].returncode == -signal.SIGKILL
 
 
 async def test_the_event_loop_keeps_running_while_a_file_is_parsed():
