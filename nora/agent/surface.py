@@ -44,8 +44,8 @@ _CALL_REQUEST_ACTS: frozenset[str] = frozenset({
 
 def call_request_tools() -> frozenset[str]:
     """What a turn that answers a live call may use. Whoever was near the phone may have asked, and
-    a word can be misheard, so nobody but the caller notices any of it. Her browser is signed in to
-    accounts of hers and a sub-agent acts by itself, so neither is among it."""
+    a word can be misheard, so nobody but the caller notices any of it. A browser presses and sends
+    what others would notice, and a sub-agent acts by itself, so neither is among it."""
     return _CALL_REQUEST_ACTS | {
         name for name, spec in NATIVE_TOOLS.items()
         if spec.tool_class in ("look", "workspace") and not spec.reported_to_subject

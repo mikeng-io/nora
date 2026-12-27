@@ -55,7 +55,7 @@ The host speaks to the model through one port, so that another model can take it
 
 - **Only the person starts one**, by a press beside the message box of their own
   [conversation](../web/chat.md) in the portal. Nora never calls anybody, and nothing
-  listens before the press or after the end.
+  listens before the press or after the end. A client the person let in may not start one.
 - **The call page is that conversation, spoken.** It covers the window while the call
   lasts, has no place in the navigation, and ends where it began, with the call's lines
   there to be read.

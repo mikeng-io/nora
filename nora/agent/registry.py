@@ -362,8 +362,8 @@ class ToolRegistry:
         return scoped
 
     def for_talk(self) -> ToolRegistry:
-        """This registry for a live pass: where somebody is is read from the record, because a
-        fresh reading rings their phone and takes longer than a person waits in talk."""
+        """This registry for a live pass and for what a voice asked of it: where somebody is is
+        read from the record, because a fresh reading rings their phone and takes long."""
         from copy import copy
 
         scoped = copy(self)

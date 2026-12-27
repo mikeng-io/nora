@@ -15,6 +15,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
+from nora.agent.registry import ToolRegistry
 from nora.app.api import build_private_door
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.calls.adapters.door import CALLS_PATH, DoorCalls
@@ -199,14 +200,19 @@ async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lin
     assert kept == [("When is supper?", "settled"), ("At seven.", "settled")]
 
 
-async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path):
+async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path, monkeypatch):
     await path.until("opened")
+    from_the_record: list[ToolRegistry] = []
+    for_talk = ToolRegistry.for_talk
+    monkeypatch.setattr(ToolRegistry, "for_talk", lambda registry: (
+        from_the_record.append(registry), for_talk(registry))[1])
     await path.says(PersonSaid("Remind me of supper"), ToolAsked("f1", "call_request", {
         "request": "Remind them of supper on Friday"}))
     assert (await path.until("asked"))["state"] == "waiting"
     await path.says(TurnOver())
     assert await path.calls.nora.run_next() is not None
     assert (await path.until("asked"))["state"] == "answered"
+    assert len(from_the_record) == 1  # no fresh reading of a place, which rings a phone
     [shown] = path.calls.nora.model.shown
     assert "asked for this aloud" in shown["prompt"]
     assert "message_send" in shown["tools"] and "fixture_direct_lookup" not in shown["tools"]

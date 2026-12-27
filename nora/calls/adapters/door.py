@@ -58,7 +58,10 @@ class DoorCalls:
             not_offered="Calls are not offered to this person.")
 
     async def _may_open(self, caller: Caller) -> bool | None:
-        return False if caller.person_id is None else await self.may_call(caller.person_id)
+        # Only the person starts a call, by a press: no client they let in talks as them.
+        if caller.person_id is None or caller.client_sign_in_id is not None:
+            return False
+        return await self.may_call(caller.person_id)
 
     async def _carry(self, caller: Caller, page: web.WebSocketResponse) -> None:
         if caller.person_id is not None:

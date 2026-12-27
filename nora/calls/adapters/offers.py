@@ -47,7 +47,8 @@ def call_offers_route(
     async def _list(request: ReadRequest) -> Read[Page[CallOfferItem]]:
         person = request.caller.person_id
         allowed: bool | None = False
-        if offer is not None and person is not None:
+        by_hand = request.caller.client_sign_in_id is None  # a call starts by a press
+        if offer is not None and person is not None and by_hand:
             try:
                 allowed = await may_call(person)
             except Exception as exc:  # noqa: BLE001 — never log whose

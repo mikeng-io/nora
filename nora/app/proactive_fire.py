@@ -406,6 +406,9 @@ class ProactiveFire:
                     content_checks=registry.content_checks,
                 )
                 policy_room = room.policy.conversation(platform, room_id)
+                # A promise a voice asked for is kept with no more than that request had.
+                aloud = await self._claims.asked_aloud(claim.due)
+                registry = registry.for_talk() if aloud else registry
                 surface = registry.surface(
                     store=room.records, conversation_id=room_id,
                     conversation_type=message.conversation_type, persons=room.persons,
@@ -415,9 +418,7 @@ class ProactiveFire:
                     location_trusted=bool(policy_room and policy_room.location), links=handle.links,
                     supplied_unit=claim.due.unit, defer=agent.defer_tools,
                     message=message, engagement=True,
-                    # A promise a voice asked for is kept with no more than that request had.
-                    grant=call_request_tools() if await self._claims.asked_aloud(claim.due)
-                    else None,
+                    grant=call_request_tools() if aloud else None,
                 )
                 floor = engagement_floor(
                     ctx, display_name=agent.display_name, tagger_name="", now=now,

@@ -44,6 +44,7 @@ from nora.calls.app.pass_stream import (
     StopLine,
     Unseen,
 )
+from nora.config_live_call import CALL_HOST_LINE
 from nora.domain.api import Caller, CallerKind
 from nora.domain.room_hold import HoldLost
 from nora.engagement.live import CallRefused, LiveCall, LivePasses, Opening
@@ -105,8 +106,11 @@ class PassLines:
         self._passes, self._requests, self._watching = passes, requests, watching
 
     def route(self) -> LineRoute:
-        async def may_open(_caller: Caller) -> bool:
-            return True
+        async def may_open(caller: Caller) -> bool:
+            # A service that names no collections has all of its contract, but this one speaks for
+            # people, so it must be named.
+            service = caller.service
+            return service is not None and CALL_HOST_LINE in (service.collections or ())
 
         return passes_route(may_open, self._carry)
 

@@ -528,7 +528,8 @@ class EngagementPipeline:
                     ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
                 ),
             )
-            surface = self._tool_registry.surface(
+            registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
+            surface = registry.surface(
                 # `[llm] defer_tools`.
                 defer=self._defer_tools,
                 occasion=occasion, grant=grant,
