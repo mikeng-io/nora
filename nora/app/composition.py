@@ -252,6 +252,7 @@ class Dependencies:
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
     live_passes: Any = None  # the private door's line for live calls
+    custody: Any = None  # what was given to her to connect with, where that can be done
 
 
 def wall_clock() -> datetime:
@@ -355,10 +356,8 @@ async def _compose_dependencies(
     _stores_obs_stores = obs_stores(engine=engine)
     reasoning_strip_store = _stores_obs_stores.reasoning_strip_store
     tag_trace_store = _stores_obs_stores.tag_trace_store
-    _stores_observation = observation(engine=engine)
-    observation_store = _stores_observation.observation_store
-    _media_stores = _media_wire.stores(engine=engine, metrics=metrics)
-    media_objects = _media_stores.media_objects
+    observation_store = observation(engine=engine).observation_store
+    media_objects = _media_wire.stores(engine=engine, metrics=metrics).media_objects
     _documents_stores = _documents_wire.stores(engine=engine)
     documents_store = _documents_stores.documents_store
     _location_route = _location_wire.route(cfg=cfg)
@@ -967,6 +966,7 @@ async def _compose_dependencies(
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
         otp=otp, slots=slots, job_results=_fire_compute_poller, live_passes=live_passes,
+        custody=_stores_backend.custody,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

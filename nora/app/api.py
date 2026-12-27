@@ -20,6 +20,7 @@ from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
 from nora.app.management_routes import management_routes, who_connects
+from nora.app.own_credential_api import own_credentials_route
 from nora.app.queues_api import queues_route
 from nora.app.relink_api import relink_operations_route
 from nora.app.setup_api import Setup
@@ -323,6 +324,8 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     ]
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
+    if (custody := getattr(deps, "custody", None)) is not None:
+        routes.append(own_credentials_route(custody.own))
     return tuple(routes)
 
 

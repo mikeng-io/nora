@@ -156,7 +156,7 @@ async def nora(
         made.tried.append(value.reveal())
         return made.answers.get(value.reveal(), Tried("turned_away"))
 
-    made.main = Connecting(desk, services, dict, custody=custody,
+    made.main = Connecting(desk, services, lambda _used: {}, custody=custody,
                            trials={"telegram": _trial, "tavily": _trial}, changed=keyring.refresh)
 
     async def _missing(_caller: Any) -> MissingProof | None:
@@ -435,7 +435,7 @@ async def test_what_the_host_holds_is_not_changed_here_whatever_the_door_says(
 ) -> None:
     nora.answers[VALUE] = Tried("works")
     given = await nora.give("tavily", VALUE)
-    nora.main._at_host = lambda: {"tavily": None}
+    nora.main._at_host = lambda _used: {"tavily": None}
     assert await nora.done(given) == ("rejected", "at_host")
     assert (nora.tried, await nora.key()) == ([], None)
     told = await nora.shown("tavily")

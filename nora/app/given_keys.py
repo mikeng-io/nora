@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from nora.app.known_services import known_services
+from nora.app.own_credential_api import OwnCredentials
 from nora.domain.connections import KnownService, NoOutsideKeyError, OutsideKey
 from nora.domain.credentials import CredentialActor, CredentialError, SecretValue
 from nora.infra.credentials import FileMasterKey
@@ -85,6 +86,7 @@ class OutsideCustody:
     custody: CredentialCustody
     desk: ConnectionDesk
     keyring: GivenKeyring
+    own: OwnCredentials
 
 
 async def outside_custody(cfg: Config, engine: AsyncEngine) -> OutsideCustody | None:
@@ -104,4 +106,4 @@ async def outside_custody(cfg: Config, engine: AsyncEngine) -> OutsideCustody | 
         service for service in known_services(cfg) if service.connects and service.host_keys])
     await keyring.refresh()
     cfg.use_given_keys(keyring.given)
-    return OutsideCustody(custody, desk, keyring)
+    return OutsideCustody(custody, desk, keyring, OwnCredentials(custody, desk))

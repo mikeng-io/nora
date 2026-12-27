@@ -7,6 +7,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
+import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -14,9 +15,22 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
 
-from nora.app.known_services import EXA, GOOGLE_MAPS, TAVILY, known_services, tried_model
+from nora.app.known_services import (
+    EXA,
+    GOOGLE_MAPS,
+    TAVILY,
+    TELEGRAM,
+    known_services,
+    tried_model,
+)
 from nora.domain.connections import OutsideAccount, model_service
 from nora.domain.credentials import SecretValue
+from nora.platform.telegram.bot_api import (
+    DEFAULT_BASE_URL,
+    BotApi,
+    BotApiError,
+    BotApiRefusedError,
+)
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -30,6 +44,7 @@ _SECONDS = 30.0
 _FEW_TOKENS = 16
 #: A place every map knows: what is asked for is only whether the key is taken.
 _ANYWHERE = "Victoria Peak"
+_BOT_TOKEN = re.compile(r"\d{1,20}:[A-Za-z0-9_-]{1,128}")
 
 
 @dataclass(frozen=True)
@@ -133,11 +148,35 @@ async def _maps(cfg: Config, value: SecretValue) -> Tried:
     return Tried("works")
 
 
+async def _telegram(value: SecretValue, *, base_url: str = DEFAULT_BASE_URL) -> Tried:
+    """Whose bot it is, by its unchanging id."""
+    # Anything that is no token is never sent: it would be a part of the address.
+    if not _BOT_TOKEN.fullmatch(value.reveal()):
+        return Tried("turned_away")
+    api = BotApi(value.reveal(), base_url=base_url)
+    try:
+        me = await api.call("getMe", timeout=_SECONDS)
+    except BotApiRefusedError as exc:
+        log.info("Telegram answered %d", exc.code)
+        return Tried("turned_away" if exc.code in (401, 404) else
+                     "no_answer" if exc.code == 429 or exc.code >= 500 else "failed")
+    except BotApiError:
+        return Tried("no_answer")
+    finally:
+        await api.close()
+    if not isinstance(me, dict) or me.get("is_bot") is not True or type(me.get("id")) is not int:
+        return Tried("failed")
+    name = me.get("username")
+    return Tried("works", OutsideAccount(
+        str(me["id"]), f"@{name}" if isinstance(name, str) else str(me["id"])))
+
+
 def trials(cfg: Config) -> Mapping[str, Trial]:
     """How each service that can be connected here is asked."""
     asked: dict[str, Trial] = {
         TAVILY: functools.partial(_tavily, cfg), EXA: functools.partial(_exa, cfg),
-        GOOGLE_MAPS: functools.partial(_maps, cfg)}
+        GOOGLE_MAPS: functools.partial(_maps, cfg),
+        TELEGRAM: _telegram}
     for service in known_services(cfg):
         if service.use == "models":
             asked[service.id] = functools.partial(_model, cfg, service.id)

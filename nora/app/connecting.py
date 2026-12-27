@@ -6,7 +6,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from nora.app.connection_trials import Trial, Tried, trials
@@ -24,6 +25,7 @@ from nora.domain.connections import (
 from nora.domain.credentials import CredentialActor, CredentialError, NoCredentialError
 from nora.infra.sql.connections import Attempt, ConnectionDesk
 from nora.infra.sql.credentials import CredentialCustody
+from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.logging import never_log
 
 log = logging.getLogger("nora.app.connecting")
@@ -47,17 +49,40 @@ def account_label(identity: Any) -> str | None:
 
 def kept_at_host(
     services: Sequence[KnownService], held: Mapping[str, str], registry: Any,
+    said: Mapping[str, bool] = MappingProxyType({}), used: Collection[str] = (),
 ) -> dict[str, str | None]:
     """Which of `services` the host's files hold the credential of, with its account's name. A
-    platform that is on has its own at its bridge, unless that says that it waits for one."""
+    platform that is on has its own at its bridge, unless that waits for one. A bridge that can be
+    given one here says itself which it is in `said`; until it did, it is one of `used` or not."""
     kept: dict[str, str | None] = {}
     for service in services:
         if service.host_keys:
             if any(held.get(name) for name in service.host_keys):
                 kept[service.id] = None
-        elif service.enabled and registry.states.get(service.id) != _NOT_SET_UP:
+        elif not service.enabled or registry.states.get(service.id) == _NOT_SET_UP:
+            continue
+        elif not service.connects or said.get(service.id, service.id not in used):
             kept[service.id] = account_label(registry.identities.get(service.id))
     return kept
+
+
+class SetAside:
+    """Closes a platform that somebody paused or ended, and opens it once its bridge took what
+    it connects with."""
+
+    def __init__(self, registry: Any) -> None:
+        self._registry = registry
+        self._opening: dict[str, asyncio.Task[None] | None] = {}
+
+    def close(self, platform: str) -> None:
+        # One that is not live is looked after since the start.
+        if platform in self._registry.adapters and self._registry.is_live(platform):
+            self._registry.set_aside(platform)
+            self._opening[platform] = None
+
+    async def open(self, platform: str) -> None:
+        if platform in self._opening and self._opening[platform] is None:
+            self._opening[platform] = asyncio.create_task(self._registry.recover(platform))
 
 
 class Connecting:
@@ -66,14 +91,16 @@ class Connecting:
 
     def __init__(
         self, desk: ConnectionDesk, services: Sequence[KnownService],
-        at_host: Callable[[], Mapping[str, str | None]], *,
+        at_host: Callable[[Collection[str]], Mapping[str, str | None]], *,
         custody: CredentialCustody | None = None, trials: Mapping[str, Trial] | None = None,
         changed: Callable[[], Awaitable[None]] | None = None,
+        platforms: SetAside | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._desk, self._at_host, self._sleep = desk, at_host, sleep
         self._services = {service.id: service for service in services}
         self._custody, self._trials, self._changed = custody, trials or {}, changed
+        self._platforms = platforms
         self._said: Mapping[str, str | None] | None = None
 
     async def run(self) -> None:
@@ -86,7 +113,8 @@ class Connecting:
 
     async def once(self) -> None:
         """Say what stands at the host, then carry out what was asked, the oldest first."""
-        kept = self._at_host()
+        used = {} if self._custody is None else await self._desk.in_use()
+        kept = self._at_host(used)
         if kept != self._said:
             await self._desk.say_at_host(kept)
             self._said = kept
@@ -119,6 +147,8 @@ class Connecting:
             refused = (await self._desk.end_connection(asked, name) if asked.kind == END else
                        await self._desk.set_paused(asked, paused=asked.kind == PAUSE))
             await self._told(asked, refused)
+            if refused is None and asked.kind in (PAUSE, END) and self._platforms is not None:
+                self._platforms.close(service.id)
 
     async def _try(
         self, asked: Attempt, service: KnownService, name: str, custody: CredentialCustody,
@@ -182,10 +212,24 @@ def connecting(
     """The loop over this Nora's own services, with the custody of what was given to her."""
     services = known_services(cfg)
 
-    def _kept() -> dict[str, str | None]:
-        return kept_at_host(services, cfg.credentials, registry)
+    def _kept(used: Collection[str]) -> dict[str, str | None]:
+        said = {} if keys is None else keys.own.at_host
+        return kept_at_host(services, cfg.credentials, registry, said, used)
 
     if keys is None:
         return Connecting(ConnectionDesk(engine), services, _kept)
+    platforms = SetAside(registry)
+    keys.own.taken = platforms.open
     return Connecting(keys.desk, services, _kept, custody=keys.custody, trials=trials(cfg),
-                      changed=keys.keyring.refresh)
+                      changed=keys.keyring.refresh, platforms=platforms)
+
+
+def up_unless_set_aside(engine: Any) -> Callable[[str], Awaitable[bool]]:
+    """Whether a platform was up by Nora's own record, so that one without an account lost it. One
+    that somebody paused or disconnected here did not."""
+    record, desk = SqlSourceHealthLog(engine), ConnectionDesk(engine)
+
+    async def _was_up(platform: str) -> bool:
+        return not await desk.stopped_here(platform) and await record.was_up(platform)
+
+    return _was_up

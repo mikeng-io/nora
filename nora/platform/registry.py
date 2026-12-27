@@ -409,6 +409,13 @@ class AdapterRegistry:
         self._live.setdefault(platform, asyncio.Event()).set()
         log.warning("%s identity resolved — platform promoted to live", platform)
 
+    def set_aside(self, platform: str) -> None:
+        """Close one that somebody paused or disconnected. Its account stays known as Nora's own,
+        for what she wrote there stays hers. `recover` opens it again."""
+        self.adapters[platform].set_aside()  # type: ignore[attr-defined]
+        self._live.setdefault(platform, asyncio.Event()).clear()
+        self._set_state(platform, "not_set_up")
+
     async def recover(
         self, platform: str, *,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,

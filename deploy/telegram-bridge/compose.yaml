@@ -30,6 +30,10 @@ services:
       # The bot's whole credential. It never reaches a log, span, metric or answer.
       # Without it the bridge waits, healthy, and reads nothing.
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      # Both set, it asks Nora for the token somebody gave her: her private door, such as
+      # http://nora:9110, and what `nora auth service` printed for a service of this connection.
+      - NORA_BRIDGE_CONNECTION_URL=${TELEGRAM_BRIDGE_CONNECTION_URL:-}
+      - NORA_BRIDGE_CONNECTION_CREDENTIAL=${TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL:-}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
       # Who may ask it, as for the Signal bridge.
       - NORA_BRIDGE_RECOGNISER=${TELEGRAM_BRIDGE_RECOGNISER:-}

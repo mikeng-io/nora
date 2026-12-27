@@ -240,6 +240,14 @@ class ConnectionDesk(_Asked):
             return {service: InUse(name, version, wanted == "paused")
                     for service, name, version, wanted in rows}
 
+    async def stopped_here(self, service: str) -> bool:
+        """Whether somebody paused or disconnected here what was once connected here."""
+        async with self._engine.connect() as conn:
+            found = await conn.scalar(sa.select(sa.true()).where(
+                _N.service == service, _N.account_key.is_not(None),
+                sa.or_(_N.wanted == "paused", ~_active(service).exists())))
+        return bool(found)
+
     async def account_on_record(self, service: str) -> str | None:
         """Which account it was, also after it was disconnected."""
         async with self._engine.connect() as conn:
