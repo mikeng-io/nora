@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from nora.domain.media import parse_media_type
 from nora.domain.turn_deadline import seconds_left
+from nora.domain.usage import UsageJob, cached_prompt_tokens
 
 if TYPE_CHECKING:
     from openai import AsyncOpenAI
@@ -29,13 +30,17 @@ class VisionSpanRecorder(Protocol):
 
     def start(
         self, *, messages: list[dict[str, object]],
-        model_id: str, provider: str,
+        model_id: str, provider: str, job: UsageJob,
     ) -> object: ...
     def finish(self, span: object, *, content: str, finish_reason: str,
                input_tokens: int | None = None, output_tokens: int | None = None,
                total_tokens: int | None = None, latency_seconds: float | None = None,
-               response_model: str = "", provider: str = "") -> None: ...
+               response_model: str = "", provider: str = "",
+               cached_tokens: int | None = None) -> None: ...
     def fail(self, span: object, *, error: BaseException) -> None: ...
+
+#: What a look at each kind of file is for, in the usage record.
+_JOB_OF_KIND: Mapping[str, UsageJob] = {"video": "watching", "audio": "listening"}
 
 # Reserve time for text and divide by sequential waves only because concurrent tool calls
 # overlap.
@@ -369,13 +374,14 @@ class VisionClient:
 
     def _span_start(
         self, *, messages: list[dict[str, object]], model_id: str, provider: str,
+        job: UsageJob = "looking",
     ) -> object | None:
         """Keep tracing optional because recorder failure must not block a description."""
         if self._span_recorder is None:
             return None
         try:
             return self._span_recorder.start(
-                messages=messages, model_id=model_id, provider=provider,
+                messages=messages, model_id=model_id, provider=provider, job=job,
             )
         except Exception:
             log.debug("vision span not opened; continuing untraced", exc_info=True)
@@ -399,7 +405,7 @@ class VisionClient:
                 total_tokens=getattr(usage, "total_tokens", None),
                 latency_seconds=latency_seconds,
                 response_model=str(getattr(response, "model", "") or ""),
-                provider=provider,
+                provider=provider, cached_tokens=cached_prompt_tokens(usage),
             )
         except Exception:
             log.debug("vision span not closed; call already answered", exc_info=True)
@@ -453,7 +459,8 @@ class VisionClient:
                 {"text": prompt},
                 {"text": "[media payload omitted from trace — bytes not exported]"},
             ],
-        }], model_id=request_model, provider=provider)
+        }], model_id=request_model, provider=provider,
+            job=_JOB_OF_KIND.get(modality, "looking"))
         started = asyncio.get_running_loop().time()
         try:
             response = await client.chat.completions.create(

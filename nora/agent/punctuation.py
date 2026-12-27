@@ -3,6 +3,8 @@ authored prose. Only what the model is sent changes, never what is stored or del
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from contextlib import aclosing, asynccontextmanager
 from typing import Any
 
@@ -13,6 +15,8 @@ from nora.domain.prompt import undash as undash
 from .eval_span import capture_active
 from .replay_capture import model_attempt
 from .run_budget_transport import bounded_http_client, gate_client
+from .tool_begun import HeardClient
+from .usage_spans import usage_cancelled
 
 #: Replayed as they were: her past tool calls, and reasoning, which AWS wants back unmodified.
 _VERBATIM = ("tool_calls", "arguments", "toolUse", "reasoningContent")
@@ -32,6 +36,9 @@ def _clean(value: Any) -> Any:
 
 class DashFreeOpenAIModel(OpenAIModel):
     """`OpenAIModel` whose request carries no em dash in any text it sends."""
+
+    #: Told each tool's name as its call begins to arrive; for one turn, as the model itself is.
+    on_tool_begun: Callable[[str], None] | None = None
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         from .telemetry import protect_strands_telemetry
@@ -74,7 +81,7 @@ class DashFreeOpenAIModel(OpenAIModel):
     @asynccontextmanager
     async def _get_client(self):
         async with super()._get_client() as client:
-            yield gate_client(client)
+            yield HeardClient(gate_client(client), self.on_tool_begun)
 
     async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
         from .telemetry import (
@@ -89,9 +96,13 @@ class DashFreeOpenAIModel(OpenAIModel):
         protect_strands_telemetry()
         events = super().stream(messages, tool_specs, system_prompt, **kwargs)
         if not capture_active() or active_model_span():
-            async with aclosing(events):
-                async for event in events:
-                    yield event
+            try:
+                async with aclosing(events):
+                    async for event in events:
+                        yield event
+            except asyncio.CancelledError as exc:
+                usage_cancelled(exc)
+                raise
             return
 
         owner = start_raw_model_span(

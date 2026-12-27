@@ -365,6 +365,34 @@ SETTING = sa.Table(
         "num_nonnulls(text_value, number_value, flag_value) = 1", name="ck_setting_one_value"),
 )
 
+# A change of a setting that somebody asked for at the public door, which running Nora carries out
+# and answers here. What was changed is in `managed_operation`; this keeps what was refused.
+SETTING_REQUEST = sa.Table(
+    "setting_request", METADATA,
+    sa.Column("person_id", sa.Text, primary_key=True),
+    sa.Column("id", pg.UUID(as_uuid=True), primary_key=True),
+    sa.Column("name", sa.Text, nullable=False),
+    # NULL sets it back.
+    sa.Column("value", pg.JSONB(none_as_null=True)),
+    # What the asker saw as set, NULL where nothing was.
+    sa.Column("seen", pg.JSONB(none_as_null=True)),
+    sa.Column("state", sa.Text, nullable=False, server_default="asked"),
+    # Why it was refused, as `nora.infra.sql.setting_requests.Refusal` holds it.
+    sa.Column("refusal", pg.JSONB(none_as_null=True)),
+    sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.text("clock_timestamp()")),
+    sa.CheckConstraint(
+        "state IN ('asked','taken','complete','refused','denied','undone')",
+        name="ck_setting_request_state"),
+    sa.CheckConstraint(
+        "(refusal IS NOT NULL) = (state = 'refused')", name="ck_setting_request_refusal"),
+)
+
+IDX_SETTING_REQUEST_OPEN = sa.Index(
+    "idx_setting_request_open", SETTING_REQUEST.c.asked_at,
+    postgresql_where=sa.text("state IN ('asked','taken')"),
+)
+
 
 # How a person chose to be drawn; what they left open is NULL. It is read only with a live
 # person's record, so a merge keeps the survivor's own.

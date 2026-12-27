@@ -43,6 +43,15 @@ def presence(person: str) -> object:
     return Lineage.of({ROW: (LineageEntry(PRESENCE, person),)}).to_json()
 
 
+def share(scenario) -> None:
+    """Both members share where they are with each other, in rooms that may tell it."""
+    scenario.policy = Policy(tuple(
+        replace(room, location=True) for room in scenario.policy.rooms()))
+    scenario.persons = replace(scenario.persons, life360=tuple(
+        Life360Membership(person, f"generated-{person}", "generated-circle")
+        for person in (PERSON, OTHER)))
+
+
 async def build(scenario) -> int:
     async with scenario.engine.begin() as conn:
         return await conn.scalar(sa.insert(ROLLUP_BUILD).values(
@@ -55,9 +64,9 @@ async def place(
     scenario, build_id: int, key: str, *, subject: str = PERSON, kind: str = "home",
     label: str | None = "Generated place label", at: tuple[float, float] = (1.0, 2.0),
     radius: float = 50.0, confidence: float = 0.9, first: datetime = AT, last: datetime = AT,
-    located: bool = False,
+    whose: str | None = None,
 ) -> int:
-    """A derived place of `subject`; `located` carries its subject's presence lineage."""
+    """A derived place of `subject`, or one that the whereabouts of `whose` made."""
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(
             id=key, unit=UNIT, kind="aggregate", table_name="presence_derived_places",
@@ -66,7 +75,7 @@ async def place(
             subject_id=subject, circle_id="generated-circle", lat=at[0], lng=at[1],
             radius_m=radius, source_kind=kind, label=label, place_confidence=confidence,
             first_seen_ts=_ms(first), last_seen_ts=_ms(last), build_id=build_id,
-            build_lineage={}, lineage=presence(subject) if located else {}, graph_id=key,
+            build_lineage={}, lineage=presence(whose or subject), graph_id=key,
             unit=UNIT, identities=[subject],
             exposure="location", occurred_at=first, asserted_at=last, valid_from=first,
             valid_to=last,
@@ -75,7 +84,7 @@ async def place(
 
 async def stay(
     scenario, build_id: int, key: str, *, subject: str = PERSON, place_id: int | None = None,
-    at: tuple[float, float] = (1.0, 2.0), located: bool = False,
+    at: tuple[float, float] = (1.0, 2.0),
 ) -> int:
     start = AT - timedelta(hours=1)
     async with scenario.engine.begin() as conn:
@@ -86,7 +95,7 @@ async def stay(
             subject_id=subject, person_id=subject, circle_id="generated-circle",
             started_ts=_ms(start), ended_ts=_ms(AT), lat=at[0], lng=at[1], radius_m=5.0,
             fix_count=2, place_id=place_id, build_id=build_id, build_lineage={},
-            lineage=presence(subject) if located else {}, graph_id=key, unit=UNIT,
+            lineage=presence(subject), graph_id=key, unit=UNIT,
             identities=[subject], exposure="location", occurred_at=start, asserted_at=AT,
             valid_from=start, valid_to=AT,
         ).returning(PRESENCE_STAYS.c.id))
@@ -102,6 +111,7 @@ def lines(rows: tuple[RetrievedRow, ...]) -> dict[str, str]:
 async def test_a_place_renders_as_its_kind_and_label_and_a_home_as_names_the_read_may_show(
     scenario,
 ) -> None:
+    share(scenario)
     built = await build(scenario)
     await place(scenario, built, "generated-home-place", label="Generated home label")
     async with scenario.engine.begin() as conn:
@@ -109,7 +119,7 @@ async def test_a_place_renders_as_its_kind_and_label_and_a_home_as_names_the_rea
             id="generated-together", unit=UNIT, kind="aggregate", table_name="rollup_colocation",
         ))
         await conn.execute(sa.insert(ROLLUP_COLOCATION).values(
-            build_id=built, unit=UNIT, build_lineage={}, valid_from_ms=_ms(AT),
+            build_id=built, unit=UNIT, build_lineage=presence(PERSON), valid_from_ms=_ms(AT),
             valid_to_ms=_ms(AT), as_of_ms=_ms(AT), persons=[PERSON, OTHER], lat=1.0, lng=2.0,
             radius_m=5.0, place_label="Generated meeting label", stay_count=2,
             at_home_of=[OTHER, "fixture-unnamed-member"], homes_unknown=[],
@@ -134,6 +144,7 @@ async def test_a_place_renders_as_its_kind_and_label_and_a_home_as_names_the_rea
 
 
 async def test_a_colocation_names_no_home_when_the_read_can_name_no_one(scenario) -> None:
+    share(scenario)
     built = await build(scenario)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(
@@ -141,7 +152,7 @@ async def test_a_colocation_names_no_home_when_the_read_can_name_no_one(scenario
             table_name="rollup_colocation",
         ))
         await conn.execute(sa.insert(ROLLUP_COLOCATION).values(
-            build_id=built, unit=UNIT, build_lineage={}, valid_from_ms=_ms(AT),
+            build_id=built, unit=UNIT, build_lineage=presence(PERSON), valid_from_ms=_ms(AT),
             valid_to_ms=_ms(AT), as_of_ms=_ms(AT), persons=[PERSON], lat=1.0, lng=2.0,
             radius_m=5.0, stay_count=2, at_home_of=["fixture-unnamed-member"],
             homes_unknown=[], graph_id="generated-unnamed-home", occurred_at=AT,
@@ -155,6 +166,7 @@ async def test_a_colocation_names_no_home_when_the_read_can_name_no_one(scenario
 
 
 async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> None:
+    share(scenario)
     built = await build(scenario)
     own = await place(scenario, built, "generated-own-home", kind="home")
     plain = await place(scenario, built, "generated-plain-place", kind="unlabeled",
@@ -195,8 +207,8 @@ async def test_a_room_that_may_place_one_member_never_marks_their_stay_at_anothe
                           "generated-circle" if shared_circle else "generated-other-circle"),
     ))
     built = await build(scenario)
-    await place(scenario, built, "generated-their-home", subject=OTHER, located=True)
-    await stay(scenario, built, "generated-visit", located=True)
+    await place(scenario, built, "generated-their-home", subject=OTHER)
+    await stay(scenario, built, "generated-visit")
 
     result = await scenario.service().retrieve(
         READ, references("generated-visit", "generated-their-home"), BOUNDS,
@@ -233,7 +245,7 @@ async def _homes_and_workplaces(scenario) -> tuple[GraphStimulus, ...]:
         ("generated-their-unlabeled", OTHER, "unlabeled", 0.99, AT),
     ):
         await place(scenario, built, key, subject=subject, kind=kind, confidence=confidence,
-                    first=first, label=f"Generated {key}", located=True)
+                    first=first, label=f"Generated {key}")
     return (await _post_by(scenario, "generated-own-post", PERSON),
             await _post_by(scenario, "generated-their-post", OTHER))
 
@@ -300,6 +312,7 @@ async def _places_around_a_clock(scenario, clock: datetime) -> None:
 
 
 async def test_a_place_at_a_past_clock_reads_only_its_version_held_then(scenario):
+    share(scenario)
     clock = AT + timedelta(hours=1)
     await _places_around_a_clock(scenario, clock)
     keys = ("generated-revised-home", "generated-captured-later", "generated-seen-later")
@@ -326,9 +339,10 @@ async def test_a_place_at_a_past_clock_reads_only_its_version_held_then(scenario
 
 
 async def test_a_stay_at_a_past_clock_names_its_place_only_where_the_place_may_show(scenario):
+    share(scenario)
     built = await build(scenario)
     shown = await place(scenario, built, "generated-shown-home")
-    hidden = await place(scenario, built, "generated-hidden-home", at=(1.3, 2.3), located=True)
+    hidden = await place(scenario, built, "generated-hidden-home", at=(1.3, 2.3), whose="outsider")
     at_shown = await stay(scenario, built, "generated-stay-shown", place_id=shown)
     at_hidden = await stay(scenario, built, "generated-stay-hidden", place_id=hidden,
                            at=(1.3, 2.3))
@@ -348,6 +362,7 @@ async def test_a_stay_at_a_past_clock_names_its_place_only_where_the_place_may_s
 
 
 async def test_a_wake_at_a_past_clock_prefetches_the_places_held_then(scenario):
+    share(scenario)
     clock = AT + timedelta(hours=1)
     await _places_around_a_clock(scenario, clock)
     post = await _post_by(scenario, "generated-own-post", PERSON)

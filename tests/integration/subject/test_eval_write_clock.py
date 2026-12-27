@@ -92,6 +92,8 @@ async def test_trial_writers_use_the_subject_clock(
     (written, future), = audit
     assert {"source_health", "nora_act", "nora_act_outcome", "registry"} <= written
     assert not future, str(future)
+    # A trial's calls are nobody's bill, so its copy of the record is left as it came.
+    assert not {"model_call", "model_price"} & written
     scan = scan_requests(read_events(evidence.path))
     assert scan.requests and not (scan.leaks or scan.unavailable), scan
 

@@ -149,7 +149,7 @@ def _staleness_cause(
 ) -> str | None:
     if origin is None:
         return "items_since_unavailable"
-    if origin in dm_rooms and scope.room_keys.get(origin, origin) != scope.room:
+    if origin in dm_rooms and origin not in (scope.search_rooms or ()):
         return "items_since_out_of_scope"
     return None
 

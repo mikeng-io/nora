@@ -5,7 +5,7 @@ Who may change one is asked before this: it checks the change and not the asker.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -27,6 +27,7 @@ from nora.config_settings import (
     two_places,
     with_credentials,
 )
+from nora.config_settings_words import RULES, Language
 from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.settings import Stored, Value, lock_settings, put_setting, stored_settings
@@ -43,12 +44,18 @@ _WORDS: MappingProxyType[Why, str] = MappingProxyType({
 
 
 class SettingRefusedError(ValueError):
-    """Nothing was stored. `why` is what is wrong with the settings `names`; `detail` is the broken
-    rule's own words, which may name what stands in the file."""
+    """Nothing was stored. `why` says what is wrong with the settings `names`, `current` what is
+    set now of those that moved. `detail` is the broken rule's own words, which may quote the file;
+    `rule` is ours, by language, or None."""
 
-    def __init__(self, why: Why, names: Sequence[str], detail: str = "") -> None:
+    def __init__(
+        self, why: Why, names: Sequence[str], detail: str = "", *,
+        rule: Mapping[Language, str] | None = None,
+        current: Stored = MappingProxyType({}),
+    ) -> None:
         super().__init__(f"{', '.join(names)}: {_WORDS[why]}")
         self.why, self.names, self.detail = why, tuple(names), detail
+        self.rule, self.current = rule, current
 
 
 @dataclass(frozen=True)
@@ -88,7 +95,8 @@ async def change_settings(
             return
         stored = await stored_settings(conn)
         if stale := [one.name for one in changes if not same(stored.get(one.name), one.seen)]:
-            raise SettingRefusedError("changed_since", stale)
+            raise SettingRefusedError("changed_since", stale, current={
+                name: stored[name] for name in stale if name in stored})
         after = {**stored, **{one.name: one.value for one in changes if one.value is not None}}
         for one in changes:
             if one.value is None:
@@ -96,6 +104,10 @@ async def change_settings(
         await asyncio.to_thread(_check, config_path, after, asked)
         for one in changes:
             await put_setting(conn, one.name, one.value, operation_id=operation_id)
+
+
+def _told(words: str) -> Mapping[Language, str] | None:
+    return next((told for mark, told in RULES if mark in words), None)
 
 
 def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
@@ -106,7 +118,8 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
     try:
         built = build(data, config_path.parent, after)
     except ConfigError as exc:
-        raise SettingRefusedError("clash", list(asked), str(exc)) from None
+        raise SettingRefusedError(
+            "clash", list(asked), str(exc), rule=_told(str(exc))) from None
     if wrong := sorted(built.refused & {name for name in asked if name in after}):
         raise SettingRefusedError("not_allowed", wrong)
     try:
@@ -116,7 +129,8 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
     try:
         check_models(cfg)
     except (ModelChoiceError, StartupError) as exc:
-        raise SettingRefusedError("clash", list(asked), str(exc)) from None
+        raise SettingRefusedError(
+            "clash", list(asked), str(exc), rule=_told(str(exc))) from None
     try:
         check_sign_in(cfg)
     except ModelChoiceError as exc:

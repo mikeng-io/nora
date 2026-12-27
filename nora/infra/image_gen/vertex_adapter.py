@@ -24,6 +24,7 @@ from nora.domain.ports import (
     ImageSize,
     ReferenceResolver,
 )
+from nora.domain.usage import measured
 from nora.infra.google.cloud_auth import (
     CLOUD_PLATFORM_SCOPE,
     GoogleCloudAuthError,
@@ -281,23 +282,29 @@ class VertexImageGenerator:
             return self._unavailable("down")
 
         try:
-            async with (
-                httpx.AsyncClient(
-                    timeout=self._timeout,
-                    transport=self._transport,
-                ) as client,
-                client.stream(
-                    "POST",
-                    url,
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Content-Type": "application/json",
-                    },
-                    json=payload,
-                ) as resp,
-            ):
-                status = resp.status_code
-                body = await read_bounded_response(resp, _MAX_RESPONSE_BYTES)
+            with measured("drawing", chosen_model) as call:
+                async with (
+                    httpx.AsyncClient(
+                        timeout=self._timeout,
+                        transport=self._transport,
+                    ) as client,
+                    client.stream(
+                        "POST",
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {token}",
+                            "Content-Type": "application/json",
+                        },
+                        json=payload,
+                    ) as resp,
+                ):
+                    status = resp.status_code
+                    body = await read_bounded_response(resp, _MAX_RESPONSE_BYTES)
+                if status != 200 or body is None:
+                    call.refused()
+                else:
+                    call.read(body, input="promptTokenCount",
+                              output=("candidatesTokenCount", "thoughtsTokenCount"))
         except asyncio.CancelledError:
             raise
         except (TimeoutError, httpx.HTTPError) as exc:

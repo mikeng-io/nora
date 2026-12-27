@@ -12,7 +12,7 @@ from nora import memory
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.whereis import circles_from_persons
-from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, unresolved
+from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
 from nora.domain.live import LiveSequence
 from nora.domain.resource_registry import PolicyRegistry
 from nora.domain.social_stream import SocialItem
@@ -451,6 +451,7 @@ async def _watch(world, *, kind="page") -> None:
         "reasoning": "deduced", "confidence": "high",
         "writer": "fixture", "exposure": "internal", "name": "Generated source",
         "source_ref_kind": kind, "source_ref_value": "https://public.example/source",
+        "lineage": Lineage.of({ROW: (message(f"signal:{_ROOM}"),)}).to_json(),
         "asserted_at": _AT,
     })
     await graph.create(EDGE, {

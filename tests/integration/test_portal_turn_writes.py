@@ -686,10 +686,10 @@ async def test_a_record_of_another_room_is_no_ground_for_a_groups_matter(web):
 
 
 @pytest.mark.parametrize("fields", [
-    {"room": CHAT, "lineage": {}},
-    {"room": None, "lineage": {}}])
+    {"room": CHAT, "lineage": {}}, {"room": None, "lineage": Lineage.of(
+        {ROW: (message(f"signal:{GROUP}"), message(f"signal:{HALL}"))}).to_json()}])
 async def test_a_matter_of_no_group_is_refused_with_where_to_ask(web, fields):
-    """One begun in the person's own Signal chat, and one that belongs to no room."""
+    """One begun in the person's own Signal chat, and one made from two rooms."""
     if fields["room"]:
         await web.scenario.item("line:own", "Hello", unit=UNIT, room=CHAT, dm=True,
                                 person=PERSON, origin_room=f"signal:{CHAT}",

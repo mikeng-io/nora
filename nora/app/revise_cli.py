@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import Any
 
@@ -11,6 +12,7 @@ import nora.memory as memory
 from nora.agent.egress import scan_reply
 from nora.app.composition_lesson_check import reviser_client
 from nora.app.composition_models import lane
+from nora.app.usage import operator_usage
 from nora.config import Config
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.written_language import SqlWrittenLanguage
@@ -83,10 +85,11 @@ async def revise_claims(
                 cfg, connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
                 temperature=wiring.tier.temperature,
                 timeout_seconds=wiring.tier.timeout_seconds)
-        report = await memory.wire.revise_claims(
-            memory.wire.SqlClaimsToRevise(engine), asked, screen,
-            language=lambda unit, room: written(unit, room, now=datetime.now(UTC)),
-            per_minute=per_minute, limit=limit, parallel=parallel, progress=_told)
+        async with operator_usage(url) if apply else nullcontext():
+            report = await memory.wire.revise_claims(
+                memory.wire.SqlClaimsToRevise(engine), asked, screen,
+                language=lambda unit, room: written(unit, room, now=datetime.now(UTC)),
+                per_minute=per_minute, limit=limit, parallel=parallel, progress=_told)
     finally:
         if close is not None:
             await close()

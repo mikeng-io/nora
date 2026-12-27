@@ -25,6 +25,7 @@ from nora.domain.ports import (
     MediaInterpreter,
     MediaObjectStore,
 )
+from nora.domain.usage import usage_of_unit, usage_unit
 from nora.obs.tracing import TRACE_KIND, annotate, failed, span
 
 log = logging.getLogger("nora.ingest.comprehension")
@@ -154,14 +155,15 @@ class MediaComprehension:
             if item.sha256 in self._inflight:
                 continue
             self._inflight.add(item.sha256)
-            await self._run(
-                subject=Subject(
-                    blob=MediaBlob(item.sha256, item.media_type, item.size), label=item.label,
-                    transcript=item.content if item.label in CONTENT_LABELS else "",
-                ),
-                platform=item.platform, conversation_id=item.conversation_id, person=None,
-                timestamp=0, owed=self._owed, look=True,
-            )
+            with usage_of_unit(item.unit):
+                await self._run(
+                    subject=Subject(
+                        blob=MediaBlob(item.sha256, item.media_type, item.size), label=item.label,
+                        transcript=item.content if item.label in CONTENT_LABELS else "",
+                    ),
+                    platform=item.platform, conversation_id=item.conversation_id, person=None,
+                    timestamp=0, owed=self._owed, look=True,
+                )
 
     async def _owe(
         self, subject: Subject, *, platform: str, conversation_id: str,
@@ -173,6 +175,7 @@ class MediaComprehension:
             await self._owed.owe(
                 sha256=subject.blob.sha256, label=subject.label, platform=platform,
                 conversation_id=conversation_id, now_ms=self._now_ms(), most_looks=MOST_LOOKS,
+                unit=usage_unit(),
             )
         except Exception:
             log.exception("could not mark %s as owed a reading", subject.blob.handle)

@@ -18,6 +18,8 @@ class OwedReading:
     platform: str
     conversation_id: str
     content: str
+    #: Whose the reading is, None for a private room and where it was not noted.
+    unit: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,7 +37,7 @@ class OwedReadings(Protocol):
 
     async def owe(
         self, *, sha256: str, label: str, platform: str, conversation_id: str, now_ms: int,
-        most_looks: int,
+        most_looks: int, unit: str | None,
     ) -> None:
         """Mark an unread item as due now, unless a process is reading it. The looks it has had
         still count, up to `most_looks`."""
