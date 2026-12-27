@@ -453,7 +453,7 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     policy_path = tmp_path / "policy.toml"
     policy_path.write_text(
         'default = "deny"\n\n'
-        '[units.family]\nworkspace = "home"\nprimary = true\n\n'
+        '[units.family]\nprimary = true\n\n'
         '[[conversations]]\nplatform = "signal"\nid = "sig-declared"\n'
         'label = "Kitchen"\nunit = "family"\npersons = ["alice"]\n\n'
         '[[conversations]]\nplatform = "discord"\n'
@@ -561,7 +561,7 @@ async def _seed_planted_world(
     policy_path = tmp_path / "policy.toml"
     policy_path.write_text(
         'default = "deny"\n\n'
-        '[units.family]\nworkspace = "home"\nprimary = true\n\n'
+        '[units.family]\nprimary = true\n\n'
         f'[[conversations]]\nplatform = "signal"\nid = "{planted_conv}"\n'
         'label = "Living Room"\nunit = "family"\npersons = ["alice"]\n\n'
         f'[[conversations]]\nplatform = "discord"\nguild = "{planted_guild}"\n'

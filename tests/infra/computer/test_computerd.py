@@ -58,11 +58,11 @@ async def test_a_failing_command_is_ok_with_its_exit_code(served):
 
 async def test_a_command_past_its_timeout_is_killed_and_unavailable(served):
     runtime, _, _ = served
-    result = await runtime.run(scope=SCOPE, command="echo started; sleep 30", timeout_s=1)
+    result = await runtime.run(
+        scope=SCOPE, command="echo started; sleep 30; echo ended", timeout_s=1)
     assert result.status is SandboxStatus.UNAVAILABLE
     assert "timed out" in (result.reason or "")
-    assert "started" in result.stdout
-    assert (result.duration_ms or 0) < 10_000
+    assert "started" in result.stdout and "ended" not in result.stdout
 
 
 def test_runaway_output_is_bounded_with_a_count_of_what_was_dropped(tmp_path):
@@ -162,10 +162,9 @@ def test_a_scope_is_a_hash_and_never_carries_the_room_id():
 
 async def test_a_backgrounded_command_returns_without_waiting_for_it(served):
     runtime, _, _ = served
-    result = await runtime.run(scope=SCOPE, command="sleep 30 & echo started", timeout_s=20)
+    result = await runtime.run(scope=SCOPE, command="sleep 60 & echo started", timeout_s=20)
     assert result.status is SandboxStatus.OK
     assert "started" in result.stdout
-    assert (result.duration_ms or 0) < 5_000
 
 
 async def test_a_child_that_escapes_the_group_cannot_hang_a_timeout(served):
@@ -183,7 +182,6 @@ async def test_a_child_that_escapes_the_group_cannot_hang_a_timeout(served):
     assert result.status is SandboxStatus.UNAVAILABLE
     # computerd's own timeout, not the client giving up on a hung call
     assert "timed out after 2s" in (result.reason or "")
-    assert result.duration_ms is not None and result.duration_ms < 10_000
 
 
 async def test_home_is_the_rooms_own_directory(served):

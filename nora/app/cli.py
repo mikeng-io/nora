@@ -21,6 +21,7 @@ from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import add_persons_subcommand
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.registry_cli import add_registry_subcommand
 from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
@@ -42,7 +43,6 @@ from nora.infra.sql import (
     head_revision,
     run_migrations,
     snapshot_at,
-    waits_for_policy,
 )
 from nora.infra.sql.engine import database_address
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -75,14 +75,14 @@ def add_subcommands(
     parent: argparse.ArgumentParser,
 ) -> None:
     """Register commands on the daemon parser while preserving its global configuration option."""
-    groups = subparsers.add_parser(
-        "groups", parents=[parent],
+    groups = subparsers.add_parser("groups", parents=[parent],
         help="every group signal-cli knows, with its id and policy verdict",
     )
     groups.set_defaults(func=cmd_groups)
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
+    add_registry_subcommand(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -269,19 +269,11 @@ def add_migrate_subcommand(
 
 async def cmd_migrate(args: argparse.Namespace) -> int:
     """Run the migrations a start would run, under the same lock."""
-    cfg = _config(args)
-    url = _database_url(cfg)
+    url = _database_url(_config(args))
     try:
-        workspaces = load_policy(cfg.policy_file).workspaces
-    except PolicyError:
-        workspaces = None  # and what only they can move is told below
-    try:
-        await asyncio.to_thread(run_migrations, url, workspaces=workspaces)
+        await asyncio.to_thread(run_migrations, url)
     except Exception as exc:  # a message, never a traceback
         raise CliError(f"migration failed: {type(exc).__name__}: {exc}") from exc
-    if await asyncio.to_thread(waits_for_policy, url):
-        raise CliError("the schema is new, but what stands on a workspace waits: policy.toml "
-                       "could not be read. Mend it, then run `nora migrate` again")
     print(f"schema at {head_revision()}")
     return 0
 
@@ -750,7 +742,7 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
             )
             print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
-                print(f"  not copied: {count} {table} rows whose parent or place was not held at T")
+                print(f"  not copied: {count} {table} rows whose parent was not held at T")
     finally:
         await source.dispose()
     return 0

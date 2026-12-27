@@ -617,11 +617,9 @@ relations (`grant_*`, `deny_*`) — there are no role relations (`member`,
 with its source; publishing rebuilds Keto to match the statements in force over
 the current resource registry.
 
-Keto refuses with 404 to delete an entry whose namespace its model does not declare, and follows
-none of its relations. So a namespace is never renamed in one step: the class `Workspace`, which
-nothing writes any more, stays declared with its denies until no installation comes from a release
-before the instance. Until the first publish replaces such entries, whoever was denied there stays
-denied, and what was allowed there alone is denied for those seconds.
+Keto refuses with 404 to delete an entry that names a namespace its model does not declare, and one
+such entry stops every publish. So a namespace that is no longer written stays declared, empty, until
+no install can hold an entry of it.
 
 Keto does not validate that a tuple's object exists or that a claimed room
 really sits inside the named unit — a check over objects with no matching

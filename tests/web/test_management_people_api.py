@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
@@ -612,7 +613,8 @@ async def test_changes_say_what_was_given_and_taken_back_newest_first(
         ("given", "speak", "allow", None)]
     assert items[0]["act"] != items[1]["act"] and "op-back" not in json.dumps(items)
     assert items[0]["subject"] == {"id": "dora", "name": "Dora"} and (
-        items[0]["changed_at"] > items[1]["changed_at"])
+        datetime.fromisoformat(items[0]["changed_at"])
+        > datetime.fromisoformat(items[1]["changed_at"]))
     # The server's own list is named to who manages the server, and only called one to others.
     assert {"kind": "member_list", "resource": rid[SPACE]} in [i["source"] for i in items]
     room = (await get(_changes(rid[HALL]), "roomadmin"))["payload"]["items"]

@@ -20,7 +20,6 @@ from pydantic import (
 
 from nora._file_access import check_file_direct, check_file_room
 from nora._policy_listings import (
-    DEFAULT_WORKSPACE,
     EVERYONE,
     NamedListing,
     UnitEntry,
@@ -79,9 +78,6 @@ class Policy:
     )
     #: The units table's units; None without one, when a unit exists where a room names it.
     declared_units: frozenset[str] | None = None
-    #: The workspaces an older file sorts its units into. They make no level: only the migration
-    #: of what was once written on one asks which there were.
-    workspaces: frozenset[str] = field(repr=False, default=frozenset({DEFAULT_WORKSPACE}))
     # `(platform, guild_id)` -> the whole-server `[[conversations]]` entry that
     # covers it (a `Conversation` with `guild` set, never a room).
     _by_guild: dict[tuple[str, str], Conversation] = field(
@@ -93,6 +89,8 @@ class Policy:
     _admin_persons: frozenset[str] = field(repr=False, default=frozenset())
     _direct_tools: frozenset[str] = field(repr=False, default=frozenset())
     _unit_names: Mapping[str, str] = field(repr=False, default_factory=dict)
+    # The statements on record, where the rooms come from the tables; None expands the listings.
+    _recorded: frozenset[Statement] | None = field(repr=False, compare=False, default=None)
     statements: frozenset[Statement] = field(repr=False, compare=False, init=False)
     registry: PolicyRegistry = field(repr=False, compare=False, init=False)
 
@@ -104,8 +102,10 @@ class Policy:
             channels=self._channels, discovery=self._discovery, primary=self._primary,
             direct_tools=self._direct_tools,
         )
-        listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
-        statements = expand(listings, registry).statements
+        statements = self._recorded
+        if statements is None:
+            listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
+            statements = expand(listings, registry).statements
         registry.register_direct_rooms(statements)
         object.__setattr__(self, "statements", statements)
         object.__setattr__(self, "registry", registry)
@@ -147,8 +147,12 @@ class Policy:
 
     def music_channel_for(self, platform: str, guild_id: str) -> str | None:
         """None uses the session's starting channel for music. For voice_room it refuses speech."""
-        convo = self.registry.music_room(platform, guild_id)
-        return convo.music_channel if convo is not None else None
+        return self.music_channels(platform).get(guild_id)
+
+    def music_channels(self, platform: str) -> Mapping[str, str]:
+        """Every server's channel for music announcements: the one place to ask, for which room
+        of the server named it is told only by a file."""
+        return self.registry.music_channels(platform)
 
     def home_rooms(self) -> dict[str, Conversation]:
         """Omit units without a declared home because guessing would choose an unauthorized
@@ -343,6 +347,9 @@ def load_policy(
         data = tomllib.loads((path.read_bytes() if source is None else source).decode())
     except tomllib.TOMLDecodeError as exc:
         raise PolicyError(f"invalid TOML in {path}: {exc}") from exc
+    if dropped := _drop_removed_keys(data):
+        log.warning("%s holds keys that do nothing and can be taken out: %s",
+                    path.name, ", ".join(dropped))
     try:
         parsed = _PolicyFile.model_validate(data)
     except ValidationError as exc:
@@ -405,8 +412,6 @@ def load_policy(
         _voice_by_guild=voice_by_guild,
         _music_by_guild=music_by_guild,
         declared_units=None if parsed.units is None else frozenset(parsed.units),
-        workspaces=frozenset(entry.workspace for entry in (parsed.units or {}).values())
-        or frozenset({DEFAULT_WORKSPACE}),
         _by_guild=by_guild,
         _channels=channels,
         _discovery=discovery,
@@ -415,6 +420,14 @@ def load_policy(
         _direct_tools=direct_tools,
         _unit_names={key: unit.name for key, unit in (parsed.units or {}).items() if unit.name},
     )
+
+
+def _drop_removed_keys(data: dict[str, object]) -> list[str]:
+    """Delete the key no unit has any more from a parsed file, and return where it was."""
+    units = data.get("units")
+    return [f"units.{key}.workspace" for key, unit in units.items()
+            if isinstance(unit, dict) and unit.pop("workspace", None) is not None
+            ] if isinstance(units, dict) else []
 
 
 def _conversation_entries(

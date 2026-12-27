@@ -57,7 +57,6 @@ def test_declared_resources_have_one_parent(shape):
     path, _, directory = shape
     registry = load_policy(path, channels=directory).registry
 
-    # The file sorts its units into two workspaces, and there is one instance all the same.
     assert [held for held in registry.registered() if held.parent is None] == [
         RegisteredResource(INSTANCE, None)]
     ordinary = room_address("signal", "test-signal-a")

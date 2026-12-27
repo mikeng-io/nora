@@ -54,9 +54,7 @@ __all__ = ["ory"]
 #: Both units hold rooms and neither is primary, so the policy makes no portal room.
 NO_PRIMARY_UNIT = f"""default = "deny"
 [units.{UNIT}]
-workspace = "default"
 [units.friends]
-workspace = "default"
 {ROOMS}"""
 
 

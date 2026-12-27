@@ -81,7 +81,7 @@ async function portal(width: number, at: string | null) {
   const el = document.body.appendChild(document.createElement("div"));
   root = createRoot(el);
   await act(async () => root!.render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  const until = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 8_000 });
+  const until = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 8_000 });
   await until(() => expect(el.querySelector("#say")).toBeTruthy());
   return { el, router, talk, resize, until, address: () => location.pathname + location.search };
 }

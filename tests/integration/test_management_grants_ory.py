@@ -152,7 +152,7 @@ async def _side(
 async def sides(
     clean_pg_url: str, keto_module: tuple[str, str], tmp_path: Path,
 ) -> AsyncIterator[tuple[Side, Side]]:
-    """The door and Nora. `first` holds every management action on the workspace, `other` may
+    """The door and Nora. `first` holds every management action on the instance, `other` may
     manage grants on the unit, and bob may see a room and a channel, where anyone may speak."""
     sessions = FakeSessionAuthority()
     async with _side(clean_pg_url, keto_module, tmp_path, sessions) as door, _side(

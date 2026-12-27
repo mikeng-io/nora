@@ -33,7 +33,7 @@ async function show(what: () => ReactNode) {
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
   stop = listen(client);
 }
-const sees = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 8_000 });
+const sees = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 8_000 });
 /** A file is lost, and the rooms are not answered until what this gives is called. */
 async function lose() {
   let answer = () => {};

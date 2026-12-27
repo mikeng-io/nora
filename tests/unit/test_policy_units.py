@@ -46,13 +46,10 @@ unit = "gamma"
 
 _UNITS = """
 [units.alpha]
-workspace = "one"
 
 [units.beta]
-workspace = "one"
 
 [units.gamma]
-workspace = "two"
 """
 
 
@@ -62,15 +59,13 @@ def _load(tmp_path, body: str):
     return load_policy(path)
 
 
-def test_the_units_of_an_older_file_are_all_in_the_one_instance(tmp_path):
-    """Its workspace keys are accepted and make no level; only the migration asks for them."""
+def test_every_unit_is_in_the_one_instance(tmp_path):
     policy = _load(tmp_path, _ROOMS + _UNITS)
     assert policy.declared_units == {"alpha", "beta", "gamma"}
     assert policy.units() == ("alpha", "beta", "gamma")
     assert {policy.registry.lookup(unit_address(unit)).parent for unit in policy.units()} == {
         INSTANCE}
     assert policy.registry.lookup(unit_address("nobody")) is None
-    assert policy.workspaces == {"one", "two"}
 
 
 def test_without_a_units_table_a_unit_is_where_a_room_names_it(tmp_path):
@@ -78,24 +73,28 @@ def test_without_a_units_table_a_unit_is_where_a_room_names_it(tmp_path):
     assert policy.declared_units is None
     assert policy.units() == ("alpha", "beta", "gamma")
     assert policy.registry.lookup(unit_address("alpha")).parent == INSTANCE
-    assert policy.workspaces == {"default"}
 
 
 def test_a_room_in_an_undeclared_unit_refuses_to_start_once_units_exist(tmp_path):
-    partial = '\n[units.alpha]\nworkspace = "one"\n[units.beta]\n'
+    partial = '\n[units.alpha]\n[units.beta]\n'
     with pytest.raises(PolicyError, match=r"declares \[units\] but not \['gamma'\]"):
         _load(tmp_path, _ROOMS + partial)
 
 
-def test_a_declared_unit_may_have_no_rooms_and_name_no_workspace(tmp_path):
+def test_a_declared_unit_may_have_no_rooms(tmp_path):
     policy = _load(tmp_path, _ROOMS + _UNITS + "\n[units.delta]\n")
     assert policy.registry.lookup(unit_address("delta")).parent == INSTANCE
     assert "delta" not in policy.units()
 
 
-def test_a_workspace_name_outside_the_scope_id_alphabet_is_refused_at_startup(tmp_path):
-    with pytest.raises(PolicyError, match=r"\^\[a-zA-Z0-9_-\]\+\$"):
-        _load(tmp_path, _ROOMS + _UNITS.replace('"two"', '"two words"'))
+def test_a_key_that_is_gone_is_read_over_with_one_warning(tmp_path, caplog):
+    """A file written while units were sorted into workspaces loads as it is."""
+    older = _UNITS.replace("[units.alpha]\n", '[units.alpha]\nworkspace = "one"\n').replace(
+        "[units.gamma]\n", '[units.gamma]\nworkspace = "two words"\n')
+    assert _load(tmp_path, _ROOMS + older) == _load(tmp_path, _ROOMS + _UNITS)
+    warning, = (record.getMessage() for record in caplog.records)
+    assert warning == ("policy.toml holds keys that do nothing and can be taken out: "
+                       "units.alpha.workspace, units.gamma.workspace")
 
 
 @pytest.mark.parametrize("units", ["", _UNITS], ids=["no-units", "with-units"])

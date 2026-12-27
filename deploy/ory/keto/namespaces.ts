@@ -5,6 +5,10 @@ import { Namespace, Context } from "@ory/keto-namespace-types"
 
 class Identity implements Namespace {}
 
+// Nothing is written here. Keto deletes an entry that names a namespace only while it is declared, and
+// an install from before the instance has one for each unit until its first publish.
+class Workspace implements Namespace {}
+
 class Instance implements Namespace {
   related: {
     grant_speak: Identity[]
@@ -77,24 +81,9 @@ class Instance implements Namespace {
   }
 }
 
-// The top of the tree before the instance. Its denies count until the first publish replaces its
-// entries, which Keto deletes only while the namespace is declared. Nora writes none of it: it goes,
-// with `workspace` in Unit, once no installation comes from a release before the instance.
-class Workspace implements Namespace {
-  related: {
-    deny_speak: Identity[]
-    deny_view: Identity[]
-    deny_manage_members: Identity[]
-    deny_manage_grants: Identity[]
-    deny_delegate: Identity[]
-    deny_direct: Identity[]
-  }
-}
-
 class Unit implements Namespace {
   related: {
     instance: Instance[]
-    workspace: Workspace[]
     grant_speak: Identity[]
     grant_view: Identity[]
     grant_manage_members: Identity[]
@@ -112,8 +101,7 @@ class Unit implements Namespace {
   permits = {
     blocked_speak: (ctx: Context) =>
       this.related.deny_speak.includes(ctx.subject) ||
-      this.related.instance.traverse((i) => i.permits.blocked_speak(ctx)) ||
-      this.related.workspace.traverse((w) => w.related.deny_speak.includes(ctx.subject)),
+      this.related.instance.traverse((i) => i.permits.blocked_speak(ctx)),
 
     speak: (ctx: Context) =>
       !this.permits.blocked_speak(ctx) &&
@@ -122,8 +110,7 @@ class Unit implements Namespace {
 
     blocked_view: (ctx: Context) =>
       this.related.deny_view.includes(ctx.subject) ||
-      this.related.instance.traverse((i) => i.permits.blocked_view(ctx)) ||
-      this.related.workspace.traverse((w) => w.related.deny_view.includes(ctx.subject)),
+      this.related.instance.traverse((i) => i.permits.blocked_view(ctx)),
 
     view: (ctx: Context) =>
       !this.permits.blocked_view(ctx) &&
@@ -132,8 +119,7 @@ class Unit implements Namespace {
 
     blocked_manage_members: (ctx: Context) =>
       this.related.deny_manage_members.includes(ctx.subject) ||
-      this.related.instance.traverse((i) => i.permits.blocked_manage_members(ctx)) ||
-      this.related.workspace.traverse((w) => w.related.deny_manage_members.includes(ctx.subject)),
+      this.related.instance.traverse((i) => i.permits.blocked_manage_members(ctx)),
 
     manage_members: (ctx: Context) =>
       !this.permits.blocked_manage_members(ctx) &&
@@ -142,8 +128,7 @@ class Unit implements Namespace {
 
     blocked_manage_grants: (ctx: Context) =>
       this.related.deny_manage_grants.includes(ctx.subject) ||
-      this.related.instance.traverse((i) => i.permits.blocked_manage_grants(ctx)) ||
-      this.related.workspace.traverse((w) => w.related.deny_manage_grants.includes(ctx.subject)),
+      this.related.instance.traverse((i) => i.permits.blocked_manage_grants(ctx)),
 
     manage_grants: (ctx: Context) =>
       !this.permits.blocked_manage_grants(ctx) &&
@@ -152,8 +137,7 @@ class Unit implements Namespace {
 
     blocked_delegate: (ctx: Context) =>
       this.related.deny_delegate.includes(ctx.subject) ||
-      this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)) ||
-      this.related.workspace.traverse((w) => w.related.deny_delegate.includes(ctx.subject)),
+      this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)),
 
     delegate: (ctx: Context) =>
       !this.permits.blocked_delegate(ctx) &&
@@ -162,8 +146,7 @@ class Unit implements Namespace {
 
     blocked_direct: (ctx: Context) =>
       this.related.deny_direct.includes(ctx.subject) ||
-      this.related.instance.traverse((i) => i.related.deny_direct.includes(ctx.subject)) ||
-      this.related.workspace.traverse((w) => w.related.deny_direct.includes(ctx.subject)),
+      this.related.instance.traverse((i) => i.related.deny_direct.includes(ctx.subject)),
 
     direct: (ctx: Context) =>
       !this.permits.blocked_direct(ctx) &&

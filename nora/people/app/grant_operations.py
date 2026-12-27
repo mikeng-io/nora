@@ -376,7 +376,7 @@ class GrantOperations:
             if same and asked.resource == (
                     held.get("resource") or id_named(_scope_from(held["target_scope"]))):
                 return _from_record(record, asked.id)
-        except ValueError:  # made on a kind of place there is none of any more: a workspace
+        except ValueError:  # made on a kind of place there is none of any more
             log.info("an access change asked for again was made on a place that is gone")
         return _ended(asked, _rejected("operation_conflict"))
 

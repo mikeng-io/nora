@@ -26,7 +26,6 @@ class OpenAICodexImageGenerator(GptImageGenerator):
         *,
         oauth: OpenAICodexOAuth,
         model: str = "gpt-image-2.6-flare",
-        responses_model: str = "gpt-5.5",
         standard_quality: str = "medium",
         high_quality: str = "high",
         timeout_seconds: float = 180.0,

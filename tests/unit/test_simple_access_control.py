@@ -64,11 +64,9 @@ PHONE_B = "+85200000002"
 
 POLICY = f"""
 [units.home]
-workspace = "home"
 primary = true
 
 [units.work]
-workspace = "work"
 
 [[conversations]]
 platform = "signal"
@@ -130,8 +128,8 @@ def _case_policy(tmp_path, case):
         return json.dumps("*" if ANYONE in subjects else [s.id for s in subjects])
 
     parts = [
-        '[units.u]\nworkspace = "w"\nprimary = true',
-        '[units.u2]\nworkspace = "w"',
+        '[units.u]\nprimary = true',
+        '[units.u2]',
     ]
     for address, (guild, unit) in _SPACES.items():
         parts.append(

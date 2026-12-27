@@ -74,8 +74,8 @@ def _load_test_policy(tmp_path: Path) -> Any:
     policy_path.write_text(
         'default = "deny"\n\n'
         '[dm]\npersons = ["alice"]\n\n'
-        '[units.family]\nworkspace = "home"\nprimary = true\n\n'
-        '[units.work]\nworkspace = "home"\n\n'
+        '[units.family]\nprimary = true\n\n'
+        '[units.work]\n\n'
         '[[conversations]]\nplatform = "signal"\nid = "sig-room-a"\n'
         'also_ids = ["sig-room-a-alt"]\nlabel = "Family Chat"\nunit = "family"\n'
         'persons = ["alice"]\n\n'

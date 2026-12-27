@@ -1,6 +1,5 @@
 """Characterise the installed policy's shape using synthetic rooms and people."""
 
-from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -19,8 +18,7 @@ DECLARED = "100000000000000001"
 DISCOVERED = "100000000000000002"
 MUSIC = "100000000000000003"
 PEOPLE = ("person-a", "person-b", "person-c")
-#: An older file sorts its units into workspaces. They are accepted and make no level.
-UNIT_WORKSPACES = {"first": "shared", "second": "shared", "third": "separate"}
+UNITS = ("first", "second", "third")
 
 
 def _room(platform, room_id, unit, label, *, persons=PEOPLE[:2], also_ids=(), **settings):
@@ -81,11 +79,10 @@ def _declared_entry(room: Conversation) -> str:
 
 def write_policy_shape(
     path: Path, *, primary: tuple[str, ...] = ("first",), dm: bool = True,
-    workspaces: Mapping[str, str] = UNIT_WORKSPACES,
 ) -> None:
     units = ""
-    for unit, workspace in workspaces.items():
-        units += f'[units.{unit}]\nworkspace = "{workspace}"\n'
+    for unit in UNITS:
+        units += f'[units.{unit}]\n'
         if unit in primary:
             units += "primary = true\n"
     path.write_text(
@@ -132,8 +129,7 @@ async def assert_policy_answers(
     assert policy.voice_room("discord", SECOND_GUILD) is None
     assert policy.music_channel_for("discord", FIRST_GUILD) == MUSIC
     assert policy.music_channel_for("discord", SECOND_GUILD) is None
-    assert policy.units() == tuple(sorted(UNIT_WORKSPACES))
-    assert policy.workspaces == {"shared", "separate"}
+    assert policy.units() == UNITS
     assert policy.shows_self_to_unit("first") is False
     assert policy.shows_self_to_unit("second") is True
     assert policy.shows_self_to_unit("third") is False
@@ -141,7 +137,7 @@ async def assert_policy_answers(
 
     topology = FileTopologySource(policy)
     expected_topology: dict[Scope, Scope | None] = {INSTANCE_SCOPE: None}
-    for unit in UNIT_WORKSPACES:
+    for unit in UNITS:
         expected_topology[Scope(ScopeKind.UNIT, unit)] = INSTANCE_SCOPE
     expected_topology[Scope(ScopeKind.SPACE, room_scope_id("discord", FIRST_GUILD))] = (
         Scope(ScopeKind.UNIT, "first")
@@ -205,14 +201,6 @@ async def test_a_registered_channel_stays_available_when_the_directory_cannot_lo
     channels.clear()
 
     await assert_policy_answers(policy, listed=False)
-
-
-def test_a_file_that_leaves_a_workspace_out_says_that_it_does(tmp_path: Path) -> None:
-    """The one move of what stood on a workspace may not take such a file for one that names it."""
-    path = tmp_path / "policy.toml"
-    write_policy_shape(path)
-    path.write_text(path.read_text().replace('workspace = "separate"\n', ""))
-    assert load_policy(path).workspaces == {"shared", ""}
 
 
 @pytest.mark.parametrize(("person", "allowed"), [("person-a", True), ("stranger", False)])

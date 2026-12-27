@@ -209,7 +209,7 @@ def test_document_readers_come_from_the_existing_selector(tmp_path, monkeypatch,
         assert calls == []
         assert json.loads(values["readers"]) == "ALL"
         assert {job for job, enabled in json.loads(values["plan"]).items() if enabled} == (
-            set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"}
+            set(ci_plan.JOBS) - _NOT_ON_PUSH
         )
     assert values["docs_only"] == "true"
     assert values["text_only"] == str("pull_request" in event_data).lower()
@@ -424,12 +424,18 @@ def test_automatic_join_uses_the_classifier_for_each_automatic_event(
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event_file))
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setattr("sys.argv", ["ci_plan"])
+    asked = []
+    monkeypatch.setattr(
+        ci_plan, "_release_verdict", lambda _repo, sha: asked.append(sha) or 0)
     assert ci_plan.main() == 0
+    assert asked == ([before] if kind == "release-push" else [])
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert values["text_only"] == str(kind == "release-push").lower()
     plan = json.loads(values["plan"])
     expected = ({"contracts", "graph-reader-pins", "python"}
                 if kind == "pull_request"
-                else set(ci_plan.JOBS) - {"codeql-python", "graph-reader-pins"})
+                else {"contracts"} if kind == "release-push"
+                else set(ci_plan.JOBS) - _NOT_ON_PUSH)
     assert {job for job, enabled in plan.items() if enabled} == expected
     needs = {job: {"result": "success" if job in expected else "skipped"} for job in ci_plan.JOBS}
     needs["classify"] = {"result": "success"}
@@ -496,6 +502,7 @@ def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
         assert not ci_plan.verify(plan, needs)
 
 
+_NOT_ON_PUSH = {"codeql-python", "graph-reader-pins", "ory-journey"}
 _SERVICE_JOBS = {"ory", "ory-journey", "browser", "graph-reader-pins"}
 
 

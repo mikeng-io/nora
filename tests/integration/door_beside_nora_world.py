@@ -61,7 +61,6 @@ persons = []
 """
 POLICY = f"""default = "deny"
 [units.{UNIT}]
-workspace = "default"
 primary = true
 {ROOMS}"""
 

@@ -32,8 +32,9 @@ on:
 permissions:
   contents: read
 
-# A push runs every job, so master's newest run answers for the ones that waited before it:
-# one works, the newest waits, GitHub cancels those between. A re-run stays out of that line.
+# A push of code runs every job, and the commit of a release follows one that passed, so master's
+# newest run answers for the ones that waited before it: one works, the newest waits, GitHub
+# cancels those between. A re-run stays out of that line.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.run_attempt == 1 && 'master') || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -491,8 +492,9 @@ jobs:
         run: |
           uv run python -m scripts.check_ory_policy --read-url http://127.0.0.1:4466 --write-url http://127.0.0.1:4467
           uv run python -m scripts.check_ory_clients --kratos-url http://127.0.0.1:4434 --keto-read-url http://127.0.0.1:4466 --keto-write-url http://127.0.0.1:4467
+      # On master the full run has these files, without this job's five minutes.
       - name: Managed identity contracts
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name == 'pull_request'
         run: uv run python -m scripts.ci_ory gate
       - name: Install Redis for isolated eval subjects
         if: github.event_name == 'workflow_dispatch'

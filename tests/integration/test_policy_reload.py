@@ -203,7 +203,7 @@ async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(r
 
 async def test_restart_only_policy_change_refuses_the_entire_candidate(running, cfg):
     cfg.policy_file.write_text(
-        'default = "deny"\n[units.nora]\nworkspace = "home"\n'
+        'default = "deny"\n[units.nora]\n'
         + room("g2", "Second")
     )
     await reloaded(running, "policy.toml", "restart_required")
@@ -317,8 +317,8 @@ async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(c
 async def test_removing_the_last_room_keeps_its_declared_unit(cfg, monkeypatch):
     monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
     declarations = (
-        'default = "deny"\n[units.nora]\nworkspace = "home"\n'
-        '[units.work]\nworkspace = "work"\n'
+        'default = "deny"\n[units.nora]\n'
+        '[units.work]\n'
     )
     second = room("g2", "Second") + 'unit = "work"\n'
     cfg.policy_file.write_text(declarations + room("g1", "First") + second)
@@ -338,12 +338,10 @@ async def test_removing_the_last_room_keeps_its_declared_unit(cfg, monkeypatch):
 
 _PRIMARY_UNITS = """
 [units.nora]
-workspace = "home"
 primary = true
 direct_tools = ["first"]
 
 [units.work]
-workspace = "work"
 primary = false
 """
 
@@ -357,7 +355,7 @@ async def test_a_change_in_effective_primary_refuses_the_whole_policy(cfg, monke
         candidate = (
             room("g2", "Second") + _PRIMARY_UNITS.replace("primary = true", "primary = false", 1)
             .replace('direct_tools = ["first"]\n', "")
-            .replace('workspace = "work"\nprimary = false', 'workspace = "work"\nprimary = true')
+            .replace('[units.work]\nprimary = false', '[units.work]\nprimary = true')
         )
     else:
         candidate = room("g2", "Second") + '\n[dm]\npersons = ["miles"]\n'

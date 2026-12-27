@@ -18,7 +18,7 @@ from tests.unit.test_registry_keeps_policy_answers import (
     DECLARED_ROOMS,
     LIVE_ROOMS,
     PEOPLE,
-    UNIT_WORKSPACES,
+    UNITS,
     live_channels,
     write_policy_shape,
 )
@@ -61,7 +61,7 @@ async def test_the_installed_policy_shape_keeps_its_access_answers(tmp_path):
                         )).verdict is verdict, (*key, action)
 
     management_scopes = (
-        *(Scope(ScopeKind.UNIT, unit) for unit in UNIT_WORKSPACES),
+        *(Scope(ScopeKind.UNIT, unit) for unit in UNITS),
         INSTANCE_SCOPE,
     )
     for scope in management_scopes:

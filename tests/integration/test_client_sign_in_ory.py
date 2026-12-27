@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-import socket
 import stat
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -66,6 +65,7 @@ from tests.integration.test_person_caller_ory import (
     _write_test_kratos_config,
 )
 from tests.integration.test_public_door_process_ory import paused
+from tests.ports import lease_port
 from tests.unit.test_link_publication import NOW as LINK_NOW
 from tests.unit.test_link_publication import _approve as approve_link
 from tests.unit.test_link_publication import _requested as request_link
@@ -78,11 +78,6 @@ ROOM_OF_IT = Scope(ScopeKind.ROOM, "room")
 HAND_OFF = "/v1/sign-in/issuer"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 
-
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 class _Browser:
@@ -190,7 +185,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
             beta, _ = await _mint_session(http, public_url=kratos.public_url, username="beta")
             sessions = KratosSessionAuthority(public=KratosPublicClient(http, kratos.public_url),
                                               admin=KratosClient(http, kratos.admin_url))
-            port, stale_port = _free_port(), _free_port()
+            port, stale_port = lease_port(), lease_port()
             server = f"http://127.0.0.1:{port}"
 
             issuer = HydraClient(http, hydra.admin_url)

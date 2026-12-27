@@ -1,0 +1,108 @@
+"""The nightly run on busy machines: it judges every test, tells of a red one, and stops nothing."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts import ci_ledger, ci_night, ci_shards
+from tests.architecture.test_ci_plan_ledger import shard_report
+
+ROOT = Path(__file__).resolve().parents[2]
+GREEN = {job: {"result": "success"} for job in ("plan", "backend", "web")}
+
+
+def _reports(*, red: str = "", shards: int = ci_shards.SHARDS) -> None:
+    for index in range(shards):
+        file = f"tests/unit/test_generated_{index}.py"
+        shard_report(Path(), index, 1, {
+            "test_good": "passed", **({"test_late": "failure"} if file == red else {})}, file=file)
+
+
+@pytest.fixture
+def night(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(ci_night.release_alert, "send", lambda hook, embed: sent.append(embed))
+    for name, value in {
+            "GITHUB_RUN_ATTEMPT": "1", "GITHUB_RUN_ID": "7", "GITHUB_REPOSITORY": "o/r",
+            "GITHUB_SERVER_URL": "https://example.test", "WEBHOOK": "hook",
+            "NEEDS": json.dumps(GREEN)}.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    return sent
+
+
+def test_a_green_night_says_nothing(night):
+    _reports()
+    assert ci_night.report() == 0 and night == []
+
+
+def test_each_red_test_is_named(night, monkeypatch):
+    late = "tests/unit/test_generated_3.py"
+    _reports(red=late)
+    monkeypatch.setenv("NEEDS", json.dumps({**GREEN, "web": {"result": "failure"}}))
+    assert ci_night.report() == 1
+    [told] = night
+    assert told["title"].endswith(": 2") and f"{late}::test_late" in told["description"]
+    assert "the web app" in told["description"]
+
+
+def test_a_missing_machine_is_told_and_never_green(night):
+    _reports(shards=ci_shards.SHARDS - 1)
+    assert ci_night.report() == 1
+    assert "incomplete" in night[0]["title"]
+
+
+def test_a_missing_machine_hides_no_red_test_of_the_others(night):
+    late = "tests/unit/test_generated_3.py"
+    _reports(red=late, shards=ci_shards.SHARDS - 1)
+    assert ci_night.report() == 1
+    assert f"{late}::test_late" in night[0]["description"]
+    assert "backend reports: " in night[0]["description"]
+
+
+def test_a_message_is_never_longer_than_discord_takes(night):
+    told = ci_night._message(["tests/" + "x" * 300] * 30, [])
+    assert len(told["description"]) <= 4096 and "10 more" in told["description"]
+
+
+def test_the_load_ends_with_the_command_and_its_result_is_kept(monkeypatch):
+    loads, start = [], ci_night.subprocess.Popen
+
+    def kept(command, **how):
+        loads.append(start(command, **how))
+        return loads[-1]
+
+    monkeypatch.setattr(ci_night.subprocess, "Popen", kept)
+    monkeypatch.setattr(ci_night.subprocess, "run", lambda *_args, **_how: _Ended(5))
+    monkeypatch.setattr(ci_night.os, "cpu_count", lambda: 2)
+    assert ci_night.under_load([sys.executable]) == 5
+    assert len(loads) == 2 and all(load.returncode is not None for load in loads)
+
+
+class _Ended:
+    def __init__(self, returncode: int) -> None:
+        self.returncode = returncode
+
+
+def test_no_release_waits_for_it():
+    path = ROOT / ".github/workflows/night.yml"
+    assert f".github/workflows/{path.name}" not in ci_ledger.WORKFLOWS
+    name = yaml.safe_load(path.read_text())["name"]
+    for other in ("release-please", "release-alert"):
+        on = yaml.safe_load((path.parent / f"{other}.yml").read_text())[True]
+        assert name not in on["workflow_run"]["workflows"]
+
+
+def test_the_report_is_told_how_every_job_ended():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/night.yml").read_text())["jobs"]
+    told = json.loads(re.sub(
+        r"\$\{\{ needs\.(\w+)\.result \}\}", r"\1", jobs["report"]["steps"][-1]["env"]["NEEDS"]))
+    assert told == {job: {"result": job} for job in jobs["report"]["needs"]}
+    assert set(told) == set(jobs) - {"report"} == set(GREEN)

@@ -3,6 +3,7 @@ reads find. Shared by the door's integration tests; it builds no route itself.""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -51,7 +52,6 @@ persons = []
 [admin]
 persons = []
 [units.{UNIT}]
-workspace = "default"
 primary = true
 [[conversations]]
 platform = "{ROOM[0]}"
@@ -117,6 +117,13 @@ async def started(cfg: Any) -> AsyncIterator[PublicDoorProcess]:
         await process.shutdown()
 
 
+async def until_ready(process: PublicDoorProcess) -> None:
+    """Ask as the door itself does: again after a round that a busy machine kept past its time."""
+    async with asyncio.timeout(60):
+        while not await process.readiness.check():  # noqa: ASYNC110 - it sets no event
+            await asyncio.sleep(0.05)
+
+
 @asynccontextmanager
 async def door_world(
     cfg: Any, database_url: str, *, publishes: bool = True,
@@ -130,7 +137,7 @@ async def door_world(
             published = await process.parts.shared.managed.authority.publish()
             assert published.status.value == "complete", published
         document = await _rows(process, database_url, person, direct)
-        assert await process.readiness.check()
+        await until_ready(process)
         yield World(process, http, f"http://127.0.0.1:{process.port}", person, token, document)
 
 

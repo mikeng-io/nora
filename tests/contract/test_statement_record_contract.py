@@ -245,16 +245,6 @@ async def test_invalid_statements_are_refused(
             "source": "authored",
             "operation_id": "op-1",
         },
-        # the level the instance replaced
-        {
-            "subject_id": "person_a",
-            "action": "speak",
-            "resource_kind": "workspace",
-            "resource_key": "default",
-            "effect": "allow",
-            "source": "authored",
-            "operation_id": "op-1",
-        },
         # direct on group_room
         {
             "subject_id": "person_a",

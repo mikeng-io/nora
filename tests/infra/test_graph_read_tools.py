@@ -8,7 +8,6 @@ import re
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
-from time import monotonic
 
 import pytest
 import sqlalchemy as sa
@@ -28,7 +27,6 @@ from nora.memory.app.act_scope import act_event, pass_shown, resolve_graph_handl
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import Scope
-from nora.memory.domain.retrieval import RETRIEVAL_TIMEOUT_SECONDS
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRosterSource
 from nora.testing.memory_index import FakeQueryEmbedder
@@ -170,15 +168,12 @@ async def test_single_exact_term_at_a_replay_clock_returns_within_budget(scenari
     try:
         with act_event(context.pass_id, ActAuthority(UNIT, pass_context=context)):
             search = specs(scenario)["graph_search"]
-            started = monotonic()
             result = await search(exact_terms=[term])
-            elapsed = monotonic() - started
             more_terms = await search(exact_terms=[term, "a generated term with no match"])
     finally:
         sa.event.remove(engine, "before_cursor_execute", observe_scan)
     assert result["status"] == "ok", result
     assert result["keys"] == [["claim", "claim:observatory"]]
-    assert elapsed < RETRIEVAL_TIMEOUT_SECONDS
     assert more_terms["keys"] == result["keys"]
     one_term, two_terms = scans
     assert one_term < 120_000

@@ -582,8 +582,8 @@ class TestOnboardingConfig:
             provisioning={"generated-svc": self._service(**service_changes)},
             onboarding=OnboardingConfig(collections=rules))
 
-    def test_a_workspace_rule_is_refused_and_says_when_the_instance_is_wider(self):
-        with pytest.raises(ValueError, match=r"name each unit it held .* names one workspace"):
+    def test_a_scope_of_a_kind_that_is_gone_is_refused_with_the_words_to_put_there(self):
+        with pytest.raises(ValueError, match=r'kind\n.*"unit" .* each unit it held.*"instance"'):
             ProvisioningScopeConfig(kind="workspace", id="home")
 
     def test_file_mode_and_empty_collections_build_nothing(self):

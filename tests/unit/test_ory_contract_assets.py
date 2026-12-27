@@ -218,18 +218,6 @@ def test_opl_inheritance_flows_downward_through_containment():
     assert "traverse" not in _opl_class_body("Instance")
 
 
-def test_opl_keeps_the_denies_of_the_level_before_and_nothing_it_allowed():
-    """Until the first publish replaces its entries, a deny on a workspace still shuts out."""
-    before = _opl_class_body("Workspace")
-    assert re.findall(r"(\w+): Identity\[\]", before) == [
-        f"deny_{action}" for action in
-        ("speak", "view", "manage_members", "manage_grants", "delegate", "direct")]
-    assert "permits" not in before
-    uses = re.findall(r"workspace\.traverse\((.*)\)[,\s]", _opl_class_body("Unit"))
-    assert len(uses) == 6
-    assert all(".related.deny_" in use for use in uses)
-
-
 def test_opl_has_no_legacy_role_relations():
     """The old role relations (`member`, `admin`, `restricted`) are gone from every namespace."""
     for scope in ("Instance", "Unit", "Space", "Room"):

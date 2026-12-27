@@ -7,7 +7,7 @@ Kratos, Keto and PostgreSQL through the same ports.
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -76,12 +76,11 @@ class ProvisioningScopeConfig(BaseModel):
     @field_validator("kind", mode="before")
     @classmethod
     def _no_workspace(cls, value: object) -> object:
-        """Only the operator knows whether it was the only one, so nothing is put in its place."""
+        """Only the operator knows whether it held every unit, so nothing is put in its place."""
         if value == "workspace":
             raise ValueError(
-                "there are no workspaces any more: name each unit it held with its own scope. "
-                "Only where policy.toml names one workspace is "
-                '{ kind = "instance", id = "instance" } the same')
+                'there are no workspaces any more: write kind = "unit" with the key of each unit '
+                'it held, or kind = "instance" with id = "instance" for every unit')
         return value
 
     @field_validator("id")
@@ -166,8 +165,6 @@ class IdentityBackendConfig(BaseModel):
     backend: Literal["file", "managed"] = "file"
     managed: ManagedOryConfig = ManagedOryConfig()
     provisioning: dict[str, ProvisioningServiceConfig] = Field(default_factory=dict)
-    # Read no more; accepted because an installation's config.toml may still name one.
-    authentication: dict[str, Any] = Field(default_factory=dict)
     onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
 
     @model_validator(mode="after")

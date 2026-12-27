@@ -56,8 +56,7 @@ the engagement loop, and reflection reaches them by committing an intention.
 - A direct room's reflection holds the same looks, within what that room may
   read: its own documents, the unit's shared ones its person may read, the public
   web, and no lookup reported to its subject. An outside query from it carries only the minimum public
-  question ([boundaries](boundaries.md#egress)). It holds no workspace, because
-  the unit's computer is shared.
+  question ([boundaries](boundaries.md#egress)). It holds no workspace.
 
 **Names.** Every tool Nora defines is named `<domain>_<verb>` from one
 canonical table, with no exemptions and no aliases; a tool a framework vends
@@ -145,8 +144,7 @@ Every write passes code before its table:
 - kind, edge type, endpoints and lifecycle transition are legal;
 - reasoning and confidence are representable, and nothing inferred is promoted
   to told;
-- its scope narrows but never widens beyond its evidence, except the DM-origin
-  rule in [lineage](graph.md);
+- its scope narrows but never widens beyond its evidence;
 - credential and doctrine protections run before storage, and the content
   checks too when their operating mode enables them ([boundaries](boundaries.md));
 - a lesson also passes the independent doctrine check, the citation floor and

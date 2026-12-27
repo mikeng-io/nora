@@ -39,7 +39,6 @@ from nora.infra.sql.history import (
     as_of,
 )
 from nora.infra.sql.media_items import derive_media_items
-from nora.infra.sql.migrations import to_instance
 from nora.infra.sql.registry_routes import RegistryRoutesUnavailableError, restore_routes
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
@@ -145,8 +144,7 @@ class SeedReport:
     at: datetime
     copied: dict[str, int]
     #: rows an append-only child held whose parent was not held at T (an
-    #: edit of a message pruned before T), and what stood on a workspace that is
-    #: not the instance now: not copied, counted.
+    #: edit of a message pruned before T): not copied, counted.
     orphaned: dict[str, int]
     history_rows: int
     #: Copying a cut restores receipt membership. Registration bootstraps ready inputs later.
@@ -482,9 +480,6 @@ def _insert_sql(
         guards.append(
             f'(({nulls}) OR EXISTS (SELECT 1 FROM "{parent}" p WHERE {match}))'  # noqa: S608
         )
-    if place := next((of for name, of, _, _ in to_instance.PLACED if name == table), None):
-        # Before `0225_instance` it may have stood on a workspace that became nothing.
-        guards.append(f"r.\"{place}\" <> '{to_instance.WORKSPACE}'")
     where = f" WHERE {' AND '.join(guards)}" if guards else " WHERE true"
     return (
         f'INSERT INTO "{table}" ({names}) SELECT {", ".join(exprs)} '  # noqa: S608 — table and column names are module constants, never input

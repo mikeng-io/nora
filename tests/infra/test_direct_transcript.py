@@ -44,7 +44,6 @@ default = "deny"
 persons = ["p1", "p2"]
 
 [units.u1]
-workspace = "default"
 primary = true
 
 [[conversations]]

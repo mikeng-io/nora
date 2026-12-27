@@ -105,8 +105,8 @@ Get = Callable[[str, str], Awaitable[dict[str, Any]]]
 def policy_text(*, other_unit: bool, second_space: bool, twin: bool = False) -> str:
     text = (
         'default = "deny"\n\n[dm]\npersons = ["alice"]\n\n'
-        '[units.family]\nworkspace = "home"\nprimary = true\n\n'
-        '[units.work]\nworkspace = "home"\n\n'
+        '[units.family]\nprimary = true\n\n'
+        '[units.work]\n\n'
         '[[conversations]]\nplatform = "signal"\nid = "sig-north"\n'
         'also_ids = ["sig-north-other"]\nlabel = "North"\n'
         'unit = "family"\npersons = ["alice"]\ndescription = "the kitchen table"\n'
@@ -131,7 +131,7 @@ def policy_text(*, other_unit: bool, second_space: bool, twin: bool = False) -> 
         )
     if other_unit:
         text += (
-            '\n[units.other]\nworkspace = "away"\n\n'
+            '\n[units.other]\n\n'
             '[[conversations]]\nplatform = "signal"\nid = "sig-away"\nlabel = "Away"\n'
             'unit = "other"\npersons = ["alice"]\n'
         )

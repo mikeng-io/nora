@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import shutil
-import socket
 import subprocess
 import time
 import urllib.error
@@ -18,6 +17,7 @@ from types import MappingProxyType
 import pytest
 
 from scripts.ci_images import image_for_ci
+from tests.ports import lease_port
 
 KRATOS_IMAGE = image_for_ci(
     "oryd/kratos:v26.2.0"
@@ -325,11 +325,6 @@ class _Hydra:
     container: str
 
 
-def _free_loopback_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
 
 @contextmanager
 def hydra_service(told: Mapping[str, str] | None = None) -> Iterator[_Hydra]:
@@ -339,7 +334,7 @@ def hydra_service(told: Mapping[str, str] | None = None) -> Iterator[_Hydra]:
     name = f"nora-mit-{uuid.uuid4().hex[:10]}-hydra"
     hydra_cfg = Path(__file__).resolve().parents[2] / "deploy/ory/hydra"
     _docker("image", "inspect", HYDRA_IMAGE)
-    public_port = _free_loopback_port()
+    public_port = lease_port()
     public_url = f"http://127.0.0.1:{public_port}"
     try:
         _docker("run", "--pull=never", "-d", "--name", name,

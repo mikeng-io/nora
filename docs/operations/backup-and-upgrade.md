@@ -354,62 +354,12 @@ Three upgrades need extra care before deploying:
 
 - **Protocol changes between Nora and bridges/voice:** follow the stop/replace order in [bridge operations](bridge-operations.md#replacing-the-bridges-together-with-nora).
 - **`signal-cli` upgrades:** its store can migrate one way. Take and prove a backup first.
-- **From a release that knew workspaces:** the instance takes their place. What stood on the only workspace of
-  `policy.toml` moves to the instance, with its history. With several, a statement, a member, a nickname or an
-  unfinished change on one of them stops Nora, because moving it would widen it to every unit; she says how many
-  stand on which, and moves nothing. What stands on a workspace that `policy.toml` does not name applies to nobody
-  today, and goes. Look first; where the file names more than one, no row may name one of those:
-
-  ```bash
-  docker exec nora-db-1 psql -U nora -d nora -c "
-  SELECT 'statements' AS what, resource_key AS workspace, count(*) FROM access_statement
-    WHERE resource_kind = 'workspace' GROUP BY 2
-  UNION ALL SELECT 'members', scope_id, count(*) FROM managed_membership
-    WHERE scope_kind = 'workspace' AND state = 'member' GROUP BY 2
-  UNION ALL SELECT 'nicknames', scope_id, count(*) FROM managed_scoped_name WHERE scope_kind = 'workspace' GROUP BY 2
-  UNION ALL SELECT 'unfinished', place->>'id', count(*) FROM managed_operation, LATERAL (VALUES
-    (snapshot->'target_scope'), (snapshot->'scope'), (snapshot->'profile_scope')) AS named(place)
-    WHERE state <> 'complete' AND place->>'kind' = 'workspace' GROUP BY 2"
-  ```
-
-  The way out is to give the same on the units that workspace holds, before the upgrade or once Nora has stopped at
-  it. Set the first line to the workspace and to its units in `policy.toml`, and run it once for each workspace. An
-  unfinished change is closed as refused, so ask for it again afterwards. Nora takes it from there when she starts.
-
-  ```bash
-  workspace=home units=unit-a,unit-b
-  docker exec -i nora-db-1 psql -U nora -d nora -1 -v ON_ERROR_STOP=1 -v workspace="$workspace" -v units="$units" <<'SQL'
-  INSERT INTO access_statement (subject_id, action, resource_kind, resource_key, effect, source, operation_id)
-    SELECT subject_id, action, 'unit', unit, effect, source, operation_id
-    FROM access_statement, unnest(string_to_array(:'units', ',')) AS unit
-    WHERE resource_kind = 'workspace' AND resource_key = :'workspace' ON CONFLICT DO NOTHING;
-  INSERT INTO managed_membership (person_id, scope_kind, scope_id, state, source)
-    SELECT person_id, 'unit', unit, state, source
-    FROM managed_membership, unnest(string_to_array(:'units', ',')) AS unit
-    WHERE scope_kind = 'workspace' AND scope_id = :'workspace' AND state = 'member' ON CONFLICT DO NOTHING;
-  INSERT INTO managed_membership_support (person_id, scope_kind, scope_id, source)
-    SELECT person_id, 'unit', unit, source
-    FROM managed_membership_support, unnest(string_to_array(:'units', ',')) AS unit
-    WHERE scope_kind = 'workspace' AND scope_id = :'workspace' ON CONFLICT DO NOTHING;
-  INSERT INTO managed_scoped_name (person_id, scope_kind, scope_id, nickname, operation_id)
-    SELECT person_id, 'unit', unit, nickname, operation_id
-    FROM managed_scoped_name, unnest(string_to_array(:'units', ',')) AS unit
-    WHERE scope_kind = 'workspace' AND scope_id = :'workspace' ON CONFLICT DO NOTHING;
-  DELETE FROM access_statement WHERE resource_kind = 'workspace' AND resource_key = :'workspace';
-  DELETE FROM managed_membership WHERE scope_kind = 'workspace' AND scope_id = :'workspace';
-  DELETE FROM managed_membership_support WHERE scope_kind = 'workspace' AND scope_id = :'workspace';
-  DELETE FROM managed_scoped_name WHERE scope_kind = 'workspace' AND scope_id = :'workspace';
-  UPDATE managed_operation SET state = 'complete', outcome = 'denied', detail = 'unknown-scope', updated_at = now()
-    WHERE state <> 'complete' AND jsonb_build_object('kind', 'workspace', 'id', :'workspace')
-      IN (snapshot->'target_scope', snapshot->'scope', snapshot->'profile_scope');
-  SQL
-  ```
-
-  A `scope` of kind `workspace` in `config.toml` stops Nora from then on. Where `policy.toml` names one workspace, it
-  is `{ kind = "instance", id = "instance" }`. Where it names several, the instance would widen the rule to every unit:
-  name each unit of that workspace there with a scope, or a rule, of its own. The `workspace` keys of `policy.toml`
-  have to stay as they are until Nora has started once, which is how she knows what there was. After that they mean
-  nothing; keep them while you may want to [go back](#back-to-a-release-that-knew-workspaces).
+- **From a release with workspaces:** the [instance](../design/identity/resources.md) is the top of the tree. Nothing
+  moves to it by itself. A statement, a member, a nickname or an unfinished change on a workspace stops the upgrade
+  before anything changed, and the message says how many stand on which. Give it on the units with the release you have,
+  then take it back on the workspace. The `workspace` keys of `policy.toml` do nothing and can be taken out. A `scope`
+  of kind `workspace` in `config.toml` stops Nora: write `kind = "unit"` with the key of each unit it held, or
+  `{ kind = "instance", id = "instance" }` for every unit.
 
 Verify every deploy by comparing `deployments`' `release.json` against
 `/etc/komodo/nora-deploy/release-deploy.json`, running container images, `/app/nora/version.json`, and
@@ -428,44 +378,26 @@ Rollback selects an older image bundle only. It does **not** roll back:
 
 The installed wrapper refuses only an identical failed fingerprint; it does not enforce version order.
 
-### Back to a release that knew workspaces
+### Back to a release with workspaces
 
 Restoring the backup set is the whole way back. This one keeps what was written since, and holds while no later
-migration has run. An older Keto model follows none of the newer entries, so somebody denied on the instance would be let
-in, and the older Nora could not delete them. So Keto is emptied before the older release starts: until that has published,
-everybody is refused.
+migration has run. What was allowed on the instance goes, so somebody may have to be let in again. A deny on it stops
+step 3 before anything changed: with the newer release, deny it on the units, then take it back on the instance.
 
-1. Every unit in `policy.toml` needs its `workspace` again. A change that is unfinished on the instance stops the way
-   back; Nora finishes one within minutes, so let her run until this counts 0:
-
-   ```bash
-   docker exec nora-db-1 psql -U nora -d nora -c "SELECT count(*) FROM managed_operation, LATERAL (VALUES
-     (snapshot->'target_scope'), (snapshot->'scope'), (snapshot->'profile_scope')) AS named(place)
-     WHERE state <> 'complete' AND place->>'kind' = 'instance'"
-   ```
-
-2. Do steps 1 to 4 of [Take a backup](#take-a-backup) and stay in that shell. Only the database runs now, and nothing
-   may start before the last step: Nora would publish what the older release cannot read.
-3. Take back *manage settings* and *manage credentials* from whoever holds them. The older release knows neither.
-
-   ```bash
-   docker exec nora-db-1 psql -U nora -d nora -c \
-     "DELETE FROM access_statement WHERE action IN ('manage_settings', 'manage_credentials')"
-   ```
-
-4. Move the rows back, in a container of its own from the newer image. What stands on the instance goes to each
-   workspace, with its history.
+1. Every unit in `policy.toml` needs `workspace = "default"`, and a `scope` of kind `instance` in `config.toml` the
+   units in its place. The older release refuses both files otherwise.
+2. Do steps 1 to 4 of [Take a backup](#take-a-backup) and stay in that shell. Only the database runs now.
+3. Take the database back, with the newer image in a container of its own:
 
    ```bash
    export DATABASE_URL="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' nora | sed -n 's/^DATABASE_URL=//p')"
-   docker run --rm -i --network container:nora-db-1 --volumes-from nora:ro -e DATABASE_URL \
+   docker run --rm -i --network container:nora-db-1 -e DATABASE_URL \
      --entrypoint /app/.venv/bin/python "$(docker inspect -f '{{.Image}}' nora)" - <<'PY'
    import os
    from alembic import command
    from alembic.script import ScriptDirectory
    from nora.infra.sql.migrations_runner import alembic_config
-   from nora.policy import load_policy
-   config = alembic_config(os.environ["DATABASE_URL"], workspaces=load_policy("/app/policy.toml").workspaces)
+   config = alembic_config(os.environ["DATABASE_URL"])
    instance, = (step for step in ScriptDirectory.from_config(config).walk_revisions() if step.revision.endswith("_instance"))
    command.downgrade(config, instance.down_revision)
    print("BACK at", instance.down_revision)
@@ -473,12 +405,13 @@ everybody is refused.
    unset DATABASE_URL
    ```
 
-5. Only after `BACK`, empty Keto.
+4. Only after `BACK`, empty Keto, whose newer entries the older release can neither read nor delete. Everybody is refused
+   until Nora publishes again.
 
    ```bash
    docker exec nora-db-1 psql -U nora -d keto -c 'TRUNCATE keto_relation_tuples'
    ```
 
-6. Select the older release as above, free the lock with `exec 9>&-` and run `DeployStack`. Do not start the stopped
-   containers yourself: they are the newer release, and Nora would migrate again. What the deploy leaves stopped is in
-   `$BACKUP/running.txt`. Nora publishes when she starts; then ask for one permitted and one refused message.
+5. Select the older release as above, free the lock with `exec 9>&-` and run `DeployStack`. Do not start the stopped
+   containers yourself: they are the newer release, and would migrate again. Then ask for one permitted and one refused
+   message.

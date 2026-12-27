@@ -16,6 +16,7 @@ from evals.projection_schema import EvidenceItem as E
 from evals.projection_schema import Projection
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.run_budget_transport import bounded_http_client
+from tests.fakes import ends
 
 
 def projection(**changes):
@@ -338,12 +339,9 @@ async def test_trace_error_path_closes_one_error_span(monkeypatch, failure):
 
 
 def test_malformed_item_openers_do_not_scan_across_tags():
-    from time import process_time
-
     assert _citation_ids('<item id="sp:visible">evidence</item>') == {"sp:visible"}
-    start = process_time()
-    assert _citation_ids("<item " * 40_000) == set()
-    assert process_time() - start < 5, "a scan across tags takes 18 seconds"
+    with ends():  # a scan across tags takes hours
+        assert _citation_ids("<item " * 2_000_000) == set()
 
 
 def status(code, served=None):

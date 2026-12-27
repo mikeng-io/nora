@@ -154,8 +154,8 @@ async def test_each_administrator_reads_their_part_over_postgres_and_keto(
                     body = await get("/v1/management/resources", person)
                     assert body["outcome"] == "ok", person
                     items = body["payload"]["items"]
-                    # The older file has the unit `other` in a workspace of its own. It is under
-                    # the one instance like every unit, so whoever manages that reaches it too.
+                    # The unit `other` is under the one instance like every unit, so whoever
+                    # manages that reaches it too.
                     away = {item.get("name") for item in items if item["id"] not in rid.values()}
                     assert away == ({"Other", "Away"} if person == "wsadmin" else set()), person
                     assert {item["id"] for item in items if item.get("name") not in away} == {

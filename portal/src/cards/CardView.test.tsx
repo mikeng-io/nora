@@ -21,7 +21,7 @@ async function open(spec: unknown, what = <CardView spec={spec} blobs={[]} messa
   const Live = () => { useLiveChanges(); return what; };
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Live /></QueryClientProvider>));
 }
-const shows = (what: () => void) => vi.waitFor(() => act(async () => what()), { timeout: 2_000 });
+const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 2_000 });
 /** Nora's own answers in place of the sample's: what a read of a path gives, by its id, and what an operation came to. */
 function nora({ get, post }: { get?: (path: string, id: string | undefined) => object | null | undefined; post?: (asked: Record<string, string>) => object | null }) {
   const GET = api.GET.bind(api) as unknown as (...asked: unknown[]) => unknown, sent: Record<string, string>[] = [];

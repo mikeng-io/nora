@@ -30,11 +30,9 @@ FULL_POLICY = """\
 default = "deny"
 
 [units.family]
-workspace = "home"
 primary = true
 
 [units.work]
-workspace = "work"
 
 [dm]
 persons = ["ada"]
