@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@portal/ui/table";
 import type { Spent, Standing } from "../api/panel";
-import { inLanguage } from "../i18n";
+import { inLanguage, t, type MessageKey } from "../i18n";
+import { en } from "../i18n/en";
 import { p } from "./words";
 
 /** The head of a page: what it is, what it answers, and what is chosen for all of it. */
@@ -70,13 +71,13 @@ export function Choice<T extends string>({ label, value, items, onChoose }: { la
 export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 
 const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
-const money = (amount: number, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency }).format(amount), MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l));
+export const money = (amount: number, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency }).format(amount), MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l));
 const seconds = inLanguage((l) => new Intl.NumberFormat(l, { style: "unit", unit: "second", unitDisplay: "short", maximumFractionDigits: 1 }));
 const share = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent" }));
 /** A large number in a few digits: "2.4M". */
 export const few = (n: number) => short().format(n);
 export const counted = (n: number) => full().format(n);
-export const took = (ms: number) => seconds().format(ms < 10_000 ? ms / 1_000 : Math.round(ms / 1_000));
+export const took = (s: number) => seconds().format(s < 10 ? s : Math.round(s));
 export const part = (of: number, all: number) => share().format(all ? of / all : 0);
 
 /** How many tokens, or that nobody told. */
@@ -91,3 +92,6 @@ export function Cost({ of: { cost, unpriced, untold, calls }, alone = false }: {
   if (cost.length) return <>{cost.map((c) => money(c.amount, c.currency)).join(" + ")}{!alone && unpriced + untold > 0 && <NotWhole />}</>;
   return <span className="soft">{p(unpriced || !calls ? "use.unpriced" : untold ? "use.unknown" : "use.unpriced")}</span>;
 }
+
+/** What a job is called. One the portal has no word for has the name Nora gives it. */
+export function jobName(job: string) { const key = `manage.nora.job.${job}`; return key in en ? t(key as MessageKey) : job; }

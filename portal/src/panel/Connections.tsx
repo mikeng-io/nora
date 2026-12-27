@@ -14,6 +14,9 @@ import { p, type Word } from "./words";
 const FOR: Record<string, [Word, LucideIcon]> = { models: ["ways.models", BrainCircuit], search: ["ways.search", Search], maps: ["ways.maps", MapIcon], life360: ["ways.positions", MapPin] };
 export const nameOfWay = ({ id, kind }: Pick<Connection, "id" | "kind">) => (FOR[id] ? p(FOR[id][0]) : kind === "chat" ? platformName(id) : id);
 
+/** Its own mark, or what stands for what it is for. */
+export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = FOR[id]?.[1] ?? Cable; return FOR[id] || kind === "provider" ? <Icon className="i" aria-hidden="true" /> : <Brand of={id} />; }
+
 /** Every account and provider she uses, and how each stands. One that was signed out is linked again here; the rest is to read. */
 export function Connections({ told }: { told: Parameters<typeof useConnections>[0] }) {
   const read = useConnections(told);
@@ -40,10 +43,10 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
 
 /** `short`: neither accounts nor keys are told. */
 function Way({ way, short }: { way: Connection; short: boolean }) {
-  const { id, kind, name, account, state, since, last_written_at: last, credential: key } = way, Icon = FOR[id]?.[1] ?? Cable, off = state === "not_set_up";
+  const { id, kind, name, account, state, since, last_written_at: last, credential: key } = way, off = state === "not_set_up";
   return (
     <li className="cp-way" data-state={state}>
-      <span className="cp-who"><span className="tile">{FOR[id] || kind === "provider" ? <Icon className="i" aria-hidden="true" /> : <Brand of={id} />}</span><b>{nameOfWay(way)}</b></span>
+      <span className="cp-who"><span className="tile"><MarkOf id={id} kind={kind} /></span><b>{nameOfWay(way)}</b></span>
       {!short && <Told name={p("ways.account")}>{account ?? (kind === "provider" && !off ? (id === "life360" ? "Life360" : name) : null)}</Told>}
       {!short && <Told soft name={p("ways.key")}>{key ? (key.by ? p("ways.keyed", { when: clock(key.since), name: key.by.name }) : p("ways.keyedOnly", { when: clock(key.since) })) : off ? null : p("ways.byPhone")}</Told>}
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>

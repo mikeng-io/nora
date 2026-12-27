@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Place } from "../api/managed";
 import type { PageName } from "./names";
 
@@ -204,8 +204,8 @@ test("every value of a row carries its name for whoever hears it", async () => {
 });
 
 test("an empty page of a list that goes on is passed over", async () => {
-  const sample = await import("../api/sample/panel"), { deeds } = sample;
-  vi.doMock("../api/sample/panel", () => ({ ...sample, deeds: (narrowed: object, cursor: string | null) => (cursor === null ? { items: [], complete: true, next_cursor: "on" } : deeds(narrowed, cursor === "on" ? null : cursor)) }));
+  const sample = await import("../api/sample/panel"), { passes } = sample;
+  vi.doMock("../api/sample/panel", () => ({ ...sample, passes: (narrowed: object, cursor: string | null) => (cursor === null ? { items: [], complete: true, next_cursor: "on" } : passes(narrowed, cursor === "on" ? null : cursor)) }));
   await open("activity", { until: ".cp-row" });
   expect(main().querySelectorAll(".cp-one").length).toBeGreaterThan(5);
 });
@@ -222,7 +222,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
   expect(main().textContent).toContain("Her settings can't be shown here yet.");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
-  for (const [page, says] of [["activity", ["What she did", "What was changed"]], ["usage", ["What it took"]], ["connections", ["Her accounts and keys"]]] as const) {
+  for (const [page, says] of [["activity", ["What she did", "The things she did beside that", "What was changed"]], ["usage", ["What it took"]], ["connections", ["Her accounts and keys"]]] as const) {
     await act(async () => root!.unmount());
     box.remove();
     await open(page, { real });
@@ -263,6 +263,8 @@ test("of a key it is told since when and by whom, and there is no field with any
   expect(controls().map((c) => c.textContent)).toEqual(["Link again"]);
 });
 
+/** One card by its name. */
+const box_ = (name: string) => [...main().querySelectorAll("[role=region]")].find((c) => c.querySelector("h2")?.textContent === name)!;
 const rows = () => [...main().querySelectorAll(".cp-row")];
 /** Chooses something from one of the lists over the page. */
 async function choose(list: string, name: string) {
@@ -274,10 +276,10 @@ async function choose(list: string, name: string) {
 test("what she did and what was changed are one list, newest first, and nothing is missing where one of the two goes on", async () => {
   await open("activity");
   const times = () => rows().map((r) => Date.parse(r.querySelector("time")!.dateTime));
-  const { deeds, changed } = await import("../api/sample/panel"), whole = [...deeds({}, null).items, ...changed({}, null).items].map((r) => Date.parse(r.at));
+  const { passes, acts, changed } = await import("../api/sample/panel"), first = passes({}, null).items.map((r) => Date.parse(r.began_at)), whole = [...first, ...[...acts({}, null).items, ...changed({}, null).items].map((r) => Date.parse(r.at))];
   expect(times()).toEqual([...times()].sort((a, b) => b - a));
   // A change that is older than the last thing she did that was read waits until the rest was read too.
-  const last = Math.min(...deeds({}, null).items.map((r) => Date.parse(r.at)));
+  const last = Math.min(...first);
   expect(times().length).toBe(whole.filter((at) => at >= last - 1_000).length);
   expect(times().length).toBeLessThan(whole.length);
   await press(button(main(), "Show earlier"));
@@ -300,7 +302,7 @@ test("a pass opened tells what woke her, models, tokens and tools", async () => 
   await press(rows()[0]);
   await sees(() => expect(main().querySelector(".cp-one .told")).not.toBeNull());
   expect([...main().querySelectorAll(".cp-one .told > div")].map((d) => d.textContent)).toEqual([
-    "Woken byA mention of her", "Took6.2 sec", "Modelstalker-large 2 calls, 14.1K in, 11.8K of it from the cache, 220 out", "ToolsPlaces", "What she sent1 message", "TraceOpen in the trace viewer opens in a new tab",
+    "Woken byA message to her", "Took6.2 sec", "Modelstalker-large 2 calls, 14.1K in, 220 out", "ToolsPlaces", "What she sentSent", "Trace5f0c9a3e7d21",
   ]);
 });
 
@@ -309,11 +311,78 @@ test("what was not told is no zero, and a sum with a model that has no price say
   const cells = (name: string) => [...[...main().querySelectorAll(".cp-sheet tbody tr")].find((r) => r.querySelector("th")!.textContent === name)!.querySelectorAll("td")].slice(1).map((c) => c.textContent);
   expect(cells("Hearing voice messages")).toEqual(["Not known", "Not known", "Not known", "Not known"]);
   expect(cells("Looking at pictures").at(-1)).toBe("Not priced");
-  expect(main().querySelector(".cp-sums")!.textContent).toContain("Not whole: some calls have no price.");
+  expect(box_("Cost at list price").textContent).toContain("Not whole: some calls have no price.");
+  expect(box_("Private rooms").textContent).toContain("once the month is over");
   // Private rooms are one sum a month, in no group.
   await press(button(main(), "Group"));
   await sees(() => expect([...main().querySelectorAll(".cp-sheet tbody")][0]!.querySelectorAll("tr")).toHaveLength(2));
   expect([...main().querySelectorAll(".cp-sheet tbody")][0]!.textContent).not.toContain("rivate");
+});
+
+const figure = (name: string) => [box_(name).querySelector(".cp-figure")!.textContent, box_(name).querySelector(".cp-change")!.textContent];
+/** The sample with something else for some of its reads. */
+async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
+
+test("the figures are held against as many whole days before, and each leads to its page", async () => {
+  const { counts } = await import("../api/sample/panel"), { days } = counts(14), sum = (some: typeof days) => some.reduce((n, d) => n + d.answered, 0), by = Math.round((sum(days.slice(14, -1)) / sum(days.slice(1, 14)) - 1) * 100);
+  await open("overview");
+  expect(figure("Messages answered")).toEqual([String(sum(days.slice(-14))), expect.stringContaining(`${by}% more`)]);
+  expect(figure("Time to answer")).toEqual(["6.3 sec", expect.stringContaining("11% shorter")]);
+  expect(["Messages answered", "Time to answer", "Tokens", "Cost at list price"].map((n) => box_(n).querySelector("h2 a")!.getAttribute("href"))).toEqual(["/panel/activity", "/panel/activity", "/panel/usage", "/panel/usage"]);
+  await press(button(main(), "30 days"));
+  await sees(() => expect(figure("Messages answered")[1]).toContain("29 days before"));
+});
+
+test("nothing is said to be more or less than days that were not recorded", async () => {
+  await answering(({ counts, usage }) => ({
+    counts: (n: 14 | 30) => ({ ...counts(n), days: counts(n).days.slice(-n - 3), middle_seconds_before: null }),
+    usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), { days } = counts(14); return of[1] === "day" ? { ...page, items: page.items.filter((i) => i.value !== null && i.value >= days[8]!.day) } : page; },
+  }));
+  await open("overview");
+  for (const name of ["Messages answered", "Time to answer", "Tokens", "Cost at list price"]) expect([name, figure(name)[1]]).toEqual([name, "Nothing to compare with yet"]);
+});
+
+test("every chart can be read as a table, and no drawing is read out", async () => {
+  const { counts } = await import("../api/sample/panel"), { days, hours, units } = counts(14);
+  // The library draws only where there is room, and there is none here by itself.
+  const measured = vi.fn(() => new DOMRect(0, 0, 600, 280)), own = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = measured;
+  onTestFinished(() => { Element.prototype.getBoundingClientRect = own; });
+  await open("overview");
+  const table = (name: string) => [...main().querySelectorAll(`table[aria-label="${name}"] tbody tr`)].map((r) => [...r.querySelectorAll("td")].map((c) => Number(c.textContent)));
+  const each = (c: (typeof days)[number] | (typeof units)[number]) => [c.answered, c.reflected, c.own, c.silent, c.failed];
+  expect(table("What she did")).toEqual(days.slice(-14).map(each));
+  expect(table("Groups")).toEqual(units.map(each));
+  expect(table("When she is busy").map(([n]) => n)).toEqual(hours.map((h) => h.answered + h.reflected + h.own + h.silent + h.failed));
+  await sees(() => expect(main().querySelectorAll("svg.recharts-surface").length).toBeGreaterThan(5));
+  for (const svg of main().querySelectorAll("svg.recharts-surface")) expect(svg.closest("[aria-hidden=true]")).not.toBeNull();
+  expect(main().querySelector(".cp-chart [tabindex='0']")).toBeNull();
+});
+
+test("a part that can't be read says so for itself, and the others stand", async () => {
+  await answering(() => ({ counts: () => { throw new TypeError("no line"); } }));
+  await open("overview");
+  expect(box_("Messages answered").querySelector("[role=status]")!.textContent).toContain("How much she did");
+  expect([box_("Tokens").querySelector(".cp-figure"), box_("Connections").querySelector(".cp-list"), box_("Last changes").querySelector("li")].every(Boolean)).toBe(true);
+});
+
+test("a part that no route tells yet says so for itself", async () => {
+  await open("overview", { real: () => null });
+  expect(box_("What she did").textContent).toContain("How much she did can't be shown here yet.");
+  expect(box_("Tokens").textContent).toContain("What it took can't be shown here yet.");
+  expect(box_("Connections").querySelectorAll(".cp-list li").length).toBeGreaterThan(2);
+});
+
+test("a cost is said to be at list price only while every price in it is", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i, n) => (n ? i : { ...i, list_price: false })) }; } }));
+  await open("usage", { until: ".cp-sheet" });
+  expect([!!box_("Cost"), !!box_("Cost at list price")]).toEqual([true, false]);
+});
+
+test("a flat plan costs nothing, which is another thing than having no price", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0" }] })) }; } }));
+  await open("usage", { until: ".cp-sheet" });
+  expect(box_("Cost at list price").querySelector(".cp-figure")!.textContent).toBe("US$0.00");
 });
 
 test("a word that a page of the panel says is said in each language, and in its own script", async () => {
