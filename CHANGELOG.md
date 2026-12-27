@@ -1,5 +1,89 @@
 # Changelog
 
+## [8.0.50](https://github.com/mikeng-io/nora/compare/v8.0.49...v8.0.50) (2026-12-27)
+
+
+### Features
+
+* **settings:** read and change her settings through the API ([66e0ec7](https://github.com/mikeng-io/nora/commit/66e0ec76b9281c198a4c8f9a427cf75ae1424b79))
+
+
+### Bug Fixes
+
+* **config:** name the settings words in the import contracts ([2658074](https://github.com/mikeng-io/nora/commit/265807491231a17af4f2d66b2181ca3d0d3aeec6))
+* **memory:** let the text search leave out closed rooms from its index alone ([bc1cfe0](https://github.com/mikeng-io/nora/commit/bc1cfe003e3907822f50170505796bafb63ce27f))
+* **memory:** one check for open matters, room tools and searches too ([e2fda38](https://github.com/mikeng-io/nora/commit/e2fda38a0da75675a7c3151a7c7c2903b6f3c76a))
+* **memory:** what comes from a room is read only where all of its people are ([e755203](https://github.com/mikeng-io/nora/commit/e7552032c76423f0904950476f318741fb3e6215))
+* **settings:** ask before every look, and tell a switch that is off from one unread ([99b5f1f](https://github.com/mikeng-io/nora/commit/99b5f1fe3fd137807d97fcb40039cfa5b1aba0b7))
+* **settings:** call the processes that read a setting its readers ([f1b2ccc](https://github.com/mikeng-io/nora/commit/f1b2cccf3f9861afffe576f718556fab2a62028f))
+* **settings:** say why the columns of a setting's change hold no blob ([15c0f21](https://github.com/mikeng-io/nora/commit/15c0f213d7a0b448497798152245c1532557e9f9))
+* **settings:** tell only what is known of the other processes, and end every request ([8c6a4ba](https://github.com/mikeng-io/nora/commit/8c6a4ba372a56e6c303499fd2b5b12e6967786b3))
+* **web:** say in words that an app may change Nora's settings ([8b5c18f](https://github.com/mikeng-io/nora/commit/8b5c18f2923c25c14bfb712d3f1bdb090828aa15))
+
+## [8.0.49](https://github.com/mikeng-io/nora/compare/v8.0.48...v8.0.49) (2026-12-27)
+
+
+### Features
+
+* **settings:** hold the declared settings in the database when config.toml says so ([f1f2ace](https://github.com/mikeng-io/nora/commit/f1f2ace1c8dc4faa3ae66222f917c45eda9bdeea))
+
+
+### Bug Fixes
+
+* **settings:** let a host that keeps its settings in the database be released and changed ([22639e6](https://github.com/mikeng-io/nora/commit/22639e680579ef5c7ba3e0ee3543b1ff95c73382))
+* **settings:** refuse at the release check and at the change what the next start would ([0f3dd2a](https://github.com/mikeng-io/nora/commit/0f3dd2aca3e93713dca3e5502f48af9ad879f251))
+
+## [8.0.48](https://github.com/mikeng-io/nora/compare/v8.0.47...v8.0.48) (2026-12-27)
+
+
+### Features
+
+* **identity:** bring policy.toml's rooms into the tables and tell where the two differ ([0c3d202](https://github.com/mikeng-io/nora/commit/0c3d2028388569858a5c34c188e556392d0463a9))
+* **identity:** give groups, servers and rooms tables of their own ([3097fb8](https://github.com/mikeng-io/nora/commit/3097fb826231d18585cf372208cddfeae52facae))
+
+
+### Bug Fixes
+
+* **identity:** keep the music channel, every move and every removal right in the registry's rows ([64d3ad0](https://github.com/mikeng-io/nora/commit/64d3ad0390a046fca15e5fae3b6b812bf1937521))
+* **identity:** let no name a platform gives block a change of the registry ([aa45c97](https://github.com/mikeng-io/nora/commit/aa45c972f41b47653e059262f78e4049952057d0))
+
+## [8.0.47](https://github.com/mikeng-io/nora/compare/v8.0.46...v8.0.47) (2026-12-27)
+
+
+### Features
+
+* **connections:** keep outside credentials sealed in the database ([68bb11c](https://github.com/mikeng-io/nora/commit/68bb11cc7fc91cdad71233b4d7e93a1de490c3c1))
+
+
+### Bug Fixes
+
+* **connections:** let a deliberate reset empty the record of credentials ([9f05115](https://github.com/mikeng-io/nora/commit/9f05115bba03b54ce6c5cf681e1e250f87caa216))
+* **connections:** name the credential tables where trials and acts list them ([73309af](https://github.com/mikeng-io/nora/commit/73309afafef2ce4563ff24633f1f174f5b4b48fc))
+* **connections:** turning a candidate away never removes the credential in use ([8e0e364](https://github.com/mikeng-io/nora/commit/8e0e364862763516b8a65970adf788a278235a32))
+
+## [8.0.46](https://github.com/mikeng-io/nora/compare/v8.0.45...v8.0.46) (2026-12-27)
+
+
+### Maintenance
+
+* **design:** give who may know what one page, the golden principles ([6c0de45](https://github.com/mikeng-io/nora/commit/6c0de45d1d8297a1c0acdc29524a23e40e47e7fb))
+* Merge pull request #2001 from mikeng-io/docs/golden-principles ([01b7a5d](https://github.com/mikeng-io/nora/commit/01b7a5de50de5a00140ec731f665ad1a34c3fbd4))
+
+## [8.0.45](https://github.com/mikeng-io/nora/compare/v8.0.44...v8.0.45) (2026-12-27)
+
+
+### Bug Fixes
+
+* **calls:** a page that hangs up ends the call as a normal end ([a325366](https://github.com/mikeng-io/nora/commit/a325366176d151219f3fd19ae5c96241cf167e89))
+
+## [8.0.44](https://github.com/mikeng-io/nora/compare/v8.0.43...v8.0.44) (2026-12-27)
+
+
+### Maintenance
+
+* Merge pull request #1996 from mikeng-io/test/no-chance-in-tests ([33c0d72](https://github.com/mikeng-io/nora/commit/33c0d726c3a1653afd9e1f6a1be376c571c6518b))
+* let no test depend on how busy the machine is ([8ddbd06](https://github.com/mikeng-io/nora/commit/8ddbd06de6e597f95a4b52d826391b6bd65cae11))
+
 ## [8.0.43](https://github.com/mikeng-io/nora/compare/v8.0.42...v8.0.43) (2026-12-27)
 
 

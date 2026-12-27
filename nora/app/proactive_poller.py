@@ -93,13 +93,17 @@ class ProactivePoller:
             return 0.0
         return max(0.0, self._mono() - self._started_at - self._startup_grace)
 
-    async def run(self) -> None:
+    async def run(self, on: Callable[[], bool] = lambda: True) -> None:
+        """Look at every tick at which `on` says that she may speak by herself."""
         self._started_at = self._mono()
         if self._metrics is not None:
             self._metrics.gauge_function("nora_proactive_last_tick_age_seconds", self._poll_age)
         while True:
             try:
-                await self.poll()
+                if on():
+                    await self.poll()
+                else:
+                    self._last_poll = self._mono()  # switched off is not stalled
             except Exception:
                 log.exception("Proactive poll failed")
             await self._pause.sleep(self._tick_seconds)

@@ -208,7 +208,7 @@ only written down teaches nothing.
   first the next time.
 - **It costs what matters, not what came in.** The quick look sees everything in short and may run on another model;
   the thinking reads one gathering's messages in full, and never those of all.
-- **What was told in private may guide what she does elsewhere, and is never said, shown or hinted at there.** A
+- **What was told in private stays there** ([principles](../principles.md)): it guides nothing elsewhere. A
   [direct room](../identity/direct-messages.md) has a reflection of its own.
 
 ## Why this shape

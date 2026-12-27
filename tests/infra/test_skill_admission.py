@@ -14,6 +14,7 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.doctrine_check import SKILL_RULES, CheckVerdict, LawRule
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.learned_skills import SkillScope
+from nora.domain.lineage import LiveRoom
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -214,9 +215,9 @@ async def three_deeds(scenario, room=ROOM, prefix="d"):
     return [await achieved_deed(scenario, f"{prefix}{n}", room=room) for n in range(3)]
 
 
-async def skills_in(scenario, room, unit=UNIT):
-    source = catalogue_source(scenario)
-    return [s.name for s in await source.available(SkillScope(unit, "signal", room), limit=8)]
+async def skills_in(scenario, room, unit=UNIT, live=None):
+    source, scope = catalogue_source(scenario), SkillScope(unit, "signal", room, live)
+    return [s.name for s in await source.available(scope, limit=8)]
 
 
 async def test_three_achieved_fetches_admit_a_skill_listed_only_where_its_deeds_show(
@@ -686,6 +687,9 @@ async def test_a_removed_citation_proves_no_room_may_read_the_skill(scenario, ch
 async def test_a_skill_grounded_in_a_direct_room_lists_only_there(scenario):
     """Even when every row it cites could be read in a group, the skill's own row keeps it in the
     direct room it was learned in."""
+    scenario.policy = Policy(tuple(  # The holder is in the group too.
+        replace(room, persons=frozenset({PERSON, OTHER})) if room.primary_id == ROOM else room
+        for room in scenario.policy.rooms()))
     deeds = await three_deeds(scenario)
     await scenario.claim("dm-skill", part="skill", origin_room=DM, content={
         "name": "rain-report", "when_to_load": "Someone asks about rain.", "body": STEPS,
@@ -694,7 +698,7 @@ async def test_a_skill_grounded_in_a_direct_room_lists_only_there(scenario):
     for deed in deeds:
         await write_edge(scenario, "dm-skill", deed, "cites")
     assert await skills_in(scenario, ROOM) == []
-    assert await skills_in(scenario, DM) == ["rain-report"]
+    assert await skills_in(scenario, DM, live=LiveRoom(frozenset({OTHER}))) == ["rain-report"]
 
 
 async def test_many_cited_rows_are_read_in_batches_and_never_hide_every_skill(

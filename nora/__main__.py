@@ -20,14 +20,17 @@ from .app import adoption, cli, lifecycle, runtime
 from .app.api import open_private_door
 from .app.composition import Dependencies, build_dependencies
 from .app.link_notices import notice_sender
+from .app.live_settings import LiveSettings
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
+from .app.settings_cli import add_settings_subcommands
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
 from .app.stopping import run_until_stopped as run_until_stopped
 from .app.telegram_inside import TelegramInside
+from .app.usage import add_list_prices
 from .app.work_door import PORT as WORK_DOOR_PORT
 from .app.work_door import WorkDoorProcess
 from .app.work_upkeep import keeps_horizons
@@ -106,12 +109,14 @@ async def build_app(
         deps = await build_dependencies(cfg, boot_config=(config_path, source), loops=loops)
     except ModelChoiceError as exc:
         raise StartupError(str(exc)) from exc
-    return App(cfg=cfg, deps=deps, config_path=config_path, services=services, driven=not loops)
+    return App(cfg=cfg, deps=deps, config_path=config_path, services=services, driven=not loops,
+               live=LiveSettings(cfg, config_path))
 
 
 class App:
     def __init__(self, *, cfg, deps: Dependencies, config_path: Path | None = None,
-                 driven: bool = False, services: Services | None = None) -> None:
+                 driven: bool = False, services: Services | None = None,
+                 live: LiveSettings | None = None) -> None:
         self.cfg = cfg
         self.deps = deps
         # The private door's services; none unless `build_app` read them from the settings.
@@ -120,6 +125,8 @@ class App:
         # A window driver (eval window, backfill) is the only scheduler: no wake or observe
         # loop, and no maintenance worker that writes on its own clock.
         self.driven = driven
+        #: The declared settings, for an App that `build_app` made from a file.
+        self.live = live
         self._health_runner: AppRunner | None = None
         self._api_runner: AppRunner | None = None
 
@@ -192,6 +199,7 @@ class App:
         recorder = RevisionRecorder(
             store=deps.revisions, doctrine=deps.doctrine_store,
             dreamer=deps.dreamer_instructions, metrics=deps.metrics, config_files=(),
+            settings=None if self.live is None else self.live.at_start,
         )
         deps.background.spawn(self._record_revisions(
             recorder, started_at=datetime.fromtimestamp(started_at, tz=UTC),
@@ -299,7 +307,13 @@ class App:
         deps.background.spawn(runtime.event_loop_lag_loop(deps.metrics))
         if deps.health_recorder is not None:
             deps.background.spawn(record_model_forever(deps.model_answers, deps.health_recorder))
-        if self.cfg.heartbeat.enabled and not self.driven:
+        live = self.live
+        if live is not None and live.changes and not self.driven:
+            deps.background.spawn(live.loop(
+                deps.revisions.process_engine, deps.managed_services).run())
+            deps.background.spawn(deps.proactive_poller.run(
+                on=lambda: live.value_of("heartbeat.enabled")))
+        elif self.cfg.heartbeat.enabled and not self.driven:
             deps.background.spawn(deps.proactive_poller.run())
         if deps.graph_observe is not None and not self.driven:
             deps.background.spawn(deps.graph_observe.run())
@@ -316,6 +330,10 @@ class App:
         if self.cfg.identity.backend == "managed" and not self.driven:
             deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
                 interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
+        if deps.usage is not None and not self.driven:
+            deps.background.spawn(add_list_prices(deps.usage, deps.metrics))
+            deps.background.spawn(runtime.prune_loop(
+                deps.usage, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         if deps.drafts is not None and not self.driven:
             deps.background.spawn(deps.drafts.send_forever())
             deps.background.spawn(runtime.prune_loop(
@@ -407,6 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
     cli.add_migrate_subcommand(subparsers, parent)
+    add_settings_subcommands(subparsers, parent)
     door = subparsers.add_parser(
         "public-door", parents=[parent],
         help="serve Nora's public API door on its own, as [api.public] says",

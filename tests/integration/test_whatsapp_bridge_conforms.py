@@ -7,7 +7,6 @@ import asyncio
 import json
 import os
 import shutil
-import socket
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
@@ -27,6 +26,7 @@ from nora.infra.sql.schema import MESSAGES
 from nora.platform.bridge.calls import BridgeEndpoint, BridgeUnavailableError
 from nora.platform.bridge.client import BridgeAdapter, BridgeRoster
 from nora.web.v1.services import issue_service_credential
+from tests.ports import lease_port
 from tests.web.examine_server import run as examine_server
 
 BRIDGE = Path(__file__).resolve().parents[2] / "deploy/whatsapp-bridge"
@@ -52,11 +52,6 @@ UNCHECKED = {
     "POST /v1/platform/operations relink: no sample of the operation",
 }
 
-
-def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
 
 
 async def _pending_line(database_url: str) -> str:
@@ -108,7 +103,7 @@ async def _running(
     process = await asyncio.create_subprocess_exec(
         "node", "testing/control.mjs", cwd=BRIDGE, stdout=asyncio.subprocess.PIPE,
         env={"PATH": os.environ["PATH"], "HOME": str(kept), "STAND_IN_KEPT": str(kept),
-             "STAND_IN_OTHER_RECOGNISER": _OTHER, "NORA_BRIDGE_PORT": str(_free_port()),
+             "STAND_IN_OTHER_RECOGNISER": _OTHER, "NORA_BRIDGE_PORT": str(lease_port()),
              "NORA_BRIDGE_RECOGNISER": _GOOD, "NORA_BRIDGE_PROJECTION_RECOGNISER": _NARROW,
              "NORA_BRIDGE_ACCOUNT_KEY": "acct-1", "NORA_BRIDGE_CORRELATION_KEY": "00" * 32,
              "NORA_BRIDGE_JOURNAL": str(kept / "journal.jsonl"), "NORA_REDIS_URL": redis_url,

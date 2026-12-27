@@ -166,7 +166,7 @@ export const en = {
   "did.process.release": "A release",
   "did.process.roster": "A member list",
   "did.process.service": "The service itself",
-  "did.somebody": "Not recorded",
+  "did.atHost": "On her own machine",
   "did.fromTo": "{from} to {to}",
   "did.unnamed": "Did something, and it isn't recorded what",
   "did.outcome.running": "Under way",

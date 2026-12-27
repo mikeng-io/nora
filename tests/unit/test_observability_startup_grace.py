@@ -122,3 +122,36 @@ def test_bounded_unavailable_counters_are_seeded_at_zero_and_match_domain_enums(
 
     metrics.inc("nora_cognition_review_total", outcome="unavailable")
     assert 'nora_cognition_review_total{outcome="unavailable"} 1.0' in metrics.render()
+
+
+async def test_switched_off_she_does_not_speak_by_herself_and_is_not_taken_for_stalled():
+    now, on, looks = [100.0], [True], []
+
+    class _Claims:
+        async def recover(self, _now, _bound):
+            looks.append(now[0])
+
+        async def due_intentions(self, _now):
+            return ()
+
+    metrics = Metrics()
+    poller = ProactivePoller(
+        _Claims(), None, None, None, lambda: _NOW, tick_seconds=0.001, timeout_seconds=1.0,
+        metrics=metrics, mono=lambda: now[0])
+    task = asyncio.create_task(poller.run(on=lambda: on[0]))
+    try:
+        await asyncio.sleep(0.05)
+        assert looks
+        on[0] = False
+        await asyncio.sleep(0.01)
+        looks.clear()
+        now[0] = 10_000.0
+        await asyncio.sleep(0.05)
+        assert not looks
+        assert _gauge_value(metrics, "nora_proactive_last_tick_age_seconds") == 0
+        on[0] = True
+        await asyncio.sleep(0.05)
+        assert looks
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

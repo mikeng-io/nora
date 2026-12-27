@@ -220,22 +220,17 @@ def rooms(_discord_bridge, allowlist, music_manager, voice_hub, *, records) -> R
     # Announcement destinations belong to room policy because they concern its members. The
     # destination channel need not be a room.
     resolve_music_channel = _music_channel_of(allowlist)
-    # Warn about unreachable announcement destinations. Sidecar configuration gates playback
-    # independently of room policy.
-    for convo in allowlist.rooms():
-        if convo.music_channel is None or _discord_bridge:
-            # Bridge mode: `[speech.tts] sidecars` maps on the BRIDGE, not
-            # here — `voice_guild_ids` is empty by design and this warning
-            # would announce a dead channel that is not dead.
-            continue
-        music_guild, _, _ = convo.primary_id.partition("/")
+    # Warn about unreachable announcement destinations. A bridge has the sidecar map itself, so
+    # `voice_guild_ids` is empty there by design and every channel would look dead.
+    for music_guild, channel in (
+        {} if _discord_bridge else allowlist.music_channels("discord")
+    ).items():
         if music_guild not in voice_guild_ids:
             log.warning(
-                "%s names music_channel %s but guild %s has no audio-controller "
-                "in [speech.tts] sidecars — music cannot play there, so the "
-                "channel will never be announced into",
-                convo.label or convo.primary_id,
-                convo.music_channel,
+                "music_channel %s is set but its guild %s has no audio-controller in "
+                "[speech.tts] sidecars — music cannot play there, so the channel will never be "
+                "announced into",
+                channel,
                 music_guild,
             )
     return RoomsWiring(

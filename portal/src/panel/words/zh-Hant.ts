@@ -167,7 +167,7 @@ export const hant: Said = {
   "did.process.release": "版本發佈",
   "did.process.roster": "成員名單",
   "did.process.service": "服務本身",
-  "did.somebody": "沒有紀錄",
+  "did.atHost": "在 Nora 的主機上",
   "did.fromTo": "由{from}改為{to}",
   "did.unnamed": "做過某件事，但沒有記錄是甚麼",
   "did.outcome.running": "進行中",

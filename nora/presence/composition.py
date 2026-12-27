@@ -4,6 +4,7 @@ authentication failure can look like a quiet circle."""
 
 from __future__ import annotations
 
+import functools
 import logging
 import time
 from collections.abc import AsyncIterator, Sequence
@@ -30,6 +31,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.settings import is_switched_on
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
@@ -203,6 +205,8 @@ def build_collector(
         # lets a later step prove «the collector was healthy for the span».
         health_log=SqlSourceHealthLog(engine, registration=registration),
         managed_accounts=managed_accounts,
+        still_on=(functools.partial(is_switched_on, engine, "presence.enabled")
+                  if cfg.settings.source == "database" else None),
     )
     log.info(
         "presence collector wired: %d circle(s), cadence %.0f-%.0fs, retention %dd",

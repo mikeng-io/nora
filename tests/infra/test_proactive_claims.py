@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.app.loop_nudges import LoopNudges
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
+from nora.domain.lineage import ROW, Lineage, message
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
@@ -23,7 +24,7 @@ from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.domain.acts import ActIdentity
 from tests.fakes import SinkSender
 from tests.infra.test_pass_leftovers import CONTEXT, wiring
-from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
+from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
 from tests.integration.snapshot_rows import REVISE, ROWS
@@ -32,10 +33,14 @@ DUE = AT + timedelta(minutes=2)
 BOUND = 30.0
 
 
+#: What a plan of no room carries that was made in the room `OTHER` is in.
+HEARD = Lineage.of({ROW: (message(f"signal:{OTHER_ROOM}"),)}).to_json()
+
+
 async def seed_due(scenario, graph_id="scheduled", **fields):
     values = {"origin_room": f"signal:{ROOM}", "delivery_mode": "choose_moment", "trigger": {
         "kind": "time", "at": DUE.isoformat(), "zone": "UTC",
-    }, **fields}
+    }, **({"lineage": HEARD} if fields.get("origin_room", ROOM) is None else {}), **fields}
     await intention(scenario, graph_id, **values)
     await publish_due(scenario, graph_id)
     return graph_id

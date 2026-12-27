@@ -62,9 +62,8 @@ class NewStimulus:
     conversation_id: str | None = None
     person_id: str | None = None
     cues: tuple[str, ...] = ()
-    #: A person's reply to her message within `reply_quiet_seconds`
-    #: does not by itself wake Cognition: it waits for the next wake. Recorded
-    #: and consumed like any other stimulus; it never trips a trigger.
+    #: A stimulus that does not by itself wake Cognition: it waits for the next wake.
+    #: Recorded and consumed like any other stimulus; it never trips a trigger.
     waits: bool = False
     due_ms: int | None = None
 

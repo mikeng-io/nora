@@ -19,6 +19,8 @@ CENSUS = {
         "runners._auto_runner": 1, "runners": 1,
     },
     "app/composition_wake.py": {"build_wake": 1},
+    # Holds a chosen model to what it takes; it asks none.
+    "app/model_start.py": {"_specs": 5},
     "app/subagent_wiring.py": {"build_subagent_backend": 1},
     "computer/wire.py": {"browse": 1},
     "conversation/wire.py": {"reactions": 3},

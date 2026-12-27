@@ -42,6 +42,7 @@ from tests.infra.test_retrieval_scope import (
     OTHER_ROOM,
     PERSON,
     ROOM,
+    SPOKEN,
     UNIT,
     write_edge,
 )
@@ -215,7 +216,7 @@ async def test_a_called_pass_carries_the_graph_lesson_and_no_legacy_block(scenar
 
 async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
     access, ctx, row, now = called
-    await intention(scenario, "unit-standing", origin_room=None, asserted_at=now)
+    await intention(scenario, "unit-standing", origin_room=None, lineage=SPOKEN, asserted_at=now)
     await scenario.claim("room-situation", part="situation", asserted_at=now)
     await write_edge(scenario, "room-situation", ROOM_ENTITY, "about")
     assembler, _retrieval = _counted(scenario)
@@ -236,7 +237,7 @@ async def test_called_uses_standing_and_keeps_room_situations(scenario, called):
 
 async def test_called_standing_omits_another_units_intentions(scenario, called):
     access, ctx, row, now = called
-    await intention(scenario, "visible-standing", origin_room=None, asserted_at=now)
+    await intention(scenario, "visible-standing", origin_room=None, lineage=SPOKEN, asserted_at=now)
     await intention(scenario, "unreadable-standing", origin_room=None, asserted_at=now,
                     unit="different-unit")
     assembler, _retrieval = _counted(scenario)
@@ -323,7 +324,7 @@ async def test_a_learned_skill_reaches_a_conversation_only_through_its_catalogue
 async def test_a_belief_that_cites_a_taken_back_stay_does_not_cost_a_reply_its_memory(scenario):
     # Location reaches a prefill only where the room allows it and who is there is looked up.
     scenario.policy = Policy(tuple(
-        replace(room, location=True, persons=None) if room.primary_id == ROOM else room
+        replace(room, location=True) if room.primary_id == ROOM else room
         for room in scenario.policy.rooms()))
     scenario.persons = replace(scenario.persons, life360=(
         Life360Membership(PERSON, "generated-member", "fixture-circle"),

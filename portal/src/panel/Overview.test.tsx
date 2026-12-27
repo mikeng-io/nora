@@ -54,12 +54,12 @@ test.each<[what: string, is: Case, says: string | null, mark: string, rows: numb
 
 /* the page */
 
-test("a Nora of the first release, who has no route for the steps, the connections by themselves and what was changed, says how she is all the same", async () => {
+test("a Nora of the first release, who has no route for the steps and the connections by themselves, says how she is all the same", async () => {
   const { demo } = await import("../api/demo");
   demo.first.set(true);
   await open("overview", { until: ".cp-figures .cp-change" });
   expect([how(), needs()]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["WhatsApp needs you."]]);
-  expect([...main().querySelectorAll(".cp-dash h2")].map((h) => h.textContent)).toEqual(["Connections", "Health", "How busy she was, and what it took", "What she did", "When she is busy", "What it went to", "Groups"]);
+  expect([...main().querySelectorAll(".cp-dash h2")].map((h) => h.textContent)).toEqual(["Connections", "Health", "How busy she was, and what it took", "What she did", "When she is busy", "What it went to", "Groups", "Last changes"]);
   expect(main().querySelector(".unserved, .note")).toBeNull();
   await gone();
   (await import("../api/sample/state")).sampleState.linkedAgain = true;
@@ -203,7 +203,7 @@ test("a part that can't be read says so for itself, and the others stand", async
 });
 
 test("a part that no route tells yet says so for itself", async () => {
-  await open("overview", { real: () => null });
+  await open("overview", { real: (url) => (/\/management\/(passes|pass-counts|usage)$/.test(url.pathname) ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null) });
   expect(card("What she did").textContent).toContain("How much she did can't be shown here yet.");
   expect(figureOf("Cost at list price").textContent).toContain("What it took can't be shown here yet.");
   expect(card("Connections").querySelectorAll(".cp-list li").length).toBeGreaterThan(2);

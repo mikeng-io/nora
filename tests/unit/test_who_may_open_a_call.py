@@ -44,5 +44,5 @@ async def test_a_service_opens_a_pass_only_where_its_registration_names_it(
     parts: Any = None
     service = ServiceRegistration(name="generated", contracts=frozenset({ContractName.VOICE}),
                                   collections=collections)
-    assert await PassLines(parts, parts).route().may_open(
+    assert await PassLines(parts, parts, model="").route().may_open(
         Caller(CallerKind.SERVICE, service=service)) is may

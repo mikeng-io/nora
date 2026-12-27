@@ -47,10 +47,10 @@ from tests.integration.provider_stand_in import (
     CLIENT_ID,
     CLIENT_SECRET,
     ProviderStandIn,
-    free_port,
     provider_certificate,
     provider_stand_in,
 )
+from tests.ports import lease_port
 
 pytestmark = pytest.mark.integration
 
@@ -82,7 +82,7 @@ def _shipped() -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def kratos(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_Kratos]:
-    port, folder = free_port(), tmp_path_factory.mktemp("kratos")
+    port, folder = lease_port(), tmp_path_factory.mktemp("kratos")
     folder.chmod(0o755)  # Kratos runs as its own user, and pytest's own folders are private
     for name in ("identity.schema.json", "kratos.dev.yaml"):
         shutil.copy(ORY / "kratos" / name, folder)

@@ -31,10 +31,10 @@ export function meant(setting: Setting, words: string): boolean {
 /** How a value of a provider stands, where one is chosen: undefined where there is nothing to say of it. */
 export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
 
-/** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `accounts`: whether her connections are for them to see. */
-export function Behaviour({ told, item, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; accounts: boolean }) {
+/** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `may`: whether her settings are for them to see, and `accounts`, whether her connections are. */
+export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; may: boolean; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
-  const read = useQuery(panel.settings), layers = useQuery(panel.layers).data?.payload?.items ?? [], unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
+  const read = useQuery({ ...panel.settings, enabled: may }), layers = useQuery({ ...panel.layers, enabled: may }).data?.payload?.items ?? [], unserved = !may || read.error instanceof Unserved || (!!read.data && !read.data.payload), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
   const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
@@ -66,7 +66,7 @@ export function Behaviour({ told, item, accounts }: { told: Pick<ReturnType<type
         <div>
           {!sought && (!setup || setup.features.length > 0) && <section><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>}
           {unserved && setup && setup.models.length > 0 && <section><h2>{t("manage.nora.models")}</h2><Facts all={setup.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name])} /></section>}
-          {!read.error && !read.data && <Held read={read} what={p("read.settings")} many={6}>{() => null}</Held>}
+          {may && !read.error && !read.data && <Held read={read} what={p("read.settings")} many={6}>{() => null}</Held>}
           {area("thinks")}{area("does")}
         </div>
         <div>

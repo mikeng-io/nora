@@ -7,7 +7,6 @@ landed, and nothing called at all for an effect the bridge does not offer."""
 from __future__ import annotations
 
 import logging
-import socket
 import traceback
 from typing import Any
 
@@ -22,6 +21,7 @@ from nora.platform.telegram.bot_api import (
 )
 from nora.platform.telegram.send import TEXT_LIMIT, TelegramExecutor, split_text
 from nora.testing.telegram_bot_api import FakeBotApi
+from tests.ports import lease_port
 
 TOKEN = "7000000001:GENERATEDfakeTokenValue_0123456789abc"  # noqa: S105 — generated
 GROUP_ID = -1009000000001
@@ -153,11 +153,6 @@ async def test_every_other_effect_is_unsupported_before_any_call(fake, executor,
     assert fake.calls == []
 
 
-def _closed_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
-
 
 def _every_text(exc: BaseException) -> str:
     """Everything an exception can say: its text, its repr, its chain and its traceback."""
@@ -185,7 +180,7 @@ async def test_the_bot_token_never_appears_in_a_failing_request(fake, failure, c
                                                                  aiohttp_server):
     """The Bot API carries the token in the URL path; aiohttp quotes URLs in its errors."""
     caplog.set_level(logging.DEBUG)
-    base = {"refused-connection": f"http://127.0.0.1:{_closed_port()}",
+    base = {"refused-connection": f"http://127.0.0.1:{lease_port()}",
             "redirect-loop": await _redirect_loop(aiohttp_server)}.get(failure, fake.url)
     if failure == "severed-answer":
         fake.drop_next_send = 1

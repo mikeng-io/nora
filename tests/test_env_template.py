@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.config import Config, LLMConfig, load
+from nora.config import Config, LLMConfig, drop_removed_keys, load
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +20,7 @@ _BARE_API_KEY_RE = re.compile(r"\bapi_key\s*=")
 def test_config_example_exists_and_parses():
     data = tomllib.loads((ROOT / "config.example.toml").read_text())
     assert set(data) == {
-        "agent", "cards",
+        "agent", "cards", "settings",
         "content_checks",
         "platforms", "llm", "memory", "store", "media", "route", "presence",
         "analytics", "compute", "computer", "otp",
@@ -144,7 +144,9 @@ def _load_live_or_skip() -> dict[str, object]:
             "(#321): config.toml is gitignored in every worktree and CI, and "
             "the deploy checkout is off-limits for verification."
         )
-    return _flatten(tomllib.loads(path.read_text()))
+    live = tomllib.loads(path.read_text())
+    drop_removed_keys(live)  # the loader ignores them, so the template need not declare them
+    return _flatten(live)
 
 
 # Keys whose VALUES legitimately differ, with the reason. Everything else must
@@ -248,9 +250,6 @@ _MAY_DIFFER = {
     # reaches the bridge at host.docker.internal:19826; a fresh copy has no
     # reason to inherit that, so the template ships the loopback default.
     "social.bridge_url",
-    # A tuned value, not a universal default -- 0.0 in the template is deliberately "off
-    # until you choose a fade length", not a measurement this deployment drifted from.
-    "music.crossfade_seconds",
     # ON in this deployment (operator's own instruction) -- OFF in the template like every
     # other opt-in above.
     "music.autoplay_enabled",

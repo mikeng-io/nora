@@ -42,12 +42,14 @@ from nora.calls.app.pass_stream import (
     RequestState,
     Said,
     Seen,
+    Spent,
     StopLine,
     Unseen,
 )
 from nora.config_live_call import CALL_HOST_LINE
 from nora.domain.api import Caller, CallerKind
 from nora.domain.room_hold import HoldLost
+from nora.domain.usage import Measured
 from nora.engagement.live import CallRefused, LiveCall, LivePasses, Opening
 from nora.web.v1 import Carry, LineRoute, MayOpen
 
@@ -107,11 +109,13 @@ def closed_route() -> LineRoute:
 
 class PassLines:
     """Holds one live pass for each open line. `watching` makes what recognises who is in view for
-    a unit and its caller; None while nobody is recognised in a call."""
+    a unit and its caller; None while nobody is recognised in a call. `model` is the one that
+    speaks."""
 
-    def __init__(self, passes: LivePasses, requests: CallRequests, *,
+    def __init__(self, passes: LivePasses, requests: CallRequests, *, model: str,
                  watching: Callable[[str, str], Watching] | None = None) -> None:
         self._passes, self._requests, self._watching = passes, requests, watching
+        self._model = model
 
     def route(self) -> LineRoute:
         async def may_open(caller: Caller) -> bool:
@@ -136,8 +140,10 @@ class PassLines:
             await line.send_str(Refused(reason=refused.reason).model_dump_json())
             return
         failed: str | None = "cut_off"
+        usage = Measured("calling", self._model)
+        talk = _Conversation(self, call, line)
         try:
-            await call.hold.run(_Conversation(self, call, line).run(
+            await call.hold.run(talk.run(
                 opening, None if self._watching is None
                 else self._watching(call.unit, call.person_id)))
             if line.close_code == WSCloseCode.OK or call.replaced:
@@ -145,6 +151,10 @@ class PassLines:
         except HoldLost:
             log.warning("a call lost its hold")
         finally:
+            usage.tell(input=talk.heard, output=talk.spoken)
+            if failed is not None:
+                usage.refused()
+            usage.end()
             await asyncio.shield(self._passes.end(call, failed=failed))
             if not line.closed:
                 await line.send_str(PassEnded(
@@ -157,6 +167,9 @@ class _Conversation:
         self._numbers: dict[str, int] = {}
         self._beside: set[asyncio.Task[None]] = set()
         self._watching: Watching | None = None
+        #: The tokens her model says it took and gave; None until it says so.
+        self.heard: int | None = None
+        self.spoken: int | None = None
 
     async def run(self, opening: Opening, watching: Watching | None) -> None:
         self._watching = watching
@@ -198,6 +211,11 @@ class _Conversation:
             case LookUp():
                 self._start(self._look(told), LookAnswer(
                     id=told.id, outcome="unavailable", said=unmade().said, words=[]))
+            case Spent():
+                if told.input_tokens is not None:
+                    self.heard = (self.heard or 0) + told.input_tokens
+                if told.output_tokens is not None:
+                    self.spoken = (self.spoken or 0) + told.output_tokens
             case DropLook():
                 self._call.drop_look(told.id)
             case Request():

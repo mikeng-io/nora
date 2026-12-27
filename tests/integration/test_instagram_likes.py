@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import TestServer, unused_port
+from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -29,6 +29,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.social.wire import clients
 from nora.testing import FakeRecordedSocialItems, InMemoryActStore
+from tests.ports import lease_port
 
 _AUTH, _SECRET, _WRITE = "generated-write-token", "generated-secret", "generated-instagram-token"
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "instagram_bridge"
@@ -265,7 +266,7 @@ async def test_a_write_bridge_that_cannot_be_asked_is_not_a_halt(
             monkeypatch.setenv("NORA_SOCIAL_WRITE_TOKEN", "generated-other-token")
             nora = _Nora(nora.url, example_config)
         else:
-            nora = _Nora(f"http://127.0.0.1:{unused_port()}", example_config)
+            nora = _Nora(f"http://127.0.0.1:{lease_port()}", example_config)
         answer = await nora.turn(_said(f"like {_LINK}"))(link=_LINK)
     assert (answer["status"], answer["reason"]) == ("unavailable", "unavailable")
     assert "stopped" not in answer["note"]

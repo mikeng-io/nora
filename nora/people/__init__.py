@@ -96,6 +96,7 @@ from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
 from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
+from nora.people.app.management_reach import Reach as Reach
 from nora.people.app.management_reach import looks_after_primary as looks_after_primary
 from nora.people.app.management_reach import read_by_management as read_by_management
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
@@ -112,6 +113,8 @@ from nora.people.app.proofs import OwnProofs as OwnProofs
 from nora.people.app.provider_sign_in import ProviderSignIn as ProviderSignIn
 from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
+from nora.people.app.registry_compare import registry_differences as registry_differences
+from nora.people.app.registry_import import import_registry as import_registry
 from nora.people.app.replaced_sessions import ReplacedSessions as ReplacedSessions
 from nora.people.app.room_invocation import (
     Clarify as Clarify,

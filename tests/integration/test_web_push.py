@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from nora.conversation import WebPush
 from nora.infra.push_keys import load_private_key, new_key_pair
 from tests.integration.tls import server_and_trust
+from tests.ports import lease_port
 
 CONTACT = "https://portal.example"
 HOST = "push.invalid"
@@ -162,9 +163,7 @@ async def test_a_proxy_named_in_the_environment_is_not_used(
 
 async def test_a_service_nobody_reaches_is_away(service: _Service) -> None:
     push, _ = _push(service)
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
+    port = lease_port()
     assert await push.ring(f"https://{HOST}:{port}/send/device") == "away"
 
 

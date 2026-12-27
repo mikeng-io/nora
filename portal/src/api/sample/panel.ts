@@ -1,7 +1,7 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Changed, type Counts, type Deed, type Length, type Narrowed, type PassCounts, type PassItem, type Span, type Split, type Step, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type Span, type Split, type Step, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { changesMade, GROUPS } from "./record";
 
@@ -41,14 +41,15 @@ const passed = () => did().flatMap(({ id, at, group, told }): PassItem[] => (typ
 const acted = () => did().flatMap(({ id, at, group, told }): Act[] => (typeof told === "string" ? [{ id, what: "act", at, kind: "act", group, outcome: "done", act: told }] : []));
 const LONG = 25;
 /** One page of what is left of a list, newest first. */
-function narrow<T extends Deed | Changed>(all: T[], { unit, kind, outcome, date, by }: Narrowed, cursor: string | null) {
-  const left = all.filter((d) => (!unit || d.group?.id === unit) && (!kind || d.kind === kind) && (!outcome || d.outcome === outcome) && (!date || dateOfDay(calendarDay(Date.parse(d.at))) === date) && (!by || (d.what === "change" && d.by?.id === by)));
+function narrow<T extends { id: string; at: string; kind?: string | null; group?: { id: string } | null; outcome?: string }>(all: T[], { unit, kind, outcome, date }: Narrowed, cursor: string | null) {
+  const left = all.filter((d) => (!unit || d.group?.id === unit) && (!kind || d.kind === kind) && (!outcome || d.outcome === outcome) && (!date || dateOfDay(calendarDay(Date.parse(d.at))) === date));
   const from = left.findIndex((d) => d.id === cursor) + 1, items = left.slice(from, from + LONG);
   return { items, complete: true, next_cursor: from + LONG < left.length ? items.at(-1)!.id : null };
 }
 export const passes = (narrowed: Narrowed, cursor: string | null) => { const page = narrow(passed().map(toPass), narrowed, cursor); return { ...page, items: page.items.map((x) => x.of) }; };
 export const acts = (narrowed: Narrowed, cursor: string | null) => narrow(acted(), narrowed, cursor);
-export const changed = (narrowed: Narrowed, cursor: string | null) => narrow(changesMade(), narrowed, cursor);
+/** Nora takes no filter for these. */
+export const changed = (cursor: string | null) => narrow(changesMade(), {}, cursor);
 
 /* what it took */
 

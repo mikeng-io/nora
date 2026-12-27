@@ -15,6 +15,7 @@ from nora.app.composition_lesson_check import reviser_client
 from nora.app.composition_models import lane
 from nora.app.operator_plan import beside
 from nora.app.revise_cli import more_than_none
+from nora.app.usage import operator_usage
 from nora.config import Config
 from nora.infra.sql.engine import create_readonly_sql_engine
 
@@ -45,13 +46,15 @@ def new_files(plan: Path) -> Path | None:
 
 @asynccontextmanager
 async def asking(cfg: Config, url: str) -> AsyncIterator[tuple[AsyncEngine, Any]]:
-    """The memory, to be read only, and the reflection's model."""
+    """The memory, to be read only, and the reflection's model, whose calls are recorded."""
     wiring, engine = lane(cfg), create_readonly_sql_engine(url)
     connection = wiring.model_client_for("dreamer")
     try:
-        yield engine, reviser_client(
-            cfg, connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
-            temperature=wiring.tier.temperature, timeout_seconds=wiring.tier.timeout_seconds)
+        async with operator_usage(url):
+            yield engine, reviser_client(
+                cfg, connection, model=wiring.route_model("dreamer", cfg.dreamer_model()),
+                temperature=wiring.tier.temperature,
+                timeout_seconds=wiring.tier.timeout_seconds)
     finally:
         if (close := getattr(connection, "close", None)) is not None:
             await close()

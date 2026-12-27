@@ -7,7 +7,6 @@ from __future__ import annotations
 import gzip
 import io
 import struct
-import time
 import zipfile
 
 import pytest
@@ -25,6 +24,7 @@ from nora.infra.external_files.text import (
 from nora.infra.google.auth import GoogleCredentials
 from nora.obs.metrics import Metrics
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
+from tests.fakes import ends
 
 S = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
 R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
@@ -236,11 +236,10 @@ def _nested_docx(n: int) -> bytes:
 
 
 def test_nesting_past_the_depth_cap_is_refused():
-    """Tables in tables 20,000 deep: refused at the start tag that passes the
+    """Tables in tables 200,000 deep: refused at the start tag that passes the
     cap, before any of it is walked."""
-    started = time.monotonic()
-    _refused(lambda: docx_text(_nested_docx(20_000), 10_000_000), NOT_TEXT)
-    assert time.monotonic() - started < 5
+    with ends():
+        _refused(lambda: docx_text(_nested_docx(200_000), 100_000_000), NOT_TEXT)
 
 
 def test_nesting_inside_the_cap_still_reads():

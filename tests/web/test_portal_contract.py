@@ -81,7 +81,8 @@ class _AllOfVoice(_StandIn):
 def _private_contract() -> str:
     s = _AllOfVoice()
     return rendered(build_contract_document(
-        private_routes(s), operations=private_operations(s), line=PassLines(s, s).route()))
+        private_routes(s), operations=private_operations(s),
+        line=PassLines(s, s, model="").route()))
 
 
 def _controller_contract() -> str:

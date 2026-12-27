@@ -21,6 +21,8 @@ from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import add_persons_subcommand
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.price_cli import add_price_subcommand
+from nora.app.registry_cli import add_registry_subcommand
 from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
@@ -74,14 +76,14 @@ def add_subcommands(
     parent: argparse.ArgumentParser,
 ) -> None:
     """Register commands on the daemon parser while preserving its global configuration option."""
-    groups = subparsers.add_parser(
-        "groups", parents=[parent],
+    groups = subparsers.add_parser("groups", parents=[parent],
         help="every group signal-cli knows, with its id and policy verdict",
     )
     groups.set_defaults(func=cmd_groups)
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
+    add_registry_subcommand(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -194,15 +196,14 @@ def add_subcommands(
              "(written to assess_report unless --no-record)",
     )
     run_nightly.add_argument(
-        "--no-record", action="store_true",
-        help="print the report without writing it",
-    )
+        "--no-record", action="store_true", help="print the report without writing it")
     run_nightly.set_defaults(func=cmd_assess_run_nightly)
 
     # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
     # config_cli.py for the atomic-write and double-validation guarantees.
     config_cli.add_config_subcommands(subparsers, parent)
     _add_get_subcommand(subparsers, parent)
+    add_price_subcommand(subparsers, parent, _config, _database_url)
     # OAuth bootstrap writers; current chains remain in state/.
     xai_login = subparsers.add_parser(
         "xai-login", parents=[parent],
@@ -268,7 +269,7 @@ def add_migrate_subcommand(
 
 async def cmd_migrate(args: argparse.Namespace) -> int:
     """Run the migrations a start would run, under the same lock."""
-    url = _database_url(_config(args))
+    url = _database_url(_config(args, reads_settings=False))
     try:
         await asyncio.to_thread(run_migrations, url)
     except Exception as exc:  # a message, never a traceback
@@ -329,9 +330,9 @@ async def execute(args: argparse.Namespace) -> int:
         return 1
 
 
-def _config(args: argparse.Namespace) -> Config:
+def _config(args: argparse.Namespace, *, reads_settings: bool = True) -> Config:
     try:
-        return load(Path(args.config), require_secrets=False)
+        return load(Path(args.config), require_secrets=False, reads_settings=reads_settings)
     except ConfigError as exc:
         raise CliError(str(exc)) from exc
 

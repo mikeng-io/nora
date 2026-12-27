@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { at, button, choose, main, open, press, rows, sees } from "./inTest";
+import { at, button, choose, gone, main, open, press, rows, sees } from "./inTest";
 
 test("an empty page of a list that goes on is passed over", async () => {
   const sample = await import("../api/sample/panel"), { passes } = sample;
@@ -14,10 +14,29 @@ test("a change of who looks after something names it", async () => {
   await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toContain("Theo now looks after Book circle"));
 });
 
+test("Nora is asked to narrow what she did, and what was changed is narrowed here, for she has no filter for it", async () => {
+  const asked: string[] = [], real = (url: URL) => { if (/passes|configuration-changes/.test(url.pathname)) asked.push(url.pathname.split("/").at(-1)! + url.search); return null; };
+  await open("activity", { real, search: { kind: "reflection", group: "place-books", outcome: "done", day: "2026-12-27" } });
+  expect(asked.sort()).toEqual(["configuration-changes", "passes?unit=place-books&kind=reflection&outcome=done&date=2026-12-27"]);
+  // No setting belongs to a group, so none of them is among what was changed in this one.
+  await gone();
+  await open("activity", { real, search: { kind: "change", group: "place-books" } });
+  expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toEqual(["Theo now looks after Book circle"]);
+});
+
+test("beyond the day that is asked for no older changes are read", async () => {
+  const all = (await import("../api/sample/record")).changesMade(), pages: (string | null)[] = [];
+  const page = (items: unknown[], next_cursor: string | null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items, order: "at desc", complete: true, next_cursor } }));
+  const { dateOfDay, calendarDay } = await import("../time"), day = dateOfDay(calendarDay(Date.parse(all[3]!.at)));
+  await open("activity", { search: { kind: "change", day }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); pages.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 6), "six") : page(all.slice(6), null); } });
+  await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toContain("New version8.0.31 to 8.1.0"));
+  expect([pages.includes("six"), button(main(), "Show earlier")]).toEqual([false, undefined]);
+});
+
 test("what she did and what was changed are one list, newest first, and nothing is missing where one of the two goes on", async () => {
   await open("activity");
   const times = () => rows().map((r) => Date.parse(r.querySelector("time")!.dateTime));
-  const { passes, acts, changed } = await import("../api/sample/panel"), first = passes({}, null).items.map((r) => Date.parse(r.began_at)), whole = [...first, ...[...acts({}, null).items, ...changed({}, null).items].map((r) => Date.parse(r.at))];
+  const { passes, acts, changed } = await import("../api/sample/panel"), first = passes({}, null).items.map((r) => Date.parse(r.began_at)), whole = [...first, ...[...acts({}, null).items, ...changed(null).items].map((r) => Date.parse(r.at))];
   expect(times()).toEqual([...times()].sort((a, b) => b - a));
   // A change that is older than the last thing she did that was read waits until the rest was read too.
   const last = Math.min(...first);

@@ -10,8 +10,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-# Use the domain's closed vocabularies for SQL checks so writers and storage reject the
-# same unknown values.
+# SQL checks use the domain's closed vocabularies, so writers and storage refuse the same values.
 from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
@@ -133,9 +132,11 @@ from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
+from nora.infra.sql.schema_registry import RESOURCE as RESOURCE
 from nora.infra.sql.schema_source_health import SOURCE_HEALTH as SOURCE_HEALTH
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE
+from nora.infra.sql.schema_usage import MODEL_CALL as MODEL_CALL
 
 #: Qwen3-VL-Embedding-2B's width, and the leading slice the HNSW index holds
 #: (migration 0106 spells both).
@@ -2278,9 +2279,8 @@ TURN_VERDICT = sa.Table(
     sa.Column("tag_id", sa.Text, primary_key=True),
     sa.Column("conversation_id", sa.Text, nullable=False),
     sa.Column("grounded", sa.Boolean, nullable=False),
-    # Model-authored, and capped in BOTH places like every other injected or
-    # re-read model text in this schema: the domain type refuses before the
-    # sink, the CHECK refuses whatever bypasses the type.
+    # Model-authored, so capped twice: the domain type refuses before the sink, the CHECK
+    # refuses whatever bypasses the type.
     sa.Column("unsupported", pg.ARRAY(sa.Text), nullable=False,
               server_default=sa.text("'{}'")),
     sa.Column("created_at", sa.BigInteger, nullable=False),
@@ -3019,7 +3019,8 @@ IDX_CONFIG_REVISION_FILE_LOADED = sa.Index(
     CONFIG_REVISION.c.file, CONFIG_REVISION.c.loaded_at,
 )
 
-# Bind each process start to its code version, including packaged skills.
+# Bind each process start to its code version, including packaged skills, and to the declared
+# settings it ran with, by name: NULL where it did not say.
 DEPLOY_REVISION = sa.Table(
     "deploy_revision",
     METADATA,
@@ -3027,11 +3028,10 @@ DEPLOY_REVISION = sa.Table(
     sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("manifest_status", sa.Text, nullable=False),
     sa.Column("version", sa.Text, nullable=True),
-    sa.Column("git_sha", sa.Text, nullable=True),
-    sa.Column("built_at", sa.Text, nullable=True),
+    sa.Column("git_sha", sa.Text, nullable=True), sa.Column("built_at", sa.Text, nullable=True),
     sa.Column("image_id", sa.Text, nullable=True),
-    sa.Column("hostname", sa.Text, nullable=False, server_default=""),
-    _recorded_at(),
+    sa.Column("hostname", sa.Text, nullable=False, server_default=""), _recorded_at(),
+    sa.Column("settings", pg.JSONB(none_as_null=True), nullable=True),
     sa.CheckConstraint(
         "manifest_status IN ('ok', 'absent', 'unreadable')",
         name="deploy_revision_manifest_status_check",

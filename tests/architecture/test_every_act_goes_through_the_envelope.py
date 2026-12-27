@@ -368,7 +368,7 @@ KNOWN_CALLS = {
                                            "device_flow_login session.post f'{accounts}/deviceauth/usercode'": 1,
                                            "device_flow_login session.post f'{base}/oauth/token'": 1},
  'infra/image_gen/vertex_adapter.py': {'VertexImageGenerator.generate client.stream': 1},
- 'infra/image_gen/xai_adapter.py': {'XaiImageGenerator.generate session.post url': 1},
+ 'infra/image_gen/xai_adapter.py': {'XaiImageGenerator._ask session.post url': 1},
  'infra/image_gen/xai_oauth.py': {'XaiOAuth._exchange session.post self._token_endpoint': 1,
                                   'device_flow_login session.post device_code_url': 1,
                                   'device_flow_login session.post token_endpoint': 1},
@@ -392,6 +392,9 @@ KNOWN_CALLS = {
  'infra/speech.py': {'SenseVoiceTranscriber.transcribe session.post self._url': 1},
  'infra/sql/activity.py': {'SqlActivityStore.retire_unlinked sa.delete HEAD': 1},
  'infra/sql/aggregate_writes.py': {'AggregateWrites.discard_rows sa.delete table': 1},
+ # A sealed credential of Nora's own store is replaced or removed, with its record, in one transaction.
+ 'infra/sql/credentials.py': {'CredentialCustody.replace_credential sa.delete CREDENTIAL': 1,
+                              'CredentialCustody.remove_credential sa.delete CREDENTIAL': 1},
  # A change notice is queued on the document write's own transaction, part of that act.
  'infra/sql/compute_jobs.py': {'SqlComputeJobStore.release sa.delete COMPUTE_JOB_LEASE': 1,
                               'SqlComputeJobStore.mark sa.delete COMPUTE_JOB_LEASE': 1,
@@ -439,10 +442,13 @@ KNOWN_CALLS = {
                                'PresenceStore.replace_places publish': 1},
  # A nudge is no act: it ends a loop's pause and says only that recorded work waits.
  'domain/work_nudges.py': {'send_nudge nudges.send': 1},
+ # The one write of the resource registry: it records its operation in the same transaction.
+ 'infra/sql/registry_rows.py': {'SqlRegistryTransaction.write_registry sa.delete table': 1},
  # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
+ 'infra/sql/settings.py': {'put_setting sa.delete SETTING': 1},
  'infra/sql/spoken_lines.py': {'settle_line_in publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
  # So are a link request's, on the write of each step.
@@ -456,6 +462,8 @@ KNOWN_CALLS = {
                           'SqlStimulusStore.retract sa.delete STIMULUS_PENDING': 1,
                           'SqlStimulusStore.retract_self sa.delete STIMULUS_PENDING': 1},
  'infra/sql/tag_debounce.py': {'SqlTagDebounceStore.prune_before sa.delete TAG_DEBOUNCE_STATE': 1},
+ 'infra/sql/usage.py': {'SqlUsage.prune_all sa.delete MODEL_CALL': 1,
+                        'SqlUsage.unset_price sa.delete MODEL_PRICE': 1},
  'infra/transit/catalogue.py': {'get_text session.post url': 1},
  'infra/tts.py': {"MiniMaxTtsSpeaker._attempt client.post host + '/v1/t2a_v2'": 1},
  'infra/tts_vertex.py': {'VertexTtsSpeaker.speak client.stream': 1},

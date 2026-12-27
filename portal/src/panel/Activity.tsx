@@ -80,18 +80,20 @@ export function ActivityPage({ places }: { places: Place[] }) {
 
 /** Whoever changed something, as far as the newest changes name them. */
 function useWhom() {
-  const { data } = useInfiniteQuery(panel.changed({})), who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ by }) => (by ? [[by.id, by.name] as const] : [])));
+  const { data } = useInfiniteQuery(panel.changed({})), who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ by }) => (by ? [[by.id, nameOf(by)] as const] : [])));
   return [...who].map(([value, label]) => ({ value, label }));
 }
 
 const MARKS: Record<NonNullable<Pass["kind"]> | Act["act"], LucideIcon> = { answer: MessageCircle, reflection: Moon, own: Sparkles, document_made: FileText, document_revised: PenLine, picture_made: Image, followed: UserPlus, liked: Heart };
 /** What it was, in a word or two. How it ended stands beside it, and is not said here too. */
 const called = (row: Deed) => (row.what === "act" ? p(`did.${row.act}`) : row.kind === null ? p("did.unnamed") : p(`did.${row.kind}`));
-export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.somebody"));
+export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.atHost"));
 
+/** The setting that was changed, while this release still has it. */
+const useSetting = (id: string | null) => useQuery({ ...panel.settings, refetchOnMount: false, enabled: !!id }).data?.payload?.items.find((s) => s.id === id);
 /** A change by what was changed, called as its own page calls it. */
 export function ChangeLine({ of: { change, subject, group, name: said }, called: name = "Nora" }: { of: Changed; called?: string }) {
-  const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
+  const one = useSetting(change === "setting" ? subject : null);
   if (change === "version") return <>{p("change.version")}</>;
   const way = ["connected", "disconnected", "paused", "resumed"].includes(change) || change.startsWith("credential");
   const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? (said ?? platformName(subject)) : (said ?? subject);
@@ -99,7 +101,7 @@ export function ChangeLine({ of: { change, subject, group, name: said }, called:
 }
 /** From what to what, in the words of what was changed. */
 function useFromTo({ change, subject, before, after }: Changed) {
-  const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
+  const one = useSetting(change === "setting" ? subject : null);
   // Of a setting nothing stored means that the default holds. Of the rest it was not told.
   if (before === after || (change !== "setting" && (before === null || after === null))) return null;
   const say = (v: Value | null) => (v === null ? p("set.default") : valued(v, one ? declared(one) : { name: subject, about: "", choices: {}, unit: null }));

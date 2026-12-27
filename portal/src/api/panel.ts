@@ -1,68 +1,30 @@
-// What the control panel reads and asks for that Nora's API does not serve yet, typed as its pages use it (docs/design/web/control-panel.md). Like ./proposed.ts it is a
-// proposal, answered from the sample alone: with Nora herself asked, each says that no route serves it. When a route merges, its read or operation here takes the
+// What the control panel reads and asks for (docs/design/web/control-panel.md): what Nora serves, by her contract, and what no route serves yet. The latter is typed as its pages use it and
+// is, like ./proposed.ts, a proposal answered from the sample alone: with Nora herself asked, each says that no route serves it. When a route merges, its read or operation here takes the
 // generated types, and where they differ from this file they are right.
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
-import type { Language } from "../i18n";
-import { Unavailable, Unserved } from "./client";
+import { calendarDay, dateOfDay } from "../time";
+import { api, read, Unavailable, Unserved, type Schemas } from "./client";
 import { answered, demo, sampled } from "./demo";
 import type { Person, Read, Whole } from "./proposed";
 
 
-/* ───── settings: management/settings and doctrine-layers of feat/settings-operations, for manage settings ───── */
+/* ───── settings, for manage settings ───── */
 
-/** One value of one type. */
-export type Value = string | number | boolean;
-/** What a setting is called, what it does in a sentence, what its choices are called and in what it is counted, in the words of its declaration. A choice without a word is shown as it is. */
-export type Declared = { name: string; about: string; choices: Record<string, string>; unit: string | null };
 /** One declared choice of how she behaves. The form on the page is drawn from this alone, so one that is new needs nothing here. */
-export type Setting = {
-  /** Its name in the declaration, such as `llm.reasoning_effort`. */
-  id: string;
-  /** Under which question it stands: how she thinks, what she may do, when she speaks unasked, what she keeps. */
-  area: "thinks" | "does" | "speaks" | "keeps";
-  /** In each language the portal has. */
-  words: Record<Language, Declared>;
-  kind: "text" | "number" | "flag";
-  /** Every value it takes, in the order they are offered in, or null where any that fits will do. */
-  choices: string[] | null;
-  /** The least and the most a number may be, both allowed, and null where there is no bound. */
-  least: number | null; most: number | null;
-  /** Whether a number has to be a whole one. */
-  whole: boolean;
-  /** What is set, or the default where nothing is. Null: it has none and must be set. */
-  value: Value | null;
-  /** Whether nothing is set, so that the default holds. */
-  standard: boolean;
-  /** The default. Null: there is none, and it can't be set back. */
-  default: Value | null;
-  /** When a change of it counts. */
-  applies: "at_once" | "next_start";
-  /** What runs now, where that is another until the next start. */
-  runs: Value | null;
-  /** Whether it is known what runs: not until a Nora that records it has started, and never of one that other processes read too. */
-  runs_known: boolean;
-  /** The processes beside her own whose work goes by it, each from its own start. */
-  readers: ("position_collector" | "public_door")[];
-  /** What is stored and does not hold, because this release does not allow it. `value` holds instead, and a change names this one as `seen`. */
-  ignored: Value | null;
-  /** What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may. The page says so before. */
-  more: "costs" | "reaches" | "keeps" | null;
-  /** Whether the host's file holds it, so that it is here to read and is changed there. */
-  at_host: boolean;
-  /** When what is set was set, and by whom. Null while the default or the host's file holds, and nobody is named where it was done at the host. */
-  changed_at: string | null; changed_by: Person | null;
-};
+export type Setting = Schemas["SettingItem"];
+/** One value of one type. */
+export type Value = NonNullable<Setting["value"]>;
+/** What a setting is called, what it does in a sentence, what its choices are called and in what it is counted, in the words of its declaration. A choice without a word is shown as it is. */
+export type Declared = Schemas["SettingWords"];
 /** Which version of one layer of her doctrine runs, and nothing of what it says. */
-export type DoctrineLayer = { id: "character" | "law" | "practice"; version: string; /** When she loaded her doctrine last. */ since: string };
+export type DoctrineLayer = Schemas["DoctrineLayerItem"];
 
 /** Sets one. `seen` is what the page showed as stored, null where nothing was. Another there now refuses it. Its answer may be `pending`: she has noted it and may still refuse it. */
-export type SetSetting = { kind: "set_setting"; subject: string; value: Value; seen: Value | null };
+export type SetSetting = Omit<Schemas["setting_operations.set_setting"], "id">;
 /** Sets one back to its default. */
-export type UnsetSetting = { kind: "unset_setting"; subject: string; seen: Value };
-/** What comes back of either. `reason`: `no_such_setting`; `stale_revision`, changed since, with what is set now in `current`; `not_allowed`, a value it does not take;
-    `clash`, with it the settings break a rule, told in `rule` by language where anybody has words for it; `no_credential`, a start with it would lack one; `in_file`, the host's file still gives `names` another value; `at_host`, that file holds them all;
-    `not_carried_out`, Nora did not take it in time and never will. `names` are the settings it is about. */
-export type SettingChanged = { reason?: string | null; names?: string[]; rule?: Record<Language, string> | null; current?: Value | null };
+export type UnsetSetting = Omit<Schemas["setting_operations.unset_setting"], "id">;
+/** What comes back of either: why nothing was changed, the settings that is about, the rule they break and what is set now. */
+export type SettingChanged = Partial<Pick<Schemas["SettingOperationItem"], "reason" | "names" | "rule" | "current">>;
 
 /* ───── connections: management/connections and its operations of feat/connections at 60ec3ca846, for manage credentials ───── */
 
@@ -223,18 +185,11 @@ export type SetUpSessionAsked = { secret: string; ceremony: string; credential: 
 
 /* ───── what she did and what it took ───── */
 
-export type Outcome = "done" | "silent" | "failed" | "running" | "unknown";
+export type Outcome = PassItem["outcome"];
 export type Tokens = { input: number | null; cached: number | null; output: number | null };
 type Group = { id: string; name: string | null };
-/** One pass of *management* `passes`, as nora#2010 answers it. It tells nobody's words and nobody's name, and one of a private room has no row. */
-export type PassItem = {
-  id: string; began_at: string; seconds: number; unit: string; unit_name: string; occasion: "called" | "proactive" | "wake" | "review" | null; rule: string | null; outcome: Outcome;
-  /** What kind it was, by what woke her. Null where the record does not say. */
-  kind: "answer" | "reflection" | "own" | null;
-  /** `name` as it was asked for, and which one answered, where the provider said so. */
-  models: { name: string; served_model: string | null; calls: number; input_tokens: number | null; output_tokens: number | null }[]; tools: string[];
-  sent: "arrived" | "partly" | "not_arrived" | "uncertain" | null; trace_id: string | null;
-};
+/** One pass. It tells nobody's words and nobody's name, and one of a private room has no row. */
+export type PassItem = Schemas["PassItem"];
 /** PROPOSED: GET management/passes/{id}, all that the record tells of one: the same, and each thing it did in its order. Never a word, an argument or a result. */
 export type PassWhole = PassItem & {
   /** Each call of a model: for which job, which one answered, how long, how it ended and what it took. */
@@ -249,33 +204,36 @@ export type PassWhole = PassItem & {
 /** The same as the list of what she did has it. */
 export type Pass = { id: string; what: "pass"; at: string; kind: PassItem["kind"]; group: Group; outcome: Outcome; of: PassItem };
 export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of.began_at, kind: of.kind, group: { id: of.unit, name: of.unit_name }, outcome: of.outcome, of });
-/** One act that stands by itself. */
+/** PROPOSED: one act that stands by itself. */
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
-/** GET management/configuration-changes, of feat/settings-operations for settings alone. PROPOSED: the rest of it, and an address for one, /{id}. One change of a setting, a connection, a price or a resource, or of who looks after her. `by` is null where a process made it. The list and the one are the same. */
-export type Changed = {
-  id: string; what: "change"; at: string; kind: "change"; group: Group | null; outcome: Outcome; by: Person | null; process: "release" | "roster" | "service" | null;
-  change: "setting" | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "price" | "manager_given" | "manager_taken" | "version";
-  /** What was changed, by its id and by its name then, and from what to what where that is no secret. Null is not set, or not told. */
-  subject: string; name: string | null; before: Value | null; after: Value | null;
+/** One change of how she is set up. Nora tells those of settings. PROPOSED: the rest of it, and an address for one, /{id}: a change of a connection, a price or a resource, or of who looks after her. The list and the one are the same. */
+export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "change"> & {
+  change: Schemas["ConfigurationChangeItem"]["change"] | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "price" | "manager_given" | "manager_taken" | "version";
+} & Partial<{
+  group: Group | null; outcome: Outcome;
+  /** What made it, where that was nobody. */
+  process: "release" | "roster" | "service" | null;
+  /** What was changed, by its name then. */
+  name: string | null;
   /** Which part of it, such as `tools` of a room. */
   field: string | null;
   /** Why it failed, by the operation's own word. */
   reason: string | null;
-};
-/** By what the lists are narrowed, by the names of nora#2010. A page of one that is narrowed may be empty and the list go on all the same. `by` is asked of changes alone. */
+}>;
+/** The same as the list of what she did has it. A setting belongs to no group, and one that was refused changed nothing and has no row. */
+export type Changed = Required<ConfigurationChange> & { what: "change"; kind: "change" };
+export const toChanged = (of: ConfigurationChange): Changed => ({ what: "change", kind: "change", group: null, outcome: "done", process: null, name: null, field: null, reason: null, ...of });
+/** By what the lists are narrowed, by the names Nora takes. A page of one that is narrowed may be empty and the list go on all the same. `by` is asked of changes alone. */
 export type Narrowed = { unit?: string; kind?: NonNullable<Deed["kind"]>; outcome?: Outcome; date?: string; by?: string };
 type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };
 
 export const SPLITS = ["job", "model", "unit", "day"] as const;
 export type Split = (typeof SPLITS)[number];
-/** What the calls of one day, unit, job or model took, as *management* `usage` of nora#2010 answers it. Its `value` is null for the one sum of what belongs to no unit, which is told once the month is over. */
-export type UsageItem = {
-  id: string; /** The month or the days that were asked for, and null for the other. */ month: string | null; days: Length | null; grouping: Split; value: string | null; name: string | null; calls: number; failed_calls: number; input_tokens: number; cached_tokens: number; output_tokens: number;
-  calls_without_tokens: number; /** Those of which only the model asked for is known. */ calls_without_served_model: number; calls_without_price: number; costs: Cost[];
-};
+/** What the calls of one day, unit, job or model took. Its `value` is null for the one sum of what belongs to no unit, which is told once the month is over. */
+export type UsageItem = Schemas["UsageItem"];
 /** What calls cost in one currency and from one kind of price: the makers' public list prices, or what was set for this instance. One currency may so stand twice. */
-export type Cost = { currency: string; amount: string; list_price: boolean };
+export type Cost = Schemas["Cost"];
 /** Of when usage is asked: a month, or the last days, today among them, of which `day` tells as many before as well. A day without calls has no row. What belongs to no unit is never told by days, so by them no answer is complete, and nothing has failed by that. */
 export type Span = string | Length;
 /** PROPOSED: GET management/prices, what a million tokens of each model cost that was used or priced. Decimal numbers as text. */
@@ -308,30 +266,16 @@ export type Did = (typeof DID)[number];
 export type Counts = Record<Did, number>;
 export const LENGTHS = [14, 30] as const;
 export type Length = (typeof LENGTHS)[number];
-/** *management* `pass-counts?days=14|30` of nora#2010, one item, for whoever may manage settings. Passes of units alone: none of a private room is in any number, and nobody's name. Days and hours are of Nora's timezone. */
-export type PassCounts = {
-  id: string;
-  /** Each day of twice as many as were asked for, oldest first and today last, so that the page can compare. One before her record began has no row. `middle_seconds`: the median time of that day's answers, null where there was none. */
-  days: (Counts & { date: string; middle_seconds: number | null })[];
-  /** Each hour of the clock, 0 to 23, over the asked days together. */
-  hours: (Counts & { hour: number })[];
-  /** Each unit in which she did anything in the asked days, the most first. */
-  units: (Counts & { unit: string; unit_name: string })[];
-  /** The median time of all answers of the asked days, and of as many days before them. It can't be made of the medians of the days. */
-  middle_seconds: number | null; middle_seconds_before: number | null;
-  /** Passes of the asked days that still run, whose end or occasion the record does not know, or that reflected and ended silent. They are in no other number here. The second is of as many days before. */
-  uncounted: number; uncounted_before: number;
-};
+/** Passes of units alone, for whoever may manage settings: none of a private room is in any number, and nobody's name. Days and hours are of Nora's timezone. */
+export type PassCounts = Schemas["PassCount"];
 
 /** Every operation of the panel that the contract does not name yet, each asked for on `POST management/operations` with fresh proof. */
 export type Asked = SetSetting | UnsetSetting | GiveCredential | LinkAccount | SignInThere | AcceptAccount | LeaveConnecting | PauseConnection | Disconnect
   | AddUnit | AddRoom | ChangeResource | MoveResource | RemoveResource | RestoreResource | PutAside | AwaitAccount | ClaimAccount | SetPrice | UnsetPrice;
 
 type Sample = typeof import("./sample/panel");
-/** Those of its reads that no route of the first release will serve. */
-const LATER = ["connections", "settings", "layers", "steps", "acts", "changed"];
-async function ask<T>(what: string, give: (sample: Sample) => T | null): Promise<Read<T>> {
-  if (!sampled || (demo.first.get() && LATER.includes(what))) throw new Unserved();
+async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
+  if (!sampled || demo.first.get()) throw new Unserved();
   if (demo.offline.get()) throw new Unavailable();
   const got = await answered(async (): Promise<Read<T>> => {
     const payload = give(await import("./sample/panel"));
@@ -341,22 +285,47 @@ async function ask<T>(what: string, give: (sample: Sample) => T | null): Promise
   return got;
 }
 
-const listed = <T,>(what: string, narrowed: Narrowed, read: (sample: Sample, cursor: string | null) => Page<T>) => infiniteQueryOptions({
+type Listed<T> = { payload: Page<T> | null };
+const listed = <T, R extends Listed<T>>(what: string, narrowed: Narrowed, ask: (cursor: string | null) => Promise<R>) => infiniteQueryOptions({
   queryKey: ["managed", "panel", what, narrowed],
-  queryFn: ({ pageParam }) => ask(what, (s) => read(s, pageParam)),
+  queryFn: ({ pageParam }) => ask(pageParam),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   placeholderData: keepPreviousData,
 });
+const after = (cursor: string | null) => (cursor === null ? {} : { cursor });
+
+async function passes({ unit, kind, outcome, date }: Narrowed, cursor: string | null) {
+  const { payload, ...told } = await read(api.GET("/v1/management/passes", { params: { query: { ...(unit && { unit }), ...(kind && kind !== "act" && { kind }), ...(outcome && { outcome }), ...(date && { date }), ...after(cursor) } } }));
+  return { ...told, payload: payload && { ...payload, items: payload.items.map(toPass) } };
+}
+/** Nora narrows this list by nothing, so what was not asked for is left out here. */
+async function changed({ unit, outcome, date, by }: Narrowed, cursor: string | null): Promise<{ payload: Page<Changed> | null }> {
+  const { payload } = await read(api.GET("/v1/management/configuration-changes", { params: { query: after(cursor) } })), day = (at: string) => dateOfDay(calendarDay(Date.parse(at)));
+  if (!payload) return { payload: null };
+  // Newest first, so once one is older than the day that is asked for there is no more of it.
+  const over = !!date && payload.items.some((c) => day(c.at) < date), all = payload.items.map(toChanged);
+  return { payload: { items: all.filter((c) => (!unit || c.group?.id === unit) && (!outcome || c.outcome === outcome) && (!date || day(c.at) === date) && (!by || c.by?.id === by)), complete: payload.complete, next_cursor: over ? null : (payload.next_cursor ?? null) } };
+}
+async function counts(days: Length) {
+  const { payload, ...told } = await read(api.GET("/v1/management/pass-counts", { params: { query: { days } } }));
+  return { ...told, payload: payload?.items[0] ?? null };
+}
+
 /** Kept under what is managed, so that whatever makes that stale makes these so too. */
 export const panel = {
-  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask("connections", (s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
-  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask("settings", (s): Whole<Setting> => s.settings()), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
-  layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => ask("layers", (s): Whole<DoctrineLayer> => s.layers()) }),
-  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask("steps", (s): Whole<Step> => s.steps()) }),
-  passes: (narrowed: Narrowed) => listed("passes", narrowed, (s, cursor) => { const page = s.passes(narrowed, cursor); return { ...page, items: page.items.map(toPass) }; }),
-  acts: (narrowed: Narrowed) => listed("acts", narrowed, (s, cursor) => s.acts(narrowed, cursor)),
-  changed: (narrowed: Narrowed) => listed("changed", narrowed, (s, cursor) => s.changed(narrowed, cursor)),
-  usage: (of: Span, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", of, grouping], queryFn: () => ask("usage", (s): Whole<UsageItem> => s.usage(of, grouping)), /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }) }),
-  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask("counts", (s): PassCounts => s.counts(days)) }),
+  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask((s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
+  // Nothing tells the page of a change, so it is asked again whenever somebody comes to it.
+  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => read(api.GET("/v1/management/settings")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
+  layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
+  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask((s): Whole<Step> => s.steps()) }),
+  passes: (narrowed: Narrowed) => listed("passes", narrowed, (cursor) => passes(narrowed, cursor)),
+  acts: (narrowed: Narrowed) => listed("acts", narrowed, (cursor) => ask((s) => s.acts(narrowed, cursor))),
+  changed: (narrowed: Narrowed) => listed("changed", narrowed, (cursor) => changed(narrowed, cursor)),
+  usage: (of: Span, grouping: Split) => queryOptions({
+    queryKey: ["managed", "panel", "usage", of, grouping],
+    queryFn: () => read(api.GET("/v1/management/usage", { params: { query: { grouping, ...(typeof of === "string" ? { month: of } : { days: of }) } } })),
+    /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }),
+  }),
+  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => counts(days) }),
 };

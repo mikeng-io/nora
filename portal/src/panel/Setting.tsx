@@ -19,7 +19,8 @@ import { addressOfWay } from "./Connections";
 import { counted } from "./parts";
 import { p } from "./words";
 
-export const declared = (setting: Setting): Declared => setting.words[language.get()];
+/** A setting whose release has no words in this language is called by its own name. */
+export const declared = ({ id, words }: Setting): Declared => words[language.get()] ?? { name: id, about: "", choices: {}, unit: null };
 /** A value as its declaration calls it. */
 export function valued(value: Value, { choices, unit }: Declared): string {
   if (typeof value === "boolean") return p(value ? "set.on" : "set.off");

@@ -167,7 +167,7 @@ export const hans: Said = {
   "did.process.release": "版本发布",
   "did.process.roster": "成员名单",
   "did.process.service": "服务本身",
-  "did.somebody": "没有记录",
+  "did.atHost": "在 Nora 的主机上",
   "did.fromTo": "由{from}改为{to}",
   "did.unnamed": "做过某件事，但没有记录是什么",
   "did.outcome.running": "进行中",

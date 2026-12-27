@@ -110,13 +110,14 @@ test("every value of a row carries its name for whoever hears it", async () => {
   expect(main().querySelector(".room .column[aria-hidden]")).toBeNull();
 });
 
+/** A Nora from before any of these routes. */
+const older = (url: URL) => (/\/management\/(settings|doctrine-layers|configuration-changes|passes|pass-counts|usage)$/.test(url.pathname) ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null);
 test("where Nora has no route for a part yet the page says so in one quiet line, and shows the rest", async () => {
-  const real = () => null;
-  await open("behaviour", { real });
+  await open("behaviour", { real: older });
   expect(main().textContent).toContain("Her settings can't be shown here yet.");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
-  for (const [page, says] of [["activity", ["What she did", "The things she did beside that", "What was changed"]], ["usage", ["What it took"]], ["connections", ["Her accounts and keys"]]] as const) {
+  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", [], () => null], ["connections", ["Her accounts and keys"], () => null]] as const) {
     await gone();
     await open(page, { real });
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);
@@ -133,7 +134,7 @@ test("a fault in how she is set up hides no page, and is said", async () => {
   await gone();
   // Of a page that is switched it is then said that it can't be told, and never that it is off.
   await open("behaviour", { real: (url) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null) });
-  expect([main().textContent!.includes("Whether Pictures is on can't be told right now."), main().querySelector("[role=switch]")]).toEqual([true, null]);
+  expect([main().textContent!.includes("Whether Pictures is on can't be told right now."), main().querySelector("[aria-labelledby=feature-gallery]")]).toEqual([true, null]);
 });
 
 test("a setting says what it does, its value and where that comes from, and what runs until the next start", async () => {
@@ -141,6 +142,11 @@ test("a setting says what it does, its value and where that comes from, and what
   const row = (name: string) => [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === name)!.textContent;
   expect(row("Effort")).toMatch(/^EffortHow much she thinks.*Medium.?Set .* by Ines.*Runs now: Low\. From the next start: Medium\.$/);
   expect(row("Make pictures")).toMatch(/Default$/);
+});
+
+test("whoever may switch the pictures and not manage her settings is told her models, and no setting", async () => {
+  await open("behaviour", { places: today });
+  expect([main().querySelector("[role=switch]") !== null, main().textContent!.includes("Talkingtalker-large"), main().querySelector(".cp-sets, .unserved, .note")]).toEqual([true, true, null]);
 });
 
 test("a word that a page of the panel says is said in each language, and in its own script", async () => {

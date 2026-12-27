@@ -30,6 +30,7 @@ from nora.agent.telemetry import (
     use_model_span,
 )
 from nora.domain.computer import BrowseOutcome
+from nora.domain.usage import cached_prompt_tokens
 from nora.infra.computer.browser import BrowserError, BrowserPage
 from nora.infra.computer.browser_retrieval import dispatch, http_url, observe
 from nora.infra.computer.manager import ScopeBrowserManager, TabUnavailable
@@ -234,7 +235,7 @@ class WebBrowseRunner:
         span = start_raw_model_span(
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model, system_prompt=system,
-            custom_trace_attributes={"nora.agent": "web_browse"},
+            custom_trace_attributes={"nora.agent": "web_browse"}, job="browsing",
         )
         try:
             with use_model_span(span), model_attempt():
@@ -256,6 +257,7 @@ class WebBrowseRunner:
             input_tokens=usage.prompt_tokens if usage else None,
             output_tokens=usage.completion_tokens if usage else None,
             total_tokens=usage.total_tokens if usage else None, response_model=result.model,
+            cached_tokens=cached_prompt_tokens(usage),
         )
         if not usage or usage.completion_tokens > limit or usage.total_tokens > budget.total:
             raise RetrievalError("the gateway did not confirm usage within the budget")

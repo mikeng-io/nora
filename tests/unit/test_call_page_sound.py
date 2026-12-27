@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from aiohttp import ClientConnectionResetError
+
 from nora.calls.adapters.host import _Page
 from nora.calls.app.page_stream import Stop
 from nora.calls.domain.her_line import SECOND
@@ -48,3 +50,15 @@ async def test_a_stop_is_said_at_once_and_ends_the_sound_that_still_waits() -> N
     await playing
     await page.play(b"b" * SECOND)
     assert line.taken == ["said", b"a", b"b"]
+
+
+async def test_what_a_page_that_hung_up_no_longer_takes_is_no_fault() -> None:
+    line: Any = _SlowLine()
+
+    async def gone(_data: Any) -> None:
+        raise ClientConnectionResetError
+
+    line.send_str = line.send_bytes = gone
+    page = _Page(line)
+    await page.play(b"a" * SECOND)
+    await page.say(Stop())
