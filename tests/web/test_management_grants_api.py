@@ -677,6 +677,19 @@ async def test_the_same_id_again_is_the_same_operation_and_another_actors_is_the
     assert said(ended) == ("rejected", "operation_conflict")
 
 
+async def test_a_change_made_on_a_workspace_is_never_answered_as_unknown(desk: Desk) -> None:
+    """With several workspaces the journal keeps the name of one that became nothing."""
+    op, revision = str(uuid4()), await desk.revision("unitadmin", "bob", SOUTH)
+    ask = functools.partial(
+        desk.ask, "unitadmin", "grant", "allow", "bob", "view", SOUTH, op=op, revision=revision)
+    assert said(await ask()) == ("complete", None)
+    journal = desk.world.bindings.operations
+    (key, record), = [(k, r) for k, r in journal.items() if op in k or r.kind == "grant_access"]
+    journal[key] = replace(record, snapshot={
+        **record.snapshot, "target_scope": {"kind": "workspace", "id": "home"}})
+    assert said(await ask()) == ("rejected", "operation_conflict")
+
+
 async def test_nobody_waits_at_the_gate_for_the_sign_in_service_or_a_second_reach_read(
     desk: Desk, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

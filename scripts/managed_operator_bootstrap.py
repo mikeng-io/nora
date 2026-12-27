@@ -73,7 +73,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("command", choices=("plan", "apply"))
     parser.add_argument("--scope-kind", choices=("instance", "unit"), required=True)
     # The unit. There is one instance, so it needs none.
-    parser.add_argument("--scope-id", default=INSTANCE.key)
+    parser.add_argument("--scope-id", default="")
     parser.add_argument("--delegatee", required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL", ""))
@@ -196,7 +196,11 @@ async def run(argv: list[str] | None = None) -> int:
     except SystemExit as exited:
         return exited.code if isinstance(exited.code, int) else 2
     try:
-        scope = Scope(ScopeKind(args.scope_kind), args.scope_id)
+        kind = ScopeKind(args.scope_kind)
+        named = args.scope_id or (INSTANCE.key if kind is ScopeKind.INSTANCE else "")
+        if not named:
+            return _report(denied("invalid-arguments"), command=args.command)
+        scope = Scope(kind, named)
         op = _delegation(scope, args.delegatee)
         if make_url(args.database_url).drivername != "postgresql+asyncpg":
             return _report(denied("invalid-arguments"), command=args.command)

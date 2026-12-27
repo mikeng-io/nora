@@ -42,6 +42,7 @@ from nora.infra.sql import (
     head_revision,
     run_migrations,
     snapshot_at,
+    waits_for_policy,
 )
 from nora.infra.sql.engine import database_address
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
@@ -273,11 +274,14 @@ async def cmd_migrate(args: argparse.Namespace) -> int:
     try:
         workspaces = load_policy(cfg.policy_file).workspaces
     except PolicyError:
-        workspaces = None  # the one migration that needs them says so
+        workspaces = None  # and what only they can move is told below
     try:
         await asyncio.to_thread(run_migrations, url, workspaces=workspaces)
     except Exception as exc:  # a message, never a traceback
         raise CliError(f"migration failed: {type(exc).__name__}: {exc}") from exc
+    if await asyncio.to_thread(waits_for_policy, url):
+        raise CliError("the schema is new, but what stands on a workspace waits: policy.toml "
+                       "could not be read. Mend it, then run `nora migrate` again")
     print(f"schema at {head_revision()}")
     return 0
 
@@ -746,7 +750,7 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
             )
             print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
-                print(f"  not copied: {count} {table} rows whose parent was not held at T")
+                print(f"  not copied: {count} {table} rows whose parent or place was not held at T")
     finally:
         await source.dispose()
     return 0

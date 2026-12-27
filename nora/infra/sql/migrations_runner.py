@@ -36,8 +36,10 @@ from nora.infra.sql.engine import (
     create_sync_engine,
     sync_url_for,
 )
+from nora.infra.sql.migrations import to_instance
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncEngine
 
 _Repair = TypeVar("_Repair")
@@ -75,7 +77,7 @@ MIGRATION_LOCK_LOG_INTERVAL_S = 30.0
 def alembic_config(
     url: str, *, serial_index_maintenance: bool = False, workspaces: Collection[str] | None = None,
 ) -> Config:
-    """`workspaces`: those policy.toml names, which `0225_instance` asks for; None is unread."""
+    """`workspaces`: those policy.toml names; None is unread, and `0225_instance` moves nothing."""
     cfg = Config()
     cfg.set_main_option("script_location", str(_MIGRATIONS))
     cfg.set_main_option("sqlalchemy.url", sync_url_for(url).replace("%", "%%"))
@@ -204,12 +206,32 @@ def run_migrations(
     workspaces: Collection[str] | None = None,
 ) -> None:
     """Serialize upgrades so a waiting process checks the head after the winner commits and can
-    safely do nothing.
+    safely do nothing. Whoever passes `workspaces` finishes what one that could not left waiting.
     """
     session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     with _migration_lock(sync_url):
         command.upgrade(alembic_config(sync_url, workspaces=workspaces), "head")
+        if workspaces is not None:
+            with _sync_transaction(sync_url) as conn:
+                if to_instance.waits(conn):
+                    to_instance.settle(conn, workspaces)
+
+
+@contextlib.contextmanager
+def _sync_transaction(url: str) -> Iterator[Connection]:
+    engine = create_sync_engine(url)
+    try:
+        with engine.begin() as conn:
+            yield conn
+    finally:
+        engine.dispose()
+
+
+def waits_for_policy(url: str) -> bool:
+    """Whether what stands on a workspace still waits for a migration that read policy.toml."""
+    with _sync_transaction(sync_url_for(url)) as conn:
+        return to_instance.waits(conn)
 
 
 def refuse_schema_behind(found: Sequence[str]) -> None:
@@ -235,11 +257,15 @@ def start_database(
     url: str, *, migrate_at_start: bool, keep_connections: bool,
     workspaces: Collection[str] | None = None,
 ) -> AsyncEngine:
-    """Bring the schema to head, or only check it, then open a starting process's engine."""
+    """Bring the schema to head, or only check it, then open a starting process's engine. Nora
+    alone passes `workspaces`; the others need not wait for the move she makes with them."""
     if migrate_at_start:
         run_migrations(url, workspaces=workspaces)
     else:
         check_schema(url)
+        if workspaces is not None and waits_for_policy(url):
+            raise DatabaseRefusedError("what stands on a workspace has not moved to the instance: "
+                                       "run `nora migrate`, then start again")
     return create_sql_engine(url, keep_connections=keep_connections)
 
 

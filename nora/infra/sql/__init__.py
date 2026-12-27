@@ -23,6 +23,7 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
     stamp_head,
     start_database,
+    waits_for_policy,
 )
 from nora.infra.sql.schema import MESSAGES, METADATA
 
@@ -41,4 +42,5 @@ __all__ = [
     "run_migrations",
     "stamp_head",
     "start_database",
+    "waits_for_policy",
 ]

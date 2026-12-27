@@ -73,6 +73,17 @@ class ProvisioningScopeConfig(BaseModel):
     kind: Literal["instance", "unit", "space", "room"]
     id: str = Field(min_length=1)
 
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _no_workspace(cls, value: object) -> object:
+        """Only the operator knows whether it was the only one, so nothing is put in its place."""
+        if value == "workspace":
+            raise ValueError(
+                "there are no workspaces any more: name each unit it held with its own scope. "
+                "Only where policy.toml names one workspace is "
+                '{ kind = "instance", id = "instance" } the same')
+        return value
+
     @field_validator("id")
     @classmethod
     def _named_scope(cls, value: str) -> str:

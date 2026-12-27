@@ -73,6 +73,19 @@ async def test_apply_submits_one_installation_delegate(command, capsys, kind, sc
     assert capsys.readouterr().out == "complete: complete\n"
 
 
+@pytest.mark.parametrize(("kind", "code"), [("instance", 0), ("unit", 2)])
+async def test_only_the_instance_needs_no_id(command, capsys, kind, code):
+    arguments, submit, _ = command
+    asked = arguments("apply", kind=kind)
+    del asked[asked.index("--scope-id"):asked.index("--scope-id") + 2]
+    assert await run(asked) == code
+    if code:
+        assert capsys.readouterr().out == "refused: invalid-arguments\n"
+        submit.assert_not_awaited()
+    else:
+        assert submit.await_args.args[0].target.scope == Scope(ScopeKind.INSTANCE, INSTANCE.key)
+
+
 async def test_room_scope_is_refused_before_submission(command, capsys):
     arguments, submit, _ = command
     assert await run(arguments("apply", kind="room")) == 2

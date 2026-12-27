@@ -5,7 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from nora.domain.managed import room_scope_id
+from nora._file_access import check_file_scope
+from nora.domain.managed import Verdict, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.people.adapters.file_backend import FileTopologySource
@@ -204,3 +205,26 @@ async def test_a_registered_channel_stays_available_when_the_directory_cannot_lo
     channels.clear()
 
     await assert_policy_answers(policy, listed=False)
+
+
+def test_a_file_that_leaves_a_workspace_out_says_that_it_does(tmp_path: Path) -> None:
+    """The one move of what stood on a workspace may not take such a file for one that names it."""
+    path = tmp_path / "policy.toml"
+    write_policy_shape(path)
+    path.write_text(path.read_text().replace('workspace = "separate"\n', ""))
+    assert load_policy(path).workspaces == {"shared", ""}
+
+
+@pytest.mark.parametrize(("person", "allowed"), [("person-a", True), ("stranger", False)])
+def test_a_server_is_answered_for_as_its_rooms_are(
+    tmp_path: Path, person: str, allowed: bool,
+) -> None:
+    """The file says who may speak in a whole server, and the evaluator reads that as Keto does."""
+    path = tmp_path / "policy.toml"
+    write_policy_shape(path)
+    policy = load_policy(path)
+    for scope, known in ((SECOND_GUILD, True), ("unknown", False)):
+        answer = check_file_scope(
+            policy, Scope(ScopeKind.SPACE, room_scope_id("discord", scope)), person, "speak")
+        assert answer.allowed is (allowed and known)
+        assert (answer.verdict is Verdict.UNKNOWN_SCOPE) is not known, answer

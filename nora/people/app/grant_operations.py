@@ -372,9 +372,12 @@ class GrantOperations:
         held = record.snapshot
         same = record.kind == asked.journaled and all(
             held.get(name) == value for name, value in asked.snapshot().items())
-        if same and asked.resource == (
-                held.get("resource") or id_named(_scope_from(held["target_scope"]))):
-            return _from_record(record, asked.id)
+        try:
+            if same and asked.resource == (
+                    held.get("resource") or id_named(_scope_from(held["target_scope"]))):
+                return _from_record(record, asked.id)
+        except ValueError:  # made on a kind of place there is none of any more: a workspace
+            log.info("an access change asked for again was made on a place that is gone")
         return _ended(asked, _rejected("operation_conflict"))
 
     async def _after_failure(self, asked: StatementAsked, key: str) -> ManagementOperation:
