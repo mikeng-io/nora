@@ -168,8 +168,8 @@ class _OwnChat:
             return {"status": "nothing_found" if whole else "unavailable", **head,
                     "note": "Nothing of that day is on their map. Say that you have nothing for "
                             "it, never that they stayed in or were nowhere."}
-        note = ("Give the date with anything you say. Time between two entries was not seen: say "
-                "nothing of it. A stay without a place has no name here. " + _POINT)
+        note = ("Say which day it was, as people say a day. Time between two entries was not "
+                "seen: say nothing of it. A stay without a place has no name here. " + _POINT)
         if not whole:
             note += " A part of this day could not be read: say that it may not be all."
         return {"status": "ok" if whole else "partial", **head, "stays": legs, "trips": ways,

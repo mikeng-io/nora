@@ -102,11 +102,11 @@ files:
     You are on a call:
       bucket: practice
       reason: How to talk aloud with one person; a unit could want another register.
-      sha: 281ec783bdd7
+      sha: 8e46f8eae26a
     Look before you speak of it:
       bucket: practice
       reason: Order of looking and speaking in talk.
-      sha: 0c0d44d6a306
+      sha: 029b79227d0d
     What a call cannot do itself:
       bucket: law
       reason: A call claims no act that it cannot do.
@@ -114,7 +114,7 @@ files:
     What you see and hear beside the talk:
       bucket: law
       reason: Names a face only from the matcher and knows her own notes from their words.
-      sha: 2357df75d1fa
+      sha: 8145beb740a3
   rooms/conduct.md:
     Reading your context:
       bucket: practice

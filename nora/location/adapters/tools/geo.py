@@ -56,7 +56,8 @@ def _make__place_by_coordinate(deps):
             "address": address,
             "lat": lat_f,
             "lng": lng_f,
-            "note": "Say the address in your reply. The coordinate never goes in it.",
+            "note": "Name the place by this address, or by what people there call it. The "
+                    "coordinate never goes in what you say.",
         }
 
     return by_coordinate

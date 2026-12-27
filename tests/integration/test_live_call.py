@@ -12,20 +12,32 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.framing import LIVE_HEADER
 from nora.domain.spoken import call_hold, spoken_state
 from nora.engagement.live import CallRefused, LiveCall
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    GRAPH_DEED,
+    NORA_PASS_OUTPUT,
+)
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.schema import ROOM_HOLD
 from tests.integration.live_call_world import Calls, live_calls
 from tests.integration.portal_world import (
+    GROUP,
     OTHER,
     PERSON,
+    UNIT,
     owe,
     portal_lines,
 )
 
 pytestmark = pytest.mark.integration
 
+_ROW = {"unit": UNIT, "exposure": "external", "writer": "fixture",
+        "asserted_at": datetime(2026, 11, 1, tzinfo=UTC)}
 SUPPER = "Fixture supper at the quayside on Friday at seven"
 
 
@@ -63,6 +75,37 @@ async def test_a_look_answers_from_the_graph_and_belongs_to_the_calls_deed(calls
     looked = [row for row in await calls.rows(NORA_PASS_OUTPUT) if "graph_search" in
               json.dumps(row, default=str)]
     assert deed["pass"] == call.pass_id and {row["pass"] for row in looked} == {call.pass_id}
+
+
+async def test_a_call_opens_with_what_is_remembered_of_its_person_since_yesterday(calls):
+    await owe(calls.world, SUPPER, at_ms=int(
+        (datetime.now(UTC) - timedelta(hours=3)).timestamp() * 1000))
+    call, opening = await calls.open()
+    _, _, lately = opening.instructions.partition(
+        "What you found when you looked at their yesterday and today:")
+    assert SUPPER in lately
+    await calls.passes.end(call)
+
+
+async def test_how_her_unit_talks_is_known_in_a_call_and_is_what_it_opens_on(calls):
+    """Learned in the group, it holds in the call, and is asked for after everything it is in."""
+    graph, unit = SqlCognitiveGraph(calls.world.engine), pointer_id(UNIT, "unit", UNIT)
+    await graph.create(ENTITY, {
+        **_ROW, "id": unit, "kind": "entity", "basis": "computed", "state": "admitted",
+        "name": UNIT, "pointer_kind": "unit", "pointer_ref": UNIT})
+    await graph.create(CLAIM, {
+        **_ROW, "id": "how-they-talk", "kind": "claim", "basis": "inferred", "state": "live",
+        "part": "trait", "reasoning": "deduced", "confidence": "high",
+        "origin_room": f"signal:{GROUP}", "content": {"text": "Fixture banter, never formal"}})
+    await graph.create(EDGE, {
+        **_ROW, "id": "about-unit", "kind": "edge", "basis": "computed", "state": "live",
+        "type": "about", "src_id": "how-they-talk", "dst_id": unit})
+    call, opening = await calls.open()
+    said = opening.instructions
+    assert "Fixture banter" in said[said.index("<profiles"):said.index("</profiles>")]
+    assert said.index("</profiles>") < said.index(LIVE_HEADER) < said.index("<message_to_consider ")
+    assert said.index("What you found when you looked") < said.index(LIVE_HEADER)
+    await calls.passes.end(call)
 
 
 async def test_what_both_said_is_kept_in_order_and_leaves_one_stimulus(calls):
