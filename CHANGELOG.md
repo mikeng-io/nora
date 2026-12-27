@@ -1,5 +1,25 @@
 # Changelog
 
+## [8.0.50](https://github.com/mikeng-io/nora/compare/v8.0.49...v8.0.50) (2026-12-27)
+
+
+### Features
+
+* **settings:** read and change her settings through the API ([66e0ec7](https://github.com/mikeng-io/nora/commit/66e0ec76b9281c198a4c8f9a427cf75ae1424b79))
+
+
+### Bug Fixes
+
+* **config:** name the settings words in the import contracts ([2658074](https://github.com/mikeng-io/nora/commit/265807491231a17af4f2d66b2181ca3d0d3aeec6))
+* **memory:** let the text search leave out closed rooms from its index alone ([bc1cfe0](https://github.com/mikeng-io/nora/commit/bc1cfe003e3907822f50170505796bafb63ce27f))
+* **memory:** one check for open matters, room tools and searches too ([e2fda38](https://github.com/mikeng-io/nora/commit/e2fda38a0da75675a7c3151a7c7c2903b6f3c76a))
+* **memory:** what comes from a room is read only where all of its people are ([e755203](https://github.com/mikeng-io/nora/commit/e7552032c76423f0904950476f318741fb3e6215))
+* **settings:** ask before every look, and tell a switch that is off from one unread ([99b5f1f](https://github.com/mikeng-io/nora/commit/99b5f1fe3fd137807d97fcb40039cfa5b1aba0b7))
+* **settings:** call the processes that read a setting its readers ([f1b2ccc](https://github.com/mikeng-io/nora/commit/f1b2cccf3f9861afffe576f718556fab2a62028f))
+* **settings:** say why the columns of a setting's change hold no blob ([15c0f21](https://github.com/mikeng-io/nora/commit/15c0f213d7a0b448497798152245c1532557e9f9))
+* **settings:** tell only what is known of the other processes, and end every request ([8c6a4ba](https://github.com/mikeng-io/nora/commit/8c6a4ba372a56e6c303499fd2b5b12e6967786b3))
+* **web:** say in words that an app may change Nora's settings ([8b5c18f](https://github.com/mikeng-io/nora/commit/8b5c18f2923c25c14bfb712d3f1bdb090828aa15))
+
 ## [8.0.49](https://github.com/mikeng-io/nora/compare/v8.0.48...v8.0.49) (2026-12-27)
 
 
