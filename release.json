@@ -1,10 +1,10 @@
 {
-  "version": "v8.0.43",
-  "commit": "e376e2999a94a5f6ebb5d6d3e0ef8e8ee634d018",
+  "version": "v8.0.44",
+  "commit": "6c2703ca73deaec13d7e3f91f8aaddd158cd14cd",
   "channel": "release",
   "services": {
-    "http-egress": "ghcr.io/mikeng-io/nora-http-egress@sha256:43df72572ac5d7e89cf540cbde6638c443b773e2c09b8fd16b23d38ec7ae249d",
-    "nora": "ghcr.io/mikeng-io/nora-nora@sha256:8c3225b36dca88bf843e401d05b791c39c3b95fa3ba82f1b830635ae27130348",
+    "http-egress": "ghcr.io/mikeng-io/nora-http-egress@sha256:58e588214dc00cebce7d233ffc19815e96d1581309d4907b72b12fa56447a86b",
+    "nora": "ghcr.io/mikeng-io/nora-nora@sha256:39658908932a73d67785bea7419d6ae30ab83778fd0e625be26146c36f7a7a1e",
     "stt": "ghcr.io/mikeng-io/nora-stt@sha256:1348aedfbf07ee0245b83b919c65956dad9e8356236191711fb5a70fc3783f4d",
     "voice-sidecar": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:5df026b4a5aaea5e25c224474a2466a0bfb7602fe7ff14c39fd1e7d8aa512b82",
     "voice-wake": "ghcr.io/mikeng-io/nora-voice-wake@sha256:5d00cab947091505adc17e71a41cfb769e6a764d4efb52178ee9a1a41b08b59a",
@@ -13,15 +13,15 @@
     "whatsapp-bridge": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:c33cd83ae8f748822ba3e6000269e5ffc4d351296ff8436c0c28494b4a0018c4",
     "instagram-bridge": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:2b493c9e850cce2b097a7d9b53f8c82a21e0b0d219fa2e1483a68dc60dc0809b",
     "bridge-projection": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:675d520f2822985785785bde4839f3acdf794d98419fb5c36177899f28577529",
-    "presence": "ghcr.io/mikeng-io/nora-nora@sha256:8c3225b36dca88bf843e401d05b791c39c3b95fa3ba82f1b830635ae27130348",
-    "analytics": "ghcr.io/mikeng-io/nora-nora@sha256:8c3225b36dca88bf843e401d05b791c39c3b95fa3ba82f1b830635ae27130348"
+    "presence": "ghcr.io/mikeng-io/nora-nora@sha256:39658908932a73d67785bea7419d6ae30ab83778fd0e625be26146c36f7a7a1e",
+    "analytics": "ghcr.io/mikeng-io/nora-nora@sha256:39658908932a73d67785bea7419d6ae30ab83778fd0e625be26146c36f7a7a1e"
   },
   "artifacts": {
     "http-egress": {
       "name": "http-egress",
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:43df72572ac5d7e89cf540cbde6638c443b773e2c09b8fd16b23d38ec7ae249d",
-      "commit": "e376e2999a94a5f6ebb5d6d3e0ef8e8ee634d018",
-      "version": "v8.0.43",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:58e588214dc00cebce7d233ffc19815e96d1581309d4907b72b12fa56447a86b",
+      "commit": "6c2703ca73deaec13d7e3f91f8aaddd158cd14cd",
+      "version": "v8.0.44",
       "channel": "release",
       "inputs": {
         "context": "3ed959549876900cf3478b2a9268bc4b5e2f4f4d",
@@ -35,12 +35,12 @@
     },
     "nora": {
       "name": "nora",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:8c3225b36dca88bf843e401d05b791c39c3b95fa3ba82f1b830635ae27130348",
-      "commit": "e376e2999a94a5f6ebb5d6d3e0ef8e8ee634d018",
-      "version": "v8.0.43",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:39658908932a73d67785bea7419d6ae30ab83778fd0e625be26146c36f7a7a1e",
+      "commit": "6c2703ca73deaec13d7e3f91f8aaddd158cd14cd",
+      "version": "v8.0.44",
       "channel": "release",
       "inputs": {
-        "context": "ec031990310f0b0c59ebbcac459b1b2b4798d7af",
+        "context": "316cf61b63e057d77414320497f8b14e9c030cbf",
         "dockerfile": "d4788266c29d36be4a39b9cbcc1b82d8dec564123c54035e2082648a80505a14",
         "publisher": "d68ff2fdd1997195d227265fb63393c6ed4e7f82a144d69ba6b684d49aed7f9f",
         "workflow": "89d1a520dd1d282ad5aa5d523ac986658983dee6",
@@ -198,12 +198,12 @@
     },
     "portal": {
       "name": "portal",
-      "image": "ghcr.io/mikeng-io/nora-portal@sha256:4c33e90de60087461c5ab4efb5426461210bb814646b67cc35825e4e78b089e6",
-      "commit": "e376e2999a94a5f6ebb5d6d3e0ef8e8ee634d018",
-      "version": "v8.0.43",
+      "image": "ghcr.io/mikeng-io/nora-portal@sha256:bd9151ebd9199b8911cdd25a4219eafe7a862156bd9e69172eba49d5600e84c1",
+      "commit": "6c2703ca73deaec13d7e3f91f8aaddd158cd14cd",
+      "version": "v8.0.44",
       "channel": "release",
       "inputs": {
-        "context": "ec031990310f0b0c59ebbcac459b1b2b4798d7af",
+        "context": "316cf61b63e057d77414320497f8b14e9c030cbf",
         "dockerfile": "66d149b95d148ef77df61ecf182453f662e708941a10e50adb0dfaa19c4e10ac",
         "publisher": "d68ff2fdd1997195d227265fb63393c6ed4e7f82a144d69ba6b684d49aed7f9f",
         "workflow": "89d1a520dd1d282ad5aa5d523ac986658983dee6",
