@@ -6,6 +6,7 @@ from each platform."""
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
@@ -18,6 +19,7 @@ from nora.domain.ports import MediaSource, PlatformAdapter, PlatformIdentity
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.memory import EffectRecorder
 from nora.platform.bridge.client import (
+    BridgeAccountGoneError,
     BridgeAdapter,
     BridgeEndpoint,
     BridgeNotSetUpError,
@@ -123,6 +125,11 @@ class BuildContext:
     ] | None = None
     #: What each platform's bridge knows Nora by.
     bridge_credentials: Mapping[str, str] = field(default_factory=dict)
+    #: Whether Nora's record says a platform was ever up.
+    was_up: Callable[[str], Awaitable[bool]] | None = None
+
+    def record_of(self, platform: str) -> Callable[[], Awaitable[bool]] | None:
+        return None if self.was_up is None else functools.partial(self.was_up, platform)
 
     def bridge(self, platform: str, cfg: Any) -> BridgeEndpoint:
         return BridgeEndpoint(cfg.base_url, self.bridge_credentials.get(platform, ""))
@@ -147,7 +154,7 @@ async def _build_signal(cfg: Any, ctx: BuildContext) -> Built:
         return Built(BridgeAdapter(
             "signal", ctx.bridge("signal", cfg),
             dm_recipients=ctx.dm_recipients.get("signal", frozenset()),
-            dm_gate=ctx.dm_gates.get("signal")), bridge=True)
+            dm_gate=ctx.dm_gates.get("signal"), was_up=ctx.record_of("signal")), bridge=True)
     try:
         account = await derive_account(cfg.base_url, override=cfg.account)
     except AccountError as exc:
@@ -171,7 +178,7 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
         # and the voice-controller hub; the app holds only proxies.
         endpoint = ctx.bridge("discord", cfg)
         return Built(BridgeDiscordAdapter(
-            delegate=BridgeAdapter("discord", endpoint),
+            delegate=BridgeAdapter("discord", endpoint, was_up=ctx.record_of("discord")),
             control=BridgeControlClient(endpoint, effects=ctx.discord_control_effects),
             speaker=ctx.discord_speaker), bridge=True)
     if not ctx.discord_token:
@@ -192,16 +199,18 @@ async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
     return Built(BridgeAdapter(
         "whatsapp", ctx.bridge("whatsapp", cfg),
         dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
-        dm_gate=ctx.dm_gates.get("whatsapp")), bridge=True)
+        dm_gate=ctx.dm_gates.get("whatsapp"), was_up=ctx.record_of("whatsapp")), bridge=True)
 
 
 async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
-    return Built(BridgeAdapter("instagram", ctx.bridge("instagram", cfg)), bridge=True)
+    return Built(BridgeAdapter(
+        "instagram", ctx.bridge("instagram", cfg), was_up=ctx.record_of("instagram")), bridge=True)
 
 
 async def _build_telegram(cfg: Any, ctx: BuildContext) -> Built:
     # Bridge only: the telegram-bridge is the bot's one reader and holds its token.
-    return Built(BridgeAdapter("telegram", ctx.bridge("telegram", cfg)), bridge=True)
+    return Built(BridgeAdapter(
+        "telegram", ctx.bridge("telegram", cfg), was_up=ctx.record_of("telegram")), bridge=True)
 
 
 @dataclass(frozen=True)
@@ -291,6 +300,7 @@ class AdapterRegistry:
         ] | None = None,
         dm_gates: Mapping[str, Callable[[str], Awaitable[bool]]] | None = None,
         bridge_credentials: Mapping[str, str] | None = None,
+        was_up: Callable[[str], Awaitable[bool]] | None = None,
         owner: Any = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -308,7 +318,7 @@ class AdapterRegistry:
             discord_control_effects=discord_control_effects,
             dm_recipients=dm_recipients or {}, dm_gates=dm_gates or {},
             signal_consent=signal_consent,
-            bridge_credentials=bridge_credentials or {},
+            bridge_credentials=bridge_credentials or {}, was_up=was_up,
         )
         adapters: dict[str, PlatformAdapter] = {}
         identities: dict[str, PlatformIdentity] = {}
@@ -334,6 +344,9 @@ class AdapterRegistry:
             except BridgeNotSetUpError:
                 adapter.await_setup()
                 states[entry.name] = "not_set_up"
+            except BridgeAccountGoneError as exc:
+                adapter.lose_account(exc.reason)
+                states[entry.name] = "degraded"
             except Exception as exc:
                 kind = "bridge" if built.bridge else "adapter"
                 if _refused(exc):
@@ -417,6 +430,13 @@ class AdapterRegistry:
                 if self.states[platform] != "not_set_up":
                     adapter.await_setup()  # type: ignore[attr-defined]
                     self._set_state(platform, "not_set_up")
+                delay = RECOVERY_FIRST_BACKOFF_SECONDS
+                await sleep(SETUP_RECHECK_SECONDS)
+                continue
+            except BridgeAccountGoneError as exc:
+                adapter.lose_account(exc.reason)  # type: ignore[attr-defined]
+                if self.states[platform] != "degraded":
+                    self._set_state(platform, "degraded")
                 delay = RECOVERY_FIRST_BACKOFF_SECONDS
                 await sleep(SETUP_RECHECK_SECONDS)
                 continue

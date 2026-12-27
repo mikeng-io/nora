@@ -9,7 +9,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from nora.domain.platform_state import NOT_SET_UP
+from nora.domain.platform_state import ACCOUNT_LOST, ACCOUNT_UNREAD, NOT_SET_UP
 from nora.domain.ports import AdapterHealth, ReactionResult, SendResult
 
 log = logging.getLogger("nora.domain.latch")
@@ -35,6 +35,7 @@ def _refusal(name: str, adapter: Any) -> Any:
         # One that waits to be set up is closed, and nothing about it is amiss.
         return AdapterHealth(platform=adapter.platform, connected=False,
                              degraded=adapter._latch.reason != NOT_SET_UP,
+                             signed_out=adapter._latch.reason in (ACCOUNT_LOST, ACCOUNT_UNREAD),
                              detail=adapter._latch.reason)
     # `send` and every extra send path a subclass names: NOT retryable — the
     # registry's recovery, not a caller's retry, is what clears it.
@@ -97,6 +98,14 @@ class DegradeLatch:
         fault."""
         self._latch.reason = NOT_SET_UP
         log.info("%s is not set up: it hears and sends nothing until it is", self.platform)
+
+    def lose_account(self, reason: str) -> None:
+        """Latch a platform that had an account and has none now: only a person mends it."""
+        if self._latch.reason != reason:
+            log.error("%s has LOST its account (%s): it was connected before and is told there is "
+                      "none now. It hears and sends nothing until somebody connects it again.",
+                      self.platform, reason)
+        self._latch.reason = reason
 
     def promote(self) -> None:
         self._latch.reason = ""

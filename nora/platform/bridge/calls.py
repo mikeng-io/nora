@@ -47,6 +47,15 @@ class BridgeNotSetUpError(BridgeUnavailableError):
     start cures nothing."""
 
 
+class BridgeAccountGoneError(BridgeUnavailableError):
+    """The bridge waits for a credential on a platform that was up before: a fault, and `reason`
+    says whether the record proves it."""
+
+    def __init__(self, message: str, *, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 @dataclass(frozen=True)
 class BridgeEndpoint:
     """Where a bridge answers, and the credential it knows Nora by."""

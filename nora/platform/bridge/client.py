@@ -19,7 +19,7 @@ from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
 from nora.domain.media import MediaBytes
 from nora.domain.models import ConversationTarget, NormalizedMessage
-from nora.domain.platform_state import NOT_SET_UP
+from nora.domain.platform_state import ACCOUNT_LOST, ACCOUNT_UNREAD, NOT_SET_UP
 from nora.domain.ports import (
     AdapterHealth,
     LinkPreview,
@@ -34,6 +34,7 @@ from nora.domain.ports import (
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
+    BridgeAccountGoneError,
     BridgeAwayError,
     BridgeCalls,
     BridgeEndpoint,
@@ -53,8 +54,8 @@ from nora.platform.bridge.contract import (
 from nora.platform.bridge.wire import attachment_key_ok
 
 __all__ = [
-    "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource", "BridgeNotSetUpError", "BridgeRoster",
-    "BridgeUnavailableError", "bridge_not_ready",
+    "BridgeAccountGoneError", "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource",
+    "BridgeNotSetUpError", "BridgeRoster", "BridgeUnavailableError", "bridge_not_ready",
 ]
 
 log = logging.getLogger("nora.platform.bridge.client")
@@ -128,8 +129,10 @@ class BridgeAdapter(DegradeLatch):
     def __init__(self, platform: str, endpoint: BridgeEndpoint,
                  owner: ActionOwner | None = None,
                  dm_recipients: Set[str] = frozenset(),
-                 dm_gate: Callable[[str], Awaitable[bool]] | None = None) -> None:
+                 dm_gate: Callable[[str], Awaitable[bool]] | None = None,
+                 was_up: Callable[[], Awaitable[bool]] | None = None) -> None:
         self.platform = platform
+        self._was_up = was_up  # what Nora's own record says of this platform
         self._endpoint = endpoint
         self._owner = owner
         self._dm_recipients = dm_recipients
@@ -231,6 +234,20 @@ class BridgeAdapter(DegradeLatch):
 
     # ---- PlatformAdapter -------------------------------------------------
 
+    async def _missing(self) -> str:
+        """What `not_set_up` means here; unreadable is a fault, not to hide a lost account."""
+        root = self._transport_owner or self
+        if root._known is not None:
+            return ACCOUNT_LOST
+        if root._was_up is None:
+            return NOT_SET_UP
+        try:
+            return ACCOUNT_LOST if await root._was_up() else NOT_SET_UP
+        except Exception as exc:  # noqa: BLE001 — unknown is a fault here
+            log.warning("%s: whether it was ever up cannot be read (%s)",
+                        self.platform, type(exc).__name__)
+            return ACCOUNT_UNREAD
+
     async def resolve_identity(self) -> PlatformIdentity:
         root = self._transport_owner or self
         try:
@@ -238,6 +255,9 @@ class BridgeAdapter(DegradeLatch):
         except BridgeUnavailableError as exc:
             sign_in = None if isinstance(exc, NeverSentError) else await self._sign_in_reason()
             if sign_in == NOT_SET_UP:
+                if (gone := await self._missing()) != NOT_SET_UP:
+                    raise BridgeAccountGoneError(
+                        "the bridge has no account any more", reason=gone) from exc
                 raise BridgeNotSetUpError("the bridge is not set up") from exc
             if exc.status == 503 and sign_in == "token_refused":
                 # A setting to be put right: no waiting cures it.
@@ -406,6 +426,12 @@ class BridgeAdapter(DegradeLatch):
             parts = await self._calls.health()
         except BridgeUnavailableError as exc:
             return AdapterHealth(platform=self.platform, connected=False, detail=str(exc))
+
+        if (parts.get(SIGN_IN, {}).get("reason") == NOT_SET_UP
+                and (gone := await self._missing()) != NOT_SET_UP):
+            # Lost while she runs: told like an account that was signed out.
+            return AdapterHealth(platform=self.platform, connected=False, degraded=True,
+                                 signed_out=True, detail=gone)
 
         def _is(name: str, *states: str) -> bool:
             return parts.get(name, {}).get("state") in states
