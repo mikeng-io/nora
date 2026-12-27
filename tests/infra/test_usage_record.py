@@ -13,7 +13,10 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from openai.types.chat import ChatCompletionChunk
+from opentelemetry import trace
+from opentelemetry.trace import NoOpTracerProvider
 from strands import Agent
+from strands.telemetry import tracer as strands_tracer
 
 from nora.agent.punctuation import DashFreeOpenAIModel
 from nora.agent.telemetry import (
@@ -100,7 +103,14 @@ async def ask(model: ScriptedModel, name: str = "nora") -> None:
     await Agent(model=model, tools=[], name=name, callback_handler=None).invoke_async("hello")
 
 
-async def test_a_reflection_leaves_one_row_for_each_call_with_nothing_traced(scenario):
+@pytest.fixture
+def untraced(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No tracer, whatever a file before this one left in the process for good."""
+    monkeypatch.setattr(trace, "get_tracer_provider", NoOpTracerProvider)
+    monkeypatch.setattr(strands_tracer, "_tracer_instance", None)
+
+
+async def test_a_reflection_leaves_one_row_for_each_call_with_nothing_traced(scenario, untraced):
     kept = Kept(scenario.engine)
     await _stored_message(scenario, "said", "The dinner is on Friday.")
     model = WakeModel([ScriptedTurn(tool_calls=[("graph_read", {"id": "said"})])])
