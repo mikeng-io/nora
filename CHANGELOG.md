@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.45](https://github.com/mikeng-io/nora/compare/v8.0.44...v8.0.45) (2026-12-27)
+
+
+### Bug Fixes
+
+* **calls:** a page that hangs up ends the call as a normal end ([a325366](https://github.com/mikeng-io/nora/commit/a325366176d151219f3fd19ae5c96241cf167e89))
+
 ## [8.0.44](https://github.com/mikeng-io/nora/compare/v8.0.43...v8.0.44) (2026-12-27)
 
 
