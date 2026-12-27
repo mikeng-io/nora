@@ -60,6 +60,8 @@ test("more is said only of what costs, reaches or keeps more, and of a name nobo
 test("a number that its bounds do not take is not sent, and it says between which it has to lie", async () => {
   const asked: string[] = [];
   await open("behaviour", { real: (url) => { asked.push(url.pathname); return null; } });
+  // All of a number is seen in its field, however long it is.
+  expect(field("Quiet before she reflects").size).toBeGreaterThan(field("Quiet before she reflects").value.length);
   await type(field("Quiet before she reflects"), "-4");
   expect([alert("Quiet before she reflects"), row("Quiet before she reflects").querySelector("button[type=submit]")!.hasAttribute("disabled"), field("Quiet before she reflects").getAttribute("aria-invalid")]).toEqual(["At least 0", true, "true"]);
   // Nor by the Return key, which asks no button.

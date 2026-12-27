@@ -132,7 +132,7 @@ function Control({ setting: { kind, choices, whole, most }, words, value, typed,
   const says = { "aria-labelledby": labelled, "aria-describedby": described, "aria-invalid": invalid || undefined };
   if (kind === "flag") return <Switch nativeButton render={<button type="button" />} {...says} checked={value === true} onCheckedChange={(on) => onMean(on)} />;
   if (kind === "number") {
-    const field = { ...says, inputMode: whole ? "numeric" as const : "decimal" as const, autoComplete: "off", value: typed, size: Math.max(3, String(most ?? "").length + 1), onChange: (e: { target: { value: string } }) => onMean(e.target.value.trim() ? Number(e.target.value.replace(",", ".")) : NaN, e.target.value) };
+    const field = { ...says, inputMode: whole ? "numeric" as const : "decimal" as const, autoComplete: "off", value: typed, size: Math.max(2, typed.length, String(most ?? "").length) + 1, onChange: (e: { target: { value: string } }) => onMean(e.target.value.trim() ? Number(e.target.value.replace(",", ".")) : NaN, e.target.value) };
     return <InputGroup className="cp-count"><InputGroupInput {...field} />{words.unit && <InputGroupAddon align="inline-end">{words.unit}</InputGroupAddon>}</InputGroup>;
   }
   if (!choices) return <Input className="cp-text" {...says} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => onMean(e.target.value, e.target.value)} />;
