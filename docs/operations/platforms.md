@@ -379,9 +379,6 @@ enabled = true
 provider = "vertex"          # or "minimax_cn"
 sidecars = [{ guild = "<guild_id>", endpoint = "http://voice-sidecar:4600" }]
 controller_credential_env = "VOICE_CONTROLLER_CREDENTIAL"
-
-[speech.wake]
-enabled = true
 ```
 
 In `policy.toml`, set `voice = true` on **one text room** for that Discord server (not a voice channel). Every voice channel in that server speaks into that text room under its `persons` gate; at most one room per server may set `voice = true`. `[speech.tts] sidecars` decides whether the release wrapper requires voice credentials.
@@ -399,4 +396,4 @@ Apply through the [release wrapper](#5-apply-a-change-through-the-release-wrappe
 
 ### How to disconnect
 
-Stop active music in Discord with `/music stop`, remove `[speech.tts] sidecars` (set `sidecars = []`), set `[speech.wake] enabled = false`, remove `[api.services.voice-wake]`, and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper).
+Stop active music in Discord with `/music stop`, remove `[speech.tts] sidecars` (set `sidecars = []`), remove `[api.services.voice-wake]`, and apply through the [release wrapper](#5-apply-a-change-through-the-release-wrapper).

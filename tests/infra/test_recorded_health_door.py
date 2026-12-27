@@ -10,6 +10,7 @@ import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -276,7 +277,9 @@ async def test_interruptions_say_which_time_they_speak_for(door: Door) -> None:
     raw = await door.client.get(PAST, headers=_h("spaceadmin"))
     answer = await raw.json()
     assert answer["payload"]["items"][0]["until"] is None
-    assert answer["payload"]["covers"]["until"][:23] == answer["when"][:23]
+    until, when = (
+        datetime.fromisoformat(at) for at in (answer["payload"]["covers"]["until"], answer["when"]))
+    assert timedelta(0) <= when - until < timedelta(milliseconds=1)
 
     status, _ = await door.get(f"{PAST}?since=2026-01-01T00:00:00", "spaceadmin")
     assert status == 400, "a time without a zone is refused"

@@ -112,8 +112,17 @@ class OwnFace(_Told):
     type: Literal["own_face"] = "own_face"
 
 
+class Spent(_Told):
+    """What the speech model says one answer took; None where it does not say."""
+
+    type: Literal["spent"] = "spent"
+    input_tokens: Annotated[int, Field(ge=0)] | None = None
+    output_tokens: Annotated[int, Field(ge=0)] | None = None
+
+
 FromHost = Annotated[
-    Open | Said | HeardSoFar | LineEnded | LookUp | DropLook | Request | Seen | Unseen | OwnFace,
+    Open | Said | HeardSoFar | LineEnded | LookUp | DropLook | Request | Seen | Unseen | OwnFace
+    | Spent,
     Field(discriminator="type")]
 FROM_HOST: TypeAdapter[FromHost] = TypeAdapter(FromHost)
 

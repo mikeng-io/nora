@@ -40,7 +40,7 @@ JOBS = (
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 # What each real-service job runs, beyond its own tests. A pull request starts the job
-# only for these; every master push runs all of them.
+# only for these; a master push of code starts them, but for `ory-journey`.
 _ORY_PATHS = (
     "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
     "nora/infra/sql/otp.py", "nora/persons.py", "nora/platform/signal/consent.py",
@@ -363,7 +363,7 @@ def _release_verdict(repo: Path, source: str) -> int:
         if sha == source:
             newest_ci = runs.get(ci_ledger.CI_WORKFLOW, {})
         elif newest_ci and runs.get(ci_ledger.CI_WORKFLOW, {}).get("conclusion") == "cancelled":
-            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It ran every job on this code and more.
+            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It, or its parent, ran every job on this.
         complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
         state = complete.get("state", "undecided")
         verdict = base_run_verdict(runs) if state == "executed" else {
@@ -748,6 +748,12 @@ def main() -> int:
             _release_verdict, repo, event["pull_request"]["base"]["sha"],
         ), event["pull_request"].get("body")):
             plan = {**dict.fromkeys(JOBS, False), "contracts": True}
+        elif "after" in event:
+            plan["ory-journey"] = False  # Complete runs the same files on every push of code.
+            # The release's own commit: its code is the parent's, which passed or it was not merged.
+            if version_only := _release_diff(repo, event["before"], event["after"]) and (
+                ci_turn.holds(functools.partial(_release_verdict, repo, event["before"]))):
+                plan = {**dict.fromkeys(JOBS, False), "contracts": True}
         error = ""
     except Exception as exc:  # noqa: BLE001 -- every selector failure broadens and fails CI
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
@@ -762,8 +768,8 @@ def main() -> int:
         print("plan=" + json.dumps(plan), file=output)
         print("readers=" + json.dumps(targets), file=output)
         print("docs_only=" + str(docs_only).lower(), file=output)
-        text_only = is_pr and not error and (
-            version_only or affected_tests.text_only(paths, repo))
+        text_only = not error and (
+            version_only or (is_pr and affected_tests.text_only(paths, repo)))
         print("text_only=" + str(text_only).lower(), file=output)
         print("testmon=" + str(testmon).lower(), file=output)
         print("release_eligible=" + str(eligible).lower(), file=output)

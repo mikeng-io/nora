@@ -642,7 +642,8 @@ async def test_whole_unit_read_excludes_dm_only_member_activity(world):
         unit_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
     assert unit_resolved == {sessions["b"]}
     async with graph.open_audience(
-        memory.ReadingRoom("signal", dm_only), frozenset(), time, budget,
+        memory.ReadingRoom("signal", dm_only, LiveRoom(frozenset({"d"}))),
+        frozenset(), time, budget,
     ) as read:
         dm_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
     assert dm_resolved == {sessions["d"]}

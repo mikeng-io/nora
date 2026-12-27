@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import io
 import json
-import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -48,6 +47,7 @@ from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
+from tests.ports import lease_port
 
 COMMAND_LINE = ConsentRequest(
     request_id="consent-1", subject="person_alpha", client_id="cli-1",
@@ -137,9 +137,7 @@ def test_logout_run_again_after_an_issuer_was_unreachable_ends_the_sign_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        gone = f"http://127.0.0.1:{probe.getsockname()[1]}"  # nothing listens here
+    gone = f"http://127.0.0.1:{lease_port()}"  # nothing listens here
     with _answering({"DELETE /register/c": (204, None)}) as (server, _):
         path = _keep(server, registration_client_uri=f"{gone}/register/c")
         assert run_logout(server=server, stderr=io.StringIO()) == 3 and path.exists()

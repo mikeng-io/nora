@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import socket
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -37,6 +36,7 @@ from nora.subject.journey_world import action_records, signal_actions
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.testing.signal_daemon import FakeSignalDaemon
 from tests.integration.subject.protocol_services import services
+from tests.ports import lease_port
 
 # The driver prepares eval indexes — DDL — so every case owns a database.
 
@@ -70,9 +70,7 @@ def _declaration(**overrides):
 @contextlib.asynccontextmanager
 async def _world(clean_pg_url: str, tmp_path: Path, name: str):
     """One real subject over case-owned services, action routes wired."""
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
+    port = lease_port()
     policy = (default_policy(("signal", "g1"), unit="generated-unit")
               + "home_room = true\n")
     overrides = {

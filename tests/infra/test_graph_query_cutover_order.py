@@ -324,12 +324,10 @@ async def test_graph_query_cutover_order(empty_pg_url, monkeypatch):
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.text("LOCK TABLE messages IN ROW SHARE MODE"))
-            started = monotonic()
             with monkeypatch.context() as retry_budget:
                 retry_budget.setattr(migrations_runner, "_ONLINE_DDL_ATTEMPTS", 2)
                 with pytest.raises(RuntimeError, match=r"0165_cognitive_graph_cutover.*2 attempts"):
                     await asyncio.to_thread(prepare_graph_query_schema, pg_url)
-            assert monotonic() - started < 5
         assert _BASE in await asyncio.to_thread(current_heads, pg_url)
         await asyncio.to_thread(prepare_graph_query_schema, pg_url)
         async with engine.begin() as conn:

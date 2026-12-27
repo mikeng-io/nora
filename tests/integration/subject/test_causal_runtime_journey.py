@@ -27,6 +27,7 @@ from nora.testing.causal_protocol import completion
 from nora.testing.signal_daemon import FakeSignalDaemon
 from scripts.memory_graph_spike import measured_run_budget
 from tests.integration.subject.protocol_services import services
+from tests.ports import lease_port
 
 
 @pytest.fixture
@@ -92,9 +93,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
     clean_pg_url, evaluation_config, tmp_path, monkeypatch, room, tagged, runtime_evidence,
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
+    port = lease_port()
     policy = default_policy(("signal", "g1"), unit="generated-unit") + "home_room = true\n"
     overrides = {"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
                  "obs.metrics.port": port}

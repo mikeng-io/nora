@@ -25,9 +25,12 @@ class Upkeep:
 
     def __init__(self, cfg: Any, deps: Any) -> None:
         self._cfg, self._deps, self._metrics = cfg, deps, deps.metrics
-        stores = (deps.audit if keeps_horizons(cfg) else None, deps.lapsed_files, deps.drafts)
+        stores = (deps.audit if keeps_horizons(cfg) else None, deps.lapsed_files, deps.drafts,
+                  deps.usage)
         self._passes: list[tuple[str, Callable[[], Awaitable[object]]]] = [
             ("prune", store.prune_all) for store in stores if store is not None]
+        if deps.usage is not None:
+            self._passes.append(("list_prices", deps.usage.add_list_prices))
         if cfg.identity.backend == "managed":
             self._passes += [
                 ("reconcile", deps.managed_services.reconcile),

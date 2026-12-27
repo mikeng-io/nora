@@ -7,12 +7,15 @@ and `\\d` mean what they mean in Zod; Python's `$` also matches before a trailin
 from __future__ import annotations
 
 import json
-import time
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+
+from tests.fakes import ends
 
 DOCS = Path(__file__).resolve().parents[2] / "nora" / "documents"
 SCHEMA: dict[str, Any] = json.loads((DOCS / "document.schema.json").read_text())
@@ -94,21 +97,39 @@ def _chain(kind: str, levels: int) -> dict[str, Any]:
 def test_a_hostile_chain_is_refused_fast_and_never_overflows_the_stack() -> None:
     # `anyOf` over every component is exponential in depth and recurses without
     # bound. `if`/`then` stops at the first mismatch and the nesting is unrolled
-    # to the depth cap, so depth is bounded. The limits are computing time.
+    # to the depth cap, so depth is bounded.
     for levels in (9, 12, 60, 400):
-        started = time.process_time()
-        assert not VALIDATOR.is_valid(_chain("Card", levels))
-        assert time.process_time() - started < 2.0, f"depth {levels} took too long"
+        with ends():
+            assert not VALIDATOR.is_valid(_chain("Card", levels))
+
+
+def _steps(work: Callable[[], object]) -> int:
+    """Every call and return it makes: the same on each machine, however busy."""
+    count = 0
+
+    def step(*_: object) -> None:
+        nonlocal count
+        count += 1
+
+    before = sys.getprofile()
+    sys.setprofile(step)
+    try:
+        work()
+    finally:
+        sys.setprofile(before)
+    return count
 
 
 def test_a_wide_document_at_the_depth_cap_validates_in_linear_time() -> None:
-    leaf = {"type": "Badge", "props": {"text": "x"}}
-    node: dict[str, Any] = leaf
-    for _ in range(6):
-        node = {"type": "Card", "props": {}, "children": [node, leaf, leaf, leaf]}
-    started = time.process_time()
-    assert VALIDATOR.is_valid(_page(node))
-    assert time.process_time() - started < 2.0
+    def validated(width: int) -> None:
+        node: dict[str, Any] = {"type": "Badge", "props": {"text": "x"}}
+        leaves = [node] * width
+        for _ in range(6):
+            node = {"type": "Card", "props": {}, "children": [node, *leaves]}
+        assert VALIDATOR.is_valid(_page(node))
+
+    assert _steps(lambda: validated(24)) < 2.1 * _steps(lambda: validated(12))
+    assert _steps(lambda: validated(3)) < 500_000  # it takes 117,000
 
 
 def test_a_non_finite_number_is_refused() -> None:

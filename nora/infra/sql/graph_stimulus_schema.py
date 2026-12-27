@@ -69,6 +69,7 @@ def graph_stimulus_claim_table(metadata: sa.MetaData) -> sa.Table:
                            name="ck_graph_stimulus_claim_settled"),
         sa.CheckConstraint("close_reason IS NULL OR state = 'closed'",
                            name="ck_graph_stimulus_claim_close_reason"),
+        sa.Index("idx_graph_stimulus_claim_pass", "pass_id"),
         sa.Index("idx_graph_stimulus_claim_trigger", "unit", "trigger_rule", "settled",
                  postgresql_where=sa.text("trigger_rule IS NOT NULL AND state = 'closed'")),
     )

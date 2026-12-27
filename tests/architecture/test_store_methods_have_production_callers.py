@@ -209,6 +209,15 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         )
         for name in ("append_revision", "revision_chain", "successor")
     },
+    **{
+        ("credentials.py", name): _Pin(
+            "deferred_consumer",
+            "The custody of outside credentials is built before its callers: the door's operation, "
+            "the main process's hand-over to a bridge and the host's change of the master key.",
+        )
+        for name in ("give_credential", "open_credential", "relock_credentials",
+                     "remove_credential", "replace_credential")
+    },
     ("lessons.py", "lessons"): _Pin(
         "operator_script",
         "The unit state dump `scripts/cognition_loop/state.py` reads the "
@@ -351,7 +360,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "lessons.py", "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
-        "changes.py", "decision_log.py", "documents.py",
+        "changes.py", "credentials.py", "decision_log.py", "documents.py",
         "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memory_embed.py",
@@ -361,13 +370,15 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "otp.py",
         "profile.py", "presence.py",
         "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
+        "registry_rows.py",
         "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
         "features.py", "relinks.py", "room_names.py", "room_roster.py", "setup_reads.py",
+        "setting_reads.py", "setting_requests.py",
         "snapshot_at.py", "social_choice_store.py", "social_stream.py", "spoken_lines.py",
         "stimuli.py",
         "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",
         "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
-        "video_readings.py",
+        "usage.py", "video_readings.py",
     }
 )
 

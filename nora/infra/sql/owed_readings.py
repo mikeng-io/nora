@@ -47,11 +47,11 @@ class SqlOwedReadings:
 
     async def owe(
         self, *, sha256: str, label: str, platform: str, conversation_id: str, now_ms: int,
-        most_looks: int,
+        most_looks: int, unit: str | None,
     ) -> None:
         mark = sa.cast({
             "state": "owed", "label": label, "platform": platform,
-            "conversation_id": conversation_id, "since_ms": now_ms, "due_ms": now_ms,
+            "conversation_id": conversation_id, "unit": unit, "since_ms": now_ms, "due_ms": now_ms,
         }, pg.JSONB).op("||")(sa.func.jsonb_build_object(
             "looks", sa.func.least(_LOOKS, most_looks)))
         async with self._engine.begin() as conn:
@@ -91,10 +91,12 @@ class SqlOwedReadings:
             _M.sha256, _M.media_type, _M.size, _M.content, _LABEL.label("label"),
             _MARK["platform"].astext.label("platform"),
             _MARK["conversation_id"].astext.label("conversation_id"),
+            _MARK["unit"].astext.label("unit"),
         ).where(_due(now_ms), visible_media()).order_by(_DUE_MS, _M.sha256).limit(limit)
         async with self._engine.connect() as conn:
             rows = (await conn.execute(statement)).all()
         return tuple(OwedReading(
             sha256=row.sha256, media_type=row.media_type, size=row.size, label=row.label,
             platform=row.platform, conversation_id=row.conversation_id, content=row.content,
+            unit=row.unit,
         ) for row in rows)

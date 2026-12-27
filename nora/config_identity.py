@@ -7,7 +7,7 @@ Kratos, Keto and PostgreSQL through the same ports.
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -155,8 +155,6 @@ class IdentityBackendConfig(BaseModel):
     backend: Literal["file", "managed"] = "file"
     managed: ManagedOryConfig = ManagedOryConfig()
     provisioning: dict[str, ProvisioningServiceConfig] = Field(default_factory=dict)
-    # Read no more; accepted because an installation's config.toml may still name one.
-    authentication: dict[str, Any] = Field(default_factory=dict)
     onboarding: OnboardingConfig = Field(default_factory=OnboardingConfig)
 
     @model_validator(mode="after")

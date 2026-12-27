@@ -141,6 +141,11 @@ async def test_lexical_system_time_is_unavailable_without_history_index(scenario
 async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenario):
     await _fill(scenario, 7_654, varied=True)
     await scenario.exchange("exact-lexical-control", QUERY)
+    async with scenario.engine.begin() as conn:  # As wide as a stored row, which has its vector.
+        await conn.execute(sa.text("""
+            UPDATE graph_search SET embedding_model = 'fixture-model',
+                embedding = array_fill(0.1::real, ARRAY[2048])::halfvec(2048)
+        """))
     await asyncio.to_thread(
         prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
         reader_indexes=True,

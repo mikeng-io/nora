@@ -94,7 +94,7 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
 
 ## Scope
 
-- **unit** — the read boundary. A row is read only inside its unit. Each Nora
+- **unit** — the outer read boundary. A row is read only inside its unit. Each Nora
   has one **primary** unit, the people she mainly serves; other units are **affiliates**,
   each still its own boundary. A person's DM with
   Nora happens in their sealed [direct room](../identity/direct-messages.md) of her
@@ -109,9 +109,8 @@ endpoint kinds. A new meaning is a reviewed edge type, never a new store.
 - **persons** — the people it concerns, by id.
 - **lineage** — the restrictions inherited from its sources: what a
   row may be rendered as, where, and to whom. Exposure always inherits. For
-  DM-origin evidence the raw items stay in the DM, while a claim citing them
-  may be shown to the model in any room of the primary unit, marked with its
-  DM origin ([boundaries](boundaries.md)).
+  DM-origin evidence the raw items and every row citing them stay with the DM's
+  holder ([boundaries](boundaries.md)).
 - **exposure** — **external** (may reach a room through the guards), **location** (may reach rooms with
   location enabled, internal elsewhere), **internal** (Nora reads it, it never egresses but for the account
   of a [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread), never to [MCP](../api/callers.md#mcp)), or **operator** (Nora never reads it).

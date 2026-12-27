@@ -59,3 +59,4 @@ coords portal/src/circle/sampleCity.js sha256=bc26efe67ce29dbd -- the portal sam
 coords plugins/hk/nora_hk/grid.py sha256=b70313b5d27a0b5b -- the published origin of the Hong Kong 1980 Grid, by which any point of the government's maps is turned into latitude and longitude; nobody's position is in it
 coords plugins/hk/nora_hk/transit/rail_lines.json sha256=3a34ca93dccd7f8b -- the public railway of Hong Kong: the track and stations of the MTR as OpenStreetMap has them, thinned by plugins/hk/scripts/rail_lines.py; nobody's position is in it
 value 100.64.0.2 -- the gateway test asks for an address of the shared range (CGNAT) and must be refused; nobody's machine
+coords nora/infra/list_prices.json sha256=20db5a98d6f8d564 -- the makers' public list prices of models in dollars, made by scripts/list_prices.py from models.dev; pairs of prices read as places, and nobody's position is in it

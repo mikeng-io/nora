@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -11,6 +12,7 @@ from nora.app.claim_reviser import ClaimReviser
 from nora.app.plan_places import PlanPlaces
 from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
+from nora.domain.usage import usage_unit
 from nora.memory import ClaimToRevise, WakeGroup
 from nora.obs.metrics import Metrics
 from tests.fakes import settle
@@ -104,6 +106,23 @@ class _Wakes:
 
     async def claim(self, group, now, policy):
         return None
+
+
+async def test_a_batch_with_any_room_in_its_past_is_filed_under_no_unit():
+    units: list[str | None] = []
+
+    class Model(_Model):
+        async def complete(self, *, system, prompt):
+            units.append(usage_unit())
+            return await super().complete(system=system, prompt=prompt)
+
+    for rooms in ((), ((), ("signal:private",))):
+        reviser = _Reviser(len(rooms) or 1)
+        reviser.job._asked = Model()
+        reviser.claims.held = [replace(claim, rooms=frozenset(came)) for claim, came in zip(
+            reviser.claims.held, rooms or ((),), strict=True)]
+        await reviser.after(0)
+    assert (units[0], set(units[1:])) == ("u", {None})
 
 
 async def test_the_reflection_loop_revises_only_while_no_pass_waits():

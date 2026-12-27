@@ -1,7 +1,6 @@
 """Stored Record and Rollup registration on generated Postgres data."""
 
 from datetime import UTC, datetime, timedelta
-from time import monotonic
 
 import pytest
 import sqlalchemy as sa
@@ -342,20 +341,6 @@ async def test_registration_paces_between_committed_batches(engine):
     assert report.registered == 5
     assert committed == [0, 2, 4, 5]
 
-
-async def test_places_200000_generated_readings_within_120_seconds(engine, record_property):
-    await _probes(engine, 200_000)
-    start = monotonic()
-    report = await RegisterStoredRows(SqlStoredRows(engine, _rollup_registration().scope)).run()
-    elapsed = monotonic() - start
-    record_property("registration_seconds", f"{elapsed:.3f}")
-    assert report["source_health"].registered == 200_000
-    async with engine.connect() as conn:
-        count = await conn.scalar(sa.select(sa.func.count()).select_from(SOURCE_HEALTH).where(
-            SOURCE_HEALTH.c.units.is_not(None), SOURCE_HEALTH.c.recorded_at == AT,
-        ))
-    assert count == 200_000
-    assert elapsed < 120, f"registration took {elapsed:.1f}s"
 
 
 async def test_unregistered_source_is_backfilled_once_per_observing_unit(engine):

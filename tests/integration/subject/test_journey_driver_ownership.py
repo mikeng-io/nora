@@ -24,6 +24,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from tests.integration.subject.protocol_services import services
+from tests.ports import lease_port
 
 # The driver runs `prepare_effect_reads`, which creates eval indexes —
 # DDL — so every case here owns a dedicated database.
@@ -32,9 +33,7 @@ from tests.integration.subject.protocol_services import services
 @contextlib.asynccontextmanager
 async def _world(clean_pg_url: str, tmp_path: Path, name: str):
     """One real composed subject over case-owned generated services."""
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
+    port = lease_port()
     policy = (default_policy(("signal", "g1"), unit="generated-unit")
               + "home_room = true\n")
     overrides = {

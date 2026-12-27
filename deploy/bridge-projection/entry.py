@@ -63,10 +63,15 @@ def _secrets() -> list[str]:
     return [value for p in PLATFORMS if (value := _platform_env(p, "PROJECTION_CREDENTIAL"))]
 
 
+def _load(path: Path) -> Any:
+    """The file's settings: this process has no database, and reads none that may be held there."""
+    return config.load(path, require_secrets=False, reads_settings=False)
+
+
 def _boot_config(path: Path) -> Any:
     """The settings as they load now; None leaves it to each publisher's own later load."""
     try:
-        return config.load(path, require_secrets=False)
+        return _load(path)
     except Exception:  # noqa: BLE001 — the publishers' own load reports honestly
         return None
 
@@ -113,7 +118,7 @@ def _fleet_publishers(
         build = functools.partial(
             ProjectionPublisher, platform=platform, config_path=config_path,
             out_dir=out_dir,
-            config_loader=functools.partial(config.load, require_secrets=False),
+            config_loader=_load,
             ack_emoji=ACK, metrics=metrics, read_senders=read_senders,
             **_bridge(platform, known=enabled),
         )
@@ -184,7 +189,7 @@ def _single(args: argparse.Namespace) -> int:
         publisher = ProjectionPublisher(
             platform=args.platform, config_path=Path(args.config),
             out_dir=Path(args.projection_dir), account_key=account_key,
-            config_loader=functools.partial(config.load, require_secrets=False),
+            config_loader=_load,
             ack_emoji=ACK, read_senders=_read_senders(senders),
             **{**_bridge(args.platform), **({"bridge_url": args.bridge_url}
                                             if args.bridge_url else {})},

@@ -18,6 +18,13 @@ Doctrine, dreamer content, runtime skills and every other application file come 
 the deploy refuses a bind mount of doctrine or dreamer content. OAuth refresh state and platform
 registrations are persistent data and survive image replacement.
 
+## Retired keys
+
+A key that no code reads any more may stay in a `config.toml`. Nora starts, ignores
+it and each load writes one warning to stderr that names it, never its value. Delete it during ordinary
+configuration maintenance. The list is `REMOVED_KEYS` in
+[`nora/config.py`](../../nora/config.py). Any other unknown key is refused at start.
+
 ## Public agent identity
 
 The identity Markdown at `<doctrine.dir>/core/identity.md` owns `display_name` and
@@ -26,8 +33,7 @@ transcripts. Change it with a restart: a live rename retains the last good
 prompt until the runtime labels can change together. Machine `[agent].name`,
 transport accounts, memory peers and wake triggers are separate identities and
 do not change with a public rename. The former `[doctrine].display_name` setting
-is accepted for private-file compatibility but ignored and omitted from config
-serialization; it can be removed during ordinary configuration maintenance.
+is one of the [retired keys](#retired-keys).
 Public provenance does not reveal private instructions or prove which build runs.
 
 ## Source and schema
@@ -51,6 +57,67 @@ native environment projections. `.env` participates only in deployment paths tha
 load it; host precedence is process environment, then legacy `.env`, then secret.
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
+
+## Settings in the database
+
+`[settings] source` says where the declared settings are held: `file`, the default, or
+`database`. They are listed with their meaning in `nora/config_settings.py`: her main model and
+how much she thinks, the time zone, the quiet before she reflects, search, voice, pictures, and
+whether she reads social networks, follows positions or speaks up by herself. Every other key
+stays in `config.toml`, whatever `source` says. An installation on AWS stays on `file`: its work door
+refuses to start with `database`.
+
+To move an installation:
+
+1. On a release host, update the installed `komodo_deploy.py` first, as [below](#host-migration-and-installed-files). An older
+   one refuses every release of a host whose file no longer names the settings.
+2. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
+   none. A second import changes nothing. A setting that the file does not name stays as it is in
+   the database, one from an earlier import too.
+3. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
+   some do, and 1 when it could not compare. Go on only at 0: that also finds a value stored
+   earlier which the file no longer names. One that this release does not declare is reported too:
+   nothing reads it, and the operation `unset_setting` takes it away once the database holds the
+   settings.
+4. Set `source = "database"`, take the declared settings out of the file and start again. One left
+   there with the stored value does no harm. With another value the start is refused, and the
+   message names the keys.
+
+To go back, put the settings into the file again and set `source = "file"`.
+
+Whoever may manage settings then changes them through the API, with the `management` operations
+`set_setting` and `unset_setting`. The public door has no credentials, so it records what is asked
+and the running Nora checks it, stores it and answers. While she is stopped nothing is changed: a
+request that she does not take within 30 seconds is never carried out, nor one that she took and
+could not finish within two minutes.
+
+A process reads them once, at its start. Nora herself looks again every second and takes up at
+once whether she speaks up by herself, the one setting declared so; switched on, she begins within
+`[heartbeat] tick_seconds`. A value that the running release no longer allows is logged by its name
+and the default holds, or, for a setting that guards something, the value that keeps it shut. A
+database that cannot be read stops the start.
+
+So restart every service after a change that counts at the next start, not Nora alone: the public door
+goes by the time zone and by whether positions are on, the position collector by the latter. The
+collector is the one exception, and only towards off: it asks the database before each look and before
+it keeps a position, so nothing more is taken once `presence.enabled` is off there, also while the
+database cannot be read. Its status then reads as not working until the services are started again.
+Switching it on needs that start, and the Life360 credentials in the collector's own environment:
+Nora has none of them and cannot check. Without them the collector stops at its start and says so.
+
+`nora config validate`, `nora migrate`, the checks before a release, the bridges, the Telegram
+receiver and the call host read the file alone. None of them uses a declared setting, and in
+`database` mode they leave out each rule that asks for one, such as that `[social.linkedin]` needs
+`[social] enabled`. So a change of the file that goes against a stored setting passes there and is
+refused by Nora's start. Two more things are found only there:
+
+- where the file still has `[llm] base_url` and names no provider, the release check does not ask
+  for the main model's key, because it cannot know who answers it;
+- a stored value that goes against the other keys under the rules of a new release, such as a
+  provider that no longer fits. The release passes its checks, and Nora stops at her start.
+
+`nora config set` refuses a declared setting in that mode, and `unset`
+takes it out of the file alone.
 
 ## File access
 

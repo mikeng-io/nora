@@ -18,6 +18,22 @@ ROWS = {
     "resource_channel_observation": lambda i: {
         "guild_id": f"generated-guild-{i}", "channel_id": f"generated-channel-{i}",
         "name": f"Generated Channel {i}", "retired": False, "registered": True},
+    "resource": lambda i: {
+        "kind": "unit", "key": f"generated-resource-{i}", "operation_id": "generated-operation-0"},
+    "unit": lambda i: {"key": f"generated-unit-{i}", "name": f"Generated Unit {i}"},
+    "space": lambda i: {
+        "key": f"discord/generated-server-{i}", "unit_key": "generated-unit-0",
+        "platform": "discord", "native_id": f"generated-server-{i}"},
+    "room": lambda i: {
+        "key": f"signal/generated-room-{i}", "unit_key": "generated-unit-0", "platform": "signal",
+        "label": f"Generated Room {i}", "location": False, "ambient": False},
+    "platform_address": lambda i: {
+        "platform": "discord", "native_id": f"generated-server-0/generated-channel-{i}",
+        "use": "excluded", "space_key": "discord/generated-server-0"},
+    "tool_permit": lambda i: {
+        "resource_kind": "unit", "resource_key": "generated-resource-0",
+        "audience": "private", "tool_server": f"generated-tool-{i}", "allowed": True,
+        "operation_id": "generated-operation-0"},
     "managed_person": lambda i: {
         "person_id": f"generated-person-{i}", "display_name": f"Generated Identity {i}"},
     "managed_account": lambda i: {
@@ -56,11 +72,20 @@ ROWS = {
         "person_id": "generated-person-0", "scope_kind": "unit",
         "scope_id": f"generated-unit-{i}", "nickname": f"Generated Scoped {i}",
         "operation_id": "generated-operation-0"},
+    "setting": lambda i: {
+        "name": f"generated.setting_{i}", "text_value": f"Generated {i}",
+        "operation_id": "generated-operation-0"},
 }
 
 REVISE = {
     "unit_place": ("name", lambda i: f"renamed place {i}"),
     "resource_channel_observation": ("name", lambda i: f"Generated Renamed Channel {i}"),
+    "resource": ("state", lambda i: "retired"),
+    "unit": ("name", lambda i: f"Generated Renamed Unit {i}"),
+    "space": ("label", lambda i: f"Generated Relabelled Server {i}"),
+    "room": ("label", lambda i: f"Generated Relabelled Room {i}"),
+    "platform_address": ("name", lambda i: f"generated renamed channel {i}"),
+    "tool_permit": ("allowed", lambda i: False),
     "managed_person": ("display_name", lambda i: f"Generated Renamed {i}"),
     "managed_account": ("label", lambda i: f"Generated Relabelled {i}"),
     "managed_identifier": ("created_at", lambda i: _AT + timedelta(seconds=i)),
@@ -74,6 +99,7 @@ REVISE = {
     "managed_link_request": ("snapshot", lambda i: {"generated": i, "revised": True}),
     "managed_observation": ("effect", lambda i: f"generated-revised-effect-{i}"),
     "managed_scoped_name": ("nickname", lambda i: f"Generated New Scoped {i}"),
+    "setting": ("text_value", lambda i: f"Generated New {i}"),
 }
 
 APPEND = {

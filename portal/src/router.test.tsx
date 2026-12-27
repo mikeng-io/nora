@@ -111,10 +111,11 @@ test("the row about signing out leads to where one can", async () => {
   const row = () => [...box.querySelectorAll<HTMLElement>(".row1")].find((r) => r.textContent!.startsWith("Signing out"))?.querySelector("a");
   await vi.waitFor(() => onceDone(() => expect(row()).toBeTruthy()), SLOW);
   await act(async () => row()!.click());
-  await vi.waitFor(() => act(async () => {
+  await vi.waitFor(async () => {
+    await act(async () => {});
     const leave = [...box.querySelectorAll("button")].find((b) => b.textContent === "Sign out");
     expect([router.state.location.searchStr, !!leave && !leave.closest("[hidden]")]).toEqual(["?view=control", true]);
-  }), SLOW);
+  }, SLOW);
 }, 60_000);
 
 test("whoever narrows the pictures stays where they are, and a name on an opened one leads to the top of another wall", async () => {

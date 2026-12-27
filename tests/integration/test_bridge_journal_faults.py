@@ -38,7 +38,7 @@ from nora.testing.telegram_bot_api import FakeBotApi
 from nora.web.v1.services import issue_service_credential
 from tests.bridge_worlds import World, signal_wrapper
 from tests.fakes import FakeDiscordClient
-from tests.instagram_world import _free_port
+from tests.ports import lease_port
 
 pytestmark = pytest.mark.integration
 
@@ -92,7 +92,7 @@ class SignalLife(Life):
     async def alive(self) -> AsyncIterator[None]:
         """`run` again whenever it ends, as Compose does; the daemon ends when it is told."""
         wrapper = signal_wrapper()
-        port = _free_port()
+        port = lease_port()
         cfg = wrapper.BridgeConfig(
             **self.shared, signal_http=self.url, signal_account=OWN, port=port,
             redis_url=self.redis_url, database_url=self.world.database_url,

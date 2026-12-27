@@ -33,10 +33,12 @@ from nora.calls.domain.speech import (
     Tool,
     ToolAsked,
     TurnOver,
+    Used,
 )
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.faces import FoundFace
 from nora.domain.spoken import spoken_state
+from nora.domain.usage import ModelCall, keep_usage
 from nora.engagement.live import LiveCall
 from nora.engagement.portal_records import portal_owners
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
@@ -109,6 +111,8 @@ class Path:
     voice: Voice
     page: aiohttp.ClientWebSocketResponse
     faces: FakeFaceFinder
+    #: What the main process measured of its calls.
+    took: list[ModelCall] = field(default_factory=list)
     came: list[Any] = field(default_factory=list)
 
     async def until(self, kind: str, when: Callable[[Any], bool] = lambda _: True) -> Any:
@@ -141,6 +145,8 @@ async def _served(app: web.Application, runners: list[web.AppRunner]) -> str:
 async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Path]:
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     voice, runners = Voice(), []
+    took: list[ModelCall] = []
+    keep_usage(took.append)
     voice.down = getattr(request, "param", False)
     faces = FakeFaceFinder()
     async with (live_calls(clean_pg_url, tmp_path) as calls, aiohttp.ClientSession() as session):
@@ -162,7 +168,7 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
                 (host, host_recogniser)]),
             line=PassLines(calls.passes, CallRequests(
                 engine, owe=owe, lines=SqlTranscriptHistory(engine), owners=owners),
-                watching=lambda unit, caller: LiveView(
+                model="her-voice", watching=lambda unit, caller: LiveView(
                     unit=unit, caller=caller, finder=faces, references=NobodyLearned(),
                     name_of=name_of)).route()),
             runners)
@@ -188,7 +194,7 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
         app.router.add_get(CALLS_PATH, carried)
         front = await _served(app, runners)
         async with session.ws_connect(front + CALLS_PATH) as page:
-            yield Path(calls, voice, page, faces)
+            yield Path(calls, voice, page, faces, took)
         for runner in reversed(runners):
             await runner.cleanup()
 
@@ -208,7 +214,8 @@ async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lin
     assert {"graph_search", "call_request"} <= set(path.voice.tools)
     await path.page.send_bytes(b"\1\0" * 1600)
     await path.says(PersonSaid("When is supper?"), NoraSound(b"\0" * 48_000),
-                    NoraSaid("At seven."), TurnOver())
+                    Used({"in_audio": 50, "in_text": 7, "out_audio": 30}),
+                    NoraSaid("At seven."), TurnOver(), Used({"in_audio": 60, "out_text": 2}))
     line = await path.until("line", lambda m: m["by"] == "nora" and m["text"])
     await path.page.send_str(json.dumps({"type": "heard", "line": line["id"], "ms": 1000}))
     await path.until("line", lambda m: m["by"] == "nora" and m["state"] == "settled")
@@ -221,6 +228,9 @@ async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lin
     kept = [(row["body"], spoken_state(row["raw_json"]))
             for row in await portal_lines(path.calls.world)]
     assert kept == [("When is supper?", "settled"), ("At seven.", "settled")]
+    [took] = path.took
+    assert (took.job, took.model, took.input_tokens, took.output_tokens) == (
+        "calling", "her-voice", 117, 32)
 
 
 async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path, monkeypatch):

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import shutil
 import tomllib
 from dataclasses import replace
@@ -410,29 +411,21 @@ async def test_the_prune_sweep_actually_prunes(clean_pg_url, monkeypatch):
         await store.aclose()
 
 
-async def _run_briefly_and_record_prune_wiring(env, monkeypatch) -> list[dict]:
-    """Drive `App.run()` far enough to reach its background spawns, with
-    `runtime.prune_loop` replaced by a recorder.
-
-    A spy rather than a row count on purpose: the question here is the WIRING
-    (does `App.run` spawn the sweep at all), which is a different question from
-    `test_the_prune_sweep_actually_prunes` above — that one drives `prune_loop`
-    directly and stays green whether or not anything wires it in. Between the
-    two, both halves are covered: the sweep works, and the flag decides whether
-    it runs.
-    """
+async def _swept_stores(env, monkeypatch) -> list[str]:
+    """Which stores `App.run()` spawns a sweep for, whether or not a sweep works."""
     import asyncio
     import contextlib
 
     import nora.__main__ as main_module
 
-    calls: list[dict] = []
+    swept: list[str] = []
 
     async def _never() -> None:
         await asyncio.sleep(3600)
 
-    def _spy(*args: object, **kwargs: object) -> object:
-        calls.append(dict(kwargs))
+    def _spy(store: object, *args: object, **kwargs: object) -> object:
+        swept.append("messages" if store is app.deps.audit
+                     else "usage" if store is app.deps.usage else "other")
         return _never()
 
     monkeypatch.setattr(main_module.runtime, "prune_loop", _spy)
@@ -441,14 +434,14 @@ async def _run_briefly_and_record_prune_wiring(env, monkeypatch) -> list[dict]:
         task = asyncio.create_task(app.run())
         for _ in range(50):
             await asyncio.sleep(0.02)
-            if calls:
+            if "usage" in swept:  # the later of the two
                 break
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
     finally:
         await app.shutdown()
-    return calls
+    return swept
 
 
 async def test_the_retention_sweep_is_not_spawned_when_the_flag_is_off(env, monkeypatch):
@@ -467,7 +460,9 @@ async def test_the_retention_sweep_is_not_spawned_when_the_flag_is_off(env, monk
     cfg["store"]["prune_enabled"] = False
     env.write_text(tomli_w.dumps(cfg))
 
-    assert await _run_briefly_and_record_prune_wiring(env, monkeypatch) == [], (
+    swept = await _swept_stores(env, monkeypatch)
+    assert "usage" in swept, "what the models took has its own term, whatever the flag says"
+    assert "messages" not in swept, (
         "prune_enabled = false must not spawn the retention sweep"
     )
 
@@ -484,7 +479,7 @@ async def test_the_retention_sweep_is_spawned_when_the_flag_is_on(env, monkeypat
         "this test's point is the DEFAULT; the fixture must not set the flag"
     )
 
-    assert await _run_briefly_and_record_prune_wiring(env, monkeypatch), (
+    assert "messages" in await _swept_stores(env, monkeypatch), (
         "an unset prune_enabled must keep spawning the retention sweep"
     )
 
@@ -748,16 +743,51 @@ class _Drafts:
 
 @pytest.mark.parametrize("loop", [
     "_Codes.send_forever", "_OwedReadings.run", "_Drafts.send_forever",
-    "LinkNotices.send_forever", "prune_loop"])
+    "LinkNotices.send_forever", "prune_loop", "add_list_prices"])
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
 def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
     deps = SimpleNamespace(background=_Spawns(), metrics=Metrics(), graph_observe=None,
                            otp=_Codes(), owed_readings=_OwedReadings(), health_recorder=None,
                            managed_services=SimpleNamespace(bindings=None, links=None),
                            registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
-                           lapsed_files=object(), drafts=_Drafts(), slots=None)
+                           lapsed_files=object(), drafts=_Drafts(), slots=None, usage=object())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))
     App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
     assert (loop in deps.background.names) is not driven
+
+
+@pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
+@pytest.mark.parametrize("changes", [False, True], ids=["file", "database"])
+def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_holds_them(
+    driven, changes,
+):
+    started = []
+
+    class _Settings:
+        async def run(self) -> None: ...
+
+    class _Poller:
+        async def run(self, on=None) -> None:
+            started.append(on)
+
+    class _Kept(_Spawns):
+        def spawn(self, coro):
+            if coro.__qualname__.endswith("_Poller.run"):
+                with contextlib.suppress(StopIteration):
+                    coro.send(None)
+            return super().spawn(coro)
+
+    deps = SimpleNamespace(
+        background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
+        health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
+        proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
+    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
+                          identity=SimpleNamespace(backend="file"))
+    live = SimpleNamespace(changes=changes, value_of={"heartbeat.enabled": False}.get,
+                           loop=lambda engine, managed: _Settings())
+    App(cfg=cfg, deps=deps, driven=driven, live=live)._start_clocks()
+    kept = changes and not driven
+    assert any(name.endswith("_Settings.run") for name in deps.background.names) is kept
+    assert [on() for on in started] == ([False] if kept else [])

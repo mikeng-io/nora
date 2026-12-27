@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import tempfile
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,7 +41,7 @@ from nora.testing import (
     FakeRosterSource,
     ScriptedTurn,
 )
-from tests.fakes import answering
+from tests.fakes import SkippedTime, answering
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
     MILES,
@@ -190,9 +189,9 @@ async def test_create_returns_at_once_and_never_awaits_the_run():
         return "bj1"                       # a launch returns an id; the job runs on, unawaited
 
     rig.worker.launch = never_ends         # type: ignore[method-assign]
-    started = time.monotonic()
-    out = await asyncio.wait_for(_create(rig), 20)
-    assert out["status"] == "started" and time.monotonic() - started < 5
+    with SkippedTime() as time_:
+        out = await _create(rig)
+    assert out["status"] == "started" and time_.passed == 0
     row = await rig.store.get(UUID(out["id"]))
     assert row is not None and row.state is ComputeJobState.PENDING
 
@@ -612,9 +611,9 @@ async def test_a_stuck_document_read_cannot_stall_subagent_list(monkeypatch):
         UUID(started["id"]), ComputeJobState.DONE, completed_at=NOW, result_report="published",
         result_document_ids=(DOC_ID,),
     )
-    t0 = time.monotonic()
-    listed = await asyncio.wait_for(rig.tools(ROOM, tagger=KEN)["subagent_list"](), timeout=5)
-    assert time.monotonic() - t0 < 2
+    with SkippedTime() as time_:
+        listed = await rig.tools(ROOM, tagger=KEN)["subagent_list"]()
+    assert time_.passed == 0.05
     assert listed["jobs"][0]["state"] == "done" and "documents" not in listed["jobs"][0]
     assert DOC_ID not in repr(listed)
 

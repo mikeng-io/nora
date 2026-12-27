@@ -232,6 +232,8 @@ _MANAGED_ROWS = {
     "managed_scoped_name": {"person_id": "generated-history-person", "scope_kind": "room",
                             "scope_id": "generated-room", "nickname": "Generated Nick",
                             "operation_id": "generated-op"},
+    "setting": {"name": "generated.setting", "text_value": "generated",
+                "operation_id": "generated-op"},
 }
 
 
@@ -244,7 +246,7 @@ async def test_managed_state_remains_readable_at_its_original_instant(engine, ta
         if table == "managed_identifier":
             await conn.execute(METADATA.tables["managed_account"].insert().values(
                 **_MANAGED_ROWS["managed_account"]))
-        if table == "managed_scoped_name":
+        if table in ("managed_scoped_name", "setting"):
             await conn.execute(METADATA.tables["managed_operation"].insert().values(
                 **_MANAGED_ROWS["managed_operation"]))
         await conn.execute(METADATA.tables[table].insert().values(**_MANAGED_ROWS[table]))

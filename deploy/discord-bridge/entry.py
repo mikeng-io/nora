@@ -162,7 +162,7 @@ def _voice_graph(
 
 
 async def main() -> None:
-    cfg = config.load(Path(_parse_args().config), require_secrets=False)
+    cfg = config.load(Path(_parse_args().config), require_secrets=False, reads_settings=False)
     engine = start_database(DATABASE_URL, migrate_at_start=cfg.store.migrate_at_start,
                             keep_connections=cfg.store.keep_connections)
     envelope = memory.wire.bridge_act_envelope(engine)
@@ -263,7 +263,7 @@ async def _stay_connected(bridge: DiscordBridge) -> None:
 def _bootstrap_obs(config_path: str) -> None:
     """Logging and tracing as `nora/__main__.py` starts them, from the same config.toml."""
     try:
-        cfg = config.load(Path(config_path), require_secrets=False)
+        cfg = config.load(Path(config_path), require_secrets=False, reads_settings=False)
     except Exception:  # noqa: BLE001 — logging must still come up on a bad config
         cfg = None
     from nora.obs.logging import setup_logging

@@ -1,13 +1,16 @@
 """A wake at a past clock reads, renders and searches every row as it stood then."""
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import RoomFacts
+from nora.agent.whereis import circles_from_persons
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, RoomFacts
 from nora.infra.sql.cognitive_graph_schema import GRAPH_EXCHANGE, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
@@ -32,12 +35,29 @@ from nora.memory.domain.clock_projection import recording_clock_projection
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.persons import Life360Membership
+from nora.policy import Policy
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 HKT = timezone(timedelta(hours=8))
 MODEL = "fixture-model"
+WHEREABOUTS = Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json()
 BUDGET = GraphReadBudget(20, 128, 4, 20, 20, 12)
+
+
+@pytest.fixture(autouse=True)
+def _located(scenario):
+    located(scenario)
+
+
+def located(scenario):
+    """The same world, where location is on and `PERSON` shares theirs."""
+    scenario.policy = Policy(tuple(
+        replace(room, location=True) for room in scenario.policy.rooms()))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),))
+    return scenario
 
 
 def _at(hour: int, minute: int, day: int = 2) -> datetime:
@@ -78,13 +98,13 @@ async def _stay(
             subject_id=PERSON, circle_id="generated-circle", lat=1.0, lng=2.0, radius_m=5.0,
             source_kind="unlabeled", label=label, place_confidence=0.8,
             first_seen_ts=_ms(start), last_seen_ts=_ms(start), build_id=build,
-            build_lineage={}, graph_id=f"{key}-place", unit=UNIT, identities=[PERSON],
+            build_lineage=WHEREABOUTS, graph_id=f"{key}-place", unit=UNIT, identities=[PERSON],
             occurred_at=start, asserted_at=start, valid_from=start, valid_to=start,
         ).returning(PRESENCE_DERIVED_PLACES.c.id))
         stay = await conn.scalar(sa.insert(PRESENCE_STAYS).values(
             subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
             started_ts=_ms(start), ended_ts=_ms(end or start), lat=1.0, lng=2.0,
-            radius_m=5.0, fix_count=2, place_id=place, build_id=build, build_lineage={},
+            radius_m=5.0, fix_count=2, place_id=place, build_id=build, build_lineage=WHEREABOUTS,
             graph_id=key, unit=UNIT, identities=[PERSON], occurred_at=start,
             asserted_at=folded or end or start, valid_from=start, valid_to=end,
         ).returning(PRESENCE_STAYS.c.id))
@@ -121,7 +141,8 @@ async def _refresh(scenario, key: str, source: str) -> None:
 def _graph(scenario):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return wire.graph_query_engine(
-        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+        scenario.engine, access, LineagePolicy.from_policy(
+            scenario.policy, access=access, circles=circles_from_persons(scenario.persons)),
     )
 
 
@@ -196,7 +217,7 @@ async def _daybook(scenario, build: int, key: str, day: int) -> None:
             id=key, unit=UNIT, kind="aggregate", table_name="rollup_daybook",
         ))
         await conn.execute(sa.insert(ROLLUP_DAYBOOK).values(
-            build_id=build, unit=UNIT, build_lineage={}, valid_from_ms=_ms(start),
+            build_id=build, unit=UNIT, build_lineage=WHEREABOUTS, valid_from_ms=_ms(start),
             valid_to_ms=_ms(end), as_of_ms=_ms(end), person_id=PERSON,
             local_date=date(2026, 11, day).isoformat(), graph_id=key, identities=[PERSON],
             occurred_at=start, asserted_at=end, valid_from=start, valid_to=end,
@@ -398,7 +419,7 @@ async def _together(
 ) -> int:
     """A co-location or outing to `end`; `ongoing`: a stay in progress still reaches it."""
     values = {
-        "build_id": build, "unit": UNIT, "build_lineage": {}, "valid_from_ms": _ms(start),
+        "build_id": build, "unit": UNIT, "build_lineage": WHEREABOUTS, "valid_from_ms": _ms(start),
         "valid_to_ms": _ms(end), "as_of_ms": _ms(end), "persons": [PERSON], "lat": 1.0,
         "lng": 2.0, "place_label": "Night Market", "open": int(ongoing), "graph_id": key,
         # Folded two minutes after its newest evidence, still before the clock.
@@ -475,7 +496,7 @@ async def _trip(scenario, build: int, key: str, start: datetime, roads: list[str
         await conn.execute(sa.insert(PRESENCE_TRIPS).values(
             subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
             started_ts=_ms(start), ended_ts=_ms(start), distance_m=0.0, avg_speed_kmh=0.0,
-            fix_count=1, sequence=roads, build_id=build, build_lineage={}, graph_id=key,
+            fix_count=1, sequence=roads, build_id=build, build_lineage=WHEREABOUTS, graph_id=key,
             unit=UNIT, identities=[PERSON], occurred_at=start, asserted_at=start,
             valid_from=start, valid_to=None,
         ))

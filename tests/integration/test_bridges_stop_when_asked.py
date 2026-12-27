@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import socket
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -20,6 +19,7 @@ from nora.obs import bootstrap
 from nora.platform.bridge import serving
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, NeverSentError
 from tests.bridge_worlds import GOOD, GROUP, SENDER, WORLDS, SignalWorld, World, act, signal_wrapper
+from tests.ports import lease_port
 
 pytestmark = pytest.mark.integration
 every_platform = pytest.mark.parametrize("platform", sorted(WORLDS))
@@ -142,9 +142,7 @@ async def test_signal_cli_is_there_for_the_last_act_and_what_it_had_taken_is_kep
 
         monkeypatch.setattr(wrapper.asyncio, "create_subprocess_exec", _started)
         monkeypatch.setattr(wrapper.memory, "EffectRecorder", lambda _envelope: None)
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            port = free.getsockname()[1]
+        port = lease_port()
         running = asyncio.create_task(wrapper.run(replace(world.bridge.cfg, port=port)))
         async with BridgeCalls(BridgeEndpoint(f"http://127.0.0.1:{port}", GOOD)) as calls:
             async with asyncio.timeout(10):
@@ -199,16 +197,17 @@ async def test_a_collector_that_never_answers_does_not_hold_the_end(
 
     class _Away(InMemorySpanExporter):
         def export(self, spans: Any) -> SpanExportResult:
-            answers.wait(30)
+            answers.wait()
             return super().export(spans)
 
     provider, exporter = TracerProvider(shutdown_on_exit=False), _Away()
     provider.add_span_processor(BatchSpanProcessor(exporter))
     monkeypatch.setattr(bootstrap.trace, "get_tracer_provider", lambda: provider)
     provider.get_tracer("made-up").start_span("one").end()
-    began = asyncio.get_running_loop().time()
+    stopped, stop = threading.Event(), provider.shutdown
+    monkeypatch.setattr(provider, "shutdown", lambda: (stop(), stopped.set()))
     await asyncio.to_thread(bootstrap.end_tracing, within=0.2)
-    assert asyncio.get_running_loop().time() - began < 10
+    assert not stopped.is_set(), "it waited until the SDK gave up"
     answers.set()
     async with asyncio.timeout(20):
         while not exporter.get_finished_spans():  # noqa: ASYNC110 — another thread
