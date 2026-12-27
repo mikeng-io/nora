@@ -14,7 +14,9 @@ from nora.memory.domain.pass_inputs import (
 from nora.memory.domain.retrieval import RetrievalBounds
 
 PassName = Literal["called", "proactive", "live", "wake", "review"]
-Presentation = Literal["profile", "intentions_and_situations", "lessons", "connected_records"]
+Presentation = Literal[
+    "profile", "intentions_and_situations", "lessons", "connected_records", "since_yesterday",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +53,8 @@ _DECLARATIONS: dict[PassName, PassDeclaration] = {
     "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "live": PassDeclaration(
-        CalledInput, ("profile", "intentions_and_situations"), ("read",), _LIVE),
+        # It opens without words to remember by, so it is given the caller's last day.
+        CalledInput, ("profile", "intentions_and_situations", "since_yesterday"), ("read",), _LIVE),
     "wake": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
     "review": PassDeclaration(ReviewInput, (), ("read",), _REVIEW),
 }

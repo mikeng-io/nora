@@ -80,6 +80,9 @@ BLOCK_TYPES: dict[str, BlockType] = {
        "cause", "limit", store="cognitive_graph.lessons"),
     _t("connected_records", "Follow a handle with graph_read to check the original evidence.",
        "cause", "limit", store="cognitive_graph.related"),
+    _t("since_yesterday", "What you remember of this person since yesterday, beside what stands "
+       "in the blocks above. Follow a handle with graph_read for the whole of it.",
+       "cause", "limit", store="cognitive_graph.since_yesterday"),
     _t("how_to_use_memory",
        "Use these instructions when looking up or recording information in conversation."),
     _t("how_to_act", "Use these instructions when taking an action or deciding to stay silent."),

@@ -18,7 +18,8 @@ def test_the_passes_declare_their_presentations_bounds_and_pull() -> None:
     cases = {
         "called": (ALL, ("read",), 2, 8, 40, 180),
         "proactive": (ALL, ("read",), 2, 8, 40, 180),
-        "live": (("profile", "intentions_and_situations"), ("read",), 1, 6, 16, 60),
+        "live": (("profile", "intentions_and_situations", "since_yesterday"), ("read",),
+                 1, 6, 16, 60),
         "wake": (ALL, ("read",), 3, 10, 80, 365),
         "review": ((), ("read",), 1, 10, 60, 365),
     }

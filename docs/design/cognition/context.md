@@ -41,6 +41,7 @@ bounds. Passes differ only in those.
 | **how_things_stand** | when she [looks around](reflection.md#looking-around): what is different with the people and matters here, against its own past |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance |
+| **since_yesterday** | in a [live call](../voice/live-call.md#what-she-knows): what is remembered of its person since yesterday began, beside what the other blocks show |
 
 **One renderer per kind.** Each record has the same reading
 in every block and read tool result. It renders messages and other items,

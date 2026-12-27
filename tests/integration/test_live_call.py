@@ -12,14 +12,25 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.framing import LIVE_HEADER
+from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.spoken import call_hold, spoken_state
 from nora.engagement.live import CallRefused, LiveCall
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    GRAPH_DEED,
+    NORA_PASS_OUTPUT,
+)
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.schema import ROOM_HOLD
 from tests.integration.live_call_world import Calls, live_calls
 from tests.integration.portal_world import (
+    GROUP,
     OTHER,
     PERSON,
+    UNIT,
     owe,
     portal_lines,
 )
@@ -63,6 +74,51 @@ async def test_a_look_answers_from_the_graph_and_belongs_to_the_calls_deed(calls
     looked = [row for row in await calls.rows(NORA_PASS_OUTPUT) if "graph_search" in
               json.dumps(row, default=str)]
     assert deed["pass"] == call.pass_id and {row["pass"] for row in looked} == {call.pass_id}
+
+
+def _ago(**time: int) -> int:
+    return int((datetime.now(UTC) - timedelta(**time)).timestamp() * 1000)
+
+
+async def test_a_call_opens_with_what_is_remembered_of_its_person_since_yesterday(calls):
+    await owe(calls.world, "Fixture errand of last week", at_ms=_ago(days=5))
+    await owe(calls.world, SUPPER, at_ms=_ago(hours=3))
+    call, opening = await calls.open()
+    said = opening.instructions
+    assert "</since_yesterday>" in said
+    lately = said[said.index("<since_yesterday"):said.index("</since_yesterday>")]
+    assert SUPPER in lately and "last week" not in lately
+    await calls.passes.end(call)
+    # It is the pass's own context and no look, so the deed tells of none.
+    assert "graph_search" not in json.dumps(await calls.rows(NORA_PASS_OUTPUT), default=str)
+
+
+async def test_a_call_takes_its_tone_from_how_people_talk_in_the_rooms_of_its_person(calls):
+    """Learned in one room and held about it and its unit; nothing from a room they are not in."""
+    graph, unit = SqlCognitiveGraph(calls.world.engine), pointer_id(UNIT, "unit", UNIT)
+    row = {"unit": UNIT, "exposure": "external", "writer": "fixture",
+           "asserted_at": datetime.now(UTC) - timedelta(days=1)}
+    await graph.create(ENTITY, {
+        **row, "id": unit, "kind": "entity", "basis": "computed", "state": "admitted",
+        "name": UNIT, "pointer_kind": "unit", "pointer_ref": UNIT})
+    for key, room, text in (("theirs", GROUP, "Fixture banter in short lines"),
+                            ("elsewhere", "fixture-elsewhere", "Fixture manner of others")):
+        await graph.create(CLAIM, {
+            **row, "id": key, "kind": "claim", "basis": "inferred", "state": "live",
+            "part": "trait", "reasoning": "deduced", "confidence": "high",
+            "content": {"text": text},
+            "lineage": Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json()})
+        await graph.create(EDGE, {
+            **row, "id": f"about-{key}", "kind": "edge", "basis": "computed", "state": "live",
+            "type": "about", "src_id": key, "dst_id": unit})
+    call, opening = await calls.open()
+    said = opening.instructions
+    assert "Fixture banter" in said[said.index("<profiles"):said.index("</profiles>")]
+    assert "Fixture manner of others" not in said and LIVE_HEADER in said
+    # Said last, after all that it refers to.
+    assert said.rindex("since_yesterday") < said.index(LIVE_HEADER)
+    assert said.index(LIVE_HEADER) < said.index("<message_to_consider ")
+    await calls.passes.end(call)
 
 
 async def test_what_both_said_is_kept_in_order_and_leaves_one_stimulus(calls):

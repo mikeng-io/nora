@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import monotonic
 
 from nora.domain.blocks import ContextBlock, engagement_order
@@ -20,6 +20,7 @@ from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration, PassName, declaration
 from nora.memory.domain.pass_inputs import (
     AssembledPass,
+    CalledInput,
     PassInput,
     PassScope,
     ProactiveInput,
@@ -27,7 +28,7 @@ from nora.memory.domain.pass_inputs import (
     WakeInput,
     pass_query,
 )
-from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
+from nora.memory.domain.presentations import EntityAnchor, lessons, order_rows, profile, related
 from nora.memory.domain.retrieval import (
     ACCESS_UNREAD,
     RETRIEVAL_TIMEOUT_SECONDS,
@@ -36,6 +37,7 @@ from nora.memory.domain.retrieval import (
     RetrievalBounds,
     RetrievalResult,
     RetrievalUnavailableError,
+    RetrievedRow,
     edge_cause,
 )
 from nora.obs.metrics import Metrics
@@ -157,6 +159,7 @@ class PassAssembler:
             scope = replace(scope, as_of=None)
         bounds = choice.bounds(scope.as_of or now, clock=clock, data=data)
         seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
+        lately = await self._since_yesterday(choice, data, scope, seeds, bounds, now)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
         if isinstance(data, WakeInput) and result.status != "unavailable":
@@ -186,7 +189,7 @@ class PassAssembler:
             choice, seeds, result, floor, now, claims=claims,
             floor_ids=due_ids,
             due_id=data.intention if isinstance(data, ProactiveInput) else None,
-            show_nora_profile=scope.show_nora_profile,
+            show_nora_profile=scope.show_nora_profile, lately=lately,
         )
         observed: tuple[tuple[str, str], ...] = ()
         if clock is not None and isinstance(data, WakeInput):
@@ -254,6 +257,31 @@ class PassAssembler:
             claims = result
         return seeds, result, claims
 
+    async def _since_yesterday(
+        self, choice: PassDeclaration, data: PassInput, scope: PassScope, seeds: AnchorRead,
+        bounds: RetrievalBounds, now: datetime,
+    ) -> RetrievalResult | None:
+        """What is remembered of whoever the pass is with since yesterday began, where declared."""
+        if "since_yesterday" not in choice.presentations or not isinstance(data, CalledInput):
+            return None
+        if seeds.cause is not None or not data.item.people:
+            return RetrievalResult("unavailable", bounds, cause=seeds.cause or "nobody_named")
+        today = bounds.until.astimezone(now.tzinfo).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        clock = asyncio.get_running_loop().time
+        # At most half of what is left, so that a slow read costs the pass this block alone.
+        left = RETRIEVAL_TIMEOUT_SECONDS if scope.read_deadline is None else (
+            scope.read_deadline - clock())
+        try:
+            async with asyncio.timeout(max(0.0, left / 2)):
+                return await self._retrieval.search(
+                    scope.room, RetrievalAnchors(person_ids=data.item.people, by_time=True),
+                    replace(bounds, since=today - timedelta(days=1)), concerns=seeds.concerns,
+                    as_of=scope.as_of, already_shown=frozenset(), now=now,
+                )
+        except TimeoutError:
+            return RetrievalResult("unavailable", bounds, cause="graph_read_timeout")
+
 
 def _render_anchors(
     choice: PassDeclaration, data: PassInput, seeds: AnchorRead,
@@ -276,7 +304,7 @@ def _presentation_order(
     choice: PassDeclaration, seeds: AnchorRead, result: RetrievalResult,
     floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
-    due_id: str | None = None,
+    due_id: str | None = None, lately: RetrievalResult | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
     builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
     early: list[ContextBlock] = []
@@ -324,21 +352,29 @@ def _presentation_order(
         late.append(block)
         shown.update(ids)
     if "connected_records" in chosen:
-        rows = related(result, shown | hidden)
-        previewed: set[str] = set()
+        rows, previewed = related(result, shown | hidden), set[str]()
         late.append(builder.related_block(
             result, rows, previewed=previewed if engagement else None,
         ))
-        # A shortened exchange grants its own handle, never unseen references or witnesses.
-        shown.update(row.graph_id for row in rows if row.graph_id in previewed
-                     and row.unavailable is None)
-        complete = tuple(row for row in rows if row.graph_id not in previewed)
-        shown.update(key for row in complete for key in row.shown_ids())
-        shown.update(
-            cite.graph_id for row in complete if row.source == "graph_exchange"
-            for cite in row.evidence if not cite.deleted_source
-        )
+        shown.update(_whole_or_preview(rows, previewed))
+    if lately is not None:
+        rows, previewed = order_rows(
+            row for row in lately.rows if row.graph_id not in shown | hidden), set[str]()
+        late.append(builder.since_yesterday_block(lately, rows, previewed=previewed))
+        shown.update(_whole_or_preview(rows, previewed))
     blocks = (*early, *floor, *late)
     if engagement:
         blocks = engagement_order(blocks)
     return blocks, frozenset(shown if result.status != "unavailable" else ())
+
+
+def _whole_or_preview(rows: Sequence[RetrievedRow], previewed: set[str]) -> set[str]:
+    """What showing `rows` shows: a shortened exchange its own handle, never its witnesses."""
+    shown = {row.graph_id for row in rows if row.graph_id in previewed and row.unavailable is None}
+    complete = tuple(row for row in rows if row.graph_id not in previewed)
+    shown.update(key for row in complete for key in row.shown_ids())
+    shown.update(
+        cite.graph_id for row in complete if row.source == "graph_exchange"
+        for cite in row.evidence if not cite.deleted_source
+    )
+    return shown

@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 
 EngagementPass = Literal["called", "proactive", "live"]
 _PROACTIVE: EngagementPass = "proactive"
+_LIVE: EngagementPass = "live"
 
 
 class MessageIds(Protocol):
@@ -100,7 +101,7 @@ class EngagementGraph:
         scope: PassScope, now: datetime, row_id: int | None, room: Room | None,
     ) -> AssembledPass:
         if self._assembler is None:
-            return _unavailable(floor, "graph_reader_unavailable")
+            return _unavailable(pass_name, floor, "graph_reader_unavailable")
         deadline = asyncio.get_running_loop().time() + self._timeout_seconds
         scope = replace(scope, read_deadline=deadline)
         try:
@@ -124,7 +125,7 @@ class EngagementGraph:
                         data = CalledInput(event)
                 return await self._assembler.assemble(pass_name, data, floor, scope, now)
         except TimeoutError:
-            return _unavailable(floor, "graph_read_timeout")
+            return _unavailable(pass_name, floor, "graph_read_timeout")
 
     async def _inputs(
         self, pass_name: EngagementPass, ctx: TagContext, scope: PassScope, row_id: int | None,
@@ -170,9 +171,12 @@ def _asked_row(ctx: TagContext) -> str | None:
     return ctx.asked_about.graph_id if ctx.asked_about is not None else None
 
 
-def _unavailable(floor: Sequence[ContextBlock], cause: str) -> AssembledPass:
+def _unavailable(
+    pass_name: EngagementPass, floor: Sequence[ContextBlock], cause: str,
+) -> AssembledPass:
     attrs = (("status", "unavailable"), ("cause", cause))
     blocks = tuple(ContextBlock(
         name, compose_body(""), attrs=attrs, when_empty="self_close",
-    ) for name in ("lessons", "profiles", "intentions_and_situations", "connected_records"))
+    ) for name in ("lessons", "profiles", "intentions_and_situations", "connected_records",
+                   *(("since_yesterday",) if pass_name == _LIVE else ())))
     return AssembledPass(engagement_order((*blocks, *floor)), "unavailable", cause)
