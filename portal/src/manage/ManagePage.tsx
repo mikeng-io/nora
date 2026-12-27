@@ -37,8 +37,9 @@ export function ManagePage({ view }: { view: "people" | "rooms" }) {
   const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
   const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
   // What they looked after a moment ago and do not any more is said, and not only gone.
-  const lost = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
-  useEffect(() => { if (!chosen && top) kept.set(top); }, [chosen, top]);
+  const [lost, setLost] = useState<Place | null>(null), gone = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
+  // It is said once: what is looked at instead is what was chosen from now on.
+  useEffect(() => { if (gone) { setLost(gone); kept.set(top ?? null); } else if (!chosen && top) kept.set(top); }, [chosen, top, gone]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
   return (

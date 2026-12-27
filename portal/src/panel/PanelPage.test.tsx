@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Place } from "../api/managed";
-import { box, button, choose, controls, gone, main, menu, open, press, sees } from "./inTest";
+import { at, box, button, choose, controls, gone, main, menu, open, press, sees } from "./inTest";
 
 const EVERY = ["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"];
 test("whoever holds everything finds every page, and the menu says which one is open", async () => {
@@ -39,10 +39,13 @@ test("whoever looks after nothing is told so and led to their own page", async (
   expect([menu(), main().textContent, main().querySelector("a")!.getAttribute("href")]).toEqual([[], "NoraControl panelYou look after nothing here.Go to your own page", "/you"]);
 });
 
-test("the overview begins with what needs somebody", async () => {
+const needs = () => [...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent);
+const how = () => [main().querySelector(".cp-how")!.textContent, main().querySelector<HTMLElement>(".cp-how")!.dataset.mood];
+test("the overview begins with how she is, and each thing that needs somebody is one way to where it is mended", async () => {
   await open("overview", { until: ".cp-lately li" });
-  expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toEqual(["WhatsApp needs you.", "Still to set up: Your own chat account."]);
-  expect([...main().querySelectorAll(".cp-needs a")].map((a) => a.getAttribute("href"))).toEqual(["/panel/connections", "/panel/set-up"]);
+  expect([how(), needs()]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["WhatsApp needs you.", "Still to set up: Your own chat account."]]);
+  expect([...main().querySelectorAll(".cp-needs a")].map((a) => [a.getAttribute("href"), a.textContent!.includes("Go to")])).toEqual([["/panel/connections", true], ["/panel/set-up", true]]);
+  expect(main().querySelector(".cp-needs li:last-child")!.textContent).toContain("5 of 6 steps done");
 });
 
 const FAULT = JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null });
@@ -73,28 +76,61 @@ test("a Nora without the two actions who can't say how she is set up has Connect
   }
 });
 
-/** The connections and steps of the sample, made into others. */
-async function standing(states: Record<string, string>, steps: "done" | "unread" = "done") {
-  const sample = await import("../api/sample/panel"), { connections } = sample, all = connections();
+/** The connections, steps and parts of the sample, made into others. */
+async function standing(states: Record<string, string>, { steps = "done", parts = {} }: { steps?: "done" | "unread"; parts?: Record<string, string> } = {}) {
+  const sample = await import("../api/sample/panel"), { connections } = sample, all = connections(), vital = await import("../api/sample/health"), { healthList } = vital, read = healthList();
   vi.doMock("../api/sample/panel", () => ({ ...sample, connections: () => ({ ...all, items: all.items.map((c) => ({ ...c, state: states[c.id] ?? "connected" })) }), steps: () => { if (steps === "unread") throw new Error("no line"); return { items: [{ id: "model", state: "done" }], complete: true }; } }));
+  vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => ({ ...read, payload: { ...read.payload, items: read.payload!.items.map((x) => ({ ...x, state: parts[x.id] ?? "ok", reason: null, since: null })) } }) }));
+  vi.resetModules();
 }
-afterEach(() => void vi.doUnmock("../api/sample/panel"));
+afterEach(() => { vi.doUnmock("../api/sample/panel"); vi.doUnmock("../api/sample/health"); });
 
-test("that nothing needs somebody is said only when every connection stands as it should and the steps were read", async () => {
-  const says = () => [main().querySelector(".cp-well")?.textContent, ...[...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)];
+test("that nothing needs somebody is said only when her parts, every connection and the steps were read and are as they should be", async () => {
   await standing({ search: "not_set_up", signal: "paused" });
   await open("overview");
-  expect(says()).toEqual(["Nothing needs you."]);
+  expect([how(), needs()]).toEqual([["Nora is well. Nothing needs you.", "ok"], []]);
   await gone();
   await standing({ maps: "not_working", signal: "partly", discord: "unknown" });
   await open("overview");
-  expect(says()).toEqual([undefined, "Only part of Signal is connected.", "How Discord stands isn't known.", "Maps is not working."]);
+  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "How Discord stands isn't known.", "Maps is not working."]]);
+});
+
+test("while message handling is down it is said that she answers nobody, and never that nothing needs somebody", async () => {
+  await standing({}, { parts: { messages: "unavailable" } });
+  await open("overview");
+  expect([how(), needs()]).toEqual([["Nora can't answer anybody right now.", "bad"], ["Message handling is down."]]);
+  expect(main().querySelector(".cp-needs a")!.getAttribute("href")).toBe("/panel/health");
+  await gone();
+  await standing({}, { parts: { model: "unknown" } });
+  await open("overview");
+  expect(how()).toEqual(["Whether Nora can answer people can't be told right now.", "soft"]);
+  await gone();
+  await standing({}, { parts: { files: "degraded" } });
+  await open("overview");
+  expect([how(), needs()]).toEqual([["Nora answers people, but not everything works.", "soft"], []]);
+});
+
+test("an account that was signed out is down, whatever the part says that watches its process, on both pages", async () => {
+  await standing({ whatsapp: "needs_you" });
+  await open("overview");
+  expect(box_("Health").textContent).toContain("WhatsAppSigned out");
+  // It is said once: the connection says it already.
+  expect(needs()).toEqual(["WhatsApp needs you."]);
+  await gone();
+  await open("health");
+  expect(main().querySelector('[data-part="platform.whatsapp"]')!.textContent).toContain("Down");
+});
+
+test("each part that is not well says how it is itself, and one that can't be checked is not called slow", async () => {
+  await standing({}, { parts: { files: "degraded", computer: "unknown" } });
+  await open("overview");
+  expect([...box_("Health").querySelectorAll("li")].map((li) => li.textContent)).toEqual(["File storageSlow", "Her computerNot checked", "Hears and answersWorks", "Thinks and remembersWorks", "Lets people inWorks"]);
 });
 
 test("where the steps can't be read, that nothing needs somebody is not said", async () => {
-  await standing({}, "unread");
+  await standing({}, { steps: "unread" });
   await open("overview");
-  expect([main().querySelector(".cp-well")?.textContent, main().textContent!.includes("The steps of the first set-up")]).toEqual(["Every connection is as it should be.", true]);
+  expect([how(), main().textContent!.includes("The steps of the first set-up")]).toEqual([["Nora answers people. Whether anything needs you can't be told right now.", "soft"], true]);
   await gone();
   await open("set-up");
   expect(main().querySelector("h1")!.textContent).toBe("Set up");
@@ -121,6 +157,17 @@ test("the group that was chosen among the people is the one whose rooms are show
   expect(chosen.get()).toBeNull();
 });
 
+test("that a group is not theirs any more is said once, and not on every page from then on", async () => {
+  let all = true;
+  const { client } = await open("people", { places: (every) => (all ? every : every.filter((x) => x.id === "place-books" || x.parent === "place-books")) });
+  all = false;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect(main().textContent).toContain("You don't look after Friends any more."));
+  await gone();
+  await open("rooms", { places: (every) => every.filter((x) => x.id === "place-books" || x.parent === "place-books") });
+  expect(main().textContent).not.toContain("any more");
+});
+
 test("the instance is called Nora while the contract has no name for it, and the page says so where the menu can't", async () => {
   await open("overview", { places: today });
   expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of")!.textContent, box.textContent!.includes("default")]).toEqual(["Nora", "Nora", false]);
@@ -129,6 +176,7 @@ test("the instance is called Nora while the contract has no name for it, and the
 test("a chat that no longer lets her in says what to do, and so does a key that is refused", async () => {
   await standing({ telegram: "needs_you", maps: "needs_you" });
   await open("connections");
+  expect([...main().querySelectorAll(".cp-way")].slice(0, 2).map((w) => w.querySelector("b")!.textContent)).toEqual(["Telegram", "Signal"]);
   expect([...main().querySelectorAll(".cp-do")].map((d) => d.textContent)).toEqual([
     "The service no longer lets her in. Sign her in again, or give her a new key, on Nora's own machine.", "The service no longer takes her key. Give her a new one on Nora's own machine.",
   ]);
@@ -136,7 +184,7 @@ test("a chat that no longer lets her in says what to do, and so does a key that 
 
 test("every value of a row carries its name for whoever hears it", async () => {
   await open("connections");
-  const signal = main().querySelector(".cp-way")!;
+  const signal = main().querySelectorAll(".cp-way")[1]!;
   expect([...signal.querySelectorAll(".cp-name")].map((n) => n.textContent!.trim())).toEqual(["Account", "Key", "Since", "Last message"]);
   await gone();
   await open("rooms", { until: ".room" });
@@ -204,7 +252,7 @@ test("of a key it is told since when and by whom, and there is no field with any
 
 /** One card by its name. */
 const box_ = (name: string) => [...main().querySelectorAll("[role=region]")].find((c) => c.querySelector("h2")?.textContent === name)!;
-const rows = () => [...main().querySelectorAll(".cp-row")];
+const rows = () => [...main().querySelectorAll(".cp-row:not(.cp-heads)")];
 test("what she did and what was changed are one list, newest first, and nothing is missing where one of the two goes on", async () => {
   await open("activity");
   const times = () => rows().map((r) => Date.parse(r.querySelector("time")!.dateTime));
@@ -219,22 +267,32 @@ test("what she did and what was changed are one list, newest first, and nothing 
   expect(times()).toEqual([...times()].sort((a, b) => b - a));
 });
 
-test("the list is narrowed by kind, outcome and who changed something, whom only changes name", async () => {
-  await open("activity");
-  await choose("How it ended", "Failed");
+test("the list is narrowed in its address, so that it can be sent and the way back leads to it", async () => {
+  await open("activity", { search: { outcome: "failed" } });
   await sees(() => expect(new Set(rows().map((r) => r.querySelector(".st")!.textContent))).toEqual(new Set(["Failed"])));
-  await choose("How it ended", "However it ended");
+  expect([button(main(), "Problems only")!.getAttribute("aria-pressed"), main().querySelector("[role=combobox][aria-label=Result]")!.textContent]).toEqual(["true", expect.stringContaining("Result: Failed")]);
+  await press(button(main(), "Clear filters"));
+  await sees(() => expect(new Set(rows().map((r) => r.querySelector(".st")!.textContent)).size).toBeGreaterThan(3));
+  expect(at.search).toEqual({});
+  await choose("Kind", "Reflection");
+  expect(at.search).toEqual({ kind: "reflection" });
+});
+
+test("choosing who changed something leaves the kind as it is and says what that leaves out", async () => {
+  await open("activity");
   await choose("Changed by", "Theo");
   await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toEqual(["Switched a page: PicturesOff to On", "Replaced a key: Maps", "Replaced a key: Maps"]));
-  expect(main().querySelector("[role=combobox][aria-label=Kind]")!.textContent).toContain("Changes");
+  expect([main().querySelector("[role=combobox][aria-label=Kind]")!.textContent, main().querySelector(".note")!.textContent]).toEqual([expect.stringContaining("Kind: any"), "Only changes have a name beside them, so what she did herself is left out."]);
+  await choose("Kind", "Answers");
+  await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));
 }, 15_000);
 
-test("a pass opened tells what woke her, models, tokens and tools", async () => {
+test("a pass opened tells what woke her, models, tokens and tools, and no trace that leads nowhere", async () => {
   await open("activity");
   await press(rows()[0]);
   await sees(() => expect(main().querySelector(".cp-one .told")).not.toBeNull());
   expect([...main().querySelectorAll(".cp-one .told > div")].map((d) => d.textContent)).toEqual([
-    "Woken byA message to her", "Took6.2 sec", "Modelstalker-large 2 calls, 14.1K in, 220 out", "ToolsPlaces", "What she sentSent", "Trace5f0c9a3e7d21",
+    "Woken byA message to her", "Took6.2 sec", "Modelstalker-large 2 calls, 14.1K in, 220 out", "ToolsPlaces", "What she sentSent",
   ]);
 });
 
@@ -243,7 +301,7 @@ test("what was not told is no zero, and a sum with a model that has no price say
   const cells = (name: string) => [...[...main().querySelectorAll(".cp-sheet tbody tr")].find((r) => r.querySelector("th")!.textContent === name)!.querySelectorAll("td")].slice(1).map((c) => c.textContent);
   expect(cells("Hearing voice messages")).toEqual(["Not known", "Not known", "Not known", "Not known"]);
   expect(cells("Looking at pictures").at(-1)).toBe("Not priced");
-  expect(box_("Cost at list price").textContent).toContain("Not whole: some calls have no price.");
+  expect(part_("Cost at list price").textContent).toContain("Not whole: some calls have no price, or their provider gave no numbers.");
   expect(box_("Private rooms").textContent).toContain("once the month is over");
   // Private rooms are one sum a month, in no group.
   await press(button(main(), "Group"));
@@ -251,27 +309,64 @@ test("what was not told is no zero, and a sum with a model that has no price say
   expect([...main().querySelectorAll(".cp-sheet tbody")][0]!.textContent).not.toContain("rivate");
 });
 
-const figure = (name: string) => [box_(name).querySelector(".cp-figure")!.textContent, box_(name).querySelector(".cp-change")!.textContent];
+/** One of the figures that stand side by side, by its name. */
+const part_ = (name: string) => [...main().querySelectorAll(".cp-figures > section")].find((c) => c.querySelector("h2, h3")?.textContent === name)!;
+const figure = (name: string) => [part_(name).querySelector(".cp-figure")!.textContent, part_(name).querySelector(".cp-change")!.textContent];
 /** The sample with something else for some of its reads. */
 async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
 
-test("the figures are held against as many whole days before, and each leads to its page", async () => {
-  const { counts } = await import("../api/sample/panel"), { days } = counts(14), sum = (some: typeof days) => some.reduce((n, d) => n + d.answered, 0), by = Math.round((sum(days.slice(14, -1)) / sum(days.slice(1, 14)) - 1) * 100);
+test("a figure and what it is held against are both of full days, and it says so in words", async () => {
+  const { counts } = await import("../api/sample/panel"), { days } = counts(14), sum = (some: typeof days) => some.reduce((n, d) => n + d.answered, 0), now = sum(days.slice(14, -1)), before = sum(days.slice(1, 14));
   await open("overview");
-  expect(figure("Messages answered")).toEqual([String(sum(days.slice(-14))), expect.stringContaining(`${by}% more`)]);
-  expect(figure("Time to answer")).toEqual(["6.3 sec", expect.stringContaining("11% shorter")]);
-  expect(["Messages answered", "Time to answer", "Tokens", "Cost at list price"].map((n) => box_(n).querySelector("h2 a")!.getAttribute("href"))).toEqual(["/panel/activity", "/panel/activity", "/panel/usage", "/panel/usage"]);
-  await press(button(main(), "30 days"));
-  await sees(() => expect(figure("Messages answered")[1]).toContain("29 days before"));
+  expect(figure("Messages answered")).toEqual([String(now), `in 13 full days, ${before} in the 13 before${Math.round((now / before - 1) * 100)}% moreof what is known`]);
+  expect(figure("Time to answer")).toEqual(["6.3 sec", "7.1 sec in the 14 days before11% shorter"]);
+  // In both of the two something has no price, so how much less it is holds for what is known alone.
+  expect(figure("Cost at list price")[1]).toMatch(/^in 13 full days, US\$[\d.]+ in the 13 before\d+% (more|less)of what is known$/);
+  expect(["Messages answered", "Time to answer", "Cost at list price"].map((n) => part_(n).querySelector("h3 a")!.getAttribute("href"))).toEqual(["/panel/activity", "/panel/activity", "/panel/usage"]);
+  expect(main().querySelector(".cp-figures > p")!.textContent).toBe("Private rooms, and work for no single group, are in none of these figures.");
 });
 
-test("nothing is said to be more or less than days that were not recorded", async () => {
+test("all of what she did and what it took is of the days that are chosen", async () => {
+  await open("overview");
+  const note = () => box_("What it went to").querySelector("[data-slot=card-description]")!.textContent;
+  expect(note()).toBe("Tokens in the last 14 days");
+  await press(button(main(), "30 days"));
+  await sees(() => expect([figure("Messages answered")[1], note(), main().querySelectorAll('table[aria-label="What she did"] tbody tr').length]).toEqual([expect.stringContaining("in 29 full days"), "Tokens in the last 30 days", 30]));
+});
+
+test("nothing is said to be more or less than days that were not recorded, and none of those is drawn as an idle one", async () => {
   await answering(({ counts, usage }) => ({
     counts: (n: 14 | 30) => ({ ...counts(n), days: counts(n).days.slice(-n - 3), middle_seconds_before: null }),
-    usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), { days } = counts(14); return of[1] === "day" ? { ...page, items: page.items.filter((i) => i.value !== null && i.value >= days[8]!.day) } : page; },
+    usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), { days } = counts(14); return of[1] === "day" ? { ...page, items: page.items.filter((i) => i.value !== null && i.value >= days[20]!.date) } : page; },
   }));
   await open("overview");
-  for (const name of ["Messages answered", "Time to answer", "Tokens", "Cost at list price"]) expect([name, figure(name)[1]]).toEqual([name, "Nothing to compare with yet"]);
+  for (const name of ["Messages answered", "Time to answer", "Cost at list price"]) expect([name, figure(name)[1]]).toEqual([name, expect.stringMatching(/Nothing to compare with yet$/)]);
+  await press(button(box_("What she did"), "Cost"));
+  await sees(() => expect(main().querySelectorAll('table[aria-label="Cost at list price"] tbody tr')).toHaveLength(8));
+});
+
+test("today is not over, and is called so", async () => {
+  await open("overview");
+  expect(main().querySelector('table[aria-label="What she did"] tbody tr:last-child th')!.textContent).toBe("Today, so far");
+  // How a figure went ends with the last day that is over.
+  expect(main().querySelectorAll('table[aria-label="Messages answered"] tbody tr')).toHaveLength(13);
+});
+
+test("a share is of everything, also of what stands together as the others, and what was not told is said", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), one = page.items[0]!; return of[1] === "job" ? { ...page, items: Array.from({ length: 9 }, (_, i) => ({ ...one, id: `j${i}`, value: i ? `job-${i}` : "talking", input_tokens: 100, output_tokens: 0, calls_without_tokens: i === 8 ? 5 : 0 })) } : page; } }));
+  await open("overview");
+  expect([...box_("What it went to").querySelectorAll(".cp-shares li")].map((li) => li.textContent)).toEqual(["Answering people11%100", ...[1, 2, 3, 4].map((i) => `job-${i}11%100`), "Others44%400"]);
+  expect(box_("What it went to").textContent).toContain("5 calls aren't counted: the provider gave no numbers.");
+});
+
+test("each job that Nora counts has a word of its own", async () => {
+  const { jobName } = await import("./parts");
+  for (const job of ["talking", "remembering", "reviewing", "checking", "revising", "reacting", "phrasing", "helping", "browsing", "looking", "watching", "listening", "speaking", "drawing", "filming", "calling", "other"]) expect(jobName(job)).not.toBe(job);
+});
+
+test("the numbers at a chart go up in even, round steps", async () => {
+  const { steps } = await import("./charts");
+  expect([steps(71, false), steps(165, false), steps(2, false), steps(0.75, true), steps(0, false)]).toEqual([[0, 25, 50, 75], [0, 100, 200], [0, 1, 2], [0, 0.25, 0.5, 0.75], [0, 1]]);
 });
 
 test("every chart can be read as a table, and no drawing is read out", async () => {
@@ -285,8 +380,8 @@ test("every chart can be read as a table, and no drawing is read out", async () 
   const each = (c: (typeof days)[number] | (typeof units)[number]) => [c.answered, c.reflected, c.own, c.silent, c.failed];
   expect(table("What she did")).toEqual(days.slice(-14).map(each));
   expect(table("Groups")).toEqual(units.map(each));
-  expect(table("When she is busy").map(([n]) => n)).toEqual(hours.map((h) => h.answered + h.reflected + h.own + h.silent + h.failed));
-  await sees(() => expect(main().querySelectorAll("svg.recharts-surface").length).toBeGreaterThan(5));
+  expect(table("When she is busy").map(([n]) => n)).toEqual(hours.map((h) => Math.round((10 * (h.answered + h.reflected + h.own + h.silent + h.failed)) / 14) / 10));
+  await sees(() => expect(main().querySelectorAll("svg.recharts-surface").length).toBeGreaterThan(4));
   for (const svg of main().querySelectorAll("svg.recharts-surface")) expect(svg.closest("[aria-hidden=true]")).not.toBeNull();
   expect(main().querySelector(".cp-chart [tabindex='0']")).toBeNull();
 });
@@ -294,27 +389,27 @@ test("every chart can be read as a table, and no drawing is read out", async () 
 test("a part that can't be read says so for itself, and the others stand", async () => {
   await answering(() => ({ counts: () => { throw new TypeError("no line"); } }));
   await open("overview");
-  expect(box_("Messages answered").querySelector("[role=status]")!.textContent).toContain("How much she did");
-  expect([box_("Tokens").querySelector(".cp-figure"), box_("Connections").querySelector(".cp-list"), box_("Last changes").querySelector("li")].every(Boolean)).toBe(true);
+  expect(part_("Messages answered").querySelector("[role=status]")!.textContent).toContain("How much she did");
+  expect([part_("Cost at list price").querySelector(".cp-figure"), box_("Connections").querySelector(".cp-list"), box_("Last changes").querySelector("li")].every(Boolean)).toBe(true);
 });
 
 test("a part that no route tells yet says so for itself", async () => {
   await open("overview", { real: () => null });
   expect(box_("What she did").textContent).toContain("How much she did can't be shown here yet.");
-  expect(box_("Tokens").textContent).toContain("What it took can't be shown here yet.");
+  expect(part_("Cost at list price").textContent).toContain("What it took can't be shown here yet.");
   expect(box_("Connections").querySelectorAll(".cp-list li").length).toBeGreaterThan(2);
 });
 
 test("a cost is said to be at list price only while every price in it is", async () => {
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i, n) => (n ? i : { ...i, costs: i.costs.map((c) => ({ ...c, list_price: false })) })) }; } }));
   await open("usage", { until: ".cp-sheet" });
-  expect([!!box_("Cost"), !!box_("Cost at list price")]).toEqual([true, false]);
+  expect([!!part_("Cost"), !!part_("Cost at list price")]).toEqual([true, false]);
 });
 
 test("a flat plan costs nothing, which is another thing than having no price", async () => {
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0", list_price: true }] })) }; } }));
   await open("usage", { until: ".cp-sheet" });
-  expect(box_("Cost at list price").querySelector(".cp-figure")!.textContent).toBe("US$0.00");
+  expect(part_("Cost at list price").querySelector(".cp-figure")!.textContent).toBe("US$0.00");
 });
 
 test("a word that a page of the panel says is said in each language, and in its own script", async () => {
@@ -374,7 +469,7 @@ test("WhatsApp is linked again with a code that is drawn on the page, and the bu
   await sees(() => expect(box.querySelector(".again .qr")?.getAttribute("aria-label")).toBe("Code to scan with WhatsApp"));
   expect([box.querySelector(".again .qr")!.getAttribute("viewBox"), linkSays()]).toEqual(["0 0 65 65", expect.stringContaining("tap Link a device and scan this")]);
   state.relink!.looks = 12;
-  await sees(() => expect(box.querySelector(".cp-way:nth-child(3) .st")!.textContent).toBe("Connected"));
+  await sees(() => expect([...box.querySelectorAll(".cp-way")].find((w) => w.querySelector("b")!.textContent === "WhatsApp")!.querySelector(".st")!.textContent).toBe("Connected"));
   expect(box.querySelector(".again")).toBeNull();
 }, 10_000);
 

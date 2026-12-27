@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@portal/ui/table";
 import type { Spent, Standing } from "../api/panel";
-import { inLanguage, t, type MessageKey } from "../i18n";
-import { en } from "../i18n/en";
-import { p } from "./words";
+import { inLanguage } from "../i18n";
+import { p, type Word } from "./words";
+import { en } from "./words/en";
 
 /** The head of a page: what it is, what it answers, and what is chosen for all of it. */
 export const Head = ({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) => (
@@ -35,6 +35,10 @@ export const well = (state: Standing) => state === "connected" || state === "pau
 /** Whether somebody has to do something there. */
 export const needs = (state: Standing) => state === "needs_you" || state === "waiting";
 
+const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" ? 2 : state === "not_set_up" ? 3 : 1);
+/** Those that need somebody first, then what else is not as it should be, and what is not there last. */
+export const byNeed = <T extends { state: Standing }>(all: T[]) => [...all].sort((a, b) => weight(a.state) - weight(b.state));
+
 /** What every row has in this column, and whether that is a number. */
 type Column = { name: string; number?: boolean };
 /** A table that has all its columns wherever there is room for them. On a narrow page each row is a block of its own, in which every value says what it is. */
@@ -58,10 +62,10 @@ export function Sheet({ label, columns, rows }: { label: string; columns: Column
 }
 
 /** One thing to choose from a list. */
-export function Choice<T extends string>({ label, value, items, onChoose }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void }) {
+export function Choice<T extends string>({ label, value, items, onChoose, named = false }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void; /** Whether what is chosen says what it is of: "Result: any". */ named?: boolean }) {
   return (
     <Select items={items} value={value} onValueChange={(to) => { if (to !== null) onChoose(to); }}>
-      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={label}><SelectValue>{named ? (to: T) => p("did.filter", { of: label, is: items.find((i) => i.value === to)?.label ?? to }) : undefined}</SelectValue></SelectTrigger>
       <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
     </Select>
   );
@@ -93,5 +97,5 @@ export function Cost({ of: { cost, unpriced, untold, calls }, alone = false }: {
   return <span className="soft">{p(unpriced || !calls ? "use.unpriced" : untold ? "use.unknown" : "use.unpriced")}</span>;
 }
 
-/** What a job is called. One the portal has no word for has the name Nora gives it. */
-export function jobName(job: string) { const key = `manage.nora.job.${job}`; return key in en ? t(key as MessageKey) : job; }
+/** What a job is called. One the panel has no word for has the name Nora gives it. */
+export function jobName(job: string) { const key = `job.${job}`; return key in en ? p(key as Word) : job; }

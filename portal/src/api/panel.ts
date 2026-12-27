@@ -212,6 +212,8 @@ type Group = { id: string; name: string | null };
 /** One pass of *management* `passes`, as nora#2010 answers it. It tells nobody's words and nobody's name, and one of a private room has no row. */
 export type PassItem = {
   id: string; began_at: string; seconds: number; unit: string; unit_name: string; occasion: "called" | "proactive" | "wake" | "review" | null; rule: string | null; outcome: Outcome;
+  /** What kind it was, by what woke her. Null where the record does not say. */
+  kind: "answer" | "reflection" | "own" | null;
   /** `name` as it was asked for, and which one answered, where the provider said so. */
   models: { name: string; served_model: string | null; calls: number; input_tokens: number | null; output_tokens: number | null }[]; tools: string[];
   sent: "arrived" | "partly" | "not_arrived" | "uncertain" | null; trace_id: string | null;
@@ -227,10 +229,9 @@ export type PassWhole = PassItem & {
   /** What its calls cost, as `usage` tells it. */
   costs: Cost[]; calls_without_price: number;
 };
-/** The same as the list of what she did has it. Where the record does not say what woke her, nobody says what kind it was. */
-export type Pass = { id: string; what: "pass"; at: string; kind: "answer" | "reflection" | "own" | null; group: Group; outcome: Outcome; of: PassItem };
-const KIND = { called: "answer", proactive: "own", wake: "reflection", review: "reflection" } as const;
-export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of.began_at, kind: of.occasion && KIND[of.occasion], group: { id: of.unit, name: of.unit_name }, outcome: of.outcome, of });
+/** The same as the list of what she did has it. */
+export type Pass = { id: string; what: "pass"; at: string; kind: PassItem["kind"]; group: Group; outcome: Outcome; of: PassItem };
+export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of.began_at, kind: of.kind, group: { id: of.unit, name: of.unit_name }, outcome: of.outcome, of });
 /** One act that stands by itself. */
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
@@ -245,19 +246,21 @@ export type Changed = {
   /** Why it failed, by the operation's own word. */
   reason: string | null;
 };
-/** The route of passes takes `unit` alone as yet. The page needs the kind, the outcome and the day of it too, for of a long list only a page is here to look through. */
-export type Narrowed = { group?: string; kind?: NonNullable<Deed["kind"]>; outcome?: Outcome; day?: string; by?: string };
+/** By what the lists are narrowed, by the names of nora#2010. A page of one that is narrowed may be empty and the list go on all the same. `by` is asked of changes alone. */
+export type Narrowed = { unit?: string; kind?: NonNullable<Deed["kind"]>; outcome?: Outcome; date?: string; by?: string };
 type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };
 
 export const SPLITS = ["job", "model", "unit", "day"] as const;
 export type Split = (typeof SPLITS)[number];
-/** What the calls of one day, unit, job or model took in a month, as *management* `usage` of nora#2010 answers it. Its `value` is null for the one sum of what belongs to no unit, which is told once the month is over. */
+/** What the calls of one day, unit, job or model took, as *management* `usage` of nora#2010 answers it. Its `value` is null for the one sum of what belongs to no unit, which is told once the month is over. */
 export type UsageItem = {
-  id: string; month: string; grouping: Split; value: string | null; name: string | null; calls: number; failed_calls: number; input_tokens: number; cached_tokens: number; output_tokens: number;
+  id: string; /** The month or the days that were asked for, and null for the other. */ month: string | null; days: Length | null; grouping: Split; value: string | null; name: string | null; calls: number; failed_calls: number; input_tokens: number; cached_tokens: number; output_tokens: number;
   calls_without_tokens: number; /** Those of which only the model asked for is known. */ calls_without_served_model: number; calls_without_price: number; costs: Cost[];
 };
-/** What calls cost in one currency and from one kind of price: the makers' public list prices, or what was set for this instance. */
+/** What calls cost in one currency and from one kind of price: the makers' public list prices, or what was set for this instance. One currency may so stand twice. */
 export type Cost = { currency: string; amount: string; list_price: boolean };
+/** Of when usage is asked: a month, or the last days, today among them, of which `day` tells as many before as well. A day without calls has no row. What belongs to no unit is never told by days, so by them no answer is complete, and nothing has failed by that. */
+export type Span = string | Length;
 /** PROPOSED: GET management/prices, what a million tokens of each model cost that was used or priced. Decimal numbers as text. */
 export type Price = {
   /** The model by the name that `usage` tells it under. */
@@ -288,18 +291,19 @@ export type Did = (typeof DID)[number];
 export type Counts = Record<Did, number>;
 export const LENGTHS = [14, 30] as const;
 export type Length = (typeof LENGTHS)[number];
-/** PROPOSED: *management* `pass_counts?days=14|30`, one item, for whoever may manage settings. Passes of units alone: none of a private room is in any number, and nobody's name. Days and hours are of Nora's timezone. */
+/** *management* `pass-counts?days=14|30` of nora#2010, one item, for whoever may manage settings. Passes of units alone: none of a private room is in any number, and nobody's name. Days and hours are of Nora's timezone. */
 export type PassCounts = {
+  id: string;
   /** Each day of twice as many as were asked for, oldest first and today last, so that the page can compare. One before her record began has no row. `middle_seconds`: the median time of that day's answers, null where there was none. */
-  days: (Counts & { day: string; middle_seconds: number | null })[];
+  days: (Counts & { date: string; middle_seconds: number | null })[];
   /** Each hour of the clock, 0 to 23, over the asked days together. */
   hours: (Counts & { hour: number })[];
   /** Each unit in which she did anything in the asked days, the most first. */
   units: (Counts & { unit: string; unit_name: string })[];
   /** The median time of all answers of the asked days, and of as many days before them. It can't be made of the medians of the days. */
   middle_seconds: number | null; middle_seconds_before: number | null;
-  /** Passes of the asked days that still run or whose end the record does not know. They are in no other number here. */
-  uncounted: number;
+  /** Passes of the asked days that still run, whose end or occasion the record does not know, or that reflected and ended silent. They are in no other number here. The second is of as many days before. */
+  uncounted: number; uncounted_before: number;
 };
 
 /** Every operation of the panel that the contract does not name yet, each asked for on `POST management/operations` with fresh proof. */
@@ -333,6 +337,6 @@ export const panel = {
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (s, cursor) => { const page = s.passes(narrowed, cursor); return { ...page, items: page.items.map(toPass) }; }),
   acts: (narrowed: Narrowed) => listed("acts", narrowed, (s, cursor) => s.acts(narrowed, cursor)),
   changed: (narrowed: Narrowed) => listed("changed", narrowed, (s, cursor) => s.changed(narrowed, cursor)),
-  usage: (month: string, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", month, grouping], queryFn: () => ask((s): Whole<UsageItem> => s.usage(month, grouping)), placeholderData: keepPreviousData }),
-  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask((s): PassCounts => s.counts(days)), placeholderData: keepPreviousData }),
+  usage: (of: Span, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", of, grouping], queryFn: () => ask((s): Whole<UsageItem> => s.usage(of, grouping)), placeholderData: keepPreviousData }),
+  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask((s): PassCounts => s.counts(days)) }),
 };

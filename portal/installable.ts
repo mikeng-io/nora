@@ -46,7 +46,7 @@ function first(bundle: Rolldown.OutputBundle, at?: string) {
 const SERVED = readFileSync("../deploy/portal/Caddyfile", "utf8");
 
 /** What few open and is large: kept on a device only once it was used there. */
-const RARE = /\/node_modules\/(mermaid|swagger-ui-dist)\//;
+const RARE = /\/node_modules\/(mermaid|swagger-ui-dist|recharts)\//;
 
 /** Makes the built portal an app a person can install: its manifest, its icons and its worker. */
 export function installable(map?: string): Plugin {
