@@ -59,6 +59,20 @@ def same(one: Value | None, other: Value | None) -> bool:
     return isinstance(one, bool) is isinstance(other, bool) and one == other
 
 
+#: A process of its own that reads the settings at its start.
+Reader = Literal["position_collector", "public_door"]
+#: Longer than any name of a model, a voice or a zone.
+LONGEST_TEXT = 200
+
+
+def _at(cfg: Config, path: tuple[str, ...]) -> Value | None:
+    found: Any = cfg
+    for part in path:
+        found = getattr(found, part) if found is not None else None
+    value: Value | None = found
+    return value
+
+
 @cache
 def _time_zones() -> tuple[str, ...]:
     return tuple(sorted(available_timezones()))
@@ -81,6 +95,11 @@ class Setting:
     one_of: Callable[[], tuple[str, ...]] | None = None
     #: What there is more of the further up its value is.
     more: Literal["costs", "reaches", "keeps"] | None = None
+    #: The other processes whose work goes by it, each from its own start. One that only shows it,
+    #: as the public door shows her models, is not named.
+    read_by: tuple[Reader, ...] = ()
+    #: The key of the file that does its work while it is empty.
+    falls_to: str = ""
 
     @property
     def words(self) -> Mapping[Language, Words]:
@@ -138,14 +157,14 @@ class Setting:
         return self._found[0].annotation is int
 
     def of(self, cfg: Config) -> Value | None:
-        """Its value in a configuration that was built."""
-        found: Any = cfg
-        for part in self.path:
-            found = getattr(found, part)
-            if found is None:
-                return self.default
-        value: Value = found
-        return value
+        """What holds in a configuration that was built."""
+        found = _at(cfg, self.path)
+        return self.unset(cfg) if found is None or (found == "" and self.falls_to) else found
+
+    def unset(self, cfg: Config) -> Value | None:
+        """What holds while it is not set."""
+        return (_at(cfg, tuple(self.falls_to.split("."))) if self.falls_to else None
+                ) or self.default
 
     def allows(self, value: Value) -> bool:
         """Whether this release takes the value by itself, its bounds included."""
@@ -167,6 +186,7 @@ class Setting:
             return (isinstance(value, int | float) and not isinstance(value, bool)
                     and math.isfinite(value))
         return (isinstance(value, str) and value.isprintable()
+                and value == value.strip() and len(value) <= LONGEST_TEXT
                 and (not self.choices or value in self.choices)
                 and (self.default is not None or bool(value.strip())))
 
@@ -189,14 +209,17 @@ _DECLARED = (
     Setting("llm.model", "agent", "thinks", more="costs"),
     Setting("llm.reasoning_effort", "agent", "thinks", one_of=lambda: REASONING_EFFORTS,
             more="costs"),
-    Setting("media.describe.image.model", "media", "thinks", more="costs"),
+    Setting("media.describe.image.model", "media", "thinks", more="costs",
+            falls_to="media.vision_model"),
     Setting("cognition.quiet_seconds", "cognition", "thinks"),
-    Setting("cognition.timezone", "cognition", "thinks", one_of=_time_zones),
+    Setting("cognition.timezone", "cognition", "thinks", one_of=_time_zones,
+            read_by=("public_door",)),
     Setting("search.enabled", "agent", "does", more="costs"),
     Setting("search.provider", "agent", "does"),
     Setting("image_gen.enabled", "media", "does", more="costs"),
     Setting("social.enabled", "social", "does", more="keeps"),
-    Setting("presence.enabled", "presence", "does", shut=False, more="keeps"),
+    Setting("presence.enabled", "presence", "does", shut=False, more="keeps",
+            read_by=("position_collector", "public_door")),
     Setting("speech.stt.enabled", "voice", "does", more="costs"),
     Setting("speech.tts.enabled", "voice", "does", more="costs"),
     Setting("speech.tts.voice", "voice", "does"),

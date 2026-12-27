@@ -9099,6 +9099,18 @@
       "description": "The most a number may be, itself allowed.",
       "title": "Most"
      },
+     "read_by": {
+      "description": "The processes beside Nora's own whose work goes by it, each from its own start. The position collector stops at once where it is switched off.",
+      "items": {
+       "enum": [
+        "position_collector",
+        "public_door"
+       ],
+       "type": "string"
+      },
+      "title": "Read By",
+      "type": "array"
+     },
      "runs": {
       "anyOf": [
        {
@@ -9121,7 +9133,7 @@
       "title": "Runs"
      },
      "runs_known": {
-      "description": "Whether it is known what runs. False until a Nora that records it started.",
+      "description": "Whether it is known what runs. False until a Nora that records it started, and always with `read_by`: then nobody may say that a change is applied.",
       "title": "Runs Known",
       "type": "boolean"
      },
@@ -9180,6 +9192,7 @@
      "applies",
      "runs",
      "runs_known",
+     "read_by",
      "ignored",
      "more",
      "at_host",
@@ -9285,14 +9298,17 @@
      "rule": {
       "anyOf": [
        {
-        "type": "string"
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
        },
        {
         "type": "null"
        }
       ],
       "default": null,
-      "description": "What the settings may not be, in English. Null where nobody has words for it.",
+      "description": "What the settings may not be, by language as in `words` of a setting. Null where nobody has words for it.",
       "title": "Rule"
      },
      "subject": {
@@ -18259,7 +18275,7 @@
         "type": "number"
        },
        {
-        "maxLength": 500,
+        "maxLength": 400,
         "pattern": "^[^\\x00]*$",
         "type": "string"
        },
@@ -18291,7 +18307,7 @@
         "type": "number"
        },
        {
-        "maxLength": 500,
+        "maxLength": 400,
         "pattern": "^[^\\x00]*$",
         "type": "string"
        }
@@ -18339,7 +18355,7 @@
         "type": "number"
        },
        {
-        "maxLength": 500,
+        "maxLength": 400,
         "pattern": "^[^\\x00]*$",
         "type": "string"
        }

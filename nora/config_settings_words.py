@@ -102,3 +102,81 @@ WORDS: Mapping[str, Mapping[Language, Words]] = MappingProxyType({
         Words("主動發言", "有事情到期時，她會自行寫訊息。"),
         Words("主动发言", "有事情到期时，她会自行写消息。")),
 })
+
+
+def _in_each(en: str, hant: str, hans: str) -> Mapping[Language, str]:
+    return MappingProxyType({"en": en, "zh-Hant-HK": hant, "zh-Hans": hans})
+
+
+#: What each rule that a change can break is told as, by words the rule itself uses. Those words may
+#: quote the file, so they are never told: a rule that is not here is one that nobody names.
+RULES: tuple[tuple[str, Mapping[Language, str]], ...] = (
+    ("unknown default model provider", _in_each(
+        "The host's file has no provider of this name.",
+        "主機的設定檔沒有這個名稱的供應商。",
+        "主机的配置文件没有这个名称的供应商。")),
+    ("llm requires provider or base_url", _in_each(
+        "She needs a model provider.",
+        "她需要一個模型供應商。",
+        "她需要一个模型供应商。")),
+    ("llm.model\n  Field required", _in_each(
+        "She needs a main model.",
+        "她需要一個主要模型。",
+        "她需要一个主要模型。")),
+    ("a changed provider requires an explicit model", _in_each(
+        "The host's file sends one of her jobs to a provider without saying which model.",
+        "主機的設定檔把她的一項工作交給某供應商，卻沒有說明用哪個模型。",
+        "主机的配置文件把她的一项工作交给某供应商，却没有说明用哪个模型。")),
+    ("a media provider requires an explicit model", _in_each(
+        "Looking at pictures is switched on and needs a model.",
+        "看圖片已開啟，需要一個模型。",
+        "看图片已开启，需要一个模型。")),
+    ("enabled image describer requires", _in_each(
+        "Looking at pictures is switched on and needs a model.",
+        "看圖片已開啟，需要一個模型。",
+        "看图片已开启，需要一个模型。")),
+    ("does not accept", _in_each(
+        "The provider does not take the pictures, sound or videos it would get.",
+        "供應商不接受將會收到的圖片、聲音或影片。",
+        "供应商不接受将会收到的图片、声音或视频。")),
+    ("provider: name an openai-chat-completions", _in_each(
+        "Something that is switched on does not run at this kind of provider.",
+        "有已開啟的功能不能在這類供應商運行。",
+        "有已开启的功能不能在这类供应商运行。")),
+    ("enabled needs [social] enabled", _in_each(
+        "The host's file switches on a network that needs reading social networks.",
+        "主機的設定檔開啟了一個需要閱讀社交網絡的平台。",
+        "主机的配置文件开启了一个需要阅读社交网络的平台。")),
+    ("other than the one writing lessons", _in_each(
+        "A model may not check what it wrote itself.",
+        "模型不可以檢查自己寫的內容。",
+        "模型不能检查自己写的内容。")),
+    ("is not a Bedrock model", _in_each(
+        "The provider has no model of this name.",
+        "供應商沒有這個名稱的模型。",
+        "供应商没有这个名称的模型。")),
+    ("is called through an inference profile", _in_each(
+        "The provider knows this model by a longer name.",
+        "供應商用較長的名稱稱呼這個模型。",
+        "供应商用更长的名称称呼这个模型。")),
+    ("cannot be called from the Region", _in_each(
+        "The provider does not offer this model in its Region.",
+        "供應商在所用的區域沒有提供這個模型。",
+        "供应商在所用的区域没有提供这个模型。")),
+    ("does not run at reasoning_effort", _in_each(
+        "The model does not think this much or this little.",
+        "這個模型不支援這個思考程度。",
+        "这个模型不支持这个思考程度。")),
+    ("does not document a required tool", _in_each(
+        "The model cannot think this much and use her tools.",
+        "這個模型在這個思考程度下不能使用她的工具。",
+        "这个模型在这个思考程度下不能使用她的工具。")),
+    ("takes max_tokens from", _in_each(
+        "The model does not take answers as long as the host's file allows.",
+        "主機的設定檔容許的回答長度超出這個模型的範圍。",
+        "主机的配置文件允许的回答长度超出这个模型的范围。")),
+    ("takes a temperature from", _in_each(
+        "The model does not take the temperature in the host's file.",
+        "這個模型不接受主機設定檔中的溫度值。",
+        "这个模型不接受主机配置文件中的温度值。")),
+)

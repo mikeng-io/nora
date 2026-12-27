@@ -66,7 +66,11 @@ in the chat. Her site accounts belong to a sandbox the operator runs and looks a
   carried out, so no change comes as a surprise later.
 - **It names the value it saw**, so two people do not undo each other unknowingly.
 - **What changed, from what to what, when and by whom is kept.** Undoing it is another change.
-- **What needs a start says so**, and what runs and what is set are shown apart until then.
+- **What needs a start says so**, and what runs and what is set are shown apart until then. Where another
+  process goes by a setting too, nobody can say what runs there, so it is told which one does and never that
+  a change is applied.
+- **Following where people are stops with the change**, not with a start: the collector asks before each look
+  and before it keeps what it saw, and what it cannot ask keeps it shut. Switching it on takes a start.
 - **No setting shortens the record of changes.** What was changed, who gave access and what happened to a
   credential are kept for a time that the release fixes.
 - **A chat never changes one** ([what a chat may change](../identity/administration.md#what-it-may-change)).

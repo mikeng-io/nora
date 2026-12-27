@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from nora.app.status_api import ByManagement
-from nora.config_settings import SETTINGS, Setting, same
+from nora.config_settings import SETTINGS, Reader, Setting, same
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -89,7 +89,11 @@ class SettingItem(BaseModel):
     runs: SettingValue | None = Field(
         description="What runs now, where that is another until the next start.")
     runs_known: bool = Field(
-        description="Whether it is known what runs. False until a Nora that records it started.")
+        description="Whether it is known what runs. False until a Nora that records it started, "
+        "and always with `read_by`: then nobody may say that a change is applied.")
+    read_by: list[Reader] = Field(
+        description="The processes beside Nora's own whose work goes by it, each from its own "
+        "start. The position collector stops at once where it is switched off.")
     ignored: SettingValue | None = Field(
         description="What is stored and does not hold, because this release does not allow it. "
         "`value` is then what holds instead, and a change names this one as `seen`.")
@@ -162,15 +166,17 @@ class DoorSettings:
         people: Mapping[str | None, PersonRef],
     ) -> SettingItem:
         ignored: Value | None = None
-        held = one.of(self.cfg) if self.at_host else stored.get(one.name, one.default)
-        standard = same(held, one.default) if self.at_host else one.name not in stored
+        default = one.unset(self.cfg)
+        held = one.of(self.cfg) if self.at_host else stored.get(one.name, default)
+        standard = same(held, default) if self.at_host else one.name not in stored
         if not self.at_host and one.name in stored and not one.allows(stored[one.name]):
             ignored = stored[one.name]
-            held = one.default if one.shut is None else one.shut
+            held = default if one.shut is None else one.shut
         # What counts at once is taken up by the running Nora within a second or so; the host's
         # file is read at a start alone.
         applies = "next_start" if self.at_host else one.applies
-        known = applies == "at_once" or (started is not None and one.name in started)
+        known = not one.read_by and (
+            applies == "at_once" or (started is not None and one.name in started))
         ran = held if applies == "at_once" or started is None else started.get(one.name)
         choices = (tuple(self.cfg.providers) if one.name == "llm.provider" else one.choices)
         return SettingItem.model_validate({
@@ -180,8 +186,9 @@ class DoorSettings:
                 "unit": said.unit} for language, said in one.words.items()},
             "choices": list(choices) or None, "least": one.bounds.get("ge"),
             "most": one.bounds.get("le"), "whole": one.whole, "value": held,
-            "standard": standard, "default": one.default, "applies": applies,
+            "standard": standard, "default": default, "applies": applies,
             "runs": ran if known and not same(ran, held) else None, "runs_known": known,
+            "read_by": list(one.read_by),
             "ignored": ignored, "more": one.more, "at_host": self.at_host,
             "changed_at": None if who is None else who.at,
             "changed_by": None if who is None else people.get(who.by)})

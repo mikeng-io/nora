@@ -18,18 +18,19 @@ from nora.infra.sql.settings import Value
 
 #: `undone`: nobody took it in time, or it broke before anything was stored.
 RequestState = Literal["asked", "taken", "complete", "refused", "denied", "undone"]
-#: One that nobody took for so long is never carried out, so that it can't surprise anybody later.
-_WAITS = sa.text("interval '30 seconds'")
+#: One that nobody took for so long is never carried out, so that it can't surprise anybody later,
+#: and one that was taken is tried again for no longer than this.
+_WAITS, _LONGEST = sa.text("interval '30 seconds'"), sa.text("interval '2 minutes'")
 
 
 @dataclass(frozen=True)
 class Refusal:
     """`why` is a word of `nora.app.settings.Why` or `conflict`, `names` the settings it is about,
-    `rule` the broken rule where it can be told, `current` what is set now where that moved."""
+    `rule` the broken rule by language, `current` what is set now where that moved."""
 
     why: str
     names: tuple[str, ...] = ()
-    rule: str | None = None
+    rule: Mapping[str, str] | None = None
     current: Value | None = None
 
 
@@ -45,10 +46,14 @@ class SettingRequest:
     state: RequestState
     refusal: Refusal | None
     asked_at: datetime
+    #: Whether it is too old to be carried out now.
+    late: bool = False
 
 
 _C = SETTING_REQUEST.c
-_READ = (_C.person_id, _C.id, _C.name, _C.value, _C.seen, _C.state, _C.refusal, _C.asked_at)
+_READ = (_C.person_id, _C.id, _C.name, _C.value, _C.seen, _C.state, _C.refusal, _C.asked_at,
+         (_C.asked_at < sa.func.clock_timestamp() - _LONGEST).label("late"))
+_OPEN = _C.state.in_(("asked", "taken"))
 _LATE = sa.and_(_C.state == "asked", _C.asked_at < sa.func.clock_timestamp() - _WAITS)
 
 
@@ -58,7 +63,7 @@ def _request(row: Any) -> SettingRequest:
         row.person_id, row.id, row.name, row.value, row.seen, row.state,
         None if refusal is None else Refusal(
             refusal["why"], tuple(refusal["names"]), refusal["rule"], refusal["current"]),
-        row.asked_at)
+        row.asked_at, row.late)
 
 
 class SqlSettingRequests:
@@ -94,14 +99,15 @@ class SqlSettingRequests:
         return None if row is None else _request(row)
 
     async def take_request(self) -> SettingRequest | None:
-        """The oldest that waits. One taken before and never answered is given again: carrying it
-        out twice changes nothing more."""
+        """The oldest that waits, else one that was taken before and never answered: carrying it out
+        twice changes nothing more. None also where the door ended it in this very moment."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.update(SETTING_REQUEST).where(_LATE).values(state="undone"))
-            oldest = sa.select(_C.person_id, _C.id).where(
-                _C.state.in_(("asked", "taken"))).order_by(_C.asked_at).limit(1)
+            oldest = sa.select(_C.person_id, _C.id).where(_OPEN).order_by(
+                _C.state == "taken", _C.asked_at).limit(1)
             row = (await conn.execute(
-                sa.update(SETTING_REQUEST).where(sa.tuple_(_C.person_id, _C.id).in_(oldest))
+                sa.update(SETTING_REQUEST).where(
+                    sa.tuple_(_C.person_id, _C.id).in_(oldest), _OPEN)
                 .values(state="taken").returning(*_READ))).one_or_none()
         return None if row is None else _request(row)
 

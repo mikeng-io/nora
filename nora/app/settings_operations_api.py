@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from nora.app.settings_api import SettingValue
 from nora.app.status_api import ByManagement, refused_to_manage
-from nora.config_settings import same
+from nora.config_settings import LONGEST_TEXT, same
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -45,7 +45,7 @@ _LOOK_SECONDS = 0.2
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.]*$", max_length=128)]
 #: No setting is near either bound; what is stored and read back must stay an ordinary value.
-_Text = Annotated[str, StringConstraints(pattern=r"^[^\x00]*$", max_length=500)]
+_Text = Annotated[str, StringConstraints(pattern=r"^[^\x00]*$", max_length=2 * LONGEST_TEXT)]
 _Number = Annotated[float, Field(ge=-1e15, le=1e15, allow_inf_nan=False)]
 _Whole = Annotated[int, Field(ge=-(10**15), le=10**15)]
 Value = bool | _Whole | _Number | _Text
@@ -104,9 +104,9 @@ class SettingOperationItem(BaseModel):
         "not take it in time.")
     names: list[str] = Field(
         default_factory=list, description="The settings that `reason` is about.")
-    rule: str | None = Field(
-        default=None, description="What the settings may not be, in English. Null where nobody "
-        "has words for it.")
+    rule: dict[str, str] | None = Field(
+        default=None, description="What the settings may not be, by language as in `words` of a "
+        "setting. Null where nobody has words for it.")
     current: SettingValue | None = Field(
         default=None, description="With `stale_revision`: what is set now, null where nothing is.")
     recorded_at: datetime | None = None

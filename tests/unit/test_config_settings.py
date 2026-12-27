@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 from typing import get_args
@@ -10,10 +11,9 @@ import pytest
 import tomlkit
 
 from nora import config_settings
-from nora.app.settings import _RULES
 from nora.config import ConfigError, load
 from nora.config_settings import SETTINGS, Setting, build, in_two_places, read_file
-from nora.config_settings_words import WORDS, Language
+from nora.config_settings_words import RULES, WORDS, Language
 
 
 def _held_in_database(path: Path, *taken_out: str) -> None:
@@ -53,7 +53,7 @@ def test_every_declaration_takes_its_type_and_default_from_the_config_model():
     }
     assert SETTINGS["search.provider"].choices == ("tavily", "exa")
     assert "high" in SETTINGS["llm.reasoning_effort"].choices
-    assert SETTINGS["cognition.quiet_seconds"].bounds == {"ge": 0}
+    assert SETTINGS["cognition.quiet_seconds"].bounds == {"ge": 0, "le": 604_800}
 
 
 def test_every_setting_and_each_of_its_choices_has_its_words_in_every_language():
@@ -71,7 +71,10 @@ def test_every_setting_and_each_of_its_choices_has_its_words_in_every_language()
 @pytest.mark.parametrize(("name", "value", "allowed"), [
     ("cognition.quiet_seconds", 0, True), ("cognition.quiet_seconds", -1, False),
     ("cognition.timezone", "Asia/Tokyo", True), ("cognition.timezone", "Nowhere/Else", False),
-    ("search.enabled", True, True), ("search.enabled", 1, False), ("llm.model", " ", False),
+    ("cognition.quiet_seconds", 604_800, True), ("cognition.quiet_seconds", 604_801, False),
+    ("speech.tts.voice", "x" * 200, True), ("speech.tts.voice", "x" * 201, False),
+    ("media.describe.image.model", " eyes", False), ("search.enabled", True, True),
+    ("search.enabled", 1, False), ("llm.model", " ", False),
 ])
 def test_a_value_is_held_to_its_kind_its_choices_and_its_bounds(name, value, allowed):
     assert SETTINGS[name].allows(value) is allowed
@@ -235,5 +238,34 @@ def test_each_rule_told_in_our_words_is_one_that_the_code_still_has():
     root = Path(config_settings.__file__).parent
     source = "".join(path.read_text("utf-8") for path in (
         root / "config.py", root / "config_models.py", root / "agent/bedrock_models.py"))
+    assert all(set(told) == set(get_args(Language)) and all(told.values()) for _, told in RULES)
     source += "llm.model\n  Field required"  # pydantic's own
-    assert not [mark for mark, _ in _RULES if mark not in source]
+    assert not [mark for mark, _ in RULES if mark not in source]
+
+
+def test_every_number_has_a_most_that_a_person_could_mean():
+    assert not [name for name, one in SETTINGS.items() if one.kind == "number"
+                and not {"ge", "le"} <= one.bounds.keys()]
+
+
+def test_each_setting_names_the_other_processes_whose_work_goes_by_it():
+    """By where the collectors' own code reads one. What the public door serves by one is named by
+    hand: it reads most of them only to show what she has."""
+    root = Path(config_settings.__file__).parent
+    for area, reader in (("presence", "position_collector"), ("analytics", None)):
+        code = "".join(path.read_text("utf-8") for path in (root / area).glob("*.py"))
+        found = {name for name in SETTINGS
+                 if re.search(rf"\b{re.escape('.'.join(name.split('.')[-2:]))}\b(?! is| =)", code)}
+        assert found == {name for name, one in SETTINGS.items() if reader in one.read_by}, area
+    assert {name for name, one in SETTINGS.items() if "public_door" in one.read_by} == {
+        "cognition.timezone", "presence.enabled"}
+
+
+def test_the_picture_model_that_works_while_none_is_named_is_told(example_config_path):
+    cfg = load(example_config_path, require_secrets=False)
+    one = SETTINGS["media.describe.image.model"]
+    named = cfg.model_copy(update={"media": cfg.media.model_copy(update={
+        "vision_model": "generated/older"})})
+    bare = named.model_copy(update={"media": named.media.model_copy(update={
+        "describe": named.media.describe.model_copy(update={"image": None})})})
+    assert (one.of(bare), one.unset(bare)) == ("generated/older", "generated/older")

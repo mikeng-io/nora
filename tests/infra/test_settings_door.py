@@ -26,7 +26,7 @@ from nora.app.settings_api import DoorSettings, manages_settings, settings_route
 from nora.app.settings_operations_api import setting_operations_route
 from nora.config import load
 from nora.config_settings import SETTINGS
-from nora.domain.api import FreshProofStep, MissingProof, ProofWay
+from nora.domain.api import FreshProofStep, MissingProof, ProofWay, decode_cursor
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION, SETTING, SETTING_REQUEST
@@ -35,7 +35,9 @@ from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.infra.sql.settings import put_setting
 from nora.music.wire import person_names
 from nora.people import looks_after_primary, read_by_management
+from nora.presence import composition
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import override_config
 from tests.infra.test_settings_store import GENERATED, _write
 from tests.web.test_management_reach_api import ADMINS, World, _h, _seeded
 
@@ -173,8 +175,9 @@ async def test_every_setting_is_told_from_its_declaration_and_nothing_private_is
     for item in items:
         assert set(item["words"]) == {"en", "zh-Hant-HK", "zh-Hans"}
         assert all(said["name"] and said["about"] for said in item["words"].values())
-        assert (item["standard"], item["at_host"], item["runs"], item["runs_known"]) == (
-            False, False, None, True), item["id"]
+        assert (item["standard"], item["at_host"], item["runs"]) == (False, False, None)
+        # Of what another process goes by too, nobody says that it runs.
+        assert item["runs_known"] is not bool(item["read_by"]), item["id"]
         assert item["changed_at"] and item["changed_by"] is None  # imported at the host
     told = {item["id"]: item for item in items}
     assert told["llm.provider"]["choices"] == ["second", "keyless"]
@@ -240,7 +243,8 @@ async def test_a_change_that_does_not_hold_is_refused_in_words_of_ours(
     payload = said["payload"]
     assert (said["status"], said["outcome"], payload["reason"], payload["names"]) == (
         200, "rejected", reason, [name])
-    assert payload["rule"] is None if rule is None else rule in payload["rule"]
+    assert payload["rule"] is None if rule is None else rule in payload["rule"]["en"]
+    assert rule is None or set(payload["rule"]) == {"en", "zh-Hant-HK", "zh-Hans"}
     assert payload["current"] == ("generated/model" if reason == "stale_revision" else None)
     told = json.dumps(said).replace(name, "")
     assert not [word for word in PRIVATE if word in told]
@@ -350,12 +354,134 @@ async def test_what_nora_took_before_she_stopped_is_carried_out_once_she_is_back
     await requests.ask_setting(id_, person_id="unitadmin", name="llm.model", value="new/model",
                                seen="generated/model")
     assert await requests.take_request() is not None
-    async with door.engine.begin() as conn:
-        await conn.execute(sa.update(SETTING_REQUEST).values(
-            asked_at=sa.text("clock_timestamp() - interval '1 hour'")))
+    await _asked_ago(door, "1 minute")
     assert await door.loop.once()
     assert (await door.get(f"{OPERATIONS}/{id_}"))["payload"]["outcome"] == "complete"
     assert (await door.setting("llm.model"))["value"] == "new/model"
+
+
+async def _asked_ago(door: Door, ago: str) -> None:
+    async with door.engine.begin() as conn:
+        await conn.execute(sa.update(SETTING_REQUEST).values(
+            asked_at=sa.func.clock_timestamp() - sa.text(f"interval '{ago}'")))
+
+
+async def _taken(door: Door) -> uuid.UUID:
+    """A change that Nora took and has not answered."""
+    await door.stop_nora()
+    requests, id_ = SqlSettingRequests(door.engine), uuid.uuid4()
+    await requests.ask_setting(id_, person_id="unitadmin", name="llm.model", value="new/model",
+                               seen="generated/model")
+    assert await requests.take_request() is not None
+    return id_
+
+
+async def test_what_nora_could_not_finish_in_time_is_never_carried_out(door):
+    id_ = await _taken(door)
+    await _asked_ago(door, "121 seconds")
+    before = (await door.held())[:2]
+    assert (await door.loop.once(), await door.loop.once()) == (True, False)
+    said = (await door.get(f"{OPERATIONS}/{id_}"))["payload"]
+    assert (said["outcome"], said["reason"]) == ("unavailable", "not_carried_out")
+    assert (await door.held())[:2] == before
+
+
+@pytest.mark.parametrize("ago", ["1 second", "1 hour"])
+async def test_what_was_carried_out_is_told_so_whatever_came_between(door, monkeypatch, ago):
+    """The answer could not be written, and then the action went or the time was over."""
+    id_, answer = await _taken(door), SqlSettingRequests.answer_request
+
+    async def _broken(*_: Any) -> None:
+        raise OSError("no database")
+
+    monkeypatch.setattr(SqlSettingRequests, "answer_request", _broken)
+    with pytest.raises(OSError, match="no database"):
+        await door.loop.once()
+    monkeypatch.setattr(SqlSettingRequests, "answer_request", answer)
+    door.may["still"] = False
+    await _asked_ago(door, ago)
+    await door.loop.once()
+    assert (await door.get(f"{OPERATIONS}/{id_}"))["payload"]["outcome"] == "complete"
+    assert (await door.setting("llm.model"))["value"] == "new/model"
+
+
+async def test_one_that_is_tried_again_holds_no_other_up(door):
+    await _taken(door)
+    requests, later = SqlSettingRequests(door.engine), uuid.uuid4()
+    await requests.ask_setting(later, person_id="wsadmin", name="speech.tts.voice", value="Other",
+                               seen="Generated")
+    taken = await requests.take_request()
+    assert taken is not None and taken.id == later
+
+
+async def test_nora_takes_nothing_that_the_door_ends_in_the_same_moment(door):
+    await door.stop_nora()
+    requests, id_ = SqlSettingRequests(door.engine), uuid.uuid4()
+    await requests.ask_setting(id_, person_id="unitadmin", name="llm.model", value="new/model",
+                               seen="generated/model")
+    async with door.engine.connect() as ending:
+        await ending.execute(sa.update(SETTING_REQUEST).values(state="undone"))
+        taking = asyncio.create_task(requests.take_request())
+        async with door.engine.connect() as watching, asyncio.timeout(10):
+            # Another session ends the wait, and only the server can say that it began.
+            while not await watching.scalar(sa.text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                    "AND datname = current_database()")):
+                await watching.rollback()  # the view is one snapshot for each transaction
+                await asyncio.sleep(0.02)
+        await ending.commit()
+        assert await taking is None
+    [state] = await _rows(door, sa.select(SETTING_REQUEST.c.state))
+    assert state[0] == "undone"
+
+
+async def test_the_loop_goes_on_after_any_error(door, monkeypatch, caplog):
+    take = SqlSettingRequests.take_request
+    broken = [ValueError("SECRET"), ValueError("SECRET"), KeyError("SECRET")]
+
+    async def _take(self: Any) -> Any:
+        if broken:
+            raise broken.pop(0)
+        return await take(self)
+
+    monkeypatch.setattr(SqlSettingRequests, "take_request", _take)
+    said = await door.ask("unitadmin", "llm.model", value="new/model", seen="generated/model")
+    assert (said["outcome"], broken) == ("complete", [])
+    assert "SECRET" not in caplog.text
+    assert [caplog.text.count(f"kept up ({name})") for name in ("ValueError", "KeyError")] == [1, 1]
+
+
+async def test_no_cursor_and_no_id_names_who_asked(door):
+    for value, seen in (("a/b", "generated/model"), ("c/d", "a/b")):
+        await door.ask("unitadmin", "llm.model", value=value, seen=seen)
+    cursor = (await door.get(READS[2] + "?limit=1"))["payload"]["next_cursor"]
+    assert "unitadmin" not in json.dumps(decode_cursor(cursor))
+    held = [row[0] for row in await _rows(door, sa.select(MANAGED_OPERATION.c.operation_id))]
+    assert not [id_ for id_ in held if "unitadmin" in id_]
+
+
+async def test_the_position_collector_asks_what_is_set_where_the_database_holds_it(
+    door, monkeypatch,
+):
+    made: list[Any] = []
+    monkeypatch.setattr(composition, "PresenceCollector", lambda **of: made.append(of))
+    monkeypatch.setattr(composition, "_file_circles", lambda *_: ((), None, None, None))
+    cfg = await asyncio.to_thread(load, door.path)
+    cfg = override_config(cfg, {"identity.backend": "file"})
+    monkeypatch.setitem(cfg._credentials, cfg.presence.auth_token_env, "generated")
+    composition.build_collector(cfg, engine=door.engine)
+    still_on = made[0]["still_on"]
+    assert await still_on() is True
+    item = await door.setting("presence.enabled")
+    assert (item["value"], item["runs_known"], item["read_by"]) == (
+        True, False, ["position_collector", "public_door"])
+    await door.ask("unitadmin", "presence.enabled", value=False, seen=True)
+    assert await still_on() is False
+    await door.ask("unitadmin", "presence.enabled", seen=False)
+    assert await still_on() is False  # not set is off
+    composition.build_collector(override_config(cfg, {"settings.source": "file"}),
+                                engine=door.engine)
+    assert made[1]["still_on"] is None
 
 
 async def test_what_counts_at_once_reaches_the_running_nora_and_the_rest_waits(door):

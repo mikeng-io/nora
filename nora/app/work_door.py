@@ -199,6 +199,10 @@ class WorkDoorProcess:
         self, cfg: Any, deps: Any, services: Services, *, unwrap: Unwrap, port: int,
         private_port: int = PRIVATE_API_PORT, telegram: TelegramInside,
     ) -> None:
+        if cfg.settings.source == "database":
+            raise StartupError(
+                '[settings] source is "database": a change is carried out by a Nora that runs, '
+                "and the work door starts none")
         rented = bool(cfg.computer.code_interpreter.arn)
         for name, on in (("subagent", cfg.subagent.enabled),
                          ("computer", cfg.computer.enabled and not rented)):

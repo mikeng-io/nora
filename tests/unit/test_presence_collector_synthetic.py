@@ -469,3 +469,50 @@ async def test_a_refresh_stops_at_once_when_a_ban_starts_mid_poll(clock):
     assert await collector.refresh_member(person_id="p_alpha", timeout_seconds=8.0) is False
     assert client.circle_calls == 2  # the refused read ended it; no third read
     assert store.fixes == []
+
+
+# ── switched off while it runs ─────────────────────────────────────────────────
+
+
+def _asks(*answers: object):
+    """What is asked before each look; an exception in the row is raised."""
+    left = list(answers)
+
+    async def still_on() -> bool:
+        answer = left.pop(0) if len(left) > 1 else left[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return bool(answer)
+
+    return still_on
+
+
+@pytest.mark.parametrize(("answers", "calls"), [
+    ((False,), 0), ((RuntimeError("no database"),), 0),
+    ((True, False), 1),  # switched off while the provider was answering
+])
+async def test_nothing_is_taken_once_it_is_switched_off_or_that_cannot_be_told(answers, calls):
+    client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
+    metrics, health = FakeMetrics(), InMemorySourceHealthLog()
+    collector, store = build(client, metrics=metrics, health=health, still_on=_asks(*answers))
+    await collector.collect_once(SPEC, now_ms=T0 + 1_000)
+    assert (client.circle_calls, client.places_calls) == (calls, 0)
+    assert (store.fixes, store.states, store.place_writes) == ([], [], 0)
+    assert collector.circle_summary() and not collector._observed_members
+
+
+async def test_switched_on_again_it_goes_on_and_was_not_stalled_meanwhile():
+    client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
+    collector, store = build(client, still_on=_asks(False, True))
+    await collector.collect_once(SPEC, now_ms=T0 + 1_000)
+    assert collector._last_success_ms == {CIRCLE: T0 + 1_000}
+    await collector.collect_once(SPEC, now_ms=T0 + 2_000)
+    assert len(store.fixes) == 1
+
+
+@pytest.mark.parametrize(("answers", "calls", "pings"), [((False,), 0, 0), ((True, False), 1, 1)])
+async def test_asking_where_one_person_is_takes_nothing_either(answers, calls, pings):
+    client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
+    collector, store = build(client, still_on=_asks(*answers))
+    assert await collector.refresh_member(person_id="p_alpha", timeout_seconds=1.0) is False
+    assert (client.circle_calls, len(client.pings), store.fixes) == (calls, pings, [])

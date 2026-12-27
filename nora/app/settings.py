@@ -5,7 +5,7 @@ Who may change one is asked before this: it checks the change and not the asker.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -27,6 +27,7 @@ from nora.config_settings import (
     two_places,
     with_credentials,
 )
+from nora.config_settings_words import RULES, Language
 from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.settings import Stored, Value, lock_settings, put_setting, stored_settings
@@ -45,10 +46,11 @@ _WORDS: MappingProxyType[Why, str] = MappingProxyType({
 class SettingRefusedError(ValueError):
     """Nothing was stored. `why` says what is wrong with the settings `names`, `current` what is
     set now of those that moved. `detail` is the broken rule's own words, which may quote the file;
-    `rule` is ours, for whoever can't read it, or None."""
+    `rule` is ours, by language, or None."""
 
     def __init__(
-        self, why: Why, names: Sequence[str], detail: str = "", *, rule: str | None = None,
+        self, why: Why, names: Sequence[str], detail: str = "", *,
+        rule: Mapping[Language, str] | None = None,
         current: Stored = MappingProxyType({}),
     ) -> None:
         super().__init__(f"{', '.join(names)}: {_WORDS[why]}")
@@ -104,35 +106,8 @@ async def change_settings(
             await put_setting(conn, one.name, one.value, operation_id=operation_id)
 
 
-#: What each rule that a change can break is told as, by words the rule itself uses. Those words may
-#: quote the file, so they are never told: a rule that is not here is one that nobody names.
-_RULES: tuple[tuple[str, str], ...] = (
-    ("unknown default model provider", "The host's file has no provider of this name."),
-    ("llm requires provider or base_url", "She needs a model provider."),
-    ("llm.model\n  Field required", "She needs a main model."),
-    ("a changed provider requires an explicit model",
-     "The host's file sends one of her jobs to a provider without saying which model."),
-    ("a media provider requires an explicit model",
-     "Looking at pictures is switched on and needs a model."),
-    ("enabled image describer requires", "Looking at pictures is switched on and needs a model."),
-    ("does not accept", "The provider does not take the pictures, sound or videos it would get."),
-    ("provider: name an openai-chat-completions",
-     "Something that is switched on does not run at this kind of provider."),
-    ("enabled needs [social] enabled",
-     "The host's file switches on a network that needs reading social networks."),
-    ("other than the one writing lessons", "A model may not check what it wrote itself."),
-    ("is not a Bedrock model", "The provider has no model of this name."),
-    ("is called through an inference profile", "The provider knows this model by a longer name."),
-    ("cannot be called from the Region", "The provider does not offer this model in its Region."),
-    ("does not run at reasoning_effort", "The model does not think this much or this little."),
-    ("does not document a required tool", "The model cannot think this much and use her tools."),
-    ("takes max_tokens from", "The model does not take answers as long as the host's file allows."),
-    ("takes a temperature from", "The model does not take the temperature in the host's file."),
-)
-
-
-def _told(words: str) -> str | None:
-    return next((told for mark, told in _RULES if mark in words), None)
+def _told(words: str) -> Mapping[Language, str] | None:
+    return next((told for mark, told in RULES if mark in words), None)
 
 
 def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
