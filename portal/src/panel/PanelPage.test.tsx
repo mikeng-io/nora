@@ -158,7 +158,7 @@ test("a setting says what it does, its value and where that comes from, and what
   expect(row("Time zone")).toMatch(/Asia\/Hong_KongDefault$/);
   expect(row("Model provider")).toMatch(/openrouterSet [^b]*$/);
   expect(row("Search service")).toMatch(/TavilyDefault“brave” is stored\. This version of Nora doesn't take it, so Tavily holds\.$/);
-  expect(main().textContent).toMatch(/CharacterVersion 3f9a1c since /);
+  expect(main().textContent).toMatch(/CharacterVersion 3f9a1c loaded /);
   // Nobody is told how it runs where that is not known, and here it is.
   expect(main().querySelector("[role=status].note")).toBeNull();
   // What can't be changed yet is no control.
@@ -173,6 +173,21 @@ test("a setting that the host's file holds, one that has to be set and what runs
   expect(row("Search the web")).toMatch(/OnHeld by the file on Nora's own machine$/);
   expect(main().querySelector("[role=status].note")!.textContent).toContain("What runs now isn't known until Nora has started again.");
   vi.doUnmock("../api/sample/settings");
+});
+
+const fails = (name: string) => (url: URL) => (url.pathname === `/v1/management/${name}` ? new Response(FAULT, { status: 503 }) : null);
+test("while her settings can't be read the models from how she is set up are there", async () => {
+  await open("behaviour", { real: fails("settings") });
+  expect([main().querySelector(".note.bad")!.textContent, main().textContent!.includes("Talkingtalker-large")]).toEqual([expect.stringContaining("Her settings can't be read right now."), true]);
+});
+
+test("that the versions of what she goes by can't be read or weren't recorded is said, and the rest is there", async () => {
+  await open("behaviour", { real: fails("doctrine-layers") });
+  const part = () => [...main().querySelectorAll("section")].find((s) => s.querySelector("h2")!.textContent === "What she goes by")!;
+  expect([part().textContent, main().querySelectorAll(".cp-sets li").length > 5]).toEqual([expect.stringContaining("What she goes by can't be read right now."), true]);
+  await gone();
+  await open("behaviour", { real: (url) => (url.pathname.endsWith("doctrine-layers") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items: [], order: "authority", complete: false, next_cursor: null } })) : null) });
+  expect(part().textContent).toBe("What she goes byWhich versions run can't be told right now.");
 });
 
 test("whoever may switch the pictures and not manage her settings is told her models, and no setting", async () => {

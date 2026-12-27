@@ -1,7 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Switch } from "@portal/ui/switch";
 import { Unserved, type Schemas } from "../api/client";
-import { panel, type Declared, type Setting, type Value } from "../api/panel";
+import { panel, type Declared, type DoctrineLayer, type Setting, type Value } from "../api/panel";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { language, parts, t } from "../i18n";
@@ -27,7 +27,7 @@ export function valued(value: Value, { choices, unit }: Declared): string {
 
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares, and the feature that is switched here. */
 export function Behaviour({ told: { setup, error }, may }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; /** Whether her settings are for them to see. */ may: boolean }) {
-  const read = useQuery({ ...panel.settings, enabled: may }), layers = useQuery({ ...panel.layers, enabled: may }).data?.payload?.items ?? [], all = read.data?.payload?.items, untold = !may || read.error instanceof Unserved || (!!read.data && !all);
+  const read = useQuery({ ...panel.settings, enabled: may }), layers = useQuery({ ...panel.layers, enabled: may }), all = read.data?.payload?.items, untold = !all && (!may || !!read.error || !!read.data);
   return (
     <>
       <Head title={p("page.behaviour")} lede={p("lede.behaviour")} />
@@ -40,7 +40,7 @@ export function Behaviour({ told: { setup, error }, may }: { told: Pick<ReturnTy
           const some = all.filter((s) => s.area === area);
           return some.length > 0 && <section key={area}><h2>{p(`area.${area}`)}</h2><ul className="cp-sets">{some.map((s) => <Told key={s.id} setting={s} />)}</ul></section>;
         })}
-        {layers.length > 0 && <section><h2>{p("area.doctrine")}</h2><Facts all={layers.map(({ id, version, since }) => [p(`doctrine.${id}`), <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></>])} /></section>}
+        {may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved))) && <section><h2>{p("area.doctrine")}</h2><GoesBy read={layers} /></section>}
       </div>
       {!setup && <ReadNotice error={error} what={t("read.setup")} />}
       <ReadNotice error={read.error} what={p("read.settings")} shownAt={read.data && read.dataUpdatedAt} />
@@ -61,6 +61,18 @@ function Told({ setting }: { setting: Setting }) {
       {ignored !== null && <span className="small cp-later">{p("set.ignored", { value: valued(ignored, words), holds: is })}</span>}
       {runs !== null && value !== null && <span className="small cp-later">{p("set.runs", { now: valued(runs, words), next: is })}</span>}
     </li>
+  );
+}
+
+/** Which version of each layer of her doctrine runs, or that it can't be told: a start that recorded none leaves the list short. */
+function GoesBy({ read: { data, error, dataUpdatedAt } }: { read: UseQueryResult<{ payload: { items: DoctrineLayer[]; complete: boolean } | null }> }) {
+  const { items = [], complete = true } = data?.payload ?? {};
+  return (
+    <>
+      {items.length > 0 && <Facts all={items.map(({ id, version, since }) => [p(`doctrine.${id}`), <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></>])} />}
+      {!complete && <p className="soft" role="status">{p("doctrine.untold")}</p>}
+      <ReadNotice error={error} what={p("area.doctrine")} shownAt={data && dataUpdatedAt} />
+    </>
   );
 }
 

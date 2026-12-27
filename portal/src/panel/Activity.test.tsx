@@ -28,13 +28,16 @@ test("Nora is asked to narrow what she did, and what was changed is narrowed her
   expect(asked).toEqual([]);
 });
 
+/** One page of what was changed, as Nora answers it. */
+const page = (items: unknown[], next_cursor: string | null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items, order: "at desc", complete: true, next_cursor } }));
+/** The changes of the sample. What it loaded is forgotten, for whether Nora herself is asked is decided as it loads. */
+const made = async () => { const all = (await import("../api/sample/settings")).changes(), { dateOfDay, calendarDay } = await import("../time"), days = all.map((c) => dateOfDay(calendarDay(Date.parse(c.at)))); vi.resetModules(); return { all, days }; };
+
 test("beyond the day that is asked for no older changes are read", async () => {
-  const sample = await import("../api/sample/settings"), { changes } = sample, all = changes(), pages: (string | null)[] = [];
-  const page = (items: unknown[], next_cursor: string | null) => new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items, order: "at desc", complete: true, next_cursor } }));
-  const { dateOfDay, calendarDay } = await import("../time"), day = dateOfDay(calendarDay(Date.parse(all[3]!.at)));
+  const { all, days } = await made(), day = days[3]!, pages: (string | null)[] = [];
   await open("activity", { search: { kind: "change", day }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); pages.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 6), "six") : page(all.slice(6), null); } });
   await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toContain("Changed a setting: Main modeltalker-small to talker-large"));
-  expect([pages.includes("six"), button(main(), "Show earlier")]).toEqual([false, undefined]);
+  expect([pages.filter((at) => at !== null), button(main(), "Show earlier")]).toEqual([["two"], undefined]);
 });
 
 test("what she did and what was changed are one list, newest first, and nothing is missing where one of the two goes on", async () => {
@@ -86,4 +89,28 @@ test("where there is no room for the filters one button has them, and it says ho
   expect([more.getAttribute("aria-expanded"), rest.hasAttribute("data-open"), rest.querySelectorAll("[role=combobox]").length]).toEqual(["false", false, 5]);
   await press(more);
   expect([more.getAttribute("aria-expanded"), rest.hasAttribute("data-open")]).toEqual(["true", true]);
+});
+
+test("a Nora without a route for her acts says of an empty list that nothing matches, and offers no such kind", async () => {
+  await open("activity", { real: () => null, search: { kind: "act" } });
+  // What the address asks for stays to be seen in the list.
+  await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));
+  expect([main().querySelector(".unserved")!.textContent, main().querySelector("[role=combobox][aria-label=Kind]")!.textContent]).toEqual(["The things she did beside that can't be shown here yet.", expect.stringContaining("Kind: Acts")]);
+  await press(button(main(), "Clear filters"));
+  await press(main().querySelector("[role=combobox][aria-label=Kind]"));
+  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["any", "Answers", "Reflection", "Wrote by herself", "Changes"]));
+});
+
+test("a Nora who did nothing yet says so also where a part has no route", async () => {
+  await open("activity", { real: (url) => (/passes$|configuration-changes$/.test(url.pathname) ? page([], null) : null) });
+  await sees(() => expect(main().querySelector(".cp-empty")).not.toBeNull());
+});
+
+test("everybody who changed something can be chosen, also who is named further back only", async () => {
+  const { all } = await made(), asked: (string | null)[] = [];
+  await open("activity", { search: { kind: "answer" }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); asked.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 4), "four") : page(all.slice(4), null); } });
+  await sees(() => expect(asked).toEqual([null]));
+  await press(main().querySelector('[role=combobox][aria-label="Changed by"]'));
+  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["anybody", "Ines", "Theo"]));
+  expect(asked).toEqual([null, "two", "four"]);
 });

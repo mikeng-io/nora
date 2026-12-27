@@ -4,6 +4,7 @@ import { Fragment, useEffect, useId, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
+import { Unserved } from "../api/client";
 import type { Place } from "../api/managed";
 import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
 import { listed, t } from "../i18n";
@@ -41,9 +42,11 @@ export function ActivityPage({ places }: { places: Place[] }) {
   const on = reads.find((r) => r.hasNextPage && !r.isFetching && !r.isError && !r.data!.pages.at(-1)!.payload?.items.length)?.fetchNextPage;
   useEffect(() => void on?.());
   const rows = reads.flatMap((r): (Deed | Changed)[] => (r.data?.pages ?? []).flatMap((page): (Deed | Changed)[] => page.payload?.items ?? [])).filter((r) => Date.parse(r.at) >= ends).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const waits = reads.some((r) => r.isPending) || !!on || ends === Infinity, today = calendarDay(nowMs()), whom = useWhom();
+  const waits = reads.some((r) => r.isPending) || !!on || ends === Infinity, today = calendarDay(nowMs()), [whom, readOn] = useWhom();
+  // What no route serves has been answered with that, and is nothing to narrow the list to.
+  const answered = reads.every((r) => r.data || r.error instanceof Unserved), noActs = useInfiniteQuery(panel.acts({})).error instanceof Unserved, kinds = KINDS.filter((k) => k !== "act" || !noActs || kind === "act");
   const all = (word: string, items: { value: string; label: string }[]) => [{ value: ALL, label: word }, ...items];
-  const filter = (of: Filter, value: string | undefined, word: Word, items: { value: string; label: string }[]) => <Choice named label={p(`did.${of}`)} value={value ?? ALL} onChoose={(to) => show({ [of]: to === ALL ? undefined : to })} items={all(p(word), items)} />;
+  const filter = (of: Filter, value: string | undefined, word: Word, items: { value: string; label: string }[], onOpen?: () => void) => <Choice named {...(onOpen && { onOpen })} label={p(`did.${of}`)} value={value ?? ALL} onChoose={(to) => show({ [of]: to === ALL ? undefined : to })} items={all(p(word), items)} />;
   const clear = <Button variant="ghost" onClick={() => show({ kind: undefined, group: undefined, outcome: undefined, day: undefined, by: undefined })}>{p("did.clear")}</Button>;
   return (
     <>
@@ -53,11 +56,11 @@ export function ActivityPage({ places }: { places: Place[] }) {
         {/* Seen where there is no room for all of them. */}
         <Button variant="outline" className="cp-more" aria-expanded={more} aria-controls={rest} onClick={() => setMore(!more)}><SlidersHorizontal aria-hidden="true" />{chosen ? p("did.filtersOn", { count: chosen }) : p("did.filters")}</Button>
         <div id={rest} data-open={more || undefined}>
-          {filter("kind", kind, "did.kind.all", KINDS.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
+          {filter("kind", kind, "did.kind.all", kinds.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
           {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit").map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
           {filter("outcome", outcome, "did.outcome.all", OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
           {filter("day", day, "did.day.all", Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))}
-          {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom)}
+          {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom, readOn)}
           {narrowed && clear}
         </div>
       </div>
@@ -65,7 +68,7 @@ export function ActivityPage({ places }: { places: Place[] }) {
       {passing && <ReadNotice error={passes.error} what={p("read.deeds")} shownAt={passes.data && passes.dataUpdatedAt} />}
       {acting && <ReadNotice error={acts.error} what={p("read.acts")} shownAt={acts.data && acts.dataUpdatedAt} />}
       {changes && <ReadNotice error={changed.error} what={p("read.changed")} shownAt={changed.data && changed.dataUpdatedAt} />}
-      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && reads.every((r) => r.data) && <div className="cp-empty"><p>{p(narrowed ? "did.none" : "did.nothing")}</p>{narrowed && clear}</div>}
+      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && answered && <div className="cp-empty"><p>{p(narrowed ? "did.none" : "did.nothing")}</p>{narrowed && clear}</div>}
       <div className="cp-did" aria-busy={reads.some((r) => r.isPlaceholderData)}>
         {rows.length > 0 && <div className="cp-row cp-heads" aria-hidden="true"><span>{p("did.when")}</span><span /><span>{p("did.what")}</span><span>{p("did.group")}</span><span>{p("did.byHead")}</span><span className="cp-num">{p("did.took")}</span><span className="cp-num">{p("use.tokens")}</span><span>{p("did.outcome")}</span><span /></div>}
         {rows.map((row, i) => {
@@ -78,10 +81,12 @@ export function ActivityPage({ places }: { places: Place[] }) {
   );
 }
 
-/** Whoever changed something, as far as the newest changes name them. */
-function useWhom() {
-  const { data } = useInfiniteQuery(panel.changed({})), who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ of: { by } }) => (by ? [[by.id, nameOf(by)] as const] : [])));
-  return [...who].map(([value, label]) => ({ value, label }));
+/** Whoever changed something. The newest changes name them, and the rest is read once somebody wants to choose. */
+function useWhom(): [{ value: string; label: string }[], () => void] {
+  const { data, hasNextPage, isFetching, isError, fetchNextPage } = useInfiniteQuery(panel.changed({})), [all, setAll] = useState(false);
+  useEffect(() => { if (all && hasNextPage && !isFetching && !isError) void fetchNextPage(); });
+  const who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ of: { by } }) => (by ? [[by.id, nameOf(by)] as const] : [])));
+  return [[...who].map(([value, label]) => ({ value, label })), () => setAll(true)];
 }
 
 const MARKS: Record<NonNullable<Pass["kind"]> | Act["act"], LucideIcon> = { answer: MessageCircle, reflection: Moon, own: Sparkles, document_made: FileText, document_revised: PenLine, picture_made: Image, followed: UserPlus, liked: Heart };

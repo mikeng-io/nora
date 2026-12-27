@@ -50,6 +50,7 @@
 /* the cards, on twelve columns, each as high as what is in it */
 .cp { --c-1: var(--indigo); --c-2: var(--p9); --c-3: var(--copper); --c-4: var(--p11); }
 .cp-dash { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 20px; align-items: start; transition: opacity .2s; } .cp-dash[aria-busy=true] { opacity: .5; transition-delay: .3s; }
+.cp-apart { margin-top: 20px; }
 .cp-dash > [data-size-of="4"] { grid-column: span 4; } .cp-dash > [data-size-of="6"] { grid-column: span 6; } .cp-dash > [data-size-of="8"] { grid-column: span 8; } .cp-dash > :is([data-size-of="12"], .cp-price, .cp-when, .cp-figures) { grid-column: 1 / -1; }
 .cp-dash [data-slot=card] h2 { font-size: 16px; line-height: 1.35; } .cp-dash [data-slot=card] { font-size: 15px; }
 .cp-dash [data-slot=card-content] { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
