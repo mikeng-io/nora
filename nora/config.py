@@ -1362,7 +1362,7 @@ class DreamBudgetConfig(BaseModel):
 
 
 class DreamerConfig(BaseModel):
-    """Dreamer model, instruction corpus and backward-compatible configuration fields."""
+    """Dreamer model, instruction corpus and budgets."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

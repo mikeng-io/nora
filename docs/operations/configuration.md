@@ -21,7 +21,7 @@ registrations are persistent data and survive image replacement.
 ## Retired keys
 
 A key that no code reads any more may stay in a `config.toml`. Nora starts, ignores
-it and logs one warning that names it, never its value. Delete it during ordinary
+it and each load writes one warning to stderr that names it, never its value. Delete it during ordinary
 configuration maintenance. The list is `REMOVED_KEYS` in
 [`nora/config.py`](../../nora/config.py). Any other unknown key is refused at start.
 
