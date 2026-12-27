@@ -1,0 +1,99 @@
+"""Where `policy.toml` and the registry's rows differ. Every line names keys and ids alone, never
+what a room, a server or a person is called."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable
+
+from nora.domain.access_contract import ResourceAddress, ResourceKind
+from nora.domain.ports import ChannelDirectory
+from nora.domain.registry_rows import RegistryRefusedError, RegistryRows, row_differences
+from nora.domain.resource_registry import ChannelObservation, DiscoveredRooms
+from nora.people.app.registry_from_file import rows_from_policy
+from nora.people.app.registry_policy import policy_from_rows
+from nora.policy import Policy
+
+SOURCES = ("the file", "the rows")
+
+
+def registry_differences(
+    policy: Policy, rows: RegistryRows, observed: Collection[ChannelObservation],
+    channels: ChannelDirectory,
+) -> list[str]:
+    """What the rows hold otherwise than the file, and what is answered otherwise from them, over
+    the same channels. Whom the file lists is not compared: the statements on record say that."""
+    try:
+        found = row_differences(rows_from_policy(policy, observed), rows, names=SOURCES)
+    except RegistryRefusedError as exc:
+        found = list(exc.reasons)
+    discovery = DiscoveredRooms()
+    discovery.restore(observed)
+    built = policy_from_rows(rows, policy.statements, channels=channels, discovery=discovery)
+    ids = {("discord", f"{row.guild_id}/{row.channel_id}") for row in observed}
+    return found + _answer_differences(policy, built, ids)
+
+
+def _answer_differences(
+    file: Policy, rows: Policy, native_ids: Iterable[tuple[str, str]],
+) -> list[str]:
+    """Where the two answer differently, asked also what each of `native_ids` means."""
+    ids = set(native_ids)
+    ids |= {(room.platform, cid) for policy in (file, rows)
+            for room in policy.rooms() for cid in room.ids}
+    one, other = _answers(file, ids), _answers(rows, ids)
+    found = [f"{key}: differs" for key in one.keys() & other.keys() if one[key] != other[key]]
+    found += [f"{key}: only in {SOURCES[key in other]}" for key in one.keys() ^ other.keys()]
+    return sorted(found)
+
+
+def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, object]:
+    registry = policy.registry
+    answers: dict[str, object] = {}
+    for held, room in registry.described():
+        if held.address.kind is ResourceKind.DIRECT_ROOM:
+            continue  # made of statements, which no row holds
+        where = _called(held.address)
+        answers[f"{where} parent"] = held.parent
+        answers[f"{where} retired"] = held.retired
+        if room is not None:
+            answers |= {f"{where} {setting}": getattr(room, setting) for setting in _SETTINGS}
+    units = {address.key for held in registry.registered()
+             if (address := held.address).kind is ResourceKind.UNIT}
+    servers = {(platform, guild) for platform, guild, _ in registry.spaces()}
+    servers |= {(platform, cid.partition("/")[0]) for platform, cid in ids if "/" in cid}
+    homes = registry.home_rooms()
+    for unit in units:
+        answers |= {
+            f"unit {unit} name": policy.unit_name(unit),
+            f"unit {unit} workspace": registry.workspace_of(unit),
+            f"unit {unit} location flags": registry.location_flags(unit),
+            f"unit {unit} home": homes[unit].primary_id if unit in homes else None,
+            f"unit {unit} unsettled": registry.unsettled(unit),
+        }
+    for platform, guild in servers:
+        voice = policy.voice_room(platform, guild)
+        answers |= {
+            f"server {platform} {guild} unit": registry.space_unit(platform, guild),
+            f"server {platform} {guild} voice": voice.primary_id if voice is not None else None,
+            f"server {platform} {guild} music": policy.music_channel_for(platform, guild),
+        }
+    for platform, cid in ids:
+        answers[f"id {platform} {cid} room"] = registry.room_resource(platform, cid)
+        answers[f"id {platform} {cid} in a space"] = registry.in_space(platform, cid)
+        answers[f"id {platform} {cid} shows herself"] = policy.shows_self_in(platform, cid)
+    return answers | {
+        "primary unit": registry.primary_unit(), "direct tools": registry.direct_tools,
+        "units of rooms": registry.unit_workspaces(), "instance": registry.workspaces(),
+    }
+
+
+#: What a room or a server carries but whom the file lists, which statements say; a music channel,
+#: which is its server's; and the channels a server selects, whose effect every channel shows.
+_SETTINGS = (
+    "platform", "ids", "primary_id", "unit", "label", "tools", "location", "ambient", "absorbed",
+    "home_room", "proactive", "description", "voice", "guild", "discovered", "channel_name",
+)
+
+
+def _called(address: ResourceAddress) -> str:
+    return f"{address.kind.value} {address.key}"

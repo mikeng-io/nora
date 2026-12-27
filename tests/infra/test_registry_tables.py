@@ -1,0 +1,289 @@
+"""The registry's tables: what the import leaves in them, what they refuse and what they keep."""
+
+import asyncio
+from dataclasses import asdict, replace
+from datetime import UTC, datetime
+from types import MappingProxyType, SimpleNamespace
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
+
+from nora.app.registry_cli import run_compare, run_import
+from nora.domain.managed import OperationJournalState, OperationRecord
+from nora.domain.registry_rows import RegistryRefusedError
+from nora.infra.sql import create_sql_engine
+from nora.infra.sql.registry_rows import SqlRegistryRecord
+from nora.infra.sql.schema_managed import (
+    ACCESS_STATEMENT,
+    MANAGED_MEMBERSHIP,
+    MANAGED_OPERATION,
+    MANAGED_PERSON,
+    RESOURCE_CHANNEL_LISTING,
+    RESOURCE_CHANNEL_OBSERVATION,
+)
+from nora.people import import_registry
+from nora.people.app.registry_change import change_registry
+from nora.people.app.registry_from_file import rows_from_policy
+from tests.unit.registry_shape import (
+    BOTS,
+    CLUB,
+    DESK,
+    LAB,
+    OBSERVED,
+    compared,
+    directory,
+    file_policy,
+)
+
+DESK_KEY = f"discord/{CLUB}/{DESK}"
+TREE = sa.text("SELECT kind, key, parent_kind, parent_key FROM resource_tree")
+HISTORY = sa.text(
+    "SELECT count(*) FROM row_history WHERE table_name IN ('resource', 'unit', 'space', 'room', "
+    "'platform_address', 'tool_permit', 'managed_operation')")
+
+
+@pytest.fixture
+async def engine(clean_pg_url):
+    made = create_sql_engine(clean_pg_url)
+    async with made.begin() as conn:
+        await conn.execute(
+            sa.insert(RESOURCE_CHANNEL_OBSERVATION), [asdict(row) for row in OBSERVED])
+        await conn.execute(sa.insert(RESOURCE_CHANNEL_LISTING), [
+            {"guild_id": guild, "listed_at": datetime.now(UTC)} for guild in (CLUB, LAB)])
+    yield made
+    await made.dispose()
+
+
+def asked(name):
+    return OperationRecord(
+        operation_id=name, kind="generated", state=OperationJournalState.COMPLETE,
+        steps=MappingProxyType({}), actor="ada")
+
+
+async def bring(engine, file):
+    return await import_registry(
+        SqlRegistryRecord(engine), file, OBSERVED, directory(), apply=True)
+
+
+async def test_the_import_leaves_the_files_registry_and_twice_changes_nothing(engine, tmp_path):
+    file = file_policy(tmp_path)
+    record = SqlRegistryRecord(engine)
+
+    assert await bring(engine, file)
+    rows = await record.read()
+    assert rows == rows_from_policy(file, OBSERVED) and len(rows.rooms) == 40
+    assert compared(file, rows) == []
+    async with engine.connect() as conn:
+        tree = {tuple(row) for row in await conn.execute(TREE)}
+        before = await conn.scalar(HISTORY)
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(MANAGED_OPERATION)) == 1
+    kinds = {"instance": "workspace", "room": "group_room"}
+    assert {(kinds.get(kind, kind), key, kinds.get(up, up), parent)
+            for kind, key, up, parent in tree} == {
+        (held.address.kind.value, held.address.key, held.parent.kind.value, held.parent.key)
+        for held in file.registry.registered()
+        if held.parent is not None and held.address.kind.value != "direct_room"}
+
+    assert not await bring(engine, file)
+    async with engine.connect() as conn:
+        assert await conn.scalar(HISTORY) == before
+
+
+async def test_rows_that_say_something_else_are_left_and_refuse_the_import(engine, tmp_path):
+    file = file_policy(tmp_path)
+    record = SqlRegistryRecord(engine)
+    await bring(engine, file)
+
+    def rename(rows):
+        [desk] = [room for room in rows.rooms if room.key == DESK_KEY]
+        return replace(rows, rooms=rows.rooms - {desk} | {replace(desk, label="Info")})
+
+    assert await change_registry(record, asked("renamed"), rename)
+    changed = await record.read()
+    with pytest.raises(RegistryRefusedError) as refused:
+        await bring(engine, file)
+    assert f"room {DESK_KEY}: label differs" in refused.value.reasons
+    assert await record.read() == changed
+
+
+async def test_what_is_named_and_not_imported_refuses_it_and_nothing_is_written(engine, tmp_path):
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MANAGED_PERSON).values(person_id="ada"))
+        await conn.execute(sa.insert(ACCESS_STATEMENT), [
+            {"subject_id": "ada", "action": "view", "resource_kind": "group_room",
+             "resource_key": key, "effect": "allow", "source": "authored", "operation_id": "o"}
+            for key in (DESK_KEY, "signal/gone")])
+        await conn.execute(sa.insert(MANAGED_MEMBERSHIP), [
+            {"person_id": "ada", "scope_kind": "room", "scope_id": scope, "state": "left",
+             "source": "roster"} for scope in ("telegram/-4000001", "telegram/-77")])
+    with pytest.raises(RegistryRefusedError) as refused:
+        await bring(engine, file_policy(tmp_path))
+    assert refused.value.reasons == (
+        "a membership names room telegram/-77, which is not registered",
+        "a statement names room signal/gone, which is not registered",
+    )
+    async with engine.connect() as conn:
+        assert await conn.scalar(sa.text("SELECT count(*) FROM resource")) == 0
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(MANAGED_OPERATION)) == 0
+
+
+async def test_a_change_names_its_operation_and_the_home_can_move(engine, tmp_path):
+    record = SqlRegistryRecord(engine)
+    await bring(engine, file_policy(tmp_path))
+
+    def move(rows):
+        club = {room.key: room for room in rows.rooms if room.unit_key == "club"}
+        old, new = club["telegram/-1001000000002"], club["whatsapp/120360000000000001%40g.us"]
+        kept = frozenset(row for row in rows.addresses if row.native_id != f"{CLUB}/{BOTS}")
+        return replace(rows, addresses=kept, rooms=rows.rooms - {old, new} | {
+            replace(old, is_home=False), replace(new, is_home=True)})
+
+    assert await change_registry(record, asked("moved"), move)
+    rows = await record.read()
+    assert [room.key for room in rows.rooms if room.is_home and room.unit_key == "club"] == [
+        "whatsapp/120360000000000001%40g.us"]
+    async with engine.connect() as conn:
+        touched = set(await conn.scalars(sa.text(
+            "SELECT key FROM resource WHERE operation_id = 'moved'")))
+        assert touched == {"telegram/-1001000000002", "whatsapp/120360000000000001%40g.us",
+                           f"discord/{CLUB}"}
+        was = await conn.scalar(sa.text(
+            "SELECT image->>'is_home' FROM row_history WHERE table_name = 'room' "
+            "AND image->>'key' = 'telegram/-1001000000002' AND superseded_at IS NOT NULL"))
+        assert was == "true"
+
+    def remove(rows):
+        return replace(rows, permits=frozenset(), rooms=frozenset(), addresses=frozenset())
+
+    with pytest.raises(RegistryRefusedError, match="it is retired, never removed"):
+        await change_registry(record, asked("removed"), remove)
+    assert await record.read() == rows
+
+
+async def test_the_databases_own_refusal_names_the_rule(engine, tmp_path):
+    record = SqlRegistryRecord(engine)
+    await bring(engine, file_policy(tmp_path))
+
+    def second_home(rows):
+        [other] = [room for room in rows.rooms if room.key == DESK_KEY]
+        return replace(rows, rooms=rows.rooms - {other} | {replace(other, is_home=True)})
+
+    with pytest.raises(RegistryRefusedError, match="room_one_home"):
+        await change_registry(record, asked("second"), second_home)
+
+
+async def test_the_commands_check_write_and_compare(engine, clean_pg_url, tmp_path, capsys):
+    file_policy(tmp_path)
+    cfg = SimpleNamespace(policy_file=tmp_path / "policy.toml")
+    record = SqlRegistryRecord(engine)
+
+    assert await run_import(cfg, clean_pg_url, apply=False) == 0
+    assert (await record.read()).instance is None
+    assert await run_compare(cfg, clean_pg_url) == 1
+    assert await run_import(cfg, clean_pg_url, apply=True) == 0
+    capsys.readouterr()
+    assert await run_compare(cfg, clean_pg_url) == 0
+    assert capsys.readouterr().out == "no difference\n"
+
+    text = await asyncio.to_thread(cfg.policy_file.read_text)
+    await asyncio.to_thread(cfg.policy_file.write_text, text.replace("Help desk", "Info desk"))
+    assert await run_compare(cfg, clean_pg_url) == 1
+    assert capsys.readouterr().out == (
+        f"room {DESK_KEY}: label differs\ngroup_room {DESK_KEY} label: differs\n2 differences\n")
+    assert await run_import(cfg, clean_pg_url, apply=True) == 1
+
+
+BASE = """
+INSERT INTO managed_operation (operation_id, kind, state) VALUES ('o', 'generated', 'complete');
+INSERT INTO resource (kind, key, operation_id) VALUES ('instance', 'home', 'o'),
+  ('unit', 'u', 'o'), ('unit', 'v', 'o'), ('space', 'discord/1', 'o'), ('space', 'discord/2', 'o'),
+  ('room', 'signal/a', 'o'), ('room', 'signal/b', 'o'), ('room', 'discord/1/2', 'o'),
+  ('room', 'discord/1/3', 'o');
+INSERT INTO unit (key, is_primary) VALUES ('u', true), ('v', false);
+INSERT INTO space (key, unit_key, platform, native_id) VALUES ('discord/1', 'u', 'discord', '1');
+INSERT INTO room (key, unit_key, platform, label, location, ambient, is_home)
+  VALUES ('signal/a', 'u', 'signal', 'A', false, false, true);
+INSERT INTO room (key, unit_key, space_key, platform, is_voice)
+  VALUES ('discord/1/2', 'u', 'discord/1', 'discord', true);
+INSERT INTO platform_address (platform, native_id, use, room_key, is_main)
+  VALUES ('signal', 'a', 'room', 'signal/a', true);
+INSERT INTO platform_address (platform, native_id, use, space_key)
+  VALUES ('discord', '1/9', 'music', 'discord/1');
+"""
+ROOM = "INSERT INTO room (key, unit_key, space_key, platform, label, location, ambient, is_home, "\
+    "is_voice, note) VALUES "
+ADDRESS = "INSERT INTO platform_address (platform, native_id, use, room_key, is_main, space_key) "\
+    "VALUES "
+PERMIT = "INSERT INTO tool_permit VALUES "
+RESOURCE = "INSERT INTO resource VALUES "
+
+
+@pytest.mark.parametrize(("wrong", "rule"), [
+    (RESOURCE + "('instance', 'other', 'active', 'o')", "resource_one_instance"),
+    (RESOURCE + "('portal', 'x', 'active', 'o')", "ck_resource_kind"),
+    (RESOURCE + "('unit', ' x', 'active', 'o')", "ck_resource_key"),
+    (RESOURCE + "('unit', 'x', 'gone', 'o')", "ck_resource_state"),
+    (RESOURCE + "('unit', 'x', 'waiting', 'o')", "ck_resource_waiting"),
+    (RESOURCE + "('unit', 'x', 'active', 'nobody')", "resource_operation_fkey"),
+    ("INSERT INTO unit (key) VALUES ('signal/b')", "unit_resource_fkey"),
+    ("UPDATE unit SET is_primary = true WHERE key = 'v'", "unit_one_primary"),
+    ("UPDATE unit SET name = ' '", "ck_unit_name"),
+    ("DELETE FROM resource WHERE key = 'u'", "unit_resource_fkey"),
+    ("INSERT INTO space (key, unit_key, platform, native_id) "
+     "VALUES ('discord/2', 'u', 'discord', '1')", "space_native_id_key"),
+    ("INSERT INTO space (key, unit_key, platform, native_id) "
+     "VALUES ('discord/2', 'u', 'matrix', '2')", "chat_platform_check"),
+    (ROOM + "('signal/b', 'u', NULL, 'signal', 'A', false, false, false, false, NULL)",
+     "room_unit_label_key"),
+    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, true, false, NULL)",
+     "room_one_home"),
+    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', NULL, false, false, false, NULL)",
+     "ck_room_switches"),
+    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, false, true, NULL)",
+     "ck_room_voice"),
+    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, false, false, "
+     "repeat('x', 201))", "ck_room_note"),
+    (ROOM + "('discord/1/3', 'v', 'discord/1', 'discord', 'B', NULL, NULL, false, false, NULL)",
+     "room_space_fkey"),
+    (ROOM + "('discord/1/3', 'u', 'discord/1', 'signal', 'B', NULL, NULL, false, false, NULL)",
+     "room_space_fkey"),
+    (ROOM + "('discord/1/3', 'u', 'discord/1', 'discord', 'B', NULL, NULL, false, true, NULL)",
+     "room_one_voice"),
+    (ADDRESS + "('signal', 'a', 'room', 'signal/a', false, NULL)", "platform_address_pkey"),
+    (ADDRESS + "('signal', 'c', 'room', 'signal/a', true, NULL)", "address_one_main"),
+    (ADDRESS + "('telegram', 'c', 'room', 'signal/a', false, NULL)", "platform_address_room_fkey"),
+    (ADDRESS + "('signal', 'c', 'room', NULL, false, NULL)", "ck_platform_address_"),
+    (ADDRESS + "('discord', '1/8', 'excluded', NULL, false, NULL)", "ck_platform_address_space"),
+    (ADDRESS + "('discord', '1/8', 'excluded', NULL, true, 'discord/1')",
+     "ck_platform_address_main"),
+    (ADDRESS + "('discord', '1/8', 'music', NULL, false, 'discord/1')", "address_one_music"),
+    (PERMIT + "('room', 'signal/none', 'group', 'maps', true, 'o')", "tool_permit_resource_fkey"),
+    (PERMIT + "('room', 'signal/a', 'private', 'maps', true, 'o')", "ck_tool_permit_place"),
+    (PERMIT + "('unit', 'u', 'group', 'maps', true, 'o')", "ck_tool_permit_place"),
+])
+async def test_the_tables_refuse_what_cannot_be(registry_base, wrong, rule):
+    async with registry_base.connect() as conn:
+        with pytest.raises(IntegrityError, match=rule):
+            await conn.execute(sa.text(wrong))
+        await conn.rollback()
+
+
+@pytest.fixture(scope="module")
+def registry_url(pg_module_url):
+    async def fill():
+        made = create_sql_engine(pg_module_url)
+        async with made.begin() as conn:
+            for statement in BASE.split(";\n"):
+                if statement.strip():
+                    await conn.execute(sa.text(statement))
+        await made.dispose()
+    asyncio.run(fill())
+    return pg_module_url
+
+
+@pytest.fixture
+async def registry_base(registry_url):
+    made = create_sql_engine(registry_url)
+    yield made
+    await made.dispose()

@@ -191,6 +191,12 @@ def room_address(platform: str, primary_id: str) -> ResourceAddress:
     return ResourceAddress(ResourceKind.GROUP_ROOM, key)
 
 
+def _selects(channels: Iterable[str], channel_id: str, name: str) -> bool:
+    # The file names the channels, and the tables hold their ids.
+    folded = {fold_room_name(channel) for channel in channels}
+    return channel_id in folded or fold_room_name(name) in folded
+
+
 def _told_apart(
     rooms: Iterable[_Sighting], taken: Callable[[str, str], bool],
 ) -> dict[tuple[str, str], str]:
@@ -522,7 +528,7 @@ class PolicyRegistry:
         """Whether this channel is no room whatever it is called: without an id no row names it."""
         if not row.channel_id.strip():
             return True
-        if fold_room_name(row.name) in {fold_room_name(excluded) for excluded in entry.ignore}:
+        if _selects(entry.ignore, row.channel_id, row.name):
             return True
         music = self._music.get((entry.platform, entry.guild))
         return music is not None and music.music_channel == row.channel_id
@@ -530,9 +536,7 @@ class PolicyRegistry:
     def _discovered_room(
         self, entry: Conversation, cid: str, name: str, label: str,
     ) -> Conversation:
-        ambient = entry.ambient or fold_room_name(name) in {
-            fold_room_name(channel) for channel in entry.ambient_channels
-        }
+        ambient = entry.ambient or _selects(entry.ambient_channels, cid.partition("/")[2], name)
         return Conversation(
             platform=entry.platform, ids=frozenset({cid}), primary_id=cid,
             persons=entry.persons, unit=entry.unit, label=label, tools=entry.tools,

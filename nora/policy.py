@@ -93,6 +93,8 @@ class Policy:
     _admin_persons: frozenset[str] = field(repr=False, default=frozenset())
     _direct_tools: frozenset[str] = field(repr=False, default=frozenset())
     _unit_names: Mapping[str, str] = field(repr=False, default_factory=dict)
+    # The statements on record, where the rooms come from the tables; None expands the listings.
+    _recorded: frozenset[Statement] | None = field(repr=False, compare=False, default=None)
     statements: frozenset[Statement] = field(repr=False, compare=False, init=False)
     registry: PolicyRegistry = field(repr=False, compare=False, init=False)
 
@@ -104,8 +106,10 @@ class Policy:
             channels=self._channels, discovery=self._discovery, primary=self._primary,
             direct_tools=self._direct_tools,
         )
-        listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
-        statements = expand(listings, registry).statements
+        statements = self._recorded
+        if statements is None:
+            listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
+            statements = expand(listings, registry).statements
         registry.register_direct_rooms(statements)
         object.__setattr__(self, "statements", statements)
         object.__setattr__(self, "registry", registry)
@@ -389,7 +393,7 @@ def load_policy(
 
     voice_by_guild, music_by_guild = _guild_destinations(conversations, by_id)
 
-    _refuse_ambiguous_room_names(conversations)
+    refuse_ambiguous_room_names(conversations)
     unit_workspace = _unit_workspaces(parsed.units, conversations, path)
     primary, direct_tools = primary_settings(
         parsed.units, {convo.unit for convo in conversations},
@@ -658,7 +662,7 @@ def _check_space_units(
                 )
 
 
-def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
+def refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
     """Room labels and network addresses must name one thing within a unit."""
     seen: dict[tuple[str, str], Conversation] = {}
     networks = {name.casefold(): key for key, name in PLATFORM_NAMES.items()}
