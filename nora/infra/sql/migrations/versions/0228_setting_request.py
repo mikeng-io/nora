@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0227_setting_request"
-down_revision = "0226_setting"
+revision = "0228_setting_request"
+down_revision = "0227_setting"
 branch_labels = None
 depends_on = None
 

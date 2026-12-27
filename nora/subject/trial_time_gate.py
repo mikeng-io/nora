@@ -58,6 +58,9 @@ _CLOCKLESS = {
     "graph_replay_receipt_input",  # Membership of a timestamped receipt.
     "resource_channel_observation",  # Existence and updates from row history.
     "setting",  # The same.
+    # The registry's tables: likewise.
+    "resource", "unit", "space", "room", "platform_address", "tool_permit",
+    "resource_tree",  # A view of three of them.
     "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
     "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
     "connection", "credential",  # Likewise: a sandbox connects nothing.

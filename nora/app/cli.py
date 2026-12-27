@@ -21,6 +21,7 @@ from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import add_persons_subcommand
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.registry_cli import add_registry_subcommand
 from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
@@ -74,14 +75,14 @@ def add_subcommands(
     parent: argparse.ArgumentParser,
 ) -> None:
     """Register commands on the daemon parser while preserving its global configuration option."""
-    groups = subparsers.add_parser(
-        "groups", parents=[parent],
+    groups = subparsers.add_parser("groups", parents=[parent],
         help="every group signal-cli knows, with its id and policy verdict",
     )
     groups.set_defaults(func=cmd_groups)
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
+    add_registry_subcommand(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(

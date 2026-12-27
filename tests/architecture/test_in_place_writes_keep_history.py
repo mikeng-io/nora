@@ -61,6 +61,9 @@ _RAW = re.compile(
 #: Sites whose table is a variable and the tables each site writes.
 _VARIABLE_TARGETS: dict[str, frozenset[str]] = {
     "nora/infra/sql/presence.py": frozenset({"presence_places"}),
+    "nora/infra/sql/registry_rows.py": frozenset({
+        "resource", "unit", "space", "room", "platform_address", "tool_permit",
+    }),
     "nora/infra/sql/room_holds.py": frozenset({"room_hold", "work_hold"}),
     "nora/infra/sql/mobility_writes.py": frozenset({"presence_stays", "presence_trips"}),
     "nora/memory/adapters/stored_item_planes.py": frozenset(BACKFILL_ITEM_SOURCES),

@@ -10,8 +10,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-# Use the domain's closed vocabularies for SQL checks so writers and storage reject the
-# same unknown values.
+# SQL checks use the domain's closed vocabularies, so writers and storage refuse the same values.
 from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
@@ -133,6 +132,7 @@ from nora.infra.sql.schema_recognition import FACE_REFERENCE as FACE_REFERENCE
 from nora.infra.sql.schema_recognition import FACE_REFUSAL as FACE_REFUSAL
 from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
+from nora.infra.sql.schema_registry import RESOURCE as RESOURCE
 from nora.infra.sql.schema_source_health import SOURCE_HEALTH as SOURCE_HEALTH
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE

@@ -41,6 +41,10 @@ def fold_room_name(name: str) -> str:
     return " ".join(name.split()).casefold()
 
 
+def _is_among(name: str, channels: Iterable[str]) -> bool:
+    return fold_room_name(name) in {fold_room_name(channel) for channel in channels}
+
+
 @dataclass(frozen=True)
 class Conversation:
     """File room or space settings alongside the existing persons listing."""
@@ -62,6 +66,9 @@ class Conversation:
     guild: str = ""
     ignore: frozenset[str] = frozenset()
     ambient_channels: frozenset[str] = frozenset()
+    #: The same two choices where the tables make them: by channel id, whatever it is called.
+    ignored_ids: frozenset[str] = frozenset()
+    ambient_ids: frozenset[str] = frozenset()
     discovered: bool = False
     #: The channel's own name, where another room of the unit has it too and `label` differs.
     channel_name: str = ""
@@ -70,6 +77,10 @@ class Conversation:
     def absorbed(self) -> bool:
         """Whether this room feeds reflection."""
         return not self.discovered or self.ambient
+
+    def ignores(self, channel_id: str, name: str) -> bool:
+        """Whether this server's entry keeps the channel from being a room."""
+        return channel_id in self.ignored_ids or _is_among(name, self.ignore)
 
 
 @dataclass(frozen=True)
@@ -522,7 +533,7 @@ class PolicyRegistry:
         """Whether this channel is no room whatever it is called: without an id no row names it."""
         if not row.channel_id.strip():
             return True
-        if fold_room_name(row.name) in {fold_room_name(excluded) for excluded in entry.ignore}:
+        if entry.ignores(row.channel_id, row.name):
             return True
         music = self._music.get((entry.platform, entry.guild))
         return music is not None and music.music_channel == row.channel_id
@@ -530,9 +541,8 @@ class PolicyRegistry:
     def _discovered_room(
         self, entry: Conversation, cid: str, name: str, label: str,
     ) -> Conversation:
-        ambient = entry.ambient or fold_room_name(name) in {
-            fold_room_name(channel) for channel in entry.ambient_channels
-        }
+        ambient = (entry.ambient or cid.partition("/")[2] in entry.ambient_ids
+                   or _is_among(name, entry.ambient_channels))
         return Conversation(
             platform=entry.platform, ids=frozenset({cid}), primary_id=cid,
             persons=entry.persons, unit=entry.unit, label=label, tools=entry.tools,
@@ -556,8 +566,10 @@ class PolicyRegistry:
     def voice_room(self, platform: str, guild_id: str) -> Conversation | None:
         return self._voice.get((platform, guild_id))
 
-    def music_room(self, platform: str, guild_id: str) -> Conversation | None:
-        return self._music.get((platform, guild_id))
+    def music_channels(self, platform: str) -> dict[str, str]:
+        """Each server's channel for music announcements, by the server's id."""
+        return {guild_id: room.music_channel for (held, guild_id), room in self._music.items()
+                if held == platform and room.music_channel is not None}
 
     def home_rooms(self) -> dict[str, Conversation]:
         return {room.unit: room for room in self._declared if room.home_room}
