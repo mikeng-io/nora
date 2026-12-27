@@ -101,6 +101,7 @@ the room's last whole [member list](../identity/registration.md#roster-synchroni
 | let *anyone* look in a place, or no longer | manage grants | what everybody will see, when it is allowed |
 | shut somebody out of a place, or let them back in | manage grants | what Nora stops doing, when it is a whole unit or server |
 | allow or end private messages, in the primary unit | manage grants | |
+| keep a nickname somebody goes by in a place | manage members | |
 | add a group, a server or a room, change how it is set, or remove it | manage rooms | what is recorded from then on, or what stops; whom else a room's new group brings in |
 | give or take a management action | delegate | what it lets them do, when it is given; that others must give it back, when it is one's own |
 

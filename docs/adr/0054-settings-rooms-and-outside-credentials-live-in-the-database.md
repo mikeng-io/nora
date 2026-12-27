@@ -9,7 +9,7 @@ owns: []
 - **Status:** proposed
 - **Date:** 2026-12-28
 - **Amends:** [0033](0033-private-secrets-and-model-endpoints.md): `secret.toml` keeps only what her own
-  processes use with each other. Finishes [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)'s
+  processes use with each other, the secrets of her sign-in page at Discord and Telegram, and her own site accounts. Finishes [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md)'s
   fourth decision.
 - **Index:** none until built
 
@@ -36,7 +36,7 @@ unsealing key on that host.
 
 ## Decision
 
-1. **Each fact has one home**: host facts and inside secrets in files at the host; settings, resources and
+1. **Each fact has one home**: host facts, inside secrets and sign-in secrets in files at the host; settings, resources and
    sealed credentials in the database.
 2. **The resource registry is tables**, with one table that every reference points at by a foreign key, a table
    for each kind of resource and one row for each pair where many meet many. No JSON and no lists in a column.
@@ -44,9 +44,11 @@ unsealing key on that host.
 3. **Credentials are sealed by envelope encryption.** The master key is a file only the main process reads, or a key
    service. The public door seals and cannot open.
 4. **She starts with nothing connected**, and a bridge without an account waits.
-5. **The first person comes in by a set-up link** that the host prints.
-6. **Two management actions are added**, *manage settings* and *manage credentials*, on the instance alone.
-7. **The page and the command line are callers of the same operations.**
+5. **A chat platform's account stays the one it was** unless it is changed at the host, because sign-in codes go out
+   through it.
+6. **The first person comes in by a set-up link** that the host prints.
+7. **Two management actions are added**, *manage settings* and *manage credentials*, on the instance alone.
+8. **The page and the command line are callers of the same operations.**
 
 ## Consequences
 
@@ -60,6 +62,7 @@ unsealing key on that host.
   provider's key, and whoever takes over the door can also read what is typed. In files that took the host. Whose chat
   account she has cannot be changed there.
 - **Losing the master key loses every credential**, so it needs a backup of its own.
+- **A bridge that starts while the main process is away has no credential** and waits for it.
 - **Settings are no longer in a file somebody can read and compare.** Writing them out gives a copy.
 - **An empty Nora runs.** That she refuses to start when nobody is allowed no longer catches a lost configuration;
   a registry that cannot be read must be told from one that is empty.

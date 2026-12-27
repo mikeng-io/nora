@@ -15,7 +15,7 @@ owns:
   - platform account: "one provider-side registration with one or more typed identifiers, held by one identity"
   - display name: "descriptive text reported by a platform for a person, room or space"
   - display name cache: "the current platform-reported names of accounts, rooms and spaces, keyed by stable id and source scope"
-  - conversational nicknames: "names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims"
+  - conversational nicknames: "names used to recognise references to a person in conversation, kept by whoever may manage members or learned as scoped claims"
   - unmapped sender: "an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it"
 area: identity
 links:
@@ -57,8 +57,8 @@ makes a second kind of identity nor decides permissions. It decides one thing: s
   id is immutable and never reused, including after retirement.
   Bindings attach platform accounts to that id.
 - `former_person_ids` records only [linking redirects](linking.md#after-a-link)
-  from retired ids to their approved survivor. A canonical person id cannot be
-  renamed through the identity file.
+  from retired ids to their approved survivor. A canonical person id is never
+  renamed.
 - A sender that code cannot resolve stays unresolved on the item; she may still
   record and, where the room admits it, reply, without a person behind it.
 
@@ -71,7 +71,7 @@ identities and rooms by id, and checks ownership, admission and delivery by id.
 ## Conversational nicknames
 
 Whoever may manage members keeps a list of well-known nicknames, each for one
-person in one place. This list seeds Nora's
+person in one place, on the page [People](../web/manage.md#what-can-be-changed). This list seeds Nora's
 recognition of conversational references within the current audience.
 Nicknames Nora learns from conversation supplement the list as scoped
 [Cognitive Graph claims](../cognition/claims.md).
@@ -90,8 +90,8 @@ an account name reaches a person entry through its verified binding.
 
 ## Identifiers
 
-- An identifier's **kind** is fixed per platform, so a typo is a startup error and
-  not a silently ignored key: a phone or an account uuid on Signal and WhatsApp
+- An identifier's **kind** is fixed per platform, so a value of an unknown kind is
+  refused: a phone or an account uuid on Signal and WhatsApp
   (alongside the WhatsApp linked id), a numeric user id on Discord and Telegram.
 - A kind carries its issuer scope. Two different numbers for one account on one
   provider are two kinds, not interchangeable values.

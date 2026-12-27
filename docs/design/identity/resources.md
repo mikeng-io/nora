@@ -66,7 +66,8 @@ platform adapter   transport for a network: receives, sends, reports health.
   and its portal room, keyed as [direct messages](direct-messages.md#keys-and-scope)
   states; no statement names a direct room and none on the tree reaches one. It is the first unit
   made, and moves to another only at the host with Nora stopped, because everybody's private rooms
-  move with it.
+  and everybody's `direct` move with it. It is never removed. Another unit is removed only once no room and no
+  server is left in it.
 
 ## Added and discovered
 
@@ -90,9 +91,10 @@ container holds, and each becomes a room of the space keyed by its channel id.
 - **A group its platform moves to a new id stays the same room.** The registry records the new id
   beside the old one when the platform itself reports the move, as Telegram does, or when an
   administrator who knows both says so. Nothing else links two ids.
+- **A removed room is never discovered again.** Only adding it brings it back.
 - **A removed room comes back only to the unit that held it.** Its history belongs to
   that unit; placing it in another takes somebody who manages rooms on the instance, and is said
-  first with what it means for that history.
+  first with what it means for that history. A server's channel changes its unit only with its server.
 - An excluded channel is never registered, so no statement can reach it.
 - **The registry is durable.** A discovered room stays registered across restarts.
   A read that is stale, partial or failed removes nothing and leaves an unseen room

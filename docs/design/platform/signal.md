@@ -16,8 +16,9 @@ links:
 The Signal bridge supervises the unmodified `signal-cli` executable and adds
 capture, the queue and the common platform contract around it. The executable's
 own account and device store stays where it is and is private to the bridge;
-nothing else holds Signal keys. The account is never relinked, re-registered,
-unlinked or moved by Nora. The executable's raw control interface is reachable
+nothing else holds Signal keys. The first time, whoever [connects it](../system/connections.md#how-each-is-made)
+scans a code with the phone of the account, and Nora becomes a device of it. After that the account is never relinked, re-registered,
+unlinked or moved by Nora herself: only somebody's explicit act disconnects it or links the same account again. The executable's raw control interface is reachable
 only inside the bridge.
 
 Receiving is started in the mode that delivers what arrived while it was down,

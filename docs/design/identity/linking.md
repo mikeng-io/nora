@@ -60,6 +60,8 @@ chat of an account they hold:
   nor add it.
 - These private messages are read from any account, whether or not it is allowed a
   [direct room](direct-messages.md#admission), and they open none.
+- **An identity that has no account yet**, as the first person of an instance has none, gives its side in the
+  portal with its passkey.
 - An account that is not registered is first registered as an identity of its own, then
   linked.
 - **The identity registered first survives**, and nobody chooses. One that holds a management

@@ -47,7 +47,7 @@ mean misconfiguration rather than unavailability.
 - **Unavailability degrades**: a bridge that is logged out, starting,
   unreachable or answering malformed identity. It gets its bounded start-up
   wait first, so an ordinary deploy starts live.
-- Nora starts with no platform live and reports unhealthy, because refusing
+- Nora starts with none of the platforms set up live and reports unhealthy, because refusing
   would loop a crash that nothing can cure, and staying up is what lets a
   platform be promoted when it returns.
 
@@ -78,7 +78,8 @@ identity is never reused, because a re-paired account can be a different one.
 - Every platform's state is published as a metric on every transition, so a
   missing series means broken code, not a quiet platform.
 - Health reports each platform's state. A platform that is degraded, signed out
-  or reconnecting does not make Nora unhealthy; that none of those set up is live does. A deploy
+  or reconnecting does not make Nora unhealthy; that some are set up
+  and none of them is live does. With none set up she is healthy. A deploy
   reads this as a warning, because the release did not cause it.
 - Process, pairing, connection, event freshness and queue depth answer
   different questions and are never collapsed into one status. So a bridge's own

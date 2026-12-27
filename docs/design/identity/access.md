@@ -272,9 +272,10 @@ store on its own.
 
 ### Nobody is locked out
 
-- **A unit keeps somebody who may delegate there.** A signed-in person's grant or retraction that
-  would leave a unit without an active identity allowed `delegate` is refused, whether or not that
-  identity has a passkey or a second factor. Nothing else is held to it: a suspension, a link or its undoing, or the host may still leave a unit with nobody.
+- **The instance and each unit keep somebody who may delegate there.** A signed-in person's grant or
+  retraction that would leave one without an active identity allowed `delegate` is refused, whether or not that
+  identity has a passkey or a second factor. Nothing else is held to it: a suspension, a link or its undoing, or the host may still leave
+  one with nobody.
 - **One's own last management action on a resource is given up only by saying so again.**
 - **Nobody writes a management action for themselves**, neither an allow nor a deny, nor lifts a
   deny of one. They may take back their own.

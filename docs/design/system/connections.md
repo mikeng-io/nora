@@ -53,7 +53,7 @@ connected to nothing. Each is made, paused and ended while she runs, from the
 | **a token or a key** that somebody pastes | Telegram, Discord, providers of models, search and maps |
 | **a code** that a phone scans | [WhatsApp](../platform/whatsapp.md), [Signal](../platform/signal.md) |
 | **signing in** at the provider | the position provider, model providers that offer it |
-| **a browser session** moved over at the host | [Instagram](../platform/instagram.md) |
+| **her own site account**, signed in at the host | [Instagram](../platform/instagram.md), whose bridge asks the accounts sandbox for the session |
 
 - **It is tried before it counts.** Nora asks the service whose account it is and shows the answer. A new
   credential stands beside the working one until then, and takes its place only when it worked. One that fails is
@@ -79,8 +79,11 @@ service ◄── the process that uses it ◄── main process opens it ◄�
   elsewhere it does not open. Each instance has a master key of its own.
 - **The door seals and cannot open.** It holds only the public half of a key, and it has a database user of its own that may add
   a credential and not read one. The main process and each bridge have theirs.
-- **The main process alone opens one**, for the process that uses it and for no other. A bridge is handed
-  its own platform's over the private network, keeps it in memory and asks again when it starts.
+- **The main process alone opens one**, for the process that uses it and for no other. That process, a bridge or the
+  position collector, asks for its own on the private door when it starts and now and then while it waits, and is told when it
+  changed or was paused. It keeps it in memory alone.
+- **So a process that starts while the main process is away waits for it.** What its platform holds back meanwhile
+  arrives later, and the rest is a [gap](../platform/liveness.md#gaps-and-visibility). One that was already running goes on.
 - **A platform's session is the bridge's.** What Signal, WhatsApp and Instagram leave behind after
   linking is a living store the platform keeps changing. It stays [with its
   bridge](../platform/README.md#trust-boundary) and is never copied into the database.
@@ -111,20 +114,26 @@ answer without a shell.
 
 1. **The install** makes the inside secrets and the master key, starts every process and prints the **set-up link**.
 2. **The first person** opens it, says what they are called and makes a passkey. That registers them and gives them
-   every management action on the instance, and the right to private messages once there is a group.
+   every management action on the instance, and nothing else yet.
 3. **A model.** They give a provider's key and it is tried.
-4. **A group.** They name the first unit, which is the [primary](../identity/resources.md#topology). From
-   here Nora answers them in the web app.
-5. **A chat account**, if they want one, and the rooms it is in.
+4. **A group.** They name the first unit, which is the [primary](../identity/resources.md#topology). The same
+   operation allows them private messages, and from here Nora answers them in the web app.
+5. **A chat account** for Nora, if they want one.
+6. **Their own chat account**, [linked](../identity/linking.md#in-the-portal) by sending her the code that the page shows. From then on she
+   knows them there.
+7. **A room.** They add her to it and [register it from inside](../identity/administration.md#registering-a-room), so nobody has to
+   find the id of a group.
 
-- **The link works once, for a short time, and only while nobody holds a management action.** The host prints
+- **The link works once, for a short time, and only while nobody holds *delegate* on the instance.** The host prints
   another, which ends the one before. It is a secret of whoever installed her: whoever uses it first looks after her.
 - **It is used up in the one step that gives the actions**, after the passkey is made, never by opening it. Of two people
   at once one succeeds, and the other changed nothing.
 - **Its secret is long and random and stays in the browser's part of the address**, which no server or proxy is sent. Nora keeps only
   its digest and takes few tries.
-- **That nobody looks after her is read from her own record**, never from the grant store. Where that cannot be read, or anybody ever held
-  a management action, the link opens nothing and the way is [the host](../web/host-proofs.md).
+- **That nobody looks after her is read from her own record**, never from the grant store. Where that cannot be read, or somebody ever held it,
+  the link opens nothing and the way is [the host](../web/host-proofs.md).
+- **The address is there before the link.** A passkey needs `https`, or the machine itself, so the install asks for the
+  address and says when nothing answers at it.
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model
   she says in the web app that she cannot answer yet.
 - **The command line does the same steps**, each the same operation. At the host it uses the operator's credential;

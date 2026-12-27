@@ -27,8 +27,7 @@ The operator turning recognition on lets Nora ask. It teaches her nobody's face,
 - **A yes needs fresh proof** of who they are, and a no needs none. A person may also say no to Nora
   in chat. There it covers only whoever sent the message, never someone they name, and a yes said
   there does not count.
-- Where nobody can [sign in](../identity/identity.md#social-consent) yet, the operator turns it on at
-  the host for the person who asks. A yes set by anybody else is none.
+- A yes set by anybody else is none, the operator included.
 - **The answer is the person's, across every unit and every id they have had.** A yes under one of
   their ids is theirs under all, and any no among them wins. Learning and matching always ask about
   the unit a picture belongs to.

@@ -22,6 +22,7 @@ guess which of two places wins.
 |---|---|---|---|
 | **host fact** | addresses, ports, the database, the sign-in's origin, where telemetry goes, the outbound rules, the [services](../api/callers.md#her-services) and [apps](../api/callers.md#apps) she answers | a file at the host | the operator, with a restart |
 | **inside secret** | what her processes prove themselves to each other with | a file at the host | the install, which makes it |
+| **sign-in secret** | what Discord and Telegram know her sign-in page by, and the sign-ins of her [own site accounts](../social/accounts.md) | a file at the host | the operator, with a restart |
 | **[credential](connections.md#credentials)** | what an outside service knows her by | her database, sealed | whoever may manage credentials |
 | **setting** | which model does which job, how much it may think, limits, tools, features, when she speaks unasked, how long something is kept | her database | whoever may manage settings |
 | **[resource](../identity/resources.md)** | her groups, servers and rooms, with the settings of each | the resource registry, in her database | whoever may manage rooms |
@@ -29,6 +30,10 @@ guess which of two places wins.
 
 The code, her law and her practice are the release's, and her character is a file at the host
 ([doctrine](../agent/doctrine.md)). None of them is a setting.
+
+**Why some outside secrets stay at the host.** A sign-in secret is used by the identity services and the public door. The
+first read theirs from files, and the door [can open nothing sealed](connections.md#credentials). An instance works without:
+people come in by a passkey or a sign-in code. Her site accounts belong to a sandbox the operator runs and looks at.
 
 ## A setting
 
