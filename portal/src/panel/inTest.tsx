@@ -40,6 +40,8 @@ export async function open(page: PageName, { search = {}, until = "h1, [data-sen
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={addressOf(page)} phone={false} /></div><main><PanelPage page={page} /></main><ProofAsked /></QueryClientProvider>));
   await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+  // That all of it was read is not yet that it was drawn: on a busy machine what a part says of its fault comes later than that.
+  await sees(() => expect(box.querySelector("main :is([data-slot=skeleton], .tacked)")).toBeNull());
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { client };
 }
