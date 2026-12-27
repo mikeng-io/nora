@@ -127,8 +127,8 @@ def test_a_deny_on_the_instance_stops_the_way_back_and_nothing_changed(
     engine: sa.Engine, clean_pg_url: str, sql: str, said: str, values: dict[str, str],
 ) -> None:
     _write(engine, sql, kind="instance", key="instance", **values)
-    before = _held(engine)
+    before = _held(engine), current_revision(clean_pg_url)
     with pytest.raises(RuntimeError) as stopped:
         _back(clean_pg_url)
     assert str(stopped.value).startswith(f"{said}: ")
-    assert _held(engine) == before and current_revision(clean_pg_url) == _REVISION
+    assert (_held(engine), current_revision(clean_pg_url)) == before
