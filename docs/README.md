@@ -84,6 +84,7 @@
 | design | [design/presence/digital-activity.md](design/presence/digital-activity.md) | adaptive digital activity sources, operational head and coverage, bounded sessions, timeline queries and reflection admission |
 | design | [design/principles.md](design/principles.md) | the golden principles, who may know what between identities, rooms and units |
 | design | [design/security/README.md](design/security/README.md) | the threat model, who attacks Nora, what they want and which risks the operator accepts |
+| design | [design/security/credential-custody.md](design/security/credential-custody.md) | what each part can and cannot do with a sealed credential, and on what that rests |
 | design | [design/social/README.md](design/social/README.md) | how Nora reads social networks, acts on them and answers public summons: the router, link owners, read planes and shared rules |
 | design | [design/social/accounts.md](design/social/accounts.md) | how the site accounts that are Nora's own are kept, signed in, read through and repaired |
 | design | [design/social/actions.md](design/social/actions.md) | capability-declared mutative social adapters, risk-tiered tools, action authority, target provenance, write isolation and act recording |
