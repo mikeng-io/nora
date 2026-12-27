@@ -1,8 +1,9 @@
-import { Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import type { Spent, Standing } from "../api/panel";
 import { inLanguage } from "../i18n";
+import { secure } from "../shell/secure";
 import { p, type Word } from "./words";
 import { en } from "./words/en";
 
@@ -16,6 +17,11 @@ export const Head = ({ title, lede, children }: { title: ReactNode; lede?: React
     {children}
   </div>
 );
+
+/** An address that a service gave, for whoever has to do something there. One that no browser should open is there to read, and leads nowhere. */
+export const ToService = ({ address, children }: { address: string; children: ReactNode }) => secure(address)
+  ? <a className="cp-go" href={address} target="_blank" rel="noreferrer">{children}<ArrowUpRight className="i" aria-hidden="true" /></a>
+  : <span className="small soft cp-raw">{p("con.unsafe", { address })}</span>;
 
 export type Mood = "ok" | "bad" | "soft";
 /** How something is, by a mark and a word and never by its colour alone. */

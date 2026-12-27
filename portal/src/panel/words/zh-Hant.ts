@@ -737,8 +737,8 @@ export const hant: Said = {
   "step.account.which": "聊天服務",
   "step.room.1": "像加入其他人一樣，把她的帳戶加入群組聊天。",
   "step.room.2": "然後在那裏寫：",
-  "step.room.3": "你知道它的 ID 嗎？",
-  "step.room.byId": "用 ID 加入",
+  "step.room.3": "你知道它的識別碼嗎？",
+  "step.room.byId": "用識別碼加入",
   "step.room.noGroup": "聊天室屬於群組，而現在還沒有群組。",
   "step.room.toGroup": "為群組命名",
   "step.answer.how": "隨便問她一件事，在這裏或在她認得你的聊天程式都可以。她回答之後，這頁會知道。",
@@ -896,4 +896,19 @@ export const hant: Said = {
   "lede.rooms": "她服務的群組，以及她在每個聊天室做甚麼。",
 
   "set.openList": "打開列表",
+
+  "rooms.meanwhile": "期間有其他人更改了這些。",
+  "rooms.meanwhileElse": "期間有其他人更改了這裏的其他設定，現在顯示的是現況。",
+  "rooms.meanwhileNow": "「{what}」現在是「{now}」。",
+  "rooms.why.first": "因為有其他人先更改了，所以沒有儲存。",
+
+  "con.unsafe": "這個網址不能安全開啟，所以沒有連結：{address}",
+  "set.drop": "移除它",
+  "set.willDrop": "「{value}」會被移除，繼續使用現在的「{holds}」。",
+  "set.keyAtHost": "密鑰要在她的主機上提供。",
+  "set.keyByOthers": "管理她帳戶和密鑰的人可以提供。",
+  "rooms.new.byIdAlone": "使用識別碼",
+  "rooms.waitsListAlone": "當 {platform} 的成員名單顯示新增的人在裏面時，她就會自行加入。",
+  "rooms.waitsUnheard": "這個確認是有人在聊天室內說的一句話，但這個 Nora 還未能接收。在此之前，它會繼續等待。",
+  "step.room.next": "然後告訴 Nora 是哪個聊天室。",
 };

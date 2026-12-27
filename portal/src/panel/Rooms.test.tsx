@@ -138,12 +138,63 @@ test("a name that is another's is refused by its reason and what was typed stays
   await type(field("What she calls it"), "Japan");
   (await import("../api/demo")).demo.next.set("first");
   await save();
-  await sees(() => expect(refused()).toBe("Somebody else changed it meanwhile. It is shown here as it is now. Look at it, then try again."));
-  expect(field("What she calls it").value).toBe("Japan");
-  // What was read is drawn a moment after it came.
-  await act(async () => { await new Promise((go) => setTimeout(go, 100)); });
-  await save();
+  await sees(() => expect(refused()).toBe("Nothing was saved, for somebody else was first."));
+  // What is meant stands in the field, so what holds is said beside it.
+  await sees(() => expect([field("What she calls it").value, bar()!.querySelector("[role=status]")!.textContent]).toEqual(["Japan", "Somebody else changed this meanwhile.“What she calls it” is “What Theo wrote” now."]));
+  await overThem();
   await sees(() => expect([main().querySelector(".cp-saved")!.textContent, refused(), sent().map((b) => b.revision)]).toEqual(["Saved", undefined, ["p0", "p0", "p1"]]));
+}, 15_000);
+
+const overThem = () => press(button(main(), "Save mine all the same"));
+/** What somebody else changes in a room while this page is open on it. */
+async function meanwhile(subject: string, set: object) {
+  const { registered, changeResource } = await import("../api/sample/registry"), { standing } = await import("../api/sample/manage"), { announce } = await import("../api/sample/state");
+  await act(async () => { changeResource({ kind: "change_resource", subject, revision: registered(standing.places()).find((x) => x.id === subject)!.revision!, set }); announce("manage"); });
+}
+
+test("what somebody else changed after one had begun is told before anything is saved over it, and what holds with it", async () => {
+  await one("room-kyoto");
+  await proven();
+  const sent = await watched();
+  await type(field("What it is for"), "Trains and temples");
+  await choose("Takes in", "Everything");
+  await meanwhile("room-kyoto", { purpose: "Only the hotel", location_disclosure: true });
+  await sees(() => expect(bar()!.querySelector("[role=status]")!.textContent).toBe("Somebody else changed this meanwhile.“What it is for” is “Only the hotel” now."));
+  // What nobody touched here stands as it is now, and there is no plain way to save any more.
+  expect([row("Where people are").textContent, field("What it is for").value, button(main(), "Save"), sent()]).toEqual([expect.stringContaining("May be told"), "Trains and temples", undefined, []]);
+  await overThem();
+  await sees(() => expect(main().querySelector(".cp-saved")!.textContent).toBe("Saved"));
+  expect(sent().map(({ revision, set }) => [revision, set])).toEqual([["p1", { purpose: "Trains and temples", ambient: true }]]);
+}, 15_000);
+
+test("where somebody else changed another thing of it that is said too, and where it was the very same nothing is left to save", async () => {
+  await one("room-kyoto");
+  await type(field("What it is for"), "Trains");
+  await meanwhile("room-kyoto", { ambient: true });
+  await sees(() => expect(bar()!.querySelector("[role=status]")!.textContent).toBe("Somebody else changed something else here meanwhile. It is shown as it is now."));
+  await meanwhile("room-kyoto", { purpose: "Trains" });
+  await sees(() => expect([bar(), field("What it is for").value]).toEqual([null, "Trains"]));
+}, 15_000);
+
+test("what a room takes from its server again is told as what it opens", async () => {
+  await meanwhile("place-crag", { location_disclosure: true, ambient: true });
+  await meanwhile("room-crag-topos", { location_disclosure: false, ambient: false });
+  await one("room-crag-topos");
+  await choose("Where people are", "As its server: May be told");
+  expect(lines()).toEqual(["She may then say there where its people are."]);
+  await choose("Takes in", "As its server: Everything");
+  expect(lines()).toEqual(["From now on she keeps everything that is said there.", "She may then say there where its people are."]);
+}, 15_000);
+
+test("while a change is on its way nothing can be typed over it", async () => {
+  await one("room-kyoto");
+  await proven();
+  (await import("../api/demo")).demo.next.set("slow");
+  await type(field("What it is for"), "Trains");
+  await press(button(main(), "Save"));
+  await vi.waitFor(() => expect(bar()?.querySelector(".cp-noted")).toBeTruthy(), { timeout: 4_000, interval: 10 });
+  expect([field("What it is for").readOnly, flips("Writes by herself")!.getAttribute("aria-readonly"), bar()!.querySelectorAll("button").length]).toEqual([true, "true", 0]);
+  await sees(() => expect([main().querySelector(".cp-saved")!.textContent, field("What it is for").readOnly]).toEqual(["Saved", false]));
 }, 15_000);
 
 test("whoever looks after one group sees what takes the whole of Nora, and who may change it, without a control", async () => {
@@ -325,7 +376,7 @@ test("sent again after no answer it is the same one, and not a second room", asy
   expect((await import("../api/sample/manage")).standing.places().filter((p) => p.name === "Readers")).toHaveLength(1);
 });
 
-test("where Nora says that she could not, the same is asked again by the same id", async () => {
+test("where Nora wrote down that she could not, that is over, and the same asked again is a new one", async () => {
   const back = await answers({ outcome: "unavailable" }, { subject: "place-made-1" });
   await one("new-group");
   back();
@@ -336,7 +387,48 @@ test("where Nora says that she could not, the same is asked again by the same id
   await sees(() => expect(refused()).toBe("Nora did not answer. Try again."));
   await press(button(main(), "Add a group"));
   await sees(() => expect(sent()).toHaveLength(2));
-  expect(sent()[0]).toEqual(sent()[1]);
+  expect([sent()[0]!.id === sent()[1]!.id, sent().map((b) => b.name)]).toEqual([false, ["Readers", "Readers"]]);
+});
+
+test("where no answer came nobody knows what became of it, so the same is asked again by the same id", async () => {
+  await one("new-group");
+  await proven();
+  const { api } = await import("../api/client"), sends = api.POST, sent: Record<string, unknown>[] = [];
+  let lost = true;
+  vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: Record<string, unknown> }) => {
+    if (path !== "/v1/management/operations") return (sends as never as (path: string, init: object) => unknown)(path, init);
+    sent.push(init.body);
+    if (lost) { lost = false; return Promise.reject(new TypeError("no line")); }
+    return (sends as never as (path: string, init: object) => unknown)(path, init);
+  }) as never);
+  await type(main().querySelector("form input"), "Readers");
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(refused()).toBe("Nora did not answer. Try again."));
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(sent).toHaveLength(2));
+  expect(sent[0]).toEqual(sent[1]);
+});
+
+/** A Nora who takes no words said inside a room yet. */
+async function deaf() {
+  const sample = await import("../api/sample/registry");
+  vi.doMock("../api/sample/registry", () => ({ ...sample, registered: (all: Place[]) => sample.registered(all).map(({ words_inside: _, ...p }) => p) }));
+  vi.resetModules();
+  return () => vi.doUnmock("../api/sample/registry");
+}
+test("where she takes no words said in a room nobody is told to say them, and what waits says what for", async () => {
+  const back = await deaf();
+  await one("new");
+  expect([box.querySelector(".cp-say"), [...main().querySelectorAll("h2")].map((h) => h.textContent)]).toEqual([null, ["By its id"]]);
+  await gone();
+  const waits = (member_list: boolean) => one("room-hikers", { places: (all) => all.map((p) => (p.id === "room-hikers" ? { ...p, waiting: { since: "2026-12-28T06:00:00Z", by: { id: "person-theo", name: "Theo" }, member_list } } : p)) });
+  await waits(true);
+  expect([box.querySelector(".cp-say"), main().querySelector(".cp-give")!.textContent]).toEqual([null, expect.stringMatching(/She takes part by herself once the member list of \w+ shows whoever added it\.$/)]);
+  await gone();
+  await waits(false);
+  expect([box.querySelector(".cp-say"), main().querySelector(".cp-give")!.textContent]).toEqual([null, expect.stringContaining("this Nora can't take it yet")]);
+  await gone();
+  back();
 });
 
 /* who is there */

@@ -26,7 +26,7 @@ import { Facts, Head } from "./parts";
 import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registry";
 import { hears, StandsThere, tellsWhere, toolNames } from "./Rooms";
 import { Act, Sure } from "./Sure";
-import { p } from "./words";
+import { p, type Word } from "./words";
 
 /** How often it is looked whether somebody gave the sign that one waits for, in ms. */
 const LOOKS_MS = 10_000;
@@ -79,14 +79,14 @@ function One({ place, places }: { place: Place; places: Place[] }) {
 
 /** What one waits for: that somebody inside says that she belongs there, or that its member list shows who added it. */
 function Waits({ place: { kind, platform }, waiting: { since, by, member_list: list }, unit }: { place: Place; waiting: NonNullable<Place["waiting"]>; unit: Place }) {
-  const on = platformName(platform ?? "");
+  const on = platformName(platform ?? ""), says = kind === "room" && !!unit.words_inside;
   return (
     <section className="cp-give">
       <h2>{p("rooms.waitsTitle")}</h2>
       <p>{p("rooms.waitsBy", { name: nameOfPerson(by), when: clock(since) })}</p>
       {/* A server is known by its member list alone, for no word in one of its channels is about all of it. */}
-      {kind === "room" ? <ol><li>{p("rooms.waitsIn", { platform: on })}</li><li>{p("rooms.waitsSay")}<InRoom unit={unit} /></li></ol> : <p>{p("rooms.waitsIn", { platform: on })}</p>}
-      {list && <p className="small soft">{p("rooms.waitsList", { platform: on })}</p>}
+      {says ? <ol><li>{p("rooms.waitsIn", { platform: on })}</li><li>{p("rooms.waitsSay")}<InRoom unit={unit} /></li></ol> : <p>{p("rooms.waitsIn", { platform: on })}</p>}
+      {list ? <p className={says ? "small soft" : undefined}>{p(says ? "rooms.waitsList" : "rooms.waitsListAlone", { platform: on })}</p> : kind === "room" && !says && <p className="note"><span>{p("rooms.waitsUnheard")}</span></p>}
     </section>
   );
 }
@@ -100,38 +100,56 @@ const Told = ({ place, places }: { place: Place; places: Place[] }) => {
 };
 
 type Of = { place: Place; places: Place[]; unit: Place };
+/** What each thing is called that is set on one. */
+const CALLED: { [K in keyof ResourceSettings]: Word } = { name: "rooms.set.name", purpose: "rooms.set.purpose", ambient: "rooms.set.ambient", location_disclosure: "rooms.set.where", tools: "rooms.set.tools", proactive: "rooms.set.unasked", voice: "rooms.set.voice", takes_new_channels: "rooms.set.takes" }, KEYS = Object.keys(CALLED) as (keyof ResourceSettings)[];
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** How it is set as a form: what was changed is saved together, and before that it is said what follows. */
 function SetHow({ place, places, unit, server }: Of & { server: Place | undefined }) {
   const { kind, settings, server: shared, own = [], label = null, platform } = place, uid = useId(), instance = places.find((x) => x.kind === "instance"), all = instance?.tool_servers ?? [], mayAll = managesRooms(instance), above = places.find((x) => x.id === place.parent), mayOne = managesRooms(above) || managesRooms(place) && !above;
   const has = shared ?? settings, inherits = (what: "ambient" | "location_disclosure" | "tools") => !!server && !own?.includes(what);
   const base: ResourceSettings = kind === "unit" ? { name: label } : { name: label, ...(settings && { purpose: settings.purpose ?? null, proactive: settings.home_room && settings.proactive, voice: settings.voice }), ...(shared && { takes_new_channels: shared.takes_new_channels }), ...(has && { ambient: inherits("ambient") ? null : has.ambient, location_disclosure: inherits("location_disclosure") ? null : has.location_disclosure, tools: inherits("tools") ? null : has.tools }) };
-  const [draft, setDraft] = useState<ResourceSettings>({}), [saved, setSaved] = useState(false), { ask, busy, says, forget } = useRegistry(true), form = useRef<HTMLFormElement>(null), now = { ...base, ...draft }, open = Object.keys(draft).length > 0;
+  // What is meant, with how it stood when that was begun. What stands otherwise by now is somebody else's doing, and is told before it is saved over.
+  const [meant, setMeant] = useState<{ set: ResourceSettings; seen: string; was: ResourceSettings } | null>(null), [saved, setSaved] = useState(false), { ask, busy, noted, says, forget } = useRegistry(true), form = useRef<HTMLFormElement>(null);
+  const draft = meant?.set ?? {}, now = { ...base, ...draft }, open = !!meant, meanwhile = !!meant && meant.seen !== place.revision, theirs = meanwhile ? KEYS.filter((key) => key in draft && !same(base[key], meant.was[key])) : [];
   useOnlyHere(open);
+  // Somebody else set all of it just so, or an answer that never came was a yes: there is nothing left to save.
+  if (meanwhile && !busy && KEYS.every((key) => !(key in draft) || same(draft[key], base[key]))) setMeant(null);
   const put = <K extends keyof ResourceSettings>(key: K, to: ResourceSettings[K]) => {
     forget();
     setSaved(false);
-    setDraft(({ [key]: _, ...rest }) => (JSON.stringify(to) === JSON.stringify(base[key]) ? rest : { ...rest, [key]: to }));
+    setMeant((before) => {
+      const { [key]: _, ...rest } = before?.set ?? {}, set = same(to, base[key]) ? rest : { ...rest, [key]: to };
+      return Object.keys(set).length ? { set, seen: before?.seen ?? place.revision!, was: before?.was ?? base } : null;
+    });
   };
-  const leave = () => { forget(); setDraft({}); settle(form.current); };
+  const leave = () => { forget(); setMeant(null); settle(form.current); };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!open || busy) return;
     const { proactive, name, purpose, ...rest } = draft, set: ResourceSettings = { ...rest, ...(name !== undefined && { name: name?.trim() || null }), ...(purpose !== undefined && { purpose: purpose?.trim() || null }), ...(proactive !== undefined && { proactive, ...(proactive && !settings?.home_room && { home_room: true }) }) };
-    if ((await ask({ kind: "change_resource", subject: place.id, revision: place.revision!, set }))?.outcome.match(/^(complete|incomplete)$/)) { setDraft({}); setSaved(true); settle(form.current); }
+    if ((await ask({ kind: "change_resource", subject: place.id, revision: place.revision!, set }))?.outcome.match(/^(complete|incomplete)$/)) { setMeant(null); setSaved(true); settle(form.current); }
   };
   const within = inTree(places, unit.id).map((x) => x.place).filter((x) => x.id !== place.id && !x.retired), home = within.find((x) => x.settings?.home_room && x.settings.proactive), heard = within.find((x) => x.parent === place.parent && x.settings?.voice);
   const follows = [
-    draft.ambient && p(kind === "space" ? "rooms.will.allServer" : "rooms.will.all"), draft.ambient === null && shared === undefined && serverHas(server)?.ambient && p("rooms.will.all"), draft.location_disclosure && p("rooms.will.where"),
+    // What a room takes from its server again is as much a change as what is chosen for it.
+    draft.ambient && p(kind === "space" ? "rooms.will.allServer" : "rooms.will.all"), draft.ambient === null && serverHas(server)?.ambient && p("rooms.will.all"), (draft.location_disclosure || (draft.location_disclosure === null && serverHas(server)?.location_disclosure)) && p("rooms.will.where"),
     draft.proactive && home && p("rooms.will.unasked", { room: nameOf(home) }), draft.voice && heard && p("rooms.will.voice", { room: nameOf(heard) }), draft.takes_new_channels !== undefined && p(draft.takes_new_channels ? "rooms.will.takes" : "rooms.will.takesNot"),
   ].filter((line): line is string => !!line);
   const row = (key: string, name: string, about: string, control: (says: { "aria-labelledby": string; "aria-describedby": string }) => ReactNode) => <li key={key}><div className="cp-line"><div className="cp-does"><b id={`${uid}-${key}`}>{name}</b><span className="small soft" id={`${uid}-${key}-does`}>{about}</span></div><div className="cp-holds">{control({ "aria-labelledby": `${uid}-${key}`, "aria-describedby": `${uid}-${key}-does` })}</div></div></li>;
   const chooses = (key: "ambient" | "location_disclosure", word: (yes: boolean) => string, may: boolean) => (s: object) => {
     const value = now[key], items = [...(server ? [{ value: "server", label: p("rooms.set.server", { value: word(!!serverHas(server)?.[key]) }) }] : []), { value: "yes", label: word(true) }, { value: "no", label: word(false) }];
     if (!may) return <><strong>{word(!!has?.[key])}</strong><span className="small soft">{p("rooms.set.instance")}</span></>;
-    return <Select items={items} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}><SelectTrigger {...s}><SelectValue /></SelectTrigger><SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent></Select>;
+    return <Select items={items} readOnly={busy} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}><SelectTrigger {...s}><SelectValue /></SelectTrigger><SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent></Select>;
   };
-  const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may ? <Switch nativeButton render={<button type="button" />} {...s} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
-  const writes = (key: "name" | "purpose", max: number, hint?: string) => (s: object) => <Input className="cp-text" {...s} autoComplete="off" maxLength={max} placeholder={hint} value={now[key] ?? ""} onChange={(e) => put(key, e.target.value === "" ? null : e.target.value)} />;
+  const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may ? <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
+  const writes = (key: "name" | "purpose", max: number, hint?: string) => (s: object) => <Input className="cp-text" {...s} readOnly={busy} autoComplete="off" maxLength={max} placeholder={hint} value={now[key] ?? ""} onChange={(e) => put(key, e.target.value === "" ? null : e.target.value)} />;
+  const tells = (key: keyof ResourceSettings, is: ResourceSettings) => {
+    const as = (word: (of: NonNullable<Place["server"]> | ResourceSettings) => string) => (is[key] === null ? p("rooms.set.server", { value: word(serverHas(server)!) }) : word(is));
+    if (key === "ambient") return as((of) => hears(!!of.ambient));
+    if (key === "location_disclosure") return as((of) => tellsWhere(!!of.location_disclosure));
+    if (key === "tools") return as((of) => toolNames(of.tools ?? [], all));
+    return key === "name" || key === "purpose" ? (is[key] ?? p("set.nothing")) : t(is[key] ? "manage.yes" : "manage.no");
+  };
   return (
     <form ref={form} tabIndex={-1} className="blk cp-how-set" onSubmit={(e) => void save(e)} onKeyDown={(e) => { if (e.key === "Escape" && open && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); }}>
       {kind !== "unit" && <h2>{p("rooms.how.title")}</h2>}
@@ -146,16 +164,17 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
         {shared && row("takes", p("rooms.set.takes"), p("rooms.set.takesNote"), turns("takes_new_channels", true))}
         {has && row("tools", p("rooms.set.tools"), p("rooms.set.toolsNote"), (s) => (!mayAll ? <><strong>{toolNames(has.tools, all)}</strong><span className="small soft">{p("rooms.set.instance")}</span></> : (
           <div className="cp-tools" role="group" {...s}>
-            {server && <label><Checkbox checked={now.tools !== null} onCheckedChange={(on) => put("tools", on ? (serverHas(server)?.tools ?? []) : null)} /><span>{p("rooms.set.ownTools")}</span></label>}
-            {now.tools ? all.map((tool) => <label key={tool.id}><Checkbox checked={now.tools!.includes(tool.id)} onCheckedChange={(on) => put("tools", on ? [...now.tools!, tool.id].sort() : now.tools!.filter((x) => x !== tool.id))} /><span>{tool.name}</span></label>) : <span className="small soft">{p("rooms.set.server", { value: toolNames(serverHas(server)?.tools ?? [], all) })}</span>}
+            {server && <label><Checkbox readOnly={busy} checked={now.tools !== null} onCheckedChange={(on) => put("tools", on ? (serverHas(server)?.tools ?? []) : null)} /><span>{p("rooms.set.ownTools")}</span></label>}
+            {now.tools ? all.map((tool) => <label key={tool.id}><Checkbox readOnly={busy} checked={now.tools!.includes(tool.id)} onCheckedChange={(on) => put("tools", on ? [...now.tools!, tool.id].sort() : now.tools!.filter((x) => x !== tool.id))} /><span>{tool.name}</span></label>) : <span className="small soft">{p("rooms.set.server", { value: toolNames(serverHas(server)?.tools ?? [], all) })}</span>}
           </div>
         )))}
       </ul>
       {open && (
         <div className="cp-ask cp-saves swap">
+          {meanwhile && <div role="status"><b>{p(theirs.length ? "rooms.meanwhile" : "rooms.meanwhileElse")}</b>{theirs.length > 0 && <ul className="cp-also">{theirs.map((key) => <li key={key}>{p("rooms.meanwhileNow", { what: p(key === "name" && kind === "unit" ? "rooms.set.unitName" : CALLED[key]!), now: tells(key, base) })}</li>)}</ul>}</div>}
           <div role="status"><b>{p("rooms.will")}</b>{follows.length > 0 && <ul className="cp-also">{follows.map((line) => <li key={line}>{line}</li>)}</ul>}</div>
           {says}
-          <div><Button type="submit" size="sm" disabled={busy}>{p("do.save")}</Button><Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button></div>
+          {!noted && <div><Button type="submit" size="sm" disabled={busy}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button><Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button></div>}
         </div>
       )}
       <p role="status" className="small cp-saved">{saved && !open && <><span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>{says}</>}</p>

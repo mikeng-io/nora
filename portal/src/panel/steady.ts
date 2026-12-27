@@ -1,3 +1,4 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useState } from "react";
 
 type Read = { data?: unknown; error: unknown; isFetched: boolean };
@@ -7,3 +8,5 @@ export function useSteady<T extends Read>(read: T): Pick<T, "data" | "error" | "
   if (error && error !== last) setLast(error);
   return { data, error: error ?? (!data && isFetched ? last : null), isFetched, dataUpdatedAt: (read as unknown as { dataUpdatedAt: never }).dataUpdatedAt } as never;
 }
+/** What is read by a right, for as long as they have it. What was read before is nobody's once it is gone, though the page that shows it stays. */
+export const ifTheirs = <T>(may: boolean, read: UseQueryResult<T>): UseQueryResult<T> => (may ? read : ({ ...read, data: undefined, error: null } as UseQueryResult<T>));

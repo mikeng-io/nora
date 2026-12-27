@@ -216,11 +216,85 @@ test("a setting goes back to its default, and one without a default has no way t
 test("a stored value that this version does not take is told with what holds instead, and can be replaced", async () => {
   await open("behaviour");
   await proven();
-  expect([row("Search service").querySelector(".cp-later")!.textContent, holds("Search service")]).toEqual(["“brave” is stored. This version of Nora doesn't take it, so Tavily holds.", expect.stringContaining("Back to the default")]);
+  expect([row("Search service").querySelector(".cp-later")!.textContent, holds("Search service")]).toEqual(["“brave” is stored. This version of Nora doesn't take it, so Tavily holds. Take it away: Search service", expect.stringMatching(/^Tavily.?Default$/)]);
   // It is what stands there, so it is what a change says that it saw.
   await choose("Search service", "Exa no key yet");
   await save("Search service");
   await sees(() => expect([row("Search service").querySelector(".cp-later")?.textContent, holds("Search service")]).toEqual(["Runs now: Tavily. From the next start: Exa.", expect.stringMatching(/^Exa/)]));
+});
+
+test("a stored value that this version does not take can be taken away, and that is not called a way back to what holds already", async () => {
+  await open("behaviour");
+  await proven();
+  await press(row("Search service").querySelector(".cp-later button"));
+  // Nothing of how she is changes by it, so nothing is said of when it counts.
+  expect(asks("Search service")).toBe("“brave” is taken away. Tavily holds, as it does now.");
+  await save("Search service");
+  await sees(() => expect([row("Search service").querySelector(".cp-later"), holds("Search service")]).toEqual([null, expect.stringMatching(/^Tavily.?DefaultSaved$/)]));
+});
+
+test("the parts stand on two sides of about the same height, in their order, and what is opened in one moves none", async () => {
+  await open("behaviour");
+  await proven();
+  const stand = () => [...main().querySelectorAll(".cp-sides > div")].map((side) => [...side.querySelectorAll("h2")].map((h) => h.textContent));
+  const BOTH = [["In everybody's web app", "How she thinks"], ["What she may do", "When she writes by herself", "What she goes by"]];
+  expect(stand()).toEqual(BOTH);
+  for (const name of ["Search the web", "Read social networks", "Follow where members are"]) await press(row(name).querySelector("[role=switch]"));
+  expect(stand()).toEqual(BOTH);
+  const { sides } = await import("./Behaviour"), of = (...rows: number[]) => sides(rows.map((n) => [n, n])).map((side) => side.map(([n]) => n));
+  expect([of(9, 1, 1), of(1, 1, 9), of(2, 0, 2), of(4), of()]).toEqual([[[9], [1, 1]], [[1, 1], [9]], [[2], [2]], [[4], []], [[], []]]);
+});
+
+test("while a change is on its way the field is held, and afterwards it is free again", async () => {
+  await open("behaviour");
+  await proven();
+  (await demo()).next.set("slow");
+  await type(field("Quiet before she reflects"), "600");
+  await save("Quiet before she reflects");
+  await vi.waitFor(() => expect(row("Quiet before she reflects").querySelector(".cp-noted")).not.toBeNull(), { timeout: 4_000, interval: 10 });
+  expect(field("Quiet before she reflects").readOnly).toBe(true);
+  await sees(() => expect([holds("Quiet before she reflects"), field("Quiet before she reflects").readOnly]).toEqual([expect.stringContaining("Saved"), false]));
+});
+
+/** What somebody else sets, or sets back, while this page is open. */
+async function meanwhile(op: { kind: "set_setting"; subject: string; value: string | number | boolean } | { kind: "unset_setting"; subject: string }) {
+  const { settings } = await import("../api/sample/panel"), { changeSetting } = await import("../api/sample/settings"), { announce } = await import("../api/sample/state"), { value, standard, ignored } = settings().items.find((s) => s.id === op.subject)!;
+  await act(async () => { changeSetting({ ...op, seen: ignored ?? (standard ? null : value) } as never); announce("manage"); });
+}
+test("where somebody else did just what was meant there is nothing left to save", async () => {
+  await open("behaviour");
+  await press(button(row("Listen to voice notes"), "Back to the default: Listen to voice notes"));
+  expect(asks("Listen to voice notes")).toMatch(/^From On back to the default/);
+  await meanwhile({ kind: "unset_setting", subject: "speech.stt.enabled" });
+  await sees(() => expect([asks("Listen to voice notes"), holds("Listen to voice notes")]).toEqual([null, "Default"]));
+  await type(field("Quiet before she reflects"), "600");
+  await meanwhile({ kind: "set_setting", subject: "cognition.quiet_seconds", value: 700 });
+  await sees(() => expect(asks("Quiet before she reflects")).toMatch(/^Somebody else has set it to 700 seconds meanwhile\./));
+  await meanwhile({ kind: "set_setting", subject: "cognition.quiet_seconds", value: 600 });
+  await sees(() => expect([asks("Quiet before she reflects"), field("Quiet before she reflects").value]).toEqual([null, "600"]));
+});
+
+test("where a key is given is said by what was read: at that connection, on her own machine, or by whoever manages them", async () => {
+  await refuses({ reason: "no_credential", names: ["search.provider"] });
+  vi.resetModules();
+  await open("behaviour", { real: () => null });
+  await proven();
+  await choose("Search service", "Exa");
+  await save("Search service");
+  await sees(() => expect(alert("Search service")).toBe("She has no key for Exa yet, and couldn't start with it. The key is given on her own machine."));
+  expect(row("Search service").querySelector(".cp-ask a")).toBeNull();
+  const { whereKeys } = await import("./Connections"), read = { items: [{ id: "exa" }], data: {}, unserved: null } as never;
+  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa")])
+    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, "host", "others", null]);
+});
+
+test("what was read of her settings is on the page no more once the right to them is gone, though the page stays", async () => {
+  let all = true;
+  const { client } = await open("behaviour", { places: (every) => (all ? every : every.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x))) });
+  expect(row("Effort")).toBeDefined();
+  all = false;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect([main().querySelectorAll(".cp-sets > li, dl.told dt").length > 0 && row("Effort"), main().querySelector("h1")!.textContent, main().textContent!.includes("What she goes by")]).toEqual([undefined, "Behaviour", false]));
 });
 
 test("a setting is found by typing, and what was typed stands in the address", async () => {

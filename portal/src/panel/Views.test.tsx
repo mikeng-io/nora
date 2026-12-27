@@ -121,6 +121,18 @@ test("nothing is read for it before it is opened, and it names nothing that is n
   expect([read, beside.get()!.items.map((i) => i.name)]).toEqual([[], ["People", "Groups and rooms", "Health", "Book circle", "Next chapter"]]);
 });
 
+test("once the right to the settings is gone it never names one again, not for a moment", async () => {
+  let all = true;
+  const { client } = await open("overview", { places: (every) => (all ? every : every.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x))) }), beside = await reached(), names = () => (beside.get()?.items ?? []).map((i) => i.name);
+  await sees(() => expect(names()).toEqual(expect.arrayContaining(["Usage", "Effort", "talker-large"])));
+  const told: string[][] = [];
+  beside.subscribe(() => void told.push(names()));
+  all = false;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect(names()).not.toContain("Usage"));
+  expect(told.filter((some) => !some.includes("Usage") && (some.includes("Effort") || some.includes("talker-large")))).toEqual([]);
+});
+
 /* where there is nothing yet */
 
 test.each([

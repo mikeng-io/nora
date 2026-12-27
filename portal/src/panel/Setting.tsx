@@ -15,7 +15,7 @@ import { clock } from "../time";
 import { settle } from "../you/keyboard";
 import type { KeyOf } from "./Behaviour";
 import { useChange } from "./change";
-import { addressOfWay } from "./Connections";
+import type { KeyAt } from "./Connections";
 import { counted } from "./parts";
 import { p } from "./words";
 
@@ -54,7 +54,7 @@ const bounds = ({ least, most }: Pick<Setting, "least" | "most">) => (least !== 
 type Meant = { to: Value; typed: string; seen: Value | null; back?: boolean };
 
 /** One setting as its declaration draws it: what it does, its value with where that comes from, and the control that its kind asks for. Nothing counts before it was said what follows, and saved. */
-export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined }) {
+export function SettingRow({ setting, all, sought, keyAt, keyOf }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean; /** Where a key is given that Nora says she lacks. */ keyAt: (id: string | null) => KeyAt; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined }) {
   const words = declared(setting), { readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
   const [meant, setMeant] = useState<Meant | null>(null), [saved, setSaved] = useState(false);
   const called = (names: string[] = []) => listed(names.map((name) => { const one = all.find((s) => s.id === name); return one ? declared(one).name : name; }));
@@ -66,7 +66,8 @@ export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; 
     if (reason === "no_credential") {
       // Of a provider it is known whose key that is, for its name is what was chosen.
       const of = id.endsWith(".provider") && meant && !meant.back ? String(meant.to) : null;
-      return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} <Link className="cp-go" to={(of ? addressOfWay(id === "llm.provider" ? `models.${of}` : of) : "/panel/connections") as never}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></Link></>;
+      const at = keyAt(of && id === "llm.provider" ? `models.${of}` : of);
+      return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} {at === "host" ? p("set.keyAtHost") : at === "others" ? p("set.keyByOthers") : at && <Link className="cp-go" to={at.to as never}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></Link>}</>;
     }
     return undefined;
   }, true);
@@ -82,32 +83,35 @@ export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; 
   };
   const leave = () => { forget(); setMeant(null); };
   const fault = meant && !meant.back ? wrong(setting, meant.to, meant.typed) : null, meanwhile = !!meant && meant.seen !== now;
+  // Somebody else did just that, or an answer that never came was a yes: there is nothing left to save.
+  if (meanwhile && !busy && now === (meant.back ? null : meant.to)) setMeant(null);
+  const back = () => { forget(); setSaved(false); setMeant({ to: setting.default!, typed: String(setting.default), seen: now, back: true }); }, goesBack = !atHost && !meant && setting.default !== null;
   const save = async () => {
     if (!meant || fault || busy) return;
     const came = await ask(meant.back ? { kind: "unset_setting", subject: id, seen: now as Value } : { kind: "set_setting", subject: id, value: typeof meant.to === "string" ? meant.to.trim() : meant.to, seen: now });
     if (came?.outcome === "complete") { setMeant(null); setSaved(true); }
   };
-  const note = typeof setting.least === "number" || typeof setting.most === "number" ? bounds(setting) : null, less = meant ? isMore(setting, meant.to) : null, key = meant && meant.to !== value && meant.to ? keyOf?.(String(meant.to)) : undefined;
+  const note = typeof setting.least === "number" || typeof setting.most === "number" ? bounds(setting) : null, less = meant ? isMore(setting, meant.to) : null, /* What isn't taken holds nowhere, so taking it away changes nothing of how she is. */ drops = !!meant?.back && ignored !== null, key = meant && meant.to !== value && meant.to ? keyOf?.(String(meant.to)) : undefined;
   return (
     <li ref={row} data-setting={id} data-sought={sought || undefined} data-meant={!!meant || undefined}>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape" && meant && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); }}>
         <div className="cp-does"><b id={uid}>{words.name}</b><span className="small soft" id={`${uid}-does`}>{words.about}</span></div>
         <div className="cp-holds">
-          {atHost ? <strong>{value === null ? p("set.none") : valued(value, words)}</strong> : <Control setting={setting} words={words} value={meant?.to ?? value} {...(keyOf && { keyOf })} typed={meant?.typed ?? (value === null ? "" : String(value))} labelled={uid} described={`${uid}-does${fault ? ` ${uid}-fault` : ""}`} invalid={!!fault} onMean={means} />}
+          {atHost ? <strong>{value === null ? p("set.none") : valued(value, words)}</strong> : <Control setting={setting} words={words} value={meant?.to ?? value} {...(keyOf && { keyOf })} typed={meant?.typed ?? (value === null ? "" : String(value))} labelled={uid} described={`${uid}-does${fault ? ` ${uid}-fault` : ""}`} invalid={!!fault} held={busy} onMean={means} />}
           <span className="small soft">{atHost ? p("set.host") : standard || ignored !== null || !at ? (value === null ? p("set.none") : p("set.default")) : by ? p("set.by", { when: clock(at), name: nameOf(by) }) : p("set.at", { when: clock(at) })}</span>
-          {!atHost && !meant && setting.default !== null && (!standard || ignored !== null) && <Button type="button" variant="link" size="xs" onClick={() => { forget(); setSaved(false); setMeant({ to: setting.default!, typed: String(setting.default), seen: now, back: true }); }}>{p("set.back")}<span className="sr">{`: ${words.name}`}</span></Button>}
+          {goesBack && !standard && ignored === null && <Button type="button" variant="link" size="xs" onClick={back}>{p("set.back")}<span className="sr">{`: ${words.name}`}</span></Button>}
           <span role="status" className="small">{saved && !meant && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>}</span>
         </div>
-        {ignored !== null && <p className="small cp-later">{p("set.ignored", { value: valued(ignored, words), holds: value === null ? p("set.nothing") : valued(value, words) })}</p>}
+        {ignored !== null && <p className="small cp-later">{p("set.ignored", { value: valued(ignored, words), holds: value === null ? p("set.nothing") : valued(value, words) })}{goesBack && <> <Button type="button" variant="link" size="xs" onClick={back}>{p("set.drop")}<span className="sr">{`: ${words.name}`}</span></Button></>}</p>}
         {runs !== null && value !== null && !meant && <p className="small cp-later">{p("set.runs", { now: valued(runs, words), next: valued(value, words) })}</p>}
         {meant && (
           <div className="cp-ask swap">
             {fault ? <p id={`${uid}-fault`} role="alert" className="danger">{fault}{note && fault !== note ? ` ${note}.` : ""}</p> : (
               <p role="status">
                 {meanwhile && <b>{now === null ? p("set.meanwhileBack") : p("set.meanwhile", { now: valued(now, words) })} </b>}
-                {meant.back ? p("set.willBack", { from: valued(ignored ?? now ?? meant.to, words), to: valued(meant.to, words) }) : value === null || value === "" ? p("set.willFirst", { to: valued(meant.to, words) }) : p("set.will", { from: valued(value, words), to: valued(meant.to, words) })}
+                {drops ? p("set.willDrop", { value: valued(ignored, words), holds: valued(meant.to, words) }) : meant.back ? p("set.willBack", { from: valued(now ?? meant.to, words), to: valued(meant.to, words) }) : value === null || value === "" ? p("set.willFirst", { to: valued(meant.to, words) }) : p("set.will", { from: valued(value, words), to: valued(meant.to, words) })}
                 {less && more && <> <b>{p(`set.${less === "will" ? "more" : "may"}.${more}`)}</b></>}
-                {" "}<span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? "set.now" : "set.later")}</span>
+                {!drops && <> <span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? "set.now" : "set.later")}</span></>}
               </p>
             )}
             {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at && <> <Link className="cp-go" to={key.at as never}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</p>}
@@ -126,37 +130,37 @@ export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; 
 
 /** With more choices than this they are looked for by typing. */
 const MANY = 8;
-type Drawn = { setting: Setting; words: Declared; value: Value | null; typed: string; labelled: string; described: string; invalid: boolean; keyOf?: (name: string) => KeyOf | undefined; onMean: (to: Value, typed?: string) => void };
+type Drawn = { setting: Setting; words: Declared; value: Value | null; typed: string; labelled: string; described: string; invalid: boolean; /** Whether what was chosen is on its way, and nothing else can be meant until it has ended. */ held: boolean; keyOf?: (name: string) => KeyOf | undefined; onMean: (to: Value, typed?: string) => void };
 /** What a value is chosen or typed with, by nothing but the declaration. */
-function Control({ setting: { kind, choices, whole, most }, words, value, typed, labelled, described, invalid, keyOf, onMean }: Drawn): ReactNode {
+function Control({ setting: { kind, choices, whole, most }, words, value, typed, labelled, described, invalid, held, keyOf, onMean }: Drawn): ReactNode {
   const says = { "aria-labelledby": labelled, "aria-describedby": described, "aria-invalid": invalid || undefined };
-  if (kind === "flag") return <Switch nativeButton render={<button type="button" />} {...says} checked={value === true} onCheckedChange={(on) => onMean(on)} />;
+  if (kind === "flag") return <Switch nativeButton render={<button type="button" />} {...says} readOnly={held} checked={value === true} onCheckedChange={(on) => onMean(on)} />;
   if (kind === "number") {
-    const field = { ...says, inputMode: whole ? "numeric" as const : "decimal" as const, autoComplete: "off", value: typed, size: Math.max(2, typed.length, String(most ?? "").length) + 1, onChange: (e: { target: { value: string } }) => onMean(e.target.value.trim() ? Number(e.target.value.replace(",", ".")) : NaN, e.target.value) };
+    const field = { ...says, readOnly: held, inputMode: whole ? "numeric" as const : "decimal" as const, autoComplete: "off", value: typed, size: Math.max(2, typed.length, String(most ?? "").length) + 1, onChange: (e: { target: { value: string } }) => onMean(e.target.value.trim() ? Number(e.target.value.replace(",", ".")) : NaN, e.target.value) };
     return <InputGroup className="cp-count"><InputGroupInput {...field} />{words.unit && <InputGroupAddon align="inline-end">{words.unit}</InputGroupAddon>}</InputGroup>;
   }
-  if (!choices) return <Input className="cp-text" {...says} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => onMean(e.target.value, e.target.value)} />;
+  if (!choices) return <Input className="cp-text" {...says} readOnly={held} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => onMean(e.target.value, e.target.value)} />;
   const items = choices.map((c) => ({ value: c, label: words.choices[c] ?? c }));
   // What is set and is no choice any more is shown all the same.
   if (typeof value === "string" && value && !choices.includes(value)) items.unshift({ value, label: value });
   if (choices.length <= MANY) return (
-    <Select items={items} value={value as string | null} onValueChange={(to) => { if (to !== null) onMean(to); }}>
+    <Select items={items} readOnly={held} value={value as string | null} onValueChange={(to) => { if (to !== null) onMean(to); }}>
       <SelectTrigger {...says}><SelectValue placeholder={p("set.choose")} /></SelectTrigger>
       <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}{keyOf?.(i.value)?.how === "none" && <span className="small soft"> {p("set.withoutKey")}</span>}</SelectItem>)}</SelectContent>
     </Select>
   );
-  return <Sought items={items} value={value as string | null} says={says} onChoose={(to) => onMean(to)} />;
+  return <Sought items={items} value={value as string | null} says={says} held={held} onChoose={(to) => onMean(to)} />;
 }
 
 type Item = { value: string; label: string };
 /** A long list, looked through by typing. */
-function Sought({ items, value, says, onChoose }: { items: Item[]; value: string | null; says: object; onChoose: (to: string) => void }) {
+function Sought({ items, value, says, held, onChoose }: { items: Item[]; value: string | null; says: object; held: boolean; onChoose: (to: string) => void }) {
   const [typed, setTyped] = useState(""), [out, setOut] = useState(false), words = typed.trim();
   // One with a part that begins so stands before one that only has it somewhere: "tok" is Tokyo before it is Vostok.
   const begins = (i: Item) => i.label.toLowerCase().split(/[\s/_-]/).some((part) => part.startsWith(words.toLowerCase())), some = words ? [...items.filter(begins), ...items.filter((i) => !begins(i))] : items;
   const at = items.find((i) => i.value === value) ?? null;
   return (
-    <Combobox items={some} value={at} open={out} onOpenChange={(to: boolean) => setOut(to)} isItemEqualToValue={(a: Item, b: Item) => a.value === b.value} onInputValueChange={(to: string, { reason }: { reason: string }) => setTyped(reason === "input-change" ? to : "")} onValueChange={(to: Item | null) => { if (to) onChoose(to.value); }}
+    <Combobox items={some} readOnly={held} value={at} open={out} onOpenChange={(to: boolean) => setOut(to)} isItemEqualToValue={(a: Item, b: Item) => a.value === b.value} onInputValueChange={(to: string, { reason }: { reason: string }) => setTyped(reason === "input-change" ? to : "")} onValueChange={(to: Item | null) => { if (to) onChoose(to.value); }}
       filter={(item: Item, query: string) => item.value === query.trim() || `${item.label} ${item.value}`.toLowerCase().includes(query.trim().toLowerCase())} limit={60}>
       <ComboboxInput className="cp-seek" placeholder={p("set.finding")} {...says} showTrigger={false}
         // By itself it would empty the field, and what is set would seem to be gone.

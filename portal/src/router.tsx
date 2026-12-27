@@ -4,6 +4,7 @@ import { CirclePage } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
+import { forgetSecret } from "./gate/returned";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { choosingOf, useGallery } from "./pictures/data";
@@ -70,7 +71,8 @@ const handOn = createRoute({
 });
 /** What it asks for is invented, so outside the sample there is no such page. */
 const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: () => <><Opened /><Approve /></> });
-const setUp = createRoute({ getParentRoute: () => root, path: "/set-up", staticData: { called: "signin.go" }, loader: () => Begin.preload?.(), component: () => <><Opened /><Begin /></> });
+/** However it is left, the secret of its link does not outlast it. */
+const setUp = createRoute({ getParentRoute: () => root, path: "/set-up", staticData: { called: "signin.go" }, onLeave: forgetSecret, loader: () => Begin.preload?.(), component: () => <><Opened /><Begin /></> });
 const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <><Opened /><Legal page="privacy" /></> });
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <><Opened /><Legal page="terms" /></> });
 

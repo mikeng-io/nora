@@ -12,7 +12,7 @@ import { AddGroup } from "./AddRoom";
 import { useChange } from "./change";
 import { Connect } from "./Connection";
 import { useConnections } from "./connected";
-import { nameOfWay } from "./Connections";
+import { nameOfWay, whereKeys } from "./Connections";
 import type { PageName } from "./names";
 import { OwnAccount } from "./OwnAccount";
 import { onIt, type useSetup } from "./pages";
@@ -20,6 +20,7 @@ import { Choice, Head, Is, Stands } from "./parts";
 import { changes, whyNot } from "./registry";
 import { InRoom } from "./Room";
 import { SettingRow } from "./Setting";
+import { ifTheirs } from "./steady";
 import { p, pn } from "./words";
 
 type Told = Pick<ReturnType<typeof useSetup>, "setup" | "error">;
@@ -80,7 +81,7 @@ function Doing({ step: { id, state }, told, places, account }: { step: Step; tol
     account: () => (keys ? <Account told={told} /> : null),
     own_account: () => (account ? <OwnAccount /> : <p className="note"><span>{p("own.noAccount")} <Link className="cp-go" to={addressOf("account") as never}>{p("own.toAccount")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
     room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOf("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
-    answer: () => <Answer told={told} />,
+    answer: () => <Answer told={told} may={onIt(places, "manage_settings")} />,
   };
   const work = does[id]();
   return (
@@ -108,7 +109,7 @@ function One({ all, every, label }: { all: Connection[]; every: Connection[]; la
 
 /** A key first, and then the provider and the model that she is to think with. */
 function Model({ told }: { told: Told }) {
-  const { items } = useConnections(told), models = items.filter((c) => c.kind === "models"), ready = models.filter((c) => c.credential), [more, setMore] = useState(false);
+  const ways = useConnections(told), { items } = ways, models = items.filter((c) => c.kind === "models"), ready = models.filter((c) => c.credential), [more, setMore] = useState(false);
   const all = useQuery(panel.settings).data?.payload?.items ?? [], sets = all.filter((s) => s.id === "llm.provider" || s.id === "llm.model");
   const keyOf = (name: string) => { const way = models.find((c) => c.id === `models.${name}`); return way && !way.credential ? { how: "none" as const, at: null } : undefined; };
   return (
@@ -116,7 +117,7 @@ function Model({ told }: { told: Told }) {
       {!!ready.length && <ul className="cp-sets">{ready.map((c) => <li key={c.id} className="cp-have"><b>{nameOfWay(c)}</b><Stands state={c.state} /></li>)}</ul>}
       {(!ready.length || more) && <One all={models.filter((c) => !c.credential)} every={items} label={p("step.model.provider")} />}
       {!!ready.length && !more && models.length > ready.length && <div className="cp-another"><Button variant="link" size="sm" onClick={() => setMore(true)}>{p("step.model.another")}</Button></div>}
-      {!!ready.length && <><h3>{p("step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} {...(s.id === "llm.provider" && { keyOf })} />)}</ul></>}
+      {!!ready.length && <><h3>{p("step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} keyAt={whereKeys(ways, true)} {...(s.id === "llm.provider" && { keyOf })} />)}</ul></>}
     </>
   );
 }
@@ -131,15 +132,15 @@ const Inside = ({ unit }: { unit: Place }) => (
   <>
     <ol className="cp-how-to">
       <li>{p("step.room.1")}</li>
-      <li>{p("step.room.2")}<InRoom unit={unit} /></li>
+      {unit.words_inside && <li>{p("step.room.2")}<InRoom unit={unit} /></li>}
     </ol>
-    <p className="small soft">{p("step.room.3")} <Link className="cp-go" to={"/panel/rooms/new" as never}>{p("step.room.byId")}<ArrowRight className="i" aria-hidden="true" /></Link></p>
+    <p className="small soft">{p(unit.words_inside ? "step.room.3" : "step.room.next")} <Link className="cp-go" to={"/panel/rooms/new" as never}>{p("step.room.byId")}<ArrowRight className="i" aria-hidden="true" /></Link></p>
   </>
 );
 
 /** Written to her here or in any chat. A model that is read at a start alone is no use before that. */
-function Answer({ told: { setup } }: { told: Told }) {
-  const read = useQuery({ ...panel.settings, refetchOnMount: false }).data?.payload?.items ?? [], since = setup && Date.parse(setup.started_at ?? "");
+function Answer({ told: { setup }, may }: { told: Told; may: boolean }) {
+  const read = ifTheirs(may, useQuery({ ...panel.settings, refetchOnMount: false, enabled: may })).data?.payload?.items ?? [], since = setup && Date.parse(setup.started_at ?? "");
   const later = !!since && read.some((s) => (s.id === "llm.provider" || s.id === "llm.model") && s.applies === "next_start" && !!s.changed_at && Date.parse(s.changed_at) > since);
   return (
     <>

@@ -21,22 +21,32 @@ import "./panel.css";
 /** What is known of the link: still asked, what it opens, or why it opens nothing. `none`: there was no secret in the address. */
 type Link = { at: "asked" } | { at: "open"; name: string } | { at: Shut | "none" };
 
-/** For the first person of a new Nora, who is not signed in and has nothing to sign in with yet (docs/design/system/connections.md, Set-up from nothing). The link's secret is in this page's memory alone, and is used up only by the last step. */
+/** For the first person of a new Nora, who is not signed in and has nothing to sign in with yet (docs/design/system/connections.md, Set-up from nothing). The link's secret is in memory alone and used up only by the last step. It stays for as long as this page can still use it, and no longer. */
 export default function Begin() {
-  const [secret, setSecret] = useState(secretNow), [link, setLink] = useState<Link>({ at: secret ? "asked" : "none" }), box = useRef<HTMLDivElement>(null);
+  const [link, setLink] = useState<Link>(() => ({ at: secretNow() ? "asked" : "none" })), box = useRef<HTMLDivElement>(null);
   const [name, setName] = useState(""), [wrong, setWrong] = useState(false), [opened, setOpened] = useState<SetUpPasskey | null>(null), [busy, setBusy] = useState(false), [came, setCame] = useState<Without | "away" | null>(null);
   /** What the device made. It makes one only once, so where Nora did not answer the very same is sent again. */
   const [made, setMade] = useState<unknown>(null), id = useId(), { history } = useRouter(), waits = useGone();
-  useOnlyHere(!!secret && link.at === "open");
-  const shut = (it: Shut) => { setOpened(null); setMade(null); setLink({ at: it }); };
-  // Pasted into the address of this very page the link loads nothing anew.
-  useEffect(() => { const again = () => { if (takeSecret()) { setSecret(secretNow()); setOpened(null); setMade(null); setLink({ at: "asked" }); } }; addEventListener("hashchange", again); return () => removeEventListener("hashchange", again); }, []);
+  useOnlyHere(link.at === "open");
+  const anew = (at: Link & { at: Shut | "none" | "asked" }) => { setOpened(null); setMade(null); setCame(null); setLink(at); };
+  // Only where nobody could say whether it is good the same one is asked for again.
+  const shut = (at: Shut | "none") => { if (at !== "away") forgetSecret(); anew({ at }); };
   useEffect(() => {
+    // Pasted into the address of this very page the link loads nothing anew.
+    const again = () => { if (takeSecret()) anew({ at: "asked" }); };
+    // A browser may keep a page that was left, as it was, for whoever goes back to it.
+    const left = () => { if (secretNow()) shut("none"); };
+    addEventListener("hashchange", again);
+    addEventListener("pagehide", left);
+    return () => { removeEventListener("hashchange", again); removeEventListener("pagehide", left); };
+  }, []);
+  useEffect(() => {
+    const secret = secretNow();
     if (link.at !== "asked" || !secret) return;
     let left = false;
-    void openLink({ secret }).then((it) => { if (!left) setLink(typeof it === "string" ? { at: it } : { at: "open", name: it.name }); });
+    void openLink({ secret }).then((it) => { if (left) return; if (typeof it === "string") shut(it); else setLink({ at: "open", name: it.name }); });
     return () => { left = true; };
-  }, [link, secret]);
+  }, [link]);
   // Each step takes the place of the one before, and the keyboard goes along.
   const step = opened ? "passkey" : link.at, first = useRef(true);
   useEffect(() => { if (first.current || step === "asked") first.current = false; else settle(box.current?.querySelector<HTMLElement>("input, button") ?? box.current); }, [step]);
@@ -44,9 +54,11 @@ export default function Begin() {
   const goOn = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) { setWrong(true); return document.getElementById(id)?.focus(); }
+    const secret = secretNow();
+    if (!secret) return shut("none");
     setBusy(true);
     setCame(null);
-    const it = await askPasskey({ secret: secret!, name: name.trim() });
+    const it = await askPasskey({ secret, name: name.trim() });
     setBusy(false);
     if (typeof it !== "string") setOpened(it);
     else if (it === "away") setCame(it);
@@ -57,9 +69,11 @@ export default function Begin() {
     setCame(null);
     const gone = waits(), credential = made ?? await makePasskey(opened!.options, gone);
     if (gone.aborted) return;
+    const secret = secretNow();
+    if (!secret) { setBusy(false); return shut("none"); }
     if (typeof credential === "string") { setBusy(false); return setCame(credential as Without); }
     setMade(credential);
-    const it = await beginSession({ secret: secret!, ceremony: opened!.ceremony, credential });
+    const it = await beginSession({ secret, ceremony: opened!.ceremony, credential });
     setBusy(false);
     if (it === "away") return setCame(it);
     if (typeof it === "string") return shut(it);
@@ -93,7 +107,7 @@ export default function Begin() {
             <Came to={came} />
           </form>
         ) : <p className="note">{p(isSecureContext ? "begin.old" : "begin.https")}</p>}
-        <LegalLinks />
+        <LegalLinks apart />
       </div>
     </main>
   );

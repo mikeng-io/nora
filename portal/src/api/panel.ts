@@ -4,7 +4,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { calendarDay, dateOfDay } from "../time";
 import { api, read, Unavailable, Unserved, type Schemas } from "./client";
-import { answered, demo, sampled } from "./demo";
+import { answered, demo } from "./demo";
 import type { Person, Read, Whole } from "./proposed";
 
 
@@ -116,6 +116,8 @@ export type Registered = {
   own?: ("ambient" | "location_disclosure" | "tools")[] | null;
   /** Since when it waits for a sign from inside, and by whom it was added. `member_list`: whether its platform's member list can give the sign, or only somebody's word in the room. */
   waiting?: { since: string; by: Person; member_list: boolean } | null;
+  /** Of a group: whether words said inside a room put it there (docs/design/identity/administration.md). Missing: she takes none, so nobody is told to say them. */
+  words_inside?: boolean | null;
   /** Somebody took it away. It is `retired` too, and can be brought back. */
   removed?: boolean | null;
   /** The tool servers there are to choose from. Of the instance alone. */
@@ -281,11 +283,13 @@ export type Asked = SetSetting | UnsetSetting | GiveCredential | LinkAccount | S
   | AddUnit | AddRoom | ChangeResource | MoveResource | RemoveResource | RestoreResource | PutAside | AwaitAccount | ClaimAccount | SetPrice | UnsetPrice;
 
 type Sample = typeof import("./sample/panel");
+/** What answers in place of Nora. A build that asks her leaves it out whole, which it does by this alone: what another file says of it is known only once the files are gathered. */
+const sample = import.meta.env.VITE_NORA_DATA === "api" ? null : () => import("./sample/panel");
 async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
-  if (!sampled || demo.first.get()) throw new Unserved();
+  if (!sample || demo.first.get()) throw new Unserved();
   if (demo.offline.get()) throw new Unavailable();
   const got = await answered(async (): Promise<Read<T>> => {
-    const payload = give(await import("./sample/panel"));
+    const payload = give(await sample());
     return { outcome: payload ? "ok" : "nothing_found", when: new Date().toISOString(), payload };
   });
   if (got.outcome === "unavailable") throw new Unavailable(got.when);

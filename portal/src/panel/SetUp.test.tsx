@@ -138,6 +138,12 @@ test("a model that was chosen since she started is no use before the next start,
   await sees(() => expect(doing().textContent).toContain(later));
 });
 
+test("what the settings say of the next start is asked for only by whoever may see them", async () => {
+  await having({ answer: "open" });
+  const { client } = await open("set-up", { places: only("manage_credentials") });
+  expect([doing().textContent, client.getQueryState(["managed", "panel", "settings"])?.dataUpdatedAt ?? 0]).toEqual([expect.stringContaining("Write to Nora"), 0]);
+});
+
 /* one's own account */
 
 const CODE = ".cp-how-to input";
@@ -190,4 +196,24 @@ test("once the time is over the code is asked for no more", async () => {
   await writes();
   await sees(() => expect(doing().textContent).toContain("The time for it is over."));
   expect([doing().querySelector(CODE), button(doing(), "I'm about to write to her")?.disabled]).toEqual([null, false]);
+});
+
+test("an address that she gives for herself and that no browser opens safely is there to read", async () => {
+  const sample = await import("../api/sample/begin");
+  vi.doMock("../api/sample/begin", () => ({ ...sample, awaitAccount: () => ({ until: new Date(Date.now() + 600_000).toISOString(), reach: [{ platform: "telegram", account: "@nora", url: "javascript:alert(1)" }] }) }));
+  vi.resetModules();
+  await writes();
+  vi.doUnmock("../api/sample/begin");
+  const row = doing().querySelector(".cp-reach li")!;
+  expect([row.querySelector("a"), row.textContent]).toEqual([null, expect.stringContaining("so it leads nowhere: javascript:alert(1)")]);
+});
+
+test("where she takes no words said in a room the step leads to adding it by its id", async () => {
+  const sample = await import("../api/sample/registry");
+  vi.doMock("../api/sample/registry", () => ({ ...sample, registered: (all: Place[]) => sample.registered(all).map(({ words_inside: _, ...x }) => x) }));
+  vi.resetModules();
+  await having({ room: "open" });
+  await open("set-up");
+  vi.doUnmock("../api/sample/registry");
+  expect([doing().querySelector(".cp-say"), doing().textContent, doing().querySelector("a")!.getAttribute("href")]).toEqual([null, expect.stringContaining("Then tell Nora which room it is."), "/panel/rooms/new"]);
 });

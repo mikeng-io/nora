@@ -76,9 +76,9 @@ function Room({ units, mayAll, on }: { units: Place[]; mayAll: boolean; on: stri
   return (
     <div className="cp-new">
       {units.length > 1 && <Row id={`${id}-unit`} name={p("rooms.new.unit")}><Select items={units.map((u) => ({ value: u.id, label: nameOf(u) }))} value={unit.id} onValueChange={(v) => { if (v) { setTo(v); anew(); } }}><SelectTrigger id={`${id}-unit`} aria-labelledby={`${id}-unit-name`}><SelectValue /></SelectTrigger><SelectContent>{units.map((u) => <SelectItem key={u.id} value={u.id}>{nameOf(u)}</SelectItem>)}</SelectContent></Select></Row>}
-      <section className="cp-give"><h2>{p("rooms.new.inside")}</h2><p>{p("rooms.new.insideNote")}</p><InRoom unit={unit} /></section>
+      {unit.words_inside && <section className="cp-give"><h2>{p("rooms.new.inside")}</h2><p>{p("rooms.new.insideNote")}</p><InRoom unit={unit} /></section>}
       <form className="cp-give" onSubmit={(e) => void add(e)}>
-        <h2>{p("rooms.new.byId")}</h2>
+        <h2>{p(unit.words_inside ? "rooms.new.byId" : "rooms.new.byIdAlone")}</h2>
         <p>{p("rooms.new.byIdNote")}</p>
         <Row id={`${id}-on`} name={p("rooms.new.platform")}><Select items={platforms.map((x) => ({ value: x, label: platformName(x) }))} value={platform} onValueChange={(v) => { if (v) { setPlatform(v); anew(); } }}><SelectTrigger id={`${id}-on`} aria-labelledby={`${id}-on-name`}><SelectValue /></SelectTrigger><SelectContent>{platforms.map((x) => <SelectItem key={x} value={x}>{platformName(x)}</SelectItem>)}</SelectContent></Select></Row>
         {platform === "discord" && mayAll && <Row id={`${id}-what`} name={p("rooms.new.what")}><ToggleGroup aria-labelledby={`${id}-what-name`} value={[whole ? "space" : "room"]} onValueChange={([v]) => { if (v) { setServer(v === "space"); anew(); } }}><ToggleGroupItem value="room">{p("rooms.new.what.room")}</ToggleGroupItem><ToggleGroupItem value="space">{p("rooms.new.what.space")}</ToggleGroupItem></ToggleGroup></Row>}

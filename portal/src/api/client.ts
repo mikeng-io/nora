@@ -120,6 +120,9 @@ export function needsProof(error: unknown): Act | null {
   return why === "fresh_proof_required" ? { outcome: "denied", reason: "needs_proof", ...(step && { step }), ...(steps && { steps }), ...(reason === "set_up_at_host" && { atHost: true }) } : null;
 }
 
+/** Whether it is known how an operation ended. Until then the same is asked again as the very same one, and from then on as a new one: Nora would answer the same with what she wrote down of it. */
+export const known = (came: Act & { payload?: object }) => came.outcome !== "unavailable" || (came.payload as { outcome?: string } | undefined)?.outcome === "unavailable";
+
 /** What became of an operation, why, and what Nora says of it. Whatever has not ended may still have happened, so it is said as unanswered. */
 export async function acted<P extends object>(call: Promise<Answer<{ outcome: Schemas["OperationOutcome"]; payload?: P | null }>>): Promise<Act & { payload?: P }> {
   const { data, error, response } = await call;
@@ -128,8 +131,11 @@ export async function acted<P extends object>(call: Promise<Answer<{ outcome: Sc
   if (unproven) return unproven;
   // One she could not read was never taken, and the same again would not be either.
   const outcome = response.status === 400 || response.status === 413 ? "rejected" : data && ENDS[data.outcome];
-  // One that she has taken note of can be asked after by its id.
-  if (!outcome) return { outcome: "unavailable", ...(data?.outcome === "pending" && data.payload && { payload: data.payload }) };
+  if (!outcome) {
+    // One that she has taken note of can be asked after by its id. And where what she wrote down of it says that it was not attempted, that is how it ended (`known`).
+    const payload = (data ?? (error as { payload?: P | null } | undefined))?.payload;
+    return { outcome: "unavailable", ...(payload && (data?.outcome === "pending" || (payload as { outcome?: string }).outcome === "unavailable") && { payload }) };
+  }
   const payload = data?.payload, reason = (payload as { reason?: string | null } | null | undefined)?.reason;
   return { outcome, ...(reason && { reason }), ...(payload && { payload }) };
 }

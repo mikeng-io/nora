@@ -39,7 +39,7 @@ function back(): Returned | null {
 /** Whether what somebody wanted to do ended when they left for a platform. The page that they come back to says so, and does nothing by itself. */
 export const undone = store(false);
 
-/** The secret of the link that a new Nora is set up by. It stands behind the `#`, which no server is sent, and it leaves the address in the same way. */
+/** The secret of the link that a new Nora is set up by. It stands behind the `#`, which no server is sent, and it leaves the address in the same way. This is the only place that has it, so whoever uses this tab next finds nothing once it is forgotten here. */
 let secret: string | null = null;
 export function takeSecret() {
   const { pathname, hash } = location;
@@ -49,7 +49,7 @@ export function takeSecret() {
   return true;
 }
 takeSecret();
-/** That one, until it was used. */
+/** That one, until it was used, was refused, or its page was left. */
 export const secretNow = () => secret;
 export const forgetSecret = () => { secret = null; };
 

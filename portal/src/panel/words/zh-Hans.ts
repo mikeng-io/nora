@@ -737,8 +737,8 @@ export const hans: Said = {
   "step.account.which": "聊天服务",
   "step.room.1": "像添加其他人一样，把她的账户加入群聊。",
   "step.room.2": "然后在那里写：",
-  "step.room.3": "你知道它的 ID 吗？",
-  "step.room.byId": "用 ID 添加",
+  "step.room.3": "你知道它的识别码吗？",
+  "step.room.byId": "用识别码添加",
   "step.room.noGroup": "聊天室属于群组，而现在还没有群组。",
   "step.room.toGroup": "为群组命名",
   "step.answer.how": "随便问她一件事，在这里或在她认得你的聊天软件都可以。她回答之后，这页会知道。",
@@ -896,4 +896,19 @@ export const hans: Said = {
   "lede.rooms": "她服务的群组，以及她在每个聊天室做什么。",
 
   "set.openList": "打开列表",
+
+  "rooms.meanwhile": "期间有其他人更改了这些。",
+  "rooms.meanwhileElse": "期间有其他人更改了这里的其他设置，现在显示的是现状。",
+  "rooms.meanwhileNow": "“{what}”现在是“{now}”。",
+  "rooms.why.first": "因为有其他人先更改了，所以没有保存。",
+
+  "con.unsafe": "这个网址不能安全打开，所以没有链接：{address}",
+  "set.drop": "移除它",
+  "set.willDrop": "“{value}”会被移除，继续使用现在的“{holds}”。",
+  "set.keyAtHost": "密钥要在她的主机上提供。",
+  "set.keyByOthers": "管理她账户和密钥的人可以提供。",
+  "rooms.new.byIdAlone": "使用识别码",
+  "rooms.waitsListAlone": "当 {platform} 的成员名单显示添加的人在里面时，她就会自行加入。",
+  "rooms.waitsUnheard": "这个确认是有人在聊天室内说的一句话，但这个 Nora 还不能接收。在此之前，它会继续等待。",
+  "step.room.next": "然后告诉 Nora 是哪个聊天室。",
 };

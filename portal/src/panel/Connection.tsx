@@ -7,10 +7,12 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { begin, lookAt, type Begins } from "../api/change";
 import { SignedOut } from "../api/client";
 import type { Connecting, Connection as Way, Lack } from "../api/panel";
+import { leaving } from "../gate/Provider";
 import { parts } from "../i18n";
 import { Code, LinkAgain } from "../manage/LinkAgain";
 import { makeKey, openCode } from "../manage/sealed";
 import { useOnlyHere } from "../shell/onlyHere";
+import { secure } from "../shell/secure";
 import { withProof } from "../shell/proof";
 import { sentences } from "../status/words";
 import { Held } from "../threads/ReadNotice";
@@ -20,7 +22,7 @@ import { useChange } from "./change";
 import { useConnections } from "./connected";
 import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut } from "./Connections";
 import { answers } from "./how";
-import { Facts, Head, needs, Stands } from "./parts";
+import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { p } from "./words";
 
@@ -33,7 +35,7 @@ export function Connection({ told, id }: { told: Parameters<typeof useConnection
 const Back = () => <Link to={"/panel/connections" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.connections")}</Link>;
 
 /** One that this page asked for. `key`: what opens its code, held by this page alone. */
-type Own = { id: string; key?: CryptoKey };
+type Own = { id: string; key?: CryptoKey; /** Where she would have somebody sign in, which no browser should open. */ unsafe?: string };
 function One({ way, all }: { way: Way; all: Way[] }) {
   const { state, kind, account, since, last_written_at: last } = way;
   const facts: [string, ReactNode][] = [
@@ -114,7 +116,7 @@ function useBegin({ onBegun, onSaid }: Pick<Beginning, "onBegun" | "onSaid">) {
     });
     const is = came as Connecting | null;
     if (is?.outcome === "rejected") onSaid(is);
-    else if (is) onBegun({ id, ...(key && { key }) });
+    else if (is) onBegun({ id, ...(key && { key }), ...(is.url && !secure(is.url) && { unsafe: is.url }) });
     return is;
   };
   return { go, busy, failure };
@@ -164,7 +166,7 @@ function Elsewhere({ way, onLeave, onBegun, onSaid }: Beginning) {
   const start = async () => {
     if (scan) { const { own, key } = await makeKey(); return void (await go({ kind: "link_account", subject: way.id, key, revision: way.revision }, own)); }
     const url = (await go({ kind: "sign_in_there", subject: way.id, revision: way.revision }))?.url;
-    if (url && /^https?:/.test(url)) { setAway(true); location.assign(url); }
+    if (url && secure(url)) { setAway(true); leaving.to(url); }
   };
   return (
     <div className="cp-give">
@@ -207,6 +209,7 @@ function Making({ id, own, way, onEnd }: { id: string; own: Own | null; way: Way
       {state === "showing" && rows && !error && <Code rows={rows} label={p("con.code", { name })} />}
       {answered && <p>{p("con.meant", { name })}</p>}
       {way.credential && way.state === "connected" && !answered && <p className="small soft">{p("con.meanwhile")}</p>}
+      {own?.unsafe && <p className="small danger cp-raw" role="alert">{p("con.unsafe", { address: own.unsafe })}</p>}
       {says}
       <div>
         {answered && <Button disabled={busy} onClick={() => void ask({ kind: "accept_account", subject: way.id, trying: id, account: is.account! })}>{p("con.yes")}</Button>}
@@ -231,6 +234,6 @@ function Ended({ how: { outcome, reason, account }, way }: { how: Connecting; wa
 const Lacking = ({ lacks, name }: { lacks: Lack[]; name: string }) => (
   <section className="blk">
     <h2>{p("con.lacks", { name })}</h2>
-    <ul className="cp-acts">{lacks.map(({ what, url }) => <Act key={what} name={p(`con.lacks.${what}`)} note={p(`con.lacks.${what}Note`, { name })}>{url && <a className="cp-go" href={url} target="_blank" rel="noreferrer">{p(what === "invite" ? "con.lacks.inviteGo" : "con.lacks.go", { name })}<ArrowUpRight className="i" aria-hidden="true" /></a>}</Act>)}</ul>
+    <ul className="cp-acts">{lacks.map(({ what, url }) => <Act key={what} name={p(`con.lacks.${what}`)} note={p(`con.lacks.${what}Note`, { name })}>{url && <ToService address={url}>{p(what === "invite" ? "con.lacks.inviteGo" : "con.lacks.go", { name })}</ToService>}</Act>)}</ul>
   </section>
 );

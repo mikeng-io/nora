@@ -68,12 +68,21 @@ test("an address of something that is on no record says so", async () => {
   }
 });
 
-test("a Nora without a route for one tells what the list told, and says what she can't; whoever was only sent the address is told that too", async () => {
-  const { client } = await open("activity", { item: "pass-0-0", real });
-  expect([main().textContent!.includes("What she did can't be shown here yet."), main().querySelector(".told")]).toEqual([true, null]);
-  const { panel } = await import("../api/panel");
-  await client.prefetchInfiniteQuery(panel.passes({}));
-  await client.invalidateQueries({ queryKey: ["managed", "panel", "pass"] });
+test("a Nora without a route for one tells what the list tells of it, also to whoever comes to its address first, and says what she can't", async () => {
+  await open("activity", { item: "pass-0-0", real });
   await sees(() => expect(head()).toEqual(["Answer", expect.stringContaining("Friends"), "Sent"]));
   expect([facts()["Woken by"], facts().Cost, steps(), main().querySelector(".unserved")!.textContent]).toEqual(["A message to her", undefined, [], expect.stringContaining("What it did one after the other can't be shown here yet.")]);
+  await gone();
+  await open("activity", { item: "change-c1", real });
+  await sees(() => expect(head()[0]).toContain("Effort"));
+});
+
+test("what doesn't stand first in that list either can't be shown by such a Nora, and that is said only once it was looked for", async () => {
+  const seen: string[] = [], watch = new MutationObserver(() => void seen.push(document.querySelector("main")?.textContent ?? ""));
+  let looked = 0;
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  await open("activity", { item: "pass-nothing", real: (url) => { if (url.pathname === "/v1/management/passes") looked = seen.length; return null; } });
+  await sees(() => expect(main().textContent).toContain("What she did can't be shown here yet."));
+  watch.disconnect();
+  expect([looked > 0, seen.slice(0, looked).some((text) => text.includes("can't be shown here yet"))]).toEqual([true, false]);
 });

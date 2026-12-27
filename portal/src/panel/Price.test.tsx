@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { act } from "react";
+import { expect, test, vi } from "vitest";
 import type { Rates } from "../api/panel";
 import { button, figureOf, gone, main, open, press, proven, sees, type } from "./inTest";
 
@@ -133,4 +134,42 @@ test("a Nora who serves no prices says so, and offers no change of any", async (
   await gone();
   await open("usage", { item: "talker-large", real: () => null });
   expect([main().querySelector("form"), main().textContent]).toEqual([null, expect.stringContaining("What the models cost can't be shown here yet.")]);
+});
+
+/** What was sent of prices, with the first of them answered so. */
+async function first(answer: "lost" | "undone") {
+  const { api } = await import("../api/client"), sends = api.POST as never as (path: string, init: object) => unknown, sent: { id: string; valid_from: string }[] = [];
+  vi.spyOn(api, "POST").mockImplementation(((path: string, init: { body: { id: string; valid_from: string } }) => {
+    if (path !== "/v1/management/operations") return sends(path, init);
+    sent.push(init.body);
+    if (sent.length > 1) return sends(path, init);
+    return answer === "lost" ? Promise.reject(new TypeError("no line")) : Promise.resolve({ error: { outcome: "unavailable", payload: { id: init.body.id, outcome: "unavailable" } }, response: new Response(null, { status: 503 }) });
+  }) as never);
+  return sent;
+}
+test.each([["lost", true], ["undone", false]] as const)("a price asked for again after an answer that was %s is the very same one, from the same moment on: %s", async (answer, same) => {
+  await open("usage", { item: "talker-large" });
+  await proven();
+  const sent = await first(answer);
+  await press(radio("Nothing, for a flat plan"));
+  await save();
+  await sees(() => expect(main().querySelector(".cp-ask [role=alert]")).not.toBeNull());
+  await new Promise((go) => setTimeout(go, 20));
+  await save();
+  await saved();
+  expect([sent.length, sent[0]!.id === sent[1]!.id, sent[0]!.valid_from === sent[1]!.valid_from]).toEqual([2, same, same]);
+});
+
+test("while a price is on its way its fields are held, and where somebody else set the very same there is nothing left to save", async () => {
+  await proven();
+  await open("usage", { item: "looker-1" });
+  await press(radio("Nothing, for a flat plan"));
+  (await import("../api/demo")).demo.next.set("slow");
+  await save();
+  await vi.waitFor(() => expect(main().querySelector(".cp-noted")).not.toBeNull(), { timeout: 4_000, interval: 10 });
+  expect(main().querySelector("[role=radiogroup]")!.getAttribute("aria-readonly")).toBe("true");
+  await saved();
+  await press(radio("Every call on record"));
+  await act(async () => { (await sample()).changePrice({ kind: "set_price", subject: "looker-1", price: usd("0", "0", "0"), valid_from: null, revision: (await held("looker-1")).revision }); (await import("../api/sample/state")).announce("manage"); });
+  await sees(() => expect([says(), chosen()]).toEqual([undefined, ["Nothing, for a flat plan", "Every call on record"]]));
 });

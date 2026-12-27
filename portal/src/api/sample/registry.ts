@@ -37,7 +37,7 @@ export function registered(places: Place[]): Place[] {
   return places.map((p) => {
     const { waiting: _, ...rest } = p;
     if (!managesRooms(p) || p.kind === "instance") return p;
-    return { ...rest, ...(p.waiting && { waiting: p.waiting }), revision: revisionOf(p.id), ...((p.kind === "unit" || labels.has(p.id)) && { label: labels.get(p.id) ?? p.name }), ...(isServer(p) && { server: serverOf(p.id) }), ...(isServer(one(p.parent)) && { own: ownOf(p) }) };
+    return { ...rest, ...(p.waiting && { waiting: p.waiting }), revision: revisionOf(p.id), ...((p.kind === "unit" || labels.has(p.id)) && { label: labels.get(p.id) ?? p.name }), ...(p.kind === "unit" && { words_inside: true }), ...(isServer(p) && { server: serverOf(p.id) }), ...(isServer(one(p.parent)) && { own: ownOf(p) }) };
   });
 }
 
@@ -104,7 +104,10 @@ function first(subject: string, revision: string): Place | ResourceChanged {
 }
 const isPlace = (x: Place | ResourceChanged): x is Place => "kind" in x;
 
+/** What somebody else makes of the very same things, who is first. */
+const otherwise = (set: ChangeResource["set"]) => Object.fromEntries(Object.entries(set).map(([key, to]) => [key, key === "name" || key === "purpose" ? "What Theo wrote" : Array.isArray(to) ? to.slice(1) : !to]));
 export function changeResource({ subject, revision, set }: ChangeResource): ResourceChanged {
+  if (befalls("first")) changeResource({ kind: "change_resource", subject, revision: revisionOf(subject), set: otherwise(set) });
   const at = first(subject, revision);
   if (!isPlace(at)) return at;
   if (at.retired) return refuse("not_allowed");

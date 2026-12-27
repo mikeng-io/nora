@@ -895,4 +895,19 @@ export const en = {
   "lede.rooms": "The groups she is there for, and what she does in each of their rooms.",
 
   "set.openList": "Open the list",
+
+  "rooms.meanwhile": "Somebody else changed this meanwhile.",
+  "rooms.meanwhileElse": "Somebody else changed something else here meanwhile. It is shown as it is now.",
+  "rooms.meanwhileNow": "“{what}” is “{now}” now.",
+  "rooms.why.first": "Nothing was saved, for somebody else was first.",
+
+  "con.unsafe": "This isn't an address that a browser opens safely, so it leads nowhere: {address}",
+  "set.drop": "Take it away",
+  "set.willDrop": "“{value}” is taken away. {holds} holds, as it does now.",
+  "set.keyAtHost": "The key is given on her own machine.",
+  "set.keyByOthers": "Whoever manages her accounts and keys can give her one.",
+  "rooms.new.byIdAlone": "By its id",
+  "rooms.waitsListAlone": "She takes part by herself once the member list of {platform} shows whoever added it.",
+  "rooms.waitsUnheard": "The sign is a sentence that somebody says in the room, and this Nora can't take it yet. Until she can, it goes on waiting.",
+  "step.room.next": "Then tell Nora which room it is.",
 };

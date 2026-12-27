@@ -239,6 +239,28 @@ test("what the service must still allow is told with the way to it", async () =>
   expect(lacking).toEqual([["She is in no server yet", "https://discord.example/invite"], ["She can't read what is written", undefined]]);
 });
 
+const BAD = "javascript:alert(1)//https://discord.example";
+test.each([BAD, "http://discord.example/invite", "//discord.example", "not an address"])("an address of a service that no browser opens safely is there to read and leads nowhere: %s", async (url) => {
+  await having("discord", { lacks: [{ what: "invite", url }] });
+  await one("discord");
+  const lacking = main().querySelector("section .cp-acts li")!;
+  expect([lacking.querySelector("a"), lacking.textContent]).toEqual([null, expect.stringContaining(`This isn't an address that a browser opens safely, so it leads nowhere: ${url}`)]);
+});
+
+test("nobody is sent to sign in at an address that a browser doesn't open safely", async () => {
+  await having("threads", { way: "sign_in", kind: "positions", offers: ["connect"], state: "not_set_up" });
+  const sample = await import("../api/sample/connections");
+  vi.doMock("../api/sample/connections", () => ({ ...sample, beginConnecting: (...asked: Parameters<typeof sample.beginConnecting>) => ({ ...sample.beginConnecting(...asked), url: BAD }) }));
+  vi.resetModules();
+  await one("threads");
+  vi.doUnmock("../api/sample/connections");
+  const went = vi.spyOn((await import("../gate/Provider")).leaving, "to").mockImplementation(() => {});
+  await proven();
+  await press([...main().querySelectorAll("button")].find((b) => b.textContent!.startsWith("Go to")));
+  await sees(() => expect(main().querySelector("[role=alert]")?.textContent).toBe(`This isn't an address that a browser opens safely, so it leads nowhere: ${BAD}`));
+  expect(went).not.toHaveBeenCalled();
+});
+
 test("a key that was only not turned away is not said to work, and what nothing uses yet leads to where it is chosen", async () => {
   await one("models.anthropic");
   await give("a-key");

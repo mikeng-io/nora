@@ -21,6 +21,11 @@ export const nameOfWay = ({ id, kind, name }: Pick<Connection, "id" | "kind" | "
 export const purposeOf = ({ kind }: Pick<Connection, "kind">) => p(FOR[kind][0]);
 /** Where one is by itself. */
 export const addressOfWay = (id: string) => `/panel/connections/${id}`;
+/** Where she is given a key that she lacks: at an address here, on her own machine, or by whoever manages her accounts and keys. Null where that can't be told. */
+export type KeyAt = { to: string } | "host" | "others" | null;
+/** That, of one service or, with null, of whichever it is: only a connection that was read has a page. `may`: whether they are theirs to see. */
+export const whereKeys = ({ items, data, unserved }: ReturnType<typeof useConnections>, may: boolean) => (id: string | null): KeyAt =>
+  !may ? "others" : unserved ? "host" : !data ? null : id === null ? { to: "/panel/connections" } : items.some((c) => c.id === id) ? { to: addressOfWay(id) } : "host";
 
 /** What is wrong with one that needs somebody. */
 export const whyOut = ({ kind, state }: Pick<Connection, "kind" | "state">) => p(state === "waiting" ? "con.waits" : state === "no_key" ? "con.noKey" : kind === "chat" ? "ways.out" : "ways.refused");

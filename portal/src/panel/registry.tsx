@@ -1,6 +1,7 @@
 import { useRef, useState, type RefObject } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@portal/ui/alert-dialog";
 import type { Came, Registry } from "../api/change";
+import { known } from "../api/client";
 import { managesRooms, type Place } from "../api/managed";
 import type { Effects, Shared } from "../api/panel";
 import { listed, t } from "../i18n";
@@ -17,20 +18,20 @@ export const changes = (place: Place | undefined): boolean => managesRooms(place
 /** Why there is nothing to change on one. */
 export const whyNot = (place: Place) => p(managesRooms(place) ? "rooms.atHost" : "rooms.notYours");
 
-/** Changes a group, a server or a room. Where that does more than was asked for Nora says so first and changes nothing: `back` is what she said, and `mean` tells her that just this is meant all the same. */
+/** Changes a group, a server or a room. Where that does more than was asked for Nora says so first and changes nothing: `back` is what she said, and `mean` tells her that just this is meant all the same. `drafts`: it is a form that keeps what is meant, and says itself what somebody else made of it meanwhile. */
 export function useRegistry(drafts = false) {
   const [back, setBack] = useState<{ asked: Registry; effects: Effects; /** Whether these are others than those that somebody said yes to. */ anew: boolean } | null>(null), last = useRef<{ what: string; id: string } | null>(null);
-  const { ask: change, busy, says, forget } = useChange(({ reason }) => (reason === "unconfirmed" ? null : `rooms.why.${reason}` in en ? p(`rooms.why.${reason}` as Word) : undefined), drafts);
+  const { ask: change, busy, noted, says, forget } = useChange(({ reason }) => (reason === "unconfirmed" ? null : drafts && reason === "stale_revision" ? p("rooms.why.first") : `rooms.why.${reason}` in en ? p(`rooms.why.${reason}` as Word) : undefined), drafts);
   const ask = async (asked: Registry): Promise<Came | null> => {
     const what = JSON.stringify({ ...asked, confirmed: undefined });
     // The same asked again is the same one until it was answered for good.
     if (last.current?.what !== what) last.current = { what, id: crypto.randomUUID() };
     const came = await change(asked, last.current.id), { effects } = came?.payload ?? {}, open = came?.reason === "unconfirmed";
     setBack(open && effects ? { asked, effects, anew: "confirmed" in asked } : null);
-    if (came && came.outcome !== "unavailable" && !open) last.current = null;
+    if (came && known(came) && !open) last.current = null;
     return came;
   };
-  return { ask, busy, says, forget, back, mean: () => (back ? ask({ ...back.asked, confirmed: back.effects.digest } as Registry) : Promise.resolve(null)), leave: () => { last.current = null; setBack(null); } };
+  return { ask, busy, noted, says, forget, back, mean: () => (back ? ask({ ...back.asked, confirmed: back.effects.digest } as Registry) : Promise.resolve(null)), leave: () => { last.current = null; setBack(null); } };
 }
 
 /** What is given on a group for all that is in it, in the words of People. */

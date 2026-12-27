@@ -22,6 +22,7 @@
 .cp-menu > div:first-child { margin-top: 8px; }
 
 /* what is worth going to, beside what is said */
+.cp-raw { overflow-wrap: anywhere; }
 .cp-go { display: inline-flex; align-items: center; gap: 6px; color: var(--copper-t); font-weight: 500; font-size: 14px; white-space: nowrap; }
 .cp-go .i { width: 15px; height: 15px; transition: translate .16s var(--in); }
 .cp-go:hover { text-decoration: underline; text-underline-offset: 4px; } .cp-go:hover .i { translate: 3px; }

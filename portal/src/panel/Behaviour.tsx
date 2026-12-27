@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { useDeferredValue } from "react";
+import { useDeferredValue, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Switch } from "@portal/ui/switch";
 import { Unserved, type Schemas } from "../api/client";
@@ -12,11 +12,12 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
 import { useConnections } from "./connected";
-import { addressOfWay } from "./Connections";
+import { addressOfWay, whereKeys } from "./Connections";
 import { Facts, Head } from "./parts";
 import type { useSetup } from "./pages";
 import { declared, SettingRow } from "./Setting";
 import { Finds } from "./sort";
+import { ifTheirs } from "./steady";
 import { useView } from "./view";
 import { p, pn } from "./words";
 
@@ -30,10 +31,19 @@ export function meant(setting: Setting, words: string): boolean {
 /** How a value of a provider stands, where one is chosen: undefined where there is nothing to say of it. */
 export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
 
+/** Something under a heading, with about how many rows it has. */
+type Group = [rows: number, is: ReactNode];
+/** Those that have something in it on two sides of about the same height, in their order: one side is read to its end, and then the other. By its rows alone, for what is opened in one must push none to the other side. */
+export function sides(groups: Group[]): [Group[], Group[]] {
+  // A heading is as high as half a row.
+  const some = groups.filter(([rows]) => rows > 0), high = (all: Group[]) => all.reduce((sum, [rows]) => sum + rows + 0.5, 0), parted = some.map((_, i): [Group[], Group[]] => [some.slice(0, i + 1), some.slice(i + 1)]);
+  return parted.reduce((best, now) => (Math.max(...now.map(high)) < Math.max(...best.map(high)) ? now : best), [some, []]);
+}
+
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `may`: whether her settings are for them to see, and `accounts`, whether her connections are. */
 export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; may: boolean; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
-  const read = useQuery({ ...panel.settings, enabled: may }), layers = useQuery({ ...panel.layers, enabled: may }), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
+  const read = ifTheirs(may, useQuery({ ...panel.settings, enabled: may })), layers = ifTheirs(may, useQuery({ ...panel.layers, enabled: may })), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
   const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
@@ -41,10 +51,18 @@ export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType
     if (!way) return accounts ? undefined : { how: "untold", at: null };
     return !way.credential ? { how: "none", at: addressOfWay(way.id) } : way.state === "paused" ? { how: "paused", at: addressOfWay(way.id) } : undefined;
   };
-  const area = (of: Setting["area"]) => {
+  const area = (of: Setting["area"]): Group => {
     const some = found.filter((s) => s.area === of);
-    return some.length > 0 && <section><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>;
+    return [some.length, <section key={of}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>];
   };
+  const goesBy = may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved)));
+  const groups: Group[] = [
+    [sought ? 0 : setup ? setup.features.length : 1, <section key="features"><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>],
+    [modelsAlone && setup?.models.length ? 1 : 0, <section key="models"><h2>{t("manage.nora.models")}</h2><Facts all={setup?.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name]) ?? []} /></section>],
+    [may && !read.error && !read.data ? 6 : 0, <Held key="read" read={read} what={p("read.settings")} many={6}>{() => null}</Held>],
+    area("thinks"), area("does"), area("speaks"), area("keeps"),
+    [!sought && goesBy ? 1 : 0, <section key="doctrine"><h2>{p("area.doctrine")}</h2><GoesBy read={layers} /></section>],
+  ];
   return (
     <>
       <Head title={p("page.behaviour")} lede={p("lede.behaviour")} />
@@ -54,19 +72,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType
       {waits > 0 && !sought && <p className="note" role="status"><span><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</span></p>}
       {untold && !sought && <p className="note" role="status">{p("set.runsUntold")}</p>}
       {all.length > 0 && !found.length && <div className="cp-empty"><p>{p("find.none")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
-      {/* Each part keeps its side, for what is asked in one would else push the next to the other. */}
-      <div className="cp-sides">
-        <div>
-          {!sought && (!setup || setup.features.length > 0) && <section><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>}
-          {modelsAlone && setup && setup.models.length > 0 && <section><h2>{t("manage.nora.models")}</h2><Facts all={setup.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name])} /></section>}
-          {may && !read.error && !read.data && <Held read={read} what={p("read.settings")} many={6}>{() => null}</Held>}
-          {area("thinks")}{area("does")}
-        </div>
-        <div>
-          {area("speaks")}{area("keeps")}
-          {!sought && may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved))) && <section><h2>{p("area.doctrine")}</h2><GoesBy read={layers} /></section>}
-        </div>
-      </div>
+      <div className="cp-sides">{sides(groups).map((some, i) => <div key={i}>{some.map(([, is]) => is)}</div>)}</div>
       {!setup && <ReadNotice error={error} what={t("read.setup")} />}
       <ReadNotice error={read.error} what={p("read.settings")} shownAt={read.data && read.dataUpdatedAt} />
     </>

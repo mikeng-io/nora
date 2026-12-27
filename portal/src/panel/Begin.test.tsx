@@ -1,5 +1,5 @@
 // The page behind the link that a new Nora is set up by: its secret stays in the page alone, and is used up by the last step only.
-import { act } from "react";
+import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -41,13 +41,13 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-/** Loads the app at an address, in the order that main.tsx does. */
-async function load(to = `/set-up#${SECRET}`) {
+/** Loads the app at an address, in the order that main.tsx does. `twice`: with every effect ended and begun anew at first, as React does it while somebody works on the app. */
+async function load(to = `/set-up#${SECRET}`, twice = false) {
   history.pushState(null, "", to);
   await import("../start");
   const at = location.pathname + location.search + location.hash;
-  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./Begin")]);
-  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const [{ router }, { newCache }, { QueryClientProvider }, { RouterProvider }] = await Promise.all([import("../router"), import("../api/cache"), import("@tanstack/react-query"), import("@tanstack/react-router"), import("./Begin")]), app = <QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>;
+  await act(async () => (root = createRoot(box)).render(twice ? <StrictMode>{app}</StrictMode> : app));
   return at;
 }
 const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 6_000 });
@@ -161,4 +161,70 @@ test.each([[true, "Open the link in another one."], [false, "https"]])("a browse
   await load();
   await sees(() => expect(box.querySelector(".box .note")?.textContent).toContain(why));
   expect(field()).toBeNull();
+});
+
+const kept = async () => (await import("../gate/returned")).secretNow();
+const go = async (to: "/privacy" | "/sign-in" | "/set-up") => { const { router } = await import("../router"); await act(async () => router.navigate({ to })); };
+const NOTHING = "Open the whole link that was printed when Nora was installed";
+test.each<[string, () => Promise<unknown>, () => Promise<unknown>]>([
+  ["by a way to another page", () => go("/privacy"), () => go("/set-up")],
+  ["for the sign-in", () => go("/sign-in"), () => go("/set-up")],
+  ["with Back", () => act(async () => history.back()), () => act(async () => history.forward())],
+])("whoever comes to the page after it was left %s finds nothing of the link there", async (_how, leave, back) => {
+  history.pushState(null, "", "/terms");
+  await load();
+  await called("Ines");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await leave();
+  await sees(() => expect([location.pathname === "/set-up", box.querySelector(".cp-begin")]).toEqual([false, null]));
+  expect(await kept()).toBeNull();
+  await back();
+  await sees(() => expect(says()).toContain(NOTHING));
+  expect([location.pathname, field(), button("Make my passkey"), asked.map((a) => a.path)]).toEqual(["/set-up", null, undefined, ["set-up", "set-up-passkey"]]);
+});
+
+test("a page that the browser kept as it was left has nothing of the link either", async () => {
+  await load();
+  await called("Ines");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await act(async () => dispatchEvent(new Event("pagehide")));
+  expect([says().includes(NOTHING), button("Make my passkey"), await kept(), asked.length]).toEqual([true, undefined, null, 2]);
+});
+
+test.each<[string, Reply, string | null]>([
+  ["is forgotten where the link was refused", [401], null], ["is forgotten where this Nora has no such page", [404, { error: "not_found" }], null], ["stays where nobody could say, to be asked again", [503], SECRET],
+])("the secret %s", async (_which, reply, stays) => {
+  replies["/v1/sign-in/set-up"] = [reply];
+  await load();
+  await sees(() => expect(box.querySelector(".box [role=status]")?.textContent).toMatch(/opens nothing|can't/));
+  expect(await kept()).toBe(stays);
+  await go("/privacy");
+  await go("/set-up");
+  await sees(() => expect(says()).toContain(NOTHING));
+  expect([await kept(), asked.length]).toEqual([null, 1]);
+});
+
+test("a link that was refused at a later step is forgotten as well", async () => {
+  replies["/v1/sign-in/set-up-passkey"] = [[401]];
+  await load();
+  await called("Ines");
+  await sees(() => expect(says()).toContain("This link opens nothing."));
+  expect(await kept()).toBeNull();
+});
+
+test("the texts to read open in a tab of their own, so that nobody half way through loses anything", async () => {
+  await load();
+  await sees(() => expect(field()).not.toBeNull());
+  expect([...box.querySelectorAll(".legal a")].map((a) => [a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel"), a.textContent])).toEqual([
+    ["/privacy", "_blank", "noopener", "Privacy, opens in a new tab"], ["/terms", "_blank", "noopener", "Terms, opens in a new tab"],
+  ]);
+});
+
+test("it goes through while React begins each effect twice", async () => {
+  await load(undefined, true);
+  await called("Ines");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await press("Make my passkey");
+  await sees(() => expect(location.pathname).toBe("/panel/set-up"));
+  expect([asked.every((a) => (a.body as { secret: string }).secret === SECRET), await kept()]).toEqual([true, null]);
 });

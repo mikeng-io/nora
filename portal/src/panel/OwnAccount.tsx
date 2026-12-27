@@ -1,4 +1,3 @@
-import { ArrowUpRight } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
@@ -12,6 +11,7 @@ import { platformName } from "../shell/people";
 import { hourMinute } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange } from "./change";
+import { ToService } from "./parts";
 import { p, type Word } from "./words";
 import { en } from "./words/en";
 
@@ -54,7 +54,7 @@ export function OwnAccount() {
     <div ref={ends} tabIndex={-1} className="cp-own">
       <ol className="cp-how-to">
         <li>{p("own.1", { until: hourMinute(Date.parse(waits.until)) })}
-          <ul className="cp-reach">{waits.reach.map(({ platform, account, url }) => <li key={platform}><Brand of={platform} /><span><b>{account}</b><span className="small soft">{parts([platformName(platform), platform === "discord" && p("own.discord")])}</span></span>{url && <a href={url} target="_blank" rel="noreferrer" className="cp-go">{p("own.open")}<ArrowUpRight className="i" aria-hidden="true" /></a>}</li>)}</ul>
+          <ul className="cp-reach">{waits.reach.map(({ platform, account, url }) => <li key={platform}><Brand of={platform} /><span><b>{account}</b><span className="small soft">{parts([platformName(platform), platform === "discord" && p("own.discord")])}</span></span>{url && <ToService address={url}>{p("own.open")}</ToService>}</li>)}</ul>
         </li>
         <li>{p("own.2")}<div className="cp-say"><Words>!!!link</Words></div></li>
         <li>{p("own.3")}

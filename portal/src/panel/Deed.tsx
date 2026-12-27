@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, BrainCircuit, Send, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
@@ -30,18 +30,21 @@ export function DeedPage({ item, places, pages }: { item: string; places: Place[
   return <><Back />{what === "pass" ? <OnePass key={id} id={id} /> : what === "change" ? <OneChange key={id} id={id} places={places} pages={pages} /> : <><Head title={p("page.activity")} /><p className="soft">{p("deed.unknown")}</p></>}</>;
 }
 
-/** What the list said of one, where this page has read it: a Nora without a route for one tells no more, and nothing at all to somebody who was sent its address. */
-function useKept<T extends { id: string }>(list: "passes" | "changed", id: string): T | undefined {
-  return useQueryClient().getQueriesData<InfiniteData<{ payload: { items: T[] } | null }>>({ queryKey: ["managed", "panel", list] }).flatMap(([, all]) => all?.pages ?? []).flatMap((page) => page.payload?.items ?? []).find((x) => x.id === id);
+type Alone = { data?: unknown; error: unknown };
+/** What the list says of one, for a Nora without a route for one alone tells no more of it: as this page has read it, or else, after a reload, what stands first in it. `read` is that of the one alone, which then says why there is nothing only once that was looked for. */
+function useKept<T extends { id: string }>(list: "passes" | "changed", id: string, read: Alone): { kept: T | undefined; read: Alone } {
+  const kept = useQueryClient().getQueriesData<InfiniteData<{ payload: { items: T[] } | null }>>({ queryKey: ["managed", "panel", list] }).flatMap(([, all]) => all?.pages ?? []).flatMap((page) => page.payload?.items ?? []).find((x) => x.id === id);
+  const looks = !kept && read.error instanceof Unserved, { isFetching, error } = useInfiniteQuery({ ...(panel[list]({}) as ReturnType<typeof panel.changed>), enabled: looks });
+  return { kept, read: !looks ? read : isFetching ? { error: null } : { error: error ?? read.error } };
 }
 /** While it is read, and where it can't be. */
-const Lacks = ({ read, what }: { read: { data?: unknown; error: unknown }; what: string }) => (
+const Lacks = ({ read, what }: { read: Alone; what: string }) => (
   <><Head title={p("page.activity")} />{read.error ? <ReadNotice error={read.error} what={what} /> : read.data ? <p className="soft">{p("deed.unknown")}</p> : <Waiting what={what} many={5} />}</>
 );
 
 function OnePass({ id }: { id: string }) {
-  const read = useQuery(panel.pass(id)), kept = useKept<Pass>("passes", id), whole = read.data?.payload ?? null, of: PassItem | undefined = whole ?? kept?.of;
-  if (!of) return <Lacks read={read} what={p("read.deeds")} />;
+  const read = useQuery(panel.pass(id)), { kept, read: found } = useKept<Pass>("passes", id, read), whole = read.data?.payload ?? null, of: PassItem | undefined = whole ?? kept?.of;
+  if (!of) return <Lacks read={found} what={p("read.deeds")} />;
   const row = toPass(of), spent = whole && spentOn(whole);
   return (
     <>
@@ -100,8 +103,8 @@ function placeOf({ change, subject }: Changed, places: Place[], pages: PageName[
 }
 
 function OneChange({ id, places, pages }: { id: string; places: Place[]; pages: PageName[] }) {
-  const read = useQuery(panel.change(id)), kept = useKept<Changed>("changed", id), of = read.data?.payload ?? kept;
-  if (!of) return <Lacks read={read} what={p("read.changed")} />;
+  const read = useQuery(panel.change(id)), { kept, read: found } = useKept<Changed>("changed", id, read), of = read.data?.payload ?? kept;
+  if (!of) return <Lacks read={found} what={p("read.changed")} />;
   return <OfChange of={of} to={placeOf(of, places, pages)} known={!!read.data || read.error instanceof Unserved ? null : read.error} />;
 }
 function OfChange({ of, to, known }: { of: Changed; to: string | null; known: unknown }) {
