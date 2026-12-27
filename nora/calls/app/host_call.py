@@ -33,6 +33,7 @@ from nora.calls.app.page_stream import (
     Speaking,
     Stay,
     Stop,
+    ThatsMe,
     ToPage,
 )
 from nora.calls.app.pass_stream import (
@@ -45,6 +46,7 @@ from nora.calls.app.pass_stream import (
     LookAnswer,
     LookShown,
     LookUp,
+    OwnFace,
     PassEnded,
     PeopleInView,
     Read,
@@ -217,6 +219,9 @@ class HostCall:
                     if self._knows_faces:
                         await self._held.tell(Unseen())
                     await self._between()
+                case ThatsMe() if self._knows_faces:
+                    self._last = self._clock()
+                    await self._held.tell(OwnFace())
                 case Heard():
                     line = self._lines.get(told.line)
                     if line is not None and (line.cut or line.whole):

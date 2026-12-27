@@ -99,8 +99,11 @@ is told whenever who is there has changed. The talk never waits for it.
   reads out no list.
 - **A face settles nothing.** It proves neither who speaks nor whose call it is. That
   somebody else is there may make her more careful in what she says, and never freer.
+- **The caller may say that a face is theirs**, by a press on the page while one is in view whom
+  she does not know. She then knows them by it until the call ends. It is their word and proves
+  nothing, it takes no name from anybody she is sure of, and only their own call hears of it.
 - **Nothing of it is learned or kept**: no reference, no sighting, and what was measured
-  goes with the picture. A name she says stands in her line like any other word.
+  goes with the picture, or with the call where the caller said it was theirs. A name she says stands in her line like any other word.
 
 ## What she can do
 

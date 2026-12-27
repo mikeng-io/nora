@@ -106,8 +106,14 @@ class Unseen(_Told):
     type: Literal["unseen"] = "unseen"
 
 
+class OwnFace(_Told):
+    """The person said that the one in view whom she does not know is they themselves."""
+
+    type: Literal["own_face"] = "own_face"
+
+
 FromHost = Annotated[
-    Open | Said | HeardSoFar | LineEnded | LookUp | DropLook | Request | Seen | Unseen,
+    Open | Said | HeardSoFar | LineEnded | LookUp | DropLook | Request | Seen | Unseen | OwnFace,
     Field(discriminator="type")]
 FROM_HOST: TypeAdapter[FromHost] = TypeAdapter(FromHost)
 

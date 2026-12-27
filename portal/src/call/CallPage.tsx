@@ -5,11 +5,11 @@ import { Dialog, DialogContent, DialogTitle } from "@portal/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Toggle } from "@portal/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
-import { Captions, CaptionsOff, Mic, MicOff, PhoneOff, SwitchCamera, Video, VideoOff, Volume2, VolumeOff } from "lucide-react";
+import { Captions, CaptionsOff, Mic, MicOff, PhoneOff, SwitchCamera, UserCheck, Video, VideoOff, Volume2, VolumeOff } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { listed, t, tn, type MessageKey } from "../i18n";
 import { onStill, still } from "../thread/pace";
-import { call, choose, hangUp, kept, OWN, start, stay, turnCamera, turnMic, turnVoice, type Call, type Own, type Refusal } from "./calling";
+import { call, choose, hangUp, kept, OWN, start, stay, thatsMe, turnCamera, turnMic, turnVoice, type Call, type Own, type Refusal } from "./calling";
 import { Her } from "./Her";
 
 export default function CallPage({ back }: { /** What was pressed, which the keyboard goes back to. */ back: RefObject<HTMLElement | null> }) {
@@ -72,6 +72,7 @@ function During({ now }: { now: Call }) {
             </ToggleGroup>
           )}
           {now.camera?.turns && <Button variant="outline" onClick={() => void turnCamera(true, !now.camera?.back)}><SwitchCamera aria-hidden="true" />{t(now.camera.back ? "call.camera.toFront" : "call.camera.toBack")}</Button>}
+          {now.view?.may_be_you && <Button variant="outline" onClick={thatsMe} disabled={now.me === "looking"} focusableWhenDisabled><UserCheck aria-hidden="true" />{t("face.me")}</Button>}
           {now.outputs.length > 1 && now.voice && (
             <Select value={now.output} onValueChange={(id) => void choose(id as string)} items={now.outputs.map(({ id, name }) => ({ value: id, label: name }))}>
               <SelectTrigger aria-label={t("call.output")}><SelectValue /></SelectTrigger>
@@ -126,12 +127,13 @@ export function seenBy({ status, names, others }: NonNullable<Call["view"]>): st
   return names.length || others ? listed([...names, ...(others ? [tn("call.seen.others", others)] : [])]) : t("call.seen.nobody");
 }
 
-function Notices({ now: { quiet, asked, micRefused, cameraRefused } }: { now: Call }) {
+function Notices({ now: { quiet, asked, me, micRefused, cameraRefused } }: { now: Call }) {
   const states = Object.values(asked), waits = states.includes("waiting"), last = states.at(-1);
   return (
     <div className="callnotes">
       {quiet !== null && <Quiet until={quiet} />}
       <p role="status">{waits ? t("call.asked.waiting") : last && <span className="callpassing" key={states.length + last}>{t(`call.asked.${last}`)}</span>}</p>
+      <p role="status">{me && t(`call.me.${me}`)}</p>
       {micRefused && <p className="callwarn" role="alert">{t(micRefused === "none" ? "call.mic.gone" : MIC_WHY[micRefused])}</p>}
       {cameraRefused && <p className="callwarn" role="alert">{t(CAMERA_WHY[cameraRefused])}</p>}
     </div>

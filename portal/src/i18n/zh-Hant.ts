@@ -357,6 +357,8 @@ export const hant: Catalogue = {
   "call.seen.nobody": "畫面中沒有人",
   "call.seen.unavailable": "Nora 認不出畫面中有誰",
   "call.seen.others.other": "{count} 個她不認識的人",
+  "call.me.looking": "Nora 正在看你的樣子。",
+  "call.me.missed": "Nora 找不到你的樣子。請望向鏡頭再試。",
   "call.output": "她的聲音從哪裏播出",
   "call.mic": "咪高峰",
   "call.mic.on": "咪已開",

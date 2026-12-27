@@ -315,8 +315,8 @@ def live_views(cfg, *, references, name_of):
     from nora.media.app.live_view import LiveView
 
     finder = face_finder(cfg)
-    return lambda unit: LiveView(
-        unit=unit, finder=finder, references=references, name_of=name_of)
+    return lambda unit, caller: LiveView(
+        unit=unit, caller=caller, finder=finder, references=references, name_of=name_of)
 
 
 def recognition(

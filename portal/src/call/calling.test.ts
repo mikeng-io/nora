@@ -203,8 +203,18 @@ test("a line is one however often it is told, and who was in view is not told of
   await opened();
   says({ type: "line", id: "a", by: "person", text: "Who", state: "open" });
   says({ type: "line", id: "a", by: "person", text: "Who is coming?", state: "settled" });
-  says({ type: "in_view", status: "ok", names: ["Mei"], others: 0 });
+  says({ type: "in_view", status: "ok", names: ["Mei"], others: 0, may_be_you: false });
   expect(calling.call.get()).toMatchObject({ said: [{ id: "a", text: "Who is coming?", state: "settled" }], view: null });
+});
+
+test("that a face is theirs is said once, until she knows it or did not find it", async () => {
+  await opened();
+  calling.thatsMe();
+  calling.thatsMe();
+  expect([told(), calling.call.get()?.me]).toEqual([[{ type: "thats_me" }], "looking"]);
+  vi.advanceTimersByTime(8_000);
+  expect(calling.call.get()?.me).toBe("missed");
+  expect(calling.shownBy({ ...calling.call.get()!, camera: {} as never }, { type: "in_view", status: "ok", names: ["Ines"], others: 0, may_be_you: false }).me).toBeNull();
 });
 
 test("nobody's call goes on once they have left", async () => {

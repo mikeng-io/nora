@@ -34,6 +34,8 @@ export type Call = {
   /** The newest lines, the oldest first. */
   said: Said[];
   view: Extract<ToPage, { type: "in_view" }> | null;
+  /** They said that the face she does not know is their own: she still looks, or did not find it. */
+  me: "looking" | "missed" | null;
   /** What she sees to beside the call, by its id. */
   asked: Record<string, "waiting" | "answered" | "failed">;
   /** When it ends for being quiet, on this page's own clock. */
@@ -54,6 +56,8 @@ const told = (offer: Offer) => ownStorage.getItem(TOLD) === offer.provider;
 
 /** How long the way to her may take, and how long the sound may be gone from a page that nobody looks at, in ms. */
 const PATIENCE = 30_000, GONE = 5_000;
+/** How long she may look for their face before it is said that she did not find it, in ms. */
+const LOOKS = 8_000;
 /** How many bytes may wait to leave this device before sound is left out, which is two seconds of it, and before a picture is. */
 const LATE = 64_000, BUSY = 16_000;
 
@@ -69,7 +73,7 @@ export function shownBy(now: Call, message: ToPage, at = performance.now()): Par
       return { said: had ? now.said.map((l) => (l.id === id ? line : l)) : [...now.said, line].slice(-4) };
     }
     // One that was on its way when the camera went off tells of nobody any more.
-    case "in_view": return now.camera ? { view: message } : {};
+    case "in_view": return now.camera ? { view: message, me: null } : {};
     case "asked": return { asked: { ...now.asked, [message.id]: message.state } };
     case "quiet": return { quiet: message.ends_in_seconds === null ? null : at + message.ends_in_seconds * 1_000 };
     default: return {};
@@ -77,7 +81,7 @@ export function shownBy(now: Call, message: ToPage, at = performance.now()): Par
 }
 
 type Parts = { ctx: AudioContext; left: AbortController; her: ReturnType<typeof herVoice>; conduct: Conduct; line?: Line; mic?: Microphone; camera?: Camera; /** How large the last picture was: it may still be on its way, and no word is lost for that. */ picture: number };
-let parts: Parts | null = null, tries = 0;
+let parts: Parts | null = null, tries = 0, looksLate: ReturnType<typeof setTimeout> | undefined;
 
 /** Opens the page of a call. Where its person knows what a call is, it begins with the same press. */
 export function begin(offer: Offer) {
@@ -87,7 +91,7 @@ export function begin(offer: Offer) {
   ended.set(null);
   call.set({
     offer, step: "telling", refused: null, mood: "awake", seeking: false, mic: true, micRefused: null, voice: true, camera: null, coming: false, cameraRefused: null,
-    outputs: [], output: "default", said: [], view: null, asked: {}, quiet: null,
+    outputs: [], output: "default", said: [], view: null, me: null, asked: {}, quiet: null,
   });
   if (told(offer)) void start();
 }
@@ -169,6 +173,7 @@ function end(reason: End | null) {
   }
   parts = null;
   tries++;
+  clearTimeout(looksLate);
   call.set(null);
   ended.set(reason === "hung_up" ? null : reason);
 }
@@ -180,6 +185,15 @@ export function hangUp() {
 }
 
 export const stay = () => { send({ type: "stay" }); put({ quiet: null }); };
+
+/** The face she does not know is their own. She knows it for this call; what she then sees comes as any other view. */
+export function thatsMe() {
+  if (!parts || call.get()?.me === "looking") return;
+  send({ type: "thats_me" });
+  put({ me: "looking" });
+  clearTimeout(looksLate);
+  looksLate = setTimeout(() => { if (call.get()?.me === "looking") put({ me: "missed" }); }, LOOKS);
+}
 
 const micLost = () => { parts?.mic?.stop(); if (parts) parts.mic = undefined; put({ mic: false, micRefused: "none" }); };
 /** Off, no sound at all is sent. The device is kept, for asking anew would have a phone ask its person again. */
@@ -202,7 +216,7 @@ export function turnVoice(on: boolean) { put({ voice: on }); parts?.her.turn(on)
 export async function turnCamera(on: boolean, back = false) {
   const mine = parts;
   if (!mine) return;
-  mine.camera ??= camera(() => call.get()?.step === "open" && !!mine.line && mine.line.waiting() < BUSY, send, (camera) => put({ camera, coming: false, ...(!camera && { view: null }) }));
+  mine.camera ??= camera(() => call.get()?.step === "open" && !!mine.line && mine.line.waiting() < BUSY, send, (camera) => put({ camera, coming: false, ...(!camera && { view: null, me: null }) }));
   put({ cameraRefused: null, coming: on });
   if (!on) return mine.camera.off();
   try { await mine.camera.on(back); } catch (e) { put({ coming: false, cameraRefused: why(e) }); }

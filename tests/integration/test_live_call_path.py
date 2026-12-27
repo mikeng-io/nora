@@ -5,6 +5,7 @@ placeholders."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
@@ -34,12 +35,15 @@ from nora.calls.domain.speech import (
     TurnOver,
 )
 from nora.domain.api import ContractName, ServiceRegistration
+from nora.domain.faces import FoundFace
 from nora.domain.spoken import spoken_state
 from nora.engagement.live import LiveCall
 from nora.engagement.portal_records import portal_owners
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.media.app.live_view import LiveView
 from nora.obs.health import serve
+from nora.testing.faces import FakeFaceFinder
 from nora.web.v1.part import build_service_door
 from nora.web.v1.services import Services, issue_service_credential
 from tests.integration.live_call_world import Calls, live_calls
@@ -88,11 +92,22 @@ class Voice:
         self.told.append((asked.id, answer))
 
 
+class NobodyLearned:
+    """The references of a unit in which no face was learned yet."""
+
+    async def held(self, _unit: str) -> tuple[()]:
+        return ()
+
+    async def standings(self, _unit: str, _people: Any) -> dict[str, Any]:
+        return {}
+
+
 @dataclass
 class Path:
     calls: Calls
     voice: Voice
     page: aiohttp.ClientWebSocketResponse
+    faces: FakeFaceFinder
     came: list[Any] = field(default_factory=list)
 
     async def until(self, kind: str, when: Callable[[Any], bool] = lambda _: True) -> Any:
@@ -126,6 +141,7 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     voice, runners = Voice(), []
     voice.down = getattr(request, "param", False)
+    faces = FakeFaceFinder()
     async with (live_calls(clean_pg_url, tmp_path) as calls, aiohttp.ClientSession() as session):
         engine, access = calls.world.engine, calls.world.access()
         host, host_credential, host_recogniser = _service("call-host", "voice.live-passes")
@@ -137,11 +153,17 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
         async def owners(person: str) -> frozenset[str]:
             return await portal_owners(access, person)
 
+        async def name_of(person: str) -> str | None:
+            return f"name-of-{person}"
+
         private = await _served(build_private_door(
             routes=(), metrics=calls.metrics, token="", services=Services([
                 (host, host_recogniser)]),
             line=PassLines(calls.passes, CallRequests(
-                engine, owe=owe, lines=SqlTranscriptHistory(engine), owners=owners)).route()),
+                engine, owe=owe, lines=SqlTranscriptHistory(engine), owners=owners),
+                watching=lambda unit, caller: LiveView(
+                    unit=unit, caller=caller, finder=faces, references=NobodyLearned(),
+                    name_of=name_of)).route()),
             runners)
         hosting = await _served(build_service_door(
             services=Services([(door, door_recogniser)]), routes=(), record=lambda *_: None,
@@ -165,7 +187,7 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
         app.router.add_get(CALLS_PATH, carried)
         front = await _served(app, runners)
         async with session.ws_connect(front + CALLS_PATH) as page:
-            yield Path(calls, voice, page)
+            yield Path(calls, voice, page, faces)
         for runner in reversed(runners):
             await runner.cleanup()
 
@@ -221,6 +243,46 @@ async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path, monk
         return "(answer) reply-to-Remind them of supper on Friday" in path.voice.told
 
     assert await _in_time(told)
+
+
+async def test_who_says_that_the_face_in_view_is_theirs_is_known_by_it_for_the_call(path):
+    await path.until("opened")
+
+    async def shows(number: int) -> None:
+        picture = b"\xff\xd8\xff" + bytes([number]) * 9
+        path.faces.faces[picture] = (
+            FoundFace((0, 0, 100, 100), 0.99, 100, 500.0, 0.0, (1.0,) + (0.0,) * 127),)
+        await path.page.send_str(json.dumps({
+            "type": "picture", "jpeg": base64.b64encode(picture).decode()}))
+        await _in_time(lambda: _looked(path, picture))
+
+    for number in (1, 2):
+        await shows(number)
+    unknown = await path.until("in_view")
+    assert (unknown["names"], unknown["others"], unknown["may_be_you"]) == ([], 1, True)
+    await path.says(TurnOver())
+    await _told(path, "(camera) In view: one person you do not know by face. It may be the one "
+                      "you are talking with.")
+    await path.page.send_str('{"type": "thats_me"}')
+    for number in (3, 4):
+        await shows(number)
+    known = await path.until("in_view")
+    assert (known["names"], known["others"], known["may_be_you"]) == (
+        [f"name-of-{PERSON}"], 0, False)
+
+    await path.says(TurnOver())
+    await _told(path, f"(camera) In view: name-of-{PERSON}.")
+
+
+async def _looked(path: Path, picture: bytes) -> bool:
+    return picture in path.faces.calls
+
+
+async def _told(path: Path, words: str) -> None:
+    async def there() -> bool:
+        return words in path.voice.told
+
+    await _in_time(there)
 
 
 async def test_while_she_looks_the_page_shows_only_the_words_she_looks_for(path):

@@ -32,6 +32,7 @@ from nora.calls.app.pass_stream import (
     LookShown,
     LookUp,
     Open,
+    OwnFace,
     PassEnded,
     PassOpened,
     PeopleInView,
@@ -67,8 +68,15 @@ class Watching(Protocol):
 
     def off(self) -> None: ...
 
-    async def run(self, told: Callable[[str, list[str], int], Coroutine[Any, Any, None]]) -> None:
-        """Tell each change until cancelled: `ok` or `unavailable`, the names, how many more."""
+    def claim(self) -> None:
+        """The caller says that the one unknown face in view is theirs."""
+        ...
+
+    async def run(
+        self, told: Callable[[str, list[str], int, bool], Coroutine[Any, Any, None]],
+    ) -> None:
+        """Tell each change until cancelled: `ok` or `unavailable`, the names, how many more, and
+        whether one of those may be the caller."""
         ...
 
 
@@ -99,10 +107,10 @@ def closed_route() -> LineRoute:
 
 class PassLines:
     """Holds one live pass for each open line. `watching` makes what recognises who is in view for
-    a unit; None while nobody is recognised in a call."""
+    a unit and its caller; None while nobody is recognised in a call."""
 
     def __init__(self, passes: LivePasses, requests: CallRequests, *,
-                 watching: Callable[[str], Watching] | None = None) -> None:
+                 watching: Callable[[str, str], Watching] | None = None) -> None:
         self._passes, self._requests, self._watching = passes, requests, watching
 
     def route(self) -> LineRoute:
@@ -130,7 +138,8 @@ class PassLines:
         failed: str | None = "cut_off"
         try:
             await call.hold.run(_Conversation(self, call, line).run(
-                opening, None if self._watching is None else self._watching(call.unit)))
+                opening, None if self._watching is None
+                else self._watching(call.unit, call.person_id)))
             if line.close_code == WSCloseCode.OK or call.replaced:
                 failed = None
         except HoldLost:
@@ -156,7 +165,7 @@ class _Conversation:
             looks=[LookOffered(name=look["name"], description=look["description"],
                                parameters=look["schema"]) for look in opening.looks]))
         if watching is not None:
-            nobody_told = InView(status="unavailable", names=[], others=0)
+            nobody_told = InView(status="unavailable", names=[], others=0, may_be_you=False)
             self._start(watching.run(self._in_view), PeopleInView(
                 view=nobody_told, said=_in_words(nobody_told)))
         ways = [asyncio.create_task(self._listen()), asyncio.create_task(self._call.ended.wait())]
@@ -199,6 +208,8 @@ class _Conversation:
                     self._watching.see(with_picture)
             case Unseen() if self._watching is not None:
                 self._watching.off()
+            case OwnFace() if self._watching is not None:
+                self._watching.claim()
 
     async def _said(self, told: Said) -> None:
         number = self._numbers.get(told.line)
@@ -241,8 +252,11 @@ class _Conversation:
                 await self._tell(RequestState(id=asked.id, state=state, text=text))
                 return
 
-    async def _in_view(self, status: str, names: list[str], others: int) -> None:
-        view = InView(status="ok" if status == "ok" else "unavailable", names=names, others=others)
+    async def _in_view(
+        self, status: str, names: list[str], others: int, may_be_you: bool,
+    ) -> None:
+        view = InView(status="ok" if status == "ok" else "unavailable", names=names, others=others,
+                      may_be_you=may_be_you)
         await self._tell(PeopleInView(view=view, said=_in_words(view)))
 
     def _start(self, work: Coroutine[Any, Any, None], lost: FromPass) -> None:
@@ -281,5 +295,6 @@ def _in_words(view: InView) -> str:
     if not view.others:
         return f"(camera) In view: {known}."
     more = "one person" if view.others == 1 else f"{view.others} people"
-    return f"(camera) In view: {known}, and {more} you do not know." if known else (
-        f"(camera) In view: {more} you do not know.")
+    who = f"{known}, and {more} you do not know" if known else f"{more} you do not know"
+    return f"(camera) In view: {who}" + (
+        " by face. It may be the one you are talking with." if view.may_be_you else ".")

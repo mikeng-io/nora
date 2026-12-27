@@ -886,6 +886,7 @@
       "line_ended": "#/components/schemas/live_passes.from_host.LineEnded",
       "look_up": "#/components/schemas/live_passes.from_host.LookUp",
       "open": "#/components/schemas/live_passes.from_host.Open",
+      "own_face": "#/components/schemas/live_passes.from_host.OwnFace",
       "request": "#/components/schemas/live_passes.from_host.Request",
       "said": "#/components/schemas/live_passes.from_host.Said",
       "seen": "#/components/schemas/live_passes.from_host.Seen",
@@ -920,6 +921,9 @@
      },
      {
       "$ref": "#/components/schemas/live_passes.from_host.Unseen"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.OwnFace"
      }
     ]
    },
@@ -1078,6 +1082,20 @@
     "title": "Open",
     "type": "object"
    },
+   "live_passes.from_host.OwnFace": {
+    "additionalProperties": false,
+    "description": "The person said that the one in view whom she does not know is they themselves.",
+    "properties": {
+     "type": {
+      "const": "own_face",
+      "default": "own_face",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "OwnFace",
+    "type": "object"
+   },
    "live_passes.from_host.Request": {
     "additionalProperties": false,
     "description": "What the person asked for that a call cannot do itself, in her words.",
@@ -1230,6 +1248,11 @@
    "live_passes.from_pass.InView": {
     "description": "Who the camera shows, by name as far as she knows them.",
     "properties": {
+     "may_be_you": {
+      "description": "Whether `thats_me` can be said now: one is in view whom she does not know, and the person themselves she does not see.",
+      "title": "May Be You",
+      "type": "boolean"
+     },
      "names": {
       "items": {
        "type": "string"
@@ -1261,7 +1284,8 @@
     "required": [
      "status",
      "names",
-     "others"
+     "others",
+     "may_be_you"
     ],
     "title": "InView",
     "type": "object"

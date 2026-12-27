@@ -19,7 +19,7 @@ from nora.media.domain.recognition import PersonStanding
 from nora.testing.faces import FakeFaceFinder
 
 UNIT = "generated-unit"
-NAMES = {"ada": "Ada", "ben": "Ben"}
+NAMES = {"ada": "Ada", "ben": "Ben", "cleo": "Cleo"}
 
 
 def _vector(*parts: float) -> tuple[float, ...]:
@@ -35,7 +35,9 @@ class Camera:
         self.finder = FakeFaceFinder()
         self.standing = dict.fromkeys(NAMES, "nameable")
         self.said: asyncio.Queue[tuple[str, list[str], int]] = asyncio.Queue()
-        self.view = LiveView(unit=UNIT, finder=self.finder, references=self, name_of=self._name)
+        self.may_be_you: bool | None = None
+        self.view = LiveView(
+            unit=UNIT, caller="cleo", finder=self.finder, references=self, name_of=self._name)
         self._shown = 0
 
     async def _name(self, person: str) -> str | None:
@@ -72,7 +74,8 @@ class Camera:
 async def camera() -> AsyncIterator[Camera]:
     camera = Camera()
 
-    async def told(status: str, names: list[str], others: int) -> None:
+    async def told(status: str, names: list[str], others: int, may_be_you: bool) -> None:
+        camera.may_be_you = may_be_you
         camera.said.put_nowait((status, names, others))
 
     task = asyncio.create_task(camera.view.run(told))
@@ -173,3 +176,58 @@ async def test_only_the_newest_picture_waits(camera) -> None:
     slow.set()
     await camera.looked()
     assert len(camera.finder.calls) <= 2 and camera.finder.calls[-1].endswith(b"p4")
+
+
+async def test_the_caller_is_known_for_the_call_once_they_say_the_face_is_theirs(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER)
+    assert camera.told() == [("ok", [], 1)] and camera.may_be_you
+    camera.view.claim()
+    for _ in range(2):
+        await camera.show(STRANGER)
+    assert camera.told() == [("ok", ["Cleo"], 0)] and not camera.may_be_you
+    camera.view.off()
+    await camera.looked()
+    for _ in range(2):  # the camera was off meanwhile, and it is still the same call
+        await camera.show(STRANGER)
+    assert camera.told() == [("ok", ["Cleo"], 0)]
+
+
+async def test_beside_a_friend_only_the_unknown_face_becomes_the_callers(camera) -> None:
+    for _ in range(2):
+        await camera.show(ADA, STRANGER)
+    assert camera.told() == [("ok", ["Ada"], 1)] and camera.may_be_you
+    camera.view.claim()
+    for _ in range(2):
+        await camera.show(ADA, STRANGER)
+    assert camera.told() == [("ok", ["Ada", "Cleo"], 0)]
+
+
+@pytest.mark.parametrize("faces", [(), (ADA,), (STRANGER, _vector(0, 0, 0, 1))])
+async def test_a_claim_with_no_single_unknown_face_names_nobody_and_lapses(camera, faces) -> None:
+    camera.view.claim()
+    for _ in range(3):
+        await camera.show(*faces)
+    camera.told()
+    for _ in range(4):
+        await camera.show(STRANGER)
+    assert camera.told()[-1] == ("ok", [], 1)
+
+
+async def test_a_claim_ends_when_the_camera_goes_off(camera) -> None:
+    camera.view.claim()
+    camera.view.off()
+    await camera.looked()
+    for _ in range(2):
+        await camera.show(STRANGER)
+    assert camera.told() == [("ok", [], 1)]
+
+
+async def test_what_the_caller_claimed_names_nobody_else(camera) -> None:
+    camera.view.claim()
+    for _ in range(4):
+        await camera.show(STRANGER)
+    camera.told()
+    for _ in range(4):
+        await camera.show(ADA, _vector(0, 0, 0, 1))
+    assert camera.told()[-1] == ("ok", ["Ada"], 1)

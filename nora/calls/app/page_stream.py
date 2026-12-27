@@ -39,6 +39,12 @@ class CameraOff(_FromPage):
     type: Literal["camera_off"]
 
 
+class ThatsMe(_FromPage):
+    """The person says that the one in view whom she does not know is they themselves."""
+
+    type: Literal["thats_me"]
+
+
 class Heard(_FromPage):
     """How much of one of her lines came out of the device, told when it ends or is cut off."""
 
@@ -59,7 +65,8 @@ class HangUp(_FromPage):
     type: Literal["hang_up"]
 
 
-FromPage = Annotated[Picture | CameraOff | Heard | Stay | HangUp, Field(discriminator="type")]
+FromPage = Annotated[
+    Picture | CameraOff | ThatsMe | Heard | Stay | HangUp, Field(discriminator="type")]
 FROM_PAGE: TypeAdapter[FromPage] = TypeAdapter(FromPage)
 
 
@@ -117,6 +124,9 @@ class InView(BaseModel):
     status: Literal["ok", "unavailable"]
     names: list[str]
     others: int = Field(ge=0, description="How many more she does not know.")
+    may_be_you: bool = Field(
+        description="Whether `thats_me` can be said now: one is in view whom she does not know, "
+                    "and the person themselves she does not see.")
 
 
 class Asked(BaseModel):
