@@ -25,6 +25,7 @@ from nora.conversation import (
 from nora.conversation.adapters import notified_devices
 from nora.conversation.app.device_notices import WAITS_SECONDS
 from nora.conversation.domain.notified_devices import LATE_SECONDS, TRIES
+from nora.domain.spoken import spoken_envelope
 from nora.infra.sql import record_insert
 from nora.infra.sql.changes import publish
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
@@ -94,10 +95,10 @@ class _World:
         return done.device
 
     async def writes(self, *, holder: str = OTHER, nora: bool = True,
-                     notices: bool = True) -> None:
+                     notices: bool = True, raw: dict[str, Any] | None = None) -> None:
         self.lines += 1
         await _say(self.scenario, holder, "synthetic words", nora=nora, at_ms=MS + self.lines,
-                   notices=notices)
+                   notices=notices, raw=raw)
 
     async def rings(self) -> list[str]:
         """What one pass of a fresh sender rings."""
@@ -298,6 +299,14 @@ async def test_somebody_who_may_no_longer_talk_with_her_is_not_told(world: _Worl
     world.primary = UNIT
     assert await world.rings() == []  # and what was settled does not come back
     await world.writes()
+    assert await world.rings() == [PHONE]
+
+
+async def test_what_she_said_in_a_call_rings_no_device(world: _World) -> None:
+    await world.add("s-phone", PHONE)
+    await world.writes(raw=spoken_envelope("generated-call", 1))
+    assert await world.rings() == []
+    await world.writes()  # an answer in writing does, during the call too
     assert await world.rings() == [PHONE]
 
 

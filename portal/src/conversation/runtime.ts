@@ -21,7 +21,7 @@ import { drop, mark, oldest, refuse, say, took, type, unsent, type Waiting } fro
 import { voice } from "./voice";
 
 /** What a line carries beside its words: its day when it is the first of one, when it was said or how its sending goes, whether she refused it, whether it came while the page was open, and whether it stood here already as something sent. */
-export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; /** Not on its way yet, so it can still be taken back. */ held?: boolean; fresh?: boolean; settled?: boolean; /** Whether she said something in it: only words can be answered. */ words?: boolean; /** No answer to it will come. */ ended?: boolean; /** Says it to her again, where it is the last thing said. */ again?: () => void };
+export type Beside = { day: string | null; when: string; about: AskedAbout | null; refused: boolean; /** Not on its way yet, so it can still be taken back. */ held?: boolean; fresh?: boolean; settled?: boolean; /** Whether she said something in it: only words can be answered. */ words?: boolean; spoken?: PortalLine["spoken"]; /** No answer to it will come. */ ended?: boolean; /** Says it to her again, where it is the last thing said. */ again?: () => void };
 type Entry = { line: PortalLine | Waiting; beside: Beside; quote: { text: string; messageId: string } | null };
 
 const asMessage = ({ line, beside, quote }: Entry): ThreadMessageLike => {
@@ -84,8 +84,8 @@ export function useConversation(waits: boolean) {
     reached.current = first === null ? Infinity : Math.min(first, reached.current);
   }, [recorded]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Her rosette answers with her: a line that arrives while the page is open, not those it opened with.
-  const newest = recorded.findLast((l) => l.from === "nora"), hers = newest?.id;
+  // Her rosette answers with her: a line that arrives while the page is open, not those it opened with nor what was heard in a call.
+  const newest = recorded.findLast((l) => l.from === "nora" && !l.spoken), hers = newest?.id;
   const heard = useRef<string | undefined>(undefined);
   const [arrived, setArrived] = useState<string | null>(null);
   useEffect(() => {
@@ -112,7 +112,7 @@ export function useConversation(waits: boolean) {
         // Asked again it must be the same. Its files went once and for all, and picked words of hers can only be found where her line was read.
         const same = !line.answers?.part || ids.has(line.answers.line);
         const again = ended && line.text && !line.files.length && same && line === recorded.at(-1) && !written.length ? () => say(line.text, line.about, line.answers && answering(line.answers, recorded)) : undefined;
-        return { line, quote: quote(line), beside: { ended, again, day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, fresh: line.id === arrived, settled: own.current.has(line.id) } };
+        return { line, quote: quote(line), beside: { ended, again, day: opens ? day : null, when: hourMinute(Date.parse(line.at)), about: line.about, refused: false, words: !!line.text, spoken: line.spoken, fresh: line.id === arrived, settled: own.current.has(line.id) } };
       }),
       ...written.filter((w) => !ids.has(w.line ?? w.id)).map((line): Entry => ({
         line, quote: quote(line), beside: { day: null, when: t(going(line, waits, stuck)), about: line.about, refused: !!line.refused, held: !line.sent && !line.refused && !line.tried && (waits || !!line.unanswered || stuck) },

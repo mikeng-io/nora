@@ -298,6 +298,8 @@ export const en = {
   "talk.waitingTried": "Waiting to send again. Nora may already have it.",
   "talk.again": "Send again",
   "talk.ended": "No answer to this",
+  "talk.aloud": "Said aloud",
+  "talk.aloudCut": "Said aloud, broken off",
   "talk.askAgain": "Ask again",
   "talk.againAlone": "Send it without the reply",
   "talk.drop": "Remove it",

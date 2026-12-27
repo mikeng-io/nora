@@ -5,6 +5,7 @@ alone, a merged identity's included. Generated placeholders."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -84,9 +85,10 @@ def _store(
 
 
 async def _say(scenario: Scenario, holder: str, body: str, *, nora: bool = False,
-               at_ms: int = MS, persons: Persons | None = None, notices: bool = False) -> int:
+               at_ms: int = MS, persons: Persons | None = None, notices: bool = False,
+               raw: dict[str, Any] | None = None) -> int:
     said = NormalizedMessage(PORTAL, holder, "dm", "nora" if nora else holder, None, at_ms,
-                             body, {}, admitted_unit=UNIT)
+                             body, raw or {}, admitted_unit=UNIT)
     row = await _store(scenario, persons, notices=notices).append(
         message=said, is_nora=nora, person_id=None if nora else holder,
         delivery_status=DeliveryStatus.SENT)

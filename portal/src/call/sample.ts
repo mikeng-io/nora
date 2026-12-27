@@ -49,7 +49,7 @@ export function sampleLine(to: Listener): Line {
     if (cut) tell({ type: "stop" });
     tell({ type: "line", id: line, by, text: said, state: cut ? "cut_off" : "settled" });
     if (by === "person") tell({ type: "speaking", on: false });
-    sampleSpoken(by, said);
+    sampleSpoken(by, said, cut ? "cut_off" : "settled");
     await wait(cut ? 0.1 : 0.7);
   };
   const look = async (words: string[], outcome: "found" | "nothing" | "unavailable", found: string[], seconds: number) => {
@@ -95,7 +95,7 @@ export function sampleLine(to: Listener): Line {
     await look([], "unavailable", [], 2.4);
     await say("nora", "I can't get at the weather now. I'm not sure.");
     await wait(1.5);
-    sampleSpoken("nora", `${mei.name} brings a salad, ${ravi.name} the bread, ${theo.name} something sweet, and you the wine.`);
+    sampleSpoken("nora", `${mei.name} brings a salad, ${ravi.name} the bread, ${theo.name} something sweet, and you the wine.`, null);
     tell({ type: "asked", id: list, state: "answered" });
     await say("nora", "The list is there. Is that everyone?");
     await say("person", "Yes, thank you.");

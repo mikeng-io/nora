@@ -20,6 +20,7 @@ from nora.domain.models import (
     mentions_json,
     recorded_raw_json,
 )
+from nora.domain.spoken import said_in_call
 from nora.infra.sql.changes import publish
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE, PORTAL_OPEN
 
@@ -116,7 +117,7 @@ async def publish_portal_line(
     if direct_owner is None or message.platform != PORTAL:
         return
     await publish(conn, line_change(direct_owner))
-    if nora_line is not None:
+    if nora_line is not None and not said_in_call(message.raw):  # a call's line was heard
         try:
             async with conn.begin_nested():  # a fault costs the notice, never the line
                 await _owe_notice(conn, direct_owner, nora_line)

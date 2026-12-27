@@ -293,6 +293,8 @@ export const hans: Catalogue = {
   "talk.waitingTried": "等待再次发送。Nora 可能已经收到。",
   "talk.again": "重新发送",
   "talk.ended": "没有回复",
+  "talk.aloud": "通话中说的",
+  "talk.aloudCut": "通话中说的，中途停了",
   "talk.askAgain": "再问一次",
   "talk.againAlone": "取消回复，直接发送",
   "talk.drop": "移除",

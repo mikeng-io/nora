@@ -293,6 +293,8 @@ export const hant: Catalogue = {
   "talk.waitingTried": "等待再次送出。Nora 可能已經收到。",
   "talk.again": "再送一次",
   "talk.ended": "沒有回覆",
+  "talk.aloud": "通話中說的",
+  "talk.aloudCut": "通話中說的，中途停了",
   "talk.askAgain": "再問一次",
   "talk.againAlone": "取消回覆，直接送出",
   "talk.drop": "移除",

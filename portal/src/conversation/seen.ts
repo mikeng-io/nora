@@ -8,9 +8,9 @@ import { ownStorage, unsent } from "./unsent";
 const SEEN = "seen", NONE = "none";
 const heard = (l: () => void) => focusManager.subscribe(l);
 
-/** Notes which line of hers was last looked at: the newest, while the conversation is open at its end on a page that is looked at. `lines` are those that were read, and undefined until they are. */
+/** Notes which written line of hers was last looked at: the newest, while the conversation is open at its end on a page that is looked at. `lines` are those that were read, and undefined until they are. */
 export function Seen({ lines }: { lines: PortalLine[] | undefined }) {
-  const newest = lines && (lines.findLast((l) => l.from === "nora")?.id ?? NONE);
+  const newest = lines && (lines.findLast((l) => l.from === "nora" && !l.spoken)?.id ?? NONE);
   const open = talk.open.use(), atEnd = useThreadViewport((s) => s.isAtBottom), viewport = useThreadViewportStore();
   const looking = useSyncExternalStore(heard, () => focusManager.isFocused()) && open && atEnd;
   /** The same in memory, for a device that refuses to keep it. */
