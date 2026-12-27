@@ -890,6 +890,7 @@
       "request": "#/components/schemas/live_passes.from_host.Request",
       "said": "#/components/schemas/live_passes.from_host.Said",
       "seen": "#/components/schemas/live_passes.from_host.Seen",
+      "spent": "#/components/schemas/live_passes.from_host.Spent",
       "unseen": "#/components/schemas/live_passes.from_host.Unseen"
      },
      "propertyName": "type"
@@ -924,6 +925,9 @@
      },
      {
       "$ref": "#/components/schemas/live_passes.from_host.OwnFace"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Spent"
      }
     ]
    },
@@ -1184,6 +1188,34 @@
      "jpeg"
     ],
     "title": "Seen",
+    "type": "object"
+   },
+   "live_passes.from_host.Spent": {
+    "additionalProperties": false,
+    "description": "What the speech model says one answer took.",
+    "properties": {
+     "input_tokens": {
+      "minimum": 0,
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "minimum": 0,
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "type": {
+      "const": "spent",
+      "default": "spent",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "input_tokens",
+     "output_tokens"
+    ],
+    "title": "Spent",
     "type": "object"
    },
    "live_passes.from_host.Unseen": {

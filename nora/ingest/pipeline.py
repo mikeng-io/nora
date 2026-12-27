@@ -20,6 +20,7 @@ from nora.domain.ports import (
     RecordStore,
     Transcriber,
 )
+from nora.domain.usage import usage_of_unit
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
 from nora.obs.tracing import TRACE_KIND, annotate, span
@@ -69,6 +70,11 @@ IngestOutcome = Literal[
 ]
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
+
+
+def _usage_unit(message: NormalizedMessage) -> str | None:
+    """Whose what reading its files takes is; nobody's for a private room."""
+    return message.admitted_unit if message.conversation_type == "group" else None
 
 
 def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
@@ -171,7 +177,8 @@ class IngestPipeline:
         try:
             with span("ingest.media", **{TRACE_KIND: "queue",
                                          "nora.platform": message.platform,
-                                         "nora.attachments": len(message.media)}):
+                                         "nora.attachments": len(message.media)}), usage_of_unit(
+                    _usage_unit(message)):
                 await media_stage.read_held(
                     message=message, blobs=self._blobs, media_store=self._media_store,
                     metrics=self._metrics, transcriber=self._transcriber,
@@ -251,7 +258,7 @@ class IngestPipeline:
             return IngestResult(message=None, decision=None, outcome="sender_unavailable")
         # Take custody before audit so the inserted message already carries durable attachment
         # handles.
-        with span("ingest.media"):
+        with span("ingest.media"), usage_of_unit(_usage_unit(message)):
             message = await media_stage.run(
                 message=message, sources=self._media_sources, blobs=self._blobs,
                 media_store=self._media_store, metrics=m,
@@ -406,7 +413,7 @@ class IngestPipeline:
                 person=person, language=self._language,
             )
 
-        with span("ingest.media"):
+        with span("ingest.media"), usage_of_unit(_usage_unit(message)):
             message = await edit_media_stage.run(
                 message=message, original=original, custody=_custody,
             )

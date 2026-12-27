@@ -5,6 +5,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from time import monotonic
 
+from nora.domain.usage import usage_of_unit
 from nora.memory import (
     AskedToRevise,
     ClaimsToRevise,
@@ -75,9 +76,11 @@ class ClaimReviser:
             "nora.reviser.claims": len(batch),
         }):
             try:
-                return await revise_batch(
-                    self._claims, self._asked, self._screen, batch, report,
-                    language=await self._language(batch[0].unit, batch[0].room))
+                # A claim that names a room may have been said in a private one.
+                with usage_of_unit(batch[0].unit if batch[0].room is None else None):
+                    return await revise_batch(
+                        self._claims, self._asked, self._screen, batch, report,
+                        language=await self._language(batch[0].unit, batch[0].room))
             finally:
                 self._count(report)
                 annotate(**{

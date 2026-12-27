@@ -14,6 +14,7 @@ from nora.app.composition_recognition import names_in_rooms, recognition_erasers
 from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
+from nora.app.usage import start_usage
 from nora.config_reload import ReloadFiles
 from nora.doctrine.loader import DoctrineError, DoctrineStore
 from nora.domain.compute import ComputeJobStore
@@ -155,14 +156,16 @@ def build_audit(
 class RuntimeStoresWiring:
     compute_jobs: Any
     tool_call_log_store: Any
+    usage: Any
 
 
-def runtime_stores(engine: Any)-> RuntimeStoresWiring:
+def runtime_stores(engine: Any, metrics: Any, spawn: Any) -> RuntimeStoresWiring:
 
     # Build the outbox unconditionally because boot recovery always needs the store.
     compute_jobs: ComputeJobStore = SqlComputeJobStore(engine)
     tool_call_log_store: ToolCallLogStore = SqlToolCallLogStore(engine)
-    return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store)
+    return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store,
+                               usage=start_usage(engine, metrics, spawn))
 
 
 @dataclass(frozen=True)

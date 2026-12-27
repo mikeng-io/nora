@@ -16,6 +16,7 @@ from typing import Any, Protocol
 import httpx
 
 from nora.domain.ports import JobResult, JobStatus, LaunchRequest
+from nora.domain.usage import measured
 from nora.domain.video import ReferenceKind, VideoReference, VideoRequest, VideoStart
 from nora.infra.video_refs import Fitted, Runner, fit_audio, fit_video
 
@@ -231,12 +232,15 @@ class MiniMaxVideoBackend:
         body = {"content": content, **params}
         launched = self._clock()
         try:
-            async with httpx.AsyncClient(
-                timeout=self._timeout, transport=self._transport,
-            ) as client:
-                response = await client.post(
-                    f"{self._host}/v2/video_generation", headers=self._headers(), json=body,
-                )
+            with measured("filming", self._model) as call:
+                async with httpx.AsyncClient(
+                    timeout=self._timeout, transport=self._transport,
+                ) as client:
+                    response = await client.post(
+                        f"{self._host}/v2/video_generation", headers=self._headers(), json=body,
+                    )
+                if response.status_code != 200:
+                    call.refused()
         except asyncio.CancelledError:
             raise
         except httpx.HTTPError as exc:

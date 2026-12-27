@@ -301,6 +301,8 @@ NON_GRAPH_TABLES: MappingProxyType[str, NonGraphReason] = MappingProxyType({
     "stimulus_retraction": "legacy",
     "tag_debounce_state": "operational",
     "tag_trace": "operational",
+    "model_call": "operational",
+    "model_price": "operational",
     "turn_verdict": "operational",
     "unit_place": "operational",
     "version_announcements": "transport",

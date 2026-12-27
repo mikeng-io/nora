@@ -21,6 +21,7 @@ from nora.agent.telemetry import (
 )
 from nora.agent.telemetry import timed as telemetry_timed
 from nora.domain.speech_markup import normalise as normalise_for_speech
+from nora.domain.usage import UsageJob, cached_prompt_tokens
 
 """Raw chat-completions model clients used by ports above the agent."""
 
@@ -46,7 +47,9 @@ class _StructuredCompletionClient:
         temperature: float,
         timeout_seconds: float,
         reasoning_effort: ReasoningEffort,
+        job: UsageJob = "other",
     ) -> None:
+        self._job = job
         self._client = client
         self._model = model
         self._max_tokens = max_tokens
@@ -70,6 +73,7 @@ class _StructuredCompletionClient:
             messages=[{"role": "user", "content": [{"text": prompt}]}],
             model_id=self._model,
             system_prompt=system,
+            job=self._job,
         )
         with telemetry_timed() as elapsed:
             try:
@@ -101,6 +105,7 @@ class _StructuredCompletionClient:
             output_tokens=getattr(usage, "completion_tokens", None),
             total_tokens=getattr(usage, "total_tokens", None),
             latency_seconds=latency_seconds,
+            cached_tokens=cached_prompt_tokens(usage),
         )
         return _StructuredCompletion(
             content=content, finish_reason=finish_reason,

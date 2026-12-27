@@ -316,6 +316,9 @@ class App:
         if self.cfg.identity.backend == "managed" and not self.driven:
             deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
                 interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
+        if not self.driven:
+            deps.background.spawn(runtime.prune_loop(
+                deps.usage, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         if deps.drafts is not None and not self.driven:
             deps.background.spawn(deps.drafts.send_forever())
             deps.background.spawn(runtime.prune_loop(

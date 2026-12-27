@@ -77,8 +77,7 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection computer/files", "collection computer/terminals",
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
-    "collection management/connections", "collection management/passes",
-    "collection management/settings", "collection management/usage",
+    "collection management/connections", "collection management/settings",
     "collection presence/activity",
     "collection sources/comments", "collection sources/follow-requests",
     "collection sources/memberships", "collection sources/mentions", "collection sources/places",
@@ -105,7 +104,7 @@ _LONGEST_ID = 128
 #: The contracts whose collections are asked for by a platform's own word (contracts.md «Between
 #: Nora's own parts»).
 _PLATFORM_WORDS = frozenset({"platform", "sources"})
-_NO_PLURAL = frozenset({"activity", "health", "media", "people"})
+_NO_PLURAL = frozenset({"activity", "health", "media", "people", "usage"})
 #: Another word for something the vocabulary names already, and the word to use.
 _OTHER_WORDS: Mapping[str, str] = {
     "display_name": "name", "q": "words", "query": "words", "search": "words",

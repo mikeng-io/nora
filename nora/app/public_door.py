@@ -54,6 +54,7 @@ from nora.app.room_names import RoomNames
 from nora.app.setup_api import Setup
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.app.usage_api import UsageReads
 from nora.calls import DoorCalls
 from nora.conversation import (
     CardPictureReads,
@@ -94,6 +95,7 @@ from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.room_names import SqlRoomNames
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.usage import SqlUsage
 from nora.memory import OfferHolders, OfferReads, SqlOfferHolders
 from nora.obs.metrics import Metrics
 from nora.obs.page_faults import PageFaultSender
@@ -211,6 +213,7 @@ class DoorParts:
     installation: InstallationItem
     #: How she is connected and what is on, for whoever looks after the primary unit.
     setup: Setup
+    usage: UsageReads
     relinks: SqlRelinks
     #: What of the web app is switched on under Manage.
     features: SqlFeatures
@@ -504,12 +507,12 @@ def _parts(
         notifications=device_notifications(
             cfg, engine, bindings=shared.managed.bindings, sessions=sessions),
         looked_at=open_portals(cfg, engine),
-        installation=installation_item(cfg), apps=cfg.api.named_apps(),
+        installation=installation_item(cfg), apps=cfg.api.named_apps(), database_url=database_url,
         setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine),
                                 features=features, names=names_of),
-        database_url=database_url, portal_origin=cfg.api.public.portal_origin,
+        usage=UsageReads(SqlUsage(engine), cfg.cognition.timezone, policy.unit_name),
+        portal_origin=cfg.api.public.portal_origin, fresh_proof_seconds=ory.fresh_proof_seconds,
         live_changes=cfg.api.public.live_changes, relinks=SqlRelinks(engine), features=features,
-        fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled,
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
@@ -587,8 +590,7 @@ def public_door(parts: DoorParts) -> web.Application:
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, setup=parts.setup, people=parts.people,
-        features=parts.features,
-        notifications=parts.notifications,
+        features=parts.features, usage=parts.usage, notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,
     )
