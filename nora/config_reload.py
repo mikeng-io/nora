@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from pathlib import Path
@@ -78,6 +79,29 @@ class Recorder(Protocol):
     refuses the reload, so live state never runs ahead of its record."""
 
     async def record_reload(self, file: str, path: Path, content: str) -> None: ...
+
+    async def recorded_contents(self, file: str) -> list[str]: ...
+
+
+def _lists_rooms(content: str) -> bool:
+    try:
+        return bool(tomllib.loads(content).get("conversations"))
+    except ValueError:
+        return False
+
+
+async def _warn_if_nothing_allowed(policy: Policy, recorder: Recorder) -> None:
+    """A start that allows nothing is worth a line, the more so where rooms were allowed before."""
+    if policy.conversations:
+        return
+    said = ""
+    try:
+        if any(_lists_rooms(one) for one in await recorder.recorded_contents("policy.toml")):
+            said = (". An earlier policy.toml recorded here listed rooms: check this is the file "
+                    "you mean")
+    except Exception as exc:  # noqa: BLE001 — a warning never stops a start
+        said = f". Whether an earlier one listed rooms cannot be read ({type(exc).__name__})"
+    log.warning("policy.toml lists no conversation, so Nora answers no room%s", said)
 
 
 class FileReload(Generic[T]):
@@ -269,6 +293,7 @@ class ReloadFiles:
                     delay = min(delay * 2, BOOT_RETRY_MAX_SECONDS)
                     continue
                 boot.pop(0)
+            await _warn_if_nothing_allowed(self.policy, recorder)
         for file in self.files:
             file.recorder = recorder
 
