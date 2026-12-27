@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.fakes import ends
 from tests.pii_synth import Synth
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -769,13 +770,10 @@ def test_a_decompression_bomb_is_an_error(monkeypatch):
 @pytest.mark.parametrize(
     "unit", ["a", "ab1f", "aB", "1", "a.", "1 ", "+1", "a@", "%4", "&#1", "\\u00"]
 )
-def test_a_100k_character_line_scans_in_linear_time(unit):
-    import time
-
-    line = (unit * (100_000 // len(unit)))[:100_000]
-    t0 = time.process_time()  # computing time, so a machine that stands still does not count
-    _scanner().scan_text(f"x = '{line}'\n", "f.py")
-    assert time.process_time() - t0 < 3.0, unit
+def test_a_line_of_a_million_characters_scans_in_linear_time(unit):
+    line = unit * (1_000_000 // len(unit))
+    with ends():
+        _scanner().scan_text(f"x = '{line}'\n", "f.py")
 
 
 @pytest.mark.parametrize(

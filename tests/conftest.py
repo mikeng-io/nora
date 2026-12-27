@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
@@ -34,6 +34,7 @@ from tests.isolation_hooks import (
     load_template_inputs,
     when_template_needed,
 )
+from tests.ports import lease_port
 
 pytest_plugins = ["scripts.pytest_gate"]
 collect_ignore = sorted(path.removeprefix("tests/") for path in NAMED_TEST_FILES)
@@ -91,6 +92,17 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
 PG_IMAGE = (
     Path(__file__).resolve().parents[1] / "deploy/postgres/image"
 ).read_text(encoding="utf-8").strip()
+
+@pytest.fixture
+def unused_tcp_port() -> int:
+    """In place of pytest-asyncio's, whose port anybody can take before the test does."""
+    return lease_port()
+
+
+@pytest.fixture
+def unused_tcp_port_factory() -> Callable[[], int]:
+    return lease_port
+
 
 @pytest.fixture
 def doctrine_store():

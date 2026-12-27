@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import socket
 import threading
-import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -21,6 +20,7 @@ from nora.domain.api import SESSION_COOKIE_NAME
 from nora.obs import bootstrap
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from tests.builders import override_config
+from tests.fakes import ends
 from tests.integration.public_door_world import PORTAL_ORIGIN, door_config, door_world, ory
 
 pytestmark = pytest.mark.integration
@@ -178,11 +178,10 @@ def test_a_collector_that_never_answers_holds_neither_a_span_nor_the_stop(
     start_tracing(_traced(example_config, silent_collector))
     (provider,) = registered_trace_providers
     tracer = provider.get_tracer("test")
-    began = time.monotonic()
-    for _ in range(5_000):  # far more than wait
-        with tracer.start_as_current_span("generated"):
-            pass
-    assert time.monotonic() - began < 10
+    with ends():  # each 512 of them would wait 2 s, six minutes in all
+        for _ in range(100_000):
+            with tracer.start_as_current_span("generated"):
+                pass
 
     stop = threading.Thread(target=provider.shutdown, daemon=True)
     stop.start()

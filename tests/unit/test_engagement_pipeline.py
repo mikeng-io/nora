@@ -59,6 +59,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.scripted_agent import _invoke_tool
+from tests.fakes import SkippedTime, ends
 
 MILES = PersonRef(person_id="miles", name="Miles")
 PERSONS = Persons(by_person={"miles": MILES}, index={("signal", "+852111"): "miles"})
@@ -1435,56 +1436,19 @@ async def test_a_crashed_turn_still_resolves_the_indicator():
 
 
 async def test_the_reply_does_not_wait_for_the_reaction():
-    """Reactions must not delay the reply measurably — not even by a bounded
-    amount.
-
-    `gate` is an `asyncio.Event` the fake reaction BLOCKS on inside `react()`,
-    and this test never sets it until after the check below. There is no
-    delay for a loaded scheduler to race, and the reaction genuinely cannot
-    resolve while `gate` is clear — so `adapter.emojis == []`, and the
-    indicator's own placement task (`_place`) still tracked in `background`
-    and NOT DONE, are CLOCK-FREE proof that `pipeline.run` returned without
-    waiting for the reaction to finish. That catches any UNBOUNDED await:
-    `_place(indicator)` awaited directly with no timeout would never resolve,
-    so `run` itself would never return — and since this repo runs no
-    `pytest-timeout`, an unbounded hang here would otherwise hang `make gate`
-    forever rather than fail it (fail-open). `pipeline.run` is therefore
-    called through `asyncio.wait_for(..., timeout=5.0)`, so that regression
-    surfaces as a clean `TimeoutError`, `pytest.fail`ed with a message, in
-    about 5s — not a hang.
-
-    It does NOT catch a BOUNDED wait — production could `wait_for(indicator
-    .placed.wait(), timeout=1.5)` before replying, time out, and continue:
-    `emojis` and the task-tracking check both still pass, because the
-    reaction is still exactly as unresolved as before, yet the reply was 1.5s
-    late. `elapsed < 1.0` is kept for exactly that: 4x the 0.23s
-    wall-clock flake a loaded box shows, so it catches a bounded wait of
-    >= 1.0s. It does NOT catch one under 1.0s — nothing in this test does.
-
-    PROBE 1 (unbounded): make `indicate.begin`/`EngagementPipeline
-    ._begin_indicator` `await _place(indicator)` directly instead of
-    spawning it, and `pipeline.run` never returns — the `wait_for` below
-    times out after 5s and this fails on `pytest.fail("pipeline.run awaited
-    the reaction")`, not on any assertion further down.
-    PROBE 2 (bounded, 1.5s): add `await asyncio.wait_for(indicator.placed
-    .wait(), timeout=1.5)` right after `_begin_indicator` in `pipeline.run`
-    (suppressing the timeout). `run` returns well inside the 5s ceiling,
-    `emojis == []` and the task check both still pass — only `elapsed < 1.0`
-    fails."""
-    gate = asyncio.Event()   # never set until after the check below
+    """Not for its end, and not for a bounded while either. The reaction blocks on `gate`, which
+    opens only after the checks, and time jumps to the next timer: any wait before the reply
+    shows as time that passed, however short, and one without a bound never ends."""
+    gate = asyncio.Event()
     adapter = _ReactingAdapter(react_gate=gate)
     pipeline, _metrics, _audit, background = _build_pipeline(adapter=adapter)
 
-    started = time.perf_counter()
-    try:
-        await asyncio.wait_for(pipeline.run(_request()), timeout=5.0)
-    except TimeoutError:
-        pytest.fail("pipeline.run awaited the reaction (#430)")
-    elapsed = time.perf_counter() - started
+    with SkippedTime() as time_, ends(60):
+        await pipeline.run(_request())
 
     assert adapter.texts == ["今晚七點半得"]   # replied already
     assert adapter.emojis == []                # reaction cannot have resolved
-    assert elapsed < 1.0                       # catches a BOUNDED wait of >= 1.0s
+    assert time_.passed == 0
 
     reaction_tasks = [
         task for task in background._tasks

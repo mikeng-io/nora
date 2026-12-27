@@ -46,7 +46,7 @@ async function open(notification_key: string | null = KEY) {
   await act(async () => (root = createRoot(el)).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>));
   return session;
 }
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()));
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const turn = () => el.querySelector<HTMLButtonElement>("[role=switch]")!;
 
 beforeEach(() => {

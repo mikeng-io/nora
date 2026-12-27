@@ -170,6 +170,7 @@
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | gallery | the part of Circle that shows held pictures and videos with the people and things recognised in them, where a person may correct what is said about their own face |  | [design/web/gallery.md](design/web/gallery.md) |
 | gathering | one part of what came in, put together because the areas its changes land in meet; what a reflection thinks about, instead of single changes |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
+| golden principle | a rule between identities, rooms and units that every part of Nora obeys; where another document disagrees with one, the principle holds |  | [design/principles.md](design/principles.md) |
 | grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
@@ -275,6 +276,7 @@
 | pass | one run of a loop's stages, started by one trigger that supplies its input |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | pass@k | the statistic for whether at least one of k trials passes |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | pass^k | the statistic for whether every one of k trials passes |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
+| people of a room | the identities that may look at a room now; where anyone may, every identity Nora knows. Somebody she does not know is among the people of no room |  | [design/principles.md](design/principles.md) |
 | permit | an occasion's admission of one tool, by platform, occasion, grant and executor, and for a tool-server tool by the room's tool setting |  | [design/agent/tools.md](design/agent/tools.md) |
 | Person-Hue Rule | each person in the portal keeps one stable hue, apart from copper, petal and the state colours |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | PersonRef | the typed reference to a resolved identity that code passes instead of a raw platform id |  | [engineering/code-standards.md](engineering/code-standards.md) |
@@ -380,6 +382,7 @@
 | social router | the single choke point that resolves a named person, handle or link to one network subject before any read or action |  | [design/social/README.md](design/social/README.md) |
 | song position tag | the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time |  | [design/web/venue.md](design/web/venue.md) |
 | sort | what a situation asks of people: a plan, a question, something ongoing, or only noticed |  | [design/cognition/claims.md](design/cognition/claims.md) |
+| source | where a record came from, carried by the record and by everything made from it: one or more rooms, or the unit for what was given to the whole unit |  | [design/principles.md](design/principles.md) |
 | source document |  |  | [engineering/documents.md](engineering/documents.md) |
 | source wake rule | the per-source wake cadence, batching, cooldown and daily cap resolved by longest-prefix match inside the wake evaluator |  | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) |
 | space | one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |

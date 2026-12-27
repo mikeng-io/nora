@@ -70,7 +70,7 @@ stand before a machine of AgentCore Code Interpreter (`nora/infra/computer/code_
 - **A session is observed work, not model memory.** Code opens it before a scope's first audited call
   and continues it on later calls. It stores the objective, scope and provenance; its progress and
   state derive from its events and fresh observation, with no model-written `done`, `blocked` or
-  `next`. A pass sees the computer as it is: recent files, live terminals, browser state and the
+  `next`. A pass sees the computer as it is, as far as [its room may](README.md#scope): recent files, live terminals, browser state and the
   latest events, with ages.
 - **A lease covers one resource,** a project directory, a browser context or a task, so independent
   work progresses in parallel and reads take none. A pass waits briefly and may preempt background

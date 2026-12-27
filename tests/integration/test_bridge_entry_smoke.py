@@ -14,7 +14,6 @@ import http.client
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -26,6 +25,7 @@ import pytest
 
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.web.v1.services import issue_service_credential
+from tests.ports import lease_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = REPO_ROOT / "deploy" / "signal-bridge" / "wrapper.py"
@@ -67,11 +67,6 @@ _STRIP_PREFIXES = (
     "NORA_", "DATABASE_URL", "DISCORD_", "SIGNAL_", "XDG_DATA_HOME",
     "POSTGRES_", "PYTHONUNBUFFERED")
 
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
 
 
 def _redis_url(container) -> str:
@@ -157,7 +152,7 @@ def _compose_run(
             env[key] = str(tmp_path / "container-root" / raw.lstrip("/"))
         else:
             env[key] = raw
-    env["NORA_BRIDGE_PORT"] = str(_free_port())     # fixture endpoint
+    env["NORA_BRIDGE_PORT"] = str(lease_port())     # fixture endpoint
     # The projection volume target, mapped to a host path like the rest.
     env.setdefault(
         "NORA_BRIDGE_PROJECTION_DIR", str(tmp_path / "projection"))

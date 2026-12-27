@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.45](https://github.com/mikeng-io/nora/compare/v8.0.44...v8.0.45) (2026-12-27)
+
+
+### Bug Fixes
+
+* **calls:** a page that hangs up ends the call as a normal end ([a325366](https://github.com/mikeng-io/nora/commit/a325366176d151219f3fd19ae5c96241cf167e89))
+
+## [8.0.44](https://github.com/mikeng-io/nora/compare/v8.0.43...v8.0.44) (2026-12-27)
+
+
+### Maintenance
+
+* Merge pull request #1996 from mikeng-io/test/no-chance-in-tests ([33c0d72](https://github.com/mikeng-io/nora/commit/33c0d726c3a1653afd9e1f6a1be376c571c6518b))
+* let no test depend on how busy the machine is ([8ddbd06](https://github.com/mikeng-io/nora/commit/8ddbd06de6e597f95a4b52d826391b6bd65cae11))
+
 ## [8.0.43](https://github.com/mikeng-io/nora/compare/v8.0.42...v8.0.43) (2026-12-27)
 
 

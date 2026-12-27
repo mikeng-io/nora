@@ -25,6 +25,7 @@ from nora.platform.bridge.service import ActionReply
 from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from tests.bridge_worlds import WORLDS
 from tests.integration.test_slow_bridge_sends import _nora
+from tests.ports import lease_port
 from tests.unit.test_finished_answer import ANSWER, ScriptedModel, _made, _turn
 
 pytestmark = pytest.mark.integration
@@ -56,9 +57,7 @@ class _Away:
         self.bridge = StandInBridge("signal", SaidByPlatform(OwnAccountItem(
             id="generated-self", name=None, accounts=["generated-self"])), **bridge)
         self.around: list[Any] = []
-        with socket.socket() as free:
-            free.bind(("127.0.0.1", 0))
-            self.port = free.getsockname()[1]
+        self.port = lease_port()
         self._server: web.AppRunner | None = None
 
     async def come(self) -> None:

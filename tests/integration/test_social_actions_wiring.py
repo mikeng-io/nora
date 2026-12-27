@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from aiohttp import ClientConnectorError, ClientSession, web
-from aiohttp.test_utils import TestServer, unused_port
+from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -40,6 +40,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
     InMemoryActStore,
 )
+from tests.ports import lease_port
 
 _AUTH, _SECRET = "generated-write-token", "generated-signing-secret"
 _LINK = "https://www.instagram.com/p/ABC123/"
@@ -229,10 +230,10 @@ async def test_an_act_still_waiting_on_the_bridge_is_uncertain_until_it_ends(
 
 async def test_the_served_bridge_logs_no_post(tmp_path: Path) -> None:
     """The process a release runs, asked about one post: its log never names it."""
-    port = unused_port()
+    port = lease_port()
     env = {name: f"generated-{name}" for name in REQUIRED_ENV} | {
         "PATH": os.environ["PATH"], "NORA_SOCIAL_WRITE_STATE_DIR": str(tmp_path),
-        "NORA_INSTAGRAM_BRIDGE_URL": f"http://127.0.0.1:{unused_port()}",
+        "NORA_INSTAGRAM_BRIDGE_URL": f"http://127.0.0.1:{lease_port()}",
         "NORA_SOCIAL_WRITE_BRIDGE_PORT": str(port)}
     process = await asyncio.create_subprocess_exec(
         sys.executable, "-m", "nora.infra.social.write_bridge_server", env=env,

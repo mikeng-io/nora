@@ -5,7 +5,6 @@ every request the same way."""
 from __future__ import annotations
 
 import logging
-import socket
 import threading
 import time
 
@@ -16,12 +15,7 @@ from mcp.types import PaginatedRequestParams
 
 from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
 from nora.agent.mcp import McpMount, build_mcp_tools
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+from tests.ports import lease_port
 
 
 class _FakeMcpServer:
@@ -43,7 +37,7 @@ class _FakeMcpServer:
     """
 
     def __init__(self, *, broken_discovery: bool = False) -> None:
-        self.port = _free_port()
+        self.port = lease_port()
         app = MCPServer("fake-demo")
 
         @app.tool()
@@ -157,7 +151,7 @@ class _NamedToolsMcpServer:
     `demo_server_status`/`demo_broken_tool` pair above cannot give them."""
 
     def __init__(self, tool_names: tuple[str, ...]) -> None:
-        self.port = _free_port()
+        self.port = lease_port()
         app = MCPServer("fake-named")
         for tool_name in tool_names:
             def _handler(reported_name: str = tool_name) -> dict:

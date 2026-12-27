@@ -276,4 +276,5 @@ def test_the_default_clock_reads_an_absolute_instant():
     property that matters is «this reading names an instant the next process
     will agree with», and a monotonic clock is a process uptime.
     """
-    assert abs(Debounce(5)._clock() - time.time()) < 5.0
+    before = time.time()
+    assert before <= Debounce(5)._clock() <= time.time()

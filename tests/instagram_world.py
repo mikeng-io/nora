@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
-import socket
 import subprocess
 import time
 from pathlib import Path
@@ -16,6 +15,7 @@ import aiohttp
 from aiohttp import web
 
 from tests.bridge_worlds import _GOOD, _NARROW, _OTHER, ROOMS, World
+from tests.ports import lease_port
 
 SOURCE = Path(__file__).resolve().parents[1] / "deploy/instagram-bridge"
 #: The chat and the member of internal/gateway/instameow/fakeig.
@@ -31,11 +31,6 @@ def build(directory: Path) -> Path:
                    cwd=SOURCE, check=True)
     return program
 
-
-def _free_port() -> int:
-    with socket.socket() as one:
-        one.bind(("127.0.0.1", 0))
-        return int(one.getsockname()[1])
 
 
 class InstagramWorld(World):
@@ -82,7 +77,7 @@ class InstagramWorld(World):
         kept = self.kept / "session"
         kept.mkdir(mode=0o700, exist_ok=True)
         (kept / "cookies.json").touch(mode=0o600)
-        port = _free_port()
+        port = lease_port()
         separator = "&" if "?" in self.database_url else "?"
         environment = {
             "PATH": os.environ["PATH"], "HOME": str(self.kept),
