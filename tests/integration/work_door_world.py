@@ -127,7 +127,7 @@ def write_config(
         f'[persons.ash]\nname = "Ash"\n[[persons.ash.telegram]]\nuser_id = "{SENDER}"\n')
     # Named, not "*": Telegram lists no members, and without either her memory stays closed there.
     (home / "policy.toml").write_text(
-        f'default = "deny"\n[units.{UNIT}]\nworkspace = "default"\nprimary = true\n'
+        f'default = "deny"\n[units.{UNIT}]\nprimary = true\n'
         f'[[conversations]]\nplatform = "telegram"\nid = "{ROOM}"\nlabel = "Family"\n'
         f'persons = ["ash"]\nunit = "{UNIT}"\nproactive = true\n')
     path = home / "config.toml"

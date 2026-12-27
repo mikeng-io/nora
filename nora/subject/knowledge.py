@@ -102,8 +102,8 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class RoomSeed:
-    """Seed standing per workspace room so an empty workspace cannot falsely satisfy expected
-    silence. Exactly one operator-designated home receives workspace rows. Reject multiple homes."""
+    """Seed standing per room of the unit so an empty unit cannot falsely satisfy expected
+    silence. Exactly one operator-designated home receives unit rows. Reject multiple homes."""
 
     conversation_id: str
     platform: str = "signal"
@@ -136,7 +136,7 @@ class Knowledge:
     #: How long ago the standing was written; it renders as an AGE.
     standing_age_hours: float | None = None
 
-    #: OTHER rooms of the same workspace, each with its own transcript and
+    #: OTHER rooms of the same unit, each with its own transcript and
     #: standing. Empty for every single-room case, which is most of them.
     rooms: tuple[RoomSeed, ...] = ()
 
@@ -420,7 +420,7 @@ async def know(
         if msg.label is not None:
             rows[msg.label] = row_id
 
-    # The OTHER rooms of this workspace, each written into its own room.
+    # The OTHER rooms of this unit, each written into its own room.
     for extra in knowledge.rooms:
         extra_room = (extra.platform, extra.conversation_id)
         if extra.transcript:

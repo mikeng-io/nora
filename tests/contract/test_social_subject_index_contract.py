@@ -78,7 +78,7 @@ async def _managed_arm() -> tuple[ManagedSubjectIndex, FakeBindingStore]:
             external_id=person, traits={"display_name": person, "social": person != "kim"})
     topology = FakeTopologySource(
         rooms={scope.id: (unit, False) for unit, scope in room.items()},
-        units=dict.fromkeys(("u1", "u2", "u3"), "w"), workspaces={"w"})
+        units=("u1", "u2", "u3"))
     services = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
                                registry, FakeLinkRequests())
     return ManagedSubjectIndex(services.access), bindings

@@ -47,17 +47,16 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.resource_registry import INSTANCE, INSTANCE_SCOPE
 from nora.people.app.managed import AuthorityService
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
 
-WS = Scope(ScopeKind.WORKSPACE, "ws-main")
 UNIT = Scope(ScopeKind.UNIT, "unit-a")
 SPACE = Scope(ScopeKind.SPACE, "discord/g-1")
 ROOM = Scope(ScopeKind.ROOM, "signal/conv-1")
 SPACE_ROOM = Scope(ScopeKind.ROOM, "discord/ch-1")
-WS_ADDR = ResourceAddress(ResourceKind.WORKSPACE, WS.id)
 UNIT_ADDR = ResourceAddress(ResourceKind.UNIT, UNIT.id)
 SPACE_ADDR = ResourceAddress(ResourceKind.SPACE, SPACE.id)
 ROOM_ADDR = ResourceAddress(ResourceKind.GROUP_ROOM, ROOM.id)
@@ -89,8 +88,7 @@ def _service(
     grants = grants or FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False), SPACE_ROOM.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
         spaces={SPACE.id: UNIT.id},
         room_spaces={SPACE_ROOM.id: SPACE.id},
         primary_unit=UNIT.id,
@@ -121,7 +119,7 @@ def _op(
     actor_person: str = OPERATOR,
 ) -> Operation:
     actor = (
-        Actor(kind=ActorKind.OPERATOR, person_id=actor_person, scope=WS)
+        Actor(kind=ActorKind.OPERATOR, person_id=actor_person, scope=INSTANCE_SCOPE)
         if actor_kind is ActorKind.OPERATOR
         else (
             Actor(kind=ActorKind.INSTALLATION, person_id=actor_person)
@@ -281,7 +279,7 @@ async def test_space_grant_reaches_rooms_in_that_space():
 async def test_direct_action_on_primary_unit():
     store, statements, _grants, svc = _service()
     await _person(store, PERSON)
-    await _grant_operator(store, statements, svc, Action.MANAGE_GRANTS, resource=WS_ADDR)
+    await _grant_operator(store, statements, svc, Action.MANAGE_GRANTS, resource=INSTANCE)
     # Direct allow on a room is refused by refusal() before journaling.
     bad = await svc.apply(
         _op(
@@ -456,10 +454,10 @@ async def test_an_unreadable_actor_check_is_unavailable_not_denied():
     assert outcome.status is OutcomeStatus.UNAVAILABLE
 
 
-async def test_a_workspace_delegation_reaches_a_room_through_the_grant_store():
+async def test_an_instance_delegation_reaches_a_room_through_the_grant_store():
     store, statements, _grants, svc = _service()
     await _person(store, PERSON)
-    await _grant_operator(store, statements, svc, Action.MANAGE_GRANTS, resource=WS_ADDR)
+    await _grant_operator(store, statements, svc, Action.MANAGE_GRANTS, resource=INSTANCE)
     outcome = await svc.apply(
         _op(
             "op-1",
@@ -835,8 +833,7 @@ async def test_a_delegation_in_another_unit_cannot_reach_this_room():
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False), other_room.id: (other_unit.id, False)},
-        units={UNIT.id: WS.id, other_unit.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id, other_unit.id},
     )
     svc = AuthorityService(store, statements, grants, topology)
     await _person(store, OPERATOR)

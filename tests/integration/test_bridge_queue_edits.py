@@ -186,8 +186,7 @@ async def _managed_access() -> tuple[IdentityAccess, FakeBindingStore]:
     room_id = room_scope_id(PLATFORM, CONV)
     topology = FakeTopologySource(
         rooms={room_id: ("unit-a", True)},
-        units={"unit-a": "ws-main"},
-        workspaces={"ws-main"},
+        units={"unit-a"},
     )
     registry = FakeIdentityRegistry()
     services = ManagedServices(

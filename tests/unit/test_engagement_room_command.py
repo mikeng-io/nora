@@ -58,8 +58,7 @@ def _room_management():
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", "g1"): ("unit-a", False)},
-        units={"unit-a": "ws-main"},
-        workspaces={"ws-main"},
+        units={"unit-a"},
     )
     registry = FakeIdentityRegistry()
     services = ManagedServices(

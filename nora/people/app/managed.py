@@ -47,6 +47,7 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.domain.presence_circles import CircleObservations, CircleRecord
+from nora.domain.resource_registry import INSTANCE
 from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
@@ -128,8 +129,7 @@ class ManagedServices:
         """Whether the grant store can answer: one real question, whatever the verdict."""
         registry = await self.topology.registry()
         question = Question(
-            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, min(
-                registry.workspaces(), key=lambda workspace: workspace.key))
+            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, INSTANCE)
         answer, = await self.grants.ask((question,), registry)
         return answer.verdict is not Verdict.UNAVAILABLE
 

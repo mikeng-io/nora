@@ -233,7 +233,7 @@ async def world(engine: Any, aiohttp_client: Any, tmp_path: Any) -> World:
     statements, grants = FakeStatementRecord(), FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", room): (UNIT, False) for room in (HERE, THERE)},
-        units={UNIT: "generated-home"}, workspaces={"generated-home"})
+        units={UNIT})
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(add=(_view(ADA, HERE), _view(ADA, THERE)), operation_id="op-seed")
     await authority.publish()

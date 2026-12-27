@@ -33,7 +33,7 @@ class ActorKind(Enum):
 
 class TargetKind(Enum):
     """What an operation names. `ACCOUNT` is one exact platform account —
-    the unit a control proof binds. `SCOPE` is a workspace, unit, space or room."""
+    the unit a control proof binds. `SCOPE` is the instance, a unit, space or room."""
 
     ACCOUNT = "account"
     PERSON = "person"
@@ -44,7 +44,7 @@ class ScopeKind(Enum):
     """The topology's four levels
     (`docs/design/identity/resources.md`), ordered by containment."""
 
-    WORKSPACE = "workspace"
+    INSTANCE = "instance"
     UNIT = "unit"
     SPACE = "space"
     ROOM = "room"
@@ -52,7 +52,7 @@ class ScopeKind(Enum):
 
 _SCOPE_DEPTH: MappingProxyType[ScopeKind, int] = MappingProxyType(
     {
-        ScopeKind.WORKSPACE: 0,
+        ScopeKind.INSTANCE: 0,
         ScopeKind.UNIT: 1,
         ScopeKind.SPACE: 2,
         ScopeKind.ROOM: 3,
@@ -92,7 +92,7 @@ def _nonblank(name: str, value: str | None) -> str:
 
 @dataclass(frozen=True)
 class Scope:
-    """A workspace, unit or room — typed so "the unit it runs in" cannot be
+    """The instance, a unit, space or room — typed so "the unit it runs in" cannot be
     smuggled in as a bare string whose kind is invented downstream."""
 
     kind: ScopeKind
@@ -179,7 +179,7 @@ class Target:
             self._forbid(account=self.account, scope=self.scope)
         else:
             if self.scope is None:
-                raise OperationError("a scope target names a workspace, unit, space or room")
+                raise OperationError("a scope target names the instance, a unit, space or room")
             self._forbid(account=self.account, person_id=self.person_id)
 
     def _forbid(self, **fields: object) -> None:

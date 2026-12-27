@@ -149,7 +149,7 @@ async def _access() -> dict[str, Any]:
               for room in (ROOM_A, ROOM_B, ROOM_OPEN)}
     topology = FakeTopologySource(
         rooms={scope.id: ("family", room == ROOM_OPEN) for room, scope in scopes.items()},
-        units={"family": "home"}, workspaces={"home"},
+        units={"family"},
     )
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
     authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)

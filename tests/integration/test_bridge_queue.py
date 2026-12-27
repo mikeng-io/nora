@@ -637,8 +637,7 @@ async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room_scope_id(PLATFORM, CONV): ("unit-a", False)},
-        units={"unit-a": "ws-main"},
-        workspaces={"ws-main"},
+        units={"unit-a"},
     )
     registry = FakeIdentityRegistry()
     services = ManagedServices(

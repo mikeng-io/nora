@@ -62,10 +62,8 @@ default = "deny"
 [dm]
 persons = ["p1", "p2"]
 [units.u1]
-workspace = "default"
 primary = true
 [units.u2]
-workspace = "default"
 """ + "".join(f"""
 [[conversations]]
 platform = "{platform}"

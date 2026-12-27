@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nora.app.status_api import ByManagement
 from nora.config_settings import SETTINGS, Reader, Setting, same
+from nora.domain.access_contract import Action
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -45,14 +46,12 @@ log = logging.getLogger("nora.app.settings_api")
 SettingValue = bool | int | float | str
 #: The names people go by, for those who have one.
 PersonNames = Callable[[frozenset[str]], Awaitable[Mapping[str, str]]]
-#: The action that opens all of this.
-MANAGE_SETTINGS = "manage_settings"
 
 
 def manages_settings(reach: Reach) -> bool:
     """Whether they may manage the settings of this instance, which are held at the top alone."""
-    return any(item.kind == "instance" and action.value == MANAGE_SETTINGS
-               for item in reach.resources for action in item.actions)
+    return any(item.kind == "instance" and Action.MANAGE_SETTINGS in item.actions
+               for item in reach.resources)
 
 
 class SettingWords(BaseModel):

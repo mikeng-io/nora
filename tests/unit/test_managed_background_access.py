@@ -102,8 +102,7 @@ async def _background_identity_case():
     topology = FakeTopologySource(
         rooms={_M_ROOM.id: (_M_UNIT.id, False), _M_SIBLING.id: (_M_UNIT.id, False),
                other_room.id: (other_unit.id, False)},
-        units={_M_UNIT.id: "generated-workspace", other_unit.id: "generated-workspace"},
-        workspaces={"generated-workspace"})
+        units={_M_UNIT.id, other_unit.id})
     access = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
                              registry, FakeLinkRequests()).access
     return SimpleNamespace(bindings=bindings, registry=registry, access=access,
@@ -150,8 +149,7 @@ async def test_lineage_snapshot_answers_while_a_writer_holds_the_mutation_lock(c
     statements = FakeStatementRecord()
     services = ManagedServices(
         bindings, statements, FakeGrantStore(),
-        Topology(rooms={_M_ROOM.id: (_M_UNIT.id, False)}, units={_M_UNIT.id: "generated-ws"},
-                 workspaces={"generated-ws"}),
+        Topology(rooms={_M_ROOM.id: (_M_UNIT.id, False)}, units={_M_UNIT.id}),
         registry, FakeLinkRequests(), circle_observations=_Circles() if circle_source else None)
     room = await services.topology.address_of(_M_ROOM)
     await statements.change(add=(Statement(

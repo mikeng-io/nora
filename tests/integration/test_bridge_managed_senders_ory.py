@@ -46,11 +46,9 @@ default = "deny"
 persons = ["file_only"]
 
 [units.family]
-workspace = "home"
 primary = true
 
 [units.club]
-workspace = "home"
 """ + "".join(f"""
 [[conversations]]
 platform = "signal"

@@ -50,11 +50,11 @@ from nora.domain.managed_ports import (
     TopologySource,
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
-from nora.domain.resource_registry import PolicyRegistry
+from nora.domain.resource_registry import INSTANCE_SCOPE, PolicyRegistry
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons
-from nora.policy import DEFAULT_WORKSPACE, Policy
+from nora.policy import Policy
 
 _OPERATOR_MAINTAINED = "operator-maintained: edit identity.toml/policy.toml"
 
@@ -289,7 +289,7 @@ class FileBindingStore(BindingStore):
 
 class FileTopologySource(TopologySource):
     """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, spaces, units, and the units' workspaces. `keeps_rooms`: this is the running Nora,
+    rooms, spaces, units, and the instance. `keeps_rooms`: this is the running Nora,
     whose own sightings are the record of a space's rooms, also while its platform is away."""
 
     def __init__(self, policy: Policy, *, keeps_rooms: bool = False) -> None:
@@ -338,34 +338,18 @@ class FileTopologySource(TopologySource):
             unit = self._policy.registry.space_unit(platform, guild_id)
             return Scope(ScopeKind.UNIT, unit) if unit and unit.strip() else None
         if scope.kind is ScopeKind.UNIT:
-            workspace = self._policy.workspace_of(scope.id)
-            return (
-                Scope(ScopeKind.WORKSPACE, workspace)
-                if workspace is not None
-                else None
-            )
+            return INSTANCE_SCOPE if self._policy.registry.address_of(scope) is not None else None
         return None
 
     async def scopes(self) -> tuple[Scope, ...]:
-        """Every scope policy.toml admits — workspaces, units, spaces, and rooms. Raises while a
+        """Every scope policy.toml admits — the instance, units, spaces, and rooms. Raises while a
         declared space cannot be listed: its rooms would be missing, not absent."""
         rooms = self._policy.rooms()
         registry = self._policy.registry
         if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
             raise RuntimeError("room discovery is incomplete")
-        out: set[Scope] = (
-            set()
-            if self._policy.units_declared
-            else {Scope(ScopeKind.WORKSPACE, DEFAULT_WORKSPACE)}
-        )
-        out |= {
-            Scope(ScopeKind.WORKSPACE, workspace)
-            for workspace in self._policy.unit_workspaces().values()
-        }
-        out |= {
-            Scope(ScopeKind.UNIT, unit)
-            for unit in self._policy.unit_workspaces()
-        }
+        out: set[Scope] = {INSTANCE_SCOPE}
+        out |= {Scope(ScopeKind.UNIT, unit) for unit in self._policy.units()}
         out |= {
             Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
             for platform, guild_id, _ in self._policy.registry.spaces()

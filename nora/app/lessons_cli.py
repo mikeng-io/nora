@@ -88,7 +88,7 @@ async def show_lesson(url: str, policy: Policy, graph_id: str) -> int:
     tally and citations; an id that is absent, outside policy or in two units is refused."""
     c = CLAIM.c
     await _read_lessons(url, sa.and_(
-        c.unit.in_(policy.unit_workspaces()), c.id == graph_id,
+        c.unit.in_(policy.units()), c.id == graph_id,
         sa.or_(_live(), c.state == "retired"),
     ), only_one=f"no unique graph lesson: {graph_id}")
     return 0
@@ -102,7 +102,7 @@ async def retire_lesson(
     try:
         async with engine.connect() as conn:
             units = (await conn.execute(sa.select(c.unit).where(
-                c.unit.in_(policy.unit_workspaces()), c.id == graph_id,
+                c.unit.in_(policy.units()), c.id == graph_id,
                 c.part.in_(LEARNED_PARTS),
                 _live(), visible_to_reads(CLAIM),
             ).limit(2))).scalars().all()

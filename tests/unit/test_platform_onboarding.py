@@ -106,8 +106,7 @@ def _graph(*, freshness=None) -> tuple[ManagedServices, RosterProvisioning]:
     services = ManagedServices(
         FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(
-            units={UNIT.id: "generated-ws", UNIT_TWO.id: "generated-ws"},
-            workspaces={"generated-ws"}),
+            units={UNIT.id, UNIT_TWO.id}),
         FakeIdentityRegistry(), FakeLinkRequests(), freshness=freshness)
     return services, RosterProvisioning(
         bindings=services.bindings, registry=services.registry,
@@ -582,6 +581,10 @@ class TestOnboardingConfig:
                 keto_write_url="http://127.0.0.1:4467"),
             provisioning={"generated-svc": self._service(**service_changes)},
             onboarding=OnboardingConfig(collections=rules))
+
+    def test_a_scope_of_a_kind_that_is_gone_is_refused_with_the_words_to_put_there(self):
+        with pytest.raises(ValueError, match=r'kind\n.*"unit" .* each unit it held.*"instance"'):
+            ProvisioningScopeConfig(kind="workspace", id="home")
 
     def test_file_mode_and_empty_collections_build_nothing(self):
         # The default deployment: no managed backend, no onboarding.

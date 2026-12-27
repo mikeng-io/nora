@@ -48,7 +48,7 @@ UNIT, ROOM = "generated-unit", "generated-room"
 ACCOUNT = "a0000000-0000-4000-8000-000000000001"
 POLICY = (
     f'default = "deny"\n[dm]\npersons = ["{FILED}"]\n'
-    f'[units.{UNIT}]\nworkspace = "generated-workspace"\nprimary = true\n'
+    f'[units.{UNIT}]\nprimary = true\n'
     f'[[conversations]]\nplatform = "signal"\nid = "{ROOM}"\nlabel = "Generated Room"\n'
     f'unit = "{UNIT}"\npersons = ["{FILED}"]\n'
 )
