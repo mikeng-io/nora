@@ -116,7 +116,7 @@ class _EngineRetrieval:
         count = None
         complete = True
         unavailable = False
-        filtered = not request.query and (request.kind is not None or bool(request.sender_ids))
+        filtered = not request.query and request.asks
         started = monotonic()
         try:
             if request.exact_terms or filtered:
