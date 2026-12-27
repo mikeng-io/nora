@@ -217,6 +217,27 @@ async def test_a_claim_with_no_single_unknown_face_names_nobody_and_lapses(camer
     assert camera.told()[-1] == ("ok", [], 1)
 
 
+@pytest.mark.parametrize(("face", "names", "others"), [(ADA, ["Ada"], 0), (STRANGER, [], 1)])
+async def test_one_picture_in_which_the_face_was_missed_changes_nothing(
+    camera, face, names, others,
+) -> None:
+    for _ in range(3):
+        await camera.show(face)
+    assert camera.told() == [("ok", names, others)]
+    await camera.show()
+    await camera.show(face)
+    assert camera.told() == []
+
+
+async def test_who_has_left_is_told_as_gone(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.told()
+    for _ in range(3):
+        await camera.show()
+    assert camera.told() == [("ok", [], 0)]
+
+
 async def test_a_claim_ends_when_the_camera_goes_off(camera) -> None:
     camera.view.claim()
     camera.view.off()

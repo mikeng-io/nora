@@ -111,14 +111,16 @@ class LiveView:
             return ("unavailable", (), 0, False) if len(self._last) > 1 else None
         if len(seen) < HOLDS:
             return None
-        # A no counts from the next picture on, whoever was sure before it.
+        # A no counts from the next picture on, whoever was sure before it. One without a face asks
+        # nobody, and is often only a face that was missed.
+        asked = next((one for one in reversed(seen) if one.sure or one.others), seen[-1])
         here = tuple(sorted(
-            person for person in seen[-1].nameable
+            person for person in asked.nameable
             if sum(person in one.sure for one in seen) >= HOLDS))
         heads = median_low([len(one.sure) + one.others for one in seen[-3:]])
         others = max(0, heads - len(here))
         return "ok", here, others, (
-            others == 1 and seen[-1].caller is not None and seen[-1].caller not in here)
+            others == 1 and asked.caller is not None and asked.caller not in here)
 
     async def _look(self, picture: bytes) -> _Seen | None:
         try:
