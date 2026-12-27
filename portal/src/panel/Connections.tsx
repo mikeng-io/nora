@@ -7,7 +7,7 @@ import { platformName } from "../shell/people";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { useConnections } from "./connected";
-import { Head, Stands } from "./parts";
+import { byNeed, Head, Stands } from "./parts";
 import { p, type Word } from "./words";
 
 /** What each provider is for, by the portal's own words; one it does not know is called as Nora calls it. */
@@ -24,7 +24,7 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
     <>
       <Head title={p("page.connections")} lede={p("lede.connections")} />
       <Held read={read} what={p("read.connections")} many={6}>{({ items }) => (["chat", "provider"] as const).map((kind) => {
-        const all = items.filter((c) => c.kind === kind);
+        const all = byNeed(items.filter((c) => c.kind === kind));
         return all.length > 0 && (
           <section className="blk" key={kind}>
             <h2>{p(`ways.${kind}`)}</h2>
@@ -52,7 +52,7 @@ function Way({ way, short }: { way: Connection; short: boolean }) {
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>
       {kind === "chat" && <Told soft name={p("ways.wrote")}>{last && age(last)}</Told>}
       <span className="cp-is"><Stands state={state} /></span>
-      {state === "needs_you" && id !== "whatsapp" && <p className="cp-do small">{p(kind === "chat" ? "ways.signIn" : "ways.newKey")}</p>}
+      {state === "needs_you" && <p className="cp-do small">{p(id === "whatsapp" ? "ways.out" : kind === "chat" ? "ways.signIn" : "ways.newKey")}</p>}
       {id === "whatsapp" && <LinkAgain out={state === "needs_you"} />}
     </li>
   );

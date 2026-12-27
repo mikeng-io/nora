@@ -69,7 +69,7 @@ export function LinkAgain({ out }: { out: boolean }) {
       )}
       {failure}
       {going ? <Button variant="ghost" onClick={() => setAsked(null)}>{t("manage.link.stop")}</Button>
-        : state !== "linked" && state !== "no_number" && <Button variant="outline" disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</Button>}
+        : state !== "linked" && state !== "no_number" && <Button disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</Button>}
     </div>
   );
 }

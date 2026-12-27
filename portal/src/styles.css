@@ -2435,6 +2435,11 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .manage-find { max-width: 360px; margin: 12px 0; background: var(--raised); }
 /* The board scrolls in itself, so that the names of the rooms stay over their columns however many people there are. */
 .reachw { --hole: var(--raised); --band: 34px; max-height: max(420px, 100dvh - 112px); overflow: auto; overscroll-behavior-x: contain; scroll-padding: 120px 10px 8px 190px; margin-top: 14px; padding: 6px 10px 8px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
+/* That there is more below is seen from the shade over its last row, which goes at the end. */
+@supports (animation-timeline: scroll()) {
+  .reachw::after { content: ""; position: sticky; z-index: 5; bottom: -8px; left: 0; display: block; height: 40px; margin-top: -40px; background: linear-gradient(to top, var(--p7), transparent); opacity: .8; pointer-events: none; animation: unshade linear both; animation-timeline: scroll(nearest block); animation-range: calc(100% - 60px) 100%; }
+  @keyframes unshade { to { opacity: 0; } }
+}
 .reachw ~ * { margin-top: 12px; }
 table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px)); border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; }
 .reach .per { width: var(--cell, 84px); }
