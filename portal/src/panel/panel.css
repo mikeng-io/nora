@@ -76,7 +76,7 @@
 .cp-shares i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: linear-gradient(to right, var(--indigo) var(--of), var(--p6) 0); }
 .cp-list li { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--p6); } .cp-list li:last-child { border-bottom: 0; } .cp-list li > :nth-child(2) { margin-left: auto; text-align: right; } .cp-list .st { flex: none; }
 .cp-lately { padding: 0; list-style: none; } .cp-lately li { position: relative; display: grid; gap: 1px; padding: 0 0 16px 24px; }
-.cp-lately li::before { content: ""; position: absolute; left: 0; top: 6px; width: 10px; height: 10px; border-radius: 99px; background: var(--p9); } .cp-lately li[data-failed]::before { background: var(--bad); }
+.cp-lately li::before { content: ""; position: absolute; left: 0; top: 6px; width: 10px; height: 10px; border-radius: 99px; background: var(--p9); }
 .cp-lately li:not(:last-child)::after { content: ""; position: absolute; left: 4.5px; top: 20px; bottom: -3px; width: 1px; background: var(--p7); }
 
 /* connections */

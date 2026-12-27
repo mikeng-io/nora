@@ -123,13 +123,14 @@ test("every value of a row carries its name for whoever hears it", async () => {
   expect(main().querySelector(".room .column[aria-hidden]")).toBeNull();
 });
 
+/** A Nora from before any of these routes. */
+const older = (url: URL) => (/\/management\/(settings|doctrine-layers|configuration-changes|passes|pass-counts|usage)$/.test(url.pathname) ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null);
 test("where Nora has no route for a part yet the page says so in one quiet line, and shows the rest", async () => {
-  const real = () => null;
-  await open("behaviour", { real });
+  await open("behaviour", { real: older });
   expect(main().textContent).toContain("Her settings can't be shown here yet.");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
-  for (const [page, says] of [["activity", ["What she did", "The things she did beside that", "What was changed"]], ["usage", ["What it took"]], ["connections", ["Her accounts and keys"]]] as const) {
+  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", [], () => null], ["connections", ["Her accounts and keys"], () => null]] as const) {
     await gone();
     await open(page, { real });
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);
@@ -150,14 +151,33 @@ test("a fault in how she is set up hides no page, and is said", async () => {
   expect([main().textContent!.includes("Whether Pictures is on can't be told right now."), main().querySelector("[role=switch]")]).toEqual([true, null]);
 });
 
+const row = (name: string) => [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === name)!.textContent;
 test("a setting says what it does, its value and where that comes from, and what runs until the next start", async () => {
   await open("behaviour");
-  const row = (name: string) => [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === name)!.textContent;
-  expect(row("Effort when talking")).toMatch(/^Effort when talkingHow long she thinks.*LowSet .* by Ines$/);
-  expect(row("Reflection")).toMatch(/thinker-smallDefault$/);
-  expect(row("Conversations at once")).toMatch(/Runs now: 2\. From the next start: 4\.$/);
+  expect(row("Effort")).toMatch(/^EffortHow much she thinks.*MediumSet .* by Ines.*Runs now: Low\. From the next start: Medium\.$/);
+  expect(row("Time zone")).toMatch(/Asia\/Hong_KongDefault$/);
+  expect(row("Model provider")).toMatch(/openrouterSet [^b]*$/);
+  expect(row("Search service")).toMatch(/TavilyDefault“brave” is stored\. This version of Nora doesn't take it, so Tavily holds\.$/);
+  expect(main().textContent).toMatch(/CharacterVersion 3f9a1c since /);
+  // Nobody is told how it runs where that is not known, and here it is.
+  expect(main().querySelector("[role=status].note")).toBeNull();
   // What can't be changed yet is no control.
   expect(controls().map((c) => c.getAttribute("aria-labelledby"))).toEqual(["feature-gallery"]);
+});
+
+test("a setting that the host's file holds, one that has to be set and what runs unknown are each said", async () => {
+  const sample = await import("../api/sample/settings"), all = sample.settings();
+  vi.doMock("../api/sample/settings", () => ({ ...sample, settings: () => all.map((s) => (s.id === "llm.model" ? { ...s, value: null, standard: true, runs_known: false, runs: null } : s.id === "search.enabled" ? { ...s, at_host: true, changed_at: null, changed_by: null } : s)) }));
+  await open("behaviour");
+  expect(row("Main model")).toMatch(/Not set\. She needs one\.$/);
+  expect(row("Search the web")).toMatch(/OnHeld by the file on Nora's own machine$/);
+  expect(main().querySelector("[role=status].note")!.textContent).toContain("What runs now isn't known until Nora has started again.");
+  vi.doUnmock("../api/sample/settings");
+});
+
+test("whoever may switch the pictures and not manage her settings is told her models, and no setting", async () => {
+  await open("behaviour", { places: today });
+  expect([main().querySelector("[role=switch]") !== null, main().textContent!.includes("Talkingtalker-large"), main().querySelector(".cp-sets, .unserved, .note")]).toEqual([true, true, null]);
 });
 
 test("of a key it is told since when and by whom, and there is no field with anything in it", async () => {
@@ -173,7 +193,7 @@ test("a word that a page of the panel says is said in each language, and in its 
   const blanks = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
   for (const words of [hant, hans]) for (const [key, text] of Object.entries(words)) expect([key, blanks(text), text.trim() !== ""]).toEqual([key, blanks(en[key as keyof typeof en]), true]);
   const decoded = (encoding: string, first: number, last: number) => { const d = new TextDecoder(encoding), all = new Set<string>(); for (let a = first; a <= last; a++) for (let b = encoding === "big5" ? 0x40 : 0xa1; b <= 0xfe; b++) all.add(d.decode(new Uint8Array([a, b]))); return all; };
-  const { settings } = await import("../api/sample/panel"), declared = (l: "zh-Hant-HK" | "zh-Hans") => JSON.stringify(settings().items.map((s) => s.words[l]));
+  const { settings } = await import("../api/sample/settings"), declared = (l: "zh-Hant-HK" | "zh-Hans") => JSON.stringify(settings().map((s) => s.words[l]));
   const strange = (text: string, known: Set<string>) => [...new Set(text.match(/\p{Script=Han}/gu))].filter((c) => !known.has(c));
   expect(strange(Object.values(hant).join("") + declared("zh-Hant-HK"), decoded("big5", 0xa4, 0xf9)).filter((c) => !"着".includes(c))).toEqual([]);
   expect(strange(Object.values(hans).join("") + declared("zh-Hans"), decoded("gbk", 0xb0, 0xf7))).toEqual([]);

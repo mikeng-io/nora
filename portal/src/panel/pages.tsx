@@ -46,7 +46,7 @@ export function usePages() {
   // One that failed and is asked again was answered before: were it waited for anew, the page that asks would come and go without end.
   const known = managed.isFetched && (!asks || told.isFetched);
   // What was read by a right that is gone is not kept either.
-  const client = useQueryClient(), gone = !known ? "" : [!asks && "setup", !left && "steps", !opens.connections && "connections", !opens.behaviour && !settings && "settings", ...(settings ? [] : ["passes", "acts", "changed", "usage", "counts"])].filter(Boolean).join();
+  const client = useQueryClient(), gone = !known ? "" : [!asks && "setup", !left && "steps", !opens.connections && "connections", ...(settings ? [] : ["settings", "layers", "passes", "acts", "changed", "usage", "counts"])].filter(Boolean).join();
   useEffect(() => { for (const what of gone.split(",")) if (what) client.removeQueries({ queryKey: what === "setup" ? q.setup.queryKey : ["managed", "panel", what] }); }, [client, gone]);
   return { managed, places, told, setup, steps, left, pages: known ? PAGES.filter((page) => opens[page]) : null };
 }

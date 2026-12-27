@@ -1,5 +1,6 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import type { Schemas } from "../client";
+import type { Split } from "../panel";
 import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
@@ -31,6 +32,15 @@ const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "inval
 
 /** What Nora holds is much, so it is told only when somebody asks for it. */
 const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
+
+/** What she is set to and what she did is for whoever may manage settings. Anybody else is answered as if there were none, and so is everybody by a Nora who holds nothing of it. */
+async function hers<T>(give: () => Promise<T | null>, order: string) {
+  if (!resourceList().payload?.items.some((p) => p.actions.includes("manage_settings"))) return json(nothing());
+  const got = await give();
+  return json(got ? ok({ order, complete: true, next_cursor: null, ...(Array.isArray(got) ? { items: got } : got) }) : nothing());
+}
+/** By what a list is to be narrowed, from its address. */
+const narrowedBy = (url: URL) => Object.fromEntries(["unit", "kind", "outcome", "date"].flatMap((key) => { const value = url.searchParams.get(key); return value ? [[key, value]] : []; }));
 
 /** What a thing somebody asks about is called now, as Nora reads it back. */
 async function named({ kind, id }: components["schemas"]["About"]): Promise<string | null> {
@@ -151,6 +161,12 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null }, apps: [{ name: "Lantern Hall", url: `${location.origin}/` }], features: sampleState.gallery.on ? ["gallery"] : [] }], "id")))],
   ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["GET", /^\/v1\/management\/settings$/, () => hers(async () => (await import("./settings")).settings(), "declared")],
+  ["GET", /^\/v1\/management\/doctrine-layers$/, () => hers(async () => (await import("./settings")).layers(), "authority")],
+  ["GET", /^\/v1\/management\/configuration-changes$/, () => hers(async () => (await import("./settings")).changes(), "at desc")],
+  ["GET", /^\/v1\/management\/passes$/, (_m, _r, url) => hers(async () => (await import("./panel")).passes(narrowedBy(url), url.searchParams.get("cursor")), "began_at desc")],
+  ["GET", /^\/v1\/management\/pass-counts$/, (_m, _r, url) => hers(async () => [(await import("./panel")).counts(Number(url.searchParams.get("days") ?? 14) as 14 | 30)], "id")],
+  ["GET", /^\/v1\/management\/usage$/, (_m, _r, url) => hers(async () => (await import("./panel")).usage(url.searchParams.get("month") ?? (Number(url.searchParams.get("days")) as 14 | 30), url.searchParams.get("grouping") as Split), "value")],
   ["GET", /^\/v1\/system\/setups$/, () => json(setupList())],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],

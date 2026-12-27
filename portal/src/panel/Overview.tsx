@@ -21,7 +21,7 @@ import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
 import { howSheIs, toldBy, type How as Said } from "./how";
 import type { PageName } from "./names";
-import { addressOf, calledOf, type usePages, type useSetup } from "./pages";
+import { addressOf, type usePages, type useSetup } from "./pages";
 import { byNeed, counted, few, Head, Is, jobName, money, needs, Stands, tokensOf, took, well, type Mood } from "./parts";
 import { useSteady } from "./steady";
 import { together, useDays, type Used } from "./used";
@@ -38,7 +38,7 @@ export function Overview({ places, told, pages, steps }: { places: Place[]; told
   // Until all of them have answered once nothing is said, and what lies below waits with it: it would be pushed down by what comes.
   const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || (has("activity") && !changes.isFetched) || !steps.isFetched;
   // The last changes stand beside how she is where there is room for three, and else come last: read, heard and walked through in that same order.
-  const lately = has("activity") && !(changes.error instanceof Unserved) && <Lately read={changes} called={calledOf(places)} />;
+  const lately = has("activity") && !(changes.error instanceof Unserved) && <Lately read={changes} />;
   // What this Nora has no route for is no fault of hers, and nothing is said of it here. Its own page does.
   const unserved = (error: unknown) => error instanceof Unserved, every = steps.data?.payload?.items ?? (unserved(steps.error) ? [] : null), telling = has("connections") && !unserved(ways.error);
   return (
@@ -279,11 +279,11 @@ function Groups({ length }: Of) {
 /** How many of the last changes stand here. */
 const LAST = 6;
 const useChanges = (may: boolean) => useSteady(useInfiniteQuery({ ...panel.changed({}), enabled: may }));
-function Lately({ read, called }: { read: ReturnType<typeof useChanges>; called: string }) {
+function Lately({ read }: { read: ReturnType<typeof useChanges> }) {
   const first = read.data?.pages[0];
   return (
     <Box size={6} title={p("overview.changes")} page="activity" lately><Shown read={{ ...read, data: first }} what={p("read.changed")} high={260}>{({ items }) => (
-      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id} data-failed={c.outcome === "failed" || undefined}><span><ChangeLine of={c} called={called} />{c.outcome === "failed" && <> <Is mood="bad">{p("did.outcome.failed")}</Is></>}</span><span className="small soft">{clock(c.at)} · {whoOf(c)}</span></li>)}</ol>
+      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><span><ChangeLine of={c} /></span><span className="small soft">{clock(c.at)} · {whoOf(c)}</span></li>)}</ol>
     )}</Shown></Box>
   );
 }

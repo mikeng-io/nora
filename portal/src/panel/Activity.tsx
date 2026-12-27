@@ -1,11 +1,11 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BookOpenText, ChevronDown, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, TriangleAlert, UserPlus, Heart, type LucideIcon } from "lucide-react";
+import { ChevronDown, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, TriangleAlert, UserPlus, Heart, type LucideIcon } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import type { Place } from "../api/managed";
-import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem } from "../api/panel";
+import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
 import { listed, t } from "../i18n";
 import { nowMs } from "../now";
 import { nameOf } from "../shell/people";
@@ -13,7 +13,6 @@ import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
 import { declared, valued } from "./Behaviour";
-import { nameOfWay } from "./Connections";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { useView } from "./view";
 import { p, pn, type Word } from "./words";
@@ -81,29 +80,27 @@ export function ActivityPage({ places }: { places: Place[] }) {
 
 /** Whoever changed something, as far as the newest changes name them. */
 function useWhom() {
-  const { data } = useInfiniteQuery(panel.changed({})), who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ by }) => (by ? [[by.id, by.name] as const] : [])));
+  const { data } = useInfiniteQuery(panel.changed({})), who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ of: { by } }) => (by ? [[by.id, nameOf(by)] as const] : [])));
   return [...who].map(([value, label]) => ({ value, label }));
 }
 
 const MARKS: Record<NonNullable<Pass["kind"]> | Act["act"], LucideIcon> = { answer: MessageCircle, reflection: Moon, own: Sparkles, document_made: FileText, document_revised: PenLine, picture_made: Image, followed: UserPlus, liked: Heart };
 /** What it was, in a word or two. How it ended stands beside it, and is not said here too. */
 const called = (row: Deed) => (row.what === "act" ? p(`did.${row.act}`) : row.kind === null ? p("did.unnamed") : p(`did.${row.kind}`));
-export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.somebody"));
+/** Who changed it, by name; one that was changed at the host names nobody. */
+export const whoOf = ({ of: { by } }: Changed) => (by ? nameOf(by) : p("did.atHost"));
 
+/** The setting that was changed, while this release still has it. */
+const useSetting = (id: string) => useQuery({ ...panel.settings, refetchOnMount: false }).data?.payload?.items.find((s) => s.id === id);
 /** A change by what was changed, called as its own page calls it. */
-export function ChangeLine({ of: { change, subject, group }, called: name = "Nora" }: { of: Changed; called?: string }) {
-  const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
-  if (change === "version") return <>{p("change.version")}</>;
-  const way = change === "connected" || change === "disconnected" || change.startsWith("credential");
-  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfWay({ id: subject, kind: "chat" }) : subject;
-  return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
+export function ChangeLine({ of: { of: { subject } } }: { of: Changed }) {
+  const one = useSetting(subject);
+  return <>{p("change.setting", { what: one ? declared(one).name : subject })}</>;
 }
-/** From what to what, in the words of what was changed. */
-function useFromTo({ change, subject, from, to }: Changed) {
-  const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
-  if (from === null || to === null) return null;
-  const say = (v: string) => (change === "feature" ? p(v === "on" ? "set.on" : "set.off") : one ? valued(v, declared(one)) : v);
-  return p("did.fromTo", { from: say(from), to: say(to) });
+/** From what to what, in the words of what was changed. While nothing is stored the default holds. */
+function Moved({ of: { of: { subject, before, after } } }: { of: Changed }) {
+  const one = useSetting(subject), say = (v: Value | null) => (v === null ? p("set.default") : valued(v, one ? declared(one) : { name: subject, about: "", choices: {}, unit: null }));
+  return before !== after && <span className="small soft">{p("did.fromTo", { from: say(before), to: say(after) })}</span>;
 }
 
 const Ended = ({ row }: { row: Deed | Changed }) => {
@@ -117,7 +114,7 @@ const Ended = ({ row }: { row: Deed | Changed }) => {
 };
 
 function Row({ row }: { row: Deed | Changed }) {
-  const pass = row.what === "pass" ? row : null, Icon = row.what === "change" ? (row.change === "version" ? BookOpenText : SlidersHorizontal) : row.what === "act" ? MARKS[row.act] : row.kind ? MARKS[row.kind] : CircleQuestionMark;
+  const pass = row.what === "pass" ? row : null, Icon = row.what === "change" ? SlidersHorizontal : row.what === "act" ? MARKS[row.act] : row.kind ? MARKS[row.kind] : CircleQuestionMark;
   // What some calls did not tell is not in the number, so where nobody told anything there is none.
   const each = pass?.of.models.map(({ input_tokens: input, output_tokens: output }) => tokensOf({ input, output })) ?? [], tokens = each.every((n) => n === null) ? null : each.reduce<number>((a, b) => a + (b ?? 0), 0);
   const line = (
@@ -126,7 +123,7 @@ function Row({ row }: { row: Deed | Changed }) {
       <Icon className="i" aria-hidden="true" />
       <span className="cp-what">{row.what === "change" ? <ChangeLine of={row} /> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
       <span className="soft">{row.group && (row.group.name ?? t("room.unnamed"))}</span>
-      <span className="soft">{row.what === "change" && (row.by ? p("did.byWho", { name: whoOf(row) }) : whoOf(row))}</span>
+      <span className="soft">{row.what === "change" && (row.of.by ? p("did.byWho", { name: whoOf(row) }) : whoOf(row))}</span>
       <span className="cp-num soft">{pass && took(pass.of.seconds)}</span>
       <span className="cp-num soft">{pass && (tokens === null ? p("use.unknown") : each.includes(null) ? p("did.least", { count: few(tokens) }) : few(tokens))}</span>
       <Ended row={row} />
@@ -141,11 +138,6 @@ function Row({ row }: { row: Deed | Changed }) {
     </Collapsible>
   );
 }
-function Moved({ of }: { of: Changed }) {
-  const says = useFromTo(of);
-  return says && <span className="small soft">{says}</span>;
-}
-
 /** All that is told of one pass, and never what was said in it. */
 function Whole({ pass }: { pass: PassItem }) {
   return (

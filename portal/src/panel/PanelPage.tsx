@@ -37,7 +37,7 @@ export default function PanelPage({ page }: { page: PageName | undefined }) {
   const draws: Record<PageName, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" />, rooms: () => <ManagePage key="rooms" view="rooms" />,
-    connections: () => <Connections told={told} />, behaviour: () => <Behaviour told={told} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
+    connections: () => <Connections told={told} />, /* What she did and how she is set is told by the same right. */ behaviour: () => <Behaviour told={told} may={pages.includes("activity")} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
     health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };
   return <Area name={page} of={of}>{draws[page]()}</Area>;
