@@ -781,7 +781,7 @@ def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_hol
 
     deps = SimpleNamespace(
         background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
-        health_recorder=None, managed_services=None, lapsed_files=None, drafts=None,
+        health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
         proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="file"))
