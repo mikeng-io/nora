@@ -83,6 +83,7 @@ def upgrade() -> None:
                                 name="credential_connection_fkey"),
         sa.ForeignKeyConstraint(["operation_id"], ["managed_operation.operation_id"],
                                 name="credential_operation_fkey"),
+        sa.UniqueConstraint("service", "name", "operation_id", name="credential_version_key"),
         sa.CheckConstraint("btrim(name) <> ''", name="credential_name_check"),
         sa.CheckConstraint("state IN ('candidate', 'active')", name="credential_state_check"),
     )
@@ -104,7 +105,7 @@ def upgrade() -> None:
             name="credential_event_act_check"),
         sa.CheckConstraint("num_nonnulls(person_id, process) = 1",
                            name="credential_event_who_check"),
-        sa.CheckConstraint("failure IN ('waiting', 'master_key', 'seal')",
+        sa.CheckConstraint("failure IN ('waiting', 'already_given', 'master_key', 'seal')",
                            name="credential_event_failure_check"),
     )
     op.create_index("idx_credential_event_place", "credential_event", ["service", "name", "id"])

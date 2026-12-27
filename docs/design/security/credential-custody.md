@@ -37,11 +37,25 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   the user that owns the tables, passes every right. So the tables belong to the user that migrates, and no running
   process may log in as that user or as a superuser. Where one does, the seal still holds and the table above does not;
   the record then refuses an ordinary change and not one that first switches the refusal off.
+- **An instance's own logins are the only ones that may connect to its database.** The custody roles belong to the server,
+  so a member of one has its rights in every database of that server it can connect to. Adding an instance therefore
+  takes the right to connect from everybody and gives it to that instance's logins.
+- **The door has no right to record the operation** its candidate names. The main process does that, or a path with
+  that one right alone, so the door cannot write into the journal of operations or its history.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
 - **That a chat platform keeps its account** is too: it compares what the platform answered before it puts a candidate in use.
   The door can add a candidate for any service.
 - **The file of the master key** is refused where its group or others may touch it. Whoever is that user, or root, on
   the host reads it.
+
+## Changing the master key
+
+1. The main process holds both keys, the new one as the present.
+2. The door gets the new public half, and none that holds the old half is still running.
+3. The main process locks every data key anew.
+4. The old key goes.
+
+A value given under the old half after the third step would never open once the old key is gone.
 
 ## What it does not hold off
 

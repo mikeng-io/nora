@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import pickle
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption, PrivateFormat
 
 from nora.domain.credentials import (
@@ -97,6 +99,15 @@ async def test_a_hostile_sealer_gets_the_same_refusal(
         await open_sealed(SealedCredential(b"", locked), PLACE, master)
 
 
+async def test_a_value_under_a_shorter_key_than_ours_does_not_open(master: FileMasterKey) -> None:
+    public, short, nonce = master.public_half, b"k" * 16, b"n" * 12
+    sealed = SealedCredential(
+        nonce + AESGCM(short).encrypt(nonce, VALUE.encode(), PLACE.bound()),
+        LockedKey(public.id, public.lock_data_key(short, PLACE.bound())))
+    with pytest.raises(SealBrokenError):
+        await open_sealed(sealed, PLACE, master)
+
+
 async def test_locking_anew_leaves_the_value_as_it_was_and_ends_the_old_key(
     master: FileMasterKey, tmp_path: Path,
 ) -> None:
@@ -145,6 +156,15 @@ def test_making_a_key_never_replaces_one(tmp_path: Path) -> None:
         with pytest.raises(FileExistsError):
             make_master_key(*paths)
     assert private.read_bytes() == before and not (tmp_path / "new").exists()
+
+
+def test_the_public_half_is_readable_whatever_the_umask(tmp_path: Path) -> None:
+    before = os.umask(0o077)
+    try:
+        private, public = _keys(tmp_path)
+    finally:
+        os.umask(before)
+    assert (private.stat().st_mode & 0o777, public.stat().st_mode & 0o777) == (0o600, 0o644)
 
 
 def test_a_value_never_shows_itself() -> None:

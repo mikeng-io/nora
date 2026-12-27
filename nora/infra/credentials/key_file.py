@@ -94,6 +94,7 @@ def make_master_key(path: Path, public_path: Path) -> None:
             Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)),
     ):
         with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as file:
+            os.fchmod(file.fileno(), mode)  # a strict umask would keep the door from its half
             file.write(content)
             file.flush()
             os.fsync(file.fileno())

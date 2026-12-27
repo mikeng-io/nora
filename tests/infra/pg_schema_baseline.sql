@@ -519,6 +519,7 @@ ADD CONSTRAINT credential_connection_fkey FOREIGN KEY (service) REFERENCES publi
 ADD CONSTRAINT credential_event_pkey PRIMARY KEY (id);
 ADD CONSTRAINT credential_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id);
 ADD CONSTRAINT credential_pkey PRIMARY KEY (service, name, state);
+ADD CONSTRAINT credential_version_key UNIQUE (service, name, operation_id);
 ADD CONSTRAINT culture_head_revision_id_fkey FOREIGN KEY (head_revision_id) REFERENCES public.culture_revision(id);
 ADD CONSTRAINT culture_pkey PRIMARY KEY (key);
 ADD CONSTRAINT culture_revision_pkey PRIMARY KEY (id);
@@ -1003,6 +1004,7 @@ ALTER TABLE ONLY public.config_revision
 ALTER TABLE ONLY public.connection
 ALTER TABLE ONLY public.connection
 ALTER TABLE ONLY public.consolidation_watermark
+ALTER TABLE ONLY public.credential
 ALTER TABLE ONLY public.credential
 ALTER TABLE ONLY public.credential
 ALTER TABLE ONLY public.credential
@@ -2406,7 +2408,7 @@ CONSTRAINT connection_account_check CHECK ((btrim(account_key) <> ''::text)),
 CONSTRAINT connection_service_check CHECK ((btrim(service) <> ''::text)),
 CONSTRAINT connection_wanted_check CHECK ((wanted = ANY (ARRAY['on'::text, 'paused'::text])))
 CONSTRAINT credential_event_act_check CHECK ((act = ANY (ARRAY['give'::text, 'replace'::text, 'remove'::text, 'refuse'::text, 'open'::text, 'relock'::text]))),
-CONSTRAINT credential_event_failure_check CHECK ((failure = ANY (ARRAY['waiting'::text, 'master_key'::text, 'seal'::text]))),
+CONSTRAINT credential_event_failure_check CHECK ((failure = ANY (ARRAY['waiting'::text, 'already_given'::text, 'master_key'::text, 'seal'::text]))),
 CONSTRAINT credential_event_who_check CHECK ((num_nonnulls(person_id, process) = 1))
 CONSTRAINT credential_name_check CHECK ((btrim(name) <> ''::text)),
 CONSTRAINT credential_state_check CHECK ((state = ANY (ARRAY['candidate'::text, 'active'::text])))

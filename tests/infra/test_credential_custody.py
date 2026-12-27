@@ -21,6 +21,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.credentials import (
+    AlreadyGivenError,
     CandidateWaitingError,
     CredentialActor,
     MasterKeyError,
@@ -72,6 +73,7 @@ class World:
     async def give(self, value: str, *, service: str = "telegram", name: str = "bot-token",
                    door: CredentialDoor | None = None) -> str:
         version = f"operation-{uuid4().hex}"
+        # As the owner, because the door's role has no right to record the operation itself.
         await self.sql("INSERT INTO managed_operation (operation_id, kind, state) "
                        "VALUES (:id, 'give_credential', 'complete')", id=version)
         await (door or self.door).give_credential(service, name, SecretValue(value),
@@ -174,6 +176,60 @@ async def test_a_second_candidate_waits_for_the_first_and_there_is_never_a_secon
     with pytest.raises(DBAPIError) as refused:
         await world.sql("UPDATE credential SET state = 'active' WHERE state = 'candidate'")
     assert getattr(refused.value.orig, "sqlstate", None) == "23505"
+
+
+async def test_giving_the_same_again_after_a_lost_reply_leaves_the_one_in_use(
+    world: World,
+) -> None:
+    version = await world.in_use(VALUE)
+    with pytest.raises(AlreadyGivenError):
+        await world.door.give_credential(*TELEGRAM, SecretValue(VALUE), operation_id=version,
+                                         by=ASKER)
+    assert (await world.record())[-1] == ("give", "alice", None, "already_given")
+    with pytest.raises(NoCredentialError):
+        await world.custody.remove_credential(*TELEGRAM, version=version, by=MAIN,
+                                              turned_away=True)
+    assert await world.used() == VALUE
+
+
+async def test_a_hostile_door_cannot_have_the_one_in_use_removed(world: World) -> None:
+    await world.in_use(VALUE)
+    async with world.door_login.connect() as conn:
+        read = await conn.scalar(sa.text("SELECT max(version) FROM credential_event"))
+    with pytest.raises(DBAPIError) as refused:
+        async with world.door_login.begin() as conn:
+            await conn.execute(sa.text(
+                "INSERT INTO credential (service, name, sealed_value, sealed_data_key, "
+                "master_key_id, operation_id) VALUES ('telegram', 'bot-token', '', '', '', :id)"),
+                {"id": read})
+    assert getattr(refused.value.orig, "sqlstate", None) == "23505"
+    # Had it stood there, turning it away would still have removed no more than it.
+    await world.sql("ALTER TABLE credential DROP CONSTRAINT credential_version_key")
+    await world.door.give_credential(*TELEGRAM, SecretValue("bad"), operation_id=str(read),
+                                     by=ASKER)
+    await world.custody.remove_credential(*TELEGRAM, version=str(read), by=MAIN, turned_away=True)
+    assert await world.used() == VALUE
+
+
+async def test_a_replacement_holds_nothing_while_it_waits_for_the_one_in_use(
+    world: World,
+) -> None:
+    """A change of the master key locks them in the same order, so neither waits for the other."""
+    await world.in_use("first-token")
+    new = await world.give("second-token")
+    locked = "SELECT 1 FROM credential WHERE state = :state FOR UPDATE NOWAIT"
+    async with world.owner.begin() as rotation:
+        await rotation.execute(sa.text(locked), {"state": "active"})
+        replacing = asyncio.create_task(
+            world.custody.replace_credential(*TELEGRAM, version=new, by=MAIN))
+        async with asyncio.timeout(20):
+            while not await world.sql(  # noqa: ASYNC110 — only the server knows that it waits
+                    "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() "
+                    "AND wait_event_type = 'Lock'"):
+                await asyncio.sleep(0.01)
+        await rotation.execute(sa.text(locked), {"state": "candidate"})
+    await replacing
+    assert await world.used() == "second-token"
 
 
 @pytest.mark.parametrize("moved", ["service", "name", "version", "instance", "changed"])

@@ -13,8 +13,9 @@ from typing import Any, Literal, Protocol, get_args
 CredentialState = Literal["candidate", "active"]
 #: What is recorded of a credential. `refuse` is a candidate the service turned away.
 CredentialAct = Literal["give", "replace", "remove", "refuse", "open", "relock"]
-#: Why it was not done: another candidate waits, the master key is not here, the seal is broken.
-CredentialFailure = Literal["waiting", "master_key", "seal"]
+#: Why it was not done: another candidate waits, the operation gave it before, the master key is
+#: not here, the seal is broken.
+CredentialFailure = Literal["waiting", "already_given", "master_key", "seal"]
 CREDENTIAL_STATES: tuple[CredentialState, ...] = get_args(CredentialState)
 CREDENTIAL_ACTS: tuple[CredentialAct, ...] = get_args(CredentialAct)
 CREDENTIAL_FAILURES: tuple[CredentialFailure, ...] = get_args(CredentialFailure)
@@ -30,6 +31,10 @@ class NoCredentialError(CredentialError):
 
 class CandidateWaitingError(CredentialError):
     """Another value for this place is still being tried."""
+
+
+class AlreadyGivenError(CredentialError):
+    """The operation gave this place its value before; that one stands as it is."""
 
 
 class MasterKeyError(CredentialError):

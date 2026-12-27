@@ -44,6 +44,8 @@ CREDENTIAL = sa.Table(
                             name="credential_connection_fkey"),
     sa.ForeignKeyConstraint(["operation_id"], ["managed_operation.operation_id"],
                             name="credential_operation_fkey"),
+    # A version stands once in its place, so what is done to a candidate never meets the one in use.
+    sa.UniqueConstraint("service", "name", "operation_id", name="credential_version_key"),
     sa.CheckConstraint("btrim(name) <> ''", name="credential_name_check"),
     sa.CheckConstraint(_one_of("state", CREDENTIAL_STATES), name="credential_state_check"),
 )

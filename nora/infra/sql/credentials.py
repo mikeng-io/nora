@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.credentials import (
+    AlreadyGivenError,
     CandidateWaitingError,
     CredentialAct,
     CredentialActor,
@@ -40,7 +41,14 @@ _C = CREDENTIAL.c
 _CANDIDATE: CredentialState = "candidate"
 _ACTIVE: CredentialState = "active"
 _NONE = "there is no such credential"
-_UNIQUE_VIOLATION = "23505"
+
+def _taken(exc: IntegrityError) -> CredentialFailure | None:
+    """Which rule of `credential` kept a candidate out, by the constraint's name."""
+    name = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
+    if name == "credential_version_key":
+        return "already_given"
+    return "waiting" if name == "credential_pkey" else None
+
 
 
 async def _record(
@@ -67,13 +75,14 @@ class CredentialDoor:
         by: CredentialActor,
     ) -> None:
         """Seal `value` and leave it to be tried, beside the one in use. The operation is recorded
-        before it, and is the value's version. Raises `CandidateWaitingError` while one waits."""
+        before it, and is the value's version. Raises `CandidateWaitingError` while one waits, and
+        `AlreadyGivenError` where the one in use is of the same operation."""
         place = CredentialPlace(self._instance, service, name, operation_id)
         sealed = seal(value, place, self._key)
         async with self._engine.begin() as conn:
-            # Without a conflict target, because naming one needs the right to read.
             await conn.execute(pg_insert(CONNECTION).values(
-                service=service, operation_id=operation_id).on_conflict_do_nothing())
+                service=service, operation_id=operation_id,
+            ).on_conflict_do_nothing(index_elements=[CONNECTION.c.service]))
             try:
                 async with conn.begin_nested():
                     await conn.execute(sa.insert(CREDENTIAL).inline().values(
@@ -81,12 +90,15 @@ class CredentialDoor:
                         sealed_data_key=sealed.key.sealed_data_key,
                         master_key_id=sealed.key.master_key_id, operation_id=operation_id))
             except IntegrityError as exc:
-                if getattr(exc.orig, "sqlstate", None) != _UNIQUE_VIOLATION:
+                failure = _taken(exc)
+                if failure is None:
                     raise
-                await _record(conn, "give", place, by, "waiting")
+                await _record(conn, "give", place, by, failure)
             else:
                 await _record(conn, "give", place, by)
                 return
+        if failure == "already_given":
+            raise AlreadyGivenError(f"this {name} of {service} was given before and is in use")
         raise CandidateWaitingError(f"another {name} of {service} is still being tried")
 
 
@@ -97,8 +109,7 @@ class OpenedCredential:
 
 
 class CredentialCustody:
-    """For the main process. `keys` are its master keys, the present one first; an earlier one
-    stays until `relock_credentials` has nothing left that it locked."""
+    """For the main process. `keys` are its master keys, the present one first."""
 
     def __init__(self, engine: AsyncEngine, *, instance: str, keys: Sequence[MasterKey]) -> None:
         if not keys:
@@ -145,10 +156,11 @@ class CredentialCustody:
         """The candidate that was tried takes the place of the one in use, which is deleted."""
         place = CredentialPlace(self._instance, service, name, version)
         async with self._engine.begin() as conn:
-            waiting = await conn.scalar(sa.select(_C.operation_id).where(
-                _C.service == service, _C.name == name, _C.state == _CANDIDATE,
-                _C.operation_id == version).with_for_update())
-            if waiting is None:
+            # Both rows, in the order `relock_credentials` locks them.
+            rows = (await conn.execute(sa.select(_C.state, _C.operation_id).where(
+                _C.service == service, _C.name == name,
+            ).order_by(_C.state).with_for_update())).all()
+            if (_CANDIDATE, version) not in [tuple(row) for row in rows]:
                 raise NoCredentialError(_NONE)
             await conn.execute(sa.delete(CREDENTIAL).where(
                 _C.service == service, _C.name == name, _C.state == _ACTIVE))
@@ -161,18 +173,21 @@ class CredentialCustody:
         self, service: str, name: str, *, version: str, by: CredentialActor,
         turned_away: bool = False,
     ) -> None:
-        """Delete that version, in use or not. `turned_away` says that the service refused it."""
+        """Delete that version, in use or not. `turned_away` says that the service refused it when
+        it was tried, and then only a candidate is deleted."""
         place = CredentialPlace(self._instance, service, name, version)
         async with self._engine.begin() as conn:
             gone = await conn.execute(sa.delete(CREDENTIAL).where(
-                _C.service == service, _C.name == name, _C.operation_id == version))
+                _C.service == service, _C.name == name, _C.operation_id == version,
+                _C.state == _CANDIDATE if turned_away else sa.true()))
             if not gone.rowcount:
                 raise NoCredentialError(_NONE)
             await _record(conn, "refuse" if turned_away else "remove", place, by)
 
     async def relock_credentials(self, *, by: CredentialActor) -> int:
-        """Lock under the present master key what an earlier one locked, all or nothing, and say
-        how many. No sealed value is read for it."""
+        """Lock under the present master key what an earlier one locked, all or nothing, and count
+        it. The order of a change: this process holds both keys, the door has the new public half,
+        then this, then the old key goes. Otherwise what was given in between never opens."""
         refused: MasterKeyError | SealBrokenError
         try:
             async with self._engine.begin() as conn:
