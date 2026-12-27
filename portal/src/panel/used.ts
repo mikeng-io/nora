@@ -1,5 +1,5 @@
-import { useQueries } from "@tanstack/react-query";
-import { panel, type Spent, type UsageItem } from "../api/panel";
+import { useQuery } from "@tanstack/react-query";
+import { panel, type Length, type Spent, type UsageItem } from "../api/panel";
 import { nowMs } from "../now";
 import { calendarDay, dateOfDay, dayOfDate } from "../time";
 
@@ -10,29 +10,23 @@ export function spent(items: UsageItem[]): Spent {
   for (const { currency, amount } of items.flatMap((i) => i.costs)) cost.set(currency, (cost.get(currency) ?? 0) + Number(amount));
   return {
     calls, failed: sum("failed_calls"), untold, unpriced: sum("calls_without_price"), cost: [...cost].map(([currency, amount]) => ({ currency, amount })),
-    input: known ? sum("input_tokens") : null, cached: known ? sum("cached_tokens") : null, output: known ? sum("output_tokens") : null, listed: items.every((i) => i.list_price),
+    input: known ? sum("input_tokens") : null, cached: known ? sum("cached_tokens") : null, output: known ? sum("output_tokens") : null, listed: items.every((i) => i.costs.every((c) => c.list_price)),
   };
 }
-export const monthOf = (day: number) => dateOfDay(day).slice(0, 7);
+const monthOf = (day: number) => dateOfDay(day).slice(0, 7);
 /** The month of `day` and so many before it, the newest first. */
 export const monthsTo = (day: number, count: number) => Array.from({ length: count }).reduce<string[]>((all) => [...all, monthOf(all.length ? dayOfDate(`${all.at(-1)}-01`) - 1 : day)], []);
 
 export type Used = { day: string; spent: Spent };
-/** What each of the last days took, oldest first, a day on which nothing was used among them. Usage is told by the month, so every month they reach into is read. */
-export function useDays(count: number) {
-  const today = calendarDay(nowMs()), from = today - count + 1, months = monthsTo(today, 3).filter((m) => m >= monthOf(from));
-  return useQueries({
-    queries: months.map((month) => panel.usage(month, "day")),
-    combine: (reads) => {
-      const all = reads.flatMap((r) => r.data?.payload?.items ?? []), whole = reads.every((r) => r.data);
-      const items = Array.from({ length: count }, (_, i): Used => { const day = dateOfDay(from + i); return { day, spent: spent(all.filter((x) => x.value === day)) }; });
-      return { data: whole ? { payload: { items: items.some((d) => d.spent.calls) ? items : [], complete: true } } : undefined, error: reads.find((r) => r.error)?.error ?? null, dataUpdatedAt: Math.min(...reads.map((r) => r.dataUpdatedAt)) };
-    },
-  });
+/** What each of the last days took and each of as many before them, oldest first, a day on which nothing was used among them. */
+export function useDays(length: Length) {
+  const { data, error, dataUpdatedAt } = useQuery(panel.usage(length, "day")), items = data?.payload?.items ?? [], today = calendarDay(nowMs());
+  const days = Array.from({ length: 2 * length }, (_, i): Used => { const day = dateOfDay(today - 2 * length + 1 + i); return { day, spent: spent(items.filter((x) => x.value === day)) }; });
+  return { data: data && { payload: { items: items.length ? days : [], complete: true } }, error, dataUpdatedAt };
 }
 
 /** What some days took together. What is not known is left out of a sum, and counted beside it. */
-export const together = (days: Used[]): Spent => days.map((d) => d.spent).reduce((a, b) => ({
+export const together = (days: Used[]): Spent => (days.length ? days.map((d) => d.spent) : [spent([])]).reduce((a, b) => ({
   calls: a.calls + b.calls, failed: a.failed + b.failed, untold: a.untold + b.untold, unpriced: a.unpriced + b.unpriced, listed: a.listed && b.listed, input: plus(a.input, b.input), cached: plus(a.cached, b.cached), output: plus(a.output, b.output),
   cost: [...new Set([...a.cost, ...b.cost].map((c) => c.currency))].map((currency) => ({ currency, amount: [...a.cost, ...b.cost].reduce((n, c) => n + (c.currency === currency ? c.amount : 0), 0) })),
 }));

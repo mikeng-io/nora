@@ -1,7 +1,7 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Behaviour, type Changed, type Connection, type Counts, type Deed, type Declared, type Length, type Narrowed, type PassCounts, type PassItem, type Setting, type Split, type Standing, type Step, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Behaviour, type Changed, type Connection, type Counts, type Deed, type Declared, type Length, type Narrowed, type PassCounts, type PassItem, type Setting, type Span, type Split, type Standing, type Step, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { ago, people } from "./common";
 import { setupList } from "./manage";
@@ -56,12 +56,13 @@ export const settings = (): Behaviour => ({
 
 /* what she did and who changed what */
 
-type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id">;
+type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind">;
+const KIND = { called: "answer", proactive: "own", wake: "reflection", review: "reflection" } as const;
 const answer = (seconds: number, input: number, tools: string[], more: Partial<Told> = {}): Told => ({
-  occasion: "called", rule: null, outcome: "done", seconds, tools, sent: "arrived", models: [{ name: "talker-large", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
+  occasion: "called", rule: null, outcome: "done", seconds, tools, sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
 });
 const reflects = (seconds: number, input: number, more: Partial<Told> = {}): Told => ({
-  occasion: "wake", rule: "quiet", outcome: "done", seconds, tools: [], sent: null, models: [{ name: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
+  occasion: "wake", rule: "quiet", outcome: "done", seconds, tools: [], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
 });
 /** What one day of hers looks like: how many minutes before the end of it, in which group, and what. */
 const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
@@ -73,13 +74,13 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
   [172, "friends", answer(2.1, 9_800, [], { outcome: "silent", sent: null })],
   [240, "books", reflects(39, 121_000, { occasion: "review", rule: null })],
   [305, "friends", { ...answer(7.4, 12_900, ["Weather"]), occasion: "proactive" }],
-  [410, "books", answer(20, 11_200, ["Web search"], { outcome: "failed", sent: null, models: [{ name: "talker-large", calls: 1, input_tokens: null, output_tokens: null }] })],
+  [410, "books", answer(20, 11_200, ["Web search"], { outcome: "failed", sent: null, models: [{ name: "talker-large", served_model: null, calls: 1, input_tokens: null, output_tokens: null }] })],
   [466, "friends", answer(5.1, 16_700, ["Music"], { sent: "uncertain" })],
   [540, "friends", "liked"],
 ];
 const DAYS = 9;
 const did = () => Array.from({ length: DAYS }, (_, day) => DAY.filter((_, i) => day === 0 || (i * 7 + day * 3) % 5 !== 0).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-const passed = () => did().flatMap(({ id, at, group, told }): PassItem[] => (typeof told === "string" ? [] : [{ ...told, id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21" }]));
+const passed = () => did().flatMap(({ id, at, group, told }): PassItem[] => (typeof told === "string" ? [] : [{ ...told, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21" }]));
 const acted = () => did().flatMap(({ id, at, group, told }): Act[] => (typeof told === "string" ? [{ id, what: "act", at, kind: "act", group, outcome: "done", act: told }] : []));
 const change = (id: string, hours: number, what: Changed["change"], subject: string, more: Partial<Changed> = {}): Changed =>
   ({ id, what: "change", at: ago(hours), kind: "change", group: null, outcome: "done", by: you, process: null, change: what, subject, from: null, to: null, ...more });
@@ -96,8 +97,8 @@ const changes = (): Changed[] => [
 
 const LONG = 25;
 /** One page of what is left of a list, newest first. */
-function narrow<T extends Deed | Changed>(all: T[], { group, kind, outcome, day, by }: Narrowed, cursor: string | null) {
-  const left = all.filter((d) => (!group || d.group?.id === group) && (!kind || d.kind === kind) && (!outcome || d.outcome === outcome) && (!day || dateOfDay(calendarDay(Date.parse(d.at))) === day) && (!by || (d.what === "change" && d.by?.id === by)));
+function narrow<T extends Deed | Changed>(all: T[], { unit, kind, outcome, date, by }: Narrowed, cursor: string | null) {
+  const left = all.filter((d) => (!unit || d.group?.id === unit) && (!kind || d.kind === kind) && (!outcome || d.outcome === outcome) && (!date || dateOfDay(calendarDay(Date.parse(d.at))) === date) && (!by || (d.what === "change" && d.by?.id === by)));
   const from = left.findIndex((d) => d.id === cursor) + 1, items = left.slice(from, from + LONG);
   return { items, complete: true, next_cursor: from + LONG < left.length ? items.at(-1)!.id : null };
 }
@@ -121,18 +122,19 @@ function took([, , , calls, input, cached, output, price, untold]: (typeof TAKES
   const [i, c, o] = [input, cached, output].map((k) => Math.round(k * 1_000 * much)) as [number, number, number], all = Math.max(1, Math.round(calls * much)), none = untold >= calls;
   return { calls: all, failed_calls: Math.floor(all / 60), input_tokens: i, cached_tokens: c, output_tokens: o, calls_without_tokens: none ? all : Math.min(untold, all), calls_without_price: price ? 0 : all, cost: price && !none ? ((i - c) * price[0] + c * price[1] + o * price[2]) / 1_000_000 : null };
 }
-export function usage(month: string, grouping: Split): Whole<UsageItem> {
-  const today = calendarDay(nowMs()), first = dayOfDate(`${month}-01`), days = Array.from({ length: 31 }, (_, i) => first + i).filter((day) => day <= today && dateOfDay(day).startsWith(month));
+export function usage(of: Span, grouping: Split): Whole<UsageItem> {
+  const today = calendarDay(nowMs()), month = typeof of === "string" ? of : null, first = month ? dayOfDate(`${month}-01`) : 0;
+  const days = month ? Array.from({ length: 31 }, (_, i) => first + i).filter((day) => day <= today && dateOfDay(day).startsWith(month)) : Array.from({ length: grouping === "day" ? 2 * (of as Length) : (of as Length) }, (_, i) => today - i).reverse();
   const all = days.flatMap((day) => TAKES.map((take) => ({ job: take[0], model: take[1], unit: GROUPS[take[2]].id, day: dateOfDay(day), ...took(take, much(day)) })));
   const item = (value: string | null, some: ReturnType<typeof took>[]): UsageItem => {
     const sum = (what: Exclude<keyof ReturnType<typeof took>, "cost">) => some.reduce((n, s) => n + s[what], 0), priced = some.flatMap((s) => (s.cost === null ? [] : [s.cost]));
     return {
-      id: value === null ? `${month}/no-unit` : `${month}/${grouping}/${value}`, month, grouping, value, name: grouping === "unit" ? (Object.values(GROUPS).find((g) => g.id === value)?.name ?? null) : null,
+      id: value === null ? `${month}/no-unit` : `${month ?? `last-${of}-days`}/${grouping}/${value}`, month, days: month ? null : (of as Length), grouping, value, name: grouping === "unit" ? (Object.values(GROUPS).find((g) => g.id === value)?.name ?? null) : null,
       calls: sum("calls"), failed_calls: sum("failed_calls"), input_tokens: sum("input_tokens"), cached_tokens: sum("cached_tokens"), output_tokens: sum("output_tokens"), calls_without_tokens: sum("calls_without_tokens"), calls_without_price: sum("calls_without_price"),
-      costs: priced.length ? [{ currency: "USD", amount: String(priced.reduce((a, b) => a + b, 0)) }] : [], list_price: true,
+      costs: priced.length ? [{ currency: "USD", amount: String(priced.reduce((a, b) => a + b, 0)), list_price: true }] : [], calls_without_served_model: 0,
     };
   };
-  const over = !dateOfDay(today).startsWith(month);
+  const over = !!month && !dateOfDay(today).startsWith(month);
   return { complete: over, items: [...[...new Set(all.map((a) => a[grouping]))].sort().map((value) => item(value, all.filter((a) => a[grouping] === value))), ...(over && days.length ? [item(null, [took(["talking", "talker-large", "friends", 210, 890, 731, 24, [1.1, 0.11, 4.4], 0], 1.3)])] : [])] };
 }
 /** How her day goes: quiet at night, something at noon, most in the evening. */
@@ -148,9 +150,9 @@ export function counts(length: Length): PassCounts {
   let share = 0;
   const hours = CLOCK.map((beat, hour) => { share += beat; return { hour, ...(Object.fromEntries(DID.map((did) => { const upTo = Math.round((whole[did] * share) / beats), here = upTo - gone[did]; gone[did] = upTo; return [did, here]; })) as Counts) }; });
   return {
-    days: days.map((day) => ({ day: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: 5.2 + ((day * 13) % 17) / 6 })), hours,
+    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: 5.2 + ((day * 13) % 17) / 6 })), hours,
     units: USUAL.map(([group, usual]) => ({ unit: GROUPS[group].id, unit_name: GROUPS[group].name, ...sum(asked.map((day) => on(usual, day))) })),
-    middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2,
+    middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2, uncounted_before: 0,
   };
 }
 

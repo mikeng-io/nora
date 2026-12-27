@@ -1,6 +1,7 @@
 // What Nora recorded about her own parts, for the sample. The door has a record of her platforms, the messages, the places and the activity; the others are designed.
 import type { Schemas } from "../client";
 import { demo } from "../demo";
+import { sampleState } from "./state";
 import { nowMs } from "../../now";
 import { ago, nothing, ok, page } from "./common";
 
@@ -24,7 +25,7 @@ const PARTS: Record<string, [gaps: Gap[], recorded?: number]> = {
   files: [[["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"]], LATELY],
   computer: [[["unknown", 2, 2]], LATELY],
 };
-const gaps = (id: string): Gap[] => [...(id === "positions" && demo.locationDown.get() ? [["unavailable", 0.2, 0.2, "not_answering"] as Gap] : []), ...PARTS[id]![0]];
+const gaps = (id: string): Gap[] => [...(id === "platform.whatsapp" && !sampleState.linkedAgain ? [["unavailable", 5, 5, "signed_out"] as Gap] : []), ...(id === "positions" && demo.locationDown.get() ? [["unavailable", 0.2, 0.2, "not_answering"] as Gap] : []), ...PARTS[id]![0]];
 
 /** Whoever looks after nothing is told how each part is, of most also since when, and nothing of what people do online. */
 export function healthList() {

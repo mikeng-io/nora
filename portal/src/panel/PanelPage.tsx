@@ -12,6 +12,7 @@ import { Vitals } from "../status/StatusPage";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ActivityPage } from "./Activity";
 import { Behaviour } from "./Behaviour";
+import { useConnections } from "./connected";
 import { Connections } from "./Connections";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
@@ -20,6 +21,7 @@ import { addressOf, calledOf, usePages } from "./pages";
 import { Head } from "./parts";
 import { SetUp } from "./SetUp";
 import { UsagePage } from "./Usage";
+import { accounted } from "./vitals";
 import { p } from "./words";
 import "./panel.css";
 
@@ -36,7 +38,7 @@ export default function PanelPage({ page }: { page: PageName | undefined }) {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" />, rooms: () => <ManagePage key="rooms" view="rooms" />,
     connections: () => <Connections told={told} />, behaviour: () => <Behaviour told={told} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
-    health: () => <Vitals title={p("page.health")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
+    health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };
   return <Area name={page} of={of}>{draws[page]()}</Area>;
 }
@@ -45,6 +47,12 @@ export default function PanelPage({ page }: { page: PageName | undefined }) {
 function Area({ name, of, children }: { name?: PageName; of: string; children: ReactNode }) {
   useOwnName(name && p(`page.${name}`));
   return <div className="in wide cp" data-page={name}><p className="cp-of small soft">{of}</p>{children}</div>;
+}
+
+/** How each part of her is, by her accounts as well, for whoever may see those. */
+function Health({ told, accounts }: { told: Parameters<typeof useConnections>[0]; accounts: boolean }) {
+  const { items } = useConnections(told, accounts);
+  return <Vitals title={p("page.health")} as={(read) => accounted(read, items)} />;
 }
 
 function Nobody() {

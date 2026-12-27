@@ -1,36 +1,40 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BookOpenText, ChevronDown, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, UserPlus, Heart, type LucideIcon } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { BookOpenText, ChevronDown, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, TriangleAlert, UserPlus, Heart, type LucideIcon } from "lucide-react";
+import { Fragment, useEffect } from "react";
 import { Button } from "@portal/ui/button";
+import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import type { Place } from "../api/managed";
 import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem } from "../api/panel";
 import { listed, t } from "../i18n";
 import { nowMs } from "../now";
 import { nameOf } from "../shell/people";
-import { Nothing, Waiting } from "../shell/states";
+import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
 import { declared, valued } from "./Behaviour";
 import { nameOfWay } from "./Connections";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
-import { p, pn } from "./words";
+import { useView } from "./view";
+import { p, pn, type Word } from "./words";
 
 const KINDS = ["answer", "reflection", "own", "act", "change"] as const, OUTCOMES = ["done", "silent", "failed"] as const;
 /** For how many days back there is one to choose. */
 const BACK = 14;
-type Choosing = { group: string; kind: "all" | (typeof KINDS)[number]; outcome: "all" | (typeof OUTCOMES)[number]; day: string; by: string };
-const ALL: Choosing = { group: "all", kind: "all", outcome: "all", day: "all", by: "all" };
+/** What stands for no choice in a list. */
+const ALL = "all";
+type Filter = "kind" | "group" | "outcome" | "day" | "by";
+/** What an address asks for, where that is one of those there are. */
+const one = <T extends string>(of: readonly T[], asked: string | undefined) => of.find((x) => x === asked);
 
-/** Everything she did and everything that was changed, as one list, newest first. */
+/** Everything she did and everything that was changed, as one list, newest first. By what it is narrowed stands in its address. */
 export function ActivityPage({ places }: { places: Place[] }) {
-  const [chosen, setChosen] = useState(ALL), { group, kind, outcome, day, by } = chosen;
-  const choose = (part: Partial<Choosing>) => setChosen({ ...chosen, ...part });
-  const some = { ...(group !== "all" && { group }), ...(outcome !== "all" && { outcome }), ...(day !== "all" && { day }) } satisfies Narrowed;
+  const [view, show] = useView<Filter>(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by);
+  const some = { ...(group && { unit: group }), ...(outcome && { outcome }), ...(day && { date: day }) } satisfies Narrowed;
   // Who changed something is asked of changes alone, and of her own doings there is nobody to name.
-  const does = kind !== "change" && by === "all", changes = kind === "all" || kind === "change";
-  const of = { ...some, ...(kind !== "all" && kind !== "change" && { kind }) }, acting = does && (kind === "all" || kind === "act"), passing = does && kind !== "act";
-  const passes = useInfiniteQuery({ ...panel.passes(of), enabled: passing }), acts = useInfiniteQuery({ ...panel.acts(of), enabled: acting }), changed = useInfiniteQuery({ ...panel.changed({ ...some, ...(by !== "all" && { by }) }), enabled: changes });
+  const does = kind !== "change" && !by, changes = !kind || kind === "change";
+  const of = { ...some, ...(kind && kind !== "change" && { kind }) }, acting = does && (!kind || kind === "act"), passing = does && kind !== "act";
+  const passes = useInfiniteQuery({ ...panel.passes(of), enabled: passing }), acts = useInfiniteQuery({ ...panel.acts(of), enabled: acting }), changed = useInfiniteQuery({ ...panel.changed({ ...some, ...(by && { by }) }), enabled: changes });
   const reads = [...(passing ? [passes] : []), ...(acting ? [acts] : []), ...(changes ? [changed] : [])];
   // The lists are read apart. Below the last of one that goes on something of it may still be missing, so nothing older is shown before that is read.
   const ends = Math.max(0, ...reads.filter((r) => r.hasNextPage).map((r) => { const last = r.data!.pages.flatMap((page): (Deed | Changed)[] => page.payload?.items ?? []).at(-1); return last ? Date.parse(last.at) : Infinity; }));
@@ -39,22 +43,28 @@ export function ActivityPage({ places }: { places: Place[] }) {
   useEffect(() => void on?.());
   const rows = reads.flatMap((r): (Deed | Changed)[] => (r.data?.pages ?? []).flatMap((page): (Deed | Changed)[] => page.payload?.items ?? [])).filter((r) => Date.parse(r.at) >= ends).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const waits = reads.some((r) => r.isPending) || !!on || ends === Infinity, today = calendarDay(nowMs()), whom = useWhom();
-  const all = (word: string, items: { value: string; label: string }[]) => [{ value: "all", label: word }, ...items];
+  const all = (word: string, items: { value: string; label: string }[]) => [{ value: ALL, label: word }, ...items];
+  const filter = (of: Filter, value: string | undefined, word: Word, items: { value: string; label: string }[]) => <Choice named label={p(`did.${of}`)} value={value ?? ALL} onChoose={(to) => show({ [of]: to === ALL ? undefined : to })} items={all(p(word), items)} />;
+  const clear = <Button variant="ghost" onClick={() => show({ kind: undefined, group: undefined, outcome: undefined, day: undefined, by: undefined })}>{p("did.clear")}</Button>;
   return (
     <>
       <Head title={p("page.activity")} lede={p("lede.activity")} />
       <div className="cp-filters">
-        <Choice label={p("did.kind")} value={kind} onChoose={(to) => choose({ kind: to as Choosing["kind"], ...(to !== "all" && to !== "change" && { by: "all" }) })} items={all(p("did.kind.all"), KINDS.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))} />
-        <Choice label={p("did.group")} value={group} onChoose={(to) => choose({ group: to })} items={all(p("did.group.all"), places.filter((x) => x.kind === "unit").map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))} />
-        <Choice label={p("did.outcome")} value={outcome} onChoose={(to) => choose({ outcome: to as Choosing["outcome"] })} items={all(p("did.outcome.all"), OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))} />
-        <Choice label={p("did.day")} value={day} onChoose={(to) => choose({ day: to })} items={all(p("did.day.all"), Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))} />
-        <Choice label={p("did.by")} value={by} onChoose={(to) => choose({ by: to, ...(to !== "all" && { kind: "change" }) })} items={all(p("did.by.all"), whom)} />
+        <Toggle variant="outline" pressed={outcome === "failed"} onPressedChange={(on) => show({ outcome: on ? "failed" : undefined })}><TriangleAlert aria-hidden="true" />{p("did.problems")}</Toggle>
+        {filter("kind", kind, "did.kind.all", KINDS.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
+        {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit").map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
+        {filter("outcome", outcome, "did.outcome.all", OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
+        {filter("day", day, "did.day.all", Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))}
+        {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom)}
+        {narrowed && clear}
       </div>
+      {by && kind !== "change" && <p className="note" role="status">{p("did.changesOnly")}</p>}
       {passing && <ReadNotice error={passes.error} what={p("read.deeds")} shownAt={passes.data && passes.dataUpdatedAt} />}
       {acting && <ReadNotice error={acts.error} what={p("read.acts")} shownAt={acts.data && acts.dataUpdatedAt} />}
       {changes && <ReadNotice error={changed.error} what={p("read.changed")} shownAt={changed.data && changed.dataUpdatedAt} />}
-      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && reads.every((r) => r.data) && <Nothing>{p("did.none")}</Nothing>}
+      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && reads.every((r) => r.data) && <div className="cp-empty"><p>{p(narrowed ? "did.none" : "did.nothing")}</p>{narrowed && clear}</div>}
       <div className="cp-did" aria-busy={reads.some((r) => r.isPlaceholderData)}>
+        {rows.length > 0 && <div className="cp-row cp-heads" aria-hidden="true"><span>{p("did.when")}</span><span /><span>{p("did.what")}</span><span>{p("did.group")}</span><span>{p("did.byHead")}</span><span className="cp-num">{p("did.took")}</span><span className="cp-num">{p("use.tokens")}</span><span>{p("did.outcome")}</span><span /></div>}
         {rows.map((row, i) => {
           const on = calendarDay(Date.parse(row.at)), fresh = i === 0 || calendarDay(Date.parse(rows[i - 1]!.at)) !== on;
           return <Fragment key={`${row.what} ${row.id}`}>{fresh && <h2>{dayHeading(onDay(on))}</h2>}<Row row={row} /></Fragment>;
@@ -72,13 +82,8 @@ function useWhom() {
 }
 
 const MARKS: Record<NonNullable<Pass["kind"]> | Act["act"], LucideIcon> = { answer: MessageCircle, reflection: Moon, own: Sparkles, document_made: FileText, document_revised: PenLine, picture_made: Image, followed: UserPlus, liked: Heart };
-/** What it was, in a few words. */
-function called(row: Deed) {
-  if (row.what === "act") return p(`did.${row.act}`);
-  if (row.kind === null) return p("did.unnamed");
-  if (row.outcome === "failed") return p(`did.${row.kind}.failed`);
-  return p(row.kind === "answer" && row.outcome === "silent" ? "did.answer.silent" : `did.${row.kind}`);
-}
+/** What it was, in a word or two. How it ended stands beside it, and is not said here too. */
+const called = (row: Deed) => (row.what === "act" ? p(`did.${row.act}`) : row.kind === null ? p("did.unnamed") : p(`did.${row.kind}`));
 export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.somebody"));
 
 /** A change by what was changed, called as its own page calls it. */
@@ -87,7 +92,7 @@ export function ChangeLine({ of: { change, subject, group }, called: name = "Nor
   if (change === "version") return <>{p("change.version")}</>;
   const way = change === "connected" || change === "disconnected" || change.startsWith("credential");
   const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfWay({ id: subject, kind: "chat" }) : subject;
-  return <>{p(`change.${change}`, { what: what || name, where: group?.name ?? name })}</>;
+  return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
 }
 /** From what to what, in the words of what was changed. */
 function useFromTo({ change, subject, from, to }: Changed) {
@@ -116,9 +121,10 @@ function Row({ row }: { row: Deed | Changed }) {
       <time dateTime={row.at}>{hourMinute(Date.parse(row.at))}</time>
       <Icon className="i" aria-hidden="true" />
       <span className="cp-what">{row.what === "change" ? <ChangeLine of={row} /> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
-      <span className="soft">{row.what === "change" ? whoOf(row) : (row.group.name ?? t("room.unnamed"))}</span>
+      <span className="soft">{row.group && (row.group.name ?? t("room.unnamed"))}</span>
+      <span className="soft">{row.what === "change" && (row.by ? p("did.byWho", { name: whoOf(row) }) : whoOf(row))}</span>
       <span className="cp-num soft">{pass && took(pass.of.seconds)}</span>
-      <span className="cp-num soft">{pass && (tokens === null ? p("did.untold") : p(each.includes(null) ? "did.tokensLeast" : "did.tokensOnly", { count: few(tokens) }))}</span>
+      <span className="cp-num soft">{pass && (tokens === null ? p("use.unknown") : each.includes(null) ? p("did.least", { count: few(tokens) }) : few(tokens))}</span>
       <Ended row={row} />
     </>
   );
@@ -147,7 +153,6 @@ function Whole({ pass }: { pass: PassItem }) {
       ))],
       [p("did.tools"), pass.tools.length ? listed(pass.tools) : p("did.noTools")],
       [p("did.messages"), pass.sent && p(`did.sent.${pass.sent}`)],
-      [p("did.trace"), pass.trace_id],
     ]} />
   );
 }

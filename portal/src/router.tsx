@@ -222,8 +222,11 @@ const reference = createRoute({ getParentRoute: () => frame, path: "/api", stati
 /** The control panel: its first page, and each other one below that. */
 const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
 const panel = createRoute({ ...ofPanel, path: "/panel", component: () => <PanelPage page="overview" /> });
+/** What of a page is shown stands in its address as words, whatever they look like. */
+const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== "talk").map(([k, v]) => [k, v === undefined || v === "" || typeof v === "object" ? undefined : String(v)])) } as const;
 const panelPage = createRoute({
   ...ofPanel,
+  ...viewed,
   path: "/panel/$page",
   component: function Panel() {
     const { page } = panelPage.useParams();
