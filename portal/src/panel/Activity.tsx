@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { BookOpenText, ChevronDown, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, TriangleAlert, UserPlus, Heart, type LucideIcon } from "lucide-react";
-import { Fragment, useEffect } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
@@ -29,7 +29,7 @@ const one = <T extends string>(of: readonly T[], asked: string | undefined) => o
 
 /** Everything she did and everything that was changed, as one list, newest first. By what it is narrowed stands in its address. */
 export function ActivityPage({ places }: { places: Place[] }) {
-  const [view, show] = useView<Filter>(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by);
+  const [view, show] = useView<Filter>(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
   const some = { ...(group && { unit: group }), ...(outcome && { outcome }), ...(day && { date: day }) } satisfies Narrowed;
   // Who changed something is asked of changes alone, and of her own doings there is nobody to name.
   const does = kind !== "change" && !by, changes = !kind || kind === "change";
@@ -50,13 +50,17 @@ export function ActivityPage({ places }: { places: Place[] }) {
     <>
       <Head title={p("page.activity")} lede={p("lede.activity")} />
       <div className="cp-filters">
-        <Toggle variant="outline" pressed={outcome === "failed"} onPressedChange={(on) => show({ outcome: on ? "failed" : undefined })}><TriangleAlert aria-hidden="true" />{p("did.problems")}</Toggle>
-        {filter("kind", kind, "did.kind.all", KINDS.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
-        {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit").map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
-        {filter("outcome", outcome, "did.outcome.all", OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
-        {filter("day", day, "did.day.all", Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))}
-        {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom)}
-        {narrowed && clear}
+        <Toggle variant="outline" pressed={outcome === "failed"} onPressedChange={(on) => show({ outcome: on ? "failed" : undefined })}><TriangleAlert aria-hidden="true" />{p("did.failedOnly")}</Toggle>
+        {/* Seen where there is no room for all of them. */}
+        <Button variant="outline" className="cp-more" aria-expanded={more} aria-controls={rest} onClick={() => setMore(!more)}><SlidersHorizontal aria-hidden="true" />{chosen ? p("did.filtersOn", { count: chosen }) : p("did.filters")}</Button>
+        <div id={rest} data-open={more || undefined}>
+          {filter("kind", kind, "did.kind.all", KINDS.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
+          {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit").map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
+          {filter("outcome", outcome, "did.outcome.all", OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
+          {filter("day", day, "did.day.all", Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))}
+          {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom)}
+          {narrowed && clear}
+        </div>
       </div>
       {by && kind !== "change" && <p className="note" role="status">{p("did.changesOnly")}</p>}
       {passing && <ReadNotice error={passes.error} what={p("read.deeds")} shownAt={passes.data && passes.dataUpdatedAt} />}

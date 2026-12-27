@@ -27,6 +27,8 @@
 .cp-go:hover { text-decoration: underline; text-underline-offset: 4px; } .cp-go:hover .i { translate: 3px; }
 
 /* a table, and on a narrow page a block for each of its rows */
+/* What a number leaves out stands below it, so that the column stays narrow. */
+.cp-sheet td .small { display: block; }
 .cp-sheet [data-slot=table] { font-variant-numeric: tabular-nums; }
 .cp-sheet [data-slot=table-header] [data-slot=table-head] { height: 34px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .cp-sheet [data-slot] > [data-slot]:first-child { padding-left: 0; } .cp-sheet [data-slot] > [data-slot]:last-child { padding-right: 0; }
@@ -108,7 +110,8 @@
 .cp-empty { display: grid; justify-items: start; gap: 12px; padding: 24px 0 40px; }
 
 /* activity */
-.cp-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.cp-filters, .cp-filters > div { display: flex; flex-wrap: wrap; gap: 8px; } .cp-filters { margin-bottom: 20px; }
+.cp-filters > .cp-more { display: none; }
 .cp-did { margin-bottom: 16px; transition: opacity .2s; } .cp-did[aria-busy=true] { opacity: .5; transition-delay: .3s; }
 .cp-did h2 { padding: 20px 0 8px; font-size: 15px; } .cp-did .cp-heads + h2 { padding-top: 6px; }
 .cp-row { display: grid; grid-template-columns: 48px 20px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1fr) 72px 128px 160px 18px; gap: 0 16px; align-items: center; width: 100%; min-height: 46px; padding: 4px 0; border-top: 1px solid var(--p6); text-align: left; font-variant-numeric: tabular-nums; }
@@ -154,10 +157,7 @@
   .cp-way::after { content: ""; order: 1; flex: 0 0 100%; height: 0; } .cp-way > :is(.again, .cp-do) { order: 3; flex: 0 0 100%; padding: 8px 0 4px; }
 }
 /* Where three stand side by side, the last changes take the place that would be left. */
-@container (min-width: 1300px) {
-  .cp-dash:has(> [data-lately]) > [data-size-of="6"]:is(:nth-child(1), :nth-child(2)) { grid-column: span 4; }
-  .cp-dash > [data-lately] { grid-row: 1; grid-column: 9 / -1; }
-}
+@container (min-width: 1300px) { .cp-dash:has(> [data-lately]) > [data-size-of="6"]:is(:nth-child(1), :nth-child(2)), .cp-dash > [data-lately] { grid-column: span 4; } }
 @container (max-width: 1299px) { .cp-dash > [data-lately] { grid-column: 1 / -1; } .cp-dash > [data-lately] .cp-lately { columns: 2 280px; column-gap: 40px; } .cp-dash > [data-lately] li { break-inside: avoid; } }
 @container (max-width: 860px) { .cp-dash > :is([data-size-of="4"], [data-size-of="8"]) { grid-column: 1 / -1; } }
 /* A card has its choice on a line of its own where its head is narrow. */
@@ -176,7 +176,8 @@
   .cp-sets li { grid-template-columns: minmax(0, 1fr); } .cp-sets li > span:nth-child(2) { text-align: left; max-width: none; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
   .cp-needs a { flex-wrap: wrap; padding: 14px 16px; } .cp-needs a > span:not(.cp-go) { flex: 1 1 calc(100% - 60px); }
   .cp-numbers { font-size: 13px; } .cp-numbers :is(th, td) { padding-left: 4px; } .cp-numbers thead th { font-size: 11.5px; hyphens: auto; }
-  .cp-filters > * { flex: 1 1 calc(50% - 8px); }
+  .cp-filters > .cp-more { display: inline-flex; } .cp-filters > div { flex: 0 0 100%; } .cp-filters > div:not([data-open]) { display: none; }
+  .cp-filters :is([data-slot=toggle], [data-slot=button], [data-slot=select-trigger]) { flex: 1 1 calc(50% - 8px); min-height: 44px; }
 }
 @media (forced-colors: active) { .cp-needs a { border: 1px solid; } .cp-shares i { forced-color-adjust: none; } }
 /* What a finger presses is as high as anywhere. */

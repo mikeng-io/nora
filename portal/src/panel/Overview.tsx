@@ -1,11 +1,11 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check, CircleQuestionMark, Timer, TriangleAlert, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArrowRight, Check, CircleDashed, CircleQuestionMark, Timer, TriangleAlert, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { Place } from "../api/managed";
 import { DID, LENGTHS, panel, type Connection, type Counts, type Length, type PassCounts, type UsageItem } from "../api/panel";
 import { q } from "../api/queries";
-import { listed, t } from "../i18n";
+import { listed, parts, t } from "../i18n";
 import { useNow } from "../now";
 import { OneOf } from "../shell/OneOf";
 import { grouped, herState, type HealthPart, type PartState } from "../status/vitals";
@@ -18,9 +18,11 @@ import { useConnections } from "./connected";
 import { MarkOf, nameOfWay } from "./Connections";
 import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
+import { howSheIs, toldBy, type How as Said } from "./how";
 import type { PageName } from "./names";
 import { addressOf, calledOf, type usePages, type useSetup } from "./pages";
 import { byNeed, counted, few, Head, Is, jobName, money, needs, Stands, tokensOf, took, well, type Mood } from "./parts";
+import { useSteady } from "./steady";
 import { together, useDays, type Used } from "./used";
 import { standing } from "./vitals";
 import { p, pn } from "./words";
@@ -31,46 +33,58 @@ type Ways = ReturnType<typeof useConnections>;
 /** How she is, in one sentence and with whatever needs somebody; then how each connection and part stands, how busy she was, what it took, and the last changes. Each part is for whoever may open its page. */
 export function Overview({ places, told, pages, steps }: { places: Place[]; told: Told; pages: PageName[]; steps: Steps }) {
   const { setup } = told, has = (page: PageName) => pages.includes(page), there = places.filter((x) => !x.retired), groups = pn("overview.groups", there.filter((x) => x.kind === "unit").length), rooms = pn("overview.rooms", there.filter((x) => x.kind === "room").length);
-  const ways = useConnections(told, has("connections")), health = useQuery({ ...q.health, enabled: has("health") }), now = useNow();
-  // Until all of them have answered nothing is said, and what lies below waits with it: it would be pushed down by what comes.
-  const waits = (has("connections") && ways.isPending) || (has("health") && health.isPending) || !steps.isFetched;
+  const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), now = useNow(), room = useRef<HTMLDivElement>(null), wide = useWide(room);
+  // Until all of them have answered once nothing is said, and what lies below waits with it: it would be pushed down by what comes.
+  const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || !steps.isFetched;
+  // The last changes stand beside how she is where there is room for three, and else come last: read, heard and walked through in that same order.
+  const lately = has("activity") && <Lately called={calledOf(places)} />, every = steps.data?.payload?.items ?? null;
   return (
     <>
       <Head title={p("page.overview")} lede={setup?.started_at ? p("overview.runs", { groups, rooms, when: clock(setup.started_at) }) : p("overview.holds", { groups, rooms })} />
-      {waits ? <Shown read={{ data: undefined, error: null, dataUpdatedAt: 0 }} what={p("page.overview")} high={620}>{() => null}</Shown> : (
-        <>
-          <How ways={has("connections") ? ways : null} health={health} steps={steps} now={now} />
-          {!setup && !has("connections") && <ReadNotice error={told.error} what={t("read.setup")} />}
-          <div className="cp-dash">
-            {has("connections") && <Ways read={ways} />}
-            {has("health") && <Health read={health} ways={ways.items} now={now} />}
-            {has("usage") && <Busy />}
-            {has("activity") && <Lately called={calledOf(places)} />}
-          </div>
-        </>
-      )}
+      <div ref={room}>
+        {waits ? <Shown read={{ data: undefined, error: null, dataUpdatedAt: 0 }} what={p("page.overview")} high={620}>{() => null}</Shown> : (
+          <>
+            <How every={every?.length ?? 0} how={howSheIs({ her: herState(health, now), parts: health.data ? standing(health.data, ways.items, now) : null, ways: ways.data ? ways.items : null, theirs: has("connections"), steps: every, old: !!(health.error || ways.error || steps.error) })} />
+            <ReadNotice error={steps.error} what={p("read.steps")} />
+            {!setup && !has("connections") && <ReadNotice error={told.error} what={t("read.setup")} />}
+            <div className="cp-dash" data-wide={wide || undefined}>
+              {has("connections") && <Ways read={ways} />}
+              {has("health") && <Health read={health} ways={ways.items} now={now} />}
+              {wide && lately}
+              {has("usage") && <Busy />}
+              {!wide && lately}
+            </div>
+          </>
+        )}
+      </div>
     </>
   );
 }
+/** How wide it has to be for three cards side by side, in px. */
+const THREE = 1300;
+function useWide(room: RefObject<HTMLElement | null>) {
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const look = () => setWide((room.current?.clientWidth ?? 0) >= THREE), watch = new ResizeObserver(look);
+    look();
+    watch.observe(room.current!);
+    return () => watch.disconnect();
+  }, [room]);
+  return wide;
+}
 
-/** One sentence on how she is, made of her parts, her connections and her set-up, and below it whatever needs somebody. That nothing does is said only where all three were read. */
-function How({ ways, health, steps, now }: { ways: Ways | null; health: { data?: Parameters<typeof standing>[0] | undefined; error: unknown }; steps: Steps; now: number }) {
-  const parts = health.data ? standing(health.data, ways?.items ?? [], now) : [], out = (ways?.items ?? []).filter((c) => !well(c.state)), every = steps.data?.payload?.items ?? [], left = every.filter((s) => s.state === "open");
-  // What a connection says already is not said once more by its part.
-  const down = parts.filter((x) => x.state === "unavailable" && !out.some((c) => x.id === `platform.${c.id}` || (x.id === "positions" && c.kind !== "chat"))), hers = herState(health, now);
-  const asks = [...out.filter((c) => c.state !== "connecting" && c.state !== "unknown"), ...down].length, read = !!health.data && (!ways || (!ways.error && !!ways.data)) && !!steps.data;
-  const says: [Mood, string] = hers === "silent" ? ["bad", p("how.silent")] : hers === "unavailable" ? ["bad", p("how.down")] : hers !== "awake" ? ["soft", p("how.unknown")] : asks ? ["bad", pn("how.needs", asks)]
-    : !read ? ["soft", p("how.unread")] : parts.some((x) => x.state !== "ok") || out.length ? ["soft", p("how.partly")] : left.length ? ["soft", p("how.left")] : ["ok", p("how.well")];
-  const Mark = says[0] === "ok" ? Check : says[0] === "bad" ? TriangleAlert : CircleQuestionMark;
+const MARKS: Record<Said["mark"], [Mood, typeof Check]> = { ok: ["ok", Check], bad: ["bad", TriangleAlert], slow: ["soft", Timer], open: ["soft", CircleDashed], unknown: ["soft", CircleQuestionMark] };
+/** One sentence on how she is, and below it a row for each thing that needs somebody. */
+function How({ how: { mark, says, down, out, left }, every }: { how: Said; every: number }) {
+  const [mood, Mark] = MARKS[mark];
   return (
     <>
-      <p className="cp-how" data-mood={says[0]} role="status"><Mark className="i" aria-hidden="true" />{says[1]}</p>
-      {asks + out.length + left.length > 0 && <ul className="cp-needs">
+      <p className="cp-how" data-mood={mood} role="status"><Mark className="i" aria-hidden="true" />{says}</p>
+      {down.length + out.length + left.length > 0 && <ul className="cp-needs">
         {down.map((x) => <Need key={x.id} page="health" to={p("overview.toHealth")} says={meaning(x)}>{saying([x])[0]}</Need>)}
-        {out.map((c) => <Need key={c.id} page="connections" to={p("overview.toConnections")} quiet={c.state === "connecting" || c.state === "unknown"} says={needs(c.state) ? p(c.kind === "chat" ? "ways.out" : "ways.refused") : undefined}>{p(needs(c.state) ? "overview.needs" : `overview.${c.state as "not_working"}`, { name: nameOfWay(c) })}</Need>)}
-        {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every.length - left.length, all: every.length })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
+        {out.map((c) => <Need key={c.id} page="connections" to={p("overview.toConnections")} says={needs(c.state) ? p(c.kind === "chat" ? "ways.out" : "ways.refused") : undefined}>{p(needs(c.state) ? (c.kind === "chat" ? "overview.needs" : "overview.refused") : `overview.${c.state as "not_working"}`, { name: nameOfWay(c) })}</Need>)}
+        {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every - left.length, all: every })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
       </ul>}
-      <ReadNotice error={steps.error} what={p("read.steps")} />
     </>
   );
 }
@@ -101,15 +115,15 @@ function Ways({ read }: { read: Ways }) {
 
 const MOODS: Record<PartState, [Mood, typeof Check]> = { ok: ["ok", Check], degraded: ["soft", Timer], unavailable: ["bad", X], unknown: ["soft", CircleQuestionMark] };
 const BAD: PartState[] = ["unavailable", "degraded", "unknown"];
-/** Each part that is not well by itself, and the rest by what they are for. */
+/** Each part that is not well by itself, and the rest by what they are for. What the connections say beside it is not said again, but where they know nothing of a fault. */
 function Health({ read, ways, now }: { read: { data?: Parameters<typeof standing>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
   return (
     <Box size={6} title={p("page.health")} page="health"><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
-      const parts = standing(read.data!, ways, now), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
+      const all = standing(read.data!, ways, now), parts = all.filter((x) => !ways.some((c) => c.state !== "not_set_up" && toldBy(x, c) && (x.state === "ok" || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
       const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={mark}>{part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
       return (
         <>
-          <p className="small soft">{p("dash.works", { count: parts.length - bad.length, all: parts.length })}</p>
+          <p className="small soft">{p(parts.length < all.length ? "dash.worksBeside" : "dash.works", { count: parts.length - bad.length, all: parts.length })}</p>
           <ul className="cp-list">{bad.map((x) => row(x.id, nameOf(x), x.state, x))}{grouped(parts).filter(([, some]) => some.every((x) => x.state === "ok")).map(([group]) => row(group, t(`status.group.${group}`), "ok"))}</ul>
         </>
       );
@@ -140,28 +154,31 @@ function Busy() {
   );
 }
 
-/** The full days of those asked for, and as many before them: today is not over, so it is in neither. Null where the days before were not all recorded. */
+/** The full days of those asked for, as many as there are, and those before them: today is not over, so it is in neither. */
+const full = <T,>(days: T[], length: Length) => days.slice(-length, -1);
+const earlier = <T,>(days: T[], length: Length) => days.slice(-2 * length + 1, -length);
+/** The one beside the other. Null where the days before were not all recorded. */
 function compared<T>(days: T[], length: Length, sum: (some: T[]) => number | null): Change | null {
-  if (days.length < 2 * length) return null;
-  const now = sum(days.slice(length, -1)), before = sum(days.slice(1, length));
+  if (earlier(days, length).length < length - 1) return null;
+  const now = sum(full(days, length)), before = sum(earlier(days, length));
   return now === null || !before ? null : { now, before };
 }
-/** The days that are over. */
-const full = <T,>(days: T[], length: Length) => days.slice(-length, -1);
-/** The days, or none of them where her record may have begun among those that are compared: a day of nothing and a day before it are answered alike. */
-const recorded = (days: Used[]) => (days[0]!.spent.calls || days[1]!.spent.calls ? days : []);
+/** The days from the first on which anything was used. One of nothing and one before her record are answered alike. */
+const recorded = (days: Used[]) => { const first = days.findIndex((d) => d.spent.calls); return first < 0 ? [] : days.slice(first); };
+/** Of how many full days a figure is, and what it was in as many before. */
+const covers = (days: number, before: string | null) => (days ? (before === null ? pn("dash.fullOnly", days) : p("dash.full", { count: days, before })) : p("dash.noFull"));
 
 /** What the days come to, side by side: how many answers, how fast, and what for. */
 function Figures({ length }: Of) {
-  const did = useQuery(panel.counts(length)), taken = useDays(length), count = length - 1;
+  const did = useQuery(panel.counts(length)), taken = useDays(length);
   return (
     <div className="cp-figures">
-      <Figure title={p("dash.answered")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days, uncounted, uncounted_before: before }: PassCounts) => {
+      <Figure title={p("dash.answered")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days }: PassCounts) => {
         const sum = (some: Counts[]) => some.reduce((n, d) => n + d.answered, 0), change = compared(days, length, sum), whole = full(days, length);
-        return <Figure.Told value={counted(sum(whole))} change={change} known={!!change && uncounted + before > 0} says={change ? p("dash.full", { count, before: counted(change.before) }) : p("dash.fullOnly", { count })} line={{ label: p("dash.answered"), days: whole.map((d) => [d.date, d.answered]), say: counted }} />;
+        return <Figure.Told value={whole.length ? counted(sum(whole)) : <span className="soft">{p("use.unknown")}</span>} change={change} says={covers(whole.length, change && counted(change.before))} line={{ label: p("dash.answered"), days: whole.map((d) => [d.date, d.answered]), say: counted }} />;
       }}</Shown></Figure>
       <Figure title={p("dash.took")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days, middle_seconds: now, middle_seconds_before: before }: PassCounts) => (
-        <Figure.Told value={now === null ? <span className="soft">{p("use.unknown")}</span> : took(now)} change={now && before ? { now, before, slower: true } : null} says={before ? p("dash.before", { count: length, before: took(before) }) : null} more={now !== null && p("dash.half")}
+        <Figure.Told value={now === null ? <span className="soft">{p("use.unknown")}</span> : took(now)} change={now && before ? { now, before, slower: true } : null} says={before ? pn("dash.before", Math.min(length, days.length - length), { before: took(before) }) : null} more={now !== null && p("dash.half")}
           line={{ label: p("dash.took"), days: full(days, length).map((d) => [d.date, d.middle_seconds]), say: took }} />
       )}</Shown></Figure>
       <Cost taken={taken} length={length} />
@@ -170,15 +187,15 @@ function Figures({ length }: Of) {
   );
 }
 function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
-  const items = taken.data?.payload.items ?? [], whole = together(full(items, length));
+  const days = recorded(taken.data?.payload.items ?? []), some = full(days, length), whole = together(some);
   return (
     <Figure title={p(whole.listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
-      const one = together(items).cost, currency = one.length === 1 ? one[0]!.currency : null, count = length - 1, days = recorded(items), before = together(days.slice(1, length)), tokens = tokensOf(whole), was = days.length ? tokensOf(before) : null;
-      const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, lacks = (s: typeof whole) => s.unpriced + s.untold > 0;
+      const one = together(days).cost, currency = one.length === 1 ? one[0]!.currency : null, tokens = tokensOf(whole);
+      const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, was = compared(days, length, (d) => tokensOf(together(d)));
       return (
-        <Figure.Told value={whole.cost.length ? whole.cost.map((c) => money(c.amount, c.currency)).join(" + ") : <span className="soft">{p("use.unpriced")}</span>} change={change} known={!!change && (lacks(whole) || lacks(before))}
-          says={change ? p("dash.full", { count, before: money(change.before, currency!) }) : p("dash.fullOnly", { count })}
-          more={<>{tokens === null ? p("did.untold") : p("dash.tokens", { count: few(tokens) })}{was !== null && tokens !== null && `, ${p("dash.before", { count, before: few(was) })}`}{lacks(whole) && <><br />{p("use.notWhole")}</>}</>} />
+        <Figure.Told value={whole.cost.length ? whole.cost.map((c) => money(c.amount, c.currency)).join(" + ") : <span className="soft">{p(some.length ? "use.unpriced" : "use.unknown")}</span>} change={change}
+          says={covers(some.length, change && money(change.before, currency!))}
+          more={some.length > 0 && <>{parts([tokens === null ? p("did.untold") : p("dash.tokens", { count: few(tokens) }), was && pn("dash.before", length - 1, { before: few(was.before) })])}{whole.unpriced + whole.untold > 0 && <><br />{p("use.notWhole")}</>}</>} />
       );
     }}</Shown></Figure>
   );
@@ -202,7 +219,7 @@ function ByKind({ length }: Of) {
       const asked = days.slice(-length);
       if (!asked.some(all)) return <p className="soft">{p("dash.idle")}</p>;
       const failed = asked.reduce((n, d) => n + d.failed, 0), rows = asked.map((d): Row => ({ ...d, ...named(d.date) }));
-      return <><Bars open label={p("dash.what")} first={p("use.split.day")} high={HIGH} rows={rows} every={evenly(rows)} series={kinds()} say={counted} />{(failed > 0 || uncounted > 0) && <p className="small soft">{failed > 0 && <Link to={addressOf("activity") as never} search={{ outcome: "failed" } as never} className="cp-go">{pn("dash.failed", failed)}<ArrowRight className="i" aria-hidden="true" /></Link>} {uncounted > 0 && pn("dash.uncounted", uncounted)}</p>}</>;
+      return <><Bars open label={p("dash.what")} first={p("use.split.day")} high={HIGH} rows={rows} every={evenly(rows)} series={kinds()} say={counted} />{(failed > 0 || uncounted > 0) && <p className="small soft">{failed > 0 && <>{pn("dash.failed", failed)} <Link to={addressOf("activity") as never} search={{ outcome: "failed" } as never} className="cp-go">{p("dash.seeFailed")}<ArrowRight className="i" aria-hidden="true" /></Link></>} {uncounted > 0 && pn("dash.uncounted", uncounted)}</p>}</>;
     }}</Shown>
   );
 }

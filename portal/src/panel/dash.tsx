@@ -12,6 +12,7 @@ import type { Bars as DrawnBars, Row, Series } from "./charts";
 import type { PageName } from "./names";
 import { addressOf } from "./pages";
 import { counted, part } from "./parts";
+import { useSteady } from "./steady";
 import { p } from "./words";
 
 const charts = () => import("./charts");
@@ -33,9 +34,9 @@ export function Box({ title, page, note, size, beside, lately, children }: { tit
 }
 
 /** What a read holds, or for this part alone why it can't be shown, and until then its shape. `high`: about how high it will be, in px. */
-export function Shown<T>({ high, ...rest }: { high: number } & ComponentProps<typeof Held<T>>) {
-  const { read, what } = rest;
-  return !read.data && !read.error ? <><span className="sr">{t("read.coming", { what })}</span><Skeleton aria-hidden="true" style={{ height: high }} /></> : <Held {...rest} />;
+export function Shown<T>({ high, read: made, ...rest }: { high: number; read: ComponentProps<typeof Held<T>>["read"] & { isFetched?: boolean } } & Omit<ComponentProps<typeof Held<T>>, "read">) {
+  const { what } = rest, read = { ...made, error: useSteady({ ...made, isFetched: made.isFetched ?? true }).error };
+  return !read.data && !read.error ? <><span className="sr">{t("read.coming", { what })}</span><Skeleton aria-hidden="true" style={{ height: high }} /></> : <Held read={read} {...rest} />;
 }
 
 /** How it is now and how it was over as long before. `slower`: more of it is slower. */
@@ -52,12 +53,12 @@ export function Figure({ title, page, children }: { title: string; page: PageNam
   return <section aria-labelledby={id}><h3 id={id}><Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link></h3>{children}</section>;
 }
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };
-/** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `known`: something is missing in one of the two. `line`: how it went, where no chart shows that. */
-Figure.Told = function Told({ value, change, says, known = false, more, line }: { value: ReactNode; change: Change | null; says: string | null; known?: boolean; more?: ReactNode; line?: Line }) {
+/** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `line`: how it went, where no chart shows that. */
+Figure.Told = function Told({ value, change, says, more, line }: { value: ReactNode; change: Change | null; says: string | null; more?: ReactNode; line?: Line }) {
   return (
     <>
       <p className="cp-figure">{value}</p>
-      <p className="cp-change small">{says && <span>{says}</span>}{change ? <Changed {...change} /> : <span className="soft">{p("dash.noBefore")}</span>}{known && <span className="soft">{p("dash.known")}</span>}</p>
+      <p className="cp-change small">{says && <span>{says}</span>}{change ? <Changed {...change} /> : <span className="soft">{p("dash.noBefore")}</span>}</p>
       {more && <p className="small soft">{more}</p>}
       {line?.days.some(([, v]) => v) && (
         <>

@@ -65,6 +65,24 @@ export const proven = async () => { (await import("../api/sample/state")).sample
 /** What can be pressed or filled in on a page, but for the ways to other pages. */
 export const controls = () => [...main().querySelectorAll("button, input:not([aria-hidden=true]), select, [role=switch], [role=combobox]")];
 
+/** One card by its name. */
+export const card = (name: string) => [...main().querySelectorAll("[role=region]")].find((c) => c.querySelector("h2")?.textContent === name)!;
+/** One of the figures that stand side by side, by its name. */
+export const figureOf = (name: string) => [...main().querySelectorAll(".cp-figures > section")].find((s) => s.querySelector("h2, h3")?.textContent === name)!;
+/** What such a figure is, and what is said below it. */
+export const figure = (name: string) => [figureOf(name).querySelector(".cp-figure")!.textContent, figureOf(name).querySelector(".cp-change")!.textContent];
+/** What did she do and who changed what, row by row. */
+export const rows = () => [...main().querySelectorAll(".cp-row:not(.cp-heads)")];
+/** The sample with something else for some of its reads. */
+export async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
+/** The connections, steps and parts of the sample, made into others. */
+export async function standing(states: Record<string, string>, { steps = "done", parts = {} }: { steps?: "done" | "unread"; parts?: Record<string, string> } = {}) {
+  const sample = await import("../api/sample/panel"), { connections } = sample, all = connections(), vital = await import("../api/sample/health"), { healthList } = vital, read = healthList();
+  vi.doMock("../api/sample/panel", () => ({ ...sample, connections: () => ({ ...all, items: all.items.map((c) => ({ ...c, state: states[c.id] ?? "connected" })) }), steps: () => { if (steps === "unread") throw new Error("no line"); return { items: [{ id: "model", state: "done" }, { id: "group", state: "done" }], complete: true }; } }));
+  vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => ({ ...read, payload: { ...read.payload, items: read.payload!.items.map((x) => ({ ...x, state: parts[x.id] ?? "ok", reason: null, since: null })) } }) }));
+  vi.resetModules();
+}
+
 beforeEach(() => {
   vi.resetModules();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -76,6 +94,8 @@ beforeEach(() => {
   localStorage.clear();
 });
 afterEach(async () => {
+  vi.doUnmock("../api/sample/panel");
+  vi.doUnmock("../api/sample/health");
   await act(async () => root?.unmount());
   document.body.replaceChildren();
   vi.restoreAllMocks();
