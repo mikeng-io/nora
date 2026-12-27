@@ -577,7 +577,7 @@ async function capturedEnvelopes(events, { room = GROUP } = {}) {
       producer: new StreamProducer(redis, streamName('whatsapp', 'acct-1')),
       projection: {
         revision: 1, receiptEmoji: null,
-        admitted: (cid) => cid === room,
+        admitted: (cid) => cid === room, admitsCommand: () => false,
         addressed: () => false,
       },
       attachments: { maxBytes: 1 << 20, putInbound: () => ({ key: 'k', size: 0 }) },
@@ -674,7 +674,7 @@ async function runCapture(events, { room = GROUP, journalPath } = {}) {
     producer: new StreamProducer(redis, streamName('whatsapp', 'acct-1')),
     projection: {
       revision: 1, receiptEmoji: null,
-      admitted: (cid) => cid === room,
+      admitted: (cid) => cid === room, admitsCommand: () => false,
       addressed: () => false,
     },
     attachments: { maxBytes: 1 << 20, putInbound: () => ({ key: 'k', size: 0 }) },

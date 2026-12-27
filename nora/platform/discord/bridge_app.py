@@ -43,6 +43,7 @@ from nora.platform.bridge.rehydrate import message_to_dict, observation_to_dict
 from nora.platform.bridge.service import (
     ActionReply,
     JournalPublisher,
+    admits_command,
     commit_transition,
     resolve_clockless_transition,
 )
@@ -67,6 +68,7 @@ from .parser import (
     parse_discord_channel_update,
     parse_discord_delete,
     parse_discord_edit,
+    parse_discord_link_command,
     parse_discord_member_add,
     parse_discord_member_remove,
     parse_discord_member_update,
@@ -574,6 +576,11 @@ class DiscordBridge:
     # ---- inbound capture (durable queue — core worker's wire, unchanged) ----
 
     async def _capture_message(self, raw: Any) -> None:
+        command = parse_discord_link_command(raw, own_id=self.self_id)
+        if command is not None:
+            async with self._capture_lock:
+                await self._journal_and_enqueue(command, raw)
+            return
         if (await self._message_place(raw)).refused is not None:
             return
         msg = parse_discord_message(raw, own_id=self.self_id)
@@ -797,7 +804,8 @@ class DiscordBridge:
         self._unknown_access.judge(proj)
         if not proj.get("enabled"):
             return
-        if msg.conversation_id not in set(proj.get("rooms") or ()):
+        if msg.conversation_id not in set(proj.get("rooms") or ()) and not admits_command(
+                proj, msg, now_ms=int(time.time() * 1000)):
             return
         # No sink: drop the admitted event rather than write outside the durable collaborator.
         if self._capture_sink is None:

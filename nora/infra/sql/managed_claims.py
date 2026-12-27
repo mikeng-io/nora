@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection
+from datetime import datetime
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
@@ -101,6 +102,19 @@ class SqlFirstAccounts:
                 return denied("account-changed")
             raise
         return complete()
+
+
+async def first_account_door(
+    engine: AsyncEngine, platform: str,
+) -> tuple[datetime | None, tuple[str, ...]]:
+    """Until when somebody waits for a first account, and the ids of the claimed accounts on one
+    platform: all that the bridges' access list may know of the journal."""
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.text(
+            "SELECT waits_until, value FROM first_account_door "
+            "WHERE platform = :platform OR platform IS NULL"), {"platform": platform})).all()
+    waits = [datetime.fromisoformat(row.waits_until) for row in rows if row.waits_until]
+    return max(waits, default=None), tuple(sorted(row.value for row in rows if row.value))
 
 
 async def _claim(conn: AsyncConnection, person_id: str, account: ManagedAccount) -> str:

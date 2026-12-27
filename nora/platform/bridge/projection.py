@@ -74,6 +74,15 @@ _CONTRACT_KEYS = frozenset({
     "receipt_emoji", "room_receipt_senders", "music_channels",
 })
 
+#: Beside those, only while somebody waits for a first account or has claimed one.
+FIRST_ACCOUNT = "first_account"
+
+
+def _is_a_list(projection: Any) -> bool:
+    return (isinstance(projection, dict)
+            and set(projection) - {FIRST_ACCOUNT} == _CONTRACT_KEYS)
+
+
 #: Contract bound: revision must survive JSON round-trips in JS exactly.
 _MAX_JS_SAFE_INT = (1 << 53) - 1
 
@@ -115,7 +124,7 @@ def projected_room_unit(target: Path, projection: dict[str, Any], room: str) -> 
         units = json.loads(_unit_artifact(target).read_bytes())
     except (OSError, ValueError):
         raise BridgePlacementError("bridge room units unavailable") from None
-    if (not isinstance(projection, dict) or set(projection) != _CONTRACT_KEYS
+    if (not _is_a_list(projection)
             or projection["enabled"] is not True
             or not isinstance(projection["rooms"], list) or not isinstance(units, dict)
             or any(r not in projection["rooms"] or not isinstance(u, str) or not u
@@ -190,7 +199,17 @@ def _semantic(
         "room_receipt_senders": room_receipt_senders,
         # Outbound destinations only: they confer no inbound grant.
         "music_channels": dict(policy.music_channels(platform)) if platform == "discord" else {},
+        **_first_account(senders),
     }
+
+
+def _first_account(senders: AdmittedSenders) -> dict[str, Any]:
+    if senders.link_until is None and not senders.unlink:
+        return {}
+    return {FIRST_ACCOUNT: {
+        "link_until_ms": (0 if senders.link_until is None
+                          else int(senders.link_until.timestamp() * 1000)),
+        "unlink_senders": list(senders.unlink)}}
 
 
 def _withheld(account_key: str, reason: UnknownReason) -> dict[str, Any]:
@@ -272,7 +291,7 @@ class _LastGood:
         except (OSError, ValueError):
             return None
         revision, age = self._confirmed()
-        good = (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
+        good = (_is_a_list(held)
                 and held["account_key"] == account_key and held["revision"] == revision
                 and abs(age) < KEEP_LAST_GOOD_SECONDS)
         return held if good else None

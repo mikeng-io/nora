@@ -26,6 +26,7 @@ from nora.domain.managed import (
     CheckResult,
     ManagedAccount,
     Outcome,
+    PersonLifecycle,
     Verdict,
     complete,
     denied,
@@ -208,6 +209,8 @@ class HolderLinkService:
         person = await self._bindings.person(account.person_id)
         if person is None:
             return unavailable("identity-unavailable")
+        if person.lifecycle is not PersonLifecycle.ACTIVE:
+            return None  # undone, the account could be claimed out of the suspension
         proved = exact_identifier(account)
         return await self._unlink(
             Unlink(account.person_id), operation_id=f"{asked_by}:unlink",

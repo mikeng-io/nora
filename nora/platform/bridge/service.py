@@ -13,6 +13,8 @@ from typing import Any, Protocol
 
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import room_ref
+from nora.domain.link_commands import link_command
+from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.obs.tracing import failed
@@ -134,6 +136,18 @@ def admitted(proj: Mapping[str, Any], *, conversation_id: str,
         return True
     return (conversation_type == "dm"
             and sender_id in set(proj.get("dm_allowed_senders") or ()))
+
+
+def admits_command(proj: Mapping[str, Any], message: NormalizedMessage, *, now_ms: int) -> bool:
+    """Whether this is one of the two private messages of a first account, from somebody who may
+    send it now. It opens nothing else: no other message of theirs, no receipt and no bytes."""
+    opened = proj.get("first_account")
+    if not proj.get("enabled") or not isinstance(opened, dict):
+        return False
+    command = link_command(message)
+    if command == "unlink":
+        return message.sender_id in set(opened.get("unlink_senders") or ())
+    return command == "link" and now_ms < int(opened.get("link_until_ms") or 0)
 
 
 def receipt_intent_ids(journal: Journal) -> frozenset[str]:
@@ -593,6 +607,7 @@ __all__ = [
     "DurableActionService",
     "JournalCaptureSink",
     "JournalPublisher",
+    "admits_command",
     "admitted",
     "receipt_intent_ids",
     "receipt_via",

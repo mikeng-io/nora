@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,8 +35,50 @@ type Projection struct {
 	DeterministicTriggers []string            `json:"deterministic_triggers"`
 	ReceiptEmoji          *string             `json:"receipt_emoji"`
 	RoomReceiptSenders    map[string][]string `json:"room_receipt_senders"`
+	// FirstAccount is there only while somebody waits for a first account or has claimed one.
+	FirstAccount *FirstAccount `json:"first_account"`
 	// Withheld is set only when the publisher could not vouch for any list.
 	Withheld string `json:"access_unknown"`
+}
+
+// FirstAccount says until when anybody may send the private message that claims a first account,
+// and which claimed accounts may send the one that undoes it.
+type FirstAccount struct {
+	LinkUntilMS   int64    `json:"link_until_ms"`
+	UnlinkSenders []string `json:"unlink_senders"`
+}
+
+// AdmitsCommand is `admits_command` of nora/platform/bridge/service.py: whether this is one of
+// the two private messages of a first account, whole, from somebody who may send it now.
+func (p *Projection) AdmitsCommand(env *Envelope, nowMS int64) bool {
+	if p == nil || !p.Enabled || p.FirstAccount == nil || env.Kind != KindMessage ||
+		env.ConversationType != "dm" || env.Message == nil || len(env.Attachments) > 0 ||
+		holds(env.Message["media"]) || holds(env.Message["quote"]) || holds(env.Message["edit_of"]) {
+		return false
+	}
+	body, _ := env.Message["body"].(string)
+	switch strings.ToLower(strings.TrimSpace(body)) {
+	case "!!!unlink":
+		return member(p.FirstAccount.UnlinkSenders, env.SenderID)
+	case "!!!link":
+		return nowMS < p.FirstAccount.LinkUntilMS
+	}
+	return false
+}
+
+// holds reports whether a message's field carries anything, however empty is written there.
+func holds(field any) bool {
+	switch f := field.(type) {
+	case nil:
+		return false
+	case map[string]any:
+		return f != nil
+	case []map[string]any:
+		return len(f) > 0
+	case []any:
+		return len(f) > 0
+	}
+	return true
 }
 
 // unknownReasons are those of nora/platform/bridge/admission.py, `UnknownReason`.

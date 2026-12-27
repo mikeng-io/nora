@@ -54,6 +54,10 @@ File shape (the frozen `nora-bridge-wire` contract):
   `grants_unreadable`, `account_mismatch` or `server_unread` (a server allowed as a whole whose
   rooms its bridge has not told since the publisher started). It grants nothing, and it is not a denial: a bridge counts what
   it drops (`nora_bridge_access_unknown_drops_total`), and Telegram's holds it.
+- `first_account` — only while somebody waits for a [first account](../../docs/design/identity/linking.md#the-first-account)
+  or an account was claimed that way. Until `link_until_ms` a bridge takes a private message that is
+  exactly `!!!link` from anybody, and at any time one that is exactly `!!!unlink` from
+  `unlink_senders`. Neither lets anything else of that sender in, and neither grants a receipt.
 - `enabled:false` artifacts still carry the contract's deny shape; consumers
   treat the file as authoritative either way.
 

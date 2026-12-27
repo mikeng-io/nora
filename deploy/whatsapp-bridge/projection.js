@@ -119,6 +119,23 @@ export class Projection {
   }
 
   /**
+   * Whether this is one of the two private messages of a first account, from somebody who may
+   * send it now: nora/platform/bridge/service.py, `admits_command`. It opens nothing else.
+   */
+  admitsCommand(msg) {
+    const p = this.current;
+    const opened = p && p.enabled ? p.first_account : null;
+    if (!opened || !msg || msg.conversation_type !== 'dm' || msg.quote || msg.edit_of
+        || msg.touch || (Array.isArray(msg.media) && msg.media.length)) return false;
+    const said = typeof msg.body === 'string' ? msg.body.trim().toLowerCase() : '';
+    if (said === '!!!unlink') {
+      return Array.isArray(opened.unlink_senders) && opened.unlink_senders.includes(msg.sender_id);
+    }
+    return said === '!!!link' && Number.isInteger(opened.link_until_ms)
+      && Date.now() < opened.link_until_ms;
+  }
+
+  /**
    * Queued-receipt eligibility: the sender is granted AND the normalized message addresses her
    * by its `mentions`, `tags_everyone`, `quote.author_id` or `body`. No model is asked.
    */
