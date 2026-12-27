@@ -1,5 +1,6 @@
 """Fix the managed audience and compile the lineage permits before searching."""
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
@@ -64,8 +65,10 @@ class RetrievalAccess:
         """`rendered` with who holds each private chat, and the holder's own web chat."""
         if here.platform == PORTAL and not here.persons:  # Its holder may not use it now.
             return replace(rendered, room=replace(here, persons=None)), ()
-        rooms = tuple([await self._held(r) if r.references & dm_rooms else r
-                       for r in rendered.rooms if r.platform != PORTAL])
+        listed = [r for r in rendered.rooms if r.platform != PORTAL]
+        chats = [r for r in listed if r.references & dm_rooms]
+        held = dict(zip(chats, await asyncio.gather(*map(self._held, chats)), strict=True))
+        rooms = tuple(held.get(r, r) for r in listed)
         holder = (here.primary_id if here.platform == PORTAL
                   else await self.access.direct_owner(here.platform, here.primary_id))
         portal = self._lineage.portal_room(holder) if holder is not None else None
@@ -90,7 +93,9 @@ class RetrievalAccess:
             key = room_key(room.platform, room.primary_id)
             for alias in room.references:
                 refs[alias].add(key)
-            if room.ids & addresses[room.platform]:
+            # One whose holder is suspended is no active address, and is private all the same.
+            if room.ids & addresses[room.platform] or await self.access.direct_holder(
+                    room.platform, room.primary_id) is not None:
                 direct.add(key)
         portals = await self._lineage.portal_rooms(unit)
         for room in portals:
@@ -319,7 +324,9 @@ def _permits(
             not held for _, held in lineage.sections):
         entries += (unresolved(origin),)
     if pointer and not entries:  # It says only whom or what it names.
-        return origin not in scope.search_dm_rooms - (scope.search_rooms or frozenset())
+        return origin in (scope.search_rooms or ()) or not (
+            origin is not None
+            and (origin in scope.search_dm_rooms or split_room(origin)[0] == PORTAL))
     rooms = {room for room in (origin, *(entry.origin for entry in entries)) if room is not None}
     if not rooms <= (scope.search_rooms or frozenset()):
         return False

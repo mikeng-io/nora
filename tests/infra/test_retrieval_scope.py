@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
@@ -57,6 +57,8 @@ DM = str(uuid5(NAMESPACE_DNS, "retrieval.direct.fixture"))
 AT = datetime(2026, 11, 1, 12, tzinfo=UTC)
 BOUNDS = RetrievalBounds(2, 8, 30, datetime(2026, 1, 1, tzinfo=UTC),
                          datetime(2099, 1, 1, tzinfo=UTC))
+#: What a row made from words in `ROOM` carries.
+SPOKEN = Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json()
 READ = ReadingRoom("signal", ROOM, LiveRoom(frozenset({PERSON})))
 
 
@@ -166,7 +168,8 @@ class Scenario:
         await self.graph.create(ENTITY, {
             "id": graph_id, "unit": UNIT, "kind": "entity", "basis": "computed",
             "state": "admitted", "exposure": "internal", "writer": "fixture",
-            "asserted_at": AT, "name": graph_id, **fields,
+            "asserted_at": AT, "name": graph_id,
+            **({} if fields.get("pointer_kind") else {"lineage": SPOKEN}), **fields,
         })
 
     async def now(self) -> datetime:
@@ -470,6 +473,22 @@ async def test_scope_precedes_the_lexical_candidate_bound(scenario) -> None:
     result = await scenario.service().retrieve(READ, RetrievalAnchors(query=term), bounds)
     assert result.status == "ok"
     assert {row.graph_id for row in result.rows} == set(keep)
+
+
+async def test_words_of_closed_rooms_take_no_place_in_a_search(scenario, monkeypatch) -> None:
+    """What is said names no source of its own, only the room; an entity may just name one."""
+    monkeypatch.setattr("nora.memory.adapters.query_engine_search.LEXICAL_SCOPE_ROWS", 6)
+    term = "Lantern celebration"
+    await scenario.exchange("here", term)
+    await scenario.entity("names-it", name=term, pointer_kind="room", pointer_ref=OTHER_ROOM,
+                          origin_room=OTHER_ROOM)
+    for i in range(8):
+        await scenario.exchange(f"elsewhere-{i}", term, room=OTHER_ROOM, person=OTHER,
+                                at=AT + timedelta(minutes=i + 1), lineage={})
+    result = await scenario.service().retrieve(READ, RetrievalAnchors(query=term), BOUNDS)
+    assert result.status == "ok", result
+    assert {"here", "names-it"} <= {row.graph_id for row in result.rows}
+    assert not any(row.graph_id.startswith("elsewhere") for row in result.rows)
 
 
 async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_coverage(

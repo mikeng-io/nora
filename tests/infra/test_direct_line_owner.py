@@ -30,7 +30,7 @@ from tests.infra.test_direct_transcript import (
 )
 from tests.infra.test_direct_transcript import engine as engine
 from tests.infra.test_direct_transcript import world as world
-from tests.infra.test_proactive_claims import seed_due
+from tests.infra.test_proactive_claims import HEARD, seed_due
 from tests.infra.test_proactive_pass import _SEND, ScriptedRunner, setup
 from tests.infra.test_retrieval_scope import DM, OTHER
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -93,7 +93,7 @@ async def test_noras_direct_send_records_who_holds_the_address_it_went_to(
 
 
 async def test_a_proactive_message_records_who_holds_its_direct_address(scenario):
-    await seed_due(scenario, origin_room=None, owed_to=OTHER)
+    await seed_due(scenario, origin_room=None, owed_to=OTHER, lineage=HEARD)
     poller, sender, _ = setup(scenario, ScriptedRunner((_SEND,)))
 
     await poller.poll()

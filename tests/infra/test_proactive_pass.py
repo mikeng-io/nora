@@ -60,7 +60,14 @@ from tests.infra.test_condition_triggers import _TEXT
 from tests.infra.test_condition_triggers import _schedule as _schedule_condition_trigger
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_leftovers import CONTEXT, opening, stimuli, wiring
-from tests.infra.test_proactive_claims import DUE, claim_rows, publish_due, seed_due, slots
+from tests.infra.test_proactive_claims import (
+    DUE,
+    HEARD,
+    claim_rows,
+    publish_due,
+    seed_due,
+    slots,
+)
 from tests.infra.test_retrieval_scope import (
     AT,
     DM,
@@ -248,7 +255,7 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
 
 
 async def test_a_unit_scope_intention_lands_in_the_owed_to_persons_dm(scenario):
-    await seed_due(scenario, origin_room=None, owed_to=OTHER)
+    await seed_due(scenario, origin_room=None, owed_to=OTHER, lineage=HEARD)
     runner = ScriptedRunner(())
     poller, _, _ = setup(scenario, runner)
     await poller.poll()

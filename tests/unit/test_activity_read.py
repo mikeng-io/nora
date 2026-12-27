@@ -329,7 +329,8 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     assert scope.play_audience == frozenset({"a", "old-a", "b"})
     assert not target.unknown_members
     assert {"signal:g1", "signal:g-solo"} <= scope.document_rooms
-    assert f"signal:{dm_active_id}" not in scope.document_rooms
+    for address in (dm_active_id, dm_suspended_id):
+        assert f"signal:{address}" not in scope.document_rooms | scope.search_rooms
     for allowed_ids in (("a",), ("old-a",), ("b",), ("a", "b")):
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in allowed_ids)}).to_json()
         assert _unit_permits(scope, "activity_session", raw)

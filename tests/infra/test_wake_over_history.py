@@ -192,9 +192,10 @@ async def test_source_ceiling_hides_future_items_without_marking_a_limit(scenari
 
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.retrieval import RetrievalAnchors
-    from tests.infra.test_clock_projection import _build, _stay
+    from tests.infra.test_clock_projection import _build, _stay, located
     from tests.infra.test_retrieval_scope import AT, READ
 
+    located(scenario)
     await scenario.item("before", at=AT - timedelta(seconds=1))
     await scenario.item("at")
     await scenario.item("after", at=AT + timedelta(seconds=1))

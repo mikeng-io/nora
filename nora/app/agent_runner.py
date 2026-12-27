@@ -19,6 +19,7 @@ from nora.agent.tag_trace_extract import extract_tag_trace
 from nora.agent.turn_recording import TurnRecording
 from nora.doctrine.loader import Doctrine
 from nora.domain.learned_skills import SkillScope
+from nora.domain.lineage import LiveRoom
 from nora.domain.model_answers import ModelAnswers
 from nora.domain.models import TagContext
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
@@ -82,8 +83,10 @@ def skill_scope(ctx: TagContext) -> SkillScope | None:
     unit = ctx.message.admitted_unit
     if not unit:
         return None
+    alone = ctx.message.conversation_type == "dm" and ctx.tagger is not None
     return SkillScope(
         unit=unit, platform=ctx.message.platform, conversation_id=ctx.message.conversation_id,
+        live=LiveRoom(frozenset({ctx.tagger.person_id})) if alone and ctx.tagger else None,
     )
 
 

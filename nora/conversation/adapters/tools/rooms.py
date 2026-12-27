@@ -76,6 +76,19 @@ _STAYS_THERE = (
     "Say that you can't bring it up here."
 )
 
+_PEOPLE_UNREAD = (
+    "I can't check right now who is here or in that room, so it was not opened. Say that you "
+    "couldn't check."
+)
+
+
+def _withheld(room: KnownRoom, opened: frozenset[KnownRoom] | None) -> str:
+    """What stands for a room's people and activity where they are not told."""
+    if room.here or (opened is not None and room in opened):
+        return ""
+    return _UNCHECKED if opened is None else _NOT_HERE
+
+
 _PROFILE_NOTES = {
     "nothing_found": "No profile claims were found for this room.",
     "partial": "The profile read reached a limit.",
@@ -107,11 +120,19 @@ def _make__unit_rooms(deps):
 
 
 def _make__open_rooms(deps):
-    async def _open_rooms(tool: str, rooms: Sequence[KnownRoom]) -> frozenset[KnownRoom]:
-        """Of `rooms`, this one and those that everybody here is among the people of."""
-        found = await deps._lineage_target(tool) if any(not r.here for r in rooms) else None
-        return frozenset(r for r in rooms if r.here or (found is not None and entry_permits(
-            message_lineage(room_key(r.platform, r.conversation_id)), found[0], origin=None)))
+    async def _open_rooms(tool: str, rooms: Sequence[KnownRoom]) -> frozenset[KnownRoom] | None:
+        """The rooms everybody here is among the people of, and this one; None is unread."""
+        if all(r.here for r in rooms):
+            return frozenset(rooms)
+        try:
+            found = await deps._lineage_target(tool, always=True)
+        except Exception:
+            log.exception("%s: the people of the rooms could not be read", tool)
+            return None
+        if found is None or found[0].unknown_members or not found[2].available or found[2].degraded:
+            return None
+        return frozenset(r for r in rooms if r.here or entry_permits(
+            message_lineage(room_key(r.platform, r.conversation_id)), found[0], origin=None))
 
     return _open_rooms
 
@@ -443,8 +464,8 @@ async def _room_list__unit(c):
     c.open = await c._open_rooms("room_list", c.unit.rooms)
 
     async def _activity(r: KnownRoom) -> tuple[object, object, object]:
-        if r not in c.open:
-            return (_NOT_HERE, _NOT_HERE, _NOT_HERE)
+        if hidden := _withheld(r, c.open):
+            return (hidden, hidden, hidden)
         try:
             act = await c.store.room_activity(
                 conversation_id=r.conversation_id, since_ts=c.since_ms, platform=r.platform,
@@ -530,8 +551,8 @@ async def _room_list__finish(c):
             "culture": culture_preview,
             "here": r.here,
             "connection": _ROOM_CONNECTION.get(r.state, _UNCHECKED),
-            "members": _NOT_HERE if r not in c.open
-            else _UNCHECKED if r.members is None else r.members,
+            "members": _withheld(r, c.open)
+            or (_UNCHECKED if r.members is None else r.members),
             _ACTIVITY_KEY: count,
             _SPEAKERS_KEY: speakers,
             "last_message": last,
@@ -593,7 +614,11 @@ async def _other_transcript__unit(c):
             },
         )
     c.target = called[0]
-    if c.target not in await c._open_rooms("transcript_read", called):
+    opened = await c._open_rooms("transcript_read", called)
+    if opened is None:
+        _record(c.metrics, "transcript_read", "unavailable", reason="people")
+        return (True, None, {"status": "unavailable", "note": _PEOPLE_UNREAD})
+    if c.target not in opened:
         _record(c.metrics, "transcript_read", "nothing_found", reason="people")
         return (True, None, {"status": "nothing_found", "note": _STAYS_THERE})
     c.now = c.now_fn().astimezone(_HKT)

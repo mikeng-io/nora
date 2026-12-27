@@ -13,7 +13,6 @@ from nora.domain.lineage import (
     LiveRoom,
     RenderRoom,
     RoomFacts,
-    message,
     room_key,
     social_subjects,
     split_room,
@@ -197,9 +196,8 @@ class AdmissionIdentity:
             target = await self._configured(platform, room_id, row.unit, destination)
             if target is None:
                 return False
-            own = () if row.origin_room is None else (message(row.origin_room),)
             if not all(
-                entries and section_permits((*own, *entries), target, origin=row.origin_room)
+                entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections
             ):
                 return False

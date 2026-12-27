@@ -347,8 +347,7 @@ async def test_a_gathering_is_whole_in_any_order(scenario, order, write_claim):
 async def test_a_wake_past_its_row_bound_still_carries_its_peoples_home(scenario):
     await pointers(scenario)
     build = await _gathering_build(scenario)
-    await place(scenario, build, "generated-crowded-home", label="Generated crowded home",
-                located=True)
+    await place(scenario, build, "generated-crowded-home", label="Generated crowded home")
     posts = []
     for i in range(14):
         at = AT - timedelta(days=10 + i)

@@ -112,17 +112,14 @@ async def test_non_situation_claim_has_no_items_since(scenario) -> None:
     assert {row.graph_id: row.items_since for row in result.rows} == {"situation": 1, "fact": None}
 
 
-async def test_dm_count_is_unknown_outside_its_dm(scenario) -> None:
+async def test_a_situation_of_a_dm_and_its_count_show_only_there(scenario) -> None:
     await scenario.claim("dm-situation", part="situation", origin_room=f"signal:{DM}")
     await scenario.item("dm-message", room=DM, dm=True, person=OTHER, at=AT + timedelta(minutes=1))
     service = scenario.service()
     anchors = references("dm-situation")
     outside = await service.retrieve(READ, anchors, BOUNDS)
     inside = await service.retrieve(ReadingRoom("signal", DM), anchors, BOUNDS)
-    (row,) = outside.rows
-    assert (outside.status, row.items_since, row.items_since_cause) == (
-        "ok", None, "items_since_out_of_scope",
-    )
+    assert not outside.rows
     assert (inside.status, inside.rows[0].items_since) == ("ok", 1)
 
 

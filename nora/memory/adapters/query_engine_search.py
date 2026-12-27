@@ -112,8 +112,14 @@ def _search_scope(
 def _room_lineage_scope(audience: RetrievalScope) -> tuple[Any, ...]:
     s = GRAPH_SEARCH.c
     permitted = audience.search_rooms or frozenset()
-    return (sa.or_(s.origin_room.is_(None), s.origin_room.in_(sorted(permitted))),
-            s.lineage_room.in_(sorted(permitted | {""})))
+    return _written_here(permitted), s.lineage_room.in_(sorted(permitted | {""}))
+
+
+def _written_here(permitted: frozenset[str]) -> sa.ColumnElement[bool]:
+    """In a permitted room, or in none; an entity may only name a room."""
+    s = GRAPH_SEARCH.c
+    return sa.or_(s.origin_room.is_(None), s.origin_room.in_(sorted(permitted)),
+                  s.table_name == "entity")
 
 
 async def lexical_ids(
@@ -236,7 +242,8 @@ def _newest_lexical_scope(
     limit: int = LEXICAL_SCOPE_ROWS,
 ) -> sa.Select[Any]:
     event_time = _event_time().label("event_time")
-    stream = _lexical_range(unit, time, (*columns, event_time))
+    stream = _lexical_range(unit, time, (*columns, event_time)).where(
+        _written_here(audience.search_rooms or frozenset()))
     # Merge the ordered room streams lazily. The prefix costs at most its
     # budget, one lookahead per requested key, and one witness row.
     return _merge_room_keys((stream,), _permitted_room_keys(audience), limit,
@@ -297,7 +304,7 @@ def _window_candidates(
     if audience is not None and audience.search_rooms is not None:
         # One overflow key, with at most one more lookahead per side and room.
         keys = _merge_room_keys(
-            tuple(stream.where(side) for side in sides),
+            tuple(stream.where(side, _written_here(audience.search_rooms)) for side in sides),
             _permitted_room_keys(audience), OUTSIDE_SEED_KEYS + 1, "outside_room_streams",
         )
     else:

@@ -19,7 +19,7 @@ from nora.policy import Policy
 from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
-from tests.infra.test_proactive_claims import claim_rows, seed_due
+from tests.infra.test_proactive_claims import HEARD, claim_rows, seed_due
 from tests.infra.test_proactive_pass import _SEND, NOW, ScriptedRunner, _group_with_roster, setup
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -185,7 +185,7 @@ async def test_an_unchanged_room_costs_one_more_member_read_and_hears_its_remind
 ):
     scenario, roster = _group_with_roster(scenario, (OTHER,), listed=frozenset({OTHER}))
     where = {"lineage": _lineage("place")} if room == "group" else {
-        "origin_room": None, "owed_to": OTHER}
+        "origin_room": None, "owed_to": OTHER, "lineage": HEARD}
     await seed_due(scenario, **where)
     runner = _Turn((("member_list", {}), _SEND) if room == "group" else (_SEND,))
     poller, sender, _ = _setup(scenario, runner, roster)

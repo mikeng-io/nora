@@ -124,9 +124,10 @@ class SqlGraphRead:
         return self._unit
 
     def shows_origin(self, origin: str | None) -> bool:
-        """A row grounded in a direct room shows only in that room."""
+        """A row grounded in a direct room shows only in its holder's direct rooms."""
         a = self._audience
-        return a is not None and (origin not in a.dm_rooms or origin in a.aliases)
+        return a is not None and (
+            origin not in a.dm_rooms or origin in (a.scope.search_rooms or a.aliases))
 
     def close(self) -> None:
         self._closed = True
@@ -210,7 +211,7 @@ class SqlGraphRead:
         scope = self._audience.scope
         canonical = scope.room_keys.get(room, room)
         aliases = tuple(alias for alias, key in scope.room_keys.items() if key == canonical)
-        if not aliases or (room in self._audience.dm_rooms and canonical != scope.room):
+        if not aliases or not self.shows_origin(room):
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
         cap = self._budget.candidates
         try:

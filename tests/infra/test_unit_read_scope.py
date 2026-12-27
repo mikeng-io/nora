@@ -1,4 +1,4 @@
-"""What the unit owns or reads as one: its roomless rows, every room, never a direct one."""
+"""What the unit owns or reads as one: what was given to it, every room, never a direct one."""
 from __future__ import annotations
 
 from dataclasses import replace
@@ -14,6 +14,7 @@ from tests.infra.test_retrieval_scope import (
     PERSON,
     READ,
     ROOM,
+    SPOKEN,
     UNIT,
     LiveRoom,
     references,
@@ -25,12 +26,16 @@ from tests.infra.test_situation_staleness import intention
 async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:
     outside = Conversation("signal", frozenset({"outside"}), frozenset({PERSON}),
                            primary_id="outside", unit="affiliate")
-    scenario.policy = Policy((*scenario.policy.rooms(), outside))
+    both = frozenset({PERSON, OTHER})  # Everybody of the unit heard what is said in `ROOM`.
+    scenario.policy = Policy((*(
+        replace(room, persons=both) if room.primary_id == ROOM else room
+        for room in scenario.policy.rooms()), outside))
     visible = {"unit-claim", "unit-intention", "unit-entity"}
-    await scenario.claim("unit-claim", origin_room=None)
-    await intention(scenario, "unit-intention", origin_room=None)
+    await scenario.claim("unit-claim", origin_room=None, lineage=SPOKEN)
+    await intention(scenario, "unit-intention", origin_room=None, lineage=SPOKEN)
     await scenario.entity("unit-entity", origin_room=None, basis="inferred",
-                          reasoning="deduced", confidence="high")
+                          reasoning="deduced", confidence="high", lineage=SPOKEN)
+    await scenario.claim("unlabelled", origin_room=None)
     limited = {
         "unresolved-room": unresolved(f"signal:{ROOM}"),
         "unresolved-no-room": unresolved(None),
@@ -39,9 +44,9 @@ async def test_a_unit_owned_row_shows_across_its_unit(scenario) -> None:
     }
     for key, entry in limited.items():
         await scenario.claim(key, origin_room=None, lineage=Lineage.of({ROW: (entry,)}).to_json())
-    anchors = references(*sorted(visible | limited.keys()))
+    anchors = references("unlabelled", *sorted(visible | limited.keys()))
     other = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
-    direct = ReadingRoom("signal", DM)
+    direct = ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER})))
     svc = scenario.service()
     for reading, expected in (
         (READ, visible | {"unresolved-room", "legacy-room"}),
@@ -78,4 +83,4 @@ async def test_a_unit_read_never_opens_a_direct_room(scenario):
     result = await scenario.service().retrieve(
         ReadingRoom("", "", expected_unit=UNIT, whole_unit=True),
         references(*(f"fixture-{ref}" for ref in refs.split())), BOUNDS)
-    assert {row.graph_id for row in result.rows} == {"fixture-group", "fixture-derived"}
+    assert {row.graph_id for row in result.rows} == {"fixture-group"}
