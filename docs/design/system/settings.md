@@ -4,6 +4,7 @@ subject: where each fact about how an instance is set up is held, and how a sett
 owns:
   - host fact: "what a process must know before it can reach its database, held in a file at the host"
   - inside secret: "a secret only Nora's own processes use with each other, made by the install and typed by nobody"
+  - sign-in secret: "what Discord or Telegram knows Nora's sign-in page by, and the sign-ins of her own site accounts, held in a file at the host"
   - setting: "one declared choice of how an instance behaves, held in its database and changed while it runs"
 area: system
 links:
@@ -33,7 +34,8 @@ The code, her law and her practice are the release's, and her character is a fil
 
 **Why some outside secrets stay at the host.** A sign-in secret is used by the identity services and the public door. The
 first read theirs from files, and the door [can open nothing sealed](connections.md#credentials). An instance works without:
-people come in by a passkey or a sign-in code. Her site accounts belong to a sandbox the operator runs and looks at.
+people come in by a passkey or a sign-in code, and the first person [claims their account](../identity/linking.md#the-first-account)
+in the chat. Her site accounts belong to a sandbox the operator runs and looks at.
 
 ## A setting
 

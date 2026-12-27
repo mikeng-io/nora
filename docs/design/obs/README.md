@@ -32,7 +32,7 @@ Two stores answer two kinds of question, and only the first is part of Nora.
 | | her own record | telemetry |
 |---|---|---|
 | answers | what did she do, who changed what, what did it cost | why was it slow, what broke inside, what did a model see |
-| held in | her database, whole, for as long as the instance [says](../system/settings.md) | any backend that takes OpenTelemetry, for as long as that keeps it, perhaps thinned |
+| held in | her database, whole, for as long as the instance [says](../system/settings.md); changes for as long as [the release says](../system/settings.md#a-change) | any backend that takes OpenTelemetry, for as long as that keeps it, perhaps thinned |
 | read by | the [control panel](../web/control-panel.md) and the API | whoever operates her, in that backend |
 | without it | she does not run | everything she does and every page still works |
 

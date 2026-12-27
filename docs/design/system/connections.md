@@ -44,15 +44,17 @@ connected to nothing. Each is made, paused and ended while she runs, from the
 - **The first account on a chat platform is connected by somebody who holds every management action** on the instance, because
   they choose whose phone or bot that is. Whoever may manage credentials can bring it back, renew its token and pause it.
 - **Everybody who may manage credentials is told of a change**, by the main process and on their chat account where they
-  have one, so that a door somebody took over cannot hide it.
+  have one.
+- **Which account a platform has is written by the main process alone**, from what the platform itself answered. The door can
+  ask for a change and record none.
 
 ## How each is made
 
 | connects by | which |
 |---|---|
-| **a token or a key** that somebody pastes | Telegram, Discord, providers of models, search and maps |
+| **a token or a key** that somebody pastes | Telegram, Discord, [Threads](../social/threads.md), providers of models, search and maps |
 | **a code** that a phone scans | [WhatsApp](../platform/whatsapp.md), [Signal](../platform/signal.md) |
-| **signing in** at the provider | the position provider, model providers that offer it |
+| **signing in** at the provider | the position provider, the [file providers](../computer/external-files.md), model providers that offer it |
 | **her own site account**, signed in at the host | [Instagram](../platform/instagram.md), whose bridge asks the accounts sandbox for the session |
 
 - **It is tried before it counts.** Nora asks the service whose account it is and shows the answer. A new
@@ -79,8 +81,8 @@ service ◄── the process that uses it ◄── main process opens it ◄�
   elsewhere it does not open. Each instance has a master key of its own.
 - **The door seals and cannot open.** It holds only the public half of a key, and it has a database user of its own that may add
   a credential and not read one. The main process and each bridge have theirs.
-- **The main process alone opens one**, for the process that uses it and for no other. That process, a bridge or the
-  position collector, asks for its own on the private door when it starts and now and then while it waits, and is told when it
+- **The main process alone opens one**, for the process that uses it and for no other. That process, such as a bridge, the
+  position collector or the [call host](../voice/live-call.md#parts), asks for its own on the private door when it starts and now and then while it waits, and is told when it
   changed or was paused. It keeps it in memory alone.
 - **So a process that starts while the main process is away waits for it.** What its platform holds back meanwhile
   arrives later, and the rest is a [gap](../platform/liveness.md#gaps-and-visibility). One that was already running goes on.
@@ -103,9 +105,10 @@ What this does not hold off:
 
 - **Somebody who has the whole host or the main process**, which has to use the values. That is an [accepted
   risk](../security/README.md#accepted-risk).
-- **Somebody who has taken over the door.** They read what is typed while they are there. They cannot read what
-  was given before, but they can put a provider's key of their own in its place, and what Nora then asks that provider is in their
-  account. They cannot change whose chat account she has. Everybody who manages credentials is told of the change.
+- **Somebody who has taken over the door.** It is what says who is asking and it reaches the identity services, so they
+  can act as any person, change who may do what and read what is typed while they are there. They can put a provider's key of
+  their own in place of hers, and what Nora then asks that provider is in their account. The notice of it may then reach the wrong
+  people. They cannot read a credential given before, nor change whose chat account she has.
 
 ## Set-up from nothing
 
@@ -119,8 +122,8 @@ answer without a shell.
 4. **A group.** They name the first unit, which is the [primary](../identity/resources.md#topology). The same
    operation allows them private messages, and from here Nora answers them in the web app.
 5. **A chat account** for Nora, if they want one.
-6. **Their own chat account**, [linked](../identity/linking.md#in-the-portal) by sending her the code that the page shows. From then on she
-   knows them there.
+6. **Their own chat account**, [claimed](../identity/linking.md#the-first-account) by writing to her in private and typing the code she answers
+   with. From then on she knows them there. No sign-in at the platform and no file at the host is needed.
 7. **A room.** They add her to it and [register it from inside](../identity/administration.md#registering-a-room), so nobody has to
    find the id of a group.
 
@@ -131,7 +134,7 @@ answer without a shell.
 - **Its secret is long and random and stays in the browser's part of the address**, which no server or proxy is sent. Nora keeps only
   its digest and takes few tries.
 - **That nobody looks after her is read from her own record**, never from the grant store. Where that cannot be read, or somebody ever held it,
-  the link opens nothing and the way is [the host](../web/host-proofs.md).
+  the link opens nothing, and the operator at the host [names an administrator](../identity/access.md#two-records-one-meaning).
 - **The address is there before the link.** A passkey needs `https`, or the machine itself, so the install asks for the
   address and says when nothing answers at it.
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model

@@ -100,7 +100,7 @@ lapses. Nora checks the code, and only then has Kratos open a session for that p
   from the record both processes share, and it takes a request for no other. A platform that is
   down, slow or not to be checked is none, and neither is any of them when the record cannot be
   read. That is decided before the account is looked at, so it says nothing of whether it is known.
-- **It is sent only through the account that platform was first connected with**, which nobody can
+- **It is sent only through the account Nora has on that platform**, which nobody can
   [change from the web](../system/connections.md#how-one-stands).
 - A code is short-lived, used once, limited in attempts and sent only to an account
   already bound, at its [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification, and it never appears in a

@@ -45,7 +45,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 | **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or the instance |
 | **manage members** | register an observed account as a new identity, never onto an existing one ([linking](linking.md)), and keep the resource's rosters | any resource | any resource |
 | **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
-| **manage rooms** | add units, servers and group rooms below it, remove them, change their [settings](resources.md#settings), and change a room on its platform. Tools and location disclosure need it on the instance | any resource | any resource |
+| **manage rooms** | add units, servers and group rooms below it, remove them, change their [settings](resources.md#settings), and change a room on its platform. Tools, location disclosure, adding a server and lifting an exclusion need it on the instance | any resource | any resource |
 | **manage settings** | read and change the instance's [settings](../system/settings.md), and read what she did and used | the instance only | the instance only |
 | **manage credentials** | make, pause and end [connections](../system/connections.md), and give or replace their credentials | the instance only | the instance only |
 | **delegate** | write and retract statements of the management actions | any resource | any resource |
@@ -67,11 +67,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - ***Anyone* is bounded.** It is a reserved subject no identity can hold. It may
   only be allowed speak or view, never denied, and never given `direct` or a
   management action. An identity's own deny overrides an *anyone* allow; an
-  unresolved sender matches *anyone* statements and nothing else. 
-- **What a bot or an agent says wakes nobody.** It is recorded like any message. Where the
-  platform does not mark such an account, as on Signal and WhatsApp, an administrator says that it
-  is one. Until then a guard ends an exchange with one account that runs on faster and longer than
-  people write, so two agents never answer each other for ever.
+  unresolved sender matches *anyone* statements and nothing else.
+- **What a [bot or an agent](registration.md#bots-and-agents) says wakes nobody**, whatever is allowed.
 - **Suspension stands in front of the contract.** A suspended identity is refused
   before any statement is read, and never falls back to *anyone*
   ([identity](identity.md#lifecycle)).
@@ -118,7 +115,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **Nora records wherever she is registered; speak admits answering.** Registering
   a room, or a server whose channels are discovered, is what gives Nora access to
   it, and she captures and records every registered group room, whoever writes
-  there. Recording is wider than answering: she answers a sender only when
+  there, once it is [no longer waiting](resources.md#added-and-discovered). Recording is wider than answering: she answers a sender only when
   **speak** reaches them. The one exception is an
   [administration request](administration.md), which rests on its sender's management
   action instead. A channel she must not record is excluded from its space.

@@ -85,7 +85,7 @@ theirs. It is part of the instance and never an identity. It holds no session, c
 or grant, and [access](../identity/access.md) is never asked about it.
 
 - **The instance registers it.** Its [host facts](../system/settings.md) name each service with
-  the contracts, collections, kinds, sources and platform account it may use. Nothing a service sends
+  the contracts, collections, kinds, sources and platform it may use; a bridge's account is its [connection's](../system/connections.md). Nothing a service sends
   widens that, and a process they do not name is an unknown caller.
 - **One credential for each server it calls, issued at the host.** The operator issues them
   with `nora auth`, a [host command](#the-command-line), when the service is set up. They are

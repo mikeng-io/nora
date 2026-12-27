@@ -29,9 +29,10 @@ has as well. So neither can do what the other cannot.
 
 - **It takes the whole width.** Its tables and its people against rooms need it, so it has a menu of its own in place of
   the portal's, and the conversation is closed on arrival and opens over it when asked for.
-- **It is about one instance**, whose name stands at its top. Where the host names others, that name leads to
-  their addresses, for whoever holds a management action on this one. It shows nothing of them, for each has [its own
-  sign-in](../system/README.md#instances).
+- **It is about one instance**, whose name stands at its top. Where a host fact names others, that name leads to
+  their addresses, here and in the portal's menu. It does so for whoever holds a management action on this one, and for everybody
+  signed in only while the setting for that is on, since a name tells that the other exists. It shows nothing of them, for each
+  has [its own sign-in](../system/README.md#instances).
 - **On a phone** it is the same pages, one below the other, with nothing left out.
 - **Each page answers one question** and has one address. What needs somebody stands first on it.
 
@@ -39,7 +40,7 @@ has as well. So neither can do what the other cannot.
 
 | page | answers | opened by |
 |---|---|---|
-| **Overview** | does anything need me: connections that do, what is still missing, the last changes, what today took | any action on the instance |
+| **Overview** | does anything need me: connections that do, what is still missing, the last changes, what today took; each part for whoever may open its page | any action on the instance |
 | **People** | who may do what, and where ([manage](manage.md)) | any management action, for what lies below it |
 | **Groups and rooms** | which groups, servers and rooms there are, who is there, how each is set ([manage](manage.md)) | the same; changing needs manage rooms |
 | **Connections** | which accounts and providers she uses and how each stands | manage credentials |
@@ -95,8 +96,8 @@ day.
   without the credential.
 - **What happens in private rooms has no row**, neither a pass nor an act there. Its usage is one sum a month for all of them
   together, in no group's figure and in no day's, so the page does not show who talks with her privately or when.
-- **Of changes it holds only those of settings, connections and resources**, and those of access as far as the reader [may read
-  statements](../identity/access.md#reading-access). What a person chose or did for themselves, such as recognition, social reading, a
+- **Of changes it holds only those of settings, connections and resources**, each for whoever may make such a change, and those
+  of access as far as the reader [may read statements](../identity/access.md#reading-access). What a person chose or did for themselves, such as recognition, social reading, a
   link, a proof or a device, has no row for anybody, and neither has a suspension.
 - Where a trace viewer is named, a pass leads to it. Whoever follows needs their own way in there.
 

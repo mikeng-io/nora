@@ -5,6 +5,7 @@ owns:
   - automatic registration: "making an observed account an identity of its own, from a member list or on first speaking, which allows nothing by itself"
   - list limit: "the largest member list registered as a whole, one number for every platform"
   - roster synchronisation
+  - bot or agent account: "an account its platform marks as automatic, or that somebody who manages members says is; what it says wakes nobody"
 area: identity
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -38,8 +39,8 @@ by the kind and size of the collection, never by which platform it is on:
   [permanent identifier](identity.md#identifiers). A message that names none, such as one
   sent as a channel or by an anonymous administrator, registers nobody. Neither does a
   private message by itself.
-- **A bot is never registered by itself**, neither from a list nor by speaking. An administrator may
-  name one, which says who it is and not that it [is answered](access.md#evaluation).
+- **A [bot or an agent](#bots-and-agents) is never registered by itself**, neither from a list nor by speaking. An
+  administrator may name one, which says who it is and not that it is answered.
 - It says who spoke, never who else is present. A member who is not registered still counts
   in a room's audience as somebody unknown.
 - **Where the list is not used, no statement is derived from it.** A large server is opened
@@ -49,6 +50,20 @@ by the kind and size of the collection, never by which platform it is on:
 - **A collection that grows past the limit** keeps everybody already registered and
   registers the rest as they speak. A statement derived earlier still ends when its
   identity leaves.
+
+## Bots and agents
+
+An account is a **bot's or an agent's** when its platform marks it so, or when somebody who manages members in a
+room it is in says that it is one. Signal, WhatsApp and Instagram mark none, so there it has to be said.
+
+- **What it says wakes nobody.** It is recorded like any message, and no statement changes that. So two agents
+  in one room do not answer each other.
+- **Until one is marked, a guard stands in.** It counts the turns Nora takes in a room in one unbroken chain, each an
+  answer to somebody who had answered her, whoever they are. Past a bound far above what people reach she
+  lets the room rest a while, and whoever manages members there is told that an account may be an agent's. So a chain of
+  unmarked agents ends, however slow it is and however many they are.
+- Saying it and taking it back are operations, on the page [People](../web/manage.md#what-can-be-changed). What the platform
+  marks cannot be taken back.
 
 ## Roster synchronisation
 

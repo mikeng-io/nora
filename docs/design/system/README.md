@@ -108,9 +108,10 @@ or several side by side. Everything else on this page describes one instance.
   or linking two of their accounts, at one agent says nothing to another.
 - **Two agents may be in one server, and in one channel.** Each has its own account there, and its own
   room for the channel with its own access, settings and memory. What an agent says
-  [wakes no other](../identity/access.md#evaluation).
-- **No instance's process reaches another's.** Each has a network of its own, its identity services on it. What is
-  shared is met on that network and opens no connection into it. A shared helper that is taken over sees and can falsify what every
+  [wakes no other](../identity/registration.md#bots-and-agents).
+- **No instance's process reaches another's.** Each has a network of its own for its identity services, its private door
+  and its queue, and nothing shared stands on it. A shared server or helper is met on a further network that holds only it
+  and the processes that call it, so it reaches none of what is unguarded inside. One that is taken over still sees and can falsify what every
   instance hands it, so an instance may have its own.
 - **An account belongs to one instance.** Nothing looks across two databases, so an account given to two is
   noticed only where the platform tells its bridge of a second reader.
@@ -118,7 +119,7 @@ or several side by side. Everything else on this page describes one instance.
   at the host and [from elsewhere](../api/callers.md#the-command-line); without one it means the default instance.
 - **Each has an address of its own, on a host name of its own.** A port is not enough, because a browser gives
   a cookie to every port of a host. A session or a token of one is nobody at another: its cookies
-  name the host alone, and a passkey is made for that host and not for the domain above it.
+  name the host alone, a cookie set for the domain above it is not read, and a passkey is made for that host and not for the domain above it.
 - **What one needs is the same everywhere**: a database, a bucket, a queue, identity services, an address and its
   inside secrets. How they are made is the deployment's: containers on one host, a stack of a cloud.
 - **So one is added where Nora is deployed, by one command of that deployment**, which prints its [set-up

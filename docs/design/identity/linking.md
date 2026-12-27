@@ -60,8 +60,6 @@ chat of an account they hold:
   nor add it.
 - These private messages are read from any account, whether or not it is allowed a
   [direct room](direct-messages.md#admission), and they open none.
-- **An identity that has no account yet**, as the first person of an instance has none, gives its side in the
-  portal with its passkey.
 - An account that is not registered is first registered as an identity of its own, then
   linked.
 - **The identity registered first survives**, and nobody chooses. One that holds a management
@@ -70,10 +68,31 @@ chat of an account they hold:
   who loses them is told before approving.
 - **An account brought in does not hand its identity on.** While an account the identity held
   before that link is still there, only such an account can give the side that would end.
-- An unregistered account is answered only when it brings a live code, so a stranger
-  learns nothing. A code that appears in a room she records is void.
+- An unregistered account is answered only when it brings a live code, or while somebody [waits for
+  their first](#the-first-account), so a stranger learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
 - Nora never suggests a link and never asks whether two accounts are one person.
+
+## The first account
+
+An identity made with the [set-up link](../system/connections.md#set-up-from-nothing) has a passkey and no
+account. Its first is **claimed**, not linked, because there is no second holder to ask:
+
+1. In the portal, with their passkey, the person says that they are about to write to Nora.
+2. They send her `!!!link` in private from their account, and she answers there with a code.
+3. They type the code in the portal. The page shows which account it came from, by platform and name, and
+   they confirm with their passkey.
+
+- **It proves both ends.** Only whoever reads that private chat has the code, and only whoever holds the passkey can
+  use it. It needs no sign-in at the platform, so it works wherever Nora is written to in private.
+- **Only for an identity that never held an account.** The second is linked like anybody's. Only one that holds a
+  management action can wait for its first.
+- **The account must be nobody's yet.** One that was registered [by itself](registration.md) and never signed in, linked or
+  was allowed more than its member list gave counts as nobody's, and what it said stays its own. Any other is refused, and is a link with
+  both approvals.
+- **She answers strangers only while somebody waits**, for some minutes. The code is as short-lived and used once as
+  any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
+- It is recorded as the person's act. The other holders of a management action are told.
 
 ## In the portal
 

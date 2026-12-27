@@ -55,7 +55,7 @@ linked, it goes on from there without being started anew; paused, it closes the 
    resource registry by the same code the app uses to judge them, and
    limited to the registered group rooms with who may speak in each, the senders
    allowed a direct room, the account's own aliases and deterministic trigger
-   facts. A message a bot wrote is captured like any other and [calls nobody](../identity/access.md#evaluation).
+   facts. A message a bot wrote is captured like any other and [calls nobody](../identity/registration.md#bots-and-agents).
    The publisher asks the bridge for what only the platform knows: Nora's own account
    there and a server's channels. A room outside it produces no journal entry, no media and no queued
    work, with two exceptions that carry text alone and never enter a transcript: an

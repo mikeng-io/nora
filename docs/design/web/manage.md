@@ -102,7 +102,8 @@ the room's last whole [member list](../identity/registration.md#roster-synchroni
 | shut somebody out of a place, or let them back in | manage grants | what Nora stops doing, when it is a whole unit or server |
 | allow or end private messages, in the primary unit | manage grants | |
 | keep a nickname somebody goes by in a place | manage members | |
-| add a group, a server or a room, change how it is set, or remove it | manage rooms | what is recorded from then on, or what stops; whom else a room's new group brings in |
+| say that an account is a [bot's or an agent's](../identity/registration.md#bots-and-agents), or no longer | manage members | that what it says wakes her no more |
+| add a group, a server or a room, change how it is set, or remove it | manage rooms, for some of it [on the instance](../identity/access.md#the-access-model) | whether it [waits](../identity/resources.md#added-and-discovered) for a sign from inside; what is recorded from then on, or what stops; whom else a room's new group brings in |
 | give or take a management action | delegate | what it lets them do, when it is given; that others must give it back, when it is one's own |
 
 - **Nothing is done by choosing it.** What was chosen is first said as the statements it writes and

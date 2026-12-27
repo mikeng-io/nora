@@ -55,6 +55,7 @@
 | block | one declared unit of a pass's context, with a type, an order and a scope |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block placement | whether a declared block sits in the cached header or the part rebuilt every turn; one volatile byte in the header ends the prefix-cache hit for everything after it |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | block source | the ordinary function that builds one declared block type; the declaration that places it is the interface |  | [design/agent/assembly.md](design/agent/assembly.md) |
+| bot or agent account | an account its platform marks as automatic, or that somebody who manages members says is; what it says wakes nobody |  | [design/identity/registration.md](design/identity/registration.md) |
 | bridge operations | the queue's persistence and retention settings, the bridge metrics and lifecycle logs, the order in which bridges and Nora are replaced, and the cutover and backout order |  | [operations/bridge-operations.md](operations/bridge-operations.md) |
 | bridge stub | the isolated implementation of a platform bridge's self, health, read and action endpoints, built from the case world's transports and handles |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | brief | the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room |  | [design/subagents/README.md](design/subagents/README.md) |
@@ -365,6 +366,7 @@
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |
 | sign-in | proving to the portal which registered person this is |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |
+| sign-in secret | what Discord or Telegram knows Nora's sign-in page by, and the sign-ins of her own site accounts, held in a file at the host |  | [design/system/settings.md](design/system/settings.md) |
 | sign-in step | a request on the public door that takes part in proving who somebody is, or in the sign-in of a client or an app, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
 | signed note | what Discord signs on each request it passes to an app it shows: which account sent it, to which application, and until when |  | [design/web/sign-in.md](design/web/sign-in.md) |

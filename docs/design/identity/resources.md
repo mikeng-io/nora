@@ -84,10 +84,11 @@ container holds, and each becomes a room of the space keyed by its channel id.
   like any registered room ([access](access.md#what-a-statement-gates)).
 - **A room begins closed.** However it was added it starts without tools, location disclosure or ambient
   recording, or, in a space, with what the space has.
-- **A room added from outside waits for a sign from inside.** Nothing is recorded there until the platform's
-  member list shows an account of whoever added it, or somebody who manages rooms there [says so in
-  the room](administration.md#registering-a-room). Otherwise one could have Nora record a group one is
-  not in.
+- **A room or a server added from outside waits for a sign from inside.** Until then the bridge treats it as
+  one that is not registered: nothing is recorded, discovered or answered there, and the page says that it waits and
+  for what. The sign is that the platform's member list shows an account of whoever added it, or that somebody who
+  manages rooms there [says so in the room](administration.md#registering-a-room). Otherwise one could have Nora
+  record a group one is not in.
 - **A group its platform moves to a new id stays the same room.** The registry records the new id
   beside the old one when the platform itself reports the move, as Telegram does, or when an
   administrator who knows both says so. Nothing else links two ids.

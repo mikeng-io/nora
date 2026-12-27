@@ -65,7 +65,7 @@ of several owners; a collection is never shared by two.
 | | `exports`, what the computer made | none | computer |
 | | `attachments`, the [files people sent](../media/custody.md#files-people-sent) in rooms | none | media |
 | | `media`, the pictures and videos, with the `marks` on a picture as its sub-collection, and what Nora generated; the bytes of one, and those a person [sends in](../web/chat.md#pictures-files-and-voice), under their [blob key](conventions.md#paths-and-methods); a person's own [`references`](../media/recognition.md#where-references-come-from), read by them alone | none | media |
-| `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes`, [`settings`](../system/settings.md), [`connections`](../system/connections.md) | `register`, `profile`, `set_nickname`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `rename_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent), [`set`, `unset`](../system/settings.md#a-change) a setting, [`add_resource`, `change_resource`, `remove_resource`](../identity/resources.md#added-and-discovered), [`connect`, `pause_connection`, `resume_connection`, `disconnect`](../system/connections.md) | people |
+| `management` | `identities`, `accounts`, `links`, [`proofs`](../web/sign-in.md#passkeys-and-the-second-factor), `sessions`, [`client-sign-ins`](callers.md#client-sign-in), `rooms`, with their `members` as a sub-collection, `resources`, `statements`, `subjects`, `people`, `changes`, [`settings`](../system/settings.md), [`connections`](../system/connections.md) | `register`, `profile`, `set_nickname`, `mark_agent`, `unmark_agent`, `claim_account`, [`link_code`](../identity/linking.md#carrying-a-code), `link`, `approve_link`, `refuse_link`, `unlink`, `grant`, `retract`, `suspend`, `rename_room`, `end_session`, `add_proof`, `remove_proof`, [`turn_off_recognition`, `turn_on_recognition`](../media/recognition.md#boundaries), [`acknowledge_recognition`](../media/consent.md#whose-yes-it-takes), [`turn_off_social_reading`, `turn_on_social_reading`](../identity/identity.md#social-consent), [`set`, `unset`](../system/settings.md#a-change) a setting, [`add_resource`, `change_resource`, `remove_resource`](../identity/resources.md#added-and-discovered), [`connect`, `pause_connection`, `resume_connection`, `disconnect`](../system/connections.md) | people |
 | | [`passes`, `usage`](../web/control-panel.md#what-she-did-and-used), what she did and what it took | none | the shared runtime |
 | | [`notified-devices`](../web/chat.md#notifications), each read by its person alone | `add_notified_device`, `renew_notified_device`, `remove_notified_device` | conversation |
 | `system` | `health`, with the `interruptions` of a part as its sub-collection, `installations`, `setups`, `tools`, `skills`, `queues`; `page-faults` and `page-visits`, only [reported](conventions.md#paths-and-methods) | `reload`, `pause`, `resume`, `maintain`, `clear_halt` | the shared runtime |
@@ -132,11 +132,12 @@ holds each one's shape.
   her](../agent/skills.md#what-people-read-of-her): the tools this instance switched on and
   the authored skills, the same for every person signed in, and with a unit the skills she learned
   there that this person may see.
-- *Installations* has one item, the same for every person signed in: what this instance
+- *Installations* has one item, the same for every person signed in but for one part: what this instance
   offers and allows, such as the zone its days are in, how far back the map goes and what
   may be [sent in](../web/chat.md#pictures-files-and-voice). What is switched off is empty.
-  It names the web app's [features](../web/control-panel.md#behaviour) that are on.
-  It names no setting, host or version, and never says whether a credential is there. Ways to
+  It names the web app's [features](../web/control-panel.md#behaviour) that are on, and the [other
+  agents](../web/control-panel.md#the-area) the asker may be led to.
+  It names no setting, inner host or version, and never says whether a credential is there. Ways to
   sign in are read before anybody is signed in, so they are a
   [sign-in step](conventions.md#paths-and-methods) and not here.
 - *Setups* has one item, for whoever holds a management action on the instance: what is
