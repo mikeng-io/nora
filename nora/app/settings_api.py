@@ -90,8 +90,8 @@ class SettingItem(BaseModel):
         description="What runs now, where that is another until the next start.")
     runs_known: bool = Field(
         description="Whether it is known what runs. False until a Nora that records it started, "
-        "and always with `read_by`: then nobody may say that a change is applied.")
-    read_by: list[Reader] = Field(
+        "and always with `readers`: then nobody may say that a change is applied.")
+    readers: list[Reader] = Field(
         description="The processes beside Nora's own whose work goes by it, each from its own "
         "start. The position collector stops at once where it is switched off.")
     ignored: SettingValue | None = Field(
@@ -175,7 +175,7 @@ class DoorSettings:
         # What counts at once is taken up by the running Nora within a second or so; the host's
         # file is read at a start alone.
         applies = "next_start" if self.at_host else one.applies
-        known = not one.read_by and (
+        known = not one.readers and (
             applies == "at_once" or (started is not None and one.name in started))
         ran = held if applies == "at_once" or started is None else started.get(one.name)
         choices = (tuple(self.cfg.providers) if one.name == "llm.provider" else one.choices)
@@ -188,7 +188,7 @@ class DoorSettings:
             "most": one.bounds.get("le"), "whole": one.whole, "value": held,
             "standard": standard, "default": default, "applies": applies,
             "runs": ran if known and not same(ran, held) else None, "runs_known": known,
-            "read_by": list(one.read_by),
+            "readers": list(one.readers),
             "ignored": ignored, "more": one.more, "at_host": self.at_host,
             "changed_at": None if who is None else who.at,
             "changed_by": None if who is None else people.get(who.by)})

@@ -177,7 +177,7 @@ async def test_every_setting_is_told_from_its_declaration_and_nothing_private_is
         assert all(said["name"] and said["about"] for said in item["words"].values())
         assert (item["standard"], item["at_host"], item["runs"]) == (False, False, None)
         # Of what another process goes by too, nobody says that it runs.
-        assert item["runs_known"] is not bool(item["read_by"]), item["id"]
+        assert item["runs_known"] is not bool(item["readers"]), item["id"]
         assert item["changed_at"] and item["changed_by"] is None  # imported at the host
     told = {item["id"]: item for item in items}
     assert told["llm.provider"]["choices"] == ["second", "keyless"]
@@ -473,7 +473,7 @@ async def test_the_position_collector_asks_what_is_set_where_the_database_holds_
     still_on = made[0]["still_on"]
     assert await still_on() is True
     item = await door.setting("presence.enabled")
-    assert (item["value"], item["runs_known"], item["read_by"]) == (
+    assert (item["value"], item["runs_known"], item["readers"]) == (
         True, False, ["position_collector", "public_door"])
     await door.ask("unitadmin", "presence.enabled", value=False, seen=True)
     assert await still_on() is False

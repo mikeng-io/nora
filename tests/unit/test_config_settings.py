@@ -259,8 +259,8 @@ def test_each_setting_names_the_other_processes_whose_work_goes_by_it():
         code = "".join(path.read_text("utf-8") for path in (root / area).glob("*.py"))
         found = {name for name in SETTINGS
                  if re.search(rf"\b{re.escape('.'.join(name.split('.')[-2:]))}\b(?! is| =)", code)}
-        assert found == {name for name, one in SETTINGS.items() if reader in one.read_by}, area
-    assert {name for name, one in SETTINGS.items() if "public_door" in one.read_by} == {
+        assert found == {name for name, one in SETTINGS.items() if reader in one.readers}, area
+    assert {name for name, one in SETTINGS.items() if "public_door" in one.readers} == {
         "cognition.timezone", "presence.enabled"}
 
 
