@@ -1,10 +1,8 @@
 ---
 class: design
-subject: Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it
+subject: Manage, the pages of the control panel where somebody who looks after a unit sees what was given to whom in it, and changes it
 owns:
-  - Manage: "the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so"
-  - This Nora: "the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on, and where they switch a feature of the web app"
-  - feature: "a part of everybody's web app that is off until whoever looks after the primary unit switches it on"
+  - Manage: "the pages People and Groups and rooms of the control panel, which show the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so"
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
@@ -12,14 +10,14 @@ links:
   - {to: docs/design/identity/resources.md, rel: uses}
   - {to: docs/design/identity/linking.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
-  - {to: docs/design/platform/whatsapp.md, rel: uses}
+  - {to: docs/design/web/control-panel.md, rel: uses}
   - {to: docs/design/web/README.md, rel: uses}
 ---
 
 # Manage
 
 Manage shows what was given to whom, and where. What can be changed is changed where it
-stands.
+stands. It is two pages of the [control panel](control-panel.md#pages): **People**, and **Groups and rooms**.
 
 It is open to a person who is allowed a [management action](../identity/access.md#the-access-model).
 They see the resource they hold it on and what lies below it, one unit at a time. Its top is
@@ -93,8 +91,7 @@ the room's last whole [member list](../identity/registration.md#roster-synchroni
 |---|---|
 | **people** | everyone in reach whom Nora knows, which need not be all the members of a server, and *anyone*, against every room. One opened in their row begins with what they were given and are shut out of, in a sentence each, and shows each place with what stands there, the accounts they are known by in this unit, whether private messages were allowed, and what they look after, in the unit and further in |
 | **changes** | what was given and taken back in a place, newest first, and by whom where that is recorded |
-| **rooms** | each room and server, whether it was [declared or discovered](../identity/resources.md#declared-registered-from-a-chat-and-discovered), its [settings](../identity/resources.md#settings) to read, [who is there](#who-is-there), and rooms that are gone |
-| **this Nora** | [how she is set up](#this-nora) |
+| **rooms** | each room and server, whether somebody added it or it was [discovered](../identity/resources.md#added-and-discovered), its [settings](../identity/resources.md#settings), [who is there](#who-is-there), and rooms that are gone |
 
 ## What can be changed
 
@@ -104,6 +101,9 @@ the room's last whole [member list](../identity/registration.md#roster-synchroni
 | let *anyone* look in a place, or no longer | manage grants | what everybody will see, when it is allowed |
 | shut somebody out of a place, or let them back in | manage grants | what Nora stops doing, when it is a whole unit or server |
 | allow or end private messages, in the primary unit | manage grants | |
+| keep a nickname somebody goes by in a place | manage members | |
+| say that an account is a [bot's or an agent's](../identity/registration.md#bots-and-agents), or no longer | manage members | that what it says wakes her no more |
+| add a group, a server or a room, change how it is set, or remove it | manage rooms, for some of it [on the instance](../identity/access.md#the-access-model) | whether it [waits](../identity/resources.md#added-and-discovered) for a sign from inside; what is recorded from then on, or what stops; whom else a room's new group brings in |
 | give or take a management action | delegate | what it lets them do, when it is given; that others must give it back, when it is one's own |
 
 - **Nothing is done by choosing it.** What was chosen is first said as the statements it writes and
@@ -150,41 +150,6 @@ page shows the words that Nora acts on, and only those the viewer may use. She k
 nobody registered as a [count, never a list](../identity/identity.md), and nothing at all of a room
 she was not given.
 
-## This Nora
-
-Whoever holds a management action on the [primary unit](../identity/resources.md) also sees how the
-installation is set up. To anybody else the part is not there, and nothing hints at it.
-
-| shows | as |
-|---|---|
-| each connection | connected, needs you, not working or switched off, since when, and when somebody last wrote there. *Needs you* is an account the platform signed out, which only a person can bring back |
-| the models | which one talks, remembers, looks at pictures, listens and speaks, by its name |
-| the parts | which optional ones are on |
-| the web app's [features](#features) | on or off, since when and by whom |
-| the version | which one runs, and since when |
-
-All of it is to read, but for two things. A feature is switched here, and a WhatsApp that was signed
-out can be [linked again](../platform/whatsapp.md#linking-again), both with fresh proof. For the link
-the page shows the code to scan and says how it ended. What is shown is told from the settings Nora
-runs with and from what was [recorded](status.md), so the public door asks no bridge. No credential, address, number
-or account id is ever in it, and a private message is never what "last wrote" is taken from.
-
-### Features
-
-A feature is a part of everybody's web app that is switched while Nora runs, without a release or a
-restart. The [gallery](gallery.md) is the only one.
-
-- **It is one switch for the whole installation**, never for a person or a unit, and off until somebody
-  switches it on.
-- Each change is recorded under the feature's name with who made it and when, and the newest is how
-  it stands. The next feature adds a name and nothing else.
-- Everybody's app learns it from [what the installation offers](../api/contracts.md#reading), and one that
-  is open follows within a minute or so.
-- **Where the record cannot be read the feature is not shown**, and this page says that it cannot tell,
-  never that it is off.
-- **It hides a page and is no access rule.** Who may read what the page is made of is the same either
-  way.
-
 ## What it never shows
 
 - Another unit's people, rooms or statements, or that a person is in one.
@@ -200,8 +165,8 @@ restart. The [gallery](gallery.md) is the only one.
 - Why somebody was suspended, what a person chose about social reading or recognition, and
   what was said in a room.
 
-Suspending a person, the first administrator, workspaces, units and the operator's settings
-are not here: they belong to [the installation](../identity/access.md#scoped-authority).
+Suspending a person and moving the primary unit are not here: they belong to [the operator at the
+host](../identity/access.md#scoped-authority).
 
 ## Why this shape
 

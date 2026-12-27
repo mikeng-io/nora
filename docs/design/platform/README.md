@@ -19,7 +19,8 @@ links:
 
 A platform is where people talk to Nora: Signal, Discord, WhatsApp, Telegram
 and Instagram messaging. Each has a **bridge**, an independent process that owns the
-platform account and session. Nora's app never speaks a native protocol. One
+platform account and session. Each [instance](../system/README.md#instances) has its own, one for each
+platform. Nora's app never speaks a native protocol. One
 platform failing, restarting or logging out cannot take the others, or the app,
 with it.
 
@@ -30,7 +31,7 @@ A bridge produces [items](../cognition/observation.md) and performs
 
 | part | responsibility |
 |---|---|
-| **bridge** (one per platform) | the account session; normalising native events once; admission before capture; the durable journal; media custody; synchronous sends, reactions and reads |
+| **bridge** (one per platform and instance) | the account session; normalising native events once; admission before capture; the durable journal; media custody; synchronous sends, reactions and reads |
 | **hand-over** | one of two, by the bridge's configuration: the **queue**, one ordered stream of captured events per platform account with pending-delivery state, persisted across app restarts; or [`intake`](../api/contracts.md#telling-nora-something), to which the bridge submits each event as an operation, keeping its own place in the journal |
 | **app side** | one client for every bridge; one stream reader per queue stream, and the owner of bridge events in `intake`, which record an event and its work by one rule; the ingest and engagement work that follows |
 | **action record** | each outbound effect's identity, request, state and platform reference |
@@ -41,6 +42,12 @@ past the platform contract is the same for every platform, so a new platform
 adds a bridge and its fixtures, never another reply workflow. The one exception is
 deliberate: a [platform operation](administration.md) keeps the platform's own name.
 
+## Without an account
+
+A bridge always runs, and one whose platform is [not set up](../system/connections.md#how-one-stands) waits. It
+is healthy, says that it is not set up, and starts none of the platform's own machinery. Given its credential or
+linked, it goes on from there without being started anew; paused, it closes the session and keeps it.
+
 ## Inbound
 
 1. **Admission before capture.** The bridge reads an admission projection,
@@ -48,7 +55,8 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    resource registry by the same code the app uses to judge them, and
    limited to the registered group rooms with who may speak in each, the senders
    allowed a direct room, the account's own aliases and deterministic trigger
-   facts. The publisher asks the bridge for what only the platform knows: Nora's own account
+   facts. A message a bot wrote is captured like any other and [calls nobody](../identity/registration.md#bots-and-agents).
+   The publisher asks the bridge for what only the platform knows: Nora's own account
    there and a server's channels. A room outside it produces no journal entry, no media and no queued
    work, with two exceptions that carry text alone and never enter a transcript: an
    [administration request](../identity/administration.md#registering-a-room) from an
@@ -61,7 +69,7 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    A room that is **denied** and access that is **unknown** are two answers. The
    publisher keeps the last good projection for a day after it was last confirmed
    when it cannot load its settings, across its own restarts, and is unhealthy, so a
-   deployment that breaks them is refused. It keeps none where the installation's
+   deployment that breaks them is refused. It keeps none where the instance's
    identities are [managed](../identity/access.md#two-records-one-meaning), or without one
    that it confirmed: it then publishes that access is unknown. So it does at once when
    managed grants cannot be read. It reads them itself, with no right to change them, so
@@ -104,7 +112,7 @@ deliberate: a [platform operation](administration.md) keeps the platform's own n
    again. A queue entry has left its bridge, so one the reader can never record is set
    aside by the app, bytes and reason, in her delivery records, and acknowledged only then.
    There an unknown version is the entry's own fault. A store that is away sets nothing
-   aside. Over `intake`, a refusal that says the installation is wrong, not the
+   aside. Over `intake`, a refusal that says the instance is wrong, not the
    event (not signed in, not allowed, a version Nora does not know), holds the
    journal where it is while capture goes on. A queued receipt, such as a
    reaction, means *queued*: handed over, by either route, and nothing more. It
@@ -177,7 +185,8 @@ Bridges and the app talk over a private network. Each service proves itself with
 credential of its own ([callers](../api/callers.md#who-is-asking)), so a bridge is known
 as that bridge and reaches only its own account's scope; no bridge publishes a port. A bridge uses the queue or `intake`,
 its own session state, its own journal and the action records it writes in Nora's database, never
-the graph or the model configuration, and the app never holds a platform credential. The one exception
+the graph or the model settings. The main process [opens a bridge's credential](../system/connections.md#credentials)
+to hand it over and uses it for nothing. The one exception
 to the port, the journal and the credential is Telegram's bridge
 [where nothing runs between messages](telegram.md#where-nothing-runs-between-messages).
 

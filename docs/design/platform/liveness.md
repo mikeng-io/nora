@@ -23,7 +23,7 @@ again without a restart once its identity resolves.
 |---|---|---|---|---|
 | **live** | its own identity is resolved and registered | admitted | sends and reacts | registered, and one of Nora's own aliases |
 | **degraded** | enabled, built, identity unresolved | nothing is read: no listener, no stream reader, no work claimed | every send and reaction refused with no attempt | absent; a placeholder is never registered |
-| **disabled** | off in configuration | none | none | absent |
+| **disabled** | its [connection](../system/connections.md#how-one-stands) is not set up or paused | none | none | absent |
 
 ## One contract
 
@@ -41,13 +41,13 @@ mean misconfiguration rather than unavailability.
 
 ## Start-up
 
-- **Misconfiguration refuses to start**: an unknown mode, an enabled platform
-  without its credential, a bridge that refuses Nora's credential, no platform
-  enabled at all. A restart cannot cure these.
+- **Misconfiguration refuses to start**: an unknown mode, or a bridge that refuses Nora's
+  credential. A restart cannot cure these. A platform that is not set up is no misconfiguration,
+  and neither is having none.
 - **Unavailability degrades**: a bridge that is logged out, starting,
   unreachable or answering malformed identity. It gets its bounded start-up
   wait first, so an ordinary deploy starts live.
-- Nora starts with no platform live and reports unhealthy, because refusing
+- Nora starts with none of the platforms set up live and reports unhealthy, because refusing
   would loop a crash that nothing can cure, and staying up is what lets a
   platform be promoted when it returns.
 
@@ -78,7 +78,8 @@ identity is never reused, because a re-paired account can be a different one.
 - Every platform's state is published as a metric on every transition, so a
   missing series means broken code, not a quiet platform.
 - Health reports each platform's state. A platform that is degraded, signed out
-  or reconnecting does not make Nora unhealthy; no live platform does. A deploy
+  or reconnecting does not make Nora unhealthy; that some are set up
+  and none of them is live does. With none set up she is healthy. A deploy
   reads this as a warning, because the release did not cause it.
 - Process, pairing, connection, event freshness and queue depth answer
   different questions and are never collapsed into one status. So a bridge's own
@@ -90,7 +91,7 @@ identity is never reused, because a re-paired account can be a different one.
   | `session` | the platform cannot be reached with Nora's account now |
   | `sign-in` | the platform shut her account out, until a person opens it again |
   | `capture` | the session is well, and yet what arrives cannot be kept or is not being read; a journal that cannot be written or read is told while the session is away too, because no return of the platform mends it, and until all that waited in memory is on disk |
-  | `hand-over` | Nora refuses the installation, so the journal is held; it also says how many events are [set aside](README.md#inbound) |
+  | `hand-over` | Nora refuses the instance, so the journal is held; it also says how many events are [set aside](README.md#inbound) |
 
   A bridge that nobody can ask, because a caller's credential was never given to it, is not
   ready, and goes on capturing.

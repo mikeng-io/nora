@@ -4,10 +4,10 @@ subject: "the callers of Nora's API: how each proves who it is, the two doors, a
 owns:
   - API caller: "the authenticated party behind a request: a signed-in person, an MCP client a person allowed, one of Nora's own services, or the operator at the host"
   - API doors: "the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network"
-  - service: "a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity"
+  - service: "a process of Nora's own that calls her API under a credential of its own, registered by the instance and never an identity"
   - client sign-in: "what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there"
   - issuer: "Ory Hydra, run by each Nora at her own public URL or at an address of its own beside it: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in"
-  - app: "a site of its own that the installation names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's"
+  - app: "a site of its own that the instance names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's"
   - command line: "the `nora` command: a caller of Nora's API whose commands come from the contract document, with a few for when she is not running"
   - MCP grant: "an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed"
   - MCP server: "an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person"
@@ -30,7 +30,7 @@ headers may name another.
 | **a person** | a live [session](../web/sign-in.md) in the browser, or the command line's [client sign-in](#client-sign-in) | themselves, with what [access](../identity/access.md) allows them now |
 | **an MCP client** | the token of its [grant](#mcp), never the person's session | the person who gave the grant, within what they are allowed now, the kinds the grant names and the limits on [what leaves](#mcp) |
 | **a service** | its own credential, shared with no other service | itself, within the contracts, collections, kinds, sources and platform account it is registered for; one bridge can never submit for another |
-| **the operator at the host** | the operator credential, on the private door and, one for each, at a process they change | the installation: [management](../identity/access.md#scoped-authority) at installation level, `system`, and Nora's lessons: reading them in `graph` and correcting them through `intake`; correcting who a picture [shows](../media/recognition.md#where-references-come-from), through `intake` |
+| **the operator at the host** | the operator credential, on the private door and, one for each, at a process they change | the instance: [management](../identity/access.md#scoped-authority) at its top, `system`, and Nora's lessons: reading them in `graph` and correcting them through `intake`; correcting who a picture [shows](../media/recognition.md#where-references-come-from), through `intake` |
 
 **The door asks, not the route.** Every route behind a door has a caller established before
 it runs, and none has a wider view to fall back on when that is missing. So a new route
@@ -66,7 +66,7 @@ Both doors serve the same routes from the same code. They differ in who is let t
   reads before she [notifies a device](../web/chat.md#notifications). While she is stopped a message waits
   for her, and a code's request lapses unless she is back within the code's lifetime.
 - **The private door** listens only inside Nora's own network, the private one her
-  installation's processes share. It is a listener apart from the public door's,
+  instance's processes share. It is a listener apart from the public door's,
   reachable from nowhere outside that network and forwarded by nothing in front of the
   public door, so no rule written for one door opens the other. Her services and the operator
   use it, the operator from inside that network, and every call on it is authenticated:
@@ -81,15 +81,15 @@ request names the portal's own configured origin. One that names another, or non
 
 A **service** is a process of Nora's own that calls her API in its own name: a bridge, a
 collector, the wake gate, an audio controller, the [call host](../voice/live-call.md#parts), the projection publisher, and the app where it calls
-theirs. It is part of the installation and never an identity. It holds no session, client sign-in
+theirs. It is part of the instance and never an identity. It holds no session, client sign-in
 or grant, and [access](../identity/access.md) is never asked about it.
 
-- **The installation registers it.** The installation's settings name each service with
-  the contracts, collections, kinds, sources and platform account it may use. Nothing a service sends
-  widens that, and a process the settings do not name is an unknown caller.
+- **The instance registers it.** Its [host facts](../system/settings.md) name each service with
+  the contracts, collections, kinds, sources and platform it may use; a bridge's account is its [connection's](../system/connections.md). Nothing a service sends
+  widens that, and a process they do not name is an unknown caller.
 - **One credential for each server it calls, issued at the host.** The operator issues them
   with `nora auth`, a [host command](#the-command-line), when the service is set up. They are
-  kept among the installation's [secrets](../../operations/configuration.md). The
+  kept among the instance's [secrets](../../operations/configuration.md). The
   deployment gives each service its own and no other's, and never the operator's.
 - **A credential is good at one server only.** Whoever calls several processes, the operator
   included, holds one for each, and each process is given only what recognises its own callers.
@@ -188,7 +188,7 @@ only, to sign somebody in where [Discord shows it](../web/sign-in.md#inside-disc
   none is found and one could not be read, the answer is unavailable, never a yes.
 - **A guest of an app is nobody to Nora.** An app may let somebody in without a sign-in. They have no
   identity, number or name from her, and the app answers for them.
-- **The installation names it**, in its settings: its id at the issuer, its name, the address of its page, the one
+- **The instance names it**, in a [host fact](../system/settings.md): its id at the issuer, its name, the address of its page, the one
   address people are sent back to, how long it lets them stay and, where Discord shows it, as which application.
 - **It is told two things.** A number made for this app out of the person's id, so that it is never
   that id and two apps cannot compare whom they know; and the name on their
@@ -231,7 +231,7 @@ addition to a contract is a command without a change to the command line.
 | `nora get {collection} [id]` | a read; `--watch` follows [live changes](conventions.md#live-changes) |
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login {server}`, `nora logout` | the person's [client sign-in](#client-sign-in) at one Nora, for this device |
-| `nora init`, `up`, `down`, `pair`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: setting her up, her configuration, her own logins at providers and her [services' credentials](#her-services), her database. Written by hand, at the host |
+| `nora instance`, `setup`, `up`, `down`, `doctor`, `config`, `auth`, `db` | for when Nora is not running or must not be needed: adding an [instance](../system/README.md#instances), its set-up link, her configuration, her own logins at providers and her [services' credentials](#her-services), her database. Written by hand, at the host |
 
 - **Names are part of the contract.** Each collection and each operation kind has one
   stable name in the contract document. Renaming one is a breaking change.
@@ -240,8 +240,8 @@ addition to a contract is a command without a change to the command line.
   opens her database.
 - **Signing in** is OAuth's device authorization grant. The browser approves one waiting
   request, named by a code that is short-lived and used once, so two sign-ins at the same
-  time cannot take each other's. The command line keeps one sign-in per server, where only
-  that user can read it, and `nora login` names the server. `nora logout` ends it at the
+  time cannot take each other's. The command line keeps one sign-in per server, under the instance's name and where only
+  that user can read it. `nora login` names the server; `--instance` chooses among them, else the default. `nora logout` ends it at the
   issuer before forgetting it. When it could not, it says so, and keeps the sign-in if
   asking again could end it.
 - **Fresh proof** is asked for in the browser in the same way, for the same acts. It is proof
@@ -259,7 +259,7 @@ from the contract document. It adds no route and no rule.
 - A person connects it by giving it an **MCP grant**, with fresh proof. The grant is the OAuth
   grant of its [client sign-in](#client-sign-in), bound to that person, that client and
   this Nora. It is never the person's session and cannot become one.
-- It acts for that person only, never for the installation, and never with more than
+- It acts for that person only, never for the instance, and never with more than
   they may do at that moment.
 - **What it returns leaves Nora**, to a model someone else runs. So it is
   [egress](../cognition/boundaries.md#egress): it receives no internal or location row,

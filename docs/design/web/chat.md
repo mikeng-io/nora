@@ -234,6 +234,6 @@ nothing; a device that cannot be notified loses no message.
   on it.
 - **She calls only the address a browser registered**, under the rules for any address from
   outside: no private network, and no redirect followed.
-- **It is off until the installation turns it on**, with a key pair of its own made at the
-  host. What the [installation offers](../api/contracts.md#reading) gives the public half, which
+- **It is off until the instance turns it on**, with a key pair of its own made at the
+  host. What the [instance offers](../api/contracts.md#reading) gives the public half, which
   a browser registers for, and none while it is off.

@@ -47,7 +47,7 @@ is in.
 ## Retention and forgetting
 
 - **What was said is kept**, because every belief rests on it and its story is told from it. An
-  installation may set a horizon for an item source. Past it the item's content
+  instance may set a horizon for an item source. Past it the item's content
   is deleted and its row becomes a **tombstone**: id, kind, unit, time and a
   content hash. Edges keep pointing at the tombstone, so a citation becomes a
   deleted-source citation and a closed-by edge still proves the intention was closed.

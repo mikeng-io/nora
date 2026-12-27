@@ -26,14 +26,14 @@ Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign
 
 ## Only people Nora already knows
 
-Nobody registers. An identity exists because it was admitted, and sign-in proves that a visitor is one. A
+Nobody registers, but for the first person of a new instance. An identity exists because it was admitted, and sign-in proves that a visitor is one. A
 provider account that no identity holds is refused, with the same answer whoever it belongs to.
 
 | way in | proves control of |
 |---|---|
 | **Discord** or **Telegram** | that account, [at its own sign-in](#at-a-platforms-own-sign-in) |
 | **a sign-in code** | a chat account Nora can write to privately, such as Signal or WhatsApp; she delivers the code there herself |
-| **a passkey** | a device the person added after signing in another way |
+| **a passkey** | a device the person added after signing in another way, or with the [set-up link](../system/connections.md#set-up-from-nothing) |
 
 - Nora provides Kratos with the accounts her [binding store](../identity/identity.md#where-each-fact-is-held)
   holds. A binding that ends takes its way in with it, and ends the sessions it
@@ -100,6 +100,8 @@ lapses. Nora checks the code, and only then has Kratos open a session for that p
   from the record both processes share, and it takes a request for no other. A platform that is
   down, slow or not to be checked is none, and neither is any of them when the record cannot be
   read. That is decided before the account is looked at, so it says nothing of whether it is known.
+- **It is sent only through the account Nora has on that platform**, which nobody can
+  [change from the web](../system/connections.md#how-one-stands).
 - A code is short-lived, used once, limited in attempts and sent only to an account
   already bound, at its [permanent identifier](../identity/identity.md#identifiers). Sending one is a deterministic notification, and it never appears in a
   transcript a pass reads.
@@ -151,10 +153,10 @@ A visitor who is not signed in reaches the **sign-in steps** on the
 [public door](../api/callers.md#two-doors-one-api), and nothing else there. A step proves who
 someone is, or opens a session or a [client sign-in](../api/callers.md#client-sign-in), or signs
 somebody in to an app [inside Discord](#inside-discord). It reads nothing out but which ways in
-this installation offers, the same for everybody and never whether somebody has set one up.
+this instance offers, the same for everybody and never whether somebody has set one up.
 
 The steps are only those in use: signing in, proving again, the OAuth requests a client signs in with, the
-issuer's hand-offs to Nora, and the one that an app's server calls. Three need the browser's session and
+issuer's hand-offs to Nora, the one that an app's server calls, and, while nobody looks after her, the set-up link's. Three need the browser's session and
 answer for its person only: proving again, the opening of a ceremony that adds a proof, and the hand-offs.
 Adding and removing a proof are `management` operations, with [fresh proof](#fresh-proof). Signing out,
 and ending a session or a client sign-in from You, is not a step: it is the `management` operation [end a
@@ -178,7 +180,7 @@ what the issuer gave it, and then leaves for where she says.
 - **They lead only on to the issuer**, on the portal's origin or at
   [its own address](../api/callers.md#the-issuers-address). Nora checks that before she answers, so the
   page follows her answer and nothing its address says. From there the issuer sends the browser back to
-  the app, at the one address the installation names.
+  the app, at the one address the instance names.
 - **What is refused or cannot be asked says so in words.** So does a request the issuer itself could send
   back to nobody. Neither page repeats anything its address says, for anybody can write that.
 
@@ -189,7 +191,7 @@ open. There Discord signs, on every request it passes to the app, which account 
 note**. The app's own server hands Nora that note with the request it would have sent the browser away
 with, and is given the code the browser would have come back with.
 
-- **Nora checks the note herself**, by the key of the one Discord application that the installation names
+- **Nora checks the note herself**, by the key of the one Discord application that the instance names
   for this app. The app's word for who is there counts for nothing. No two apps have the same Discord
   application, because a note to one would sign people in to the other.
 - **A note is as good as a key to that app while it is taken**, so it is taken for no longer than the app
@@ -215,11 +217,11 @@ not open, and is itself replaced once somebody is in, so Back leads to neither.
 Whoever comes after somebody who left on purpose begins at the first page. A session that ended by
 itself while a page was open says so on every open page of the device, and leads each back to where it was.
 
-The page offers the ways that this installation names and the browser can do. Where that is a code alone,
+The page offers the ways that this instance names and the browser can do. Where that is a code alone,
 it begins with it. When the ways cannot be read it says so, and offers none.
 
 Where codes are sent here but no platform works, and nothing else is offered, the page says that,
-apart from an installation that has no way in, and asks again by itself until one works.
+apart from an instance that has no way in, and asks again by itself until one works.
 
 While somebody looks for a code in their chat, the tab keeps which one was asked for, never the
 account. It goes once it is used, and stays good when the platform that brought it stops. Beside it
@@ -278,8 +280,8 @@ the phone receives it.
 - Removing the last one is refused while any management action is allowed to them, even one
   denied elsewhere, and when that cannot be read.
 - From then on its fresh proof is one of those, and so is the proof for adding another.
-- The first administrator's is set up with [the operator at the host](host-proofs.md), and so is a replacement when every
-  one is lost. Without one, every act that needs fresh proof is refused, adding a proof too, and the
+- The first administrator's is made with the set-up link, and a replacement when every one is lost with [the
+  operator at the host](host-proofs.md). Without one, every act that needs fresh proof is refused, adding a proof too, and the
   refusal says that it is set up at the host. So it is for whoever manages and has one only from an
   identity that was linked into theirs. When what somebody may do cannot be read, the act is unavailable.
 

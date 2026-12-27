@@ -27,7 +27,7 @@ the engagement loop, with the same doctrine, the same graph and the same boundar
 its executor differs. A [speech model](#parts) listens, thinks and speaks by itself, so
 the pass stays open and holds many exchanges, where a called pass answers once and ends.
 
-It is an experiment. It is off unless an installation turns it on, and then only for the
+It is an experiment. It is off unless an instance turns it on, and then only for the
 people it names. Nothing else depends on it.
 
 ## Parts

@@ -14,7 +14,9 @@ links:
 
 # Security model
 
-Nora is a self-hosted, single-operator social agent. People reach her through
+Nora is a self-hosted, single-operator social agent. This is the model of one
+[instance](../system/README.md#instances); another on the same host is a neighbour that cannot reach
+her; the helpers they share are the one place where both are seen. People reach her through
 chat platforms and a portal; she reads untrusted text and web content, calls
 tools with side effects, and holds what people have said and where they have
 been. This file is the threat model: who the attackers are, what they want, and
@@ -32,7 +34,9 @@ vulnerability reporting is in the repository's security policy.
 | **agent runtime** | untrusted message and web text reaches a model that makes tool calls with side effects; what may leave is bounded by [boundaries](../cognition/boundaries.md) |
 | **computer sandbox** | Nora reaches a sandbox host with a token; the sandbox's own egress to private ranges is denied and it holds no credential; one rented on AWS has no role or credential, and a network with no way out: only a clock and a name service of its host answer there. That service gives every name an empty answer and passes no question on, as the log of a zone's own name server showed ([computer](../computer/README.md)). Trusted sub-agent runners and the untrusted computer sandbox never share an execution environment, role or credentials |
 | **accounts sandbox** | Nora's signed-in site browser runs in a virtual machine of its own, reaches only the listed sites and takes calls from the social bridge alone, which holds the credentials, and shows its screen to the operator alone; a page that breaks out reaches the site sessions there and neither the host nor Nora ([own site accounts](../social/accounts.md)) |
-| **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network |
+| **data stores** | the record, the graph, held media and the embedder are reachable only from the host and the private network; each instance's database opens for its own users alone |
+| **credentials** | given through the public door, which can seal one and open none; the main process alone opens them, with a key the database does not hold ([connections](../system/connections.md#credentials)) |
+| **set-up** | an instance nobody looks after lets in whoever holds its [set-up link](../system/connections.md#set-up-from-nothing), once |
 | **presence** | a live position source feeds location history ([location](../location/README.md)), and digital activity sources feed an operational live head, bounded session history and operational coverage ([presence](../presence/README.md), [digital activity](../presence/digital-activity.md)) |
 | **social writer** | an authenticated, isolated write boundary independently verifies per-action authorisation, a frozen write allowlist, rate limits and durable account-wide halt state; platforms sharing one session across messaging, reads and writes do not isolate credentials by endpoint alone ([social actions](../social/actions.md)) |
 | **deployment** | the host, its networks, the release pipeline and the secrets they hold |
@@ -80,7 +84,7 @@ The operator rules all five in scope, none out.
 |---|---|
 | unit as the read boundary, origin scope, exposure, location consent, credential and doctrine leak protection that always runs | [boundaries](../cognition/boundaries.md) |
 | the three-state tool result | [agent](../agent/tools.md) |
-| deny-by-default policy, which refuses to start when it allows nothing: who may talk to her, and where | [identity](../identity/README.md) |
+| deny by default, also when nothing is allowed yet: who may talk to her, and where | [identity](../identity/README.md) |
 | sign-in, the identity check on every request, sign-in codes, fresh proof | [sign-in](../web/sign-in.md) |
 | client sign-in by OAuth, issued by each Nora's own Hydra, each token bound to her and asked about on every request | [callers](../api/callers.md#client-sign-in) |
 | what a card may name and do | [cards](../web/cards.md) |

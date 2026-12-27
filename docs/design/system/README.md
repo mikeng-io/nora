@@ -3,13 +3,16 @@ class: design
 subject: "the whole system: the processes Nora is made of, the stores they share and how they connect"
 owns:
   - main process: "the one process that takes in events, runs both loops and delivers; called Nora wherever no other process is meant"
-  - optional part: "a process an installation may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest"
+  - instance: "one agent, whole: a name, a character, accounts, people, groups, settings and memory, with processes and a database that no other agent uses"
+  - installation: "what runs on one host: one instance, or several side by side"
+  - optional part: "a process an instance may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest"
 area: system
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
   - {to: docs/design/platform/README.md, rel: uses}
   - {to: docs/design/api/README.md, rel: uses}
   - {to: docs/design/security/README.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/operations/exposure.md, rel: uses}
 ---
 
@@ -18,7 +21,8 @@ links:
 Nora is one mind in one process, with everything that needs its own credentials, its own
 runtime or its own trust kept in a process beside it. This page is the map: which
 processes there are, what each holds, and what passes between them. How she thinks is
-[cognition](../cognition/README.md); every part below links the bundle that defines it.
+[cognition](../cognition/README.md); every part below links the bundle that defines it. How she is set up is
+[settings](settings.md), and what she is connected to is [connections](connections.md).
 
 ```mermaid
 flowchart TB
@@ -81,14 +85,57 @@ flowchart TB
 | **embedder**, **face recogniser** | turning text or a picture into numbers, holding nothing between calls | [retrieval](../cognition/retrieval.md), [recognition](../media/recognition.md) |
 
 The models she thinks with, the chat platforms and the search and map providers are
-outside the system. Which of them an installation uses is
-[configuration](../../operations/configuration.md).
+outside the system. Which of them an instance uses is a [setting](settings.md) or a
+[connection](connections.md) of it.
+
+## Instances
+
+An **instance** is one agent, whole. An **installation** is what runs on one host: one instance,
+or several side by side. Everything else on this page describes one instance.
+
+| each instance has its own | the instances of an installation share |
+|---|---|
+| name, address and [character](../agent/doctrine.md#placement-by-source-of-truth-not-topic) | the release they run |
+| main process, public door and bridges | the servers of PostgreSQL, the queue and the object store |
+| database, bucket and part of the queue, which only its own processes can open | the helpers that keep nothing between calls: embedder, face recogniser, speech to text, web reader, outbound gateway |
+| [connections](connections.md) with their credentials, and [settings](settings.md) | law and practice, which no instance may loosen |
+| people, access, groups and memory, and the identity services that keep them | |
+| [optional parts](#required-and-optional) that hold an account or keep something, where it has them | |
+
+- **What one holds, no other can read.** Each database, each bucket and each part of the
+  queue opens for its own users and refuses every other. So no row says whose it is, and no query can return another agent's memory.
+- **A person is known to each by itself**, signs in to each and is let in by each. Suspending somebody,
+  or linking two of their accounts, at one agent says nothing to another.
+- **Two agents may be in one server, and in one channel.** Each has its own account there, and its own
+  room for the channel with its own access, settings and memory. What an agent says
+  [wakes no other](../identity/registration.md#bots-and-agents).
+- **No instance's process reaches another's.** Each has a network of its own for its identity services and its private
+  door, and nothing shared stands on it. A shared server or helper is met on a further network for each instance that holds only it
+  and the processes that call it, so it reaches none of what is unguarded inside. One that is taken over still sees and can falsify what every
+  instance hands it, so an instance may have its own.
+- **A shared server can be full for all.** One agent's backlog or load can then hold up another's, which is the price of
+  sharing. What each takes is measured by itself.
+- **An account belongs to one instance.** Nothing looks across two databases, so an account given to two is
+  noticed only where the platform tells its bridge of a second reader.
+- **A name chooses the instance**, as a named profile does in other command lines. Every command takes one,
+  at the host and [from elsewhere](../api/callers.md#the-command-line); without one it means the default instance.
+- **Each has an address of its own, on a host name of its own.** A port is not enough, because a browser gives
+  a cookie to every port of a host. A session or a token of one is nobody at another: its cookies
+  name the host alone, a cookie set for the domain above it is not read, and a passkey is made for that host and not for the domain above it.
+- **What one needs is the same everywhere**: a database, a bucket, a part of a queue, identity services, an address and its
+  inside secrets. How they are made is the deployment's: containers on one host, a stack of a cloud.
+- **So one is added where Nora is deployed, by one command of that deployment**, which prints its [set-up
+  link](connections.md#set-up-from-nothing). No door can do it, for whoever starts processes controls the host, and a page would
+  have to know every deployment.
+- **All run one release**, and each brings its own database up to it.
+- **Taking one away stops it.** Deleting what it holds is a second act, which names it.
 
 ## Stores
 
 | store | holds | who uses it |
 |---|---|---|
 | **PostgreSQL** | the record of what happened, the [Cognitive Graph](../cognition/storage.md), access, documents, jobs and operations | the main process, the public door, the collector and analytics; a bridge only to record its own [acts](../platform/README.md#outbound) and to check what each one answers |
+| **master key** | the key that opens the [credentials](connections.md#credentials) PostgreSQL holds sealed | the main process alone |
 | **object store** | the bytes of media and files, named by their hash | the main process and the public door |
 | **queue** | events a bridge has captured and Nora has not finished with | bridges write it, the main process reads it |
 | **a bridge's journal** | events captured and not yet handed over, and the platform session | that bridge alone |
@@ -96,7 +143,7 @@ outside the system. Which of them an installation uses is
 
 PostgreSQL and the object store cannot be rebuilt, so they are backed up together. The queue
 and the journals hold what is on its way to PostgreSQL, and search indexes and counts are
-rebuilt from it. The identity services keep sessions, credentials and permissions in
+rebuilt from it. The master key is backed up apart from both. The identity services keep sessions, credentials and permissions in
 databases of their own on the same server.
 
 ## How a message becomes an answer
@@ -140,19 +187,19 @@ known, looked up, guarded and recorded.
   only be a public one.
 - **One door faces the internet.** People come in through the public door, behind the file
   server that sends them the pages. The private
-  door, the stores and the helpers are reachable only inside the installation
+  door, the stores and the helpers are reachable only inside the instance's own network
   ([exposure](../../operations/exposure.md)).
 
 ## Required and optional
 
-The main process, PostgreSQL and one way for people to talk to her are what makes a Nora.
-A way in brings what it depends on: a bridge needs the projection publisher and, unless it
-hands over by `intake`, the queue; the public door needs the identity services, as does
-everything once access is kept in them. The rest are **optional parts**.
+The main process, PostgreSQL and the identity services are what makes a Nora. With these alone she
+runs, connected to nothing, until somebody [sets her up](connections.md#set-up-from-nothing). People then
+reach her through the public door or a bridge. A bridge needs the projection publisher and, unless it
+hands over by `intake`, the queue. The rest are **optional parts**.
 
 | left out | what follows |
 |---|---|
-| a platform's bridge | she is not on that platform |
+| a platform's bridge, or its [connection](connections.md) | she is not on that platform |
 | the public door, the portal and its file server | she is met only in chat |
 | the collector, voice or the computer | that capability is absent, and she does not offer it |
 | the call host | nobody can call her; she is written to as always |
@@ -175,3 +222,6 @@ unavailable, which is never the same as finding nothing.
   her conversations.
 - **The database between processes, not calls,** makes every hand-over durable and leaves
   one place to read what happened.
+- **A database for each instance, not a column in every table.** With a column, one forgotten filter shows
+  one agent's memory to another. Apart, there is nothing to forget, and one can be backed up, moved or
+  deleted alone. The price is a main process and its helpers' connections once for each agent.

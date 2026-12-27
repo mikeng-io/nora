@@ -19,7 +19,7 @@ When Nora stays silent, the people around her cannot tell whether she chose to o
 hear them. They find that out here, without knowing what she is built of.
 
 It is a [place](README.md#places) of its own, open to everyone signed in, since the parts of an
-installation serve every unit in it. Whoever may manage something sees [more of
+instance serve every unit in it. Whoever may manage something sees [more of
 it](#who-sees-what).
 
 ## What it says first
@@ -118,7 +118,7 @@ are kept. It is recorded by something that goes on without it, or its end would 
 
 It does not say that her model answers, nor that anybody got an answer. While the model fails, every
 message fails and this part still reads as working: [her model](#whether-her-model-answers) is a part
-of its own. An installation none of whose platforms has a bridge of its own does not have this part.
+of its own. An instance none of whose platforms has a bridge of its own does not have this part.
 
 ## Whether her model answers
 

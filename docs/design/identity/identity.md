@@ -15,7 +15,7 @@ owns:
   - platform account: "one provider-side registration with one or more typed identifiers, held by one identity"
   - display name: "descriptive text reported by a platform for a person, room or space"
   - display name cache: "the current platform-reported names of accounts, rooms and spaces, keyed by stable id and source scope"
-  - conversational nicknames: "names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims"
+  - conversational nicknames: "names used to recognise references to a person in conversation, kept by whoever may manage members or learned as scoped claims"
   - unmapped sender: "an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it"
 area: identity
 links:
@@ -31,10 +31,11 @@ links:
 ## One identity, many accounts
 
 An **identity** is the stable registered subject Nora recognises across every
-platform, room and unit of an installation. Humans, agents and bots share one
+platform, room and unit of an instance. Humans, agents and bots share one
 model: registration, resolution and authority never classify the subject or how
 its accounts are operated. A platform's bot flag describes an account; it neither
-makes a second kind of identity nor decides permissions.
+makes a second kind of identity nor decides permissions. It decides one thing: such an account
+[wakes nobody](registration.md#bots-and-agents).
 
 | term | meaning |
 |---|---|
@@ -56,8 +57,8 @@ makes a second kind of identity nor decides permissions.
   id is immutable and never reused, including after retirement.
   Bindings attach platform accounts to that id.
 - `former_person_ids` records only [linking redirects](linking.md#after-a-link)
-  from retired ids to their approved survivor. A canonical person id cannot be
-  renamed through the identity file.
+  from retired ids to their approved survivor. A canonical person id is never
+  renamed.
 - A sender that code cannot resolve stays unresolved on the item; she may still
   record and, where the room admits it, reply, without a person behind it.
 
@@ -69,8 +70,8 @@ identities and rooms by id, and checks ownership, admission and delivery by id.
 
 ## Conversational nicknames
 
-The operator maintains a reference list of well-known nicknames in
-`identity.toml`, keyed by canonical person id. This list seeds Nora's
+Whoever may manage members keeps a list of well-known nicknames, each for one
+person in one place, on the page [People](../web/manage.md#what-can-be-changed). This list seeds Nora's
 recognition of conversational references within the current audience.
 Nicknames Nora learns from conversation supplement the list as scoped
 [Cognitive Graph claims](../cognition/claims.md).
@@ -89,8 +90,8 @@ an account name reaches a person entry through its verified binding.
 
 ## Identifiers
 
-- An identifier's **kind** is fixed per platform, so a typo is a startup error and
-  not a silently ignored key: a phone or an account uuid on Signal and WhatsApp
+- An identifier's **kind** is fixed per platform, so a value of an unknown kind is
+  refused: a phone or an account uuid on Signal and WhatsApp
   (alongside the WhatsApp linked id), a numeric user id on Discord and Telegram.
 - A kind carries its issuer scope. Two different numbers for one account on one
   provider are two kinds, not interchangeable values.
@@ -125,26 +126,18 @@ an account name reaches a person entry through its verified binding.
 | what it may do | [access](access.md) statements, in Nora's record and published to the grant store |
 | consent to a link | Nora's [bilateral link service](linking.md) |
 | a [client sign-in](../api/callers.md#client-sign-in): the client, the person's approval and its tokens | the issuer, Ory Hydra, which knows the person only by canonical person id |
-| the rooms and units themselves | the [resource registry](resources.md), from Nora's configuration, the platforms' reports and registrations made from a chat |
+| the rooms and units themselves | the [resource registry](resources.md), from what administrators added and the platforms reported |
 
 - Each fact has that one writer. A store that cannot answer is unavailable: nothing
   falls back to a file, an earlier answer or a wider rule.
 - Identity records and account bindings store ids, never names; besides ids they
   keep only consent state such as the social opt-out. Display names come from the
-  cache and curated nicknames from the operator's reference list.
+  cache and curated nicknames from that [list](#conversational-nicknames).
 - Each admitted identity is protected from its first durable publication; it is
   unavailable to dependent access until its registration is complete.
-- **One installation, one way.** Every installation runs these stores, a household
-  of two included. A second, file-held way of saying who people are would need its own
+- **One way for every instance.** Each runs these stores for itself, a household
+  of two included, and none reads another's. A second, file-held way of saying who people are would need its own
   sign-in, its own management and a proof that both answer alike.
-
-## Configuration ownership
-
-- `identity.toml` holds the operator-curated nicknames, keyed by canonical person id.
-- `policy.toml` declares the operator's part of the [resource registry](resources.md):
-  workspaces, units, spaces, rooms and their settings. It names no person and grants
-  nothing.
-- The [display name cache](#display-name-cache) holds current platform names.
 
 ## Social consent
 
@@ -161,8 +154,7 @@ holder has turned it on themselves, their choice decides.
 The answer to [recognition](../media/consent.md#whose-yes-it-takes) is held and read across the
 same identities, but there no answer is a no, unless the operator [includes
 members](../media/consent.md#members-included-until-they-say-no). Its holder says yes with fresh proof, and may say no from
-any room by asking Nora. An installation that does not run [these stores](#where-each-fact-is-held) yet has no sign-in to
-prove it with, so there, and only there, the operator turns it on at the host when the person asks.
+any room by asking Nora.
 
 ## Lifecycle
 

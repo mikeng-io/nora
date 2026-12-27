@@ -23,7 +23,7 @@ is found.
 | **identity** | who a sender is: one identity, many platform accounts | [identity](identity.md) |
 | **display name cache** | how bridges keep platform names current for people and rooms | [identity](identity.md#display-name-cache) |
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
-| **resources** | what access can be granted on: workspace, unit, space and room, in one registry | [resources](resources.md) |
+| **resources** | what access can be granted on: the instance, unit, space and room, in one registry | [resources](resources.md) |
 | **access** | one contract of who may do what on which resource, as statements a grant store evaluates | [access](access.md) |
 | **registration** | which people become identities by themselves, and when, on every platform | [registration](registration.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |

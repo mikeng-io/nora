@@ -85,7 +85,7 @@ read by code ([linking](linking.md#carrying-a-code)).
 |---|---|
 | register an observed account | manage members |
 | give a person speak, view or direct, or [take it away](#taking-access-away) | manage grants |
-| register a room, or remove one registered from a chat | manage rooms |
+| register a room, or remove one | manage rooms |
 | change a room on its platform, such as its name | manage rooms, through a [platform operation](../platform/administration.md) |
 
 **A marked message is its own proof, and a limited one.** The platform has just
@@ -93,8 +93,8 @@ authenticated exactly that account, which is what [fresh
 proof](../web/sign-in.md#fresh-proof) by signing in again shows. It cannot show whose hand
 holds the phone. So what a chat can change is bounded:
 
-- **Who administers is never changed from a chat**, nor is a suspension, nor a setting the
-  configuration holds.
+- **Who administers is never changed from a chat**, nor is a suspension, a
+  [connection](../system/connections.md) or a [setting](../system/settings.md).
 - **No account joins an administrator's identity from a chat**
   ([linking](linking.md#carrying-a-code)).
 
@@ -152,8 +152,8 @@ else: until the group is a registered room she records nothing there and answers
   allow for *anyone* ends with it. Every other statement on it stays, inert, so removing a
   room and registering it again lifts nobody's deny and unseats no administrator.
 
-How such a room sits beside the configured ones is in
-[resources](resources.md#declared-registered-from-a-chat-and-discovered).
+How such a room sits beside discovered ones is in
+[resources](resources.md#added-and-discovered).
 
 ## Registering the people in it
 
@@ -172,5 +172,6 @@ only the member list also gives [view](#registering-a-room) of that room.
   reached by something said, quoted or read there, and because a pass that reads nothing
   cannot be steered by what it reads.
 - **Registration from inside the room**, because it proves together that Nora is there and
-  that an administrator wants her there. Placing her in a unit when somebody adds her would
+  that an administrator wants her there. A room added on a page [waits for the same
+  proof](resources.md#added-and-discovered). Placing her in a unit when somebody adds her would
   share that unit's memory with whoever is in the group.

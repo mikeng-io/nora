@@ -68,10 +68,36 @@ chat of an account they hold:
   who loses them is told before approving.
 - **An account brought in does not hand its identity on.** While an account the identity held
   before that link is still there, only such an account can give the side that would end.
-- An unregistered account is answered only when it brings a live code, so a stranger
-  learns nothing. A code that appears in a room she records is void.
+- An unregistered account is answered only when it brings a live code, or while somebody [waits for
+  their first](#the-first-account), so a stranger learns nothing. A code that appears in a room she records is void.
 - Code reads every step. No model sees one, and none enters a transcript.
 - Nora never suggests a link and never asks whether two accounts are one person.
+
+## The first account
+
+An identity made with the [set-up link](../system/connections.md#set-up-from-nothing) has a passkey and no
+account. Its first is **claimed**, not linked, because there is no second holder to ask:
+
+1. In the portal, with their passkey, the person says that they are about to write to Nora.
+2. They send her `!!!link` in private from their account, and she answers there with a code
+   and whose sign-in it would add the chat to.
+3. They type the code in the portal. The page shows which account it came from, by platform, name and the last
+   digits of a number, and says to type only a code read in one's own chat. They confirm with their passkey.
+4. She says in the chat that it is done, and how it is undone from there.
+
+- **It proves both ends.** Only whoever reads that private chat has the code, and only whoever holds the passkey can
+  use it. It needs no sign-in at the platform, so it works wherever Nora is written to in private.
+- **Only for an identity that holds no account now.** The second is linked like anybody's. Only one that holds a
+  management action can wait for its first.
+- **The account must be nobody's yet.** One that was registered [by itself](registration.md) and never signed in, linked or
+  was allowed more than its member list gave counts as nobody's, and what it said stays its own. One that is suspended,
+  denied something or said no to something does not. Any other is refused, and is a link with
+  both approvals.
+- **A code given while somebody waits claims and does nothing else**, and a link code never claims.
+- **All of it is checked again when it is confirmed**, and a few wrong codes end the wait.
+- **She answers strangers only while somebody waits**, for some minutes. The code is as short-lived and used once as
+  any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
+- It is recorded as the person's act. The other holders of a management action are told.
 
 ## In the portal
 
@@ -88,7 +114,7 @@ same link service that a private chat uses.
   again, until it lapses or is used. Nora keeps only what recognises it: the code is worked
   out from the operation and a key that is not in the database.
 - An account says what may be done with it and, where it cannot be linked, why: this kind
-  never is, sign in with it, or give a second factor. An installation without that key makes
+  never is, sign in with it, or give a second factor. An instance without that key makes
   no codes, and says so there.
 - A request shows whose identity remains and what ends with the other.
 - **Whoever waits is told.** Both holders, and nobody who merely sees one of them, get a
@@ -111,7 +137,8 @@ same link service that a private chat uses.
 ## Proof differs by platform, the contract does not
 
 Each platform proves control its own way: a private exchange with the exact account
-where Nora can hold one, or provider login on Discord and Telegram. The proof
+where Nora can hold one, or provider login on Discord and Telegram. A [first account](#the-first-account) is
+proved by its private message on every platform. The proof
 records which exact account, which identifier and which authenticated surface
 carried it. A platform with neither a provider login nor private delivery to the
 exact account cannot link; it is unavailable, never approximated.
@@ -147,7 +174,7 @@ approved survivor. The retired id stays resolvable to the survivor as a
 The authenticated holder of an exact account can unlink it. An account that a link brought
 in can also be unlinked from an account the surviving identity held before that link, so a
 borrowed phone cannot join a stranger to it for good. An account brought in has no such power
-over the accounts that were there before it. Installation
+over the accounts that were there before it. Instance
 authority can suspend an identity but never asserts or removes ownership. Unlinking
 detaches the binding and revokes the sessions and access that binding carried, those opened
 by a passkey added through it included, also while the sign-in service is away. The

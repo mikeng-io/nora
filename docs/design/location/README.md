@@ -107,7 +107,7 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   and between which two received positions; its stations and its track have no times. Everything
   else stays a gap, and so does the time of somebody who has not been seen again. The guess is
   worked out for each answer from lines that a [plugin](../agent/plugins.md) brings, on this
-  installation alone: it is not stored, changes no stay, trip or presence event, and reaches no
+  instance alone: it is not stored, changes no stay, trip or presence event, and reaches no
   model. Whoever may see the trip may see it, and nobody else.
 - **Time together is worked out from what the viewer sees**, never read from what was computed
   for the unit, so that somebody hidden neither appears nor joins two others. It names only

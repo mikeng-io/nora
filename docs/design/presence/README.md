@@ -21,9 +21,9 @@ and digital activity.
 ## The spatial collector
 
 The collector is a separate process from the agent. It reads people's positions from
-a provider at a cadence, and it is the only holder of the provider's credentials and
-the only owner of raw position fixes. It shares a database with Nora and nothing
-else, so either can be down without the other.
+a provider at a cadence, and it alone uses the provider's
+[credential](../system/connections.md#credentials) and is the only owner of raw position fixes. It asks the main process for that
+when it starts and otherwise shares only a database with Nora, so once it runs either can be down without the other.
 
 - **It records a change, not a repeat.** A fix is written only when a person's
   position advances; a phone that holds still is one fix, not one per poll. The fix

@@ -23,7 +23,8 @@ Nora uses a **dedicated account**, never a person's own. It is conversational:
 no campaigns, no broadcasts, no outbound automation to unknown people. Calls
 are never answered. Pairing links the account and puts its credentials in the
 bridge's session store; losing that store requires re-pairing and does not
-touch Nora's record. A logout stops reconnecting and leaves health able to say
+touch Nora's record. The first time, whoever [connects it](../system/connections.md#how-each-is-made)
+scans a code with the phone of that account, is shown its number and confirms it. A logout stops reconnecting and leaves health able to say
 the account is unpaired. Credentials never reach logs, traces, fixtures or the
 model. An official business integration would be a different account and trust
 design, not a configuration of this bridge.
@@ -106,8 +107,8 @@ becomes evidence or a wake.
 
 ## Linking again
 
-An account that WhatsApp signed out is linked again by whoever looks after the
-[primary unit](../identity/resources.md), in [the web app](../web/manage.md#this-nora) with
+An account that WhatsApp signed out is linked again by whoever may manage
+[credentials](../identity/access.md#the-access-model), in [the control panel](../web/control-panel.md#connections) with
 [fresh proof](../web/sign-in.md#fresh-proof), or by the operator on the host. It is done with a code to
 scan, never with a phone-number pairing code.
 
@@ -126,8 +127,8 @@ page ◄── reads the sealed code ◄── request row ◄── running Nor
   ends the one before.
 - **Only while the account is signed out**, so an account that works cannot be replaced.
 - **Only the number that was linked before.** The bridge learns whose phone it was before it
-  completes the link, and hangs up on any other. Where the earlier number is not known, nothing is
-  linked and the host is the way.
+  completes the link, and hangs up on any other. Another number is linked at the host alone. Where the earlier number is not
+  known, nothing is linked and the host is the way too.
 - **The old session stays until the new one works.** The new one is made in a directory of its own.
   The bridge starts anew with it and goes back to the old one if WhatsApp turns the new one away
   before it was ever open.

@@ -5,7 +5,7 @@ owns:
   - admission
   - access model: "the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
-  - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate"
+  - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms, manage settings, manage credentials and delegate"
   - grant store: "the store that holds the statements in force as grants and evaluates every access question"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - who sees whom: "whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves"
@@ -31,7 +31,7 @@ same registry always give the same answer.
 |---|---|
 | **subject** | an identity, or *anyone*: every sender, resolved or not |
 | **action** | one of the closed set below |
-| **resource** | a registered workspace, unit, space or group room; never a direct room |
+| **resource** | the instance, or a registered unit, space or group room; never a direct room |
 | **effect** | allow or deny |
 
 Each statement also carries its **source**: **authored**, by the operator or a
@@ -42,17 +42,19 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 |---|---|---|---|
 | **speak** | be answered by Nora there | any resource | any resource |
 | **view** | see the resource and what is shared in it, and count among its audience | any resource | any resource |
-| **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or its workspace |
+| **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or the instance |
 | **manage members** | register an observed account as a new identity, never onto an existing one ([linking](linking.md)), and keep the resource's rosters | any resource | any resource |
 | **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
-| **manage rooms** | register a group room into a unit, remove one [registered from a chat](administration.md#registering-a-room), and change a room on its platform | any resource | any resource |
+| **manage rooms** | add units, servers and group rooms below it, remove them, change their [settings](resources.md#settings), and change a room on its platform. Tools, location disclosure, adding a server and lifting an exclusion need it on the instance | any resource | any resource |
+| **manage settings** | read and change the instance's [settings](../system/settings.md), and read what she did and used | the instance only | the instance only |
+| **manage credentials** | make, pause and end [connections](../system/connections.md), and give or replace their credentials | the instance only | the instance only |
 | **delegate** | write and retract statements of the management actions | any resource | any resource |
 
 ### Evaluation
 
-- **Deny by default.** Nothing is allowed until a statement allows it, and Nora
-  refuses to start if the contract allows nothing.
-- **Allows and denies reach down the tree.** A statement on a workspace, unit or
+- **Deny by default.** Nothing is allowed until a statement allows it. Where nothing is
+  yet, Nora runs and answers nobody; where the contract cannot be read she answers nobody either.
+- **Allows and denies reach down the tree.** A statement on the instance, a unit or a
   space covers every resource beneath it; a whole Discord server is one statement
   on its space.
 - **Deny always wins**, at its resource and below, over any allow from any level.
@@ -66,6 +68,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   only be allowed speak or view, never denied, and never given `direct` or a
   management action. An identity's own deny overrides an *anyone* allow; an
   unresolved sender matches *anyone* statements and nothing else.
+- **What a [bot or an agent](registration.md#bots-and-agents) says wakes nobody**, whatever is allowed.
 - **Suspension stands in front of the contract.** A suspended identity is refused
   before any statement is read, and never falls back to *anyone*
   ([identity](identity.md#lifecycle)).
@@ -112,7 +115,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - **Nora records wherever she is registered; speak admits answering.** Registering
   a room, or a server whose channels are discovered, is what gives Nora access to
   it, and she captures and records every registered group room, whoever writes
-  there. Recording is wider than answering: she answers a sender only when
+  there, once it is [no longer waiting](resources.md#added-and-discovered). Recording is wider than answering: she answers a sender only when
   **speak** reaches them. The one exception is an
   [administration request](administration.md), which rests on its sender's management
   action instead. A channel she must not record is excluded from its space.
@@ -158,7 +161,7 @@ allow.
   tells of statements above the reach, such as an *anyone* allow on an ancestor.
 - **Who reads which.** Statements of speak and view are read by holders of manage
   grants or delegate there; of the management actions, by holders of delegate there;
-  of `direct`, by holders of manage grants on the primary unit or its workspace.
+  of `direct`, by holders of manage grants on the primary unit or the instance.
 - **People.** Whoever is allowed a management action on a resource reads who is within it:
   its members, and those with a statement there that the reader may read. Somebody known only
   by a statement the reader may not read is not among them. A suspended person is, and is
@@ -210,16 +213,13 @@ answers it changes, so an answer read across it is asked again.
 - **One conformance set fixes the meaning.** Unresolved senders, *anyone*, denies,
   direct rooms and unregistered addresses, each with its expected verdict, run against
   the evaluator. A model that answers differently fails the build.
-- **The first administrator is made out of band**, by the operator at the host:
-  ordinary statements for the management actions, at the one workspace or unit the
-  operator names. They carry no speak, view or `direct`; those are separate
-  statements, given through the [management boundary](#one-management-boundary) like
-  everyone else's.
-- **On a fresh installation the order is fixed.** With the bridge running, the operator
-  registers the first person's account and allows them `direct`, which is enough for Nora
-  to start. That person signs in and adds a passkey or a second factor. The operator then
-  gives them the management actions.
-- An installation that held people and grants in files is converted once into
+- **The first administrator is made out of band**, by the
+  [set-up link](../system/connections.md#set-up-from-nothing) the host prints: ordinary
+  statements for every management action, on the instance. They carry no speak or view;
+  those are separate statements, given through the [management
+  boundary](#one-management-boundary) like everyone else's. Later the operator at the host can
+  do the same for a person they name.
+- An instance that held people and grants in files is converted once into
   identities, bindings and statements. The same questions are asked before and after,
   and a different answer stops the conversion. There is no compatibility layer.
 
@@ -233,8 +233,8 @@ Authority is scoped by the resource tree; the reading boundary stays the unit
   own authority.
 - Holders approve their own links and ownership changes
   ([linking](linking.md)); room and unit administration cannot.
-- Installation authority sets the first management authority and the
-  global identity lifecycle. It is established out of band, never by the first
+- The operator's authority at the host sets the first management authority and the
+  identity lifecycle. It is established out of band, never by the first
   identity to issue a command in a room.
 
 ## One management boundary
@@ -245,7 +245,7 @@ store on its own.
 
 - Every operation carries a **typed actor** resolved once from the authenticated
   invocation: a service acting within its approved sources, a holder, a scoped
-  operator or the installation. A model argument or a quoted message never names
+  operator or the operator at the host. A model argument or a quoted message never names
   the actor or widens a service's scope.
 - In a chat, only a marked [administration request](administration.md) changes
   anything; the mark confers no authority. An ambiguous target or an unstated
@@ -264,16 +264,15 @@ store on its own.
   that an unknown resource gets.
 - A signed-in person's actor is who their [session](../web/sign-in.md) or
   [client sign-in](../api/callers.md#client-sign-in) proves, resolved
-  by Nora for that request. Authentication supplies neither consent nor installation
+  by Nora for that request. Authentication supplies neither consent nor the host's
   authority, and each data path still checks its own unit audience.
 
 ### Nobody is locked out
 
-- **A unit keeps somebody who may delegate there.** A signed-in person's grant or retraction that
-  would leave a unit without an active identity allowed `delegate` is refused, whether or not that
-  identity has a passkey or a second factor. Nothing else is held to it: a change in the old
-  dashboard, a suspension, a link or its undoing, the host or an edited policy may still leave a
-  unit with nobody.
+- **The instance and each unit keep somebody who may delegate there.** A signed-in person's grant or
+  retraction that would leave one without an active identity allowed `delegate` is refused, whether or not that
+  identity has a passkey or a second factor. Nothing else is held to it: a suspension, a link or its undoing, or the host may still leave
+  one with nobody.
 - **One's own last management action on a resource is given up only by saying so again.**
 - **Nobody writes a management action for themselves**, neither an allow nor a deny, nor lifts a
   deny of one. They may take back their own.

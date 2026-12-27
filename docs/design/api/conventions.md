@@ -146,7 +146,8 @@ A read ends in one of three outcomes:
   the current one if that has moved. The current one is named only to a caller who could
   read both; an owner that cannot tell says there is no such thing, as claims always do.
 - A caller whose answer was lost reads the record back. A record is read only by the
-  actor it was recorded for.
+  actor it was recorded for. Of an operation on a setting, a connection or a resource, whoever may make such a
+  change also reads [what was changed and by whom](../web/control-panel.md#what-she-did-and-used).
 - The operation, what it changed and who asked are recorded together, by the area that
   owns the kind. There is no second record of it in front.
 - **A process without a database writes the identity down before the effect begins**, where a

@@ -142,7 +142,7 @@ the read partial.
   words match, one matched by its title or its attribute's value comes first: a long
   content mentions many things in passing. These parts can also bring in a claim whose
   content is too long to resemble the query. They remove no match, and exact-term
-  coverage stays over the content. An installation turns this on.
+  coverage stays over the content. An instance turns this on.
 - A search score is not the probability that something is true, and never
   outranks a row's current revision.
 - A claim is returned with the newest items about its subject recorded after
