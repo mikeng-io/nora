@@ -112,6 +112,7 @@
 | credential | what an outside service knows Nora by, such as a bot's token or a provider's key; given to her and never shown again |  | [design/system/connections.md](design/system/connections.md) |
 | culture | a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | custody completes before the record promises bytes | a handle exists only for bytes Nora holds |  | [design/media/custody.md](design/media/custody.md) |
+| custody roles | the two sets of database rights over credentials, one for the public door and one for the main process, that a process's own database user is a member of |  | [design/security/credential-custody.md](design/security/credential-custody.md) |
 | DEC-n | a decision that holds now, one row; a row that no longer holds is deleted and its number never reused |  | [design/decisions.md](design/decisions.md) |
 | decorative test | a test that stays green when the code it names is reverted, and so proves nothing |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | deed | what one pass did and how it ended, folded by code from the pass's items into one aggregate that links to them |  | [design/cognition/observation.md](design/cognition/observation.md) |

@@ -37,6 +37,12 @@ _VALUES: dict[str, dict[str, object]] = {
     "graph_exchange": {"kind": "aggregate", "basis": "computed"},
     "graph_deed": {"kind": "aggregate", "basis": "computed"},
     "room_roster": {"status": "ok", "members": [["probe"]]},
+    "resource": {"kind": "unit"},
+    "tool_permit": {"audience": "private"},
+    "space": {"platform": "discord"},
+    "room": {"platform": "discord", "location": False, "ambient": False},
+    # Its space is taken from the parent.
+    "platform_address": {"platform": "discord", "use": "excluded", "space_key": ""},
 }
 
 # Tables with domain contracts the generic fixture cannot construct.
@@ -139,7 +145,8 @@ def _values(table: sa.Table, parents: dict[str, dict], serial: int, at: datetime
             continue
         parent = parents.get(fk.referred_table.name)
         if parent is not None:
-            values.update((e.parent.name, parent[e.column.name]) for e in fk.elements)
+            values.update((e.parent.name, parent[e.column.name]) for e in fk.elements
+                          if e.parent.computed is None)
     return values
 
 
@@ -176,6 +183,11 @@ async def seed_catalog_cut(
                             registry = metadata.tables["registry"]
                             await conn.execute(sa.insert(registry).values(exchange))
                             parents = {**refs, "registry": exchange}
+                        if table.name in ("space", "room"):
+                            place = {"kind": table.name, "key": str(serial),
+                                     "operation_id": refs["resource"]["operation_id"]}
+                            await conn.execute(sa.insert(metadata.tables["resource"]).values(place))
+                            parents = {**refs, "resource": place}
                         stmt = sa.insert(table).values(**_values(table, parents, serial, tick))
                         inserted = (await conn.execute(stmt.returning(table))).mappings().one()
                         refs[table.name] = dict(inserted)

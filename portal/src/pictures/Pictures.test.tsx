@@ -313,6 +313,13 @@ test("a name on an opened picture leads to all of theirs, without the words that
   expect([at(), box.querySelector<HTMLInputElement>(".picking input")!.value, all(".shot").length > 1]).toEqual([`/pictures?person=${people.mei.id}`, "", true]);
 });
 
+test("a strip puts the later of two pictures of one second first, however each time is written", async () => {
+  const at: Record<string, string> = { "photo-0-0": "2030-01-01T00:00:41Z", "photo-1-0": "2030-01-01T00:00:41.500000Z" };
+  some.told = (list) => ({ ...(list as List), payload: { ...(list as List).payload!, items: (list as List).payload!.items.map((i) => ({ ...i, shared_at: at[i.id] ?? i.shared_at })) } });
+  await open("/circle");
+  expect(all(".strip a").slice(0, 2).map((a) => a.getAttribute("href"))).toEqual(["1-0", "0-0"].map((n) => `/pictures?open=photo-${n}`));
+});
+
 test("whoever comes back to a strip goes on from the picture they opened", async () => {
   await open("/circle");
   const second = () => all(".strip a")[1]!;

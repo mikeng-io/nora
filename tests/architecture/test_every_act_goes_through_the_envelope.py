@@ -392,6 +392,9 @@ KNOWN_CALLS = {
  'infra/speech.py': {'SenseVoiceTranscriber.transcribe session.post self._url': 1},
  'infra/sql/activity.py': {'SqlActivityStore.retire_unlinked sa.delete HEAD': 1},
  'infra/sql/aggregate_writes.py': {'AggregateWrites.discard_rows sa.delete table': 1},
+ # A sealed credential of Nora's own store is replaced or removed, with its record, in one transaction.
+ 'infra/sql/credentials.py': {'CredentialCustody.replace_credential sa.delete CREDENTIAL': 1,
+                              'CredentialCustody.remove_credential sa.delete CREDENTIAL': 1},
  # A change notice is queued on the document write's own transaction, part of that act.
  'infra/sql/compute_jobs.py': {'SqlComputeJobStore.release sa.delete COMPUTE_JOB_LEASE': 1,
                               'SqlComputeJobStore.mark sa.delete COMPUTE_JOB_LEASE': 1,
@@ -439,6 +442,8 @@ KNOWN_CALLS = {
                                'PresenceStore.replace_places publish': 1},
  # A nudge is no act: it ends a loop's pause and says only that recorded work waits.
  'domain/work_nudges.py': {'send_nudge nudges.send': 1},
+ # The one write of the resource registry: it records its operation in the same transaction.
+ 'infra/sql/registry_rows.py': {'SqlRegistryTransaction.write_registry sa.delete table': 1},
  # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
