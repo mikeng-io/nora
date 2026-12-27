@@ -1,6 +1,7 @@
-"""A test's result depends on the code, not on how busy the machine is or who else runs on it.
+"""A test's result depends on the code, not on how busy the machine is, who else runs on it or
+what the time is.
 
-Three ways tests here went red on code that was right. Each is refused in a new test.
+Four ways tests here went red on code that was right. Each is refused in a new test.
 """
 
 from __future__ import annotations
@@ -83,6 +84,32 @@ def timed_limits(source: str) -> int:
     return found
 
 
+_TIME_KEY = re.compile(r"^(?:when|since|until|at)$|_at$")
+
+
+def _told_time(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, str) and bool(_TIME_KEY.search(node.slice.value)))
+
+
+def times_as_text(source: str, *, answers: bool) -> Iterator[int]:
+    """Lines that cut a told time after its seconds, or order two as text. A whole second has no
+    fraction, so its text is shorter and sorts after a later one. In `answers` of the API every
+    told time is text; elsewhere it may be a row's."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
+            end = node.slice.upper
+            whole = isinstance(end, ast.Constant) and 0 <= end.value <= len("2026-01-01T00:00:00")
+            if _told_time(node.value) and not whole:
+                yield node.lineno
+        elif answers and isinstance(node, ast.Compare):
+            sides = [node.left, *node.comparators]
+            if any(isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE)
+                   and _told_time(sides[at]) and _told_time(sides[at + 1])
+                   for at, op in enumerate(node.ops)):
+                yield node.lineno
+
+
 def ports_given_away(source: str) -> Iterator[int]:
     """Lines where a socket finds a free port and is closed before the port is used."""
     for block in ast.walk(ast.parse(source)):
@@ -136,6 +163,18 @@ def test_no_test_measures_the_machine() -> None:
     assert not now, (
         "a slow enough machine turns these red. Take `tests.fakes.SkippedTime` for a wait, "
         f"`ends` for what may never end, or run a measurement by name: {now}")
+
+
+def test_no_test_reads_a_time_as_text() -> None:
+    cut, order = 'assert a["until"][:23] == b["when"][:23]', 'assert a["sent_at"] > b["sent_at"]'
+    assert len(list(times_as_text(cut, answers=False))) == 2
+    assert len(list(times_as_text(order, answers=True))) == 1
+    assert not list(times_as_text(order, answers=False))
+    assert not list(times_as_text('assert a["since"][11:16] == "03:00"', answers=True))
+    assert not list(times_as_text('assert a["items"][:2] == b and a["at"] == c', answers=True))
+    found = [f"{path}:{line}" for path, source in _python_tests()
+             for line in times_as_text(source, answers=path.startswith("tests/web/"))]
+    assert not found, f"compare `datetime.fromisoformat` of both: {found}"
 
 
 def test_no_test_gives_away_the_port_it_found() -> None:
