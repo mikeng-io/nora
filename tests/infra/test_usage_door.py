@@ -120,13 +120,14 @@ async def did(
     context = replace(a_pass(id_, occasion=occasion), unit=unit)
     authority = ActAuthority(unit, room=context.room, pass_context=context)
     acts = memory.wire.act_envelope(door.engine)
-    if how == "done":
+    verdicts: dict[str, Any] = {"done": "done", "lost": "failed", "unsure": "uncertain"}
+    if how in verdicts:
         async def _send() -> None:
             return None
 
         await acts.perform(
             Act(ActIdentity("message.send", id_, 0), "delivery", "signal:room", authority,
-                "unknown"), _send, lambda _: Outcome("done"))
+                "unknown"), _send, lambda _: Outcome(verdicts[how]))
     elif how == "silent":
         await acts.record_silence(authority)
 
@@ -365,6 +366,31 @@ async def test_a_long_look_for_few_passes_ends_and_says_where_to_go_on(door, mon
         pages.append([item["id"] for item in body["items"]])
         cursor = body["next_cursor"]
     assert pages == [[], ["quiet"]]
+
+
+async def test_a_pass_of_which_nothing_arrived_failed_and_an_uncertain_one_is_done(door):
+    for how, occasion in (("lost", "called"), ("lost", "proactive"), ("unsure", "called")):
+        await did(door, f"{how}-{occasion}", NOW, how, occasion=occasion)
+    assert {item["id"]: (item["outcome"], item["sent"]) for item in await door.items(PASSES)} == {
+        "lost-called": ("failed", "not_arrived"), "lost-proactive": ("failed", "not_arrived"),
+        "unsure-called": ("done", "uncertain")}
+    [told] = await door.items(COUNTS)
+    [today] = told["days"]
+    assert (today["answered"], today["own"], today["failed"]) == (1, 0, 2)
+
+
+async def test_a_pass_at_midnight_is_of_the_day_that_begins(door):
+    first = datetime(2026, 11, 6, 16, tzinfo=UTC)  # of the days asked for, where Nora is
+    await did(door, "at", first)
+    await did(door, "just before", first - timedelta(microseconds=1))
+    await did(door, "unended", first - timedelta(hours=1), "nothing")
+    [told] = await door.items(COUNTS)
+    assert {day["date"]: day["answered"] for day in told["days"] if day["answered"]} == {
+        "2026-11-06": 1, "2026-11-07": 1}
+    assert {hour["hour"]: hour["answered"] for hour in told["hours"] if hour["answered"]} == {0: 1}
+    assert (told["uncounted"], told["uncounted_before"]) == (0, 1)
+    for day, ids in (("2026-11-06", ["just before", "unended"]), ("2026-11-07", ["at"])):
+        assert [item["id"] for item in await door.items(f"{PASSES}?date={day}")] == ids
 
 
 async def test_what_she_did_is_counted_by_day_hour_and_unit(door):

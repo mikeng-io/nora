@@ -52,6 +52,12 @@ _MILLION = 1_000_000
 #: What a call is told and priced by: the model that answered, else the one asked for.
 _ANSWERED = sa.func.coalesce(_C.served_model, _C.model)
 
+#: How a delivery ended by the last that is known of it.
+_VERDICT = sa.func.coalesce(sa.select(NORA_ACT_OUTCOME.c.verdict).where(
+    NORA_ACT_OUTCOME.c.act_id == _ACT.id,
+).order_by(NORA_ACT_OUTCOME.c.id.desc()).limit(1).correlate(
+    NORA_ACT).scalar_subquery(), "uncertain")
+
 
 @dataclass(frozen=True, slots=True)
 class CallRow:
@@ -423,11 +429,8 @@ class SqlUsage:
 
     @staticmethod
     async def _deliveries(conn: Any, found: dict[str, PassFacts]) -> None:
-        latest = sa.select(NORA_ACT_OUTCOME.c.verdict).where(
-            NORA_ACT_OUTCOME.c.act_id == _ACT.id,
-        ).order_by(NORA_ACT_OUTCOME.c.id.desc()).limit(1).scalar_subquery()
         for row in (await conn.execute(sa.select(
-            _ACT["pass"].label("pass_id"), sa.func.coalesce(latest, "uncertain").label("verdict"),
+            _ACT["pass"].label("pass_id"), _VERDICT.label("verdict"),
         ).where(sa.tuple_(_ACT.unit, _ACT["pass"]).in_(_keys(found)),
                 _ACT.act_kind == "delivery", _ACT.state == "live",
                 graph_visible(NORA_ACT)))).all():
@@ -467,9 +470,11 @@ def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
             _OUT.unit == calls.unit, _OUT["pass"] == calls.pass_id, _OUT.output_kind == kind,
             _OUT.state == "live", graph_visible(NORA_PASS_OUTPUT)).limit(1).scalar_subquery()
 
-    sent = sa.select(sa.true()).where(
+    # False where nothing it sent arrived, for sure; NULL where it sent nothing.
+    sends = sa.select(sa.func.bool_or(_VERDICT != "failed").label("arrived")).where(
         _ACT.unit == calls.unit, _ACT["pass"] == calls.pass_id, _ACT.act_kind == "delivery",
-        _ACT.state == "live", graph_visible(NORA_ACT)).limit(1).scalar_subquery()
+        _ACT.state == "live", graph_visible(NORA_ACT)).lateral("sends")
+    arrived = sends.c.arrived
     settled = sa.select(*(
         sa.func.bool_or(_CLAIM.state.in_(states)).label(name) for name, states in (
             ("undone", ("released", "parked")), ("claimed", ("claimed",)),
@@ -483,9 +488,10 @@ def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
                   for kind, occasions in _OCCASIONS.items())).label("kind"),
         sa.case(
             (claims.undone, "failed"), (left("failure"), "failed"), (claims.claimed, "running"),
-            (calls.broke, "failed"), (sa.or_(claims.closed, calls.occasion == "review"), "done"),
-            (sent, "done"), (left("silence"), "silent"), else_="unknown").label("outcome"),
-    ).select_from(grouped.join(settled, sa.true())).cte("facts").prefix_with(
+            (sa.or_(calls.broke, ~arrived), "failed"),
+            (sa.or_(claims.closed, calls.occasion == "review", arrived), "done"),
+            (left("silence"), "silent"), else_="unknown").label("outcome"),
+    ).select_from(grouped.join(settled, sa.true()).join(sends, sa.true())).cte("facts").prefix_with(
         "MATERIALIZED")  # else each mention of an end looks it up again
 
 

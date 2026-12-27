@@ -164,7 +164,9 @@ class PassItem(BaseModel):
         description="An `answer` where she was called, a `reflection` for a wake or a review, "
         "`own` where she began by herself. Null where the record does not say.")
     rule: str | None = Field(description="The rule that woke a `wake`, where there was one.")
-    outcome: PassEnd
+    outcome: PassEnd = Field(
+        description="`failed` also where nothing it sent arrived. Where that is uncertain it is "
+        "`done`, and `sent` says so.")
     models: list[PassModelItem]
     tools: list[str] = Field(description="The names of the tools it used, each once.")
     sent: Arrival | None = Field(description="Whether what it sent arrived. Null: it sent nothing.")
@@ -189,7 +191,8 @@ class PassNumbers(BaseModel):
     reflected: int = Field(description="A wake or a review, done.")
     own: int = Field(description="She began by herself, and it is done.")
     silent: int = Field(description="She was called or began by herself, and chose to say nothing.")
-    failed: int = Field(description="Any that failed.")
+    failed: int = Field(
+        description="Any that failed, those among them of which nothing sent arrived.")
 
 
 class DayNumbers(PassNumbers):
@@ -224,6 +227,7 @@ class PassCount(BaseModel):
     uncounted: int = Field(
         description="Passes of the days asked for that still run, or of which the record does not "
         "tell the end or what woke her. They are in no other number.")
+    uncounted_before: int = Field(description="The same of as many days before them.")
 
 
 class PassCountsQuery(BaseModel):
@@ -306,7 +310,8 @@ class UsageReads:
             units=[UnitNumbers(unit=unit, unit_name=self.unit_name(unit),
                                **_numbers(told.units[unit])) for number, unit in units if number],
             middle_seconds=told.now.middle_seconds,
-            middle_seconds_before=told.before.middle_seconds, uncounted=told.now.rest),))
+            middle_seconds_before=told.before.middle_seconds, uncounted=told.now.rest,
+            uncounted_before=told.before.rest),))
 
     def _today(self) -> date:
         return self.clock().astimezone(ZoneInfo(self.timezone)).date()

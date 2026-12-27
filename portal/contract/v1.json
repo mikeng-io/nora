@@ -1235,7 +1235,7 @@
       "type": "string"
      },
      "failed": {
-      "description": "Any that failed.",
+      "description": "Any that failed, those among them of which nothing sent arrived.",
       "title": "Failed",
       "type": "integer"
      },
@@ -3025,7 +3025,7 @@
       "type": "integer"
      },
      "failed": {
-      "description": "Any that failed.",
+      "description": "Any that failed, those among them of which nothing sent arrived.",
       "title": "Failed",
       "type": "integer"
      },
@@ -7334,6 +7334,11 @@
       "title": "Uncounted",
       "type": "integer"
      },
+     "uncounted_before": {
+      "description": "The same of as many days before them.",
+      "title": "Uncounted Before",
+      "type": "integer"
+     },
      "units": {
       "description": "Each unit in which she did anything in the days asked for, the most first.",
       "items": {
@@ -7350,7 +7355,8 @@
      "units",
      "middle_seconds",
      "middle_seconds_before",
-     "uncounted"
+     "uncounted",
+     "uncounted_before"
     ],
     "title": "PassCount",
     "type": "object"
@@ -7411,6 +7417,7 @@
       "title": "Occasion"
      },
      "outcome": {
+      "description": "`failed` also where nothing it sent arrived. Where that is uncertain it is `done`, and `sent` says so.",
       "enum": [
        "done",
        "silent",
@@ -11431,7 +11438,7 @@
       "type": "integer"
      },
      "failed": {
-      "description": "Any that failed.",
+      "description": "Any that failed, those among them of which nothing sent arrived.",
       "title": "Failed",
       "type": "integer"
      },
