@@ -187,7 +187,9 @@ class Setup:
     async def item(self, at: datetime) -> SetupItem:
         now_ms = (at - _EPOCH) // timedelta(milliseconds=1)
         on = tuple(part for part in self.connected_by.values() if part is not None)
-        states = await self.health.history.present(on, now_ms=now_ms)
+        recorded = await self.health.history.present(on, now_ms=now_ms)
+        # One nobody has given its account is off, as one switched off is.
+        states = {part: now for part, now in recorded.items() if not now.absent}
         rooms: dict[str, set[str]] = {}
         for room in self.policy.rooms():
             rooms.setdefault(room.platform, set()).update(room.ids)
@@ -199,8 +201,8 @@ class Setup:
             started_at=None if running is None else running[1],
             connections=[
                 ConnectionItem(
-                    id=name, state=_state(None if part is None else states[part.id]),
-                    since=None if part is None else await self._since(
+                    id=name, state=_state(None if part is None else states.get(part.id)),
+                    since=None if part is None or part.id not in states else await self._since(
                         part, states[part.id], now_ms),
                     last_message_at=_at(said.get(name)) if part is not None else None)
                 for name, part in self.connected_by.items()],
