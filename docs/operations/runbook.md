@@ -967,8 +967,9 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
                             all resolve to one person_id.
   policy.toml               WHO MAY TALK TO HER, AND WHERE. gitignored, deny by
                             default. She REFUSES TO START if it is missing or
-                            malformed; one that allows nothing starts her and
-                            she answers nobody.
+                            malformed; one that allows nothing starts her only
+                            where nothing was ever allowed, or with every
+                            platform off.
   secret.toml               CREDENTIAL VALUES. gitignored, private to the host;
                             precedence in configuration.md.
   data/                     Nora's own state — media blobs; the record

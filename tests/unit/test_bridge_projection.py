@@ -633,6 +633,7 @@ async def test_write_is_temp_fsync_rename_dirsync(example_config_path: Path, mon
     await pub.tick()
 
     assert [Path(dst) for _, dst in replaces] == [
+        pub.target.with_suffix(".had-rooms"),  # before any list can take the rooms away
         pub.target.with_suffix(".room-units.json"), pub.target,
         pub.target.with_suffix(".last-good.json"),
     ]

@@ -46,6 +46,8 @@ A bridge without `NORA_BRIDGE_RECOGNISER` keeps capturing messages, answers `503
 
 With `[identity] backend = "file"`, add people to `identity.toml` (under `[[persons.<id>.<platform>]]`) and rooms to `policy.toml` (under `[[conversations]]`). Valid edits hot-reload within three seconds; see [identity.example.toml](../../identity.example.toml) and [policy.example.toml](../../policy.example.toml) for the exact shapes.
 
+One first edit needs a restart of Nora and of `bridge-projection`: the one that adds the first room while `[dm]` or `[admin]` lists somebody, or that adds a `[units]` entry with it.
+
 With `[identity] backend = "managed"`, manage people, accounts and room grants through the managed services ([configuration](configuration.md#managed-identity-and-access)).
 
 ### 5. Apply a change through the release wrapper

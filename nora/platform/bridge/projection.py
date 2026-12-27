@@ -11,7 +11,6 @@ import contextlib
 import hashlib
 import json
 import logging
-import math
 import os
 import stat
 import tempfile
@@ -266,9 +265,7 @@ class _LastGood:
     def forget(self) -> None:
         self._path.unlink(missing_ok=True)
 
-    def confirmed_list(
-        self, account_key: str, *, within: float = KEEP_LAST_GOOD_SECONDS,
-    ) -> dict[str, Any] | None:
+    def confirmed_list(self, account_key: str) -> dict[str, Any] | None:
         """The list as it stands on disk, None when it is not confirmed or no longer."""
         try:
             held = json.loads(self._target.read_bytes())
@@ -277,7 +274,7 @@ class _LastGood:
         revision, age = self._confirmed()
         good = (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
                 and held["account_key"] == account_key and held["revision"] == revision
-                and abs(age) < within)
+                and abs(age) < KEEP_LAST_GOOD_SECONDS)
         return held if good else None
 
 
@@ -329,6 +326,10 @@ class ProjectionPublisher:
         return self.out_dir / f"{self.platform}.json"
 
     @property
+    def _rooms_marker(self) -> Path:
+        return self.target.with_suffix(".had-rooms")
+
+    @property
     def ready(self) -> bool:
         return self.unready is None
 
@@ -336,6 +337,8 @@ class ProjectionPublisher:
     def unready(self) -> str | None:
         """What a person has to put right before this publisher can do its work, None when nothing.
         An unreachable bridge makes it stale, never unready."""
+        if self._emptied:
+            return f"{self.platform}: policy.toml lists no room and an earlier list had some"
         if self._reloads is None:
             return f"{self.platform}: the settings are not loaded"
         if self._disabled or self._key_mismatch:
@@ -355,8 +358,24 @@ class ProjectionPublisher:
         if url and self._credential:
             self._directory.calls = BridgeCalls(BridgeEndpoint(url, self._credential))
 
+    def _listed_rooms(self) -> bool:
+        """Whether a list published here ever had a room, asked before another takes its place."""
+        if self._rooms_marker.exists():
+            return True
+        try:
+            return bool(json.loads(self.target.read_bytes())["rooms"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def _takes_no_room(self, policy: Any) -> bool:
+        """An emptied file is not loaded; a platform switched off may take every room."""
+        return (not policy.conversations
+                and getattr(self._cfg.platforms, self.platform).enabled
+                and self._listed_rooms())
+
     def _ensure_sources(self) -> bool:
         """Require validated config plus live policy and identity; retry failed boot loads."""
+        self._emptied = False
         if self._cfg is None:
             try:
                 self._cfg = self._config_loader(self.config_path)
@@ -370,7 +389,7 @@ class ProjectionPublisher:
                     getattr(self._cfg.platforms, self.platform), "base_url", None) or "")
         if self._reloads is None:
             try:
-                self._reloads = ReloadFiles(
+                reloads = ReloadFiles(
                     policy_path=self._cfg.policy_file,
                     identity_path=self._cfg.identity_file,
                     ai_peer=self._cfg.agent.name,
@@ -382,6 +401,13 @@ class ProjectionPublisher:
                     "policy/identity load refused: %s", type(exc).__name__,
                 )
                 return False
+            if self._takes_no_room(reloads.policy):
+                self._emptied = True
+                log.error("%s: policy.toml lists no conversation and an earlier list had rooms; "
+                          "it is not taken. Put the rooms back, or switch the platform off.",
+                          self.platform)
+                return False
+            self._reloads = reloads
         return True
 
     async def _senders(self) -> AdmittedSenders | None:
@@ -484,26 +510,14 @@ class ProjectionPublisher:
         self._unread_told = said
         return None if said == "kept" else _withheld(self.account_key, "server_unread")
 
-    def _keeps_rooms(self) -> bool:
-        """Whether the files allow nothing where the confirmed list has rooms, which then stays."""
-        held = None
-        if not (self._disabled or self._key_mismatch or self._managed
-                or self._reloads.policy.conversations):
-            # No age limit: a running publisher refuses the same file for as long as it stands.
-            held = self._last_good.confirmed_list(self.account_key, within=math.inf)
-        kept = bool(held and held["rooms"])
-        if kept and not self._emptied:
-            log.error("%s: policy.toml lists no conversation and the confirmed access list has "
-                      "rooms; that list stays. To allow nothing there, switch the platform off.",
-                      self.platform)
-        self._emptied = kept
-        return kept
-
     def _publish(self, semantic: dict[str, Any]) -> int:
         """Publish both artifacts and mark stale whenever current truth fails to land."""
         units = self._units(semantic)
         revision = _placement_revision(semantic, units)
         try:
+            # Written before the list can lose its rooms, and never removed.
+            if not self._rooms_marker.exists() and (semantic["rooms"] or self._listed_rooms()):
+                _write_atomic(self._rooms_marker, b"")
             if not self._needs_write(semantic, units, revision):
                 self._write_stale = False    # file already holds current truth
                 return revision
@@ -577,11 +591,12 @@ class ProjectionPublisher:
             self._disabled = not platform_cfg.enabled
             semantic = (_withheld(self.account_key, "account_mismatch") if self._key_mismatch
                         else self._of_unread(await self._admitted()))
-            if semantic is None or self._keeps_rooms():
+            if semantic is None:
                 return
         else:
             self._key_mismatch = False
-            if not self._managed and self._last_good.confirmed_list(self.account_key) is not None:
+            held = None if self._managed else self._last_good.confirmed_list(self.account_key)
+            if held is not None and (held["rooms"] or not self._emptied):
                 self._settings_are("kept")
                 return
             self._settings_are("withheld")
@@ -602,7 +617,6 @@ class ProjectionPublisher:
         any_stale = (
             file_stale or self._reloads is None or self._self_stale
             or self._write_stale or self._key_mismatch or dir_stale or self._grants.failing
-            or self._emptied
         )
         return {
             "ok": not any_stale and self.last_write_ms is not None,
@@ -614,7 +628,7 @@ class ProjectionPublisher:
             "self_stale": self._self_stale,
             "write_stale": self._write_stale,
             "key_mismatch": self._key_mismatch,
-            "rooms_kept": self._emptied,
+            "policy_emptied": self._emptied,
             "directory": {
                 "guilds": sorted(self._directory.needed),
                 "stale": dir_stale,
