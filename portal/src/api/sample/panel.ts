@@ -3,10 +3,12 @@ import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
 import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
+import { rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
 
 export { steps } from "./begin";
 export { connections } from "./connections";
+export { prices } from "./prices";
 export { layers, settings } from "./settings";
 
 const HOUR = 3_600_000, MINUTE = 60_000;
@@ -53,34 +55,36 @@ export const changed = (cursor: string | null) => narrow(changesMade(), {}, curs
 
 /* what it took */
 
-/** Of a usual day: which model did which job for which group, in how many calls, with how many thousand tokens in, from the cache and out, and what a million of each cost. */
-const TAKES: [job: string, model: string, group: keyof typeof GROUPS, calls: number, input: number, cached: number, output: number, price: [number, number, number] | null, untold: number][] = [
-  ["talking", "talker-large", "friends", 61, 254, 213, 7.2, [1.1, 0.11, 4.4], 0], ["talking", "talker-large", "books", 26, 96, 79, 2.6, [1.1, 0.11, 4.4], 1],
-  ["remembering", "thinker-small", "friends", 118, 1_640, 1_190, 41, [0.3, 0.03, 1.2], 0], ["remembering", "thinker-small", "books", 54, 760, 540, 18, [0.3, 0.03, 1.2], 0],
-  ["looking", "looker-1", "friends", 13, 25, 0, 3.1, null, 0], ["listening", "hearer-2", "friends", 4, 0, 0, 0, [0.2, 0.2, 0.2], 4],
+/** Of a usual day: which model did which job for which group, in how many calls, and with how many thousand tokens in, from the cache and out. */
+const TAKES: [job: string, model: string, group: keyof typeof GROUPS, calls: number, input: number, cached: number, output: number, untold: number][] = [
+  ["talking", "talker-large", "friends", 61, 254, 213, 7.2, 0], ["talking", "talker-large", "books", 26, 96, 79, 2.6, 1],
+  ["remembering", "thinker-small", "friends", 118, 1_640, 1_190, 41, 0], ["remembering", "thinker-small", "books", 54, 760, 540, 18, 0],
+  ["looking", "looker-1", "friends", 13, 25, 0, 3.1, 0], ["listening", "hearer-2", "friends", 4, 0, 0, 0, 4],
 ];
 /** How busy a day was beside a usual one: more at the end of a week, and never two alike. */
 const busy = (day: number) => 0.62 + ((day * 37) % 11) / 18 + ([5, 6].includes(new Date(day * 86_400_000).getUTCDay()) ? 0.45 : 0);
 /** Of today only what has gone by of it. */
 const much = (day: number) => busy(day) * (day === calendarDay(nowMs()) ? Math.max(0.12, (nowMs() - onDay(day)) / (24 * HOUR)) : 1);
-function took([, , , calls, input, cached, output, price, untold]: (typeof TAKES)[number], much: number) {
-  const [i, c, o] = [input, cached, output].map((k) => Math.round(k * 1_000 * much)) as [number, number, number], all = Math.max(1, Math.round(calls * much)), none = untold >= calls;
-  return { calls: all, failed_calls: Math.floor(all / 60), input_tokens: i, cached_tokens: c, output_tokens: o, calls_without_tokens: none ? all : Math.min(untold, all), calls_without_price: price ? 0 : all, cost: price && !none ? ((i - c) * price[0] + c * price[1] + o * price[2]) / 1_000_000 : null };
+function took([, model, , calls, input, cached, output, untold]: (typeof TAKES)[number], much: number, day: number) {
+  const [i, c, o] = [input, cached, output].map((k) => Math.round(k * 1_000 * much)) as [number, number, number], all = Math.max(1, Math.round(calls * much)), none = untold >= calls, at = rateOn(model, day);
+  const cost = at && !none ? { currency: at.price.currency, list_price: at.listed, amount: ((i - c) * Number(at.price.input) + c * Number(at.price.cached) + o * Number(at.price.output)) / 1_000_000 } : null;
+  return { calls: all, failed_calls: Math.floor(all / 60), input_tokens: i, cached_tokens: c, output_tokens: o, calls_without_tokens: none ? all : Math.min(untold, all), calls_without_price: at ? 0 : all, cost };
 }
 export function usage(of: Span, grouping: Split): Whole<UsageItem> {
   const today = calendarDay(nowMs()), month = typeof of === "string" ? of : null, first = month ? dayOfDate(`${month}-01`) : 0;
   const days = month ? Array.from({ length: 31 }, (_, i) => first + i).filter((day) => day <= today && dateOfDay(day).startsWith(month)) : Array.from({ length: grouping === "day" ? 2 * (of as Length) : (of as Length) }, (_, i) => today - i).reverse();
-  const all = days.flatMap((day) => TAKES.map((take) => ({ job: take[0], model: take[1], unit: GROUPS[take[2]].id, day: dateOfDay(day), ...took(take, much(day)) })));
+  const all = days.flatMap((day) => TAKES.map((take) => ({ job: take[0], model: take[1], unit: GROUPS[take[2]].id, day: dateOfDay(day), ...took(take, much(day), day) })));
   const item = (value: string | null, some: ReturnType<typeof took>[]): UsageItem => {
-    const sum = (what: Exclude<keyof ReturnType<typeof took>, "cost">) => some.reduce((n, s) => n + s[what], 0), priced = some.flatMap((s) => (s.cost === null ? [] : [s.cost]));
+    const sum = (what: Exclude<keyof ReturnType<typeof took>, "cost">) => some.reduce((n, s) => n + s[what], 0), costs = new Map<string, UsageItem["costs"][number] & { sum: number }>();
+    for (const { cost } of some) if (cost) { const kind = `${cost.currency}/${cost.list_price}`, sum = (costs.get(kind)?.sum ?? 0) + cost.amount; costs.set(kind, { ...cost, sum, amount: String(sum) }); }
     return {
       id: value === null ? `${month}/no-unit` : `${month ?? `last-${of}-days`}/${grouping}/${value}`, month, days: month ? null : (of as Length), grouping, value, name: grouping === "unit" ? (Object.values(GROUPS).find((g) => g.id === value)?.name ?? null) : null,
       calls: sum("calls"), failed_calls: sum("failed_calls"), input_tokens: sum("input_tokens"), cached_tokens: sum("cached_tokens"), output_tokens: sum("output_tokens"), calls_without_tokens: sum("calls_without_tokens"), calls_without_price: sum("calls_without_price"),
-      costs: priced.length ? [{ currency: "USD", amount: String(priced.reduce((a, b) => a + b, 0)), list_price: true }] : [], calls_without_served_model: 0,
+      costs: [...costs.values()].map(({ sum: _, ...cost }) => cost), calls_without_served_model: 0,
     };
   };
   const over = !!month && !dateOfDay(today).startsWith(month);
-  return { complete: over, items: [...[...new Set(all.map((a) => a[grouping]))].sort().map((value) => item(value, all.filter((a) => a[grouping] === value))), ...(over && days.length ? [item(null, [took(["talking", "talker-large", "friends", 210, 890, 731, 24, [1.1, 0.11, 4.4], 0], 1.3)])] : [])] };
+  return { complete: over, items: [...[...new Set(all.map((a) => a[grouping]))].sort().map((value) => item(value, all.filter((a) => a[grouping] === value))), ...(over && days.length ? [item(null, [took(["talking", "talker-large", "friends", 210, 890, 731, 24, 0], 1.3, days[0]!)])] : [])] };
 }
 /** How her day goes: quiet at night, something at noon, most in the evening. */
 const CLOCK = [2, 1, 0, 0, 0, 0, 1, 3, 6, 7, 6, 8, 12, 9, 6, 5, 6, 8, 11, 15, 18, 17, 12, 6];

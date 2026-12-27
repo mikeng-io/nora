@@ -97,9 +97,10 @@ export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process 
 /** The setting that was changed, while this release still has it. */
 const useSetting = (id: string | null) => useQuery({ ...panel.settings, refetchOnMount: false, enabled: !!id }).data?.payload?.items.find((s) => s.id === id);
 /** A change by what was changed, called as its own page calls it. */
-export function ChangeLine({ of: { change, subject, group, name: said }, called: name = "Nora" }: { of: Changed; called?: string }) {
+export function ChangeLine({ of: { change, subject, group, name: said, after }, called: name = "Nora" }: { of: Changed; called?: string }) {
   const one = useSetting(change === "setting" ? subject : null);
   if (change === "version") return <>{p("change.version")}</>;
+  if (change === "price" && after === null) return <>{p("change.priceBack", { what: said ?? subject })}</>;
   const way = ["connected", "disconnected", "paused", "resumed"].includes(change) || change.startsWith("credential");
   const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? (said ?? platformName(subject)) : (said ?? subject);
   return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;

@@ -334,5 +334,6 @@ export const panel = {
     queryFn: () => read(api.GET("/v1/management/usage", { params: { query: { grouping, ...(typeof of === "string" ? { month: of } : { days: of }) } } })),
     /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }),
   }),
+  prices: queryOptions({ queryKey: ["managed", "panel", "prices"], queryFn: () => ask((s): Whole<Price> => s.prices()), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => counts(days) }),
 };

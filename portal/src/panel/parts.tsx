@@ -76,6 +76,8 @@ export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className=
 
 const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
 export const money = (amount: number, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency }).format(amount), MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l));
+/** What a million tokens cost. A price is a decimal number as text, and may be a small part of a cent. */
+export const rate = (amount: string, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(amount));
 const seconds = inLanguage((l) => new Intl.NumberFormat(l, { style: "unit", unit: "second", unitDisplay: "short", maximumFractionDigits: 1 }));
 const share = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent" }));
 /** A large number in a few digits: "2.4M". */

@@ -9,6 +9,7 @@ import { Box, Shown } from "./dash";
 import { DaysTaken } from "./DaysTaken";
 import { Choice, Cost, counted, Head, jobName, part, Sheet, tokensOf, told } from "./parts";
 import { WentTo } from "./Overview";
+import { Prices } from "./Price";
 import { monthsTo, spent } from "./used";
 import { p, pn } from "./words";
 
@@ -52,7 +53,7 @@ export function UsagePage() {
               <Shown read={inside} what={p("read.usage")} high={220}>{({ items: rows }) => <Sheet label={p("page.usage")} columns={columns(p(`use.split.${split}`), cost)} rows={ordered(rows, split).map((i) => ({ id: i.id, cells: [named(i), ...numbers(spent([i]))] }))} />}</Shown>
             </Box>
             {apart}
-            <p className="cp-price small soft">{p("use.priceNote")}</p>
+            <Prices />
           </div>
         );
       }}</Shown>

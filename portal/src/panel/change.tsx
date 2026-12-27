@@ -13,6 +13,8 @@ const WHY: Partial<Record<string, Word>> = {
 };
 /** How long it takes at most until what is written down is in force and can be read, as a rule. */
 const SETTLES_MS = 4_000;
+/** How long what was done waits at most to be said, until the page has read it: else what was there before would come back for a moment. */
+const READ_MS = 1_500;
 export type Refused = Told & { reason: string };
 
 /** Changes something of Nora's after fresh proof, says what she said against it, and reads all of it again whatever the answer was. `own` says a reason better where a page can, or takes it on itself with `null`.
@@ -22,25 +24,27 @@ export function useChange(own: (refused: Refused) => ReactNode | undefined = () 
   // Whoever leaves the page no longer asks after it. It is done or not all the same, and read anew when they come back.
   useEffect(() => () => left.current?.abort(), []);
   const ask = async (asked: Parameters<typeof change>[1], by?: string): Promise<Came | null> => {
-    let came: Came | null = null;
+    let came: Came | null = null, read = false;
+    const readAnew = () => client.invalidateQueries({ queryKey: ["managed"] });
     const { signal } = (left.current = new AbortController());
     setRefused(null);
     setStored(false);
     await act(async (person) => {
       came = await withProof(() => change(person, asked, { noted: () => setNoted(true), signal }, by));
       const { reason, payload, outcome } = came as Came;
+      if (outcome === "complete" && !reason) { read = true; await Promise.race([readAnew(), new Promise((go) => setTimeout(go, READ_MS))]); /* What was read is drawn a turn later. */ await new Promise((go) => setTimeout(go)); return came; }
       // It is written down and she finishes it herself, so there is nothing to be done again.
-      if (outcome === "incomplete" && by) { setStored(true); setTimeout(() => void client.invalidateQueries({ queryKey: ["managed"] }), SETTLES_MS); return { outcome: "complete" }; }
+      if (outcome === "incomplete" && by) { setStored(true); setTimeout(() => void readAnew(), SETTLES_MS); return { outcome: "complete" }; }
       if (!reason || (came.outcome !== "rejected" && reason !== "not_carried_out")) return came;
       // It is said to be shown as it is now, so that is read first.
-      if (reason === "stale_revision") await client.invalidateQueries({ queryKey: ["managed"] });
+      if (reason === "stale_revision") await readAnew();
       const said = own({ ...payload, reason });
       const text = said === undefined ? WHY[reason] && p(WHY[reason]) : said;
       if (text === undefined) return came;
       setRefused(text);
       // It is said here, and not once more in general words.
       return { outcome: "denied", reason: "left" };
-    }).finally(() => { setNoted(false); void client.invalidateQueries({ queryKey: ["managed"] }); });
+    }).finally(() => { setNoted(false); if (!read) void readAnew(); });
     return came;
   };
   const says = noted ? <p className="small cp-noted" role="status"><LoaderCircle className="i" aria-hidden="true" />{p("do.noted")}</p> : stored ? <p className="small soft" role="status">{p("do.finishing")}</p> : refused ? <p className="small danger" role="alert">{refused}</p> : failure;

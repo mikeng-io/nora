@@ -54,7 +54,10 @@
 .cp-dash > [data-size-of="4"] { grid-column: span 4; } .cp-dash > [data-size-of="6"] { grid-column: span 6; } .cp-dash > [data-size-of="8"] { grid-column: span 8; } .cp-dash > :is([data-size-of="12"], .cp-price, .cp-when, .cp-figures) { grid-column: 1 / -1; }
 .cp-dash [data-slot=card] h2 { font-size: 16px; line-height: 1.35; } .cp-dash [data-slot=card] { font-size: 15px; }
 .cp-dash [data-slot=card-content] { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.cp-price { max-width: 90ch; }
+.cp-price { max-width: 90ch; margin-top: 12px; }
+.cp-prices { display: grid; gap: 14px; margin-top: 32px; } .cp-prices > h3 { margin-top: 8px; font-size: 14px; font-weight: 600; } .cp-prices [role=radiogroup] { gap: 0; }
+.cp-way-of { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; min-height: 44px; cursor: pointer; } .cp-way-of > span:last-child { display: grid; gap: 2px; } .cp-way-of > [role=radio] { margin-top: 3px; } .cp-way-of[data-off] { cursor: default; color: var(--soft); }
+.cp-rates { display: grid; grid-template-columns: 6rem repeat(3, minmax(0, 1fr)); gap: 12px; padding-left: 28px; max-width: 640px; } .cp-rates > .cp-asks { width: auto; justify-items: stretch; align-content: start; }
 .cp-to { display: inline-flex; align-items: center; gap: 6px; } .cp-to .i { width: 15px; height: 15px; color: var(--soft); transition: translate .16s var(--in); } .cp-to:hover { text-decoration: underline; text-underline-offset: 4px; } .cp-to:hover .i { translate: 3px; }
 .cp-when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 28px; }
 /* The figures stand on the page itself, one beside the other with a line between. */
@@ -187,6 +190,7 @@
 @media (max-width: 639px) {
   .in.cp { padding-inline: 16px; }
 }
+@container (max-width: 560px) { .cp-rates { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-left: 0; } }
 @container (max-width: 900px) { .cp-one-way { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 900px) {
   .cp-row { grid-template-columns: 44px 20px minmax(0, 1fr) auto 18px; gap: 0 12px; padding-block: 8px; }

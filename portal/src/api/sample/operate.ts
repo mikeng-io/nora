@@ -4,6 +4,7 @@ import type { Asked } from "../panel";
 import { awaitAccount, claimAccount, putAside } from "./begin";
 import { ok } from "./common";
 import { beginConnecting, changeConnection } from "./connections";
+import { changePrice } from "./prices";
 import { addRoom, addUnit, changeResource, moveResource, removeResource, restoreResource } from "./registry";
 import { changeSetting } from "./settings";
 import { announce } from "./state";
@@ -16,6 +17,7 @@ const DOES: { [K in Asked["kind"]]?: (op: Extract<Op, { kind: K }>) => object } 
   accept_account: changeConnection, leave_connecting: changeConnection, pause_connection: changeConnection, resume_connection: changeConnection, disconnect: changeConnection,
   add_unit: addUnit, add_room: addRoom, add_space: addRoom, change_resource: changeResource, move_resource: moveResource, remove_resource: removeResource, restore_resource: restoreResource,
   put_aside_step: putAside, take_up_step: putAside, await_account: awaitAccount, claim_account: claimAccount,
+  set_price: changePrice, unset_price: changePrice,
 };
 export const ofPanel = (op: { kind: string }): op is Op => op.kind in DOES;
 
