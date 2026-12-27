@@ -40,8 +40,10 @@ becomes a method of the shell runtime.
   [source](../principles.md#one-check): work started in one room is found, resumed and read from
   another only where everybody there is among the first room's people.
 - **Each room has its own folder, and the computer enforces it.** A command, a session or a job
-  runs with the folders of those rooms alone whose work may be used where it was asked for, and
-  writes in its own room's. It cannot open another, so what it prints has no source but those.
+  runs with those folders alone whose work may be used where it was asked for, and it cannot open
+  another, so what it prints has no source but those. What it writes carries every room whose
+  folder it had open, and is kept apart from what carries fewer: a copy opens no further than
+  what it was copied from. A pass over the unit writes with all of the unit's rooms for its source.
   What is open in the browser belongs to the room it was opened for in the same way.
 - **A private DM has its own scope,** bound by its [direct room](../identity/direct-messages.md), and is never reachable
   from a group's computer.
@@ -53,8 +55,7 @@ becomes a method of the shell runtime.
   call, handle, file path, tab and process. The model never names a scope, an owner or an endpoint.
   An unknown, conflicting or revoked scope is unavailable, with no shared fallback.
 - **Sessions and files keep the room, actor and tag that started them.** The room is their source;
-  the actor and the tag are provenance and grant nothing. A result
-  carries every room whose folder was open to what made it.
+  the actor and the tag are provenance and grant nothing.
 - **Reassigning a room to another unit moves no workspace.** That is an explicit operator data move.
 
 ## Invariants
