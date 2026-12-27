@@ -46,7 +46,7 @@ function OnePass({ id }: { id: string }) {
   return (
     <>
       <Head title={called(row)} lede={parts([row.group.name ?? t("room.unnamed"), ...when(of.began_at)])}><Ended row={row} /></Head>
-      <div className="cp-one-way cp-deed">
+      <div className="cp-one-way">
         <div>
           {whole ? <><h2>{p("deed.order")}</h2><InOrder of={whole} /></> : read.isPending ? <Waiting what={p("read.order")} many={4} /> : <ReadNotice error={read.error} what={p("read.order")} />}
           <p className="small soft">{p("deed.never")}</p>

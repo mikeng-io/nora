@@ -49,6 +49,8 @@ test.each(["overview", "connections", "behaviour", "instance", "activity", "usag
   const { client } = await open(page, { places: (every) => (all ? every : every.filter((p) => p.id === "place-books" || p.parent === "place-books")) });
   const kept = () => client.getQueryCache().getAll().filter((x) => x.state.data !== undefined).map((x) => x.queryKey.slice(0, 3).join(" ")).filter((key) => key === "managed setup" || key.startsWith("managed panel"));
   expect(kept()).toContain("managed setup");
+  // One of a list, which has an address of its own.
+  if (page === "activity") { const { panel } = await import("../api/panel"); await client.prefetchQuery(panel.pass("0-0")); await client.prefetchQuery(panel.change("c1")); expect(kept()).toEqual(expect.arrayContaining(["managed panel pass", "managed panel change"])); }
   all = false;
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect(menu()).toEqual(["People", "Groups and rooms", "Health"]));
@@ -117,7 +119,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
   expect(main().textContent).toContain("Her settings can't be shown here yet.");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
-  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", [], () => null], ["connections", ["Her accounts and keys"], () => null]] as const) {
+  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", ["What the models cost"], () => null], ["connections", ["Her accounts and keys"], () => null]] as const) {
     await gone();
     await open(page, { real });
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);
