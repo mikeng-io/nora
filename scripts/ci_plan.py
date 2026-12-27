@@ -363,7 +363,7 @@ def _release_verdict(repo: Path, source: str) -> int:
         if sha == source:
             newest_ci = runs.get(ci_ledger.CI_WORKFLOW, {})
         elif newest_ci and runs.get(ci_ledger.CI_WORKFLOW, {}).get("conclusion") == "cancelled":
-            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It ran every job on this code and more, or its parent did.
+            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It, or its parent, ran every job on this.
         complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
         state = complete.get("state", "undecided")
         verdict = base_run_verdict(runs) if state == "executed" else {
