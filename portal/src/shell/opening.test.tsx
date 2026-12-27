@@ -49,7 +49,7 @@ async function open(...held: string[]) {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   return { cache: () => begun.mock.contexts.at(-1) as InstanceType<typeof QueryClient>, all: asked, asked: (what: string) => asked.filter((a) => a === what || a.split("?")[0] === what).length, letGo: (path: string) => act(async () => gates.get(path)!.go()) };
 }
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
 
 test("where people are, beside the page, is asked for once the page has what it shows, and who is asking only once", async () => {
   const { asked, letGo } = await open(THREADS);

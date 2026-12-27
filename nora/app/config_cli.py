@@ -14,6 +14,7 @@ import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
 from nora.config import Config, ConfigError, DreamerConfig, load
+from nora.config_settings import SETTINGS, held_in_database
 
 #: The tree the running service resolves its config file's relative folders in.
 _INSTALLED = Path(__file__).resolve().parents[2]
@@ -27,9 +28,9 @@ def _cli_error(message: str) -> Exception:
 
 
 def _load_config(args: argparse.Namespace) -> Config:
-    """Load the config for CLI use, without the deferred import cycle."""
+    """Load the file alone: these commands look at config.toml, never at the database."""
     try:
-        return load(Path(args.config), require_secrets=False)
+        return load(Path(args.config), require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         raise _cli_error(str(exc)) from exc
 
@@ -143,7 +144,7 @@ def _validate_candidate(path: Path, doc: tomlkit.container.Container) -> None:
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(tomlkit.dumps(doc))
-        load(tmp, require_secrets=False)
+        load(tmp, require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         raise _cli_error(f"change rejected: {exc}") from exc
     except OSError as exc:
@@ -173,6 +174,10 @@ def _cmd_set(args: argparse.Namespace) -> int:
     _load_config(args)
     path = Path(args.config)
     old_text, doc = _read_doc(path)
+    if args.key in SETTINGS and held_in_database(doc):
+        raise _cli_error(f"{args.key} is held in the database, and a second value here would stop "
+                         "the next start. `nora settings import` with a config.toml that names it "
+                         "stores the value")
 
     container, key = _navigate(doc, args.key)
     old = container.get(key)
@@ -194,7 +199,7 @@ def _cmd_set(args: argparse.Namespace) -> int:
 
     _atomic_write(path, tomlkit.dumps(doc))
     try:
-        load(path, require_secrets=False)
+        load(path, require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         # The file is invalid — restore the old bytes so a failed edit
         # never leaves the operator with a config the daemon refuses.
@@ -208,6 +213,9 @@ def _cmd_set(args: argparse.Namespace) -> int:
             f"{args.key}: {_render_display(old, secret=secret)} -> "
             f"{_render_display(value, secret=secret)}"
         )
+    if args.key == "settings.source" and held_in_database(doc):
+        print("before the restart: `nora settings compare` must print no difference. A setting "
+              "stored earlier and no longer in this file would count")
     print("restart to apply: docker compose up -d --force-recreate nora")
     return 0
 
@@ -226,7 +234,7 @@ def _cmd_unset(args: argparse.Namespace) -> int:
 
     _atomic_write(path, tomlkit.dumps(doc))
     try:
-        load(path, require_secrets=False)
+        load(path, require_secrets=False, reads_settings=False)
     except ConfigError as exc:
         _atomic_write(path, old_text)
         raise _cli_error(f"change rejected: invalid resulting config: {exc}") from exc
@@ -235,6 +243,9 @@ def _cmd_unset(args: argparse.Namespace) -> int:
         f"unset {args.key} "
         f"(was {_render_display(old, secret=_is_secret_env_key(args.key))})"
     )
+    if args.key in SETTINGS and held_in_database(doc):
+        print("taken out of the file alone: it is held in the database, and that value stays")
+        return 0
     print("restart to apply: docker compose up -d --force-recreate nora")
     return 0
 
@@ -244,7 +255,8 @@ def _check_instruction_folders(path: Path, cfg: Config) -> None:
     # A deploy validates a copy of the file outside the installed tree, so a folder also counts
     # where it would be with the file in its installed place.
     source = path.expanduser().read_bytes()
-    installed = load(_INSTALLED / path.name, require_secrets=False, source=source)
+    installed = load(_INSTALLED / path.name, require_secrets=False, source=source,
+                     reads_settings=False)
     for key, default, here, there in (
         ("[doctrine] dir", "nora/doctrine", cfg.doctrine.dir, installed.doctrine.dir),
         ("[dreamer] dir", DreamerConfig.model_fields["dir"].default,

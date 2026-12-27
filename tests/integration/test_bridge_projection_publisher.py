@@ -13,7 +13,6 @@ import http.server
 import json
 import os
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -21,6 +20,7 @@ import time
 from pathlib import Path
 
 from tests.builders import copy_example_config
+from tests.ports import lease_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -126,11 +126,6 @@ def _bridge_http(state: dict) -> tuple[http.server.ThreadingHTTPServer, str]:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server, f"http://127.0.0.1:{server.server_address[1]}"
 
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def _sources(root: Path, policy: str = _POLICY, identity: str = _IDENTITY) -> None:
@@ -274,7 +269,7 @@ def test_publisher_lives_and_updates_with_no_app(tmp_path: Path):
     copy_example_config(tmp_path)
     _sources(tmp_path)
     _enable_account(tmp_path)
-    health_port = _free_port()
+    health_port = lease_port()
     proc, target = _launch(tmp_path, health_port=health_port)
     try:
         _wait_live(health_port, proc=proc)
@@ -424,7 +419,7 @@ def test_discord_guild_scope_updates_while_app_absent(tmp_path: Path):
     server, base = _bridge_http(state)
     room_a = f"{GUILD}/{GCHAN_A}"
     room_b = f"{GUILD}/{GCHAN_B}"
-    health_port = _free_port()
+    health_port = lease_port()
 
     def directory_stale() -> bool:
         conn = http.client.HTTPConnection("127.0.0.1", health_port, timeout=5)

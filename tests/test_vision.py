@@ -769,21 +769,18 @@ def test_a_read_takes_at_most_the_share_of_what_is_left_of_the_turn():
 
 
 async def test_a_heartbeat_sized_turn_cuts_a_slow_read_short(mimo):
-    """Behaviourally, through `describe`: a read inside a turn with 0.5 s left
-    gives up at ~0.3 s although its own ceiling is 5 s, and says `timeout`."""
-    import time as _time
-
+    """Behaviourally, through `describe`: a read inside a turn with 0.5 s left gives up although
+    its own ceiling and the answer are an hour away, and says `timeout`."""
     from nora.domain.turn_deadline import turn_deadline
 
-    mimo.stall_seconds = 3.0
-    started = _time.monotonic()
-    with turn_deadline(0.5):
-        result = await _client(mimo, timeout_seconds=5.0).describe(
-            data=RED_PNG, media_type="image/png",
-        )
+    mimo.stall_seconds = 3600.0
+    async with asyncio.timeout(60):
+        with turn_deadline(0.5):
+            result = await _client(
+                mimo, timeout_seconds=3600.0, loop_timeout_seconds=36_000.0,
+            ).describe(data=RED_PNG, media_type="image/png")
     assert result.available is False
     assert result.reason == "timeout"
-    assert _time.monotonic() - started < 2.9, "before the stalled answer comes"
 
 
 async def test_describe_hands_its_window_count_to_the_ceiling(mimo, monkeypatch):

@@ -40,6 +40,13 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "pending_pass_stimulus": ("unit", "pass_id"),
     "graph_stimulus_claim": ("unit", "kind", "graph_id", "occurrence", "claimant"),
     "resource_channel_observation": ("guild_id", "channel_id"),
+    # 0226_registry_tables: groups, servers and rooms, their ids and their tools.
+    "resource": ("kind", "key"),
+    "unit": ("key",),
+    "space": ("key",),
+    "room": ("key",),
+    "platform_address": ("platform", "native_id"),
+    "tool_permit": ("resource_kind", "resource_key", "audience", "tool_server"),
     "managed_person": ("person_id",),
     "managed_account": ("account_id",),
     "managed_identifier": ("platform", "kind", "value"),
@@ -55,6 +62,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_link_request": ("request_id",),
     "managed_observation": ("service", "collection", "scope_kind", "scope_id"),
     "managed_scoped_name": ("person_id", "scope_kind", "scope_id"),
+    "setting": ("name",),
     "legacy_graph_arrival": ("unit", "message_id", "revision"),
     # Legacy graph truth and retained work participate in the existing as-of
     # history; the graph cutover renamed them legacy_* and created the Cognitive Graph's
@@ -335,6 +343,10 @@ NOT_RESTORED: dict[str, str] = {
     "bridge_action": "live action ledger; reservations belong to the running deployment",
     "compute_job_lease": "live process leases on open compute jobs; no restore holds one",
     "account_relink": "asked in the web app and carried out at once; no turn reads it",
+    # A version kept here would outlive the credential somebody replaced or removed.
+    "connection": "what the running Nora is connected to; a sandbox connects nothing",
+    "credential": "sealed credentials keep no history and are copied nowhere",
+    "credential_event": "who did what to a live credential; no turn reads it",
     "feature_change": "switches of the web app's own pages; no turn reads one",
     "room_name": "what the web app calls a room, read again from its platform; no turn reads it",
     "model_call": "what calls of models took, for the panel and deleted by age; no turn reads it",

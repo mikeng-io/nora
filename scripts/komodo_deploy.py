@@ -59,13 +59,16 @@ SOCIAL_PARTS = {
 }
 LIVE_CALL_EXTENSION = 'x-nora-live-call'
 # Each service whose settings and credentials the candidate image itself checks, where it runs.
+# FILE_ALONE becomes the argument that leaves the database out, on a host that keeps settings there:
+# a check has no network. Any other host's release may be older than the argument.
 CANDIDATE_CHECKS = (
-    ('nora', 'from nora.config import load; load(Path("/tmp/config.toml"))',
+    ('nora', 'from nora.config import load; load(Path("/tmp/config.toml")FILE_ALONE)',
      'credential-validation'),
     ('public-door', 'from nora.app.public_door_process import public_door_process; '
-     'public_door_process(Path("/tmp/config.toml"))', 'public-door-validation'),
+     'public_door_process(Path("/tmp/config.toml")FILE_ALONE)', 'public-door-validation'),
     ('call-host', 'from nora.app.call_host_process import CallHostProcess; from nora.config '
-     'import load; CallHostProcess(load(Path("/tmp/config.toml"), require_secrets=False), '
+     'import load; CallHostProcess(load(Path("/tmp/config.toml"), require_secrets=False'
+     'FILE_ALONE), '
      'host="127.0.0.1", port=0)', 'call-host-validation'),
 )
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
@@ -601,9 +604,12 @@ def validate_candidate(services: dict, images: dict, config_bytes: bytes,
              '-v', f'{config}:/tmp/config.toml:ro', '--entrypoint', '/app/.venv/bin/nora',
              images['nora'], 'config', 'validate', '--config', '/tmp/config.toml'],  # noqa: S108 -- container path
             stage='config-validation')
+        settings = tomllib.loads(config_bytes.decode()).get('settings', {})
+        alone = ', reads_settings=False' if settings.get('source') == 'database' else ''
         for service, check, stage in CANDIDATE_CHECKS:
             if service in images:
-                validate_credentials(services[service], config, check, stage)
+                validate_credentials(services[service], config,
+                                     check.replace('FILE_ALONE', alone), stage)
         for section in social:
             validate_social(section, services, config)
         # Derive grants from the exact copied config the candidate validated.

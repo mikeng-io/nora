@@ -23,6 +23,7 @@ from .app.link_notices import notice_sender
 from .app.management import mount_management
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
+from .app.settings_cli import add_settings_subcommands
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
@@ -412,6 +413,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command")
     cli.add_subcommands(subparsers, parent)
     cli.add_migrate_subcommand(subparsers, parent)
+    add_settings_subcommands(subparsers, parent)
     door = subparsers.add_parser(
         "public-door", parents=[parent],
         help="serve Nora's public API door on its own, as [api.public] says",

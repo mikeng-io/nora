@@ -59,6 +59,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -90,6 +91,7 @@ $q$, rows_query) INTO content;
 'document', concat_ws(E'\n',
 'forget'::text AS owner_kind,
 'hide'::text AS owner_kind,
+'instance'::text AS parent_kind,
 'origin_room', d.platform || ':' || d.conversation_id,
 'place_label', coalesce((
 'presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing'
@@ -99,6 +101,7 @@ $q$, rows_query) INTO content;
 'title', coalesce(p_object->>'title', ''),
 'ts', item->>'ts');
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
+'unit'::text AS parent_kind,
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
 (SELECT jsonb_agg(DISTINCT jsonb_build_array(unit, was)) FROM pairs
 (SELECT jsonb_agg(DISTINCT k) FROM (
@@ -157,6 +160,17 @@ $q$, rows_query) INTO content;
 ), 'unlabelled place')
 ), family(id) AS (
 ), touches(room, ts) AS (
+);
+);
+);
+);
+);
+);
+);
+);
+);
+);
+);
 );
 );
 );
@@ -510,7 +524,14 @@ ADD CONSTRAINT computer_exports_pkey PRIMARY KEY (id);
 ADD CONSTRAINT computer_sessions_pkey PRIMARY KEY (id);
 ADD CONSTRAINT computer_tasks_pkey PRIMARY KEY (id);
 ADD CONSTRAINT config_revision_pkey PRIMARY KEY (id);
+ADD CONSTRAINT connection_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id);
+ADD CONSTRAINT connection_pkey PRIMARY KEY (service);
 ADD CONSTRAINT consolidation_watermark_pkey PRIMARY KEY (consolidator_name, scope_id);
+ADD CONSTRAINT credential_connection_fkey FOREIGN KEY (service) REFERENCES public.connection(service);
+ADD CONSTRAINT credential_event_pkey PRIMARY KEY (id);
+ADD CONSTRAINT credential_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id);
+ADD CONSTRAINT credential_pkey PRIMARY KEY (service, name, state);
+ADD CONSTRAINT credential_version_key UNIQUE (service, name, operation_id);
 ADD CONSTRAINT culture_head_revision_id_fkey FOREIGN KEY (head_revision_id) REFERENCES public.culture_revision(id);
 ADD CONSTRAINT culture_pkey PRIMARY KEY (key);
 ADD CONSTRAINT culture_revision_pkey PRIMARY KEY (id);
@@ -788,6 +809,9 @@ ADD CONSTRAINT pk_notified_device_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_person_consent PRIMARY KEY (person_id, consent);
 ADD CONSTRAINT pk_place_operation PRIMARY KEY (actor, id);
 ADD CONSTRAINT pk_registry PRIMARY KEY (id, unit);
+ADD CONSTRAINT platform_address_pkey PRIMARY KEY (platform, native_id);
+ADD CONSTRAINT platform_address_room_fkey FOREIGN KEY (room_key, platform) REFERENCES public.room(key, platform);
+ADD CONSTRAINT platform_address_space_fkey FOREIGN KEY (space_key, platform) REFERENCES public.space(key, platform);
 ADD CONSTRAINT platform_object_state_pkey PRIMARY KEY (id);
 ADD CONSTRAINT platform_observation_delivered_fkey FOREIGN KEY (delivered_message_id) REFERENCES public.messages(id) ON DELETE SET NULL;
 ADD CONSTRAINT platform_observation_pkey PRIMARY KEY (id);
@@ -816,6 +840,8 @@ ADD CONSTRAINT reminders_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rendered_claim_pkey PRIMARY KEY (conversation_id, kind, row_key);
 ADD CONSTRAINT resource_channel_listing_pkey PRIMARY KEY (guild_id);
 ADD CONSTRAINT resource_channel_observation_pkey PRIMARY KEY (guild_id, channel_id);
+ADD CONSTRAINT resource_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id);
+ADD CONSTRAINT resource_pkey PRIMARY KEY (kind, key);
 ADD CONSTRAINT revision_blob_pkey PRIMARY KEY (sha256);
 ADD CONSTRAINT rollup_build_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rollup_colocation_pkey PRIMARY KEY (id);
@@ -827,12 +853,20 @@ ADD CONSTRAINT rollup_response_pkey PRIMARY KEY (id);
 ADD CONSTRAINT rollup_tie_pkey PRIMARY KEY (id);
 ADD CONSTRAINT room_exchange_pkey PRIMARY KEY (scope_id, act, participants);
 ADD CONSTRAINT room_hold_pkey PRIMARY KEY (room);
+ADD CONSTRAINT room_key_platform_key UNIQUE (key, platform);
 ADD CONSTRAINT room_lexeme_pkey PRIMARY KEY (scope_id, canonical_form, sense);
 ADD CONSTRAINT room_name_pkey PRIMARY KEY (platform, chat_id);
+ADD CONSTRAINT room_pkey PRIMARY KEY (key);
 ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
+ADD CONSTRAINT room_resource_fkey FOREIGN KEY (kind, key) REFERENCES public.resource(kind, key);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
+ADD CONSTRAINT room_space_fkey FOREIGN KEY (space_key, unit_key, platform) REFERENCES public.space(key, unit_key, platform) ON UPDATE CASCADE;
+ADD CONSTRAINT room_unit_fkey FOREIGN KEY (unit_key) REFERENCES public.unit(key);
+ADD CONSTRAINT room_unit_label_key UNIQUE (unit_key, label);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);
 ADD CONSTRAINT self_tension_pkey PRIMARY KEY (id);
+ADD CONSTRAINT setting_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id) ON DELETE RESTRICT;
+ADD CONSTRAINT setting_pkey PRIMARY KEY (name);
 ADD CONSTRAINT small_copy_pkey PRIMARY KEY (original_sha256);
 ADD CONSTRAINT social_item_count_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_item_pkey PRIMARY KEY (id);
@@ -841,6 +875,12 @@ ADD CONSTRAINT social_perception_pkey PRIMARY KEY (id);
 ADD CONSTRAINT social_poll_pkey PRIMARY KEY (id);
 ADD CONSTRAINT source_health_pkey PRIMARY KEY (id);
 ADD CONSTRAINT source_health_stretch_pkey PRIMARY KEY (id);
+ADD CONSTRAINT space_key_platform_key UNIQUE (key, platform);
+ADD CONSTRAINT space_key_unit_platform_key UNIQUE (key, unit_key, platform);
+ADD CONSTRAINT space_native_id_key UNIQUE (platform, native_id);
+ADD CONSTRAINT space_pkey PRIMARY KEY (key);
+ADD CONSTRAINT space_resource_fkey FOREIGN KEY (kind, key) REFERENCES public.resource(kind, key);
+ADD CONSTRAINT space_unit_fkey FOREIGN KEY (unit_key) REFERENCES public.unit(key);
 ADD CONSTRAINT standing_commitment_pkey PRIMARY KEY (id);
 ADD CONSTRAINT standing_commitment_revision_pkey PRIMARY KEY (id, revision);
 ADD CONSTRAINT standing_decision_pkey PRIMARY KEY (id);
@@ -857,8 +897,13 @@ ADD CONSTRAINT stimulus_retraction_pkey PRIMARY KEY (id);
 ADD CONSTRAINT tag_debounce_state_pkey PRIMARY KEY (platform, conversation_id);
 ADD CONSTRAINT tag_trace_pkey PRIMARY KEY (id);
 ADD CONSTRAINT tool_call_log_pkey PRIMARY KEY (id);
+ADD CONSTRAINT tool_permit_operation_fkey FOREIGN KEY (operation_id) REFERENCES public.managed_operation(operation_id);
+ADD CONSTRAINT tool_permit_pkey PRIMARY KEY (resource_kind, resource_key, audience, tool_server);
+ADD CONSTRAINT tool_permit_resource_fkey FOREIGN KEY (resource_kind, resource_key) REFERENCES public.resource(kind, key);
 ADD CONSTRAINT turn_verdict_pkey PRIMARY KEY (tag_id);
+ADD CONSTRAINT unit_pkey PRIMARY KEY (key);
 ADD CONSTRAINT unit_place_pkey PRIMARY KEY (id);
+ADD CONSTRAINT unit_resource_fkey FOREIGN KEY (kind, key) REFERENCES public.resource(kind, key);
 ADD CONSTRAINT uq_access_statement UNIQUE NULLS NOT DISTINCT (subject_id, action, resource_kind, resource_key, effect, source);
 ADD CONSTRAINT uq_activity_event_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT uq_activity_session_graph_replaces UNIQUE (replaces);
@@ -994,7 +1039,14 @@ ALTER TABLE ONLY public.computer_exports
 ALTER TABLE ONLY public.computer_sessions
 ALTER TABLE ONLY public.computer_tasks
 ALTER TABLE ONLY public.config_revision
+ALTER TABLE ONLY public.connection
+ALTER TABLE ONLY public.connection
 ALTER TABLE ONLY public.consolidation_watermark
+ALTER TABLE ONLY public.credential
+ALTER TABLE ONLY public.credential
+ALTER TABLE ONLY public.credential
+ALTER TABLE ONLY public.credential
+ALTER TABLE ONLY public.credential_event
 ALTER TABLE ONLY public.culture
 ALTER TABLE ONLY public.culture
 ALTER TABLE ONLY public.culture_revision
@@ -1249,6 +1301,9 @@ ALTER TABLE ONLY public.pending_pass_stimulus
 ALTER TABLE ONLY public.person_consent
 ALTER TABLE ONLY public.person_look
 ALTER TABLE ONLY public.place_operation
+ALTER TABLE ONLY public.platform_address
+ALTER TABLE ONLY public.platform_address
+ALTER TABLE ONLY public.platform_address
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
 ALTER TABLE ONLY public.platform_object_state
@@ -1306,6 +1361,8 @@ ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.registry
 ALTER TABLE ONLY public.reminders
 ALTER TABLE ONLY public.rendered_claim
+ALTER TABLE ONLY public.resource
+ALTER TABLE ONLY public.resource
 ALTER TABLE ONLY public.resource_channel_listing
 ALTER TABLE ONLY public.resource_channel_observation
 ALTER TABLE ONLY public.revision_blob
@@ -1335,6 +1392,12 @@ ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.rollup_tie
 ALTER TABLE ONLY public.rollup_tie
+ALTER TABLE ONLY public.room
+ALTER TABLE ONLY public.room
+ALTER TABLE ONLY public.room
+ALTER TABLE ONLY public.room
+ALTER TABLE ONLY public.room
+ALTER TABLE ONLY public.room
 ALTER TABLE ONLY public.room_exchange
 ALTER TABLE ONLY public.room_hold
 ALTER TABLE ONLY public.room_lexeme
@@ -1343,6 +1406,8 @@ ALTER TABLE ONLY public.room_portrait
 ALTER TABLE ONLY public.room_roster
 ALTER TABLE ONLY public.row_history
 ALTER TABLE ONLY public.self_tension
+ALTER TABLE ONLY public.setting
+ALTER TABLE ONLY public.setting
 ALTER TABLE ONLY public.small_copy
 ALTER TABLE ONLY public.social_item
 ALTER TABLE ONLY public.social_item
@@ -1363,6 +1428,12 @@ ALTER TABLE ONLY public.social_poll
 ALTER TABLE ONLY public.social_poll
 ALTER TABLE ONLY public.source_health
 ALTER TABLE ONLY public.source_health_stretch
+ALTER TABLE ONLY public.space
+ALTER TABLE ONLY public.space
+ALTER TABLE ONLY public.space
+ALTER TABLE ONLY public.space
+ALTER TABLE ONLY public.space
+ALTER TABLE ONLY public.space
 ALTER TABLE ONLY public.standing
 ALTER TABLE ONLY public.standing_commitment
 ALTER TABLE ONLY public.standing_commitment_revision
@@ -1384,7 +1455,12 @@ ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.tool_call_log
 ALTER TABLE ONLY public.tool_call_log
+ALTER TABLE ONLY public.tool_permit
+ALTER TABLE ONLY public.tool_permit
+ALTER TABLE ONLY public.tool_permit
 ALTER TABLE ONLY public.turn_verdict
+ALTER TABLE ONLY public.unit
+ALTER TABLE ONLY public.unit
 ALTER TABLE ONLY public.unit_place
 ALTER TABLE ONLY public.unit_place
 ALTER TABLE ONLY public.version_announcements
@@ -1409,6 +1485,7 @@ ALTER TABLE public.cognition_wake_outcome ALTER COLUMN id ADD GENERATED BY DEFAU
 ALTER TABLE public.comprehend_result ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.computer_events
 ALTER TABLE public.config_revision ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
+ALTER TABLE public.credential_event ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
 ALTER TABLE public.deploy_revision ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.dispute ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
 ALTER TABLE public.doctrine_revision ALTER COLUMN id ADD GENERATED BY DEFAULT AS IDENTITY (
@@ -1601,6 +1678,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1647,6 +1725,8 @@ BEGIN
 BEGIN
 BEGIN
 BEGIN
+BEGIN
+CACHE 1
 CACHE 1
 CACHE 1
 CACHE 1
@@ -1715,16 +1795,19 @@ CASE
 CASE
 CASE
 CASE
+CASE
 CASE TG_OP WHEN 'INSERT' THEN 'access_changed' ELSE 'content_changed' END, keys);
 CASE WHEN jsonb_typeof(data) = 'array' THEN data ELSE '[]'::jsonb END
 CASE WHEN length(p_object->>'content') > 1000
 CASE WHEN nora_graph_notice_shown(%3$L, n.state, n.exposure, %5$s)
 CASE WHEN nora_graph_notice_shown(%3$L, o.state, o.exposure, %4$s)
+COALESCE(room.space_key, room.unit_key) AS parent_key
 COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
 COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access methods';
 CONSTRAINT account_relink_platform_check CHECK ((platform = 'whatsapp'::text)),
 CONSTRAINT account_relink_sealed_check CHECK (((sealed IS NULL) OR (state = 'showing'::text))),
 CONSTRAINT account_relink_state_check CHECK ((state = ANY (ARRAY['asked'::text, 'showing'::text, 'joining'::text, 'linked'::text, 'other_number'::text, 'no_number'::text, 'working'::text, 'failed'::text, 'closed'::text])))
+CONSTRAINT chat_platform_check CHECK ((VALUE = ANY (ARRAY['signal'::text, 'discord'::text, 'whatsapp'::text, 'instagram'::text, 'telegram'::text])));
 CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
 CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
 CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'workspace'::text]))))),
@@ -2152,6 +2235,11 @@ CONSTRAINT ck_place_operation_actor CHECK ((length(actor) > 0)),
 CONSTRAINT ck_place_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_place_operation_kind CHECK ((kind = ANY (ARRAY['save_place'::text, 'rename_place'::text, 'remove_place'::text]))),
 CONSTRAINT ck_place_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL) AND (subject IS NOT NULL)) OR ((outcome = ANY (ARRAY['denied'::text, 'rejected'::text])) AND (reason IS NOT NULL) AND (reason = ANY (ARRAY['no_such_unit'::text, 'no_such_place'::text, 'name_taken'::text, 'not_yours'::text, 'stale_revision'::text])))))
+CONSTRAINT ck_platform_address_main CHECK (((use = 'room'::text) OR (NOT is_main))),
+CONSTRAINT ck_platform_address_native_id CHECK (((native_id <> ''::text) AND (native_id = btrim(native_id)))),
+CONSTRAINT ck_platform_address_room CHECK (((use = 'room'::text) = (room_key IS NOT NULL))),
+CONSTRAINT ck_platform_address_space CHECK (((use = 'room'::text) <> (space_key IS NOT NULL))),
+CONSTRAINT ck_platform_address_use CHECK ((use = ANY (ARRAY['room'::text, 'music'::text, 'excluded'::text])))
 CONSTRAINT ck_platform_object_state_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_platform_object_state_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_platform_object_state_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2276,6 +2364,11 @@ CONSTRAINT ck_reminders_recurrence CHECK ((((recurrence = 'none'::text) AND (rec
 CONSTRAINT ck_reminders_recurrence_interval CHECK ((recurrence_interval >= 1)),
 CONSTRAINT ck_reminders_recurrence_kind CHECK ((recurrence = ANY (ARRAY['none'::text, 'minutely'::text, 'hourly'::text, 'daily'::text, 'weekly'::text, 'monthly'::text, 'yearly'::text]))),
 CONSTRAINT ck_reminders_state CHECK ((state = ANY (ARRAY['pending'::text, 'firing'::text, 'done'::text, 'cancelled'::text, 'failed'::text])))
+CONSTRAINT ck_resource_instance CHECK (((kind <> 'instance'::text) OR (state = 'active'::text))),
+CONSTRAINT ck_resource_key CHECK (((key <> ''::text) AND (key = btrim(key)))),
+CONSTRAINT ck_resource_kind CHECK ((kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
+CONSTRAINT ck_resource_state CHECK ((state = ANY (ARRAY['active'::text, 'waiting'::text, 'retired'::text]))),
+CONSTRAINT ck_resource_waiting CHECK (((state <> 'waiting'::text) OR (kind = ANY (ARRAY['space'::text, 'room'::text]))))
 CONSTRAINT ck_rollup_build_status CHECK ((status = ANY (ARRAY['building'::text, 'current'::text, 'superseded'::text, 'abandoned'::text])))
 CONSTRAINT ck_rollup_colocation_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_rollup_colocation_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2327,11 +2420,17 @@ CONSTRAINT ck_rollup_tie_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoni
 CONSTRAINT ck_rollup_tie_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text]))),
 CONSTRAINT ck_rollup_tie_pair_order CHECK ((person_a < person_b)),
 CONSTRAINT ck_rollup_tie_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((replies_ab IS NOT NULL) AND (replies_ba IS NOT NULL) AND (mentions_ab IS NOT NULL) AND (mentions_ba IS NOT NULL) AND (reactions_ab IS NOT NULL) AND (reactions_ba IS NOT NULL) AND (colocation_ms IS NOT NULL))))
+CONSTRAINT ck_room_label CHECK ((btrim(label) <> ''::text)),
+CONSTRAINT ck_room_note CHECK (((btrim(note) <> ''::text) AND (length(note) <= 200))),
+CONSTRAINT ck_room_switches CHECK (((space_key IS NOT NULL) OR ((location IS NOT NULL) AND (ambient IS NOT NULL)))),
+CONSTRAINT ck_room_voice CHECK (((space_key IS NOT NULL) OR (NOT is_voice)))
 CONSTRAINT ck_self_tension_has_a_unit CHECK ((length(btrim(unit)) > 0)),
 CONSTRAINT ck_self_tension_names_its_writer CHECK ((length(btrim(established_by)) > 0)),
 CONSTRAINT ck_self_tension_quotes_the_law CHECK ((length(btrim(doctrine_text)) > 0)),
 CONSTRAINT ck_self_tension_says_what_it_would CHECK ((length(btrim(would_have_said)) > 0)),
 CONSTRAINT ck_self_tension_source CHECK ((source = ANY (ARRAY['lesson'::text, 'skill'::text])))
+CONSTRAINT ck_setting_name CHECK ((btrim(name) <> ''::text)),
+CONSTRAINT ck_setting_one_value CHECK ((num_nonnulls(text_value, number_value, flag_value) = 1))
 CONSTRAINT ck_small_copy_attempts CHECK ((attempts >= 0)),
 CONSTRAINT ck_small_copy_measured CHECK (((small_sha256 IS NULL) OR ((width > 0) AND (height > 0) AND (original_width > 0) AND (original_height > 0)))),
 CONSTRAINT ck_small_copy_names_its_bytes CHECK (((state = 'failed'::text) = (small_sha256 IS NULL))),
@@ -2379,6 +2478,8 @@ CONSTRAINT ck_social_poll_graph_state CHECK ((state = ANY (ARRAY['live'::text, '
 CONSTRAINT ck_social_poll_outcome CHECK ((outcome = ANY (ARRAY['unchanged'::text, 'story_due'::text, 'items_due'::text, 'partial'::text, 'count_fell'::text, 'read_ok'::text, 'halted'::text, 'backed_off'::text, 'error'::text, 'abandoned'::text, 'unavailable'::text]))),
 CONSTRAINT ck_social_poll_stage CHECK ((stage = ANY (ARRAY['probe'::text, 'story'::text, 'items'::text, 'item'::text, 'backfill'::text, 'relist'::text, 'recount'::text])))
 CONSTRAINT ck_source_health_event CHECK ((event = ANY (ARRAY['poll'::text, 'transition'::text])))
+CONSTRAINT ck_space_label CHECK ((btrim(label) <> ''::text)),
+CONSTRAINT ck_space_native_id CHECK (((native_id <> ''::text) AND (native_id = btrim(native_id))))
 CONSTRAINT ck_stimulus_due_tick CHECK ((NOT (due_tick IS DISTINCT FROM
 CONSTRAINT ck_stimulus_kind CHECK ((kind = ANY (ARRAY['message'::text, 'social'::text, 'play'::text, 'rollup'::text, 'time'::text, 'self'::text, 'observation'::text])))
 CONSTRAINT ck_tool_call_log_graph_basis CHECK ((basis = 'observed'::text)),
@@ -2388,6 +2489,10 @@ CONSTRAINT ck_tool_call_log_graph_inferred_detail CHECK (((basis = 'inferred'::t
 CONSTRAINT ck_tool_call_log_graph_kind CHECK ((kind = 'item'::text)),
 CONSTRAINT ck_tool_call_log_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_tool_call_log_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
+CONSTRAINT ck_tool_permit_audience CHECK ((audience = ANY (ARRAY['group'::text, 'private'::text]))),
+CONSTRAINT ck_tool_permit_place CHECK ((((audience = 'private'::text) AND (resource_kind = 'unit'::text)) OR ((audience = 'group'::text) AND (resource_kind = ANY (ARRAY['space'::text, 'room'::text]))))),
+CONSTRAINT ck_tool_permit_tool_server CHECK ((btrim(tool_server) <> ''::text))
+CONSTRAINT ck_unit_name CHECK ((btrim(name) <> ''::text))
 CONSTRAINT ck_unit_place_named CHECK (((length(unit) > 0) AND (length(name_key) > 0) AND (length(saved_by) > 0)))
 CONSTRAINT ck_version_announcements_state CHECK ((state = ANY (ARRAY['announcing'::text, 'done'::text, 'failed'::text])))
 CONSTRAINT ck_watch_result_graph_basis CHECK ((basis = 'observed'::text)),
@@ -2399,6 +2504,14 @@ CONSTRAINT ck_watch_result_graph_pair CHECK (((unit IS NULL) = (graph_id IS NULL
 CONSTRAINT ck_watch_result_graph_reasoning CHECK (((reasoning IS NULL) OR (reasoning = ANY (ARRAY['told'::text, 'deduced'::text, 'induced'::text, 'abduced'::text])))),
 CONSTRAINT ck_watch_result_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tombstoned'::text])))
 CONSTRAINT config_revision_file_check CHECK ((file = ANY (ARRAY['config.toml'::text, 'policy.toml'::text, 'identity.toml'::text, 'circles'::text])))
+CONSTRAINT connection_account_check CHECK ((btrim(account_key) <> ''::text)),
+CONSTRAINT connection_service_check CHECK ((btrim(service) <> ''::text)),
+CONSTRAINT connection_wanted_check CHECK ((wanted = ANY (ARRAY['on'::text, 'paused'::text])))
+CONSTRAINT credential_event_act_check CHECK ((act = ANY (ARRAY['give'::text, 'replace'::text, 'remove'::text, 'refuse'::text, 'open'::text, 'relock'::text]))),
+CONSTRAINT credential_event_failure_check CHECK ((failure = ANY (ARRAY['waiting'::text, 'already_given'::text, 'master_key'::text, 'seal'::text]))),
+CONSTRAINT credential_event_who_check CHECK ((num_nonnulls(person_id, process) = 1))
+CONSTRAINT credential_name_check CHECK ((btrim(name) <> ''::text)),
+CONSTRAINT credential_state_check CHECK ((state = ANY (ARRAY['candidate'::text, 'active'::text])))
 CONSTRAINT culture_has_a_key_check CHECK ((length(btrim(key)) > 0))
 CONSTRAINT culture_revision_body_fits_the_ceiling_check CHECK ((length(body) <= 32000)),
 CONSTRAINT culture_revision_confidence_is_a_level_check CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2567,6 +2680,7 @@ CONSTRAINT turn_verdict_grounded_has_no_unsupported_check CHECK ((NOT (grounded 
 CONSTRAINT turn_verdict_unsupported_fits_the_list_check CHECK ((cardinality(unsupported) <= 10))
 CONTINUE WHEN octet_length(first) + octet_length(piece) >= room;
 CREATE CONSTRAINT TRIGGER graph_route_compatible_insert AFTER INSERT ON public.registry DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((new.table_name IS NULL)) EXECUTE FUNCTION public.nora_graph_route_compatible_insert();
+CREATE DOMAIN public.chat_platform AS text
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 CREATE FUNCTION public.computer_events_refuse_change() RETURNS trigger
@@ -2575,6 +2689,7 @@ CREATE FUNCTION public.extraction_retire(source integer) RETURNS void
 CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
 CREATE FUNCTION public.nora_aggregate_unavailable(p_unit text, p_family text, p_native text) RETURNS boolean
 CREATE FUNCTION public.nora_attachment_digests(p_media text) RETURNS SETOF text
+CREATE FUNCTION public.nora_credential_event_refuse_change() RETURNS trigger
 CREATE FUNCTION public.nora_deed_revoked(p_unit text, p_started text, p_intention text, p_items jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_document_anchor(dest text) RETURNS public.nora_act_outcome
 CREATE FUNCTION public.nora_document_image(p_unit text, p_id text) RETURNS jsonb
@@ -2660,6 +2775,7 @@ CREATE INDEX idx_computer_exports_room ON public.computer_exports USING btree (c
 CREATE INDEX idx_computer_sessions_room ON public.computer_sessions USING btree (conversation_id, last_activity_at);
 CREATE INDEX idx_computer_tasks_scope_open ON public.computer_tasks USING btree (scope, created_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]));
 CREATE INDEX idx_config_revision_file_loaded ON public.config_revision USING btree (file, loaded_at);
+CREATE INDEX idx_credential_event_place ON public.credential_event USING btree (service, name, id);
 CREATE INDEX idx_culture_revision_key_written ON public.culture_revision USING btree (culture_key, written_at DESC, id DESC);
 CREATE INDEX idx_decision_log_conv_ts ON public.decision_log USING btree (conversation_id, ts DESC, id DESC);
 CREATE INDEX idx_decision_log_unit_ts ON public.decision_log USING btree (unit, ts DESC, id DESC);
@@ -2927,7 +3043,10 @@ CREATE TABLE public.computer_exports (
 CREATE TABLE public.computer_sessions (
 CREATE TABLE public.computer_tasks (
 CREATE TABLE public.config_revision (
+CREATE TABLE public.connection (
 CREATE TABLE public.consolidation_watermark (
+CREATE TABLE public.credential (
+CREATE TABLE public.credential_event (
 CREATE TABLE public.culture (
 CREATE TABLE public.culture_revision (
 CREATE TABLE public.decision_log (
@@ -3048,6 +3167,7 @@ CREATE TABLE public.pending_pass_stimulus (
 CREATE TABLE public.person_consent (
 CREATE TABLE public.person_look (
 CREATE TABLE public.place_operation (
+CREATE TABLE public.platform_address (
 CREATE TABLE public.platform_object_state (
 CREATE TABLE public.platform_observation (
 CREATE TABLE public.portal_open (
@@ -3069,6 +3189,7 @@ CREATE TABLE public.reasoning_strip_log (
 CREATE TABLE public.registry (
 CREATE TABLE public.reminders (
 CREATE TABLE public.rendered_claim (
+CREATE TABLE public.resource (
 CREATE TABLE public.resource_channel_listing (
 CREATE TABLE public.resource_channel_observation (
 CREATE TABLE public.revision_blob (
@@ -3080,6 +3201,7 @@ CREATE TABLE public.rollup_fold_state (
 CREATE TABLE public.rollup_outing (
 CREATE TABLE public.rollup_response (
 CREATE TABLE public.rollup_tie (
+CREATE TABLE public.room (
 CREATE TABLE public.room_exchange (
 CREATE TABLE public.room_hold (
 CREATE TABLE public.room_lexeme (
@@ -3088,6 +3210,7 @@ CREATE TABLE public.room_portrait (
 CREATE TABLE public.room_roster (
 CREATE TABLE public.row_history (
 CREATE TABLE public.self_tension (
+CREATE TABLE public.setting (
 CREATE TABLE public.small_copy (
 CREATE TABLE public.social_item (
 CREATE TABLE public.social_item_count (
@@ -3096,6 +3219,7 @@ CREATE TABLE public.social_perception (
 CREATE TABLE public.social_poll (
 CREATE TABLE public.source_health (
 CREATE TABLE public.source_health_stretch (
+CREATE TABLE public.space (
 CREATE TABLE public.standing (
 CREATE TABLE public.standing_commitment (
 CREATE TABLE public.standing_commitment_revision (
@@ -3112,7 +3236,9 @@ CREATE TABLE public.stimulus_retraction (
 CREATE TABLE public.tag_debounce_state (
 CREATE TABLE public.tag_trace (
 CREATE TABLE public.tool_call_log (
+CREATE TABLE public.tool_permit (
 CREATE TABLE public.turn_verdict (
+CREATE TABLE public.unit (
 CREATE TABLE public.unit_place (
 CREATE TABLE public.version_announcements (
 CREATE TABLE public.video_readings (
@@ -3122,6 +3248,7 @@ CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.com
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_exports_append_only BEFORE DELETE OR UPDATE ON public.computer_exports FOR EACH ROW EXECUTE FUNCTION public.computer_exports_refuse_change();
 CREATE TRIGGER computer_exports_no_truncate BEFORE TRUNCATE ON public.computer_exports FOR EACH STATEMENT EXECUTE FUNCTION public.computer_exports_refuse_change();
+CREATE TRIGGER credential_event_append_only BEFORE DELETE OR UPDATE OR TRUNCATE ON public.credential_event FOR EACH STATEMENT EXECUTE FUNCTION public.nora_credential_event_refuse_change();
 CREATE TRIGGER document_search AFTER INSERT ON public.document_revision FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
 CREATE TRIGGER document_search AFTER INSERT ON public.document_state FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
 CREATE TRIGGER document_search AFTER INSERT ON public.nora_act_outcome FOR EACH ROW WHEN (((new.verdict = 'done'::text) AND (new.graph_id IS NOT NULL))) EXECUTE FUNCTION public.nora_document_sync();
@@ -3234,6 +3361,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.note 
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.note_candidate FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.notebook_entry FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.pending_pass_stimulus FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('unit', 'pass_id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platform_address FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'native_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platform_object_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.platform_observation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.presence_corridors FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -3248,6 +3376,7 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.prese
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.profile FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.registry FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id', 'unit');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.reminders FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.resource FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('kind', 'key');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.resource_channel_observation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('guild_id', 'channel_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_build FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_colocation FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -3257,10 +3386,13 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollu
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_outing FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_response FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.rollup_tie FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.room FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.setting FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('name');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_item FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_item_count FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_item_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.social_poll FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.space FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.standing FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.standing_commitment FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.standing_decision FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
@@ -3268,6 +3400,8 @@ CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.stand
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.sticker_index FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'fetch_token');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tag_debounce_state FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tool_call_log FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.tool_permit FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('resource_kind', 'resource_key', 'audience', 'tool_server');
+CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.unit FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('key');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.unit_place FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.version_announcements FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('version', 'platform', 'conversation_id');
 CREATE TRIGGER nora_row_history AFTER INSERT OR DELETE OR UPDATE ON public.video_readings FOR EACH ROW EXECUTE FUNCTION public.nora_row_history('sha256', 'provider', 'model', 'chunk_seconds', 'chunk_max', 'reading_digest');
@@ -3332,6 +3466,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.note FOR EACH
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.note_candidate FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.notebook_entry FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.pending_pass_stimulus FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_address FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_object_state FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.platform_observation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_corridors FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3346,6 +3481,7 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.presence_trip
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.profile FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.registry FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.reminders FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.resource FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.resource_channel_observation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_build FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_colocation FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3355,6 +3491,9 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_fold_s
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_outing FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_response FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.rollup_tie FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.room FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.setting FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.space FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing_commitment FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing_decision FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3362,6 +3501,8 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.standing_thre
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.sticker_index FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tag_debounce_state FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tool_call_log FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.tool_permit FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
+CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.unit FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.unit_place FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.version_announcements FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.video_readings FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
@@ -3377,8 +3518,14 @@ CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_p
 CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_places FOR EACH ROW WHEN (((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_stays FOR EACH ROW WHEN (((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_presence_hidden AFTER UPDATE OF state ON public.presence_trips FOR EACH ROW WHEN (((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
+CREATE UNIQUE INDEX address_one_main ON public.platform_address USING btree (room_key) WHERE is_main;
+CREATE UNIQUE INDEX address_one_music ON public.platform_address USING btree (space_key) WHERE (use = 'music'::text);
 CREATE UNIQUE INDEX idx_bridge_event_stream ON public.bridge_event USING btree (stream, stream_id);
 CREATE UNIQUE INDEX note_candidate_create_anchor_key ON public.note_candidate USING btree (unit, anchor_date, anchor_entity_ids, lower(btrim(title))) WHERE (kind = 'create'::text);
+CREATE UNIQUE INDEX resource_one_instance ON public.resource USING btree (kind) WHERE (kind = 'instance'::text);
+CREATE UNIQUE INDEX room_one_home ON public.room USING btree (unit_key) WHERE is_home;
+CREATE UNIQUE INDEX room_one_voice ON public.room USING btree (space_key) WHERE is_voice;
+CREATE UNIQUE INDEX unit_one_primary ON public.unit USING btree (is_primary) WHERE is_primary;
 CREATE UNIQUE INDEX uq_activity_event_graph ON public.activity_event USING btree (unit, graph_id);
 CREATE UNIQUE INDEX uq_activity_session_graph ON public.activity_session USING btree (unit, graph_id);
 CREATE UNIQUE INDEX uq_cognition_wake_outcome_wake ON public.cognition_wake_outcome USING btree (wake_id);
@@ -3408,6 +3555,7 @@ CREATE UNIQUE INDEX uq_stimulus_rollup_ref ON public.stimulus USING btree (unit,
 CREATE UNIQUE INDEX uq_stimulus_social_ref ON public.stimulus USING btree (unit, ref) WHERE (kind = 'social'::text);
 CREATE UNIQUE INDEX uq_stimulus_time_ref ON public.stimulus USING btree (unit, ref) WHERE (kind = 'time'::text);
 CREATE VIEW public.graph_media_revocation_candidates AS
+CREATE VIEW public.resource_tree AS
 CROSS JOIN LATERAL jsonb_array_elements(
 CROSS JOIN LATERAL jsonb_path_query(
 CROSS JOIN LATERAL nora_attachment_digests(h.image->>'media_json') AS digest
@@ -3463,6 +3611,7 @@ ELSE
 ELSE
 ELSE ''
 ELSE '(SELECT * FROM old_rows LIMIT 10000) UNION ALL '
+ELSE 'space'::text
 ELSE ((due_ms / 60000) +
 ELSE ((prediction IS NULL) AND (prediction_observable IS NULL) AND (prediction_window_end IS NULL))
 ELSE (grade IS NULL)
@@ -3511,8 +3660,11 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
+END AS parent_kind,
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3603,6 +3755,7 @@ END;
 ERRCODE = 'check_violation';
 ERRCODE = 'insufficient_privilege';
 ERRCODE = 'insufficient_privilege';
+ERRCODE = 'insufficient_privilege';
 EXECUTE format(
 EXECUTE format(
 EXECUTE format($q$
@@ -3635,6 +3788,7 @@ FROM (SELECT o.unit, unnest(o.targets) AS id FROM old_rows o
 FROM (SELECT pg_advisory_xact_lock_shared(781507, 0)) AS every_item
 FROM (public.forget_request f
 FROM (public.messages m
+FROM (public.unit u
 FROM claim c WHERE c.unit = e.unit AND c.id = e.src_id
 FROM generate_series(1, length(ref) - 63) AS pos
 FROM graph_exchange e CROSS JOIN LATERAL
@@ -3654,6 +3808,8 @@ FROM presence_place_rhythm a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_stays a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_stays s
 FROM presence_trips a JOIN rollup_build b ON b.id = a.build_id
+FROM public.room;
+FROM public.space
 FROM rollup_colocation a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_daybook a JOIN rollup_build b ON b.id = a.build_id
 FROM rollup_daybook a JOIN rollup_build b ON b.id = a.build_id
@@ -3701,6 +3857,7 @@ IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'INSERT' THEN
 IF TG_OP = 'INSERT' THEN RETURN NULL; END IF;
+IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'UPDATE' AND new_image = old_image THEN
@@ -3815,6 +3972,7 @@ INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
 INCREMENT BY 1
+INCREMENT BY 1
 INSERT INTO graph_aggregate_revocation
 INSERT INTO graph_aggregate_revocation
 INSERT INTO graph_aggregate_revocation
@@ -3844,6 +4002,8 @@ JOIN message_delete d ON d.message_id = p.id
 JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
+JOIN public.resource r ON ((r.kind = 'instance'::text)))
+LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
@@ -3919,6 +4079,7 @@ LOOP
 LOOP
 MESSAGE = 'computer_events is append-only: ' || TG_OP || ' refused',
 MESSAGE = 'computer_exports is append-only: ' || TG_OP || ' refused',
+MESSAGE = 'credential_event is append-only: ' || TG_OP || ' refused',
 NEW.embedding_prefix := subvector(NEW.embedding, 1, 256)::halfvec(256);
 NEW.lineage_room := nora_graph_lineage_room(NEW.lineage);
 NEW.state := 'hidden';
@@ -3986,6 +4147,8 @@ NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
 NO MAXVALUE
+NO MAXVALUE
+NO MINVALUE
 NO MINVALUE
 NO MINVALUE
 NO MINVALUE
@@ -4128,12 +4291,14 @@ PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING
+RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
+RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
@@ -4183,6 +4348,9 @@ RETURNING id
 RETURNING s.from_ms, s.until_ms
 SELECT
 SELECT '', 'rollup_build', id::text, id, p_at, false FROM rollup_build
+SELECT 'room'::text AS kind,
+SELECT 'space'::text AS kind,
+SELECT 'unit'::text AS kind,
 SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
 SELECT * INTO newest FROM source_health_stretch s
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
@@ -4299,6 +4467,7 @@ SEQUENCE NAME public.cognition_wake_id_seq
 SEQUENCE NAME public.cognition_wake_outcome_id_seq
 SEQUENCE NAME public.comprehend_result_id_seq
 SEQUENCE NAME public.config_revision_id_seq
+SEQUENCE NAME public.credential_event_id_seq
 SEQUENCE NAME public.deploy_revision_id_seq
 SEQUENCE NAME public.dispute_id_seq
 SEQUENCE NAME public.doctrine_revision_id_seq
@@ -4413,6 +4582,7 @@ START WITH 1
 START WITH 1
 START WITH 1
 START WITH 1
+START WITH 1
 THEN '],"kind":"access_changed"}' ELSE ']}' END;
 THEN entry->>2
 THEN graph_search.embed_attempts ELSE 0 END,
@@ -4436,6 +4606,8 @@ THEN p_media::jsonb END AS data
 UNION
 UNION
 UNION
+UNION ALL
+UNION ALL
 UNION ALL
 UNION ALL
 UNION ALL
@@ -4491,6 +4663,7 @@ WHEN ((part = 'grade'::text) AND (state <> 'tombstoned'::text)) THEN ((grade IS 
 WHEN (due_ms IS NULL) THEN NULL::bigint
 WHEN (mod(due_ms, (60000)::bigint) > 0) THEN 1
 WHEN (mode = 'abduced'::text) THEN ((prediction IS NOT NULL) AND (prediction_observable IS NOT NULL) AND (prediction_window_end IS NOT NULL))
+WHEN (room.space_key IS NULL) THEN 'unit'::text
 WHEN CASE WHEN jsonb_typeof(entry) = 'array'
 WHEN p_image->>'hidden_at' IS NULL
 WHERE ((m.unit IS NOT NULL) AND ((m.hidden_at IS NOT NULL) OR (m.state = 'hidden'::text)))
@@ -4595,8 +4768,10 @@ account_key text NOT NULL,
 account_key text NOT NULL,
 account_key text NOT NULL,
 account_key text NOT NULL,
+account_key text,
 account_proof jsonb,
 accuracy_m double precision,
+act text NOT NULL,
 act text NOT NULL,
 act text NOT NULL,
 act_id text NOT NULL,
@@ -4641,7 +4816,10 @@ agenda jsonb NOT NULL,
 aliases text[] DEFAULT '{}'::text[] CONSTRAINT entity_aliases_not_null NOT NULL,
 aliases text[] DEFAULT '{}'::text[] NOT NULL,
 aliases text[],
+allowed boolean NOT NULL,
 alt_text text,
+ambient boolean DEFAULT false NOT NULL,
+ambient boolean,
 anchor := nora_document_anchor(dest);
 anchor nora_act_outcome;
 anchor_date integer,
@@ -4761,6 +4939,7 @@ attempts integer DEFAULT 1 NOT NULL,
 attribute text,
 attribute text,
 attributes jsonb DEFAULT '{}'::jsonb CONSTRAINT entity_attributes_not_null NOT NULL,
+audience text NOT NULL,
 author text NOT NULL,
 author text NOT NULL,
 author text NOT NULL,
@@ -4891,6 +5070,7 @@ canonical_form text NOT NULL,
 canonical_name text NOT NULL,
 caption text,
 category text
+category text,
 cause text DEFAULT 'infra'::text NOT NULL,
 challenge_id uuid NOT NULL,
 challenge_id uuid NOT NULL,
@@ -5403,6 +5583,7 @@ fact_key text,
 fact_value jsonb,
 failed_at timestamp with time zone,
 failing_since timestamp with time zone,
+failure text,
 failure_reason text,
 failure_stage text,
 family text NOT NULL,
@@ -5435,6 +5616,7 @@ first_seen_ts bigint NOT NULL,
 first_ts bigint NOT NULL,
 fix_count integer,
 fix_count integer,
+flag_value boolean,
 fold_count integer DEFAULT 0 NOT NULL,
 fold_count integer NOT NULL,
 follows integer DEFAULT 0,
@@ -5546,6 +5728,7 @@ i_owe text,
 id bigint CONSTRAINT graph_refusal_id_not_null NOT NULL,
 id bigint CONSTRAINT relation_evidence_id_not_null NOT NULL,
 id bigint CONSTRAINT signal_id_not_null NOT NULL,
+id bigint NOT NULL,
 id bigint NOT NULL,
 id bigint NOT NULL,
 id bigint NOT NULL,
@@ -5761,8 +5944,12 @@ intention_id text NOT NULL,
 intention_id text NOT NULL,
 intention_id text,
 is_driving integer,
+is_home boolean DEFAULT false NOT NULL,
+is_main boolean DEFAULT false NOT NULL,
 is_nora integer DEFAULT 0 NOT NULL,
+is_primary boolean DEFAULT false NOT NULL,
 is_source boolean DEFAULT true NOT NULL,
+is_voice boolean DEFAULT false NOT NULL,
 iso_week text NOT NULL,
 issued_at timestamp with time zone NOT NULL,
 item := jsonb_build_object('platform', parent->>'platform',
@@ -5778,6 +5965,10 @@ items_posted integer,
 job text NOT NULL,
 job_id uuid NOT NULL,
 jsonb_build_array(p_unit, p_id)::text, 781507
+key text NOT NULL,
+key text NOT NULL,
+key text NOT NULL,
+key text NOT NULL,
 key text NOT NULL,
 key text NOT NULL,
 key text NOT NULL,
@@ -5833,6 +6024,10 @@ kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'item'::text NOT NULL,
 kind text DEFAULT 'miss'::text NOT NULL,
 kind text DEFAULT 'reminder'::text NOT NULL,
+kind text GENERATED ALWAYS AS ('room'::text) STORED NOT NULL,
+kind text GENERATED ALWAYS AS ('space'::text) STORED NOT NULL,
+kind text GENERATED ALWAYS AS ('unit'::text) STORED NOT NULL,
+kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
 kind text NOT NULL,
@@ -5864,6 +6059,8 @@ kind text NOT NULL,
 known text,
 kratos_identity_id text,
 label text NOT NULL,
+label text,
+label text,
 label text,
 label text,
 last_activity_at timestamp with time zone NOT NULL,
@@ -5995,6 +6192,7 @@ lineage jsonb DEFAULT '{}'::jsonb NOT NULL,
 lineage jsonb,
 lineage_room text,
 listed_at timestamp with time zone NOT NULL
+listed_at timestamp with time zone,
 lng double precision NOT NULL,
 lng double precision NOT NULL,
 lng double precision,
@@ -6007,6 +6205,8 @@ loaded_at timestamp with time zone NOT NULL,
 loaded_at timestamp with time zone NOT NULL,
 local_date text NOT NULL,
 location boolean DEFAULT false NOT NULL,
+location boolean DEFAULT false NOT NULL,
+location boolean,
 location text,
 locator text NOT NULL,
 logical_now_ms bigint NOT NULL,
@@ -6020,6 +6220,7 @@ made_at bigint NOT NULL,
 made_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 made_at timestamp with time zone NOT NULL,
 manifest_status text NOT NULL,
+master_key_id text NOT NULL,
 matcher text NOT NULL,
 mean_arrival_minute double precision,
 mean_departure_minute double precision,
@@ -6145,11 +6346,19 @@ name text CONSTRAINT entity_name_not_null NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
 name text NOT NULL,
+name text NOT NULL,
+name text NOT NULL,
+name text NOT NULL,
+name text,
+name text,
+name text,
 name text,
 name text,
 name_key text NOT NULL,
 named_persons text[] DEFAULT '{}'::text[],
 narrative text NOT NULL,
+native_id text NOT NULL,
+native_id text NOT NULL,
 native_key text NOT NULL,
 needs_answer boolean DEFAULT false NOT NULL,
 network text NOT NULL,
@@ -6180,6 +6389,7 @@ nora_graph_search_project(
 not_before timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 note text,
 note text,
+note text,
 note_id text,
 note_id text,
 note_id text,
@@ -6194,6 +6404,7 @@ now_playing_title text,
 nullif(current_setting('nora.graph_notices_' || p_kind, true), ''), ','), '{}')
 nullif(p_object->'provenance'->>'media_caveat', '') AS caveat
 number bigint NOT NULL,
+number_value numeric,
 object text NOT NULL,
 object_entity_id uuid,
 object_literal text NOT NULL,
@@ -6334,6 +6545,11 @@ opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
 opened_at bigint NOT NULL,
 operation text NOT NULL,
+operation_id text NOT NULL,
+operation_id text NOT NULL,
+operation_id text NOT NULL,
+operation_id text NOT NULL,
+operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
 operation_id text NOT NULL,
@@ -6604,6 +6820,7 @@ person_id text,
 person_id text,
 person_id text,
 person_id text,
+person_id text,
 persons text[] DEFAULT '{}'::text[] CONSTRAINT relation_persons_not_null NOT NULL,
 persons text[] DEFAULT '{}'::text[] NOT NULL,
 persons text[] NOT NULL,
@@ -6622,6 +6839,9 @@ place_id text NOT NULL,
 place_label text,
 place_label text,
 places jsonb,
+platform public.chat_platform NOT NULL,
+platform public.chat_platform NOT NULL,
+platform public.chat_platform NOT NULL,
 platform text DEFAULT ''::text NOT NULL,
 platform text DEFAULT ''::text NOT NULL,
 platform text NOT NULL,
@@ -6683,8 +6903,10 @@ prediction_window_end bigint,
 premise_fact_id uuid NOT NULL,
 previous := OLD.targets;
 previous text[];
+proactive boolean DEFAULT false NOT NULL,
 proactive boolean NOT NULL,
 probe text,
+process text,
 profile_key text NOT NULL,
 profile_key text NOT NULL,
 projected_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -6703,6 +6925,7 @@ queued_at timestamp with time zone DEFAULT now() CONSTRAINT graph_arrival_queued
 queued_at timestamp with time zone DEFAULT now() NOT NULL,
 queued_ms bigint NOT NULL,
 quoted_ts bigint,
+r.key AS parent_key
 r.title,
 radius_m double precision NOT NULL,
 radius_m double precision,
@@ -6876,6 +7099,7 @@ recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+recorded_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 recorded_at timestamp with time zone DEFAULT now() NOT NULL
 recorded_at timestamp with time zone DEFAULT now() NOT NULL
 recorded_at timestamp with time zone DEFAULT now() NOT NULL,
@@ -6971,6 +7195,8 @@ requester_person_id text,
 requirements jsonb DEFAULT '{}'::jsonb NOT NULL,
 resolved_at timestamp with time zone DEFAULT now() NOT NULL,
 resource_key text NOT NULL,
+resource_key text NOT NULL,
+resource_kind text NOT NULL,
 resource_kind text NOT NULL,
 responded_at timestamp with time zone NOT NULL,
 responders text[] DEFAULT '{}'::text[],
@@ -7306,7 +7532,9 @@ room constant integer := 7900 - octet_length(head) - octet_length(tail) - 1;
 room text CONSTRAINT graph_arrival_room_not_null NOT NULL,
 room text NOT NULL,
 room text,
+room.key,
 room_key text DEFAULT ''::text NOT NULL,
+room_key text,
 rooms jsonb,
 row record;
 row_key jsonb NOT NULL,
@@ -7352,6 +7580,8 @@ scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 scope_kind text NOT NULL,
 sealed text,
+sealed_data_key bytea NOT NULL,
+sealed_value bytea NOT NULL,
 seconds double precision,
 seconds integer NOT NULL,
 seen_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
@@ -7377,6 +7607,9 @@ sequence jsonb,
 series_anchor_at timestamp with time zone,
 series_id uuid,
 served_model text,
+service text NOT NULL,
+service text NOT NULL,
+service text NOT NULL,
 service text NOT NULL,
 session_id bigint NOT NULL,
 session_id bigint NOT NULL,
@@ -7485,6 +7718,10 @@ source_revision text,
 source_state jsonb,
 source_state text CONSTRAINT social_item_state_state_not_null NOT NULL,
 source_url text,
+space.key,
+space.unit_key AS parent_key
+space_key text,
+space_key text,
 span text,
 span_id text NOT NULL,
 spans jsonb NOT NULL,
@@ -7510,8 +7747,10 @@ started_ts bigint NOT NULL,
 started_ts bigint NOT NULL,
 state jsonb NOT NULL,
 state text CONSTRAINT entity_state_not_null1 NOT NULL,
+state text DEFAULT 'active'::text NOT NULL,
 state text DEFAULT 'asked'::text NOT NULL,
 state text DEFAULT 'bound'::text NOT NULL,
+state text DEFAULT 'candidate'::text NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT entity_state_not_null NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT platform_object_state_state_not_null1 NOT NULL,
 state text DEFAULT 'live'::text CONSTRAINT social_item_state_state_not_null1 NOT NULL,
@@ -7685,6 +7924,7 @@ tagged text[] DEFAULT '{}'::text[] NOT NULL,
 tags_sha256 text,
 tail constant text := CASE p_kind WHEN 'access_changed'
 taken_at timestamp with time zone NOT NULL,
+takes_new_channels boolean DEFAULT false NOT NULL,
 target := NEW.graph_id;
 target text;
 target text;
@@ -7712,6 +7952,7 @@ text text NOT NULL,
 text text NOT NULL,
 text text NOT NULL,
 text text NOT NULL,
+text_value text,
 thread text DEFAULT ''::text NOT NULL,
 thread text DEFAULT ''::text NOT NULL,
 through_ms bigint DEFAULT 0 NOT NULL,
@@ -7741,6 +7982,7 @@ tool_call jsonb NOT NULL
 tool_input jsonb NOT NULL,
 tool_name text NOT NULL,
 tool_result jsonb NOT NULL,
+tool_server text NOT NULL,
 topic text NOT NULL,
 topic text NOT NULL,
 total_clips_count integer,
@@ -7816,6 +8058,7 @@ turn_id bigint NOT NULL,
 turned_off boolean DEFAULT false NOT NULL,
 turned_on boolean NOT NULL,
 type text NOT NULL,
+u.key,
 unavailable_inputs jsonb NOT NULL
 uncertainty text NOT NULL,
 unit text CONSTRAINT entity_unit_not_null NOT NULL,
@@ -7929,6 +8172,8 @@ unit text,
 unit text,
 unit text,
 unit_id text DEFAULT ''::text NOT NULL,
+unit_key text NOT NULL,
+unit_key text NOT NULL,
 unit_key text,
 units text[] DEFAULT '{}'::text[] NOT NULL,
 units text[] NOT NULL,
@@ -7967,6 +8212,7 @@ url text NOT NULL,
 url text NOT NULL,
 url text NOT NULL,
 url text,
+use text NOT NULL,
 valid_from bigint NOT NULL,
 valid_from bigint,
 valid_from timestamp with time zone NOT NULL,
@@ -8108,6 +8354,7 @@ verdict_at bigint,
 verdict_by text,
 version integer NOT NULL,
 version text NOT NULL,
+version text NOT NULL,
 version text,
 version_id := nextval('row_history_id_seq');
 version_id := nextval('row_history_id_seq');
@@ -8126,6 +8373,7 @@ wake_id bigint NOT NULL,
 wake_id bigint NOT NULL,
 wake_id bigint,
 wake_ref text,
+wanted text DEFAULT 'on'::text NOT NULL,
 warrant_kind text DEFAULT 'source'::text NOT NULL,
 watch_edge text NOT NULL,
 weighed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
@@ -8200,6 +8448,7 @@ written_at bigint NOT NULL,
 written_at timestamp with time zone NOT NULL,
 written_by text CONSTRAINT relation_written_by_not_null NOT NULL,
 written_by text DEFAULT 'tag'::text NOT NULL,
+written_by text DEFAULT SESSION_USER NOT NULL,
 written_by text NOT NULL,
 written_by_session text NOT NULL,
 || ' would bypass row_history; delete the rows (they are kept as history) '

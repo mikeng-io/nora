@@ -26,13 +26,13 @@ beforeEach(async () => {
   root = createRoot(box);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>));
   await act(async () => { pressed().focus(); pressed().click(); });
-  await vi.waitFor(() => act(async () => expect(shown()).not.toBeNull()));
+  await vi.waitFor(async () => { await act(async () => {}); expect(shown()).not.toBeNull(); });
 });
 afterEach(async () => { await act(async () => root.unmount()); box.remove(); vi.unstubAllGlobals(); });
 const pressed = () => document.querySelector<HTMLButtonElement>("#do")!, shown = () => document.querySelector("[role=dialog]");
 const inside = (name: string) => [...shown()!.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
 const key = (at: Element, name: string, repeat = false) => { const e = new KeyboardEvent("keydown", { key: name, repeat, bubbles: true, cancelable: true }); at.dispatchEvent(e); return e; };
-const back = () => vi.waitFor(() => act(async () => expect([shown(), document.activeElement]).toEqual([null, pressed()])));
+const back = () => vi.waitFor(async () => { await act(async () => {}); expect([shown(), document.activeElement]).toEqual([null, pressed()]); });
 
 test.each([
   ["Escape", () => void key(inside("Close"), "Escape")],

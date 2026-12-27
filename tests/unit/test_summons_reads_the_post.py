@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
-import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -317,15 +316,13 @@ async def test_a_vision_outage_leaves_every_item_unreadable_and_the_turn_still_r
 
 
 async def test_a_look_past_its_own_ceiling_is_unreadable_and_the_others_still_read(world):
-    """THE ITEM's timeout binds (0.3 s), not the whole read's (30 s): the
-    hung look is cancelled, the other item is read, and the run is over long
-    before the overall budget could have ended it."""
+    """THE ITEM's timeout binds (0.3 s), not the whole read's (an hour): the
+    hung look is cancelled, the other item is read, and nothing waits for the whole."""
     world.items(_image(0), _image(1))
     world.downloads.hang.add(_image(0)["url"])
-    started = time.monotonic()
-    out = await world.occasion(media_item_seconds=0.3, media_read_seconds=30).run(_card())
+    async with asyncio.timeout(60):
+        out = await world.occasion(media_item_seconds=0.3, media_read_seconds=3600).run(_card())
 
-    assert time.monotonic() - started < 5.0
     assert out.state == "staged" and world.runner.invocations == 1
     readings = [r for _, r in _item_lines(world.post_block())]
     assert readings == ["could not be read", "shows: what the vision model saw in image/jpeg"]
@@ -333,15 +330,14 @@ async def test_a_look_past_its_own_ceiling_is_unreadable_and_the_others_still_re
 
 
 async def test_the_whole_reads_budget_ends_every_look_still_running(world):
-    """THE OVERALL budget binds (0.3 s), not a look's own (30 s): both hung
+    """THE OVERALL budget binds (0.3 s), not a look's own (an hour): both hung
     looks are cancelled and awaited before the turn starts, both items say
     they could not be read, and the turn still runs."""
     world.items(_image(0), _image(1))
     world.downloads.hang.update({_image(0)["url"], _image(1)["url"]})
-    started = time.monotonic()
-    out = await world.occasion(media_item_seconds=30, media_read_seconds=0.3).run(_card())
+    async with asyncio.timeout(60):
+        out = await world.occasion(media_item_seconds=3600, media_read_seconds=0.3).run(_card())
 
-    assert time.monotonic() - started < 5.0
     assert out.state == "staged" and world.runner.invocations == 1
     readings = [r for _, r in _item_lines(world.post_block())]
     assert readings == ["could not be read", "could not be read"]

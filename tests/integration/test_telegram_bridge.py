@@ -11,7 +11,6 @@ import asyncio
 import contextlib
 import json
 import logging
-import socket
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -43,6 +42,7 @@ from nora.platform.telegram.roster import TelegramRoster
 from nora.testing.telegram_bot_api import FakeBotApi
 from nora.web.v1.services import issue_service_credential
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
+from tests.ports import lease_port
 
 pytestmark = pytest.mark.integration
 
@@ -69,11 +69,6 @@ def _message(chat: int, text: str, sender: dict[str, Any] = USER, **extra: Any) 
     return {"message_id": next(_ids), "date": 1767000000, "chat": CHATS[chat],
             "from": sender, "text": text, **extra}
 
-
-def _closed_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 async def _fast(_seconds: float) -> None:
@@ -544,7 +539,7 @@ async def _registry(client: TestClient) -> AdapterRegistry:
 
 
 async def test_an_unreachable_telegram_degrades_this_platform_only(world):
-    bridge = world.bridge(base=f"http://127.0.0.1:{_closed_port()}")
+    bridge = world.bridge(base=f"http://127.0.0.1:{lease_port()}")
     world.run(bridge.capture())
     await _until(lambda: bridge.state == "unreachable")
     client = await world.client(bridge)
@@ -610,7 +605,7 @@ async def test_two_copies_never_read_together_even_while_one_replaces_the_other(
 async def test_the_bot_token_reaches_no_log_span_metric_or_answer(world, caplog,
                                                                     exported_spans):
     caplog.set_level(logging.DEBUG)
-    broken = world.bridge(base=f"http://127.0.0.1:{_closed_port()}", journal="elsewhere")
+    broken = world.bridge(base=f"http://127.0.0.1:{lease_port()}", journal="elsewhere")
     world.run(broken.capture())
     await _until(lambda: broken.state == "unreachable")
     working = world.bridge()

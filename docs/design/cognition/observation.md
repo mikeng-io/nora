@@ -190,8 +190,8 @@ ends, so the next pass already has it.
   ([what a pass leaves](loop.md#what-a-pass-leaves)). Its account, its sentence,
   outcome and time, is shown on a [thread](../web/threads.md#what-a-thread-is-made-of)
   to a signed-in person who may view the deed's room, where every limit it inherits
-  passes, because code wrote it from forms and Nora keeps nothing from the members of
-  her unit ([boundaries](boundaries.md#scope)). A direct room's deed is shown to its
+  passes, because code wrote it from forms and they are among that room's people
+  ([boundaries](boundaries.md#scope)). A direct room's deed is shown to its
   holder alone, a deed with no room to nobody, and none to an
   [MCP client](../api/callers.md#mcp). Its handoff note, the items it folds and
   anything a model wrote are never shown.

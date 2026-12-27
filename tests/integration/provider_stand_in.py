@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from tests.integration.managed_ory import _free_loopback_port
+from tests.ports import lease_port
 
 CLIENT_ID, CLIENT_SECRET = "generated-client", "generated-client-secret"
 _HOST = "discord.com"
@@ -114,7 +114,7 @@ async def _copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> N
 @asynccontextmanager
 async def provider_stand_in(port: int, certificate: Path) -> AsyncIterator[ProviderStandIn]:
     """Serve one behind the proxy on `port`, which leads nowhere else."""
-    stand_in, inside = ProviderStandIn(), free_port()
+    stand_in, inside = ProviderStandIn(), lease_port()
 
     async def _proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         asked = (await reader.readuntil(b"\r\n\r\n")).split(b"\r\n")[0]
@@ -144,6 +144,3 @@ async def provider_stand_in(port: int, certificate: Path) -> AsyncIterator[Provi
     finally:
         await runner.cleanup()
 
-
-def free_port() -> int:
-    return _free_loopback_port()

@@ -1,0 +1,111 @@
+# The whole suite on busy machines, to find the tests whose result depends on the machine. No
+# release and no pull request waits for it, and it takes at most nine machines at once.
+name: Night
+
+on:
+  schedule:
+    - cron: '30 21 * * *' # 05:30 in Hong Kong, after Complete's own nightly run.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: night-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    if: github.repository == 'mikeng-io/nora'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.ci_plan complete plan
+
+  backend:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      NORA_TEST_MAX_WORKERS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-images
+      - uses: ./.github/actions/setup-python-env
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+      - name: Install backend test dependencies and start Ory
+        run: bash scripts/ci-backend-services.sh
+      - name: Run planned test files on a busy machine
+        env:
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          SHARD: ${{ matrix.shard }}
+          NORA_TEST_CHROME_REQUIRED: '1'
+        run: uv run python -m scripts.ci_night load python -m scripts.ci_plan affected shard "$SHARD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-acceptance-shard-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: affected-result/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  web:
+    if: github.repository == 'mikeng-io/nora'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.1'
+      - run: npm ci --prefix portal
+      - run: python3 -m scripts.ci_night load npm run check --prefix portal
+
+  report:
+    needs: [plan, backend, web]
+    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-acceptance-shard-*
+          path: backend-reports
+      - name: Say which tests were red
+        env:
+          NEEDS: >-
+            {"plan": {"result": "${{ needs.plan.result }}"},
+            "backend": {"result": "${{ needs.backend.result }}"},
+            "web": {"result": "${{ needs.web.result }}"}}
+          WEBHOOK: ${{ github.event_name == 'schedule' && secrets.DISCORD_RELEASE_WEBHOOK || '' }}
+        run: python3 -m scripts.ci_night report

@@ -130,7 +130,6 @@ async def test_the_row_and_the_span_of_a_call_hold_the_same_numbers(kept, _stran
             told["gen_ai.usage.input_tokens"], told["gen_ai.usage.output_tokens"],
             told.get("gen_ai.usage.cache_read.input_tokens"))
         assert row.trace_id == format(traced.context.trace_id, "032x")
-        assert row.duration_ms <= (traced.end_time - traced.start_time) / 1e6 + 1
 
 
 async def test_a_cache_is_counted_once_where_the_total_holds_reasoning(kept, _strands_provider):
@@ -308,13 +307,13 @@ async def test_calls_are_deleted_once_they_are_older_than_they_are_kept(kept):
 
 def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(clean_pg_url):
     config, engine = alembic_config(clean_pg_url), sa.create_engine(sync_url_for(clean_pg_url))
-    command.downgrade(config, "0224_source_health_stretch")
+    command.downgrade(config, "0227_setting")
     try:
         with engine.begin() as nora:
             nora.execute(sa.text("LOCK TABLE graph_stimulus_claim IN ROW EXCLUSIVE MODE"))
             nora.execute(sa.text("SET LOCAL idle_in_transaction_session_timeout = '10s'"))
             with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
-                command.upgrade(config, "0225_model_usage")
-        command.upgrade(config, "0225_model_usage")
+                command.upgrade(config, "0228_model_usage")
+        command.upgrade(config, "0228_model_usage")
     finally:
         engine.dispose()

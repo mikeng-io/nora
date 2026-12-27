@@ -1185,11 +1185,6 @@ class Proposal:
     candidate_id: str | None = None
 
 
-#: Legacy Dreamer config defaults still accepted by the configuration schema.
-DEFAULT_DREAM_STORE_TIMEOUT_SECONDS = 15.0
-DREAM_MAX_STORE_CALLS_PER_TICK = 20
-
-
 @dataclass(frozen=True)
 class ResolvedTrack:
     """Playback and queue metadata for a resolved track."""

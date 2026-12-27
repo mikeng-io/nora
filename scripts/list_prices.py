@@ -10,10 +10,10 @@ from __future__ import annotations
 import json
 import urllib.request
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from nora.infra.list_prices import LIST_PRICES
-
+LIST_PRICES = Path(__file__).resolve().parents[1] / "nora/infra/list_prices.json"
 SOURCE = "https://models.dev/api.json"
 #: Each maker's own provider entry there, and the maker's name in the ids of its models.
 MAKERS = {

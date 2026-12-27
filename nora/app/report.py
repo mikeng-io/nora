@@ -11,7 +11,7 @@ from nora.domain.identity import id_kinds
 from nora.infra.life360 import DiscoveredCircle
 from nora.platform.discord.directory import DiscordChannel, DiscordGuild
 from nora.platform.signal.directory import SignalGroup
-from nora.policy import Conversation, Policy, _fold
+from nora.policy import Conversation, Policy
 
 # The zone the operator reads in, and the one Nora's own prefill states
 # (`nora.agent.tools._HKT`). A UTC stamp in a 3am terminal is one silent
@@ -157,8 +157,7 @@ def render_discord_guilds(
 
 def _channel_mode(policy: Policy, entry: Conversation, ch: DiscordChannel) -> str:
     """`mode  #name  id` — the same verdict `conversation()` gives the gate."""
-    folded = _fold(ch.name)
-    if folded in {_fold(n) for n in entry.ignore}:
+    if entry.ignores(ch.id, ch.name):
         mode = "ignored"
     else:
         room = policy.conversation("discord", f"{entry.guild}/{ch.id}")
