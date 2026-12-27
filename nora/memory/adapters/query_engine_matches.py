@@ -395,7 +395,12 @@ async def ranked_matches(
     else:
         rows_at = GRAPH_SEARCH if clock is None else clock.joined()
         text = s.text if clock is None else clock.text
-        similarity = sa.func.word_similarity(request.query, text)
+        # Text without spaces is one long word to `word_similarity`, so words standing inside it
+        # score near nothing: whatever holds them all is a full match.
+        held = sa.and_(*(sa.func.strpos(sa.func.lower(text), word) > 0
+                         for word in request.query.lower().split()))
+        similarity = sa.func.greatest(
+            sa.func.word_similarity(request.query, text), sa.case((held, 1.0), else_=0.0))
         named: sa.ColumnElement[Any] = sa.literal(0.0)
         if titles:
             rows_at = rows_at.outerjoin(CLAIM, sa.and_(

@@ -15,6 +15,7 @@ from tests.fixtures.graph_query_measurements import (
     _lexical_read_parts,
     _request_work,
 )
+from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -169,3 +170,11 @@ async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenar
              if "lexical_scope_count" in plan["statement"])
     counted, scored = _lexical_read_parts(plan)
     assert counted <= 7_655 and scored <= 7_655, plan
+
+
+@pytest.mark.parametrize("query", ["旅行", "旅行 機票"])
+async def test_words_inside_a_sentence_without_spaces_are_found(scenario, query):
+    await scenario.claim("claim:held", content={"text": "大家下個月去旅行但係未買機票"})
+    await scenario.claim("claim:other", content={"text": "今晚食乜嘢好"})
+    found = await specs(scenario)["graph_search"](query=query)
+    assert found["keys"] == [["claim", "claim:held"]]
