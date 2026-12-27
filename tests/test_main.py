@@ -284,6 +284,14 @@ async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
         await app.shutdown()
 
 
+async def test_an_emptied_policy_refuses_to_start_and_says_why(env, tmp_path):
+    app = await build_app(env)
+    await app.shutdown()
+    (tmp_path / "policy.toml").write_text('default = "deny"\n')
+    with pytest.raises(StartupError, match="what waits for her keeps waiting"):
+        await build_app(env)
+
+
 async def test_missing_secret_refuses_to_start(env, monkeypatch):
     monkeypatch.delenv("OMNIROUTE_API_KEY", raising=False)
     with pytest.raises(StartupError, match="OMNIROUTE_API_KEY"):

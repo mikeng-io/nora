@@ -9,8 +9,10 @@ import pytest
 from nora.__main__ import App
 from nora.app.composition import build_dependencies
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.platform.bridge.serving import bridge_services, not_set_up_part
+from nora.policy import PolicyError
 from nora.web.v1.services import issue_service_credential
 from tests.builders import override_config
 from tests.test_composition import cfg, owned_dependencies  # noqa: F401
@@ -58,13 +60,38 @@ async def test_a_platform_on_record_as_up_is_signed_out_when_its_bridge_waits(
     assert (await after.registry.get("telegram").health()).signed_out
 
 
-@pytest.mark.parametrize("had_rooms", [True, False])
+#: The ways a file that reads well comes to allow nothing.
+_NO_ROOMS = ['default = "deny"\n', "", 'default = "deny"\n[units.home]\nworkspace = "home"\n']
+
+
+@pytest.mark.parametrize("emptied", _NO_ROOMS)
+async def test_nora_does_not_start_on_an_emptied_policy_while_a_platform_is_on(
+    cfg, tmp_path, clean_pg_url, emptied,
+):
+    """She would end every waiting message as refused (docs/design/identity/access.md)."""
+    boot = tmp_path / "config.toml"
+    boot.write_text("# booted\n")
+    await build_dependencies(cfg, boot_config=(boot, boot.read_bytes()))
+    (tmp_path / "policy.toml").write_text(emptied)
+
+    for _start in range(2):  # a restart is refused as the first was
+        with pytest.raises(PolicyError, match="lists no conversation"):
+            await build_dependencies(cfg, boot_config=(boot, boot.read_bytes()))
+
+    engine = create_sql_engine(clean_pg_url)
+    try:  # a file she did not start on is not on record as one she ran on
+        assert emptied not in await SqlRevisionStore(engine).recorded_contents("policy.toml")
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("had_rooms, platform_on", [(True, False), (False, False), (False, True)])
 async def test_a_start_that_allows_nothing_warns_and_says_when_rooms_were_allowed_before(
-    cfg, tmp_path, caplog, had_rooms,
+    cfg, tmp_path, caplog, had_rooms, platform_on,
 ):
     boot = tmp_path / "config.toml"
     boot.write_text("# booted\n")
-    nothing = override_config(cfg, {"platforms.signal.enabled": False})
+    nothing = override_config(cfg, {"platforms.signal.enabled": platform_on})
     if had_rooms:
         await build_dependencies(nothing, boot_config=(boot, boot.read_bytes()))
     (tmp_path / "policy.toml").write_text('default = "deny"\n')

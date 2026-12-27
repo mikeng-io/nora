@@ -90,18 +90,29 @@ def _lists_rooms(content: str) -> bool:
         return False
 
 
-async def _warn_if_nothing_allowed(policy: Policy, recorder: Recorder) -> None:
-    """A start that allows nothing is worth a line, the more so where rooms were allowed before."""
+async def _answer_nothing_allowed(
+    policy: Policy, recorder: Recorder, *, platforms_on: bool,
+    sleep: Callable[[float], Awaitable[object]],
+) -> None:
+    """With a platform on, an emptied file would end every waiting message as refused."""
     if policy.conversations:
         return
-    said = ""
-    try:
-        if any(_lists_rooms(one) for one in await recorder.recorded_contents("policy.toml")):
-            said = (". An earlier policy.toml recorded here listed rooms: check this is the file "
-                    "you mean")
-    except Exception as exc:  # noqa: BLE001 — a warning never stops a start
-        said = f". Whether an earlier one listed rooms cannot be read ({type(exc).__name__})"
-    log.warning("policy.toml lists no conversation, so Nora answers no room%s", said)
+    delay = BOOT_RETRY_SECONDS
+    while True:
+        try:
+            listed = any(map(_lists_rooms, await recorder.recorded_contents("policy.toml")))
+            break
+        except Exception:  # unknown is not "never": nothing is served until it is read
+            log.exception("whether an earlier policy.toml listed rooms cannot be read; retrying")
+            await sleep(delay)
+            delay = min(delay * 2, BOOT_RETRY_MAX_SECONDS)
+    if listed and platforms_on:
+        raise PolicyError(
+            "policy.toml lists no conversation and an earlier one recorded here did. Nora does "
+            "not start on it, so that what waits for her keeps waiting. Put the rooms back, or "
+            "switch every platform off.")
+    log.warning("policy.toml lists no conversation, so Nora answers no room%s",
+                ". An earlier one recorded here listed rooms" if listed else "")
 
 
 class FileReload(Generic[T]):
@@ -228,7 +239,7 @@ class ReloadFiles:
         self, *, policy_path: Path, identity_path: Path, ai_peer: str, metrics: Metrics,
         validate_persons: Callable[[Persons], object] = lambda _: None,
         policy_channels: ChannelDirectory | None = None, strict_boot: bool = False,
-        discovered_rooms: DiscoveredRooms | None = None,
+        discovered_rooms: DiscoveredRooms | None = None, platforms_on: bool = True,
     ) -> None:
         # Each file read once: the bytes parsed are the bytes the boot records.
         identity_bytes = _read_once(identity_path, PersonsError, "persons", strict=strict_boot)
@@ -237,6 +248,7 @@ class ReloadFiles:
         if discovered_rooms is None and policy_channels is not None:
             discovered_rooms = DiscoveredRooms()
         self.discovered_rooms = discovered_rooms
+        self.platforms_on = platforms_on
 
         def policy_loader(path: Path, source: bytes | None = None) -> Policy:
             return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms,
@@ -278,6 +290,9 @@ class ReloadFiles:
         With `boot_config` (the agent's path and the bytes it parsed), first
         record what it booted with, retrying until durable; nothing serves before."""
         if boot_config is not None:
+            # Asked first: a file she does not start on is never recorded as one she ran on.
+            await _answer_nothing_allowed(
+                self.policy, recorder, platforms_on=self.platforms_on, sleep=sleep)
             path, data = boot_config
             boot = [("config.toml", path, data.decode("utf-8", "replace")),
                     *((f.name, f.path, f.boot_text) for f in self.files)]
@@ -293,7 +308,6 @@ class ReloadFiles:
                     delay = min(delay * 2, BOOT_RETRY_MAX_SECONDS)
                     continue
                 boot.pop(0)
-            await _warn_if_nothing_allowed(self.policy, recorder)
         for file in self.files:
             file.recorder = recorder
 

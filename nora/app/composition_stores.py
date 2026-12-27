@@ -69,6 +69,7 @@ def identity(
             metrics=metrics,
             policy_channels=channel_directory,
             strict_boot=strict_boot,  # the agent: a boot file that fails to read refuses start
+            platforms_on=any(platform.enabled for _, platform in cfg.platforms),
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise StartupError(f"identity/policy error: {exc}") from exc
