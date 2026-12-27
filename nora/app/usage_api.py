@@ -48,7 +48,6 @@ from nora.infra.sql.usage import (
     UsageBy,
     Used,
 )
-from nora.people import Reach
 from nora.web.v1 import CollectionRoute
 
 log = logging.getLogger("nora.app.usage_api")
@@ -67,19 +66,10 @@ def _number(given: object) -> object:
 #: How many days, today the last of them.
 _Days = Annotated[Literal[14, 30], BeforeValidator(_number)]
 
-#: The action that opens each of these reads.
-MANAGE_SETTINGS = "manage_settings"
-
 #: How long after a month its sum of private rooms is told, and how long before its first call is
 #: deleted no more. A call is written when it ends and dated when it began, so the sum of a month
 #: just over could still grow, and one being deleted shrinks: both would tell when.
 _MARGIN = timedelta(days=1)
-
-
-def manages_settings(reach: Reach) -> bool:
-    """Whether they may manage the settings of this instance, which are held at the top alone."""
-    return any(item.kind == "instance" and action.value == MANAGE_SETTINGS
-               for item in reach.resources for action in item.actions)
 
 
 class Cost(BaseModel):

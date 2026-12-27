@@ -317,13 +317,13 @@ async def test_calls_are_deleted_once_they_are_older_than_they_are_kept(kept):
 
 def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(clean_pg_url):
     config, engine = alembic_config(clean_pg_url), sa.create_engine(sync_url_for(clean_pg_url))
-    command.downgrade(config, "0227_setting")
+    command.downgrade(config, "0228_setting_request")
     try:
         with engine.begin() as nora:
             nora.execute(sa.text("LOCK TABLE graph_stimulus_claim IN ROW EXCLUSIVE MODE"))
             nora.execute(sa.text("SET LOCAL idle_in_transaction_session_timeout = '10s'"))
             with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
-                command.upgrade(config, "0228_model_usage")
-        command.upgrade(config, "0228_model_usage")
+                command.upgrade(config, "0229_model_usage")
+        command.upgrade(config, "0229_model_usage")
     finally:
         engine.dispose()

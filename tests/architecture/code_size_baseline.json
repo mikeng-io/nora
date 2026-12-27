@@ -111,6 +111,11 @@
    "Whereis.locate": 182
   }
  },
+ "nora/app/api.py": {
+  "functions": {
+   "public_routes": 121
+  }
+ },
  "nora/app/bridge_queue.py": {
   "file_lines": 999,
   "functions": {
@@ -141,6 +146,11 @@
   "functions": {
    "FirePath._invoke": 143,
    "FirePath._turn": 223
+  }
+ },
+ "nora/app/public_door.py": {
+  "functions": {
+   "_parts": 121
   }
  },
  "nora/app/social_poller.py": {

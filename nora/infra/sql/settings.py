@@ -8,7 +8,7 @@ from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.engine import create_sync_engine
 from nora.infra.sql.schema_managed import SETTING
@@ -50,6 +50,13 @@ def read_settings(url: str) -> dict[str, Value]:
 async def stored_settings(conn: AsyncConnection) -> dict[str, Value]:
     """Every stored setting, one whose name is not declared too."""
     return _values(await conn.execute(_READ))
+
+
+async def is_switched_on(engine: AsyncEngine, name: str) -> bool:
+    """Whether a setting that is off by default is stored as on."""
+    async with engine.connect() as conn:
+        return await conn.scalar(
+            sa.select(SETTING.c.flag_value).where(SETTING.c.name == name)) is True
 
 
 async def lock_settings(conn: AsyncConnection) -> None:

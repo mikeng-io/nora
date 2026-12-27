@@ -963,6 +963,7 @@
           "management.remove_proof",
           "management.renew_notified_device",
           "management.retract",
+          "management.set_setting",
           "management.turn_off_feature",
           "management.turn_off_recognition",
           "management.turn_off_social_reading",
@@ -970,6 +971,7 @@
           "management.turn_on_recognition",
           "management.turn_on_social_reading",
           "management.unlink",
+          "management.unset_setting",
           "music.add",
           "music.go_past",
           "music.pause",
@@ -1014,6 +1016,94 @@
      "current"
     ],
     "title": "ClientSignInItem",
+    "type": "object"
+   },
+   "ConfigurationChangeItem": {
+    "description": "One change of how this Nora is set up.",
+    "properties": {
+     "after": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null: it was set back.",
+      "title": "After"
+     },
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null: nothing was set.",
+      "title": "Before"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host."
+     },
+     "change": {
+      "const": "setting",
+      "title": "Change",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "subject": {
+      "description": "What was changed, by its id. It may be there no more.",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "change",
+     "subject",
+     "before",
+     "after",
+     "at",
+     "by"
+    ],
+    "title": "ConfigurationChangeItem",
     "type": "object"
    },
    "ConnectionItem": {
@@ -1330,6 +1420,38 @@
      "kind"
     ],
     "title": "DirectSource",
+    "type": "object"
+   },
+   "DoctrineLayerItem": {
+    "description": "Which version of one layer of her doctrine runs, and nothing of what it says.",
+    "properties": {
+     "id": {
+      "enum": [
+       "character",
+       "law",
+       "practice"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "since": {
+      "description": "When she loaded her doctrine last.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "version": {
+      "description": "Another one once any of its words changed.",
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "since"
+    ],
+    "title": "DoctrineLayerItem",
     "type": "object"
    },
    "DocumentBlobRef": {
@@ -5627,6 +5749,84 @@
     "title": "PagePayload[ClientSignInItem]",
     "type": "object"
    },
+   "PagePayload_ConfigurationChangeItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ConfigurationChangeItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ConfigurationChangeItem]",
+    "type": "object"
+   },
+   "PagePayload_DoctrineLayerItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DoctrineLayerItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[DoctrineLayerItem]",
+    "type": "object"
+   },
    "PagePayload_DocumentItem_": {
     "properties": {
      "complete": {
@@ -6717,6 +6917,45 @@
      "complete"
     ],
     "title": "PagePayload[SessionItem]",
+    "type": "object"
+   },
+   "PagePayload_SettingItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SettingItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SettingItem]",
     "type": "object"
    },
    "PagePayload_SetupItem_": {
@@ -9226,6 +9465,438 @@
      "current"
     ],
     "title": "SessionItem",
+    "type": "object"
+   },
+   "SettingItem": {
+    "description": "One declared choice of how she behaves.",
+    "properties": {
+     "applies": {
+      "description": "When a change of it counts.",
+      "enum": [
+       "at_once",
+       "next_start"
+      ],
+      "title": "Applies",
+      "type": "string"
+     },
+     "area": {
+      "description": "The question it stands under: how she thinks, what she may do, when she speaks unasked, what she keeps.",
+      "enum": [
+       "thinks",
+       "does",
+       "speaks",
+       "keeps"
+      ],
+      "title": "Area",
+      "type": "string"
+     },
+     "at_host": {
+      "description": "Whether the host's file holds it, so that it is here to read alone.",
+      "title": "At Host",
+      "type": "boolean"
+     },
+     "changed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When what is set was set. Null while the default or the host's file holds.",
+      "title": "Changed At"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host."
+     },
+     "choices": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Every value it takes, in order. Null where any that fits will do.",
+      "title": "Choices"
+     },
+     "default": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null: there is none, and it can't be set back.",
+      "title": "Default"
+     },
+     "id": {
+      "description": "Its name in the declaration, such as `llm.reasoning_effort`.",
+      "title": "Id",
+      "type": "string"
+     },
+     "ignored": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What is stored and does not hold, because this release does not allow it. `value` is then what holds instead, and a change names this one as `seen`.",
+      "title": "Ignored"
+     },
+     "kind": {
+      "enum": [
+       "text",
+       "number",
+       "flag"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "least": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The least a number may be, itself allowed.",
+      "title": "Least"
+     },
+     "more": {
+      "anyOf": [
+       {
+        "enum": [
+         "costs",
+         "reaches",
+         "keeps"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may.",
+      "title": "More"
+     },
+     "most": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The most a number may be, itself allowed.",
+      "title": "Most"
+     },
+     "read_by": {
+      "description": "The processes beside Nora's own whose work goes by it, each from its own start. The position collector stops at once where it is switched off.",
+      "items": {
+       "enum": [
+        "position_collector",
+        "public_door"
+       ],
+       "type": "string"
+      },
+      "title": "Read By",
+      "type": "array"
+     },
+     "runs": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What runs now, where that is another until the next start.",
+      "title": "Runs"
+     },
+     "runs_known": {
+      "description": "Whether it is known what runs. False until a Nora that records it started, and always with `read_by`: then nobody may say that a change is applied.",
+      "title": "Runs Known",
+      "type": "boolean"
+     },
+     "standard": {
+      "description": "Whether nothing is set, so that the default holds.",
+      "title": "Standard",
+      "type": "boolean"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What is set, or the default where nothing is. Null: it must be set.",
+      "title": "Value"
+     },
+     "whole": {
+      "description": "Whether a number has to be a whole one.",
+      "title": "Whole",
+      "type": "boolean"
+     },
+     "words": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/SettingWords"
+      },
+      "description": "By language: `en`, `zh-Hant-HK` and `zh-Hans`.",
+      "title": "Words",
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "area",
+     "words",
+     "kind",
+     "choices",
+     "least",
+     "most",
+     "whole",
+     "value",
+     "standard",
+     "default",
+     "applies",
+     "runs",
+     "runs_known",
+     "read_by",
+     "ignored",
+     "more",
+     "at_host",
+     "changed_at",
+     "changed_by"
+    ],
+    "title": "SettingItem",
+    "type": "object"
+   },
+   "SettingOperationItem": {
+    "description": "One change of a setting that was asked for. While it is `pending` it is read back.",
+    "properties": {
+     "current": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With `stale_revision`: what is set now, null where nothing is.",
+      "title": "Current"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "set_setting",
+       "unset_setting"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "names": {
+      "description": "The settings that `reason` is about.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "pending",
+       "rejected",
+       "denied",
+       "unavailable"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_setting",
+         "stale_revision",
+         "not_allowed",
+         "clash",
+         "no_credential",
+         "in_file",
+         "at_host",
+         "operation_conflict",
+         "not_carried_out"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was changed. `stale_revision`: it was changed since, and `current` is what is set. `not_allowed`: a value it does not take. `clash`: with it the settings break a rule, told in `rule`. `no_credential`: a start with it would lack one. `in_file`: the host's file still gives `names` another value. `at_host`: the host's file holds the settings, and nothing was recorded. `not_carried_out`: Nora did not take it in time.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What the settings may not be, by language as in `words` of a setting. Null where nobody has words for it.",
+      "title": "Rule"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome"
+    ],
+    "title": "SettingOperationItem",
+    "type": "object"
+   },
+   "SettingWords": {
+    "description": "What a setting is called and does, in one language.",
+    "properties": {
+     "about": {
+      "description": "What it does, in a sentence.",
+      "title": "About",
+      "type": "string"
+     },
+     "choices": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "What its choices are called. One that is not here is shown as it is.",
+      "title": "Choices",
+      "type": "object"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "In what a number is counted.",
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "name",
+     "about",
+     "choices",
+     "unit"
+    ],
+    "title": "SettingWords",
     "type": "object"
    },
    "SetupItem": {
@@ -12962,6 +13633,118 @@
     "title": "ReadEnvelope[PagePayload[ExportItem]]",
     "type": "object"
    },
+   "configuration_changes.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ConfigurationChangeItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ConfigurationChangeItem]]",
+    "type": "object"
+   },
+   "doctrine_layers.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_DoctrineLayerItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[DoctrineLayerItem]]",
+    "type": "object"
+   },
    "document_blobs.envelope": {
     "properties": {
      "from": {
@@ -14994,6 +15777,9 @@
         "$ref": "#/components/schemas/FeatureOperationItem"
        },
        {
+        "$ref": "#/components/schemas/SettingOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -15034,7 +15820,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -15125,6 +15911,9 @@
         "$ref": "#/components/schemas/FeatureOperationItem"
        },
        {
+        "$ref": "#/components/schemas/SettingOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -15165,7 +15954,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -18276,6 +19065,195 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[SessionItem]]",
+    "type": "object"
+   },
+   "setting_operations.set_setting": {
+    "additionalProperties": false,
+    "description": "Typed request body for `set_setting`. `seen` is what was set when the asker looked, null\nwhere nothing was: another there now refuses it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "set_setting",
+      "title": "Kind",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "maximum": 1000000000000000,
+        "minimum": -1000000000000000,
+        "type": "integer"
+       },
+       {
+        "maximum": 1000000000000000.0,
+        "minimum": -1000000000000000.0,
+        "type": "number"
+       },
+       {
+        "maxLength": 400,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_.]*$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "maximum": 1000000000000000,
+        "minimum": -1000000000000000,
+        "type": "integer"
+       },
+       {
+        "maximum": 1000000000000000.0,
+        "minimum": -1000000000000000.0,
+        "type": "number"
+       },
+       {
+        "maxLength": 400,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "value",
+     "seen"
+    ],
+    "title": "SetSettingOperation",
+    "type": "object"
+   },
+   "setting_operations.unset_setting": {
+    "additionalProperties": false,
+    "description": "Typed request body for `unset_setting`: the default holds again, also a later one. A setting\nthat this release no longer has is taken away by it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "unset_setting",
+      "title": "Kind",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "maximum": 1000000000000000,
+        "minimum": -1000000000000000,
+        "type": "integer"
+       },
+       {
+        "maximum": 1000000000000000.0,
+        "minimum": -1000000000000000.0,
+        "type": "number"
+       },
+       {
+        "maxLength": 400,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       }
+      ],
+      "title": "Seen"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_.]*$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "seen"
+    ],
+    "title": "UnsetSettingOperation",
+    "type": "object"
+   },
+   "settings.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SettingItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SettingItem]]",
     "type": "object"
    },
    "setups.list": {
@@ -24692,6 +25670,217 @@
     ]
    }
   },
+  "/v1/management/configuration-changes": {
+   "get": {
+    "description": "Each setting that was changed, from what to what, when and by whom, the latest first; for whoever may manage settings, and nothing found for anybody else. What was refused changed nothing and is not here.",
+    "operationId": "list_configuration_changes",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/configuration_changes.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/configuration_changes.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List what was changed of how Nora is set up.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "configuration-changes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "configuration_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/doctrine-layers": {
+   "get": {
+    "description": "Her character, law and practice by the version that runs, and nothing of what they say; for whoever may manage settings, and nothing found for anybody else. The answer is not complete where her last start recorded none.",
+    "operationId": "list_doctrine_layers",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/doctrine_layers.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/doctrine_layers.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Tell which version of each layer of her doctrine runs.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "doctrine-layers",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "doctrine_layers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/identities": {
    "get": {
     "description": "The caller first, then by name the active people on the member list of a room the caller may view now. In a room that anyone may view, only for a caller who is on its list. Not `complete` while who is seen cannot be told: the caller is then given alone. The first page of one is the caller and asks nothing else; the page after it may be empty. With `room`, the people of that one room as its `members` are, the caller first if on its list. Somebody renamed between two pages may be shown twice or missed: begin again for a list that holds everybody.",
@@ -25363,13 +26552,15 @@
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "retract": "#/components/schemas/management_operations.retract",
+          "set_setting": "#/components/schemas/setting_operations.set_setting",
           "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_off_social_reading": "#/components/schemas/management_operations.turn_off_social_reading",
           "turn_on_feature": "#/components/schemas/feature_operations.turn_on_feature",
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
           "turn_on_social_reading": "#/components/schemas/management_operations.turn_on_social_reading",
-          "unlink": "#/components/schemas/management_operations.unlink"
+          "unlink": "#/components/schemas/management_operations.unlink",
+          "unset_setting": "#/components/schemas/setting_operations.unset_setting"
          },
          "propertyName": "kind"
         },
@@ -25439,6 +26630,12 @@
          },
          {
           "$ref": "#/components/schemas/feature_operations.turn_off_feature"
+         },
+         {
+          "$ref": "#/components/schemas/setting_operations.set_setting"
+         },
+         {
+          "$ref": "#/components/schemas/setting_operations.unset_setting"
          }
         ]
        }
@@ -25610,7 +26807,9 @@
      "add_notified_device",
      "relink",
      "turn_on_feature",
-     "turn_off_feature"
+     "turn_off_feature",
+     "set_setting",
+     "unset_setting"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -25636,7 +26835,9 @@
      "remove_notified_device",
      "relink",
      "turn_on_feature",
-     "turn_off_feature"
+     "turn_off_feature",
+     "set_setting",
+     "unset_setting"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -27290,6 +28491,101 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "sessions",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/settings": {
+   "get": {
+    "description": "Every declared setting with its words, what it takes, its value, what runs and who changed it; for whoever may manage settings, and nothing found for anybody else. No credential and no address is one.",
+    "operationId": "list_settings",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/settings.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/settings.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List how Nora is set.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "settings",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "settings",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

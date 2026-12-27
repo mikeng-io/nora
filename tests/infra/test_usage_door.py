@@ -18,7 +18,7 @@ import sqlalchemy as sa
 
 import nora.memory as memory
 from nora.app.api import build_public_door, public_routes
-from nora.app.usage_api import UsageReads, manages_settings, usage_routes
+from nora.app.usage_api import UsageReads, usage_routes
 from nora.domain.usage import ModelCall
 from nora.infra.list_prices import Price
 from nora.infra.sql import usage as usage_store
@@ -458,13 +458,6 @@ async def test_no_other_management_action_opens_them(
             body = await (await client.get(path, headers=_h(person))).json()
             assert body["outcome"] == "nothing_found", person
     await engine.dispose()
-
-
-def test_whoever_holds_manage_settings_at_the_top_is_let_in():
-    held = SimpleNamespace(value="manage_settings")
-    for kind in ("instance", "workspace", "unit", "room"):
-        reach: Any = SimpleNamespace(resources=[SimpleNamespace(kind=kind, actions=[held])])
-        assert manages_settings(reach) is (kind == "instance")
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable(door):
