@@ -89,10 +89,11 @@ Whoever may manage settings then changes them through the API, with the `managem
 and the running Nora checks it, stores it and answers. While she is stopped nothing is changed: a
 request that she does not take within 30 seconds is never carried out.
 
-A process reads them once, at its start. Nora herself looks again every second, and takes up at
-once what its declaration says so of: whether she speaks up by herself. A value that the running release no longer allows is
-logged by its name and the default holds, or, for a setting that guards something, the value that
-keeps it shut. A database that cannot be read stops the start.
+A process reads them once, at its start. Nora herself looks again every second and takes up at
+once whether she speaks up by herself, the one setting declared so; switched on, she begins within
+`[heartbeat] tick_seconds`. A value that the running release no longer allows is logged by its name
+and the default holds, or, for a setting that guards something, the value that keeps it shut. A
+database that cannot be read stops the start.
 
 `nora config validate`, `nora migrate`, the checks before a release, the bridges, the Telegram
 receiver and the call host read the file alone. None of them uses a declared setting, and in
