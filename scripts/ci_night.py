@@ -13,6 +13,7 @@ from pathlib import Path
 from scripts import ci_ledger, ci_plan, ci_shards, release_alert
 
 _SHOWN = 20
+_MOST_CHARS = 4096  # Discord refuses a longer description.
 
 
 def under_load(command: list[str]) -> int:
@@ -25,6 +26,16 @@ def under_load(command: list[str]) -> int:
         return subprocess.run(command, check=False).returncode  # noqa: S603 - the workflow's own
 
 
+def _readable(reports: Path) -> list[ci_ledger.Results]:
+    results = []
+    for folder in sorted(reports.glob(f"{ci_ledger.SHARD_REPORT}-*")):
+        try:
+            results.append(ci_ledger._local_report(folder, sharded=True))
+        except ci_ledger.EVIDENCE_ERRORS as exc:
+            print(f"{folder.name} is unreadable: {exc}")
+    return results
+
+
 def found(reports: Path, attempt: int, needs: dict[str, dict]) -> tuple[list[str], list[str]]:
     """The red tests, and what could not be judged."""
     red = ["the web app: see the run"] if needs["web"]["result"] == "failure" else []
@@ -34,7 +45,8 @@ def found(reports: Path, attempt: int, needs: dict[str, dict]) -> tuple[list[str
         attempts = ci_ledger.downloaded_attempts(
             reports, attempt, sharded=True, count=ci_shards.SHARDS)
     except ci_ledger.EVIDENCE_ERRORS as exc:
-        return red, [*unknown, f"backend reports: {exc}"]
+        attempts = _readable(reports)  # One machine that is gone hides nothing of the others.
+        unknown.append(f"backend reports: {exc}")
     return [*sorted({node for report in attempts for node in report.failed}), *red], unknown
 
 
@@ -47,8 +59,8 @@ def _message(red: list[str], unknown: list[str]) -> dict:
         "url": (f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
                 f"/actions/runs/{os.environ['GITHUB_RUN_ID']}"),
         "description": "\n".join([
-            "No release is held back. Each of these can stop one some day.", "", *lines,
-            *([f"… and {more} more"] if more else [])]),
+            "No release is held back. Each of these can stop one some day.",
+            *([f"{more} more are in the run."] if more else []), "", *lines])[:_MOST_CHARS],
         "color": 0xF59E0B,
         "footer": {"text": os.environ["GITHUB_REPOSITORY"]},
     }

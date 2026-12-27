@@ -59,6 +59,19 @@ def test_a_missing_machine_is_told_and_never_green(night):
     assert "incomplete" in night[0]["title"]
 
 
+def test_a_missing_machine_hides_no_red_test_of_the_others(night):
+    late = "tests/unit/test_generated_3.py"
+    _reports(red=late, shards=ci_shards.SHARDS - 1)
+    assert ci_night.report() == 1
+    assert f"{late}::test_late" in night[0]["description"]
+    assert "backend reports: " in night[0]["description"]
+
+
+def test_a_message_is_never_longer_than_discord_takes(night):
+    told = ci_night._message(["tests/" + "x" * 300] * 30, [])
+    assert len(told["description"]) <= 4096 and "10 more" in told["description"]
+
+
 def test_the_load_ends_with_the_command_and_its_result_is_kept(monkeypatch):
     loads, start = [], ci_night.subprocess.Popen
 
