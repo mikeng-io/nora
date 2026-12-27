@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +138,17 @@ async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wro
     assert {part["id"]: part["on"] for part in item["parts"]}["map"] is True
     for secret in SECRETS:
         assert secret not in json.dumps(found), secret
+
+
+async def test_the_main_model_is_the_one_nora_started_with_and_not_the_doors(door: Door) -> None:
+    for ago, model in ((60, ""), (30, "taken-up-since")):
+        async with door.engine.begin() as conn:
+            await conn.execute(sa.insert(DEPLOY_REVISION).values(
+                started_at=NOW - timedelta(minutes=ago), manifest_status="ok", version="8.1.0",
+                settings={"llm.model": model}))
+        [item] = (await door.get("unitadmin"))["payload"]["items"]
+        told = {one["job"]: one["name"] for one in item["models"]}
+        assert told.get("talking", "") == model
 
 
 async def test_a_way_in_that_was_never_given_its_account_is_off(door: Door) -> None:

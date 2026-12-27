@@ -19,13 +19,15 @@ class SqlSetupReads:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def running(self) -> tuple[str | None, datetime] | None:
-        """The version Nora started with last, where it was recorded, and when that was."""
+    async def running(self) -> tuple[str | None, datetime, str | None] | None:
+        """The version and the main model Nora started with last, None where it was not
+        recorded and "" for no model, and when that was."""
         d = DEPLOY_REVISION.c
         async with self._engine.connect() as conn:
-            row = (await conn.execute(sa.select(d.version, d.started_at).order_by(
-                d.started_at.desc(), d.id.desc()).limit(1))).one_or_none()
-        return None if row is None else (row.version, row.started_at)
+            row = (await conn.execute(sa.select(
+                d.version, d.started_at, d.settings["llm.model"].astext.label("model"),
+            ).order_by(d.started_at.desc(), d.id.desc()).limit(1))).one_or_none()
+        return None if row is None else (row.version, row.started_at, row.model)
 
     async def last_messages(self, rooms: Mapping[str, Collection[str]]) -> dict[str, int]:
         """The newest message of anybody but Nora in the given rooms of each platform, in ms."""

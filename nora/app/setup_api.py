@@ -7,6 +7,7 @@ address, phone number or account is ever read for it."""
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -104,7 +105,7 @@ class SetupItem(BaseModel):
 class SetupReads(Protocol):
     """What the record says of the installation; each raises when it cannot be read."""
 
-    async def running(self) -> tuple[str | None, datetime] | None: ...
+    async def running(self) -> tuple[str | None, datetime, str | None] | None: ...
 
     async def last_messages(self, rooms: Mapping[str, frozenset[str]]) -> dict[str, int]: ...
 
@@ -117,7 +118,10 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def _models(cfg: Config) -> list[ModelItem]:
+def _models(cfg: Config, main: str | None) -> list[ModelItem]:
+    """`main` is the model Nora runs, where her start said: this process began at another time."""
+    if main is not None:
+        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={"model": main})})
     speech, image, video = cfg.speech, cfg.image_gen, cfg.video_gen
     looks, watches, hears = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
     held = cfg.media.enabled
@@ -159,7 +163,7 @@ class Setup:
     """The settings as they may be told, and the reads of what changes while she runs."""
 
     connected_by: Mapping[ConnectionName, RecordedPart | None]
-    models: tuple[ModelItem, ...]
+    models: Callable[[str | None], list[ModelItem]]
     parts: tuple[PartItem, ...]
     plugins: tuple[str, ...]
     policy: Policy
@@ -181,7 +185,7 @@ class Setup:
         ways: dict[ConnectionName, RecordedPart | None] = {
             name: recorded.get(f"platform.{name}") for name in chats}
         ways["life360"] = recorded.get(_POSITIONS)
-        return cls(ways, tuple(_models(cfg)), tuple(_switches(cfg)),
+        return cls(ways, functools.partial(_models, cfg), tuple(_switches(cfg)),
                    tuple(sorted(cfg.plugins.enabled)), policy, health, reads,
                    features, names, clock)
 
@@ -207,7 +211,8 @@ class Setup:
                         part, states[part.id], now_ms),
                     last_message_at=_at(said.get(name)) if part is not None else None)
                 for name, part in self.connected_by.items()],
-            models=list(self.models), parts=list(self.parts), plugins=list(self.plugins),
+            models=self.models(None if running is None else running[2]),
+            parts=list(self.parts), plugins=list(self.plugins),
             features=await self._features())
 
     async def _features(self) -> list[FeatureItem]:

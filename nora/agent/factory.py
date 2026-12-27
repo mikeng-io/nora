@@ -27,6 +27,7 @@ from strands.types.exceptions import MaxTokensReachedException
 
 from ..domain.errors import PartialReplyError
 from ..skills.catalogue import SkillCatalogue
+from . import no_model
 from .bedrock import BedrockConnection
 from .bedrock_models import ADDRESS_SCHEME
 from .guards import ReplyGuard, ToolCallLog
@@ -89,6 +90,8 @@ def connect(
     headers: Mapping[str, str] | None = None, session_header: str = "",
 ) -> ModelConnection:
     """The client for one configured address (`ProviderConfig.address`)."""
+    if address == no_model.ADDRESS:
+        return no_model.no_model_client()
     region = address.removeprefix(ADDRESS_SCHEME)
     if region != address:
         return BedrockConnection(region=region, timeout_seconds=timeout_seconds)

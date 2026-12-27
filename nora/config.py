@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from nora.agent import no_model as nowhere
 from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
 from nora.config_google_cloud import GoogleCloudConfig, VertexImageGenConfig, VertexTtsConfig
@@ -46,6 +47,7 @@ from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
 from nora.config_settings import (
     SettingsConfig,
+    no_model,
     read_config,
     settings_unread,
     with_credentials,
@@ -1753,6 +1755,8 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
         selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
+        if not self.llm.model and not (route.provider and selected):
+            return nowhere.ADDRESS, nowhere.KEY, selected
         address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
         return address, self.credentials.get(endpoint.api_key_env, ""), selected
 
@@ -1775,6 +1779,8 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
             return self
         if self.llm.provider and self.llm.provider not in self.providers:
             raise ValueError("unknown default model provider")
+        if no_model(info):
+            return self
         if not self.llm.provider and not self.llm.base_url:
             raise ValueError("llm requires provider or base_url")
         for route in self.model_routes.values():
@@ -2117,6 +2123,7 @@ def load(
     `reads_settings=False`. More: docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     cfg = read_config(path, source, reads_settings=reads_settings)
-    unknown = not reads_settings and cfg.settings.source == "database" and not cfg.llm.provider
+    unknown = cfg.settings.source == "database" and (
+        not cfg.llm.model or (not reads_settings and not cfg.llm.provider))
     return with_credentials(cfg, path.parent, require_secrets=require_secrets, starting=starting,
                             main_model=not unknown)
