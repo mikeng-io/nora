@@ -20,7 +20,7 @@ vi.mock("../api/newest", () => ({ readNewest: vi.fn(async () => {}) }));
 const OFFER: Offer = { id: "call", provider: "Example", knows_faces: true, quiet_seconds: 30, longest_seconds: 600 };
 const OPEN: Call = {
   offer: OFFER, step: "open", refused: null, mood: "awake", seeking: false, mic: true, micRefused: null, voice: true, camera: null, coming: false, cameraRefused: null, outputs: [], output: "default",
-  said: [{ id: "a", by: "person", text: "Who is coming?", state: "settled" }, { id: "b", by: "nora", text: "Three so far, and", state: "cut_off" }], view: null, asked: {}, quiet: null,
+  said: [{ id: "a", by: "person", text: "Who is coming?", state: "settled" }, { id: "b", by: "nora", text: "Three so far, and", state: "cut_off" }], view: null, me: null, asked: {}, quiet: null,
 };
 let root: Root, box: HTMLElement;
 beforeEach(() => {
@@ -74,7 +74,7 @@ test("the words can be hidden, but not while her voice is off, for then they are
 
 test("how their own picture shows is remembered, and hidden or not it says that she sees it", async () => {
   const its = camera();
-  await show({ ...OPEN, camera: its, view: { type: "in_view", status: "ok", names: ["Mei"], others: 1 } });
+  await show({ ...OPEN, camera: its, view: { type: "in_view", status: "ok", names: ["Mei"], others: 1, may_be_you: false } });
   expect(pressed("Small")).toBe("true");
   for (const [name, own] of [["Beside her", "beside"], ["Hidden", "hidden"]] as const) {
     await press(name);
@@ -87,7 +87,7 @@ test("how their own picture shows is remembered, and hidden or not it says that 
 });
 
 test("nobody there, somebody unknown and not knowing are told apart", () => {
-  const seen = (status: "ok" | "unavailable", names: string[] = [], others = 0) => seenBy({ type: "in_view", status, names, others });
+  const seen = (status: "ok" | "unavailable", names: string[] = [], others = 0) => seenBy({ type: "in_view", status, names, others, may_be_you: false });
   expect([seen("ok"), seen("ok", [], 2), seen("unavailable")]).toEqual(["Nobody in view", "2 people she doesn't know", "Nora can't tell who is there"]);
 });
 
@@ -113,6 +113,18 @@ const beside = async (items: Offer[] | null) => {
   await act(async () => root.render(<QueryClientProvider client={newCache()}><CallEnded /><CallKey /></QueryClientProvider>));
   await act(async () => { await new Promise((go) => setTimeout(go, 20)); });
 };
+
+test("they can say that a face is theirs only while that can be, and hear when it was not found", async () => {
+  const seen = (may_be_you: boolean, me: Call["me"] = null) => show({ ...OPEN, camera: camera(), me, view: { type: "in_view", status: "ok", names: [], others: 1, may_be_you } });
+  await seen(false);
+  expect(key("That's me")).toBeUndefined();
+  await seen(true);
+  expect(key("That's me")!.getAttribute("aria-disabled")).not.toBe("true");
+  await seen(true, "looking");
+  expect(key("That's me")!.getAttribute("aria-disabled")).toBe("true");
+  await seen(true, "missed");
+  expect(box.querySelector(".callnotes")!.textContent).toContain("Nora didn't find your face");
+});
 
 test("the way to call is there only for whoever she offers one", async () => {
   await beside([]);

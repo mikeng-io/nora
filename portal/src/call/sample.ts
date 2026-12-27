@@ -109,8 +109,8 @@ export function sampleLine(to: Listener): Line {
 
   /** Who she sees changes while the camera is on. */
   const see = () => {
-    const shows: [after: number, status: "ok" | "unavailable", names: string[], others: number][] = [[1, "ok", [], 1], [3, "ok", [you.name], 0], [9, "ok", [you.name, mei.name], 1], [17, "unavailable", [], 0], [22, "ok", [you.name], 0]];
-    seen = shows.map(([after, status, names, others]) => setTimeout(() => tell({ type: "in_view", status, names, others }), after * 1_000));
+    const shows: [after: number, status: "ok" | "unavailable", names: string[], others: number][] = [[1, "ok", [], 1], [9, "ok", [you.name, mei.name], 1], [17, "unavailable", [], 0], [22, "ok", [you.name], 0]];
+    seen = shows.map(([after, status, names, others]) => setTimeout(() => tell({ type: "in_view", status, names, others, may_be_you: others === 1 && !names.includes(you.name) }), after * 1_000));
   };
   const unsee = () => { seen.forEach(clearTimeout); seen = []; };
   const close = () => { on = false; unsee(); for (const go of [...waits]) go(); };
@@ -119,6 +119,7 @@ export function sampleLine(to: Listener): Line {
       if (what instanceof ArrayBuffer) return;
       if (what.type === "picture" && !seen.length) see();
       if (what.type === "camera_off") unsee();
+      if (what.type === "thats_me") setTimeout(() => tell({ type: "in_view", status: "ok", names: [you.name], others: 0, may_be_you: false }), 1_500);
       if (what.type === "stay") stayed?.();
       if (what.type === "hang_up") close();
     },

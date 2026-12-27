@@ -11,7 +11,15 @@ from typing import Any
 import pytest
 
 from nora.calls.app.host_call import HostCall, Limits
-from nora.calls.app.page_stream import CameraOff, HangUp, Heard, InView, Picture, Stay
+from nora.calls.app.page_stream import (
+    CameraOff,
+    HangUp,
+    Heard,
+    InView,
+    Picture,
+    Stay,
+    ThatsMe,
+)
 from nora.calls.app.pass_stream import (
     LookAnswer,
     LookShown,
@@ -358,16 +366,18 @@ async def test_a_picture_goes_to_the_model_and_to_the_pass_only_where_faces_are_
         call = _Call(knows_faces=knows)
         await call.settle()
         call.page.come.put_nowait(Picture(type="picture", jpeg="/9j/4AAQ"))
+        call.page.come.put_nowait(ThatsMe(type="thats_me"))
         call.page.come.put_nowait(CameraOff(type="camera_off"))
         await call.settle()
         assert ("picture", b"\xff\xd8\xff\xe0\x00\x10") in call.speech.told
-        assert [m.type for m in call.held.told] == (["seen", "unseen"] if knows else [])
+        assert [m.type for m in call.held.told] == (
+            ["seen", "own_face", "unseen"] if knows else [])
         call.running.cancel()
 
 
 async def test_who_is_in_view_is_told_between_two_turns(call):
     await call.says(_sound(1), NoraSaid("Hello"))
-    view = InView(status="ok", names=["Ada"], others=0)
+    view = InView(status="ok", names=["Ada"], others=0, may_be_you=False)
     call.held.come.put_nowait(PeopleInView(view=view, said="(camera) In view: Ada."))
     await call.settle()
     assert call.shown("in_view") and ("(camera) In view: Ada.", False) not in call.speech.told

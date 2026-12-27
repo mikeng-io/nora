@@ -52,6 +52,15 @@ async def test_a_run_learns_members_and_keeps_nothing_of_anyone_else(world: Worl
     assert (_people(world, "learned"), _people(world, "too_few_posts")) == (1, 1)
 
 
+async def test_who_posts_many_pictures_of_no_face_is_learned_from_the_earlier_ones(
+    world: World,
+) -> None:
+    await world.history("ada")
+    await world.post("places", "ada", *(world.picture() for _ in range(80)))
+    assert await world.learning().run(FRIENDS) == "complete"
+    assert await world.held() == {"ada": 14}
+
+
 async def test_a_reference_outlives_its_picture_and_still_counts(world: World) -> None:
     await world.learned("ada")
     for sha in list(world.blobs.blobs)[:5]:

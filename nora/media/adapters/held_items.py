@@ -20,8 +20,9 @@ _P = SOCIAL_PERCEPTION.c
 _W = FACE_WEIGHED.c
 #: Reads that settled an item; a later look joins these, never one still to be tried again.
 _SETTLED = ("ok", "nothing_found", "failed")
-#: The most of one person's pictures a run reads, so nobody's crowd out the others'.
-_PICTURES_PER_PERSON = 60
+#: The most of one person's pictures a run reads, so nobody's crowd out the others'. Most pictures
+#: show no face: of somebody who posts much, the newest 60 held too few occasions to learn from.
+_PICTURES_PER_PERSON = 200
 
 
 class SqlHeldItems:

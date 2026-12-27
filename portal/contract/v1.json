@@ -11319,7 +11319,8 @@
       "hang_up": "#/components/schemas/calls.from_page.HangUp",
       "heard": "#/components/schemas/calls.from_page.Heard",
       "picture": "#/components/schemas/calls.from_page.Picture",
-      "stay": "#/components/schemas/calls.from_page.Stay"
+      "stay": "#/components/schemas/calls.from_page.Stay",
+      "thats_me": "#/components/schemas/calls.from_page.ThatsMe"
      },
      "propertyName": "type"
     },
@@ -11329,6 +11330,9 @@
      },
      {
       "$ref": "#/components/schemas/calls.from_page.CameraOff"
+     },
+     {
+      "$ref": "#/components/schemas/calls.from_page.ThatsMe"
      },
      {
       "$ref": "#/components/schemas/calls.from_page.Heard"
@@ -11443,6 +11447,22 @@
     "title": "Stay",
     "type": "object"
    },
+   "calls.from_page.ThatsMe": {
+    "additionalProperties": false,
+    "description": "The person says that the one in view whom she does not know is they themselves.",
+    "properties": {
+     "type": {
+      "const": "thats_me",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type"
+    ],
+    "title": "ThatsMe",
+    "type": "object"
+   },
    "calls.to_page": {
     "discriminator": {
      "mapping": {
@@ -11555,6 +11575,11 @@
    "calls.to_page.InView": {
     "description": "Who the camera shows, by name as far as she knows them.",
     "properties": {
+     "may_be_you": {
+      "description": "Whether `thats_me` can be said now: one is in view whom she does not know, and the person themselves she does not see.",
+      "title": "May Be You",
+      "type": "boolean"
+     },
      "names": {
       "items": {
        "type": "string"
@@ -11586,7 +11611,8 @@
     "required": [
      "status",
      "names",
-     "others"
+     "others",
+     "may_be_you"
     ],
     "title": "InView",
     "type": "object"

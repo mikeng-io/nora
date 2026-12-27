@@ -363,6 +363,8 @@ export const en = {
   "call.seen.unavailable": "Nora can't tell who is there",
   "call.seen.others.one": "someone she doesn't know",
   "call.seen.others.other": "{count} people she doesn't know",
+  "call.me.looking": "Nora looks at your face.",
+  "call.me.missed": "Nora didn't find your face. Look into the camera and try again.",
   "call.output": "Where her voice plays",
   "call.mic": "Microphone",
   "call.mic.on": "Mic on",
