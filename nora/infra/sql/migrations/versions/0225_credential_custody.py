@@ -42,10 +42,14 @@ _RIGHTS = (
 )
 
 #: Rights do not hold a table's owner or a superuser, and this does until they switch it off.
+#: `nora.row_history` is how a reset empties every guarded table; neither role may truncate.
 _APPEND_ONLY = (
     """
     CREATE FUNCTION nora_credential_event_refuse_change() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
+        IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
+            RETURN NULL;
+        END IF;
         RAISE EXCEPTION USING
             MESSAGE = 'credential_event is append-only: ' || TG_OP || ' refused',
             ERRCODE = 'insufficient_privilege';

@@ -3599,6 +3599,7 @@ END IF;
 END IF;
 END IF;
 END IF;
+END IF;
 END LOOP;
 END LOOP;
 END LOOP;
@@ -3717,6 +3718,7 @@ IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'INSERT' THEN
 IF TG_OP = 'INSERT' THEN RETURN NULL; END IF;
+IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'UPDATE' AND new_image = old_image THEN
@@ -4153,6 +4155,7 @@ RETURN NEW;
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
+RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
