@@ -73,7 +73,7 @@ class World:
     async def give(self, value: str, *, service: str = "telegram", name: str = "bot-token",
                    door: CredentialDoor | None = None) -> str:
         version = f"operation-{uuid4().hex}"
-        # As the owner, because the door's role has no right to record the operation itself.
+        # As the owner: that the door's role can only ask is another test's.
         await self.sql("INSERT INTO managed_operation (operation_id, kind, state) "
                        "VALUES (:id, 'give_credential', 'complete')", id=version)
         await (door or self.door).give_credential(service, name, SecretValue(value),

@@ -14,11 +14,12 @@ from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.connection_operations import connection_operations_route
 from nora.app.connections_api import Connections
 from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
-from nora.app.management_routes import management_routes
+from nora.app.management_routes import management_routes, who_connects
 from nora.app.queues_api import queues_route
 from nora.app.relink_api import relink_operations_route
 from nora.app.setup_api import Setup
@@ -534,11 +535,11 @@ def _member_graph_routes(
     return routes
 
 
-def _primary_unit_operations(
-    relinks: SqlRelinks | None, features: SqlFeatures | None, topology: TopologySource,
-    authority: AuthorityService, fresh_proof: FreshProofCheck,
+def _looked_after(
+    relinks: SqlRelinks | None, features: SqlFeatures | None, connections: Connections | None,
+    topology: TopologySource, authority: AuthorityService, fresh_proof: FreshProofCheck,
 ) -> list[OperationRoute]:
-    """What only whoever looks after the primary unit may do."""
+    """What only whoever looks after the primary unit, or manages credentials, may do."""
     theirs = functools.partial(read_by_management, topology=topology, authority=authority,
                                manages=looks_after_primary)
     routes = []
@@ -548,6 +549,9 @@ def _primary_unit_operations(
     if features is not None:
         routes.append(feature_operations_route(
             features, fresh_proof=fresh_proof, by_management=theirs))
+    if connections is not None:
+        routes.append(connection_operations_route(
+            connections, who=who_connects(topology, authority), fresh_proof=fresh_proof))
     return routes
 
 
@@ -583,7 +587,7 @@ def public_operations(
     drafts: Drafts | None = None, cards_on: bool = False,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
     relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
-) -> tuple[OperationRoute, ...]:
+    connections: Connections | None = None) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
     `transcript`, `screen`, one with files without `sent_files`, a pick until `cards_on`."""
@@ -606,7 +610,7 @@ def public_operations(
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
         if topology is not None and authority is not None:
-            routes += _primary_unit_operations(relinks, features, topology, authority, fresh)
+            routes += _looked_after(relinks, features, connections, topology, authority, fresh)
     elif notifications is not None:
         raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
     intake = (memory_operations, claims, thread_stops, thread_graph)

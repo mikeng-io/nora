@@ -21,11 +21,13 @@ CONNECTION_KINDS = (GIVE, ACCEPT, LEAVE, PAUSE, RESUME, END)
 
 #: Where one that is being made has come to.
 TryState = Literal["asked", "trying", "answered"]
-#: Why nothing was changed. `turned_away`: the service does not take it. `not_allowed`: a first
-#: account was given by somebody who may only bring one back. `at_host`: the host's file holds it.
+#: Why nothing was changed. `turned_away`: the service does not take it. `waiting`: another one is
+#: being tried. `lapsed`: nobody went on. `not_allowed`: a first account takes every management
+#: action. `at_host`: the host's file holds it. `not_offered`: this Nora can't do it there.
 ConnectionRefusal = Literal[
     "turned_away", "other_account", "no_answer", "waiting", "lapsed", "left", "failed",
-    "stale_revision", "not_allowed", "at_host", "no_such_attempt"]
+    "stale_revision", "not_allowed", "at_host", "not_connected", "not_offered",
+    "no_such_attempt"]
 CONNECTION_REFUSALS: tuple[ConnectionRefusal, ...] = get_args(ConnectionRefusal)
 
 #: The key as it is, or what tells the one that holds at the moment of a call.

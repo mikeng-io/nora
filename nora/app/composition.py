@@ -327,8 +327,7 @@ async def _compose_dependencies(
     )
     audit = _stores_audit.audit
     owner.own_audit(audit)
-    _location_stores = _location_wire.stores(engine=engine)
-    mobility = _location_stores.mobility
+    mobility = _location_wire.stores(engine=engine).mobility
     _stores_runtime_stores = runtime_stores(engine=engine)
     compute_jobs = _stores_runtime_stores.compute_jobs
     tool_call_log_store = _stores_runtime_stores.tool_call_log_store
@@ -976,7 +975,8 @@ async def _compose_dependencies(
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry, owed_readings=comprehension,
         area_loops=area_loops(
-            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry),
+            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
+            _stores_backend.custody),
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),

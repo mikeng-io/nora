@@ -614,7 +614,7 @@ def public_door(parts: DoorParts) -> web.Application:
         sent_files=parts.uploads and parts.uploads.sent,
         drafts=parts.drafts, cards_on=parts.cards_on,
         offers=offers, picks=parts.picks, gallery=gallery,
-        relinks=parts.relinks, features=parts.features,
+        relinks=parts.relinks, features=parts.features, connections=parts.connections,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

@@ -1,9 +1,8 @@
-"""Add what the reads and changes of connections need beside the credentials' custody.
+"""Add the services whose credential the host's own files hold, and how a connection is asked for.
 
-`host_connection` says which services the host's own files hold a credential for. The function is
-the one way a member of `nora_credential_door` records what somebody asked of a connection:
-`managed_operation` keeps its history in `row_history`, which the door may not write.
-"""
+The function is the one way a member of `nora_credential_door` writes in `managed_operation`: what
+it records is open. The trigger that keeps `row_history` runs with its owner's rights from here on,
+so that a process with a login of its own needs none on that table."""
 
 from __future__ import annotations
 
@@ -18,7 +17,6 @@ depends_on = None
 _DOOR, _OPENER = "nora_credential_door", "nora_credential_opener"
 _ASK = "nora_ask_connection(text, text, text, jsonb)"
 
-#: It records a request that is still open and can end none, or say anything else of it.
 _FUNCTION = """
 CREATE FUNCTION nora_ask_connection(p_id text, p_kind text, p_person text, p_asked jsonb)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -52,11 +50,13 @@ def upgrade() -> None:
         f"GRANT SELECT ON host_connection TO {_DOOR}",
         f"GRANT SELECT, INSERT, UPDATE, DELETE ON host_connection TO {_OPENER}",
         f"GRANT UPDATE (account_name) ON connection TO {_OPENER}",
+        "ALTER FUNCTION nora_row_history() SECURITY DEFINER",
     ):
         op.execute(statement)
 
 
 def downgrade() -> None:
+    op.execute("ALTER FUNCTION nora_row_history() SECURITY INVOKER")
     op.execute(f"DROP FUNCTION {_ASK}")
     op.drop_table("host_connection")
     op.drop_column("connection", "account_name")

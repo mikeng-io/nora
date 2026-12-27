@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
@@ -28,9 +28,12 @@ from nora.domain.api import (
     ScopeKind,
 )
 from nora.domain.connections import KnownService, Offer, ServiceUse, Standing, Way
+from nora.domain.credentials import MasterKeyError
 from nora.domain.managed import OutcomeStatus
 from nora.domain.source_health import PartNow
+from nora.infra.credentials import FileLockingKey
 from nora.infra.sql.connections import ConnectionFacts, SqlConnections
+from nora.infra.sql.credentials import CredentialDoor
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.people import Reach
 from nora.policy import Policy
@@ -114,12 +117,6 @@ class OutsideConnection(BaseModel):
         description="Another value for each change, which an operation names back.")
 
 
-class ConnectionReads(Protocol):
-    """What the record says; raises when it cannot be read."""
-
-    async def connection_facts(self) -> dict[str, ConnectionFacts]: ...
-
-
 def _now_utc() -> datetime:
     return datetime.now(UTC)
 
@@ -132,7 +129,7 @@ class Connections:
     policy: Policy
     health: RecordedHealth
     messages: SetupReads
-    reads: ConnectionReads
+    reads: SqlConnections
     names: PersonNames
     clock: Callable[[], datetime] = _now_utc
 
@@ -163,7 +160,8 @@ class Connections:
                 state=state, since=since, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
                 credential=_credential(fact, names),
-                offers=_offers(service, fact, everything=everything),
+                offers=offers_of(
+                    service, fact, everything=everything, seals=self.reads.seals),
                 trying=None if fact.attempt is None else fact.attempt.id,
                 revision=fact.revision))
         return found
@@ -172,9 +170,17 @@ class Connections:
 def door_connections(
     cfg: Config, engine: AsyncEngine, policy: Policy, health: RecordedHealth, names: PersonNames,
 ) -> Connections:
-    """The connections as the public door tells them."""
+    """The connections as the public door tells and takes them. It holds the public half of a key
+    alone; without it, everything still runs and nothing can be given."""
+    sealing, file = None, cfg.custody.public_key_file
+    if file is not None:
+        try:
+            sealing = CredentialDoor(engine, instance=cfg.custody.instance,
+                                     key=FileLockingKey.read(file))
+        except MasterKeyError as exc:
+            log.error("no credential can be given: %s", exc)
     return Connections(known_services(cfg), policy, health, SqlSetupReads(engine),
-                       SqlConnections(engine), names)
+                       SqlConnections(engine, sealing=sealing), names)
 
 
 def _at(ms: int | None) -> datetime | None:
@@ -212,8 +218,11 @@ def _standing(
     return "unknown", None
 
 
-def _offers(service: KnownService, fact: ConnectionFacts, *, everything: bool) -> list[Offer]:
-    if not service.connects or fact.at_host:
+def offers_of(
+    service: KnownService, fact: ConnectionFacts, *, everything: bool, seals: bool,
+) -> list[Offer]:
+    """What somebody who may manage credentials, or who holds `everything`, can do with it now."""
+    if not service.connects or fact.at_host or not seals:
         return []
     first = service.names_account and fact.account_key is None
     give: Offer = "connect" if fact.given is None else "replace"

@@ -50,16 +50,25 @@ class CredentialRedactor:
         return self._bytes.sub(b"***REDACTED***", value) if self._bytes is not None else value
 
 
+#: What this process was given while it runs. Every logger of the process redacts it.
+_GIVEN = CredentialRedactor()
+
+
+def never_log(secret: str) -> None:
+    """Redact `secret` from now on, beside what the start configured."""
+    _GIVEN.include([secret])
+
+
 def _make_redactor(secrets: list[str]) -> _Processor:
     """Redact configured secrets across messages, formatted exceptions and extra fields."""
     redactor = CredentialRedactor(secrets)
 
     def redact(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-        if not redactor:
+        if not redactor and not _GIVEN:
             return event_dict
         for key, value in list(event_dict.items()):
             text = value if isinstance(value, str) else str(value)
-            clean = redactor.redact_text(text)
+            clean = _GIVEN.redact_text(redactor.redact_text(text))
             if clean != text:
                 event_dict[key] = clean
         return event_dict

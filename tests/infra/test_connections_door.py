@@ -101,7 +101,8 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
         "signal": PlatformIdentity("signal", "+85291234567")})
     services = known_services(example_config)
     await Connecting(
-        ConnectionDesk(door.engine), lambda: kept_at_host(services, held, registry)).once()
+        ConnectionDesk(door.engine), services,
+        lambda: kept_at_host(services, held, registry)).once()
     await door.write("signal", "down", 40, 39)
     await door.write("signal", "up", *range(38, -1, -1))
     await door.say("sig-north", 20)
@@ -134,7 +135,7 @@ async def test_what_left_the_host_is_told_so_and_a_waiting_bridge_holds_nothing(
     services, held = known_services(example_config), {example_config.llm.api_key_env: "sk"}
     registry = SimpleNamespace(states={"signal": "live"}, identities={})
     main = Connecting(
-        ConnectionDesk(door.engine), lambda: kept_at_host(services, held, registry))
+        ConnectionDesk(door.engine), services, lambda: kept_at_host(services, held, registry))
     await main.once()
     assert (await door.items())["signal"]["at_host"] is True
 
