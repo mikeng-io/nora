@@ -240,6 +240,7 @@ async def adapters(
                 "set — refusing to start deaf"
             )
     scope = engine.get_execution_options()["item_registration"].scope
+    health_log = SqlSourceHealthLog(engine)
     try:
         registry = await AdapterRegistry.from_config(
             cfg.platforms,
@@ -258,7 +259,7 @@ async def adapters(
             discord_control_effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
             bridge_credentials={
                 name: bridge_endpoint(cfg, name).token for name in bridged},
-            was_up=SqlSourceHealthLog(engine).was_up,
+            was_up=lambda name: health_log.was_up(name),
             owner=owner,
             # A 1:1 message goes only to somebody the identity backend knows;
             # the senders refuse the rest. `dm_gates` is the managed backend's
