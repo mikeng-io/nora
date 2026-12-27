@@ -1,0 +1,358 @@
+"""The settings that may be held in the database: each one's declaration, and how the stored values
+and config.toml become the one `Config`.
+
+A setting's name is its key in config.toml, and its type, bounds and default are read off the
+config model. Every other key is the file's alone.
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import math
+import tomllib
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from functools import cached_property
+from pathlib import Path
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
+
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, ValidationInfo
+
+from nora import secret
+from nora.config_models import BEDROCK, REASONING_EFFORTS, ProviderConfig
+
+if TYPE_CHECKING:
+    from pydantic.fields import FieldInfo
+
+    from nora.config import Config
+    from nora.infra.sql.settings import Stored, Value
+
+log = logging.getLogger("nora.config_settings")
+
+#: Her model's name where it is in the database and the process does not read it. No provider knows
+#: it. It is the one stand-in: every other declared setting has a default, and the rules across
+#: keys that ask for one are left out there (`settings_unread`).
+UNREAD = "held in the database"
+_CONTEXT = "settings_unread"
+
+
+def settings_unread(info: ValidationInfo) -> bool:
+    """Whether the declared settings are unknown here. A rule that asks for one says nothing then:
+    a start that reads them applies it, and every change of a setting does."""
+    return bool(info.context and info.context.get(_CONTEXT))
+
+
+class SettingsConfig(BaseModel):
+    """`[settings]`: whether the declared settings are taken from this file or the database."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source: Literal["file", "database"] = "file"
+
+
+def same(one: Value | None, other: Value | None) -> bool:
+    """Whether two values are one; `None` is not set. Python alone would take True for 1."""
+    return isinstance(one, bool) is isinstance(other, bool) and one == other
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One declared setting. `shut` is given where it guards something: the value that keeps that
+    shut, which holds while the stored one is not allowed. Else the default holds then."""
+
+    name: str
+    says: str
+    area: str
+    applies: Literal["at_once", "next_start"] = "next_start"
+    shut: Value | None = None
+    #: For a text whose closed set the config model does not hold.
+    one_of: tuple[str, ...] = ()
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        return tuple(self.name.split("."))
+
+    @cached_property
+    def _found(self) -> tuple[FieldInfo, Any]:
+        """The config model's field and its default."""
+        from nora.config import Config
+
+        model: Any = Config
+        default: Any = None
+        for part in self.path:
+            field: FieldInfo = model.model_fields[part]
+            if default is not None:
+                default = getattr(default, part)
+            elif not field.is_required():
+                default = field.get_default(call_default_factory=True)
+            model = field.annotation
+        return field, default
+
+    @property
+    def default(self) -> Value | None:
+        """None where there is none: such a setting must be set, and cannot be set back."""
+        found: Value | None = self._found[1]
+        return found
+
+    @property
+    def choices(self) -> tuple[str, ...]:
+        kind = self._found[0].annotation
+        return get_args(kind) if get_origin(kind) is Literal else self.one_of
+
+    @property
+    def kind(self) -> Literal["text", "number", "flag"]:
+        annotation = self._found[0].annotation
+        if annotation is bool:
+            return "flag"
+        return "number" if annotation in (int, float) else "text"
+
+    @property
+    def bounds(self) -> dict[str, float]:
+        """The numbers it lies between, by `ge`, `gt`, `le` and `lt`."""
+        return {name: getattr(limit, name) for limit in self._found[0].metadata
+                for name in ("ge", "gt", "le", "lt") if hasattr(limit, name)}
+
+    def takes(self, value: Value) -> bool:
+        """Whether the value is of its kind and choices. `build` checks the rest."""
+        if self.kind == "flag":
+            return isinstance(value, bool)
+        if self.kind == "number":
+            return (isinstance(value, int | float) and not isinstance(value, bool)
+                    and math.isfinite(value))
+        return (isinstance(value, str) and value.isprintable()
+                and (not self.choices or value in self.choices)
+                and (self.default is not None or bool(value.strip())))
+
+    def in_file(self, data: Mapping[str, Any]) -> Any:
+        """What the file says, read as the config model reads it; None where it says nothing."""
+        found: Any = data
+        for part in self.path:
+            if not isinstance(found, dict) or part not in found:
+                return None
+            found = found[part]
+        try:
+            kind: Any = self._found[0].annotation
+            return TypeAdapter(kind).validate_python(found)
+        except ValidationError:
+            return found
+
+
+_DECLARED = (
+    Setting("llm.provider", "The provider of her main model, one of those config.toml names",
+            "agent"),
+    Setting("llm.model", "Her main model", "agent"),
+    Setting("llm.reasoning_effort", "How much she thinks before she answers", "agent",
+            one_of=REASONING_EFFORTS),
+    Setting("cognition.timezone", "The time zone she lives in", "cognition"),
+    Setting("cognition.quiet_seconds", "How long a room is quiet before she reflects on it",
+            "cognition"),
+    Setting("heartbeat.enabled", "Whether she speaks up by herself when something is due",
+            "agent"),
+    Setting("search.enabled", "Whether she searches the web", "agent"),
+    Setting("search.provider", "The service she searches the web with", "agent"),
+    Setting("social.enabled", "Whether she reads social networks", "social"),
+    Setting("presence.enabled", "Whether she follows where members are", "presence", shut=False),
+    Setting("media.describe.image.model", "The model that reads pictures for her", "media"),
+    Setting("image_gen.enabled", "Whether she makes pictures", "media"),
+    Setting("speech.stt.enabled", "Whether she turns voice notes into text", "voice"),
+    Setting("speech.tts.enabled", "Whether she speaks in voice channels", "voice"),
+    Setting("speech.tts.voice", "The voice she speaks with", "voice"),
+)
+#: Every declared setting, by name.
+SETTINGS: Mapping[str, Setting] = MappingProxyType({one.name: one for one in _DECLARED})
+
+
+def read_file(path: Path, source: bytes | None = None) -> dict[str, Any]:
+    """The tables of config.toml; `source` is its bytes where they were read already."""
+    from nora.config import ConfigError, drop_removed_keys
+
+    if source is None and not path.exists():
+        raise ConfigError(f"config file not found: {path}")
+    try:  # `source`: what is parsed is what is recorded
+        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
+    if dropped := drop_removed_keys(data):  # names only: a value could be private
+        logging.getLogger("nora.config").warning(
+            "%s holds keys nothing reads any more, ignored: %s", path.name, ", ".join(dropped))
+    return data
+
+
+def held_in_database(data: Mapping[str, Any]) -> bool:
+    """Whether the file names the database. The config model refuses any other word."""
+    settings = data.get("settings")
+    return isinstance(settings, dict) and settings.get("source") == "database"
+
+
+def _put(data: dict[str, Any], path: tuple[str, ...], value: Value) -> None:
+    """Set one key, making the tables on its way."""
+    from nora.config import Config
+
+    # A new table begins as its owner's default has it, because its own class may differ: the
+    # picture model named alone would switch picture reading off.
+    model: Any = Config
+    for part in path[:-1]:
+        field = model.model_fields[part]
+        if part not in data:
+            default = None if field.is_required() else field.get_default(call_default_factory=True)
+            data[part] = (default.model_dump(include=default.model_fields_set)
+                          if isinstance(default, BaseModel) else {})
+        data, model = data[part], field.annotation
+        if not isinstance(data, dict):  # the config model says what is wrong with it
+            return
+    data[path[-1]] = value
+
+
+def _merged(data: Mapping[str, Any], values: Mapping[str, Value | None]) -> dict[str, Any]:
+    """The file's tables with every declared setting taken from `values`, never from the file."""
+    whole: dict[str, Any] = copy.deepcopy(dict(data))
+    for name, setting in SETTINGS.items():
+        table: Any = whole
+        for part in setting.path[:-1]:
+            table = table.get(part) if isinstance(table, dict) else None
+        if isinstance(table, dict):
+            table.pop(setting.path[-1], None)
+        if (value := values.get(name)) is not None:
+            _put(whole, setting.path, value)
+    return whole
+
+
+@dataclass(frozen=True)
+class Built:
+    """The settings as they hold, and the names whose stored value this release does not allow."""
+
+    config: Config
+    refused: frozenset[str] = frozenset()
+
+
+def build(
+    data: Mapping[str, Any], base: Path, stored: Stored | None = None, *, unread: bool = False,
+) -> Built:
+    """Validate the whole configuration: the file, with the declared settings of `stored` where it
+    is given. A stored value that is not allowed is left out and named; anything else wrong raises
+    `ConfigError`. `unread` leaves out the rules that ask for a declared setting."""
+    from nora.config import Config, ConfigError
+
+    held = {name: value for name, value in (stored or {}).items() if name in SETTINGS}
+    refused = {name for name, value in held.items() if not SETTINGS[name].takes(value)}
+    context = {"base": base, _CONTEXT: unread}
+    while True:
+        whole = data if stored is None else _merged(data, {
+            name: SETTINGS[name].shut if name in refused else value
+            for name, value in held.items()})
+        try:
+            return Built(Config.model_validate(whole, context=context), frozenset(refused))
+        except ValidationError as exc:
+            wrong = {".".join(map(str, error["loc"])) for error in exc.errors()}
+            wrong &= held.keys() - refused
+            if not wrong:
+                raise ConfigError(str(exc)) from exc
+            refused |= wrong
+
+
+def in_two_places(data: Mapping[str, Any], stored: Stored) -> tuple[str, ...]:
+    """The settings the file still gives another value than the one that holds without it."""
+    return tuple(
+        name for name, setting in SETTINGS.items()
+        if (here := setting.in_file(data)) is not None
+        and not same(here, stored.get(name, setting.default)))
+
+
+def two_places(names: Iterable[str]) -> str:
+    """Why nothing is chosen between the file and the database, naming the keys and no value."""
+    return ("the settings are held in the database, and config.toml still gives another value to "
+            f"{', '.join(names)}: take each out of the file, or bring the file's value in with "
+            "`nora settings import`")
+
+
+def database_url(data: Mapping[str, Any], base: Path) -> str:
+    """The address of the database that holds the settings, by the name the file gives it."""
+    from nora.config import ConfigError, StoreConfig
+
+    store = data.get("store")
+    name = (store if isinstance(store, dict) else {}).get(
+        "database_url_env", StoreConfig.model_fields["database_url_env"].default)
+    try:
+        url = secret.resolve(base / "secret.toml").get(str(name), "")
+    except secret.SecretError as exc:
+        raise ConfigError(str(exc)) from None
+    if not url:
+        raise ConfigError("the settings are held in the database, and the variable that [store] "
+                          "database_url_env names is not set")
+    return url
+
+
+def _read_stored(data: Mapping[str, Any], base: Path) -> Stored:
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from nora.config import ConfigError
+    from nora.infra.sql.engine import DatabaseRefusedError
+    from nora.infra.sql.settings import read_settings
+
+    url = database_url(data, base)
+    try:
+        return read_settings(url)
+    except DatabaseRefusedError as exc:
+        raise ConfigError(str(exc)) from None
+    except SQLAlchemyError as exc:  # its own words may quote the address
+        raise ConfigError("the settings cannot be read from the database "
+                          f"({type(exc).__name__})") from None
+
+
+def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Config:
+    """The configuration from where `[settings] source` says. `reads_settings` is False for a
+    process without the database, which may read none of the declared settings."""
+    from nora.config import ConfigError
+
+    data, base = read_file(path, source), path.parent
+    if not held_in_database(data):
+        return build(data, base).config
+    if not reads_settings:
+        if SETTINGS["llm.model"].in_file(data) is None:
+            data = copy.deepcopy(data)
+            _put(data, SETTINGS["llm.model"].path, UNREAD)
+        return build(data, base, unread=True).config
+    stored = _read_stored(data, base)
+    if names := in_two_places(data, stored):
+        raise ConfigError(two_places(names))
+    built = build(data, base, stored)
+    for name in sorted(built.refused):
+        holds = SETTINGS[name].default if SETTINGS[name].shut is None else SETTINGS[name].shut
+        log.warning("this release does not allow the stored value of %s: %r holds", name, holds)
+    for name in sorted(stored.keys() - SETTINGS.keys()):
+        log.warning("this release knows no setting %s: the stored value is not used", name)
+    return built.config
+
+
+def with_credentials(
+    cfg: Config, base: Path, *, require_secrets: bool = True, starting: bool = False,
+    main_model: bool = True,
+) -> Config:
+    """The settings with their credentials at hand, those a start needs demanded. `main_model` is
+    False where the caller does not know who answers it, and then its key is not demanded."""
+    from nora.config import ConfigError
+
+    if cfg.llm.provider:
+        if cfg.llm.provider not in cfg.providers:  # unchecked where the settings are not read
+            raise ConfigError("llm.provider names none of the [providers]")
+        provider = cfg.providers[cfg.llm.provider]
+        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
+            "base_url": provider.address, "api_key_env": provider.api_key_env,
+        })})
+    cfg._secret_path = base / "secret.toml"
+    try:
+        cfg._credentials = secret.read(cfg._secret_path) if require_secrets else None
+        if require_secrets:
+            default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
+            routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
+            for endpoint in (*([default] if main_model else []), *routed):
+                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+                    secret.require(cfg.credentials, endpoint.api_key_env)
+            if cfg.social.accounts.enabled:
+                secret.require(cfg.credentials, cfg.social.accounts.credential_env)
+            cfg.api.check_secrets(cfg.credentials, starting=starting)
+    except ValueError as exc:  # `SecretError` is one, and what `check_secrets` refuses
+        raise ConfigError(str(exc)) from None
+    return cfg

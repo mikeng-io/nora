@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0227_search_room_written_in"
-down_revision = "0226_registry_tables"
+revision = "0228_search_room_written_in"
+down_revision = "0227_setting"
 branch_labels = None
 depends_on = None
 

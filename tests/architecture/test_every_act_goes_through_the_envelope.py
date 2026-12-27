@@ -448,6 +448,7 @@ KNOWN_CALLS = {
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
  'infra/sql/record_insert.py': {'publish_portal_line publish': 1},
+ 'infra/sql/settings.py': {'put_setting sa.delete SETTING': 1},
  'infra/sql/spoken_lines.py': {'settle_line_in publish': 1},
  'infra/sql/bridge_store.py': {'_tell_of_turns publish': 1},
  # So are a link request's, on the write of each step.

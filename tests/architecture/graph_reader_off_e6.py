@@ -171,7 +171,7 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
         node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
             ("nora.app.cli", "cmd_assess_run_nightly", "c4a3fc4ea3d5c5ae8e68"),
             ("nora.app.cli", "add_subcommands", "e0450236b85e3133a683"),
-            ("nora.__main__", "build_parser", "4304d2c9fb135d7e46b9"),
+            ("nora.__main__", "build_parser", "d46dc0e56581f0ca10c8"),
             ("nora.__main__", "main", "8edddca0230425a60f5b"),
         )
     )
@@ -234,7 +234,7 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
     ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
         ("nora.app.cli", "cmd_snapshot", "319e52a559599e2fde2e"),
         ("nora.app.cli", "add_subcommands", "e0450236b85e3133a683"),
-        ("nora.__main__", "build_parser", "4304d2c9fb135d7e46b9"),
+        ("nora.__main__", "build_parser", "d46dc0e56581f0ca10c8"),
         ("nora.__main__", "main", "8edddca0230425a60f5b"),
     ))
 

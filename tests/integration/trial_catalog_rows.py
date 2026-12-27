@@ -37,6 +37,7 @@ _VALUES: dict[str, dict[str, object]] = {
     "graph_exchange": {"kind": "aggregate", "basis": "computed"},
     "graph_deed": {"kind": "aggregate", "basis": "computed"},
     "room_roster": {"status": "ok", "members": [["probe"]]},
+    "setting": {"text_value": "probe"},
     "resource": {"kind": "unit"},
     "tool_permit": {"audience": "private"},
     "space": {"platform": "discord"},

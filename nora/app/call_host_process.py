@@ -115,7 +115,7 @@ async def serve_host(config_path: Path, *, host: str, port: int) -> int:
     """Carry calls until a stop signal; refused, it opens no port and answers 1."""
     setup_logging(service="call-host", level="INFO", format="json", secrets=[])
     try:
-        cfg = load(config_path, require_secrets=False)
+        cfg = load(config_path, require_secrets=False, reads_settings=False)
         setup_logging(service="call-host", level=cfg.obs.logging.level,
                       format=cfg.obs.logging.format, secrets=cfg.redaction_values())
         await run_until_stopped(CallHostProcess(cfg, host=host, port=port))
