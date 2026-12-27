@@ -37,6 +37,8 @@ class ModelCall:
     cached_tokens: int | None = None
     output_tokens: int | None = None
     trace_id: str | None = None
+    #: The model that answered, where the provider told one; `model` is the one asked for.
+    served_model: str | None = None
 
 
 _KEEP: ContextVar[Callable[[ModelCall], None] | None] = ContextVar("nora_usage_keep", default=None)
@@ -92,6 +94,17 @@ class Measured:
         self._ended = False
         self._outcome: CallOutcome = "ok"
         self._tokens: tuple[int | None, int | None, int | None] = (None, None, None)
+        self._answered: set[str] = set()
+
+    @property
+    def served(self) -> str | None:
+        """The model that answered. None where none was named, or more than one."""
+        return next(iter(self._answered)) if len(self._answered) == 1 else None
+
+    def answered(self, model: object) -> None:
+        """Take the name that an answer, or a part of one, says it is from."""
+        if isinstance(model, str) and model:
+            self._answered.add(model)
 
     def tell(self, *, input: int | None, output: int | None, cached: int | None = None) -> None:
         self._tokens = (input, cached, output)
@@ -122,7 +135,8 @@ class Measured:
             at=self._at, job=self.job, model=self.model or "unknown",
             duration_ms=int((time.monotonic() - self._started) * 1000),
             outcome=self._outcome if error is None else outcome_of(error),
-            input_tokens=used, cached_tokens=cached, output_tokens=made, trace_id=trace_id))
+            input_tokens=used, cached_tokens=cached, output_tokens=made, trace_id=trace_id,
+            served_model=self.served))
 
 
 @contextmanager

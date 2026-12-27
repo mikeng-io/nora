@@ -23,6 +23,7 @@ def upgrade() -> None:
         sa.Column("unit_key", sa.Text),
         sa.Column("job", sa.Text, nullable=False),
         sa.Column("model", sa.Text, nullable=False),
+        sa.Column("served_model", sa.Text),
         sa.Column("input_tokens", sa.BigInteger),
         sa.Column("cached_tokens", sa.BigInteger),
         sa.Column("output_tokens", sa.BigInteger),
@@ -45,11 +46,13 @@ def upgrade() -> None:
     op.create_table(
         "model_price",
         sa.Column("model", sa.Text, primary_key=True),
+        sa.Column("source", sa.Text, primary_key=True),
         sa.Column("valid_from", sa.DateTime(timezone=True), primary_key=True),
         sa.Column("currency", sa.Text, nullable=False),
         sa.Column("input_per_million", sa.Numeric, nullable=False),
         sa.Column("cached_per_million", sa.Numeric, nullable=False),
         sa.Column("output_per_million", sa.Numeric, nullable=False),
+        sa.CheckConstraint("source IN ('listed', 'set')", name="ck_model_price_source"),
         sa.CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_model_price_currency"),
         sa.CheckConstraint(
             "input_per_million >= 0 AND cached_per_million >= 0 AND output_per_million >= 0",

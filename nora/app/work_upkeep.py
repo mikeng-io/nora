@@ -29,6 +29,7 @@ class Upkeep:
                   deps.usage)
         self._passes: list[tuple[str, Callable[[], Awaitable[object]]]] = [
             ("prune", store.prune_all) for store in stores if store is not None]
+        self._passes.append(("list_prices", deps.usage.add_list_prices))
         if cfg.identity.backend == "managed":
             self._passes += [
                 ("reconcile", deps.managed_services.reconcile),

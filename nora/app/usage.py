@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any, Protocol
 
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.runtime import BackgroundTasks
 from nora.domain.usage import ModelCall, keep_usage, usage_unit
+from nora.infra.list_prices import Price, list_prices
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.memory import active_act_authority
@@ -31,6 +32,8 @@ class _Store(Protocol):
     async def add_calls(self, rows: Sequence[CallRow]) -> None: ...
 
     async def prune_all(self) -> int: ...
+
+    async def add_listed(self, prices: Iterable[Price]) -> int: ...
 
 
 def whose() -> tuple[str | None, str | None]:
@@ -59,6 +62,10 @@ class UsageRecord:
 
     async def prune_all(self) -> int:
         return await self._store.prune_all()
+
+    async def add_list_prices(self) -> None:
+        """Hold the list prices of this release, where they are not those held already."""
+        await self._store.add_listed(list_prices())
 
     async def close(self) -> None:
         """Write what still waits, once the tasks that would have written it are gone."""
@@ -106,6 +113,15 @@ class UsageRecord:
             self._writing = False
             if rows:  # stopped in the middle of it
                 self._lose(rows)
+
+
+async def add_list_prices(record: UsageRecord, metrics: Metrics) -> None:
+    """The same for a start, which goes on without them: costs are then told at older prices."""
+    try:
+        await record.add_list_prices()
+    except Exception as exc:  # noqa: BLE001 — a start never waits for a price
+        log.error("the list prices were not added: %s", type(exc).__name__)
+        metrics.inc("nora_errors_total", stage="list_prices")
 
 
 def start_usage(

@@ -20,9 +20,10 @@ import nora.memory as memory
 from nora.app.api import build_public_door, public_routes
 from nora.app.usage_api import UsageReads, manages_settings, usage_routes
 from nora.domain.usage import ModelCall
+from nora.infra.list_prices import Price
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
-from nora.infra.sql.schema_usage import MODEL_CALL
+from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
 from nora.infra.sql.usage import KEPT, CallRow, SqlUsage
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.people import looks_after_primary, read_by_management
@@ -89,10 +90,16 @@ def row(unit: str | None = "family", pass_id: str | None = None, **of_call: Any)
     return CallRow(replace(CALL, **of_call), unit, pass_id)
 
 
+def costing(model: str, amount: int) -> Price:
+    return Price(model, "USD", Decimal(amount), Decimal(amount) / 10, Decimal(amount) * 5)
+
+
 async def price(door: Door, model: str, amount: int, since: datetime) -> None:
-    await door.record.set_price(
-        model, valid_from=since, currency="USD", input_per_million=Decimal(amount),
-        cached_per_million=Decimal(amount) / 10, output_per_million=Decimal(amount) * 5)
+    await door.record.set_price(costing(model, amount), valid_from=since)
+
+
+def usd(amount: str, *, listed: bool) -> dict[str, Any]:
+    return {"currency": "USD", "amount": amount, "list_price": listed}
 
 
 async def test_a_month_is_told_by_what_is_asked_with_the_price_of_each_time(door):
@@ -106,13 +113,51 @@ async def test_a_month_is_told_by_what_is_asked_with_the_price_of_each_time(door
     assert (big["value"], big["calls"], big["failed_calls"], big["input_tokens"]) == (
         "big", 3, 1, 3_000_000)
     # 600 000 input at 10, 400 000 cached at 1, 10 000 output at 50; the later one at twice that.
-    assert big["costs"] == [{"currency": "USD", "amount": "27.6"}]
+    assert big["costs"] == [usd("27.6", listed=False)]
     assert (small["calls_without_tokens"], small["calls_without_price"], small["costs"]) == (
         1, 1, [])
     for by, values in (("day", ["2026-10-05", "2026-10-07"]), ("unit", ["family", "north"]),
                        ("job", ["looking", "talking"])):
         assert [item["value"] for item in await door.items(f"{USAGE}&grouping={by}")] == values
     assert [item["calls"] for item in await door.items(f"{USAGE}&unit=north")] == [1]
+
+
+async def test_a_call_is_told_and_priced_by_the_model_that_answered(door):
+    await door.record.add_listed([costing("real", 10), costing("alias", 99)])
+    await door.record.add_calls([
+        row(model="alias", served_model="maker/Real-2026-01-02"), row(model="alias"),
+        row(model="alias", served_model="unheard-of")])
+    alias, real, unheard = await door.items(USAGE)
+    assert [item["value"] for item in (alias, real, unheard)] == [
+        "alias", "maker/Real-2026-01-02", "unheard-of"]
+    assert real["costs"] == [usd("6.9", listed=True)]
+    assert [item["calls_without_served_model"] for item in (alias, real)] == [1, 0]
+    # What answered is known and has no price: the name asked for would tell another's.
+    assert (unheard["costs"], unheard["calls_without_price"]) == ([], 1)
+
+
+async def test_a_new_list_price_leaves_past_costs_and_what_is_set_wins_over_it(door):
+    async def costs() -> list[dict[str, Any]]:
+        [item] = await door.items(USAGE)
+        found: list[dict[str, Any]] = item["costs"]
+        return found
+
+    await door.record.add_calls([row(model="m")])
+    assert await door.record.add_listed([costing("m", 10)]) == 1
+    assert await costs() == [usd("6.9", listed=True)]  # the first price holds before it as well
+    assert await door.record.add_listed([costing("m", 10)]) == 0
+    assert await door.record.add_listed([costing("m", 20)]) == 1
+    assert await costs() == [usd("6.9", listed=True)]
+    async with door.engine.begin() as conn:  # both prices hold at the call, the listed one newer
+        await conn.execute(sa.update(MODEL_PRICE).where(
+            MODEL_PRICE.c.input_per_million == 10).values(valid_from=CALL.at - timedelta(hours=1)))
+    await price(door, "m", 0, CALL.at - timedelta(days=1))
+    assert await costs() == [usd("0", listed=False)]  # nothing is a price, not the lack of one
+    assert await door.record.unset_price("m") == 1
+    assert await costs() == [usd("6.9", listed=True)]
+    await price(door, "m", 0, CALL.at + timedelta(hours=1))  # it did not hold yet
+    await door.record.add_calls([row(model="m", at=CALL.at + timedelta(hours=2))])
+    assert await costs() == [usd("0", listed=False), usd("6.9", listed=True)]
 
 
 async def test_a_day_begins_where_nora_is(door):
@@ -137,7 +182,8 @@ async def test_private_rooms_are_one_sum_for_a_month_that_is_over(door):
 async def test_a_pass_is_told_without_its_words(door):
     await door.record.add_calls([
         row("family", "p1", job="talking", duration_ms=1500),
-        row("family", "p1", at=CALL.at + timedelta(seconds=3), model="small", output_tokens=None),
+        row("family", "p1", at=CALL.at + timedelta(seconds=3), model="small",
+            served_model="small-1", output_tokens=None),
         row("family", "p1", job="helping", at=CALL.at + timedelta(hours=1)),
         row(None, None)])
     door.engine.update_execution_options(item_registration=SqlItemRegistration(
@@ -162,8 +208,10 @@ async def test_a_pass_is_told_without_its_words(door):
         "id": "p1", "began_at": told["began_at"], "seconds": 5.0, "unit": "family",
         "unit_name": "Family", "occasion": "called", "rule": None, "outcome": "done",
         "models": [
-            {"name": "big", "calls": 2, "input_tokens": 2_000_000, "output_tokens": 20_000},
-            {"name": "small", "calls": 1, "input_tokens": 1_000_000, "output_tokens": None}],
+            {"name": "big", "served_model": None, "calls": 2,
+             "input_tokens": 2_000_000, "output_tokens": 20_000},
+            {"name": "small", "served_model": "small-1", "calls": 1,
+             "input_tokens": 1_000_000, "output_tokens": None}],
         "tools": ["web_search"], "sent": "arrived", "trace_id": None}
 
 

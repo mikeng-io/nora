@@ -116,10 +116,12 @@ async def test_the_row_and_the_span_of_a_call_hold_the_same_numbers(kept, _stran
         await ask(ScriptedModel("words"))
         span = start_raw_model_span(messages=[], model_id="helper", job="browsing")
         end_raw_model_span(span=span, content="", finish_reason="stop", input_tokens=900,
-                           output_tokens=30, total_tokens=930, cached_tokens=600)
+                           output_tokens=30, total_tokens=930, cached_tokens=600,
+                           response_model="helper-1")
     spans = [s for s in _strands_provider.get_finished_spans() if s.name == "chat"]
     rows = await kept.rows()
-    assert [row.job for row in rows] == ["talking", "browsing"]
+    assert [(row.job, row.served_model) for row in rows] == [
+        ("talking", None), ("browsing", "helper-1")]
     for row, traced in zip(rows, spans, strict=True):
         told = traced.attributes
         assert (row.input_tokens, row.output_tokens, row.cached_tokens) == (
@@ -179,6 +181,23 @@ async def test_a_call_that_fails_leaves_a_row_that_says_how(kept, error, outcome
     with pytest.raises(type(error)):
         await ask(Broken())
     assert [(row.outcome, row.input_tokens) for row in await kept.rows()] == [(outcome, None)]
+
+
+HELD_OPEN = {"model": "keep-alive", "choices": [{"index": 0, "delta": {"role": "assistant"}}]}
+
+
+@pytest.mark.parametrize(("chunks", "served"), [
+    ((HELD_OPEN,), "answered"),
+    (({"model": "another", "choices": [{"index": 0, "delta": {"content": "w"}}]},), None)])
+async def test_a_row_and_its_span_name_the_model_that_answered(
+    kept, _strands_provider, chunks, served,
+):
+    protect_strands_telemetry()
+    usage = {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}
+    await ask(DashFreeOpenAIModel(client=Chat(*chunks, usage=usage), model_id="asked"))
+    assert [(row.model, row.served_model) for row in await kept.rows()] == [("asked", served)]
+    [span] = [s for s in _strands_provider.get_finished_spans() if s.name == "chat"]
+    assert span.attributes.get("gen_ai.response.model") == served
 
 
 async def test_a_call_that_is_cancelled_leaves_a_row(kept):

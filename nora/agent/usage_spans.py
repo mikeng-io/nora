@@ -37,6 +37,12 @@ def name_job(span: Any, job: UsageJob) -> None:
         call.job = job
 
 
+def name_served(span: Any, model: object) -> None:
+    """Take the name of the model that answered the call of `span`."""
+    if (call := getattr(span, "_nora_usage", None)) is not None:
+        call.answered(model)
+
+
 def end_usage(
     span: Any, *, input_tokens: int | None = None, output_tokens: int | None = None,
     cached_tokens: int | None = None, error: BaseException | None = None,
@@ -55,8 +61,9 @@ def usage_cancelled(error: BaseException) -> None:
     end_usage(trace.get_current_span(), error=error)
 
 
-def measure_usage(tracer: Any) -> None:
-    """Put the measurement around the tracer's agent, cycle and model spans."""
+def measure_usage(tracer: Any, *, served_as: str) -> None:
+    """Put the measurement around the tracer's agent, cycle and model spans. A span is told the
+    model that answered under the name `served_as`."""
     start_agent, start_cycle = tracer.start_agent_span, tracer.start_event_loop_cycle_span
     start_model, end_model = tracer.start_model_invoke_span, tracer.end_model_invoke_span
     end_with_error = tracer.end_span_with_error
@@ -89,6 +96,8 @@ def measure_usage(tracer: Any) -> None:
             span, input_tokens=usage["inputTokens"] if told else None,
             output_tokens=usage["outputTokens"] if told else None,
             cached_tokens=usage.get("cacheReadInputTokens") if told else None)
+        if served := getattr(getattr(span, "_nora_usage", None), "served", None):
+            span.set_attribute(served_as, served)
         end_model(span, message, usage, metrics, stop_reason)
 
     def ended_with_error(span, error_message, exception=None):

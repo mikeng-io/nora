@@ -28,6 +28,7 @@ from .app.startup import StartupError as StartupError
 from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
 from .app.stopping import run_until_stopped as run_until_stopped
 from .app.telegram_inside import TelegramInside
+from .app.usage import add_list_prices
 from .app.work_door import PORT as WORK_DOOR_PORT
 from .app.work_door import WorkDoorProcess
 from .app.work_upkeep import keeps_horizons
@@ -317,6 +318,7 @@ class App:
             deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
                 interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
         if not self.driven:
+            deps.background.spawn(add_list_prices(deps.usage, deps.metrics))
             deps.background.spawn(runtime.prune_loop(
                 deps.usage, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         if deps.drafts is not None and not self.driven:

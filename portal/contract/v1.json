@@ -1113,7 +1113,7 @@
     "type": "object"
    },
    "Cost": {
-    "description": "What the priced calls cost, in one currency.",
+    "description": "What the priced calls cost, in one currency and from one kind of price.",
     "properties": {
      "amount": {
       "description": "A decimal number, not rounded.",
@@ -1124,11 +1124,17 @@
       "description": "Its three-letter code.",
       "title": "Currency",
       "type": "string"
+     },
+     "list_price": {
+      "description": "Whether it is reckoned at the makers' public list prices, and not at what was set for this instance. What was really paid can be less.",
+      "title": "List Price",
+      "type": "boolean"
      }
     },
     "required": [
      "currency",
-     "amount"
+     "amount",
+     "list_price"
     ],
     "title": "Cost",
     "type": "object"
@@ -7286,6 +7292,7 @@
       "title": "Input Tokens"
      },
      "name": {
+      "description": "As it was asked for.",
       "title": "Name",
       "type": "string"
      },
@@ -7300,10 +7307,23 @@
       ],
       "description": "Null where a provider did not tell.",
       "title": "Output Tokens"
+     },
+     "served_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The model that answered. Null where the provider did not say.",
+      "title": "Served Model"
      }
     },
     "required": [
      "name",
+     "served_model",
      "calls",
      "input_tokens",
      "output_tokens"
@@ -11238,6 +11258,11 @@
       "title": "Calls Without Price",
       "type": "integer"
      },
+     "calls_without_served_model": {
+      "description": "Calls of which only the model asked for is known, and not which answered.",
+      "title": "Calls Without Served Model",
+      "type": "integer"
+     },
      "calls_without_tokens": {
       "description": "Calls whose tokens are not known. With any, the sums are not whole.",
       "title": "Calls Without Tokens",
@@ -11303,7 +11328,7 @@
         "type": "null"
        }
       ],
-      "description": "The day, unit, job or model it is about. Null for the one sum of what belongs to no unit: private rooms, and work that serves no single unit.",
+      "description": "The day, unit, job or model it is about, a model by the name of the one that answered where that is known. Null for the one sum of what belongs to no unit: private rooms, and work that serves no single unit.",
       "title": "Value"
      }
     },
@@ -11319,6 +11344,7 @@
      "cached_tokens",
      "output_tokens",
      "calls_without_tokens",
+     "calls_without_served_model",
      "calls_without_price",
      "costs"
     ],

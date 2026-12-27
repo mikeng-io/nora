@@ -724,7 +724,7 @@ ADD CONSTRAINT message_reaction_message_id_fkey FOREIGN KEY (message_id) REFEREN
 ADD CONSTRAINT message_reaction_pkey PRIMARY KEY (id);
 ADD CONSTRAINT messages_pkey PRIMARY KEY (id);
 ADD CONSTRAINT model_call_pkey PRIMARY KEY (id);
-ADD CONSTRAINT model_price_pkey PRIMARY KEY (model, valid_from);
+ADD CONSTRAINT model_price_pkey PRIMARY KEY (model, source, valid_from);
 ADD CONSTRAINT music_lists_pkey PRIMARY KEY (unit);
 ADD CONSTRAINT music_queue_pkey PRIMARY KEY (id);
 ADD CONSTRAINT music_session_pkey PRIMARY KEY (guild_id);
@@ -2086,7 +2086,8 @@ CONSTRAINT ck_model_call_outcome CHECK ((outcome = ANY (ARRAY['ok'::text, 'faile
 CONSTRAINT ck_model_call_output CHECK ((output_tokens >= 0)),
 CONSTRAINT ck_model_call_private CHECK (((unit_key IS NOT NULL) OR ((pass_id IS NULL) AND (trace_id IS NULL))))
 CONSTRAINT ck_model_price_amounts CHECK (((input_per_million >= (0)::numeric) AND (cached_per_million >= (0)::numeric) AND (output_per_million >= (0)::numeric))),
-CONSTRAINT ck_model_price_currency CHECK ((currency ~ '^[A-Z]{3}$'::text))
+CONSTRAINT ck_model_price_currency CHECK ((currency ~ '^[A-Z]{3}$'::text)),
+CONSTRAINT ck_model_price_source CHECK ((source = ANY (ARRAY['listed'::text, 'set'::text])))
 CONSTRAINT ck_music_lists_report CHECK ((((report_id IS NULL) = (report_actor IS NULL)) AND ((report_id IS NULL) = (report_number IS NULL)) AND ((report_id IS NULL) = (report_digest IS NULL)) AND ((report_id IS NULL) = (report_recorded_at IS NULL)))),
 CONSTRAINT ck_music_lists_revision CHECK ((revision >= 0)),
 CONSTRAINT ck_music_lists_unit CHECK ((length(unit) > 0))
@@ -7374,6 +7375,7 @@ sequence jsonb,
 sequence jsonb,
 series_anchor_at timestamp with time zone,
 series_id uuid,
+served_model text,
 service text NOT NULL,
 session_id bigint NOT NULL,
 session_id bigint NOT NULL,
@@ -7429,6 +7431,7 @@ sounds_to double precision NOT NULL,
 source := 'messages';
 source text DEFAULT 'fold'::text NOT NULL,
 source text NOT NULL
+source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,
 source text NOT NULL,

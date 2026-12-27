@@ -106,6 +106,7 @@ class _StructuredCompletionClient:
             total_tokens=getattr(usage, "total_tokens", None),
             latency_seconds=latency_seconds,
             cached_tokens=cached_prompt_tokens(usage),
+            response_model=getattr(response, "model", None) or "",
         )
         return _StructuredCompletion(
             content=content, finish_reason=finish_reason,

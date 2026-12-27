@@ -57,10 +57,13 @@ def manages_settings(reach: Reach) -> bool:
 
 
 class Cost(BaseModel):
-    """What the priced calls cost, in one currency."""
+    """What the priced calls cost, in one currency and from one kind of price."""
 
     currency: str = Field(description="Its three-letter code.")
     amount: str = Field(description="A decimal number, not rounded.")
+    list_price: bool = Field(
+        description="Whether it is reckoned at the makers' public list prices, and not at what "
+        "was set for this instance. What was really paid can be less.")
 
 
 class UsageItem(BaseModel):
@@ -71,7 +74,8 @@ class UsageItem(BaseModel):
     month: str
     grouping: UsageBy
     value: str | None = Field(
-        description="The day, unit, job or model it is about. Null for the one sum of what "
+        description="The day, unit, job or model it is about, a model by the name of the one "
+        "that answered where that is known. Null for the one sum of what "
         "belongs to no unit: private rooms, and work that serves no single unit.")
     name: str | None = Field(description="What people are shown a unit as. Null for all else.")
     calls: int
@@ -81,6 +85,8 @@ class UsageItem(BaseModel):
     output_tokens: int
     calls_without_tokens: int = Field(
         description="Calls whose tokens are not known. With any, the sums are not whole.")
+    calls_without_served_model: int = Field(
+        description="Calls of which only the model asked for is known, and not which answered.")
     calls_without_price: int = Field(
         description="Calls of a model that had no price then. With any, or with any calls "
         "without tokens, the cost is not whole.")
@@ -100,7 +106,9 @@ class UsageQuery(BaseModel):
 class PassModelItem(BaseModel):
     """What one model took in a pass."""
 
-    name: str
+    name: str = Field(description="As it was asked for.")
+    served_model: str | None = Field(
+        description="The model that answered. Null where the provider did not say.")
     calls: int
     input_tokens: int | None = Field(description="Null where a provider did not tell.")
     output_tokens: int | None = Field(description="Null where a provider did not tell.")
@@ -181,7 +189,8 @@ class UsageReads:
             seconds=(one.ended - one.began).total_seconds(),
             unit=one.unit, unit_name=self.unit_name(one.unit), occasion=_occasion(one),
             rule=one.trigger_rule, outcome=_end(one),
-            models=[PassModelItem(name=m.model, calls=m.calls, input_tokens=m.input_tokens,
+            models=[PassModelItem(name=m.model, served_model=m.served, calls=m.calls,
+                                  input_tokens=m.input_tokens,
                                   output_tokens=m.output_tokens) for m in one.models],
             tools=list(dict.fromkeys(one.tools)), sent=_sent(one.deliveries),
             trace_id=one.trace_id)
@@ -195,8 +204,9 @@ def _usage(asked: UsageQuery, value: str | None, used: Used, name: str | None) -
         input_tokens=used.input_tokens, cached_tokens=used.cached_tokens,
         output_tokens=used.output_tokens, calls_without_tokens=used.without_tokens,
         calls_without_price=used.without_price,
-        costs=[Cost(currency=currency, amount=format(amount.normalize(), "f"))
-               for currency, amount in used.costs])
+        calls_without_served_model=used.without_served,
+        costs=[Cost(currency=cost.currency, list_price=cost.listed,
+                    amount=format(cost.amount.normalize(), "f")) for cost in used.costs])
 
 
 def _occasion(one: PassFacts) -> Occasion | None:

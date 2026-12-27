@@ -26,7 +26,7 @@ from .replay_capture import (
     record,
 )
 from .story_telemetry import story_withheld, withhold_story_content
-from .usage_spans import end_usage, measure_usage, name_job
+from .usage_spans import end_usage, measure_usage, name_job, name_served
 
 log = logging.getLogger("nora.agent.telemetry")
 
@@ -75,6 +75,7 @@ def end_raw_model_span(
     never invalidate a model verdict."""
     if span is None:
         return
+    name_served(span, response_model)
     if story_withheld(span):
         content = ""
     try:
@@ -277,7 +278,7 @@ def protect_strands_telemetry() -> None:
     tracer._end_span = end_with_safe_error  # type: ignore[method-assign]
     withhold_story_content(tracer)
     _count_input_once(tracer)
-    measure_usage(tracer)
+    measure_usage(tracer, served_as="gen_ai.response.model")
 
 
 def _count_input_once(tracer: Any) -> None:

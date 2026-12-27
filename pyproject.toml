@@ -110,6 +110,7 @@ nora = [
     # `nora/subagent/` is data too (no `__init__.py`): the sub-agent worker's doctrine,
     # baked into the image and read by `nora.app.subagent_runner` at startup.
     "subagent/doctrine/*.md",
+    "infra/list_prices.json",
     # The generated schema, prompt fragment and corpus beside `nora/documents/check.py`.
     # Without them a WHEEL would import the checker and answer `error` to every
     # document, because `document.schema.json` is read from beside the module.

@@ -1,13 +1,15 @@
-"""`nora price`: what a model costs from when, for the cost that the usage read tells."""
+"""`nora price`: the prices that the usage read tells costs by. The makers' list prices come with
+each release; what is set here wins over them, and nothing at all is a price too."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from nora.config import Config
+from nora.infra.list_prices import Price
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.usage import SqlUsage
 
@@ -17,24 +19,28 @@ def add_price_subcommand(
     parent: argparse.ArgumentParser,
     config: Callable[[argparse.Namespace], Config], database_url: Callable[[Config], str],
 ) -> None:
-    async def run(args: argparse.Namespace) -> int:
-        engine = create_sql_engine(database_url(config(args)))
-        try:
-            record = SqlUsage(engine)
-            await record.set_price(
-                args.model, valid_from=args.valid_from, currency=args.currency,
-                input_per_million=args.input, output_per_million=args.output,
-                cached_per_million=args.input if args.cached is None else args.cached)
-        finally:
-            await engine.dispose()
-        print(f"{args.model}: {args.currency} {args.input} in, {args.output} out for a million "
-              f"tokens from {args.valid_from.isoformat()}")
-        return 0
+    def on_the_record(
+        work: Callable[[SqlUsage, argparse.Namespace], Awaitable[int]],
+    ) -> Callable[[argparse.Namespace], Awaitable[int]]:
+        async def run(args: argparse.Namespace) -> int:
+            engine = create_sql_engine(database_url(config(args)))
+            try:
+                return await work(SqlUsage(engine), args)
+            finally:
+                await engine.dispose()
+        return run
 
-    price = commands.add_parser(
-        "price", parents=[parent],
-        help="say what a model costs, by the name it is asked under; the same time again "
-             "corrects it (operator only)",
+    verbs = commands.add_parser(
+        "price", help="the prices that costs are told by (operator only)",
+    ).add_subparsers(dest="price_command", required=True)
+    shown = verbs.add_parser("list", parents=[parent], help="tell every price held")
+    shown.add_argument("text", nargs="?", default="", help="only models with this in their name")
+    shown.set_defaults(func=on_the_record(_list))
+
+    price = verbs.add_parser(
+        "set", parents=[parent],
+        help="say what a model costs, by the name that `usage` tells it under; the same time "
+             "again corrects it",
     )
     price.add_argument("model")
     price.add_argument("--currency", type=_currency, required=True, help="such as USD")
@@ -44,7 +50,39 @@ def add_price_subcommand(
                        "cache; as the other input when left out")
     price.add_argument("--from", dest="valid_from", type=_moment, required=True,
                        help="since when, such as 2026-01-01T00:00:00+08:00")
-    price.set_defaults(func=run)
+    price.set_defaults(func=on_the_record(_set))
+
+    gone = verbs.add_parser(
+        "unset", parents=[parent],
+        help="take back all that was set for a model, for past calls as well")
+    gone.add_argument("model")
+    gone.set_defaults(func=on_the_record(_unset))
+
+
+async def _list(record: SqlUsage, args: argparse.Namespace) -> int:
+    for held in await record.prices():
+        if args.text.lower() in held.price.model.lower():
+            _tell(held.price, held.source, held.valid_from)
+    return 0
+
+
+async def _set(record: SqlUsage, args: argparse.Namespace) -> int:
+    price = Price(args.model, args.currency, args.input,
+                  args.input if args.cached is None else args.cached, args.output)
+    await record.set_price(price, valid_from=args.valid_from)
+    _tell(price, "set", args.valid_from)
+    return 0
+
+
+async def _unset(record: SqlUsage, args: argparse.Namespace) -> int:
+    gone = await record.unset_price(args.model)
+    print(f"{args.model}: {gone} taken back")
+    return 0 if gone else 1
+
+
+def _tell(price: Price, source: str, since: datetime) -> None:
+    print(f"{price.model}: {source}, {price.currency} {price.input} in, {price.cached} cached, "
+          f"{price.output} out for a million tokens from {since.isoformat()}")
 
 
 def _currency(text: str) -> str:
