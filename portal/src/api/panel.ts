@@ -96,8 +96,10 @@ export const STEPS = ["passkey", "model", "group", "account", "own_account", "ro
 export type Step = { id: (typeof STEPS)[number]; state: "done" | "open" | "aside" };
 
 type Sample = typeof import("./sample/panel");
-async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
-  if (!sampled) throw new Unserved();
+/** Those of its reads that no route of the first release will serve. */
+const LATER = ["connections", "settings", "steps", "acts", "changed"];
+async function ask<T>(what: string, give: (sample: Sample) => T | null): Promise<Read<T>> {
+  if (!sampled || (demo.first.get() && LATER.includes(what))) throw new Unserved();
   if (demo.offline.get()) throw new Unavailable();
   const got = await answered(async (): Promise<Read<T>> => {
     const payload = give(await import("./sample/panel"));
@@ -109,19 +111,19 @@ async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
 
 const listed = <T,>(what: string, narrowed: Narrowed, read: (sample: Sample, cursor: string | null) => Page<T>) => infiniteQueryOptions({
   queryKey: ["managed", "panel", what, narrowed],
-  queryFn: ({ pageParam }) => ask((s) => read(s, pageParam)),
+  queryFn: ({ pageParam }) => ask(what, (s) => read(s, pageParam)),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.payload?.next_cursor ?? null,
   placeholderData: keepPreviousData,
 });
 /** Kept under what is managed, so that whatever makes that stale makes these so too. */
 export const panel = {
-  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask((s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
-  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask((s) => s.settings()) }),
-  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask((s): Whole<Step> => s.steps()) }),
+  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask("connections", (s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
+  settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => ask("settings", (s) => s.settings()) }),
+  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask("steps", (s): Whole<Step> => s.steps()) }),
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (s, cursor) => { const page = s.passes(narrowed, cursor); return { ...page, items: page.items.map(toPass) }; }),
   acts: (narrowed: Narrowed) => listed("acts", narrowed, (s, cursor) => s.acts(narrowed, cursor)),
   changed: (narrowed: Narrowed) => listed("changed", narrowed, (s, cursor) => s.changed(narrowed, cursor)),
-  usage: (of: Span, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", of, grouping], queryFn: () => ask((s): Whole<UsageItem> => s.usage(of, grouping)), /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }) }),
-  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask((s): PassCounts => s.counts(days)) }),
+  usage: (of: Span, grouping: Split) => queryOptions({ queryKey: ["managed", "panel", "usage", of, grouping], queryFn: () => ask("usage", (s): Whole<UsageItem> => s.usage(of, grouping)), /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }) }),
+  counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => ask("counts", (s): PassCounts => s.counts(days)) }),
 };

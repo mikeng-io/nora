@@ -19,6 +19,8 @@ export const demo = {
   /** Whether that is one group alone and nothing of Nora herself. */
   oneGroup: store(false),
   copies: store(true),
+  /** Whether only what the first release serves of the control panel is there. */
+  first: store(false),
   answers,
 };
 

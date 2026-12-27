@@ -342,4 +342,6 @@ export const en = {
   "did.failedOnly": "Failed only",
   "did.filters": "Filters",
   "did.filtersOn": "Filters ({count})",
+
+  "dash.missingBefore": "Some of the days before is missing: calls without a price, or whose provider gave no numbers.",
 };

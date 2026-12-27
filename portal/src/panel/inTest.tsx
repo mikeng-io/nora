@@ -92,6 +92,7 @@ beforeEach(() => {
   const real = setTimeout;
   vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
   localStorage.clear();
+  sessionStorage.clear();
 });
 afterEach(async () => {
   vi.doUnmock("../api/sample/panel");

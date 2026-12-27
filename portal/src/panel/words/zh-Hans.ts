@@ -343,4 +343,6 @@ export const hans: Said = {
   "did.failedOnly": "只看失败",
   "did.filters": "筛选",
   "did.filtersOn": "筛选（{count}）",
+
+  "dash.missingBefore": "之前的日子有部分未计入：一些调用没有价格，或供应商没有提供数字。",
 };
