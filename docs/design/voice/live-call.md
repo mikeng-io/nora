@@ -39,11 +39,12 @@ people it names. Nothing else depends on it.
 | **the live pass**, in the main process | gives the call its context, runs its looks, guards and records its words, opens its call requests, ends it | carry sound |
 | **the speech model** | hears, thinks, asks for a look, speaks | read the graph, or act, by itself |
 
-**How sound travels.** The page reaches the [public door](../api/callers.md#two-doors-one-api),
-which asks who is calling and whether they may, as for everything it serves, and passes the
-sound on to the call host. The call host is [a service](../api/callers.md#her-services) to the
+**How sound and pictures travel.** The page reaches the [public door](../api/callers.md#two-doors-one-api),
+which asks who is calling and whether they may, as for everything it serves, and passes
+them on to the call host. The call host is [a service](../api/callers.md#her-services) to the
 main process and calls its private door: for the context when the call opens, for each look,
-and with every word. So one door still faces the internet, the public door and the main
+with every word, and with the camera's pictures when [who is in
+them](#who-is-in-the-picture) is to be known. So one door still faces the internet, the public door and the main
 process still never call each other, and the main process carries no sound, as with the
 [audio controller](README.md#parts). When either of the two is gone, the call ends.
 
@@ -65,8 +66,8 @@ The host speaks to the model through one port, so that another model can take it
 - **A voice is never recognised as a person.** Whoever speaks near the microphone is
   heard. A line of the call is evidence that it was said in that person's call, and is not
   proof of who said it.
-- **A quiet call ends by itself, soon.** Quiet is when neither speaks and she is looking
-  nothing up, the camera on or off. The page says so shortly before, and a word keeps the
+- **A quiet call ends by itself, soon.** Quiet is when neither speaks, she is looking
+  nothing up and no [call request](#call-requests) is waiting for its answer, the camera on or off. The page says so shortly before, and a word keeps the
   call. A very long call ends too.
 
 ## What she knows
@@ -82,9 +83,9 @@ If that context cannot be built, there is no call.
 ### Who is in the picture
 
 While the camera is on she knows whom she is looking at, without being asked. The call
-host has [recognition](../media/recognition.md) compare the camera's pictures as they
-come, one at a time and always the newest, and tells the live pass whenever who is there
-has changed. The talk never waits for it.
+host gives the main process the newest picture, one at a time. There
+[recognition](../media/recognition.md) compares it and consent is asked, and the speech model
+is told whenever who is there has changed. The talk never waits for it.
 
 - **It has a switch of its own**, off until the operator turns it on, and recognises only
   whom [consent](../media/consent.md) lets it. A no counts from the next picture on.
@@ -111,6 +112,8 @@ has changed. The talk never waits for it.
 - **What she says about people, plans or the world comes from her context or from a
   look.** She looks before she speaks of it. A look that was cut short or could not be made
   is *unavailable*; only a finished look can say that there is *nothing*.
+- No look that its platform reports to its subject is made in a call or for a call request:
+  a voice near the phone may have asked for it.
 - A look that has not answered within the pass's wait window is stopped and is unavailable.
   It never becomes delegated work, which a live pass could not commit.
 - **While she looks, the page may show words of it**: some of what she looks for and of what

@@ -177,7 +177,8 @@ only a sure match is named, beside its reading.
 
 A [live call](../voice/live-call.md#who-is-in-the-picture) compares what its camera shows as it
 comes, with the references of the primary unit. These pictures are not held: they are no item, so
-none has a sighting, none is learned from, and all that was measured goes with the picture.
+none has a sighting, none is learned from, and all that was measured goes with the picture. Nora
+herself asks the matcher, never the call host, and never a [managed one](#the-matcher-is-replaceable).
 
 ## In the graph
 

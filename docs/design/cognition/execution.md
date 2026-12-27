@@ -194,7 +194,8 @@ writes are admitted to the copy as usual; outside the graph it holds only the
 - Each acquisition of a slot is its own **hold**, which expires unless its
   holder renews it. A holder that dies frees the room when its hold expires, a
   clean stop frees it at once, and a holder that loses its hold stops its pass.
-  A message leaves only under a confirmed hold: the outbound path renews the
+  A message leaves only under a confirmed hold, speech in a [live call](../voice/live-call.md#whose-call-it-is)
+  apart: the outbound path renews the
   hold before each message and sends nothing once it is gone.
 - Starting one executor process never cancels or fails live work owned by
   another process; only work whose lease has expired enters recovery.
