@@ -215,6 +215,14 @@ async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path):
     assert await _in_time(told)
 
 
+async def test_while_she_looks_the_page_shows_only_the_words_she_looks_for(path):
+    await path.until("opened")
+    await path.says(PersonSaid("Who comes?"), ToolAsked("f1", "graph_search", {
+        "query": "supper", "kind": "message", "since": "2026-12-01"}), TurnOver())
+    assert (await path.until("looking"))["words"] == ["supper"]
+    assert (await path.until("looked"))["outcome"] == "nothing"
+
+
 @pytest.mark.parametrize("path", [True], indirect=True)
 async def test_a_speech_model_that_is_down_ends_the_call_and_the_pass(path):
     assert (await path.until("ended"))["reason"] == "unavailable"

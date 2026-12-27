@@ -51,6 +51,8 @@ log = logging.getLogger("nora.calls.pass_line")
 _FIRST_WORD_SECONDS = 10.0
 _ASK_AGAIN_SECONDS = 1.0
 _WORDS, _WORD_CHARS = 6, 48
+#: The arguments of her looks that hold words she looks for, and not a kind, a day or an id.
+_SOUGHT = ("query", "exact_terms", "text", "words", "name", "place")
 
 
 class Watching(Protocol):
@@ -185,7 +187,7 @@ class _Conversation:
     def _shown(self, arguments: dict[str, Any]) -> list[str]:
         """Some of the words she looks for, as far as they may be said."""
         found: list[str] = []
-        for value in arguments.values():
+        for value in map(arguments.get, _SOUGHT):
             found += [v for v in (value if isinstance(value, list) else [value])
                       if isinstance(v, str)]
         return [word for word in dict.fromkeys(w.strip() for w in found)
