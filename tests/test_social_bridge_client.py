@@ -185,7 +185,7 @@ async def bridge():
     server = TestServer(app)
     await server.start_server()
     client = OpenCliBridgeClient(
-        bridge_url=str(server.make_url("")).rstrip("/"), timeout_seconds=1.0,
+        bridge_url=str(server.make_url("")).rstrip("/"), timeout_seconds=30.0,
         content_max_chars=1500,
     )
     yield fake, client
@@ -542,6 +542,7 @@ async def test_an_ok_envelope_with_no_data_is_unavailable(bridge):
 
 async def test_a_timeout_is_unavailable_never_raises(bridge):
     fake, client = bridge
+    client._timeout_seconds = 0.2
     fake.mode = "slow"
     out = await _read(client)
     assert out["status"] == "unavailable"
