@@ -128,7 +128,7 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     for name, platform in enabled.items():
         kept = _silence(_SWEEP_SECONDS) if getattr(platform, "webhook", False) else silence
         parts.append(RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), kept, kept,
-                                  everyone="state_and_since"))
+                                  everyone="state_and_since", needs_account=True))
     parts.append(RecordedPart("model", (HealthTrack(MODEL, STATUS_SCOPE),), silence, silence,
                               everyone="state_and_since"))
     if bridge_platforms(cfg.platforms):
@@ -268,8 +268,10 @@ def recorded_health_route(
         async def _read(manages: bool) -> Read[Page[RecordedHealthPart]]:
             parts = _shown(manages)
             found = await _present(parts, manages, observed_at)
+            # A platform nobody has set up is no part of Status (connections.md «How one stands»).
             return _ok(observed_at, Page(items=tuple(
-                _item(part, found[part.id], manages=manages) for part in parts), order="id"))
+                _item(part, found[part.id], manages=manages)
+                for part in parts if not found[part.id].absent), order="id"))
 
         return await _released(request, observed_at, _read)
 
@@ -280,6 +282,8 @@ def recorded_health_route(
             if (part := _asked(request, manages)) is None:
                 return _nothing(observed_at)
             found = await _present((part,), manages, observed_at)
+            if found[part.id].absent:
+                return _nothing(observed_at)
             return _ok(observed_at, _item(part, found[part.id], manages=manages))
 
         return await _released(request, observed_at, _read)
@@ -296,6 +300,8 @@ def recorded_health_route(
             past = await health.history.past(
                 part, since_ms=0 if since is None else _ms(since), now_ms=_ms(observed_at),
                 limit=MAX_STRETCHES)
+            if past.absent:
+                return _nothing(observed_at)
             items = tuple(InterruptionItem.model_validate({
                 "state": stretch.state, "reason": stretch.reason,
                 "since": _at(stretch.from_ms), "until": _at(stretch.until_ms),

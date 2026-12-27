@@ -27,7 +27,7 @@ it pairs. Compose sets all of these. Without one that is required the bridge doe
 | `NORA_BRIDGE_JOURNAL` | required: the journal's file |
 | `NORA_REDIS_URL` | required: the queue |
 | `NORA_BRIDGE_CORRELATION_KEY`, `NORA_BRIDGE_CORRELATION_KEY_VERSION` | the first required: the hex key event ids are made with |
-| `NORA_BRIDGE_ACCOUNT_KEY` | required: `account_key` of `[platforms.whatsapp]` |
+| `NORA_BRIDGE_ACCOUNT_KEY` | `account_key` of `[platforms.whatsapp]`. Required once a session is here: empty is then refused |
 | `NORA_BRIDGE_RECOGNISER` | what recognises Nora's credential, as `nora auth service` prints it. Without it the bridge captures and is not ready; with one that is malformed it does not start |
 | `NORA_BRIDGE_PROJECTION_RECOGNISER`, `NORA_BRIDGE_OPERATOR_RECOGNISER` | the same for the projection publisher, and for an operator who reads the health by hand |
 | `DATABASE_URL` | the ledger of what was sent (`bridge_action`). Without it every operation is unavailable |

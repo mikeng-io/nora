@@ -234,7 +234,7 @@ async def test_health_REPORTS_a_degraded_platform_and_stays_200(aiohttp_client, 
     assert entry["degraded"] is True
     assert "checkpointed" in entry["detail"]
     assert entry["account"] is None, "a degraded adapter has no identity to report"
-    assert response.status == 200
+    assert response.status == 200, body
 
 
 class _Told:

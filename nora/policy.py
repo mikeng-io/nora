@@ -397,14 +397,8 @@ def load_policy(
         parsed.dm.persons, parsed.admin.persons,
     )
 
-    if not conversations:
-        raise PolicyError(
-            f"{path} allows no conversations, so Nora would ingest and answer "
-            "nothing. That is indistinguishable from a working Nora in a quiet "
-            "group (R-5), so it is a startup error rather than a silent mute. "
-            "Run `nora groups` for the ids, or delete the file to see this "
-            "message again."
-        )
+    # A file that allows nothing yet is a first set-up: she runs and answers nobody
+    # (docs/design/identity/access.md «Evaluation»).
     return Policy(
         conversations=tuple(conversations),
         dm_persons=frozenset(parsed.dm.persons),

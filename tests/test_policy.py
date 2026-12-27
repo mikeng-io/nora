@@ -112,11 +112,11 @@ def test_dm_persons_are_parsed(policy):
 # ── refusing to start ────────────────────────────────────────────────────────
 
 
-def test_an_empty_allowlist_refuses_to_start(tmp_path):
-    """Not silent denial: under R-5 a silently-denied Nora is
-    indistinguishable from a working one in a quiet group."""
-    with pytest.raises(PolicyError, match="allows no conversations"):
-        load_policy(_write(tmp_path, 'default = "deny"\n'))
+def test_an_empty_allowlist_loads_and_allows_nobody(tmp_path):
+    """A first set-up has allowed nothing yet: she runs and answers nobody."""
+    policy = load_policy(_write(tmp_path, 'default = "deny"\n'))
+    assert policy.conversations == ()
+    assert _allowed(policy, GROUP, "miles") is False
 
 
 def test_a_missing_file_refuses_to_start(tmp_path):

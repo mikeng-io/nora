@@ -410,3 +410,23 @@ func modeOf(t *testing.T, path string) os.FileMode {
 	}
 	return info.Mode().Perm()
 }
+
+// A bridge that was never given a credential waits. One that was, however broken the file, is set up
+// and says what is wrong.
+func TestACredentialCountsAsGivenFromTheMomentItLiesThere(t *testing.T) {
+	s := Store{Dir: t.TempDir()}
+	if s.HasCredential() {
+		t.Fatal("an empty session directory holds no credential")
+	}
+	for _, name := range []string{"cookies.json", "cookies.curl"} {
+		if err := os.WriteFile(s.Path(name), []byte("not a jar"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if !s.HasCredential() {
+			t.Errorf("%s was not counted", name)
+		}
+		if err := os.Remove(s.Path(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

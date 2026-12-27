@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.platform_state import ACCOUNT_LOST
 from nora.domain.ports import HealthTransition, SourceHealthEvent
 from nora.infra.sql.item_registration import SqlItemRegistration
 from nora.infra.sql.schema import SOURCE_HEALTH
@@ -72,6 +73,16 @@ class SqlSourceHealthLog:
             detail=detail, at_ms=at_ms, units=None if units is None else sorted(set(units)),
             recorded_at=at or datetime.fromtimestamp(self._clock(), tz=UTC),
         ))
+
+    async def was_up(self, source: str) -> bool:
+        """Whether the record says `source` was ever connected. A loss once proved stays proof,
+        for the readings from before it age away. Raises when the record cannot be read."""
+        h = SOURCE_HEALTH.c
+        told = sa.select(sa.exists().where(
+            h.source == source, h.scope == "",
+            sa.or_(h.outcome.in_(("up", "stale", "degraded")), h.detail == ACCOUNT_LOST)))
+        async with self._engine.connect() as conn:
+            return bool(await conn.scalar(told))
 
     async def transitions(
         self, *, source: str, since_ms: int,
