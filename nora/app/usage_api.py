@@ -446,7 +446,8 @@ def usage_routes(
             "the two, by day, unit, job or model, with their cost at the price of that time; for "
             "whoever may manage settings, and nothing found for anybody else. What belongs to "
             "no unit, private rooms among it, is one sum without a day, told from a day after the "
-            "month is over until its first calls are deleted; before and after that the answer is not complete. "
+            "month is over until its first calls are deleted; before and after that the "
+            "answer is not complete. "
             "By `days` it is never told, so that answer is never complete: today is the last of "
             "them, and the days themselves are told with as many before them, to compare.",
         ),

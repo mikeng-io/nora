@@ -52,12 +52,6 @@ _MILLION = 1_000_000
 #: What a call is told and priced by: the model that answered, else the one asked for.
 _ANSWERED = sa.func.coalesce(_C.served_model, _C.model)
 
-#: How a delivery ended by the last that is known of it.
-_VERDICT = sa.func.coalesce(sa.select(NORA_ACT_OUTCOME.c.verdict).where(
-    NORA_ACT_OUTCOME.c.act_id == _ACT.id,
-).order_by(NORA_ACT_OUTCOME.c.id.desc()).limit(1).correlate(
-    NORA_ACT).scalar_subquery(), "uncertain")
-
 
 @dataclass(frozen=True, slots=True)
 class CallRow:
@@ -430,7 +424,7 @@ class SqlUsage:
     @staticmethod
     async def _deliveries(conn: Any, found: dict[str, PassFacts]) -> None:
         for row in (await conn.execute(sa.select(
-            _ACT["pass"].label("pass_id"), _VERDICT.label("verdict"),
+            _ACT["pass"].label("pass_id"), _verdict().label("verdict"),
         ).where(sa.tuple_(_ACT.unit, _ACT["pass"]).in_(_keys(found)),
                 _ACT.act_kind == "delivery", _ACT.state == "live",
                 graph_visible(NORA_ACT)))).all():
@@ -443,6 +437,14 @@ class SqlUsage:
             _CLAIM.pass_id, sa.func.max(_CLAIM.trigger_rule).label("rule"),
         ).where(_CLAIM.pass_id.in_(found)).group_by(_CLAIM.pass_id))).all():
             found[row.pass_id] = replace(found[row.pass_id], trigger_rule=row.rule)
+
+
+def _verdict() -> sa.ColumnElement[str]:
+    """How a delivery ended, by the last that is known of it."""
+    outcome = NORA_ACT_OUTCOME.c
+    latest = sa.select(outcome.verdict).where(outcome.act_id == _ACT.id).order_by(
+        outcome.id.desc()).limit(1).correlate(NORA_ACT).scalar_subquery()
+    return sa.func.coalesce(latest, "uncertain")
 
 
 def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
@@ -471,7 +473,7 @@ def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
             _OUT.state == "live", graph_visible(NORA_PASS_OUTPUT)).limit(1).scalar_subquery()
 
     # False where nothing it sent arrived, for sure; NULL where it sent nothing.
-    sends = sa.select(sa.func.bool_or(_VERDICT != "failed").label("arrived")).where(
+    sends = sa.select(sa.func.bool_or(_verdict() != "failed").label("arrived")).where(
         _ACT.unit == calls.unit, _ACT["pass"] == calls.pass_id, _ACT.act_kind == "delivery",
         _ACT.state == "live", graph_visible(NORA_ACT)).lateral("sends")
     arrived = sends.c.arrived

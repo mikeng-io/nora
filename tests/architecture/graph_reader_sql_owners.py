@@ -47,6 +47,7 @@ ENGINE_SQL_OWNERS = (
        ("nora.infra.sql.usage", "SqlUsage._rules"),
        ("nora.infra.sql.usage", "SqlUsage._facts_of"),
        ("nora.infra.sql.usage", "SqlUsage.pass_counts"),
+       ("nora.infra.sql.usage", "_verdict"),
        ("nora.infra.sql.usage", "_facts"),
        ("nora.infra.sql.usage", "_facts.left")}
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a
