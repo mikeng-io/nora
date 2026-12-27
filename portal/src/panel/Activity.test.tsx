@@ -42,7 +42,7 @@ test("the list is narrowed in its address, so that it can be sent and the way ba
 test("choosing who changed something leaves the kind as it is and says what that leaves out", async () => {
   await open("activity");
   await choose("Changed by", "Theo");
-  await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toEqual(["Switched a page: PicturesOff to On", "Replaced a key: Maps", "Replaced a key: Maps"]));
+  await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toEqual(["Switched a page: PicturesOff to On", "Replaced a key: Google Maps", "Replaced a key: Google Maps"]));
   expect([main().querySelector("[role=combobox][aria-label=Kind]")!.textContent, main().querySelector(".note")!.textContent]).toEqual([expect.stringContaining("Kind: any"), "Only changes have a name beside them, so what she did herself is left out."]);
   await choose("Kind", "Answers");
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));

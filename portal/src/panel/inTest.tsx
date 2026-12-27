@@ -38,12 +38,18 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={addressOf(page)} phone={false} /></div><main><PanelPage page={page} item={item} /></main><ProofAsked /></QueryClientProvider>));
+  await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={item ? `${addressOf(page)}/${item}` : addressOf(page)} phone={false} /></div><main><PanelPage page={page} item={item} /></main><ProofAsked /></QueryClientProvider>));
   await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { client };
 }
-export const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+/** Waits until something is there. It is not done by `act`, within which React holds back what it draws until all of it has ended: so what is there for a while alone is seen as well. */
+export async function sees(is: () => void) {
+  const world = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  world.IS_REACT_ACT_ENVIRONMENT = false;
+  try { await vi.waitFor(is, { timeout: 4_000 }); }
+  finally { world.IS_REACT_ACT_ENVIRONMENT = true; }
+}
 export const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
 export const button = (within: Element, name: string) => [...within.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 export const menu = () => [...box.querySelectorAll(".cp-menu a")].map((a) => a.textContent);
@@ -89,8 +95,9 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("IntersectionObserver", class { constructor(private readonly tell: (e: object[]) => void) {} observe() { this.tell([{ isIntersecting: true }]); } unobserve() {} disconnect() {} });
   // The sample takes its time as Nora would; here it takes a fifth of it.
-  const real = setTimeout;
+  const real = setTimeout, over = setInterval;
   vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
+  vi.stubGlobal("setInterval", (does: () => void, ms = 0) => over(does, ms / 5));
   localStorage.clear();
   sessionStorage.clear();
 });

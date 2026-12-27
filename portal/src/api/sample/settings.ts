@@ -19,7 +19,7 @@ const text = (id: string, area: Setting["area"], standard: string | null, of: Se
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"], SEARCHES = { tavily: "Tavily", exa: "Exa" };
 const efforts = (...called: string[]) => Object.fromEntries(EFFORTS.map((effort, i) => [effort, called[i]!]));
-/** The one that the host's file names and whose key she lacks. */
+/** One that the host's file names and that she has no key for. */
 const SECOND = "anthropic";
 const DECLARED: Told[] = [
   text("llm.provider", "thinks", "", words(["Model provider", "Where her main model runs."], ["模型供應商", "她的主要模型在哪裏運行。"], ["模型供应商", "她的主要模型在哪里运行。"]), { choices: ["openrouter", SECOND] }),
@@ -60,6 +60,8 @@ function told(of: Told): Setting {
   return { choices: null, least: null, most: null, whole: false, applies: "next_start", more: null, read_by: [], at_host: false, ...of, value, standard: !is, runs: runs === value || of.read_by ? null : runs, runs_known: !of.read_by, ignored: passed ? is.value : null, changed_at: is?.at ?? null, changed_by: is?.by ?? null };
 }
 export const settings = (): Whole<Setting> => ({ complete: true, items: DECLARED.map(told) });
+/** What is set now, by the name of the setting. */
+export const holds = (id: string) => told(DECLARED.find((s) => s.id === id)!).value;
 export const layers = (): Whole<DoctrineLayer> => ({ complete: true, items: [{ id: "character", version: "3f9a1c", since: ago(31) }, { id: "law", version: "8.1.0", since: ago(31) }, { id: "practice", version: "8.1.0", since: ago(31) }] });
 
 function put(of: Told, value: Value | null, who = you) {
@@ -83,7 +85,6 @@ export function changeSetting(op: SetSetting | UnsetSetting): SettingChanged {
   if (op.kind === "set_setting") {
     const { value } = op, will = (id: string) => (of.id === id ? value : told(DECLARED.find((s) => s.id === id)!).value);
     if (!fits(of, value)) return { reason: "not_allowed", names };
-    if (value === SECOND) return { reason: "no_credential", names };
     if (will("llm.model") === "talker-small" && EFFORTS.indexOf(String(will("llm.reasoning_effort"))) > 3) return { reason: "clash", names, rule: { en: "The model does not think this much or this little.", "zh-Hant-HK": "這個模型不支援這麼高或這麼低的思考程度。", "zh-Hans": "这个模型不支持这么高或这么低的思考程度。" } };
   }
   put(of, op.kind === "set_setting" ? op.value : null);

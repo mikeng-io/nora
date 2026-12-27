@@ -19,10 +19,10 @@ export type Known = {
 /** How she is. `mark` is what it weighs: that all is well, that something is wrong, slow or on its way, open or not known. The rows are all that needs somebody, and `says` counts them. It is null where nothing tells whether she can answer. */
 export type How = { mark: "ok" | "bad" | "slow" | "open" | "unknown"; says: string | null; down: HealthPart[]; out: Connection[]; left: Step[] };
 
+/** Whether she can't answer anybody without it: of the providers of models the first is the one that answers people. */
+export const answers = (one: Connection, all: Connection[]) => all.find((c) => c.kind === "models")?.id === one.id;
 /** Whether a connection says already how a part of hers is. */
-export const toldBy = (part: HealthPart, one: Connection) => part.id === `platform.${one.id}` || (part.id === "positions" && one.kind === "positions") || (part.id === "model" && answers(one));
-/** Whether she can't answer anybody without it. */
-const answers = ({ kind, jobs }: Connection) => kind === "models" && jobs.includes("talking");
+export const toldBy = (part: HealthPart, one: Connection, all: Connection[]) => part.id === `platform.${one.id}` || (part.id === "positions" && one.kind === "positions") || (part.id === "model" && answers(one, all));
 
 /** Whether she can answer nobody without it, though somebody may have put it aside. */
 const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && state !== "done";
@@ -30,13 +30,13 @@ const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && sta
 /** How she is in one sentence, and whatever needs somebody. What stands first here is what is said, and that nothing needs anybody only where all of it was read. */
 export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
   const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly"), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
-  const down = (parts ?? []).filter((x) => x.state === "unavailable" && !out.some((c) => toldBy(x, c)));
+  const down = (parts ?? []).filter((x) => x.state === "unavailable" && !out.some((c) => toldBy(x, c, all)));
   const how = (mark: How["mark"], says: string | null): How => ({ mark, says, down, out, left });
   if (her === "silent") return how("bad", p("how.silent"));
   // Before that anything is down: without these there is nothing yet that could be.
   if (left.some(lacks)) return how("open", p("how.notYet"));
   const dead = (c: Connection) => needs(c.state) || c.state === "not_working";
-  if (her === "unavailable" || out.some((c) => answers(c) && dead(c))) return how("bad", p("how.down"));
+  if (her === "unavailable" || out.some((c) => answers(c, all) && dead(c))) return how("bad", p("how.down"));
   if (her === "unserved") return how("unknown", null);
   if (her !== "awake") return how("unknown", p("how.unknown"));
   // An account can be as it should while what carries it is down.

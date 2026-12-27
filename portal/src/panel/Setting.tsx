@@ -13,7 +13,9 @@ import { useOnlyHere } from "../shell/onlyHere";
 import { nameOf } from "../shell/people";
 import { clock } from "../time";
 import { settle } from "../you/keyboard";
+import type { KeyOf } from "./Behaviour";
 import { useChange } from "./change";
+import { addressOfWay } from "./Connections";
 import { counted } from "./parts";
 import { p } from "./words";
 
@@ -51,7 +53,7 @@ const bounds = ({ least, most }: Pick<Setting, "least" | "most">) => (least !== 
 type Meant = { to: Value; typed: string; seen: Value | null; back?: boolean };
 
 /** One setting as its declaration draws it: what it does, its value with where that comes from, and the control that its kind asks for. Nothing counts before it was said what follows, and saved. */
-export function SettingRow({ setting, all, sought }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean }) {
+export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined }) {
   const words = declared(setting), { read_by: readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
   const [meant, setMeant] = useState<Meant | null>(null), [saved, setSaved] = useState(false);
   const called = (names: string[] = []) => listed(names.map((name) => { const one = all.find((s) => s.id === name); return one ? declared(one).name : name; }));
@@ -63,7 +65,7 @@ export function SettingRow({ setting, all, sought }: { setting: Setting; all: Se
     if (reason === "no_credential") {
       // Of a provider it is known whose key that is, for its name is what was chosen.
       const of = id.endsWith(".provider") && meant && !meant.back ? String(meant.to) : null;
-      return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} <Link className="cp-go" to={`/panel/connections${of ? `/${of}` : ""}` as never}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></Link></>;
+      return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} <Link className="cp-go" to={(of ? addressOfWay(id === "llm.provider" ? `models.${of}` : of) : "/panel/connections") as never}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></Link></>;
     }
     return undefined;
   });
@@ -84,13 +86,13 @@ export function SettingRow({ setting, all, sought }: { setting: Setting; all: Se
     const came = await ask(meant.back ? { kind: "unset_setting", subject: id, seen: now as Value } : { kind: "set_setting", subject: id, value: typeof meant.to === "string" ? meant.to.trim() : meant.to, seen: now });
     if (came?.outcome === "complete") { setMeant(null); setSaved(true); }
   };
-  const note = typeof setting.least === "number" || typeof setting.most === "number" ? bounds(setting) : null, less = meant ? isMore(setting, meant.to) : null;
+  const note = typeof setting.least === "number" || typeof setting.most === "number" ? bounds(setting) : null, less = meant ? isMore(setting, meant.to) : null, key = meant && meant.to !== value && meant.to ? keyOf?.(String(meant.to)) : undefined;
   return (
     <li ref={row} data-setting={id} data-sought={sought || undefined} data-meant={!!meant || undefined}>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape" && meant && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); }}>
         <div className="cp-does"><b id={uid}>{words.name}</b><span className="small soft" id={`${uid}-does`}>{words.about}</span></div>
         <div className="cp-holds">
-          {atHost ? <strong>{value === null ? p("set.none") : valued(value, words)}</strong> : <Control setting={setting} words={words} value={meant?.to ?? value} typed={meant?.typed ?? (value === null ? "" : String(value))} labelled={uid} described={`${uid}-does${fault ? ` ${uid}-fault` : ""}`} invalid={!!fault} onMean={means} />}
+          {atHost ? <strong>{value === null ? p("set.none") : valued(value, words)}</strong> : <Control setting={setting} words={words} value={meant?.to ?? value} {...(keyOf && { keyOf })} typed={meant?.typed ?? (value === null ? "" : String(value))} labelled={uid} described={`${uid}-does${fault ? ` ${uid}-fault` : ""}`} invalid={!!fault} onMean={means} />}
           <span className="small soft">{atHost ? p("set.host") : standard || ignored !== null || !at ? (value === null ? p("set.none") : p("set.default")) : by ? p("set.by", { when: clock(at), name: nameOf(by) }) : p("set.at", { when: clock(at) })}</span>
           {!atHost && !meant && setting.default !== null && (!standard || ignored !== null) && <Button type="button" variant="link" size="xs" onClick={() => { forget(); setSaved(false); setMeant({ to: setting.default!, typed: String(setting.default), seen: now, back: true }); }}>{p("set.back")}<span className="sr">{`: ${words.name}`}</span></Button>}
           <span role="status" className="small">{saved && !meant && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>}</span>
@@ -107,6 +109,7 @@ export function SettingRow({ setting, all, sought }: { setting: Setting; all: Se
                 {" "}<span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? "set.now" : "set.later")}</span>
               </p>
             )}
+            {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at && <> <Link className="cp-go" to={key.at as never}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</p>}
             {says}
             {/* What is on its way can't be taken back here. */}
             {!noted && <div>
@@ -122,9 +125,9 @@ export function SettingRow({ setting, all, sought }: { setting: Setting; all: Se
 
 /** With more choices than this they are looked for by typing. */
 const MANY = 8;
-type Drawn = { setting: Setting; words: Declared; value: Value | null; typed: string; labelled: string; described: string; invalid: boolean; onMean: (to: Value, typed?: string) => void };
+type Drawn = { setting: Setting; words: Declared; value: Value | null; typed: string; labelled: string; described: string; invalid: boolean; keyOf?: (name: string) => KeyOf | undefined; onMean: (to: Value, typed?: string) => void };
 /** What a value is chosen or typed with, by nothing but the declaration. */
-function Control({ setting: { kind, choices, whole, most }, words, value, typed, labelled, described, invalid, onMean }: Drawn): ReactNode {
+function Control({ setting: { kind, choices, whole, most }, words, value, typed, labelled, described, invalid, keyOf, onMean }: Drawn): ReactNode {
   const says = { "aria-labelledby": labelled, "aria-describedby": described, "aria-invalid": invalid || undefined };
   if (kind === "flag") return <Switch nativeButton render={<button type="button" />} {...says} checked={value === true} onCheckedChange={(on) => onMean(on)} />;
   if (kind === "number") {
@@ -138,7 +141,7 @@ function Control({ setting: { kind, choices, whole, most }, words, value, typed,
   if (choices.length <= MANY) return (
     <Select items={items} value={value as string | null} onValueChange={(to) => { if (to !== null) onMean(to); }}>
       <SelectTrigger {...says}><SelectValue /></SelectTrigger>
-      <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
+      <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}{keyOf?.(i.value)?.how === "none" && <span className="small soft"> {p("set.withoutKey")}</span>}</SelectItem>)}</SelectContent>
     </Select>
   );
   return <Sought items={items} value={value as string | null} says={says} onChoose={(to) => onMean(to)} />;

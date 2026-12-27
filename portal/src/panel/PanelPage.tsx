@@ -13,6 +13,7 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ActivityPage } from "./Activity";
 import { Behaviour } from "./Behaviour";
 import { useConnections } from "./connected";
+import { Connection } from "./Connection";
 import { Connections } from "./Connections";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
@@ -37,7 +38,7 @@ export default function PanelPage({ page, item }: { page: PageName | undefined; 
   const draws: Record<PageName, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" />, rooms: () => <ManagePage key="rooms" view="rooms" />,
-    connections: () => <Connections told={told} />, behaviour: () => <Behaviour told={told} item={item} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
+    connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} accounts={pages.includes("connections")} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
     health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };
   return <Area name={page} of={of}>{draws[page]()}</Area>;

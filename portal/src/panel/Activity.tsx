@@ -8,12 +8,11 @@ import type { Place } from "../api/managed";
 import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
 import { listed, t } from "../i18n";
 import { nowMs } from "../now";
-import { nameOf } from "../shell/people";
+import { nameOf, platformName } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
 import { declared, valued } from "./Setting";
-import { nameOfWay } from "./Connections";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { useView } from "./view";
 import { p, pn, type Word } from "./words";
@@ -29,7 +28,7 @@ const one = <T extends string>(of: readonly T[], asked: string | undefined) => o
 
 /** Everything she did and everything that was changed, as one list, newest first. By what it is narrowed stands in its address. */
 export function ActivityPage({ places }: { places: Place[] }) {
-  const [view, show] = useView<Filter>(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
+  const [view, show] = useView(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
   const some = { ...(group && { unit: group }), ...(outcome && { outcome }), ...(day && { date: day }) } satisfies Narrowed;
   // Who changed something is asked of changes alone, and of her own doings there is nobody to name.
   const does = kind !== "change" && !by, changes = !kind || kind === "change";
@@ -94,8 +93,8 @@ export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process 
 export function ChangeLine({ of: { change, subject, group, name: said }, called: name = "Nora" }: { of: Changed; called?: string }) {
   const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
   if (change === "version") return <>{p("change.version")}</>;
-  const way = change === "connected" || change === "disconnected" || change.startsWith("credential");
-  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfWay({ id: subject, kind: "chat" }) : (said ?? subject);
+  const way = ["connected", "disconnected", "paused", "resumed"].includes(change) || change.startsWith("credential");
+  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? (said ?? platformName(subject)) : (said ?? subject);
   return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
 }
 /** From what to what, in the words of what was changed. */

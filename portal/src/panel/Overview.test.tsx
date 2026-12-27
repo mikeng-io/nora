@@ -8,7 +8,7 @@ import { answering, button, card, figure, figureOf, gone, main, open, press, see
 /* the sentence at the top */
 
 const KINDS: Partial<Record<string, Connection["kind"]>> = { models: "models", maps: "maps", life360: "positions" };
-const ways = (states: Record<string, Standing>) => Object.entries({ signal: "connected", telegram: "connected", models: "connected", maps: "connected", life360: "connected", ...states }).map(([id, state]) => ({ id, kind: KINDS[id] ?? "chat", name: id, jobs: id === "models" ? ["talking"] : [], state })) as unknown as Connection[];
+const ways = (states: Record<string, Standing>) => Object.entries({ signal: "connected", telegram: "connected", models: "connected", maps: "connected", life360: "connected", ...states }).map(([id, state]) => ({ id, kind: KINDS[id] ?? "chat", name: id, state })) as unknown as Connection[];
 const parts = (states: Record<string, HealthPart["state"]>) => Object.entries({ messages: "ok", model: "ok", positions: "ok", files: "ok", computer: "ok", "platform.signal": "ok", ...states }).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })) as unknown as HealthPart[];
 const steps = (states: Partial<Record<Step["id"], Step["state"]>>) => Object.entries({ model: "done", group: "done", ...states }).map(([id, state]) => ({ id, state })) as Step[];
 type Case = { her?: HerState | "unserved"; w?: Record<string, Standing> | null; h?: Record<string, HealthPart["state"]> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
@@ -88,18 +88,18 @@ const how = () => [main().querySelector(".cp-how")!.textContent, main().querySel
 test("the overview begins with how she is, and each thing that needs somebody is one way to where it is mended", async () => {
   await open("overview", { until: ".cp-lately li" });
   expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["WhatsApp needs you.", "Still to set up: Your own chat account."]]);
-  expect([...main().querySelectorAll(".cp-needs a")].map((a) => [a.getAttribute("href"), a.textContent!.includes("Go to")])).toEqual([["/panel/connections", true], ["/panel/set-up", true]]);
+  expect([...main().querySelectorAll(".cp-needs a")].map((a) => [a.getAttribute("href"), a.textContent!.includes("Go to")])).toEqual([["/panel/connections/whatsapp", true], ["/panel/set-up", true]]);
   expect(main().querySelector(".cp-needs li:last-child")!.textContent).toContain("5 of 6 steps done");
 });
 
 test("that nothing needs somebody is said only when her parts, every connection and the steps were read and are as they should be", async () => {
-  await standing({ search: "not_set_up", signal: "paused" });
+  await standing({ exa: "not_set_up", signal: "paused" });
   await open("overview");
   expect([how(), needs()]).toEqual([["Nora is well. Nothing needs you.", "ok"], []]);
   await gone();
-  await standing({ maps: "not_working", signal: "partly", discord: "unknown" });
+  await standing({ google_maps: "not_working", signal: "partly", discord: "unknown" });
   await open("overview");
-  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "Maps is not working."]]);
+  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "Google Maps is not working."]]);
 });
 
 test("while message handling is down it is said that she answers nobody, and never that nothing needs somebody", async () => {

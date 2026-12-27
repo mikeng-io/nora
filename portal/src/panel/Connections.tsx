@@ -1,59 +1,86 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, AtSign, BrainCircuit, Cable, Map as MapIcon, MapPin, Search, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { MapPin, Map as MapIcon, BrainCircuit, Search, Cable, type LucideIcon } from "lucide-react";
 import type { Connection } from "../api/panel";
 import { Brand } from "../gate/Brand";
-import { LinkAgain } from "../manage/LinkAgain";
-import { platformName } from "../shell/people";
+import { nameOf, platformName } from "../shell/people";
+import { sentences } from "../status/words";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { useConnections } from "./connected";
-import { byNeed, Head, Stands } from "./parts";
+import { byNeed, Head, needs, Stands } from "./parts";
 import { p, type Word } from "./words";
 
-/** What each provider is for, by the portal's own words; one it does not know is called as Nora calls it. */
-const FOR: Record<string, [Word, LucideIcon]> = { models: ["ways.models", BrainCircuit], search: ["ways.search", Search], maps: ["ways.maps", MapIcon], life360: ["ways.positions", MapPin] };
-export const nameOfWay = ({ id, kind }: Pick<Connection, "id" | "kind">) => (FOR[id] ? p(FOR[id][0]) : kind === "chat" ? platformName(id) : id);
+/** What she uses one for, by the page's own words. A chat platform has its own mark in place of one of these. */
+const FOR: Record<Connection["kind"], [Word, LucideIcon]> = { chat: ["con.for.chat", Cable], models: ["ways.models", BrainCircuit], search: ["ways.search", Search], maps: ["ways.maps", MapIcon], positions: ["ways.positions", MapPin], posts: ["con.for.posts", AtSign] };
+/** What the service is called. */
+export const nameOfWay = ({ id, kind, name }: Pick<Connection, "id" | "kind" | "name">) => (kind === "chat" ? platformName(id) : name);
+export const purposeOf = ({ kind }: Pick<Connection, "kind">) => p(FOR[kind][0]);
+/** Where one is by itself. */
+export const addressOfWay = (id: string) => `/panel/connections/${id}`;
+
+/** What is wrong with one that needs somebody. */
+export const whyOut = ({ kind, state }: Pick<Connection, "kind" | "state">) => p(state === "waiting" ? "con.waits" : state === "no_key" ? "con.noKey" : kind === "chat" ? "ways.out" : "ways.refused");
 
 /** Its own mark, or what stands for what it is for. */
-export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = FOR[id]?.[1] ?? Cable; return FOR[id] || kind !== "chat" ? <Icon className="i" aria-hidden="true" /> : <Brand of={id} />; }
+export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = FOR[kind][1]; return kind === "chat" ? <Brand of={id} /> : <Icon className="i" aria-hidden="true" />; }
 
-/** Every account and provider she uses, and how each stands. One that was signed out is linked again here; the rest is to read. */
+/** Since when there is a credential and who gave it, or how it is linked without one. */
+export function givenAs({ credential, state, way, at_host: atHost }: Connection): string | null {
+  if (atHost) return p("con.atHost");
+  if (credential?.since) return credential.by ? p("ways.keyed", { when: clock(credential.since), name: nameOf(credential.by) }) : p("ways.keyedOnly", { when: clock(credential.since) });
+  return way === "scan" && state !== "not_set_up" ? p("ways.byPhone") : null;
+}
+
+/** Every account and provider she uses, and how each stands. Each leads to where it is changed. */
 export function Connections({ told }: { told: Parameters<typeof useConnections>[0] }) {
-  const read = useConnections(told);
+  const read = useConnections(told), here = byNeed(read.items.filter((c) => c.state !== "not_set_up")), rest = read.items.filter((c) => c.state === "not_set_up");
   return (
     <>
       <Head title={p("page.connections")} lede={p("lede.connections")} />
-      <Held read={read} what={p("read.connections")} many={6}>{({ items }) => (["chat", "provider"] as const).map((kind) => {
-        const all = byNeed(items.filter((c) => (c.kind === "chat") === (kind === "chat")));
-        return all.length > 0 && (
-          <section className="blk" key={kind}>
-            <h2>{p(`ways.${kind}`)}</h2>
-            <ul className="cp-ways" data-kind={kind}>
-              <li className="cp-named" aria-hidden="true"><span>{p("ways.service")}</span>{!read.unserved && <><span>{p("ways.account")}</span><span>{p("ways.key")}</span></>}<span>{p("ways.since")}</span>{kind === "chat" && <span>{p("ways.wrote")}</span>}<span>{p("ways.state")}</span></li>
-              {all.map((way) => <Way key={way.id} way={way} short={!!read.unserved} />)}
-            </ul>
-          </section>
-        );
-      })}</Held>
+      <Held read={read} what={p("read.connections")} many={6}>{() => (
+        <>
+          {([["chat", here.filter((c) => c.kind === "chat")], ["provider", here.filter((c) => c.kind !== "chat")]] as const).map(([kind, all]) => all.length > 0 && (
+            <section className="blk" key={kind}>
+              <h2>{p(`ways.${kind}`)}</h2>
+              <ul className="cp-ways" data-kind={kind} data-short={!!read.unserved || undefined}>
+                <li className="cp-named" aria-hidden="true"><span>{p("ways.service")}</span>{!read.unserved && <><span>{p("ways.account")}</span><span>{p("ways.key")}</span></>}<span>{p("ways.since")}</span>{kind === "chat" && <span>{p("ways.wrote")}</span>}<span>{p("ways.state")}</span></li>
+                {all.map((way) => <Way key={way.id} way={way} short={!!read.unserved} />)}
+              </ul>
+            </section>
+          ))}
+          {rest.length > 0 && (
+            <section className="blk">
+              <h2>{p("con.rest")}</h2>
+              <ul className="cp-rest">{rest.map((way) => (
+                <li key={way.id}>
+                  <span className="tile"><MarkOf {...way} /></span>
+                  <span><Link to={addressOfWay(way.id) as never} className="cp-over">{nameOfWay(way)}</Link><span className="small soft">{purposeOf(way)}</span></span>
+                  <span className="cp-go" aria-hidden="true">{p(way.offers.includes("connect") ? "con.connect" : "con.look")}<ArrowRight className="i" /></span>
+                </li>
+              ))}</ul>
+            </section>
+          )}
+        </>
+      )}</Held>
       <ReadNotice error={read.unserved} what={p("read.connections")} />
-      <p className="infile small soft">{p("ways.private")} {p("ways.kept")}</p>
+      <p className="infile small soft">{sentences([p("ways.private"), p("ways.kept")])}</p>
     </>
   );
 }
 
 /** `short`: neither accounts nor keys are told. */
 function Way({ way, short }: { way: Connection; short: boolean }) {
-  const { id, kind, name, account, state, since, last_written_at: last, credential: key } = way, off = state === "not_set_up";
+  const { id, kind, account, state, since, last_written_at: last } = way, out = needs(state);
   return (
     <li className="cp-way" data-state={state}>
-      <span className="cp-who"><span className="tile"><MarkOf id={id} kind={kind} /></span><b>{nameOfWay(way)}</b></span>
-      {!short && <Told name={p("ways.account")}>{account ?? (kind !== "chat" && !off ? (id === "life360" ? "Life360" : name) : null)}</Told>}
-      {!short && <Told soft name={p("ways.key")}>{key ? (key.by ? p("ways.keyed", { when: clock(key.since), name: key.by.name }) : p("ways.keyedOnly", { when: clock(key.since) })) : off ? null : p("ways.byPhone")}</Told>}
+      <span className="cp-who"><span className="tile"><MarkOf {...way} /></span><span><Link to={addressOfWay(id) as never} className="cp-over">{nameOfWay(way)}</Link>{kind !== "chat" && <span className="small soft">{purposeOf(way)}</span>}</span></span>
+      {!short && <Told name={p("ways.account")}>{account}</Told>}
+      {!short && <Told soft name={p("ways.key")}>{givenAs(way)}</Told>}
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>
       {kind === "chat" && <Told soft name={p("ways.wrote")}>{last && age(last)}</Told>}
       <span className="cp-is"><Stands state={state} /></span>
-      {state === "needs_you" && <p className="cp-do small">{p(id === "whatsapp" ? "ways.out" : kind === "chat" ? "ways.signIn" : "ways.newKey")}</p>}
-      {id === "whatsapp" && <LinkAgain out={state === "needs_you"} />}
+      {out && <p className="cp-do small">{whyOut(way)} <span className="cp-go" aria-hidden="true">{p(state === "waiting" ? "con.look" : state === "no_key" ? "con.giveKey" : "con.again")}<ArrowRight className="i" /></span></p>}
     </li>
   );
 }

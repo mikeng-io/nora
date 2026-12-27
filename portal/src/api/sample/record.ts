@@ -14,8 +14,8 @@ let changes: Changed[] = [
   change("c4", 31, "version", "nora", { by: null, process: "release", before: "8.0.31", after: "8.1.0" }),
   change("c5", 48, "feature", "gallery", { by: theo, before: false, after: true }),
   change("c6", 73, "room_added", "room-crag-lifts", { name: "#lifts", by: null, process: "roster", group: GROUPS.friends }),
-  change("c7", 24 * 9 + 1, "credential_replaced", "maps", { by: theo }),
-  change("c8", 24 * 9 + 2, "credential_replaced", "maps", { by: theo, outcome: "failed", reason: "turned_away" }),
+  change("c7", 24 * 9 + 1, "credential_replaced", "google_maps", { name: "Google Maps", by: theo }),
+  change("c8", 24 * 9 + 2, "credential_replaced", "google_maps", { name: "Google Maps", by: theo, outcome: "failed", reason: "turned_away" }),
 ];
 export const changesMade = () => changes;
 

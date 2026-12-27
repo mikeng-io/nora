@@ -30,6 +30,9 @@ export async function change(person: string, asked: Exclude<Asked, Begins>, foll
   return { outcome: "unavailable" };
 }
 
+/** How one that is under way stands. */
+export const lookAt = (id: string) => read(api.GET("/v1/management/operations/{id}", { params: { path: { id } } })).then(({ payload }) => payload as unknown as Connecting | null);
+
 /** Begins to make a connection. What is given is in this one request and nowhere else, so a try without an answer is not made again: whoever asked looks by its id whether it came. */
 export async function begin(person: string, id: string, asked: Begins): Promise<Act & { payload?: Connecting }> {
   const answer = await (api.POST as unknown as (door: string, init: object) => Promise<{ data?: { outcome: string; payload?: Connecting }; error?: unknown; response: Response }>)(DOOR, { params: { header: { "Nora-Person": person } }, body: { ...asked, id } });

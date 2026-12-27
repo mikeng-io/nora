@@ -66,20 +66,20 @@ export type UnsetSetting = { kind: "unset_setting"; subject: string; seen: Value
     `not_carried_out`, Nora did not take it in time and never will. `names` are the settings it is about. */
 export type SettingChanged = { reason?: string | null; names?: string[]; rule?: Record<Language, string> | null; current?: Value | null };
 
-/* ───── connections: GET management/connections, for manage credentials ───── */
+/* ───── connections: management/connections and its operations of feat/connections at 60ec3ca846, for manage credentials ───── */
 
-/** How one stands, as docs/design/system/connections.md names it. The last three are what *setups* tells until connections have a read of their own. */
-export type Standing = "not_set_up" | "waiting" | "connecting" | "connected" | "needs_you" | "paused" | "partly" | "not_working" | "unknown";
+/** How one stands, as docs/design/system/connections.md names it. `partly` and `not_working` are told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last two are the page's own, by `used` (panel/connected.ts): her settings use one that she has no key for, and nothing uses one yet that she has a key for. */
+export type Standing = "not_set_up" | "waiting" | "connecting" | "connected" | "needs_you" | "paused" | "unknown" | "partly" | "not_working" | "no_key" | "unused";
 /** What can be done with one now. */
 export type Offer = "connect" | "replace" | "pause" | "resume" | "disconnect";
-/** What a service must still allow, which only a person at the service can: `invite`, she is in no server or group yet; `messages`, she may not read what is written; `members`, she may not see who is there. */
+/** PROPOSED: what a service must still allow, which only a person at the service can: `invite`, she is in no server or group yet; `messages`, she may not read what is written; `members`, she may not see who is there. */
 export type Lack = { what: "invite" | "messages" | "members"; /** Where that is done, at the service's own address. */ url: string | null };
 /** One outside service that she uses or could use, of those the release knows. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
 export type Connection = {
-  /** The service: `telegram`, or a provider by its own word. There is one connection for each. */
+  /** The service: `telegram`, or `models.` and a provider by its name in the settings. */
   id: string;
-  /** What she uses it for. */
-  kind: "chat" | "models" | "search" | "maps" | "positions" | "files" | "posts";
+  /** What she uses it for. PROPOSED: `posts`, for docs/design/social/threads.md. */
+  kind: "chat" | "models" | "search" | "maps" | "positions" | "posts";
   /** What the service is called. Of a chat platform the page has its own word. */
   name: string;
   /** How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host. */
@@ -95,48 +95,51 @@ export type Connection = {
   since: string | null;
   /** When somebody but Nora last wrote in a group there, never in private. Null for none, and for what is no chat. */
   last_written_at: string | null;
-  /** That there is a credential, since when and by whom. Null while there is none; `by` is null where the host gave it. */
-  credential: { since: string; by: Person | null } | null;
-  /** Whether the credential stands in the host's file. It works, and is changed there. */
+  /** That there is a credential, since when and by whom. Null while there is none; both are null where the host's file holds it. */
+  credential: { since: string | null; by: Person | null } | null;
+  /** Whether her settings have her use it now. One that is not used can be given a key first and then be chosen. A key of a model provider that nothing uses is only known not to have been turned away. */
+  used: boolean;
+  /** Whether the host's file holds the credential. It works, and is changed there. */
   at_host: boolean;
-  lacks: Lack[];
-  /** What goes through it now and stops with it, by the jobs of *usage*. Empty for a chat platform. */
-  jobs: string[];
   /** What the one who asks may do with it now. Nothing for what this Nora can't do yet, so no control stands without an effect. The first account of a chat platform is offered only to whoever holds every management action. */
   offers: Offer[];
-  /** Another value for each change, which every operation names back. */
+  /** The operation that is making it now, whoever asked for it. */
+  trying: string | null;
+  /** Another value for each change, which an operation names back. */
   revision: string;
+  lacks?: Lack[];
 };
 
-/** Gives what the service asks for, for the first time or in place of what is there, which works on until the new one worked. `values` are the credentials by the names in `asks`: they are in no answer, no record and no log. */
+/** Gives what the service asks for, for the first time or in place of what is there, which works on until the new one worked. `values` are the credentials by the names in `asks`, each one word: they are in no answer, no record and no log. */
 export type GiveCredential = { kind: "give_credential"; subject: string; values: Record<string, string>; revision: string };
-/** Has the platform's code shown for a phone to scan, as `relink` does for WhatsApp, which this takes the place of. `key` is the public half of a key pair that the browser made. */
+/** PROPOSED: has the platform's code shown for a phone to scan, as `relink` does for WhatsApp, which this takes the place of. `key` is the public half of a key pair that the browser made. */
 export type LinkAccount = { kind: "link_account"; subject: string; key: string; revision: string };
-/** Begins a sign-in at the provider. The answer has the address to go to, and the provider sends the browser back to `/panel/connections/{subject}`. */
+/** PROPOSED: begins a sign-in at the provider. The answer has the address to go to, and the provider sends the browser back to `/panel/connections/{subject}`. */
 export type SignInThere = { kind: "sign_in_there"; subject: string; revision: string };
-/** Says that `account`, as the page showed it, is meant. Only then a first account counts. `trying` is the id of the operation that brought it. */
+/** Says that `account`, as the page showed it, is meant. Only then a first account counts. `trying` is the operation that brought it. */
 export type AcceptAccount = { kind: "accept_account"; subject: string; trying: string; account: string };
 /** Leaves what is under way. What was given for it is removed, and what worked before was never interrupted. */
 export type LeaveConnecting = { kind: "leave_connecting"; subject: string; trying: string };
 /** Stops one that keeps its account and its credential, or goes on with it. */
 export type PauseConnection = { kind: "pause_connection" | "resume_connection"; subject: string; revision: string };
-/** Ends one and removes what she is known by there. */
+/** Ends one and removes what she is known by there. Which account it was stays known. */
 export type Disconnect = { kind: "disconnect"; subject: string; revision: string };
-/** How making one stands: the answer to `give_credential`, `link_account` and `sign_in_there`, and what `GET management/operations/{id}` tells of it. Reading a code is what keeps it going. */
+export const REFUSALS = ["turned_away", "other_account", "no_answer", "waiting", "lapsed", "left", "failed", "stale_revision", "not_allowed", "at_host", "not_connected", "not_offered", "no_such_attempt"] as const;
+/** How what was asked of a connection stands: the answer to each of these, and what `GET management/operations/{id}` tells of it. She does all of them a moment later, so each begins as `pending`. */
 export type Connecting = {
   id: string; subject: string;
-  /** `pending` until it is `complete`, in use; or `rejected`, removed, and what worked before works on. */
+  /** `complete`: it is in use, or done. `rejected`: what was given is removed, and what worked before works on. */
   outcome: "complete" | "pending" | "rejected";
-  /** While it goes on. `asked`: she is at it. `away`: somebody is to sign in at `url`. `showing`: a code to scan is in `sealed`. `joining`: it was scanned. `trying`: the service is asked. `answered`: it said whose account it is, and somebody has to say that this one is meant. */
-  state: "asked" | "away" | "showing" | "joining" | "trying" | "answered" | null;
-  /** `turned_away`: the service does not take it. `other_account`: it belongs to another account than before. `no_answer`: the service did not answer. `waiting`: another one is being tried. `lapsed`: nobody went on. `left`. `failed`. */
-  reason: "turned_away" | "other_account" | "no_answer" | "waiting" | "lapsed" | "left" | "failed" | "stale_revision" | null;
-  /** Whose it is, once the service said so. Of a provider that names nobody it stays null, and nothing is asked. */
+  /** While it goes on. `asked`: she has it. `trying`: the service is asked. `answered`: it said whose account it is, and somebody has to say that this one is meant. PROPOSED, for a scan and a sign-in: `away`, somebody is to sign in at `url`; `showing`, a code to scan is in `sealed`; `joining`, it was scanned. */
+  state: "asked" | "trying" | "answered" | "away" | "showing" | "joining" | null;
+  /** `turned_away`: the service does not take it. `other_account`: it belongs to another account than before. `waiting`: another one is being tried. `lapsed`: nobody went on for ten minutes. `not_allowed`: a first account takes every management action. */
+  reason: (typeof REFUSALS)[number] | null;
+  /** Whose it is, once the service said so. Of a service that names nobody it stays null, and nothing is asked. */
   account: string | null;
   /** The code for the browser that asked alone, as `RelinkItem` has it. */
-  sealed: string | null;
+  sealed?: string | null;
   /** Where to sign in, at the provider's own address. */
-  url: string | null;
+  url?: string | null;
 };
 
 /* ───── groups, servers and rooms: what *management* `resources` tells besides, and its operations, for manage rooms ───── */

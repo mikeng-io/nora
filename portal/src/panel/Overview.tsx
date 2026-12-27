@@ -16,7 +16,7 @@ import { age, clock } from "../time";
 import { ChangeLine, whoOf } from "./Activity";
 import type { Row, Series } from "./charts";
 import { useConnections } from "./connected";
-import { MarkOf, nameOfWay } from "./Connections";
+import { addressOfWay, MarkOf, nameOfWay, whyOut } from "./Connections";
 import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
 import { howSheIs, toldBy, type How as Said } from "./how";
@@ -85,15 +85,15 @@ function How({ how: { mark, says, down, out, left }, every }: { how: Said; every
       {says && <p className="cp-how" data-mood={mood} role="status"><Mark className="i" aria-hidden="true" />{says}</p>}
       {down.length + out.length + left.length > 0 && <ul className="cp-needs">
         {down.map((x) => <Need key={x.id} page="health" to={p("overview.toHealth")} says={meaning(x)}>{saying([x])[0]}</Need>)}
-        {out.map((c) => <Need key={c.id} page="connections" to={p("overview.toConnections")} says={needs(c.state) ? p(c.kind === "chat" ? "ways.out" : "ways.refused") : undefined}>{p(needs(c.state) ? (c.kind === "chat" ? "overview.needs" : "overview.refused") : `overview.${c.state as "not_working"}`, { name: nameOfWay(c) })}</Need>)}
+        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={needs(c.state) ? whyOut(c) : undefined}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key"}`, { name: nameOfWay(c) })}</Need>)}
         {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every - left.length, all: every })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
       </ul>}
     </>
   );
 }
 /** All of it leads to where it is mended. */
-const Need = ({ page, to, says, quiet = false, children }: { page: PageName; to: string; says?: string | undefined; quiet?: boolean; children: ReactNode }) => (
-  <li data-quiet={quiet || undefined}><Link to={addressOf(page) as never}>
+const Need = ({ page = "connections", at = addressOf(page), to, says, quiet = false, children }: { page?: PageName; at?: string; to: string; says?: string | undefined; quiet?: boolean; children: ReactNode }) => (
+  <li data-quiet={quiet || undefined}><Link to={at as never}>
     {!quiet && <TriangleAlert className="i" aria-hidden="true" />}
     <span><b>{children}</b>{says && <span className="small">{says}</span>}</span>
     <span className="cp-go">{to}<ArrowRight className="i" aria-hidden="true" /></span>
@@ -122,7 +122,7 @@ const BAD: PartState[] = ["unavailable", "degraded", "unknown"];
 function Health({ read, ways, now }: { read: { data?: Parameters<typeof standing>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
   return (
     <Box size={6} title={p("page.health")} page="health"><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
-      const all = standing(read.data!, ways, now), parts = all.filter((x) => !ways.some((c) => c.state !== "not_set_up" && toldBy(x, c) && (x.state === "ok" || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
+      const all = standing(read.data!, ways, now), parts = all.filter((x) => !ways.some((c) => c.state !== "not_set_up" && toldBy(x, c, ways) && (x.state === "ok" || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
       const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={mark}>{part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
       return (
         <>

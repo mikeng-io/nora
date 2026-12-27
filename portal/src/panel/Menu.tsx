@@ -16,7 +16,7 @@ const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections",
 
 /** The control panel's own menu, in place of the portal's. It names only the pages that are there for whoever looks, and the instance it is about. */
 export default function PanelMenu({ path, phone }: { path: string; phone: boolean }) {
-  const { places, pages } = usePages(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page);
+  const { places, pages } = usePages(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`));
   const back = <ArrowLeft className="i" aria-hidden="true" />, mark = (page: PageName) => page === "health" && <Lamp />;
   if (phone) return <PhoneMenu label={p("menu")} rows={[{ to: "/", name: p("back"), icon: back }, ...(pages ?? []).map((page) => ({ to: addressOf(page), name: <>{p(`page.${page}`)}{mark(page)}</>, icon: ICONS[page], here: here(page) }))]} />;
   return (

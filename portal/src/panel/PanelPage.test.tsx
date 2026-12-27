@@ -1,7 +1,7 @@
 import { act } from "react";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import type { Place } from "../api/managed";
-import { box, button, controls, gone, main, menu, open, press, sees, standing } from "./inTest";
+import { box, button, gone, main, menu, open, press, sees } from "./inTest";
 
 const EVERY = ["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"];
 test("whoever holds everything finds every page, and the menu says which one is open", async () => {
@@ -104,20 +104,7 @@ test("the instance is called Nora where nobody named it, and the page says so wh
   expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of")!.textContent]).toEqual(["Nora", "Nora"]);
 });
 
-test("a chat that no longer lets her in says what to do, and so does a key that is refused", async () => {
-  await standing({ telegram: "needs_you", maps: "needs_you" });
-  await open("connections");
-  expect([...main().querySelectorAll(".cp-way")].slice(0, 2).map((w) => w.querySelector("b")!.textContent)).toEqual(["Telegram", "Signal"]);
-  expect([...main().querySelectorAll(".cp-do")].map((d) => d.textContent)).toEqual([
-    "The service no longer lets her in. Sign her in again, or give her a new key, on Nora's own machine.", "The service no longer takes her key. Give her a new one on Nora's own machine.",
-  ]);
-});
-
 test("every value of a row carries its name for whoever hears it", async () => {
-  await open("connections");
-  const signal = main().querySelectorAll(".cp-way")[1]!;
-  expect([...signal.querySelectorAll(".cp-name")].map((n) => n.textContent!.trim())).toEqual(["Account", "Key", "Since", "Last message"]);
-  await gone();
   await open("rooms", { until: ".room" });
   expect(main().querySelector(".room .head")!.textContent).toMatch(/Takes in: .+Where people are: .+Writes by herself: /);
   expect(main().querySelector(".room .column[aria-hidden]")).toBeNull();
@@ -135,9 +122,8 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);
     expect(main().querySelector(".note.bad")).toBeNull();
   }
-  // Those that how she is set up names are there all the same, and so is linking again.
-  expect(main().querySelectorAll(".cp-way")).toHaveLength(6);
-  expect(button(main(), "Link again")).toBeDefined();
+  // Those that how she is set up names are there all the same.
+  expect(main().querySelectorAll(".cp-way, .cp-rest li")).toHaveLength(6);
 });
 
 test("a fault in how she is set up hides no page, and is said", async () => {
@@ -155,14 +141,6 @@ test("a setting says what it does, its value and where that comes from, and what
   const row = (name: string) => [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === name)!.textContent;
   expect(row("Effort")).toMatch(/^EffortHow much she thinks.*Medium.?Set .* by Ines.*Runs now: Low\. From the next start: Medium\.$/);
   expect(row("Make pictures")).toMatch(/Default$/);
-});
-
-test("of a key it is told since when and by whom, and there is no field with anything in it", async () => {
-  await open("connections");
-  const way = (name: string) => [...main().querySelectorAll(".cp-way")].find((li) => li.querySelector("b")!.textContent === name)!;
-  expect(way("Maps").textContent).toMatch(/Given .*, by Theo/);
-  expect(way("Web search").textContent).toBe("Web searchNot set up");
-  expect(controls().map((c) => c.textContent)).toEqual(["Link again"]);
 });
 
 test("a word that a page of the panel says is said in each language, and in its own script", async () => {
@@ -203,58 +181,4 @@ test("a switch that Nora refuses stays as it stands, and that is said", async ()
   await press(lever());
   await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBeTruthy());
   expect(lever()!.getAttribute("aria-checked")).toBe("true");
-});
-
-/** Presses *Link again* as somebody who proved who they are, and has the page look for the `looks`th time. */
-async function linking(ends = "linked", looks = 1) {
-  await open("connections", { until: ".again" });
-  const { sampleState } = await import("../api/sample/state");
-  Object.assign(sampleState, { signedInAgain: true, relink: { id: "", key: "", looks: 0, ends } });
-  await press(button(box, "Link again"));
-  await sees(() => expect(box.querySelector(".again [role=status]")?.textContent).toBe("Asking WhatsApp for a code."));
-  sampleState.relink!.looks = looks;
-  return sampleState;
-}
-const linkSays = () => box.querySelector(".again [role=status]")?.textContent;
-
-test("WhatsApp is linked again with a code that is drawn on the page, and the button goes once it is", async () => {
-  const state = await linking();
-  await sees(() => expect(box.querySelector(".again .qr")?.getAttribute("aria-label")).toBe("Code to scan with WhatsApp"));
-  expect([box.querySelector(".again .qr")!.getAttribute("viewBox"), linkSays()]).toEqual(["0 0 65 65", expect.stringContaining("tap Link a device and scan this")]);
-  state.relink!.looks = 12;
-  await sees(() => expect([...box.querySelectorAll(".cp-way")].find((w) => w.querySelector("b")!.textContent === "WhatsApp")!.querySelector(".st")!.textContent).toBe("Connected"));
-  expect(box.querySelector(".again")).toBeNull();
-}, 10_000);
-
-test("a phone with another number is told apart, and another try is a new request", async () => {
-  const state = await linking("other_number", 12);
-  await sees(() => expect(linkSays()).toContain("another number than the one Nora had"));
-  const first = state.relink!.id;
-  expect(box.querySelector(".again .qr")).toBeNull();
-  await press(button(box, "Try again"));
-  await sees(() => expect(linkSays()).toBe("Asking WhatsApp for a code."));
-  expect(state.relink!.id).not.toBe(first);
-}, 10_000);
-
-test("a code is not shown any more once it was stopped or Nora does not answer", async () => {
-  const state = await linking();
-  await sees(() => expect(box.querySelector(".again .qr")).not.toBeNull());
-  const { api } = await import("../api/client");
-  const gone = vi.spyOn(api, "GET").mockRejectedValue(new TypeError("no line"));
-  await sees(() => expect(linkSays()).toBe("Nora can't be reached just now. Trying again."));
-  expect(box.querySelector(".again .qr")).toBeNull();
-  gone.mockRestore();
-  await press(button(box, "Stop"));
-  const { looks } = state.relink!;
-  await act(async () => { await new Promise((told) => setTimeout(told, 2_200)); });
-  expect([linkSays(), state.relink!.looks, !!button(box, "Link again")]).toEqual([undefined, looks, true]);
-}, 12_000);
-
-test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
-  await open("connections", { until: ".again" });
-  const { sampleState } = await import("../api/sample/state");
-  Object.assign(sampleState, { signedInAgain: false, relink: null });
-  await press(button(box, "Link again"));
-  await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
-  expect(sampleState.relink).toBeNull();
 });

@@ -87,16 +87,49 @@ afterEach(() => void vi.doUnmock("../api/sample/settings"));
 test("what Nora refuses says why, and leads to what is missing", async () => {
   await open("behaviour");
   await proven();
-  await choose("Model provider", "anthropic");
-  await save("Model provider");
-  await sees(() => expect(alert("Model provider")).toMatch(/^She has no key for anthropic yet, and couldn't start with it\./));
-  expect(row("Model provider").querySelector(".cp-ask a")!.getAttribute("href")).toBe("/panel/connections/anthropic");
   await type(field("Main model"), "talker-small");
   await save("Main model");
   await sees(() => expect(holds("Main model")).toContain("Saved"));
   await choose("Effort", "Maximum");
   await save("Effort");
   await sees(() => expect(alert("Effort")).toBe("Nora couldn't start with this. The model does not think this much or this little."));
+});
+
+test("a provider without a key is told as one before it is chosen, with the way to give it one, and Nora takes it all the same", async () => {
+  await open("behaviour");
+  await proven();
+  await choose("Model provider", "anthropic no key yet");
+  const asks = () => row("Model provider").querySelector(".cp-ask");
+  expect([asks()!.textContent, asks()!.querySelector("a")!.getAttribute("href")]).toEqual([expect.stringContaining("She has no key for anthropic yet. Once this counts she gets no answer there."), "/panel/connections/models.anthropic"]);
+  await save("Model provider");
+  await sees(() => expect(holds("Model provider")).toContain("Saved"));
+  await gone();
+  // What that made of it is told wherever it needs somebody.
+  await open("connections");
+  expect([...main().querySelectorAll(".cp-way")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["anthropic", "No key"]]);
+  await gone();
+  await open("overview", { until: ".cp-needs" });
+  expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toContain("anthropic has no key.");
+});
+
+test("whoever may not see her keys is told that this is not theirs to know, and not that there is one", async () => {
+  const sample = await import("../api/sample/manage");
+  vi.doMock("../api/sample/manage", () => ({ ...sample, setupList: () => ({ ...sample.setupList(), payload: { items: [], order: "", complete: true } }) }));
+  await open("behaviour", { places: (all) => all.filter((x) => x.kind === "instance").map((x) => ({ ...x, actions: ["manage_settings"] as never })) });
+  vi.doUnmock("../api/sample/manage");
+  await choose("Model provider", "anthropic");
+  const asks = row("Model provider").querySelector(".cp-ask")!;
+  expect([asks.textContent, asks.querySelector("a")]).toEqual([expect.stringContaining("Whether she has a key for anthropic is told only to whoever manages her accounts and keys."), null]);
+});
+
+test("where Nora can't hold a key she refuses a provider that has none, and that leads to it", async () => {
+  await refuses({ reason: "no_credential", names: ["search.provider"] });
+  await open("behaviour");
+  await proven();
+  await choose("Search service", "Exa no key yet");
+  await save("Search service");
+  await sees(() => expect(alert("Search service")).toMatch(/^She has no key for Exa yet, and couldn't start with it\./));
+  expect(row("Search service").querySelector(".cp-ask a")!.getAttribute("href")).toBe("/panel/connections/exa");
 });
 
 test("a rule that nobody has words for is told as what it means, and of a file that says otherwise which setting it is about", async () => {
@@ -174,7 +207,7 @@ test("a stored value that this version does not take is told with what holds ins
   await proven();
   expect([row("Search service").querySelector(".cp-later")!.textContent, holds("Search service")]).toEqual(["“brave” is stored. This version of Nora doesn't take it, so Tavily holds.", expect.stringContaining("Back to the default")]);
   // It is what stands there, so it is what a change says that it saw.
-  await choose("Search service", "Exa");
+  await choose("Search service", "Exa no key yet");
   await save("Search service");
   await sees(() => expect([row("Search service").querySelector(".cp-later")?.textContent, holds("Search service")]).toEqual(["Runs now: Tavily. From the next start: Exa.", expect.stringMatching(/^Exa/)]));
 });

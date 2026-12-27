@@ -13,6 +13,8 @@ import { withProof } from "../shell/proof";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
+import { useConnections } from "./connected";
+import { addressOfWay } from "./Connections";
 import { Facts, Head } from "./parts";
 import type { useSetup } from "./pages";
 import { declared, SettingRow } from "./Setting";
@@ -26,13 +28,23 @@ export function meant(setting: Setting, words: string): boolean {
   return words.toLowerCase().split(/\s+/).every((word) => all.includes(word));
 }
 
-/** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. */
-export function Behaviour({ told: { setup, error }, item }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined }) {
-  const read = useQuery(panel.settings), layers = useQuery(panel.layers).data?.payload?.items ?? [], unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView<"find">(), sought = useDeferredValue(find.trim());
+/** How a value of a provider stands, where one is chosen: undefined where there is nothing to say of it. */
+export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
+
+/** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `accounts`: whether her connections are for them to see. */
+export function Behaviour({ told, item, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; accounts: boolean }) {
+  const { setup, error } = told, ways = useConnections(told, accounts);
+  const read = useQuery(panel.settings), layers = useQuery(panel.layers).data?.payload?.items ?? [], unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
   const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.read_by.length);
+  // Nora takes a provider that she has no key for, so it is said before one is chosen.
+  const keyOf = (name: string): KeyOf | undefined => {
+    const way = ways.items.find((c) => c.id === `models.${name}` || c.id === name);
+    if (!way) return accounts ? undefined : { how: "untold", at: null };
+    return !way.credential ? { how: "none", at: addressOfWay(way.id) } : way.state === "paused" ? { how: "paused", at: addressOfWay(way.id) } : undefined;
+  };
   const area = (of: Setting["area"]) => {
     const some = found.filter((s) => s.area === of);
-    return some.length > 0 && <section><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} />)}</ul></section>;
+    return some.length > 0 && <section><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>;
   };
   return (
     <>
