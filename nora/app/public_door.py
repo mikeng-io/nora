@@ -448,9 +448,8 @@ def _parts(
         emission=EmissionPolicy(cfg.cognition.wake.emission),
     )
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
-    memory = wires["memory"]
+    memory, doctrine = wires["memory"], shared.doctrine
     issuer = wires["people"].issuer(ory, shared.ory)
-    doctrine = shared.doctrine
     positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
 
     async def _may_send(person_id: str) -> bool:
@@ -470,6 +469,7 @@ def _parts(
         owned.append(telegram.close)
     names, features = RoomNames(policy, SqlRoomNames(engine)), SqlFeatures(engine)
     names_of = wires["music"].person_names(shared.managed.bindings.person)
+    thread_graph = _graph_reads(cfg, memory, engine, access, lineage)
     return DoorParts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in,
@@ -478,7 +478,7 @@ def _parts(
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),
-        thread_graph=_graph_reads(cfg, memory, engine, access, lineage),
+        thread_graph=thread_graph,
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
             cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
