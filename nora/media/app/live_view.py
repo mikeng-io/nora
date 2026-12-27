@@ -111,16 +111,14 @@ class LiveView:
             return ("unavailable", (), 0, False) if len(self._last) > 1 else None
         if len(seen) < HOLDS:
             return None
-        # A no counts from the next picture on, whoever was sure before it. One without a face asks
-        # nobody, and is often only a face that was missed.
-        asked = next((one for one in reversed(seen) if one.sure or one.others), seen[-1])
+        # A no counts from the next picture on, whoever was sure before it.
         here = tuple(sorted(
-            person for person in asked.nameable
+            person for person in seen[-1].nameable
             if sum(person in one.sure for one in seen) >= HOLDS))
         heads = median_low([len(one.sure) + one.others for one in seen[-3:]])
         others = max(0, heads - len(here))
         return "ok", here, others, (
-            others == 1 and asked.caller is not None and asked.caller not in here)
+            others == 1 and seen[-1].caller is not None and seen[-1].caller not in here)
 
     async def _look(self, picture: bytes) -> _Seen | None:
         try:
@@ -134,14 +132,22 @@ class LiveView:
         found = await self._finder.find_faces(picture)
         if found.status == "unavailable":
             return None
-        if not found.faces:
-            return _Seen(frozenset(), 0, frozenset())
-        held = [stored for stored in await self._references.held(self._unit)
-                if stored.face.matcher == found.fingerprint]
+        held = await self._references.held(self._unit)
         standing = await self._references.standings(
             self._unit, {self._caller, *(stored.person_id for stored in held)})
         against = [as_reference(stored, who.ids[0], refused=who.refused) for stored in held
                    if (who := standing[stored.person_id]).standing == "nameable"]
+        # Asked also where no face is found, which is often only one that was missed.
+        nameable = frozenset(one.person for one in against)
+        own = standing[self._caller]
+        caller = own.ids[0] if own.standing == "nameable" else None
+        if any(who.standing == "unreadable" for who in standing.values()):
+            caller = None  # the face could be theirs, and nobody can tell
+        if caller is not None and self._own:
+            nameable |= {caller}
+        if not found.faces:
+            return _Seen(frozenset(), 0, nameable, caller)
+        against = [one for one in against if one.face.matcher == found.fingerprint]
         now = datetime.now(UTC)
         faces = [Face(
             vector=face.vector, matcher=found.fingerprint, picture="camera", index=index,
@@ -151,17 +157,14 @@ class LiveView:
         settings = MatcherSettings(matcher=found.fingerprint)
         answers = decide(faces, against, settings)
         sure = frozenset(a.person for a in answers if a.verdict == "sure" and a.person)
-        nameable = frozenset(one.person for one in against)
-        own = standing[self._caller]
-        caller = own.ids[0] if own.standing == "nameable" else None
         if caller is not None and caller not in sure:
             # What the caller says of their face takes no other's name, a possible one included.
             free = {key for a in answers if a.verdict == "unknown" or a.person == caller
                     for key in a.faces}
             if self._is_theirs([face for face in faces if face.key in free], settings):
-                sure |= {caller}
-        if caller is not None and self._own:
-            nameable |= {caller}
+                sure, nameable = sure | {caller}, nameable | {caller}
+        if caller in sure:
+            self._claimed_until = 0.0  # what was said of their face is answered
         return _Seen(sure, len(faces) - len(sure), nameable, caller)
 
     def _is_theirs(self, free: list[Face], settings: MatcherSettings) -> bool:

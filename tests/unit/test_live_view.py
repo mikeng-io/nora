@@ -239,6 +239,35 @@ async def test_a_claimed_caller_missed_once_beside_a_friend_stays_known(camera) 
     assert camera.told() == []
 
 
+async def test_a_no_counts_also_while_no_face_is_found(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA, STRANGER)
+    camera.told()
+    camera.standing["ada"] = "off"
+    for _ in range(3):
+        await camera.show()
+    assert all(names == [] for _, names, _ in camera.told())
+
+
+async def test_a_press_is_answered_by_the_first_picture_that_knows_the_caller(camera) -> None:
+    camera.view.claim()
+    for _ in range(2):
+        await camera.show(STRANGER)
+    camera.view.claim()  # once more, though they are known by now
+    await camera.show(STRANGER)
+    for _ in range(4):
+        await camera.show(_vector(0, 0, 0, 1))
+    assert camera.told()[-1] == ("ok", [], 1)
+
+
+async def test_nothing_is_claimed_while_somebody_elses_choice_cannot_be_read(camera) -> None:
+    camera.standing["ada"] = "unreadable"
+    camera.view.claim()
+    for _ in range(4):
+        await camera.show(ADA)
+    assert camera.told() == [("ok", [], 1)] and not camera.may_be_you
+
+
 async def test_who_has_left_is_told_as_gone(camera) -> None:
     for _ in range(3):
         await camera.show(ADA)

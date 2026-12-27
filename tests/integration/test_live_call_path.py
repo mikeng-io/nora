@@ -262,8 +262,8 @@ async def test_who_says_that_the_face_in_view_is_theirs_is_known_by_it_for_the_c
     unknown = await path.until("in_view")
     assert (unknown["names"], unknown["others"], unknown["may_be_you"]) == ([], 1, True)
     await path.says(TurnOver())
-    await _told(path, "(camera) In view: one person you do not know by face. It may be the one "
-                      "you are talking with.")
+    await _told(path, "(camera) In view: one person you do not know by face, so you cannot tell "
+                      "whether it is the one you are talking with.")
     await path.page.send_str('{"type": "thats_me"}')
     for number in (3, 4):
         await shows(number)

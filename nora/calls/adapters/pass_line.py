@@ -297,4 +297,5 @@ def _in_words(view: InView) -> str:
     more = "one person" if view.others == 1 else f"{view.others} people"
     who = f"{known}, and {more} you do not know" if known else f"{more} you do not know"
     return f"(camera) In view: {who}" + (
-        " by face. It may be the one you are talking with." if view.may_be_you else ".")
+        " by face, so you cannot tell whether it is the one you are talking with."
+        if view.may_be_you else ".")
