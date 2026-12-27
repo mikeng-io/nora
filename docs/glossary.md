@@ -60,6 +60,8 @@
 | brief | the typed hand-over of a job, interpreted once by Nora, from which the sub-agent never re-reads the room |  | [design/subagents/README.md](design/subagents/README.md) |
 | browser task | one objective with its own tabs in a scope's browser, observed and acted on step by step |  | [design/computer/browser.md](design/computer/browser.md) |
 | calibration set | the constructed accepted and rejected pairs that prove a judge can apply each rubric family |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
+| call host | the process that carries a live call's sound between its page and the speech model, for the live pass that the main process holds |  | [design/voice/live-call.md](design/voice/live-call.md) |
+| call request | what a person asks for in a live call that the live pass may not or cannot do itself, answered in writing by a called pass of the same room and then said aloud |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | canary | a string planted in the doctrine whose appearance in a reply blocks it, a tripwire and not a watermark |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | canonical alias |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | canonical person id | the permanent identifier assigned to a registered identity at creation |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -98,7 +100,7 @@
 | contract document | the machine-readable description of what one process serves, generated from the types it serves, and the one description put together from all of them |  | [design/api/README.md](design/api/README.md) |
 | conversation | one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room |  | [design/identity/rooms.md](design/identity/rooms.md) |
-| conversation slot | the one in-flight engagement pass per room, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
+| conversation slot | the one in-flight engagement pass per room, a live pass apart, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | conversational nicknames | names used to recognise references to a person in conversation, curated by the operator or learned as scoped claims |  | [design/identity/identity.md](design/identity/identity.md) |
 | core | the tools every installation carries; region-, city- and provider-specific sources are never core |  | [design/agent/plugins.md](design/agent/plugins.md) |
 | corpus binding | the trial count k and statistic by which a corpus binds repeated trials |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -170,7 +172,6 @@
 | group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | grow | what Nora lives through changes what she believes, how she does things and what she wants |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
-| handing over | giving what a live pass may not or cannot do itself to a called pass of the same room, whose written answer the call then speaks |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
 | holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id |  | [design/api/contracts.md](design/api/contracts.md) |

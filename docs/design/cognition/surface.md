@@ -109,8 +109,9 @@ beside it.
 
 - A class says what a pass may hold. A tool's own permits still apply inside
   it, so holding a tool never grants what its area refuses.
-- A live pass holds the looks that answer quickly, and [hands the rest
-  over](../voice/live-call.md#handing-over).
+- A live pass holds the looks that answer quickly. The rest is a [call
+  request](../voice/live-call.md#call-requests), whose called pass holds only what nobody but the
+  caller would notice.
 - A review pass holds only looks at its graded rows and its grades.
 - A replayed pass holds the graph, whose writes land on the copy, and the looks
   that can answer as of the replayed instant. Every other tool is absent by its

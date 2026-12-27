@@ -166,7 +166,7 @@ ends, so the next pass already has it.
   item it folds. A reader opens a link for detail; a deed copies no query,
   argument, result, document text or private look.
 - **One pass and room, one deed.** A pass that only answered, with no handoff
-  note, leaves none, because the exchange holds it. One that failed, was cut off or stayed silent
+  note, leaves none, because the exchange holds it. A live pass always leaves one. One that failed, was cut off or stayed silent
   when a reply was owed always leaves one, and never reads as chosen silence. A reflection pass leaves one only when it
   worked outside the graph; its claims and intentions already carry the pass.
   Code never merges deeds: three attempts are three deeds, and telling them as

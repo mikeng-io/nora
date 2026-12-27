@@ -58,7 +58,7 @@ Both doors serve the same routes from the same code. They differ in who is let t
   outside.
 - **The public door is a process of its own** beside Nora, from the same image, and exactly
   one runs. The two share the database and the identity services, and never call each
-  other: what passes between them is stored. The door records a
+  other: what passes between them is stored. A live call's sound it passes to the call host. It records a
   [sign-in code's request](../web/sign-in.md#a-sign-in-code), and
   [a person's message](../web/chat.md#one-conversation) with the turn it is owed. Nora
   takes both up, sends the code, answers the message and stores the answer, which the door
@@ -80,7 +80,7 @@ request names the portal's own configured origin. One that names another, or non
 ## Her services
 
 A **service** is a process of Nora's own that calls her API in its own name: a bridge, a
-collector, the wake gate, an audio controller, the projection publisher, and the app where it calls
+collector, the wake gate, an audio controller, the [call host](../voice/live-call.md#parts), the projection publisher, and the app where it calls
 theirs. It is part of the installation and never an identity. It holds no session, client sign-in
 or grant, and [access](../identity/access.md) is never asked about it.
 
