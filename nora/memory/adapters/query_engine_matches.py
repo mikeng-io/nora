@@ -1,6 +1,7 @@
 """Candidate scans for literal coverage and ranked graph search."""
 
 import asyncio
+from collections import Counter
 from collections.abc import AsyncIterator
 from time import monotonic
 from typing import Any
@@ -24,7 +25,11 @@ from nora.memory.adapters.query_engine_clock import clock_search, join_held_epis
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import _search_scope, called_text
+from nora.memory.adapters.query_engine_search import (
+    _newest_lexical_scope,
+    _search_scope,
+    called_text,
+)
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
@@ -56,11 +61,13 @@ def _literal(column: Any, terms: tuple[str, ...]) -> sa.ColumnElement[bool]:
     return sa.exists(sa.select(1).where(sa.func.strpos(sa.func.lower(column), term) > 0))
 
 
-def _indexed(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
+def _indexed(
+    read: SqlGraphRead, request: RetrievalAnchors, *, outside: bool = False,
+) -> sa.Select[Any]:
     s = GRAPH_SEARCH.c
     scope = read._audience.scope if read._audience is not None else None
     query = sa.select(s.graph_id).where(
-        *_search_scope(read.unit, read._time, scope),
+        *_search_scope(read.unit, read._time, scope, outside=outside),
         s.table_name != "messages",
         s.state.not_in(_INACTIVE),
     )
@@ -235,6 +242,71 @@ async def exact_matches(
     return tuple(kept), count, not unmeasured, unavailable
 
 
+async def time_matches(
+    read: SqlGraphRead, request: RetrievalAnchors, limit: int,
+) -> tuple[tuple[GraphRow, ...], int, bool, bool]:
+    """What is remembered of the window without words to match, its kinds by turns; and how
+    many rows were found, whether those are all, and whether one could not be read."""
+    if read._time.system_at is not None:
+        raise RetrievalUnavailableError("history_search_index_unavailable")
+    found: list[GraphRow] = []
+    unavailable = False
+    started = monotonic()
+    # Leave a quarter of the session budget for loading the selected rows.
+    scan = asyncio.timeout_at(read._deadline - read._budget.seconds / 4)
+    try:
+        async with scan:
+            keys, cut = (await read._conn.execute(_of_time(read, request))).one()
+            size = min(_BATCH_SIZE, read._budget.rows)
+            for start in range(0, len(keys or ()), size):
+                page = tuple(keys[start:start + size])
+                rows, missing = await _admitted(read, page)
+                unavailable |= missing
+                by_id = {row.graph_id: row for row in rows}
+                found.extend(by_id[key] for key in page if key in by_id)
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        cause = statement_failure("time_scan", exc, started, expired=scan.expired())
+        raise RetrievalUnavailableError(cause) from exc
+    # Its sources take turns already, so a kind gives each of its turns to the next of them.
+    turns: Counter[str] = Counter()
+    order = {}
+    for row in found:
+        order[row.graph_id] = turns[row.kind]
+        turns[row.kind] += 1
+    chosen = sorted(found, key=lambda row: order[row.graph_id])[:limit]
+    return tuple(chosen), len(found), not cut, unavailable
+
+
+def _of_time(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
+    """One row: the window's newest keys of each source by turns, and whether there are more."""
+    s = GRAPH_SEARCH.c
+    window, end = read._time.seed_window, read._time.seed_end
+    scope = read._audience.scope if read._audience is not None else None
+    if window is None or end is None or scope is None or scope.search_rooms is None:
+        raise RetrievalUnavailableError("search_window_unavailable")
+    newest = _newest_lexical_scope(
+        read.unit, read._time, scope, (s.graph_id,), limit=LEXICAL_SCOPE_ROWS + 1,
+    ).cte("newest_of_time")
+    # A plan has a day of its own, and a stay may have begun before the window.
+    # ponytail: no index holds a claim's own days, so the unit's claims are read once (4 ms for
+    # 10,000); one is due when a unit holds some hundred thousand.
+    lasting = (_kind_statement(read, kind, request) for kind in ("claim", *sorted(EPISODE_SOURCES)))
+    keys = sa.union(sa.select(newest.c.graph_id), *lasting)
+    at = sa.case((s.valid_from.between(window.since, end), s.valid_from),
+                 else_=sa.func.coalesce(s.occurred_at, s.asserted_at))
+    listed = _indexed(read, request, outside=True).where(s.graph_id.in_(keys)).add_columns(
+        at.label("at"), sa.func.row_number().over(
+            partition_by=s.table_name, order_by=(at.desc(), s.graph_id)).label("turn"),
+    ).subquery()
+    c, each = listed.c, read._budget.rows
+    crowded = sa.select(sa.func.count() > LEXICAL_SCOPE_ROWS).select_from(newest).scalar_subquery()
+    return sa.select(
+        sa.func.array_agg(aggregate_order_by(c.graph_id, c.turn, c.at.desc(), c.graph_id))
+        .filter(c.turn <= each),
+        sa.or_(crowded, sa.func.coalesce(sa.func.bool_or(c.turn > each), sa.false())),
+    )
+
+
 def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) -> sa.Select[Any]:
     table = METADATA.tables[kind]
     c = table.c
@@ -252,13 +324,14 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
     end = read._time.seed_end
     ceiling = read._time.event_ceiling
     joined, held = place_at(table, ceiling) if kind == "presence_derived_places" else (table, {})
-    # A plan is found from when it was told, not only once its day has come.
-    begins = sa.func.least(c.valid_from, event) if kind == "claim" else held.get(
-        "valid_from", c.valid_from)
+    begins, ends = held.get("valid_from", c.valid_from), upper
+    if kind == "claim":
+        # A plan is found from when it was told until its own day.
+        begins, ends = sa.func.least(c.valid_from, event), sa.func.greatest(c.valid_from, event)
     statement = sa.select(key).where(
         c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None),
         sa.func.coalesce(begins, lower) <= end,
-        sa.func.coalesce(held.get("valid_to", c.valid_to), upper) >= start,
+        sa.func.coalesce(held.get("valid_to", c.valid_to), ends) >= start,
     )
     if joined is not table:
         statement = statement.select_from(joined)

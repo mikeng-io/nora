@@ -202,7 +202,7 @@ class RetrievalService:
         *, concerns: frozenset[str], as_of: datetime | None, already_shown: frozenset[str],
         now: datetime, held: ReaderAuthority | None = None,
     ) -> RetrievalResult:
-        if not (request.query or request.exact_terms or request.kind or request.sender_ids):
+        if not request.asks:
             return await self.retrieve(
                 room, request, bounds, concerns=concerns, as_of=as_of,
                 already_shown=already_shown, now=now, held=held,
@@ -242,6 +242,8 @@ class RetrievalService:
             coverage == "partial" or matches.filtered_overflow or cause is not None
             or bool(walk.limits) or bool(fresh and fresh.outside_window)
         )
+        if matches.filtered_overflow:
+            walk.limits["rows"] = None
         return RetrievalResult(
             "partial" if partial else "ok" if rows else "nothing_found",
             bounds, rows, tuple(walk.limits), cause,
