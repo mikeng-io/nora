@@ -212,3 +212,17 @@ async def test_neither_the_secret_nor_a_ceremony_is_kept_anywhere(record: Record
             for row in await conn.execute(sa.select(table))]
     assert any("set-up-link" in row for row in kept)
     assert not [row for row in kept if secret[HANDLE:] in row or ceremony in row]
+
+
+async def test_a_link_that_was_used_opens_nothing_whatever_became_of_the_record(
+    record: Record,
+) -> None:
+    secret = await record.link()
+    ceremony = await record.begun(secret, "ada")
+    assert await record.use(secret, ceremony, "ada") is Ended.YOURS
+    async with record.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
+        await conn.execute(sa.delete(ACCESS_STATEMENT))
+        await conn.execute(sa.delete(ROW_HISTORY))
+    assert not await record.links.opens(secret)
+    assert await record.use(secret, ceremony, "ada") is Ended.CLOSED

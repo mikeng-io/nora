@@ -6,7 +6,7 @@ from __future__ import annotations
 import functools
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -195,6 +195,14 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
 
 def left_is(left: list[str], *expected: str) -> bool:
     return set(left) == set(expected)
+
+
+async def test_only_a_passkey_that_works_is_one(new: Door) -> None:
+    held = new.world.proofs.by_holder["first"]
+    held[:] = [replace(held[0], kind="second_factor")]
+    assert (await new.states())["passkey"] == "open"
+    held[:] = [replace(_passkey("first"), usable=False)]
+    assert (await new.states())["passkey"] == "open"
 
 
 async def test_what_somebody_else_said_or_a_stored_wish_is_no_first_answer(new: Door) -> None:

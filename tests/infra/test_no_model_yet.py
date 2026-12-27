@@ -193,9 +193,10 @@ async def _names(_ids: Any) -> dict[str, str]:
 
 async def test_a_call_without_a_model_fails_as_one_to_a_provider_that_is_away():
     client: Any = connect(address=ADDRESS, api_key="none", timeout_seconds=5)
-    with pytest.raises(openai.APIConnectionError):
+    with pytest.raises(openai.APIConnectionError) as failed:
         await client.chat.completions.create(
             model="", messages=[{"role": "user", "content": "generated"}])
+    assert str(failed.value.__cause__) == "no model is set", "it went out to look for somebody"
 
 
 async def test_a_model_alone_is_enough_where_the_file_gives_the_address(engine, path, monkeypatch):
