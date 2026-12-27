@@ -11,7 +11,14 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from nora.app.status_api import ByManagement
 from nora.domain.api import (
@@ -57,6 +64,9 @@ def _number(given: object) -> object:
     return int(given) if isinstance(given, str) and given.isdecimal() else given
 
 
+#: How many days, today the last of them.
+_Days = Annotated[Literal[14, 30], BeforeValidator(_number)]
+
 #: The action that opens each of these reads.
 MANAGE_SETTINGS = "manage_settings"
 
@@ -89,7 +99,8 @@ class UsageItem(BaseModel):
     providers told."""
 
     id: str
-    month: str
+    month: str | None = Field(description="The month asked for. Null where days were.")
+    days: int | None = Field(description="How many days were asked for. Null where a month was.")
     grouping: UsageBy
     value: str | None = Field(
         description="The day, unit, job or model it is about, a model by the name of the one "
@@ -112,13 +123,20 @@ class UsageItem(BaseModel):
 
 
 class UsageQuery(BaseModel):
-    """One month, told by one thing its calls have in common."""
+    """One month or the last days, one of the two, told by one thing the calls have in common."""
 
     model_config = ConfigDict(extra="forbid")
 
-    month: _Month
+    month: _Month | None = None
+    days: _Days | None = None
     grouping: UsageBy = "model"
     unit: _Unit | None = None
+
+    @model_validator(mode="after")
+    def _one_time(self) -> UsageQuery:
+        if (self.month is None) == (self.days is None):
+            raise ValueError("name a month or a number of days")
+        return self
 
 
 class PassModelItem(BaseModel):
@@ -213,7 +231,7 @@ class PassCountsQuery(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    days: Annotated[Literal[14, 30], BeforeValidator(_number)] = 14
+    days: _Days = 14
 
 
 def _now_utc() -> datetime:
@@ -229,18 +247,24 @@ class UsageReads:
     unit_name: Callable[[str], str]
     clock: Callable[[], datetime] = _now_utc
 
-    async def month(self, asked: UsageQuery) -> Page[UsageItem]:
-        zone, first = ZoneInfo(self.timezone), date.fromisoformat(f"{asked.month}-01")
-        since, until = (
-            datetime(day.year, day.month, 1, tzinfo=zone)
-            for day in (first, first + timedelta(days=31)))
+    async def usage(self, asked: UsageQuery) -> Page[UsageItem]:
         by = asked.grouping
+        if asked.days is not None:
+            # Each day is told with as many before them, to compare; all else of the days alone.
+            since = self._midnight(self._first(asked.days * (2 if by == "day" else 1)))
+            until = self._midnight(self._today() + timedelta(days=1))
+        else:
+            first = date.fromisoformat(f"{asked.month}-01")
+            since, until = (self._midnight(day.replace(day=1))
+                            for day in (first, first + timedelta(days=31)))
         items = [
             _usage(asked, value, used, self.unit_name(value) if by == "unit" else None)
             for value, used in await self.record.used(
                 by, since=since, until=until, timezone=self.timezone, unit=asked.unit)]
         if asked.unit is not None:
             return Page(items=tuple(items), order="value")
+        if asked.days is not None:  # what belongs to no unit is left out, whether there is any
+            return Page(items=tuple(items), order="value", complete=False)
         now = self.clock()
         settled = until + _MARGIN <= now <= since + KEPT - _MARGIN
         if settled and (rest := await self.record.used_outside_units(since=since, until=until)):
@@ -262,8 +286,7 @@ class UsageReads:
                 "p": following[1]}))
 
     async def counts(self, days: int) -> Page[PassCount]:
-        today = self.clock().astimezone(ZoneInfo(self.timezone)).date()
-        asked, first = (today - timedelta(days=n * days - 1) for n in (1, 2))
+        today, asked, first = self._today(), self._first(days), self._first(2 * days)
         told = await self.record.pass_counts(
             since=self._midnight(first), asked=self._midnight(asked), timezone=self.timezone)
         if told.since is None:
@@ -285,6 +308,13 @@ class UsageReads:
             middle_seconds=told.now.middle_seconds,
             middle_seconds_before=told.before.middle_seconds, uncounted=told.now.rest),))
 
+    def _today(self) -> date:
+        return self.clock().astimezone(ZoneInfo(self.timezone)).date()
+
+    def _first(self, days: int) -> date:
+        """The first of so many days, of which today is the last."""
+        return self._today() - timedelta(days=days - 1)
+
     def _midnight(self, day: date) -> datetime:
         return datetime(day.year, day.month, day.day, tzinfo=ZoneInfo(self.timezone))
 
@@ -301,9 +331,10 @@ class UsageReads:
 
 
 def _usage(asked: UsageQuery, value: str | None, used: Used, name: str | None) -> UsageItem:
+    of = "no-unit" if value is None else f"{asked.grouping}/{value}"
     return UsageItem(
-        id=f"{asked.month}/" + ("no-unit" if value is None else f"{asked.grouping}/{value}"),
-        month=asked.month, grouping=asked.grouping, value=value, name=name,
+        id=f"{asked.month or asked.days}/{of}", month=asked.month, days=asked.days,
+        grouping=asked.grouping, value=value, name=name,
         calls=used.calls, failed_calls=used.failed,
         input_tokens=used.input_tokens, cached_tokens=used.cached_tokens,
         output_tokens=used.output_tokens, calls_without_tokens=used.without_tokens,
@@ -380,7 +411,7 @@ def usage_routes(
         return answer(ReadOutcome.OK, found)
 
     async def _usage_page(request: ReadRequest) -> Read[Page[UsageItem]]:
-        return await _told(request, "management.usage", lambda: reads.month(request.params))
+        return await _told(request, "management.usage", lambda: reads.usage(request.params))
 
     async def _passes_page(request: ReadRequest) -> Read[Page[PassItem]]:
         return await _told(request, "management.passes", lambda: reads.passes(
@@ -403,14 +434,16 @@ def usage_routes(
         ),
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="usage", stable_name="usage",
-            summary="Tell what Nora's calls of models took in one month.",
+            summary="Tell what Nora's calls of models took in one month or the last days.",
             item_type=UsageItem, callers=frozenset({CallerKind.PERSON}),
             list_handler=_usage_page, query_type=UsageQuery, item_name="part of the usage",
-            description="What the calls of models took in one `month`, by day, unit, job or "
-            "model, with their cost at the price of that time; for whoever may manage settings, "
-            "and nothing found for anybody else. What belongs to no unit, private rooms among "
-            "it, is one sum without a day, told from a day after the month is over until its "
-            "first calls are deleted; before and after that the answer is not complete.",
+            description="What the calls of models took in one `month` or the last `days`, one of "
+            "the two, by day, unit, job or model, with their cost at the price of that time; for "
+            "whoever may manage settings, and nothing found for anybody else. What belongs to "
+            "no unit, private rooms among it, is one sum without a day, told from a day after the "
+            "month is over until its first calls are deleted; before and after that the answer is not complete. "
+            "By `days` it is never told, so that answer is never complete: today is the last of "
+            "them, and the days themselves are told with as many before them, to compare.",
         ),
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="passes", stable_name="passes",

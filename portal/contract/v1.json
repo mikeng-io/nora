@@ -11555,6 +11555,18 @@
       "title": "Costs",
       "type": "array"
      },
+     "days": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How many days were asked for. Null where a month was.",
+      "title": "Days"
+     },
      "failed_calls": {
       "title": "Failed Calls",
       "type": "integer"
@@ -11579,8 +11591,16 @@
       "type": "integer"
      },
      "month": {
-      "title": "Month",
-      "type": "string"
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The month asked for. Null where days were.",
+      "title": "Month"
      },
      "name": {
       "anyOf": [
@@ -11614,6 +11634,7 @@
     "required": [
      "id",
      "month",
+     "days",
      "grouping",
      "value",
      "name",
@@ -27564,17 +27585,46 @@
   },
   "/v1/management/usage": {
    "get": {
-    "description": "What the calls of models took in one `month`, by day, unit, job or model, with their cost at the price of that time; for whoever may manage settings, and nothing found for anybody else. What belongs to no unit, private rooms among it, is one sum without a day, told from a day after the month is over until its first calls are deleted; before and after that the answer is not complete.",
+    "description": "What the calls of models took in one `month` or the last `days`, one of the two, by day, unit, job or model, with their cost at the price of that time; for whoever may manage settings, and nothing found for anybody else. What belongs to no unit, private rooms among it, is one sum without a day, told from a day after the month is over until its first calls are deleted; before and after that the answer is not complete. By `days` it is never told, so that answer is never complete: today is the last of them, and the days themselves are told with as many before them, to compare.",
     "operationId": "list_usage",
     "parameters": [
      {
       "in": "query",
       "name": "month",
-      "required": true,
+      "required": false,
       "schema": {
-       "pattern": "^20\\d\\d-(0[1-9]|1[0-2])$",
-       "title": "Month",
-       "type": "string"
+       "anyOf": [
+        {
+         "pattern": "^20\\d\\d-(0[1-9]|1[0-2])$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Month"
+      }
+     },
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          14,
+          30
+         ],
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Days"
       }
      },
      {
@@ -27687,7 +27737,7 @@
       "description": "Unavailable: the read, or the check of who is calling."
      }
     },
-    "summary": "Tell what Nora's calls of models took in one month.",
+    "summary": "Tell what Nora's calls of models took in one month or the last days.",
     "tags": [
      "management"
     ],

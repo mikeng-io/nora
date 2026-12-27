@@ -277,6 +277,26 @@ async def test_the_private_sum_is_told_only_while_it_can_neither_grow_nor_shrink
         assert (len(payload["items"]), payload["complete"]) == (int(told), told), now
 
 
+async def test_the_last_days_are_told_in_place_of_a_month(door):
+    today = datetime(2026, 11, 19, 16, tzinfo=UTC)  # midnight where Nora is
+    ago = [row(at=today - timedelta(days=n, seconds=late)) for n, late in (
+        (0, 0), (13, 0), (13, 1), (27, 0), (27, 1))]
+    await door.record.add_calls([*ago, row("north", at=today), row(None, at=today)])
+    asked = "/v1/management/usage?days=14"
+    for by, told in (("model", {"big": 3}), ("job", {"talking": 3}),
+                     ("unit", {"family": 2, "north": 1}),
+                     ("day", {"2026-10-24": 1, "2026-11-06": 1, "2026-11-07": 1, "2026-11-20": 2})):
+        payload = (await door.get(f"{asked}&grouping={by}"))["payload"]
+        assert {item["value"]: item["calls"] for item in payload["items"]} == told, by
+        assert (payload["complete"], payload["items"][0]["month"], payload["items"][0]["days"]) == (
+            False, None, 14)
+    [north] = await door.items(f"{asked}&unit=north")
+    assert (north["id"], north["calls"]) == ("14/model/big", 1)
+    for wrong in ("", "?days=14&month=2026-11", "?days=7"):
+        refused = await door.client.get(f"/v1/management/usage{wrong}", headers=_h("unitadmin"))
+        assert refused.status == 400, wrong
+
+
 async def test_private_calls_move_nothing_that_is_told_before_their_month_is_over(door):
     """Neither an answer nor a cursor: their number and time would show between two of them."""
     now = NOW - timedelta(days=1)
@@ -290,6 +310,8 @@ async def test_private_calls_move_nothing_that_is_told_before_their_month_is_ove
             found.append(page)
             cursor = f"&cursor={page['payload']['next_cursor']}"
         found += [await door.get(f"{COUNTS}?days={days}") for days in (14, 30)]
+        found += [await door.get(f"/v1/management/usage?days={days}&grouping={by}")
+                  for days in (14, 30) for by in ("day", "unit", "job", "model")]
         return [(body["outcome"], body["payload"]) for body in found]
 
     async def fill(private: int) -> list[Any]:
