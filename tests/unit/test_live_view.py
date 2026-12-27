@@ -229,6 +229,16 @@ async def test_one_picture_in_which_the_face_was_missed_changes_nothing(
     assert camera.told() == []
 
 
+async def test_a_claimed_caller_missed_once_beside_a_friend_stays_known(camera) -> None:
+    camera.view.claim()
+    for _ in range(4):
+        await camera.show(ADA, STRANGER)
+    assert camera.told()[-1] == ("ok", ["Ada", "Cleo"], 0)
+    await camera.show(ADA)
+    await camera.show(ADA, STRANGER)
+    assert camera.told() == []
+
+
 async def test_who_has_left_is_told_as_gone(camera) -> None:
     for _ in range(3):
         await camera.show(ADA)

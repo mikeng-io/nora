@@ -159,7 +159,9 @@ class LiveView:
             free = {key for a in answers if a.verdict == "unknown" or a.person == caller
                     for key in a.faces}
             if self._is_theirs([face for face in faces if face.key in free], settings):
-                sure, nameable = sure | {caller}, nameable | {caller}
+                sure |= {caller}
+        if caller is not None and self._own:
+            nameable |= {caller}
         return _Seen(sure, len(faces) - len(sure), nameable, caller)
 
     def _is_theirs(self, free: list[Face], settings: MatcherSettings) -> bool:
