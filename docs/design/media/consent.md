@@ -102,6 +102,9 @@ it for theirs, as when their posts keep showing it and seldom them. It is then a
 their name, and a no from the person whose face it is does not remove it: Nora cannot tell whose it
 is without weighing the face of somebody who has not said yes.
 
+In a [live call](../voice/live-call.md#who-is-in-the-picture) a caller who may be recognised can say
+that a face is theirs too. That is held for the call alone and is no reference.
+
 Where no unit that holds a post knows anybody's face, she does not look at it by herself; the faces
 of a picture that somebody opens are found for them, and forgotten. Whatever anybody answered, the
 whole picture still goes to the model that [reads](comprehension.md) it, wherever that model runs.

@@ -42,6 +42,7 @@ from nora.engagement.portal_records import portal_owners
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.media.app.live_view import LiveView
+from nora.media.domain.recognition import PersonStanding
 from nora.obs.health import serve
 from nora.testing.faces import FakeFaceFinder
 from nora.web.v1.part import build_service_door
@@ -98,8 +99,8 @@ class NobodyLearned:
     async def held(self, _unit: str) -> tuple[()]:
         return ()
 
-    async def standings(self, _unit: str, _people: Any) -> dict[str, Any]:
-        return {}
+    async def standings(self, _unit: str, people: Any) -> dict[str, PersonStanding]:
+        return {person: PersonStanding((person,), "nameable") for person in people}
 
 
 @dataclass
