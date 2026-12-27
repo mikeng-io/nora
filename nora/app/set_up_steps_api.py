@@ -11,7 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +42,8 @@ from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
 from nora.web.v1.operations import FreshProofCheck
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
     from nora.config import Config
 
 log = logging.getLogger("nora.app.set_up_steps_api")
@@ -144,6 +146,14 @@ class SetUpSteps:
     bindings: BindingStore
     topology: TopologySource
     proofs: OwnProofs
+
+    @classmethod
+    def from_config(
+        cls, cfg: Config, engine: AsyncEngine, managed: Any, health: RecordedHealth,
+        proofs: OwnProofs,
+    ) -> SetUpSteps:
+        return cls(cfg, SqlSetUpSteps(engine), SqlSettingReads(engine), health,
+                   managed.bindings, managed.topology, proofs)
 
     async def items(self, caller: Caller) -> tuple[SetUpStepItem, ...]:
         done, aside = await self._done(caller), await self.record.put_aside()

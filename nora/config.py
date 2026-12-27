@@ -32,9 +32,8 @@ from nora.config_live_call import LiveCallConfig, check_live_call
 from nora.config_models import (
     ModelRoute,
     ProviderConfig,
-    check_bedrock_purposes,
+    check_models_together,
     check_named_media_providers,
-    validate_media_providers,
 )
 from nora.config_plugins import (
     PluginsConfig,
@@ -1775,19 +1774,8 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
 
     @model_validator(mode="after")
     def _the_models_hold_together(self, info: ValidationInfo) -> Config:
-        if settings_unread(info):
-            return self
-        if self.llm.provider and self.llm.provider not in self.providers:
-            raise ValueError("unknown default model provider")
-        if no_model(info):
-            return self
-        if not self.llm.provider and not self.llm.base_url:
-            raise ValueError("llm requires provider or base_url")
-        for route in self.model_routes.values():
-            if route.provider and route.provider != self.llm.provider and not route.model:
-                raise ValueError("a changed provider requires an explicit model")
-        validate_media_providers(self)
-        check_bedrock_purposes(self)
+        if not settings_unread(info):
+            check_models_together(self, none=no_model(info))
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2123,7 +2111,5 @@ def load(
     `reads_settings=False`. More: docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     cfg = read_config(path, source, reads_settings=reads_settings)
-    unknown = cfg.settings.source == "database" and (
-        not cfg.llm.model or (not reads_settings and not cfg.llm.provider))
     return with_credentials(cfg, path.parent, require_secrets=require_secrets, starting=starting,
-                            main_model=not unknown)
+                            reads_settings=reads_settings)

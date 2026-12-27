@@ -416,11 +416,14 @@ def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Co
 
 def with_credentials(
     cfg: Config, base: Path, *, require_secrets: bool = True, starting: bool = False,
-    main_model: bool = True,
+    reads_settings: bool = True,
 ) -> Config:
-    """The settings with their credentials at hand, those a start needs demanded. `main_model` is
-    False where the caller does not know who answers it, and then its key is not demanded."""
+    """The settings with their credentials at hand, those a start needs demanded. The key of the
+    main model is not where the database says who answers it, and says nobody or was not read."""
     from nora.config import ConfigError
+
+    known = cfg.settings.source == "file" or bool(
+        cfg.llm.model and (reads_settings or cfg.llm.provider))
 
     if cfg.llm.provider:
         if cfg.llm.provider not in cfg.providers:  # unchecked where the settings are not read
@@ -435,7 +438,7 @@ def with_credentials(
         if require_secrets:
             default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
             routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
-            for endpoint in (*([default] if main_model else []), *routed):
+            for endpoint in (*([default] if known else []), *routed):
                 if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
                     secret.require(cfg.credentials, endpoint.api_key_env)
             if cfg.social.accounts.enabled:

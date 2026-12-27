@@ -124,8 +124,7 @@ def _check(config_path: Path, before: Stored, after: Stored, asked: dict[str, Ch
     if wrong := sorted(built.refused & {name for name in asked if name in after}):
         raise SettingRefusedError("not_allowed", wrong)
     try:
-        cfg = with_credentials(built.config, config_path.parent, starting=True,
-                               main_model=bool(built.config.llm.model))
+        cfg = with_credentials(built.config, config_path.parent, starting=True)
     except ConfigError:  # its words name the variable
         raise SettingRefusedError("credential", list(asked)) from None
     if not cfg.llm.model:

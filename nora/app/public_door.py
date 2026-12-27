@@ -95,7 +95,6 @@ from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.room_names import SqlRoomNames
-from nora.infra.sql.set_up_steps import SqlSetUpSteps
 from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.infra.sql.setup_reads import SqlSetupReads
@@ -482,17 +481,15 @@ def _parts(
         shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None, engine=engine)
     return DoorParts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
-        kratos_public=kratos_public, sign_in=sign_in,
+        kratos_public=kratos_public, sign_in=sign_in, proofs=proofs, screen=screen,
         documents=SqlDocumentStore(engine), exports=SqlComputerExportStore(engine),
         claims=memory.subject_claims(engine, access=access),
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),
-        thread_graph=thread_graph,
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
             cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
-        screen=screen,
         transcript=SqlTranscriptHistory(engine), owed_turns=SqlOwedTurns(engine),
         statement_reads=SqlStatementReads(engine),
         roster_services={
@@ -515,7 +512,6 @@ def _parts(
             shared.managed, sessions,
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
         social=wires["people"].own_choices(shared.managed),
-        proofs=proofs,
         set_up=wires["people"].set_up(shared.managed, cfg=cfg, engine=engine, opener=opener),
         recorded_health=recorded_health, herself=Herself.from_config(cfg, doctrine),
         notifications=device_notifications(
@@ -526,9 +522,7 @@ def _parts(
                                 features=features, names=names_of),
         usage=UsageReads(SqlUsage(engine), cfg.cognition.timezone, policy.unit_name),
         settings=DoorSettings(cfg, SqlSettingReads(engine), SqlSettingRequests(engine), names_of),
-        steps=SetUpSteps(
-            cfg, SqlSetUpSteps(engine), SqlSettingReads(engine), recorded_health,
-            shared.managed.bindings, shared.managed.topology, proofs),
+        steps=SetUpSteps.from_config(cfg, engine, shared.managed, recorded_health, proofs),
         portal_origin=cfg.api.public.portal_origin, live_changes=cfg.api.public.live_changes,
         relinks=SqlRelinks(engine), features=features, fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),
@@ -551,7 +545,7 @@ def _parts(
                              functools.partial(_beside, cfg, database_url, owned=owned), names),
         attachments=door_attachments(engine, shared, policy, screen, names),
         calls=wires["calls"].door(cfg, may_write=_may_send, session=shared.session),
-        owned=tuple(owned),
+        owned=tuple(owned), thread_graph=thread_graph,
     )
 
 

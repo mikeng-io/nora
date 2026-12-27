@@ -303,8 +303,10 @@ KNOWN_CALLS = {
  # A nudge says where recorded work waits, and nobody outside hears of it.
  'app/loop_nudges.py': {'LoopNudges.send self._queue.send': 1},
  'app/page_faults_api.py': {'page_faults_route._take sender.send': 1},
+ 'app/set_up_cli.py': {"answers http.post f'{origin}/v1/sign-in/ways'": 1},
  'app/social_custody.py': {'SocialCustody.keep self._blobs.put': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
+ 'app/stopping.py': {'begin_again os.execv': 1},
  'app/summons.py': {'SummonsOccasion._answer self._client.post card.shortcode': 1,
                     'SummonsOccasion._flush self._client.post_comment': 1},
  'computer/adapters/tools/export.py': {'_computer_export__stage_file c.blob_store.put': 1},

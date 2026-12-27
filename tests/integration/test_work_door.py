@@ -72,6 +72,7 @@ STARTED_AT_HOME = Path(__file__).with_name("home_start_sites.txt")
 #: What then runs, and how many of each, with three bridges and every setting on that needs no
 #: service the test lacks: those are managed identity, the computer, cards, recognition and MCP.
 RUNS_AT_HOME = Counter({
+    "Event.wait": 1,  # whether somebody gave her a first model
     "App._adopt_pending": 1, "App._record_revisions": 1, "App._update_last_event_age": 1,
     "BridgeChannelDirectory.run": 1, "BridgeRuntime.inspect_forever": 1, "BridgeRuntime.run": 1,
     "ComputeJobPoller.run": 1, "DigitalActivity._run": 1, "DigitalActivity.run": 1,

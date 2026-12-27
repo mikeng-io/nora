@@ -94,9 +94,8 @@ def add_subcommands(
              "into an empty sandbox database (dry run without --into)",
     )
     snap.add_argument(
-        "--at", required=True,
-        help="the instant, ISO-8601 with an offset (2026-09-27T14:00:00+08:00) "
-             "or epoch milliseconds",
+        "--at", required=True, help="the instant, ISO-8601 with an offset "
+        "(2026-09-27T14:00:00+08:00) or epoch milliseconds",
     )
     snap.add_argument(
         "--source", default=None,

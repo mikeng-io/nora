@@ -374,13 +374,12 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None, calls: DoorCalls | None = None,
-    places: DoorPlaces | None = None, issuer: Issuer | None = None,
+    places: DoorPlaces | None = None, issuer: Issuer | None = None, steps: SetUpSteps | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
     settings: DoorSettings | None = None, usage: UsageReads | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
-    steps: SetUpSteps | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
