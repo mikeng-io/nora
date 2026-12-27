@@ -40,7 +40,7 @@ HEARD = Lineage.of({ROW: (message(f"signal:{OTHER_ROOM}"),)}).to_json()
 async def seed_due(scenario, graph_id="scheduled", **fields):
     values = {"origin_room": f"signal:{ROOM}", "delivery_mode": "choose_moment", "trigger": {
         "kind": "time", "at": DUE.isoformat(), "zone": "UTC",
-    }, **fields}
+    }, **({"lineage": HEARD} if fields.get("origin_room", ROOM) is None else {}), **fields}
     await intention(scenario, graph_id, **values)
     await publish_due(scenario, graph_id)
     return graph_id

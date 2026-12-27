@@ -8,10 +8,11 @@ from datetime import timedelta
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.domain.lineage import RoomFacts
+from nora.domain.lineage import PORTAL, LiveRoom, RoomFacts
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION
 from nora.memory.adapters.graph_row_render import render_graph_row
 from nora.memory.domain.retrieval import ReadingRoom, RetrievedEdge
+from nora.policy import Policy
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -112,15 +113,17 @@ async def test_non_situation_claim_has_no_items_since(scenario) -> None:
     assert {row.graph_id: row.items_since for row in result.rows} == {"situation": 1, "fact": None}
 
 
-async def test_a_situation_of_a_dm_and_its_count_show_only_there(scenario) -> None:
+async def test_a_situation_of_a_dm_and_its_count_show_only_to_its_holder(scenario) -> None:
+    scenario.policy = Policy(scenario.policy.rooms(), _primary=UNIT)  # Which has the web chats.
     await scenario.claim("dm-situation", part="situation", origin_room=f"signal:{DM}")
     await scenario.item("dm-message", room=DM, dm=True, person=OTHER, at=AT + timedelta(minutes=1))
     service = scenario.service()
     anchors = references("dm-situation")
-    outside = await service.retrieve(READ, anchors, BOUNDS)
-    inside = await service.retrieve(ReadingRoom("signal", DM), anchors, BOUNDS)
-    assert not outside.rows
-    assert (inside.status, inside.rows[0].items_since) == ("ok", 1)
+    assert not (await service.retrieve(READ, anchors, BOUNDS)).rows
+    web = ReadingRoom(PORTAL, OTHER, LiveRoom(frozenset({OTHER})))
+    for own in (ReadingRoom("signal", DM), web):
+        inside = await service.retrieve(own, anchors, BOUNDS)
+        assert (inside.status, inside.rows[0].items_since) == ("ok", 1), own
 
 
 async def test_failed_count_returns_a_partial_row_and_keeps_the_snapshot_usable(scenario) -> None:
