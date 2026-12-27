@@ -504,7 +504,9 @@ def _parts(
             admin_key=admin_key, telegram=telegram),
         links=wires["people"].portal_links(
             shared.managed, sessions,
-            code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
+            code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode(), engine=engine,
+            reach=[(name, getattr(platform, "account", "")) for name, platform in cfg.platforms
+                   if platform.enabled]),
         social=wires["people"].own_choices(shared.managed),
         proofs=wires["people"].own_proofs(
             shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None, engine=engine),

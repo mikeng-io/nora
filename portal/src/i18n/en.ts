@@ -1298,6 +1298,8 @@ export const en = {
   "you.may.management.approve_link": "approve linking an account",
   "you.may.management.refuse_link": "refuse to link an account",
   "you.may.management.unlink": "unlink an account",
+  "you.may.management.await_account": "wait for my first chat account",
+  "you.may.management.claim_account": "claim my first chat account",
   "you.may.management.relink": "link WhatsApp again",
   "you.may.management.turn_on_feature": "show a page of the web app to everybody",
   "you.may.management.turn_off_feature": "hide a page of the web app from everybody",

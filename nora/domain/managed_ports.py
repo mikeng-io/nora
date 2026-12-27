@@ -19,6 +19,7 @@ from nora.domain.access_contract import (
     Subject,
 )
 from nora.domain.account_linking import ConsentProof, PendingLink
+from nora.domain.first_account import FirstAccountStore
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
     CheckResult,
@@ -125,7 +126,7 @@ class PersonDirectory(Protocol):
 
 
 @runtime_checkable
-class BindingStore(PersonDirectory, Protocol):
+class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
     """Require bilateral proof for account linking and enforce identifier ownership at write
     time because a claimed name or number proves neither.
     """

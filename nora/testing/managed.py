@@ -53,6 +53,7 @@ from nora.domain.resource_registry import (
     space_address,
     unit_address,
 )
+from nora.testing.managed_claims import FakeFirstAccounts
 from nora.testing.managed_registry import (
     FakeIdentityRegistry as FakeIdentityRegistry,
 )
@@ -64,7 +65,7 @@ from nora.testing.managed_registry import (
 RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
-class FakeBindingStore(BindingStore):
+class FakeBindingStore(FakeFirstAccounts, BindingStore):
     """In-memory bindings with switchable outages."""
 
     def __init__(self) -> None:

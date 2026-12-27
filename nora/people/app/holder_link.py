@@ -19,8 +19,10 @@ from nora.domain.account_linking import (
     PendingLink,
 )
 from nora.domain.authentication import AccountAuthentication, AuthenticatedPrincipal
+from nora.domain.first_account import PrivateChat
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
+    AccountState,
     CheckResult,
     ManagedAccount,
     Outcome,
@@ -51,6 +53,7 @@ from nora.domain.management import (
 )
 from nora.memory import ActAuthority, act_event
 from nora.people.app.authentication import AccountSessions
+from nora.people.app.first_account import FirstAccountChecks, FirstAccounts
 from nora.people.app.link_codes import LinkCodes
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
@@ -135,6 +138,7 @@ class HolderLinkService:
         lifetime: timedelta = LIFETIME,
         clock: Callable[[], datetime] = _utcnow,
         code_key: bytes = b"",
+        first_accounts: FirstAccountChecks | None = None,
     ) -> None:
         self._bindings = bindings
         self._sessions = AccountSessions(bindings, registry)
@@ -147,6 +151,9 @@ class HolderLinkService:
         # Two processes must read one code alike, so without a shared key there are none.
         self._codes = LinkCodes(
             bindings, key=code_key, lifetime=lifetime, clock=clock) if code_key else None
+        self._first = FirstAccounts(
+            bindings, registry, publication, first_accounts, key=code_key, lifetime=lifetime,
+            clock=clock) if code_key and first_accounts is not None else None
 
     async def request_link(
         self,
@@ -182,6 +189,31 @@ class HolderLinkService:
     def codes(self) -> LinkCodes | None:
         """The link codes, or None where the installation has no key to make them with."""
         return self._codes
+
+    @property
+    def first(self) -> FirstAccounts | None:
+        """Claiming a first account, or None where the installation has no key for its codes."""
+        return self._first
+
+    async def undo_claim(self, chat: PrivateChat, *, asked_by: str) -> Outcome | None:
+        """Unlink the account that `chat` is, asked for there; None unless a claim brought it to
+        whoever holds it. Whoever writes in that chat holds the account, and it only takes away."""
+        if self._first is None:
+            return None
+        found = await self._bindings.accounts_naming(chat.identifiers)
+        if len(found) != 1 or found[0].state is not AccountState.BOUND or not (
+                await self._first.claimed(found[0])):
+            return None
+        [account] = found
+        person = await self._bindings.person(account.person_id)
+        if person is None:
+            return unavailable("identity-unavailable")
+        proved = exact_identifier(account)
+        return await self._unlink(
+            Unlink(account.person_id), operation_id=f"{asked_by}:unlink",
+            person_id=account.person_id, person_revision=str(person.revision), proved=proved,
+            issuer=f"{chat.platform}-private-chat", account=proved,
+            account_revision=str(account.revision))
 
     async def link_with_code(
         self, holder: HolderProof, *, code: str, request_id: str,

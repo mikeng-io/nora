@@ -905,6 +905,44 @@
     "title": "ClaimSource",
     "type": "object"
    },
+   "ClaimedAccountItem": {
+    "description": "Whose chat a code came from. `name` is what that chat calls itself, which anybody may\nchoose; `digits` are the last of its phone number, where the platform tells it.",
+    "properties": {
+     "digits": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Digits"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Name"
+     },
+     "platform": {
+      "title": "Platform",
+      "type": "string"
+     }
+    },
+    "required": [
+     "platform"
+    ],
+    "title": "ClaimedAccountItem",
+    "type": "object"
+   },
    "ClientSignInItem": {
     "description": "One client the asking person let call Nora for them: no token and nothing of the device.",
     "properties": {
@@ -954,6 +992,8 @@
           "management.add_notified_device",
           "management.add_proof",
           "management.approve_link",
+          "management.await_account",
+          "management.claim_account",
           "management.end_session",
           "management.grant",
           "management.link",
@@ -3721,8 +3761,19 @@
     "type": "object"
    },
    "ManagementOperationItem": {
-    "description": "One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and\na profile have no subject. An incomplete change of access is finished by Nora, never sent\nagain; one refused as `no_second_factor` is not recorded, so its id may be.",
+    "description": "One recorded `management` operation. A choice and a profile have no subject. Nora finishes\nan incomplete change of access, never sent again. A refusal as `no_second_factor` and a\n`claim_account` without `confirmed` are not recorded, so their id may be.",
     "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ClaimedAccountItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "code": {
       "anyOf": [
        {
@@ -3754,6 +3805,8 @@
        "approve_link",
        "refuse_link",
        "unlink",
+       "await_account",
+       "claim_account",
        "add_proof",
        "remove_proof",
        "grant",
@@ -3802,6 +3855,21 @@
       "default": null,
       "title": "Proofs"
      },
+     "reach": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ReachedAtItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reach"
+     },
      "reason": {
       "anyOf": [
        {
@@ -3830,7 +3898,12 @@
          "subject_without_second_factor",
          "last_administrator",
          "own_last_management_action",
-         "subject_proofs_unconfirmed"
+         "subject_proofs_unconfirmed",
+         "not_waiting",
+         "account_taken",
+         "account_restricted",
+         "account_unconfirmed",
+         "account_held"
         ],
         "type": "string"
        },
@@ -3931,7 +4004,7 @@
        }
       ],
       "default": null,
-      "description": "When `code` lapses; with the code only.",
+      "description": "When `code` lapses, with the code only; `await_account`: until when Nora answers, None once that is over.",
       "title": "Until"
      }
     },
@@ -8730,6 +8803,44 @@
      "reason"
     ],
     "title": "ProofItem",
+    "type": "object"
+   },
+   "ReachedAtItem": {
+    "description": "One platform on which Nora can be written to in private: her account there where it is\nknown, and an address that opens the chat where the platform has one.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Account"
+     },
+     "platform": {
+      "title": "Platform",
+      "type": "string"
+     },
+     "url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Url"
+     }
+    },
+    "required": [
+     "platform"
+    ],
+    "title": "ReachedAtItem",
     "type": "object"
    },
    "ReadOutcome": {
@@ -15550,6 +15661,62 @@
      "kind"
     ],
     "title": "ApproveLinkOperation",
+    "type": "object"
+   },
+   "management_operations.await_account": {
+    "additionalProperties": false,
+    "description": "Typed request body for `await_account`: the asking person, who manages something and has\nno chat account, is about to write to Nora from the one that is to be theirs. Until `until`\nshe answers `!!!link` in private with a code. Asked anew, an earlier wait is over.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "await_account",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind"
+    ],
+    "title": "AwaitAccountOperation",
+    "type": "object"
+   },
+   "management_operations.claim_account": {
+    "additionalProperties": false,
+    "description": "Typed request body for `claim_account`: the code Nora gave in the private chat. Without\n`confirmed` it changes nothing and is rejected as `account_unconfirmed` with the `account`\nit came from; `confirmed` says that the person knows that account as their own.",
+    "properties": {
+     "code": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Code",
+      "type": "string"
+     },
+     "confirmed": {
+      "default": false,
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "claim_account",
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "code"
+    ],
+    "title": "ClaimAccountOperation",
     "type": "object"
    },
    "management_operations.end_session": {
@@ -26557,6 +26724,8 @@
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "add_proof": "#/components/schemas/management_operations.add_proof",
           "approve_link": "#/components/schemas/management_operations.approve_link",
+          "await_account": "#/components/schemas/management_operations.await_account",
+          "claim_account": "#/components/schemas/management_operations.claim_account",
           "end_session": "#/components/schemas/management_operations.end_session",
           "grant": "#/components/schemas/management_operations.grant",
           "link": "#/components/schemas/management_operations.link",
@@ -26616,6 +26785,12 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.unlink"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.await_account"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.claim_account"
          },
          {
           "$ref": "#/components/schemas/management_operations.add_proof"
@@ -26816,6 +26991,8 @@
      "approve_link",
      "refuse_link",
      "unlink",
+     "await_account",
+     "claim_account",
      "add_proof",
      "remove_proof",
      "grant",
@@ -26842,6 +27019,8 @@
      "approve_link",
      "refuse_link",
      "unlink",
+     "await_account",
+     "claim_account",
      "add_proof",
      "remove_proof",
      "grant",

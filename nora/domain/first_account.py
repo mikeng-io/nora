@@ -1,0 +1,52 @@
+"""An identity's first account, claimed by writing to Nora: `docs/design/identity/linking.md`."""
+
+from __future__ import annotations
+
+from collections.abc import Collection
+from dataclasses import dataclass
+from typing import Protocol
+
+from nora.domain.identity import Identifier
+from nora.domain.managed import ManagedAccount, OperationRecord, Outcome
+
+#: The journal kind of a carried-out claim.
+CLAIM_FIRST_ACCOUNT = "claim_first_account"
+#: The journal kind of a wait for a first account.
+FIRST_ACCOUNT_WAIT = "first_account_wait"
+
+
+@dataclass(frozen=True)
+class PrivateChat:
+    """The private chat a message came from, as its platform proved it: never what the text says.
+    `name` is the sender's own word for themselves."""
+
+    platform: str
+    conversation_id: str
+    identifiers: frozenset[Identifier]
+    name: str | None = None
+
+
+class FirstAccountStore(Protocol):
+    """What claiming a first account reads and writes of the bindings and their journal."""
+
+    async def accounts_naming(
+        self, identifiers: Collection[Identifier],
+    ) -> tuple[ManagedAccount, ...]:
+        """Every account that holds one of these identifiers, bound or not."""
+        ...
+
+    async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
+        """The journal's records of how this identity was registered and of each sign-in to it."""
+        ...
+
+    async def claim_account(
+        self, *, person_id: str, account: ManagedAccount, record: OperationRecord,
+    ) -> Outcome:
+        """Bind `account`, as it was read, to `person_id`, who holds none, and journal `record`:
+        all or nothing, and once for one record. It gains the identifiers it lacks. No alias is
+        made: who held it keeps their history."""
+        ...
+
+    async def claims(self) -> tuple[OperationRecord, ...]:
+        """Every claim that was carried out, oldest first."""
+        ...

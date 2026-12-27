@@ -36,6 +36,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions, live_client_sign_ins
+from nora.people.domain.first_account import ClaimedFrom
 from nora.people.domain.sessions import Issuer, SessionAuthority
 
 log = logging.getLogger("nora.people.session_operations")
@@ -56,12 +57,23 @@ ManagementRejection = Literal[
     "not_allowed", "no_second_factor", "own_management", "no_such_subject", "invalid_statement",
     "subject_without_second_factor", "last_administrator", "own_last_management_action",
     "subject_proofs_unconfirmed",
+    "not_waiting", "account_taken", "account_restricted", "account_unconfirmed", "account_held",
 ]
 REASONS: Mapping[str, ManagementRejection] = MappingProxyType(
     {reason: reason for reason in get_args(ManagementRejection)})
 
 LinkStanding = Literal["waiting", "linked"]
 _STANDING: dict[str, LinkStanding] = {"waiting": "waiting", "linked": "linked"}
+
+
+@dataclass(frozen=True)
+class ReachedAt:
+    """One account Nora is written to at in private, None where only its platform is known, and
+    an address that opens the chat where the platform has one."""
+
+    platform: str
+    account: str | None = None
+    url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +95,10 @@ class ManagementOperation:
     still: tuple[str, ...] | None = None
     #: What stands for the subject on the resource now, as `statements` names it.
     revision: str | None = None
+    #: Where a first account can be written from now, while its holder waits.
+    reach: tuple[ReachedAt, ...] | None = None
+    #: Whose chat a claim code came from, told with the answer that asks for it and once after.
+    account: ClaimedFrom | None = None
     #: The subject's strong proofs, with the refusal that asks which of them are theirs.
     proofs: tuple[HeldProof, ...] | None = None
     #: None where nothing was recorded for this request.
