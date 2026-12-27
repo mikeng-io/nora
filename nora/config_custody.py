@@ -3,12 +3,14 @@ provider is called with (docs/design/system/connections.md)."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, PrivateAttr, model_validator
 
 from nora.domain.connections import OutsideKey
+from nora.secret import read
 
 #: Gives the key of a service that was given one here, or None where it keeps none.
 GivenKeys = Callable[[str], OutsideKey | None]
@@ -48,7 +50,14 @@ class OutsideKeys(BaseModel):
     """The part of the settings that says which key each provider is called with."""
 
     custody: CustodyConfig = CustodyConfig()
+    _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
+    _credentials: dict[str, str] | None = PrivateAttr(default=None)
     _given: GivenKeys | None = PrivateAttr(default=None)
+
+    @property
+    def credentials(self) -> dict[str, str]:
+        values = self._credentials if self._credentials is not None else read(self._secret_path)
+        return {**values, **os.environ}
 
     def use_given_keys(self, given: GivenKeys) -> None:
         """The running Nora's own word on the keys she was given."""

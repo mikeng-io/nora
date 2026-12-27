@@ -17,7 +17,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    PrivateAttr,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -1720,21 +1719,11 @@ _REMOVED_MEMORY_KEYS = (
 class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
-    _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
-    _credentials: dict[str, str] | None = PrivateAttr(default=None)
 
     @property
     def active_plugins(self) -> tuple[Any, ...]:
         """The enabled plugins with their settings, read from this copy's `[plugins]`."""
         return active_plugins(self.plugins)
-
-    @property
-    def credentials(self) -> dict[str, str]:
-        import os
-
-        from nora.secret import read
-        values = self._credentials if self._credentials is not None else read(self._secret_path)
-        return {**values, **os.environ}
 
     def redaction_values(self) -> list[str]:
         names = {"NORA_BRIDGE_TOKEN", "NORA_OPERATOR_TOKEN", "GIPHY_API_KEY"}

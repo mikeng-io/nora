@@ -329,8 +329,7 @@ async def _compose_dependencies(
     )
     audit = _stores_audit.audit
     owner.own_audit(audit)
-    _location_stores = _location_wire.stores(engine=engine)
-    mobility = _location_stores.mobility
+    mobility = _location_wire.stores(engine=engine).mobility
     _stores_runtime_stores = runtime_stores(
         engine, metrics, lambda work: background.spawn(work), keep_usage=clock is wall_clock)
     compute_jobs = _stores_runtime_stores.compute_jobs

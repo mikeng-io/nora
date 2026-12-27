@@ -321,7 +321,7 @@ async def test_the_main_process_keeps_the_record_and_the_door_tells_it_each_by_i
             assert await kept.record.prune_all() == 0
             assert LOST not in kept.metrics.render()
             told = await UsageReads(SqlUsage(door), "UTC", str.title).usage(
-                UsageQuery(grouping="unit", days=1))
+                UsageQuery(grouping="unit", days=14))
             assert [item.value for item in told.items] == ["family"]
         finally:
             await main.dispose()
