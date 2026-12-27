@@ -35,12 +35,6 @@ from nora.memory.domain.retrieval import (
 )
 
 
-def _rooms(room: RoomFacts) -> frozenset[str]:
-    full = frozenset(room_key(room.platform, ref) for ref in room.ids)
-    # A bare id of a portal room is a person's id, never a reference to the room.
-    return full if room.platform == PORTAL else room.ids | full
-
-
 class RetrievalAccess:
     def __init__(self, access: IdentityAccess, lineage: LineagePolicy) -> None:
         self.access = access
@@ -69,14 +63,14 @@ class RetrievalAccess:
         direct: set[str] = set()
         for room in rooms:
             key = room_key(room.platform, room.primary_id)
-            for alias in _rooms(room):
+            for alias in room.references:
                 refs[alias].add(key)
             if room.ids & addresses[room.platform]:
                 direct.add(key)
         portals = await self._lineage.portal_rooms(unit)
         for room in portals:
             key = room_key(PORTAL, room.primary_id)
-            refs.update({alias: {key} for alias in _rooms(room)})
+            refs.update({alias: {key} for alias in room.references})
             direct.add(key)
         rooms = (*rooms, *portals)
         keys = {ref: next(iter(options)) for ref, options in refs.items() if len(options) == 1}
@@ -183,21 +177,21 @@ class RetrievalAccess:
             direct = {platform: await self.access.direct_addresses(platform)
                       for platform in {r.platform for r in rooms}}
             dm_rooms = frozenset(
-                alias for r in rooms if r.ids & direct[r.platform] for alias in _rooms(r)
+                alias for r in rooms if r.ids & direct[r.platform] for alias in r.references
             )
             if here.platform == PORTAL:
                 rendered = replace(rendered, rooms=tuple([
                     await self._held(r) if room_key(r.platform, r.primary_id) in dm_rooms else r
                     for r in rendered.rooms]))
                 # The room it was asked for, and no other person's: a portal room is direct.
-                rooms, dm_rooms = (*rooms, here), dm_rooms | _rooms(here)
+                rooms, dm_rooms = (*rooms, here), dm_rooms | here.references
             key = room_key(here.platform, here.primary_id or room.conversation_id)
             room_keys = {
                 alias: room_key(r.platform, r.primary_id)
-                for r in rooms if r.primary_id for alias in _rooms(r)
+                for r in rooms if r.primary_id for alias in r.references
             }
             search_rooms = frozenset(
-                alias for source in (*rooms, here) for alias in _rooms(source)
+                alias for source in (*rooms, here) for alias in source.references
                 if entry_permits(message(alias), rendered, origin=None)
             )
             scope = RetrievalScope(

@@ -1,27 +1,33 @@
 """Who may know what: the one check of `docs/design/principles.md`.
 
-A record has `Sources`, a reader is an `Audience`, and `Audience.may_know` is the only place that
-answers whether the one may be used before the other. A database read filters by the same two
-values: a record's rooms are among `Audience.rooms`. A feature may refuse more, never allow more.
+A record has `Sources`, whoever is present is an `Audience`, and `Audience.may_know` alone answers
+whether the one may be used before the other. A feature may refuse more, never allow more.
 """
 
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from nora.domain.lineage import (
-    PORTAL,
-    UNRESOLVED,
+    FACE,
+    KINDS,
+    PERCEPTION,
+    PLAY,
+    PRESENCE,
+    SOCIAL,
     Lineage,
+    LineageEntry,
     RenderRoom,
     RoomFacts,
-    room_key,
 )
 
 __all__ = ["Audience", "Sources", "audience", "nobody_present", "sources"]
+
+#: What a record says about somebody, which that person or a room's settings may limit further.
+_ABOUT = frozenset({PRESENCE, SOCIAL, PLAY, FACE})
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,88 +36,151 @@ class Sources:
 
     #: Every room it was made from, by its reference.
     rooms: frozenset[str] = frozenset()
-    #: Rooms it may not leave, because what it was made from there is not known.
+    #: Rooms it stays in, because what it was made from there is not known.
     kept_to: frozenset[str] = frozenset()
-    #: Something of it was given to the whole unit.
-    unit: bool = False
+    #: Every unit that something of it was given to.
+    units: frozenset[str] = frozenset()
+    #: What it says about whom, (kind, person), as far as a stricter rule decides on that.
+    about: frozenset[tuple[str, str]] = frozenset()
+
+    @classmethod
+    def given(cls, unit: str) -> Sources:
+        """Something somebody gave to a whole unit, a document they shared with it included."""
+        return cls(units=frozenset({unit}))
 
     def __or__(self, other: Sources) -> Sources:
         """What is made from both; a source that is not known leaves the whole unknown."""
-        if not (self.known and other.known):
-            return Sources()
-        return Sources(self.rooms | other.rooms, self.kept_to | other.kept_to,
-                       self.unit or other.unit)
+        return self.also(other) if self.known and other.known else Sources()
+
+    def also(self, more: Sources) -> Sources:
+        """The same record, with more of what it states."""
+        return Sources(
+            self.rooms | more.rooms,
+            self.kept_to | more.kept_to,
+            self.units | more.units,
+            self.about | more.about,
+        )
 
     @property
     def known(self) -> bool:
-        return bool(self.rooms or self.kept_to or self.unit)
+        return bool(self.rooms or self.kept_to or self.units)
+
+
+def _not_asked(_kind: str, _person: str) -> bool:
+    return False
 
 
 @dataclass(frozen=True, slots=True)
 class Audience:
     """Who is present, as the rooms whose people they all are among."""
 
-    #: Every reference of the room they are in; empty when nobody is present.
-    here: frozenset[str]
-    #: Every reference of a room that all of them are in, `here` included.
+    #: References of the room they are in, and in a private chat of its holder's other ones. When
+    #: nobody is present, of every room that is read.
+    home: frozenset[str]
+    #: References of every room that all of them are among the people of, `home` included.
     rooms: frozenset[str]
-    #: Each of them is known and in the unit, so what was given to it is theirs.
-    in_unit: bool = False
+    #: The unit, where each of them is known and in it.
+    unit: str | None = None
 
-    def may_know(self, record: Sources) -> bool:
-        return (record.known and record.rooms <= self.rooms and record.kept_to <= self.here
-                and (self.in_unit or not record.unit))
+    def may_know(
+        self,
+        record: Sources,
+        *,
+        allowed: Callable[[str, str], bool] = _not_asked,
+    ) -> bool:
+        """`allowed` answers for what the record says about somebody. Whoever does not ask the
+        rule that decides on it is refused."""
+        return (
+            record.known
+            and record.rooms <= self.rooms
+            and record.kept_to <= self.home
+            and record.units <= {self.unit}
+            and all(allowed(kind, person) for kind, person in record.about)
+        )
 
 
-def sources(origin: str | None, raw_lineage: Any, *, given_to_unit: bool = False) -> Sources:
-    """A record's sources from what it states. One that names its room and no source has that
-    room; one that names neither was given to the unit, or is not known."""
+def sources(origin: str | None, raw_lineage: Any, *, given_to: str | None = None) -> Sources:
+    """A record's sources from what it states: the room it was written in, always, and every room
+    it names. What cannot be placed keeps it in the room it was written in, or closes it.
+    `given_to` is the unit that a record without a room was given to."""
+    if raw_lineage is not None and not isinstance(raw_lineage, list | tuple | Mapping):
+        return _unplaced(origin)
     lineage = Lineage.from_json(raw_lineage, origin=origin)
-    rooms, kept_to = set(), set()
-    for entry in lineage.entries():
-        room = entry.origin or origin
-        if entry.reads or (room is None and entry.kind != UNRESOLVED):
-            continue  # Its reads name the rooms, or it is a limit of another sort, about somebody.
-        if room is None:
-            return Sources()
-        (kept_to if entry.kind == UNRESOLVED else rooms).add(room)
+    found = Sources(
+        rooms=frozenset() if origin is None else frozenset({origin}),
+        units=frozenset() if given_to is None else frozenset({given_to}),
+    )
     if any(not entries for _, entries in lineage.sections):
-        if origin is None:
-            return Sources()
-        kept_to.add(origin)
-    if origin is not None and not lineage.sections:
-        rooms.add(origin)
-    return Sources(frozenset(rooms), frozenset(kept_to), given_to_unit)
+        found = found.also(_unplaced(origin))
+    for entry in lineage.entries():
+        found = found.also(_named(entry, origin))
+    return found
 
 
+def _named(entry: LineageEntry, origin: str | None) -> Sources:
+    """What one entry names; what it reads is asked apart."""
+    if entry.kind in _ABOUT and not entry.subject:
+        return _unplaced(origin)
+    about = frozenset({(entry.kind, entry.subject or "")}) if entry.kind in _ABOUT else frozenset()
+    if entry.origin is not None:
+        room = frozenset({entry.origin})
+        return Sources(room, about=about) if entry.kind in KINDS else Sources(kept_to=room)
+    if about or (entry.kind == PERCEPTION and entry.reads):
+        return Sources(about=about)
+    return _unplaced(origin)
 
-def audience(target: RenderRoom, *, direct: frozenset[str]) -> Audience:
-    """Who is present in `target`. `direct` holds every reference of a private chat."""
+
+#: No room, no unit and nobody: it closes every record that has it for a source.
+_NOWHERE = Sources(kept_to=frozenset({""}))
+
+
+def _unplaced(origin: str | None) -> Sources:
+    return _NOWHERE if origin is None else Sources(kept_to=frozenset({origin}))
+
+
+def audience(
+    target: RenderRoom,
+    *,
+    direct: frozenset[str],
+    own: Iterable[RoomFacts] = (),
+) -> Audience:
+    """Who is present in `target`. `direct` holds every reference of a private chat, and `own` the
+    private chats of whoever holds this one, each naming its holder alone: a policy's rooms leave
+    out those on Nora's own surface."""
     here = target.room
     if here is None:
         return Audience(frozenset(), frozenset())
-    own = _references(here)
+    every = tuple({(r.platform, r.ids): r for r in (*target.rooms, *own, here)}.values())
+    private = bool(here.references & direct)
     present = _present(target)
-    if present is None:
-        return Audience(own, own)
-    private = bool(own & direct)
-    shared = [
-        room for room in target.rooms
-        if room.unit == here.unit and room.persons is not None
-        and present <= frozenset(target.canonical(p) for p in room.persons)
-        # A private chat is open to nobody but its holder, in their own private chats.
-        and (not _references(room) & direct or (private and len(room.persons) == 1))
+    if present is None or (private and len(present) != 1):
+        home = _naming([here], every)
+        return Audience(home, home)
+    among = [
+        room
+        for room in every
+        if room.unit == here.unit
+        and room.persons is not None
+        and present <= {target.canonical(p) for p in room.persons}
     ]
-    people = {target.canonical(p) for room in (here, *target.rooms) if room.unit == here.unit
-              for p in room.persons or ()}
-    return Audience(own, own | _unambiguous(shared, target.rooms), present <= people)
+    # A private chat is open to nobody but its holder, in their own private chats.
+    chats = [room for room in among if room.references & direct and len(room.persons or ()) == 1]
+    shared = [room for room in among if not room.references & direct]
+    home = _naming([here, *(chats if private else ())], every)
+    people = {
+        target.canonical(p) for room in every if room.unit == here.unit for p in room.persons or ()
+    }
+    return Audience(home, home | _naming(shared, every), here.unit if present <= people else None)
 
 
 def nobody_present(rooms: Iterable[RoomFacts], unit: str, *, direct: frozenset[str]) -> Audience:
-    """A pass over a unit's rooms together, and over no private chat."""
-    every = tuple(room for room in rooms if room.unit == unit)
-    return Audience(frozenset(), _unambiguous(
-        [room for room in every if not _references(room) & direct], every), in_unit=True)
+    """A pass over a unit's rooms together, and over no private chat. One over a private chat is
+    read as its holder, present in it alone."""
+    every = tuple(rooms)
+    read = _naming(
+        [room for room in every if room.unit == unit and not room.references & direct], every
+    )
+    return Audience(read, read, unit)
 
 
 def _present(target: RenderRoom) -> frozenset[str] | None:
@@ -122,13 +191,7 @@ def _present(target: RenderRoom) -> frozenset[str] | None:
     return frozenset(target.canonical(p) for p in room.persons | live.person_ids)
 
 
-def _references(room: RoomFacts) -> frozenset[str]:
-    full = frozenset(room_key(room.platform, ref) for ref in room.ids)
-    # A bare id never names a portal room: it would be somebody's own id.
-    return full if room.platform == PORTAL else full | room.ids
-
-
-def _unambiguous(chosen: Iterable[RoomFacts], every: Iterable[RoomFacts]) -> frozenset[str]:
-    """The references of `chosen` that name no other room of `every` too."""
-    named = Counter(ref for room in every for ref in _references(room))
-    return frozenset(ref for room in chosen for ref in _references(room) if named[ref] == 1)
+def _naming(chosen: Iterable[RoomFacts], every: Iterable[RoomFacts]) -> frozenset[str]:
+    """The references of `chosen` that name no other room of `every` too, whatever its unit."""
+    named = Counter(ref for room in every for ref in room.references)
+    return frozenset(ref for room in chosen for ref in room.references if named[ref] == 1)
