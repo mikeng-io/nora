@@ -121,7 +121,7 @@ class _EngineRetrieval:
         try:
             if request.exact_terms or filtered:
                 exact, count, complete, unavailable = await exact_matches(
-                    self._read, request, limit + 1,
+                    self._read, request, limit,
                 )
             ranked: tuple[GraphRow, ...] = ()
             if request.query:

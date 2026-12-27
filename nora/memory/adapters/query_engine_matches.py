@@ -1,7 +1,8 @@
 """Candidate scans for literal coverage and ranked graph search."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections import Counter
+from collections.abc import AsyncIterator, Iterable
 from time import monotonic
 from typing import Any
 
@@ -155,6 +156,19 @@ def _priority(row: GraphRow) -> tuple[int, float, str]:
     return order.get(row.kind, 5), recency, row.graph_id
 
 
+def _best(rows: Iterable[GraphRow], limit: int, *, in_turns: bool) -> list[GraphRow]:
+    """The first `limit` rows, or each kind's first in turn, so many of one hide no other."""
+    ordered = sorted(rows, key=_priority)
+    if in_turns:
+        place: Counter[str] = Counter()
+        turns = {}
+        for row in ordered:
+            turns[row.graph_id] = place[row.kind]
+            place[row.kind] += 1
+        ordered.sort(key=lambda row: turns[row.graph_id])
+    return ordered[:limit]
+
+
 async def exact_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
 ) -> tuple[tuple[GraphRow, ...], int, bool, bool]:
@@ -226,7 +240,8 @@ async def exact_matches(
                 rows, missing = await _admitted(read, keys[:remaining])
                 unavailable |= missing
                 count += len(rows)
-                kept = sorted((*kept, *rows), key=_priority)[:limit]
+                kept = _best((*kept, *rows), limit,
+                             in_turns=request.kind is None and not request.exact_terms)
                 if scanned > LEXICAL_SCOPE_ROWS:
                     return tuple(kept), count, False, unavailable
     except (sa.exc.SQLAlchemyError, TimeoutError) as exc:

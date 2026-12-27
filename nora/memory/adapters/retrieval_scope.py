@@ -27,6 +27,7 @@ from nora.domain.lineage import (
 )
 from nora.domain.managed import AccessUnreadError, room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.memory.domain.registration import PROTECTED_ITEM_SOURCES
 from nora.memory.domain.retrieval import (
     ReaderAuthority,
     ReadingRoom,
@@ -293,7 +294,9 @@ def _permits(
     dm_rooms: frozenset[str], reading_room: str,
 ) -> bool:
     if raw in ({}, []):
-        return True
+        # What she did and what came of it states no limits, so it keeps to the room it was in.
+        return (origin is None or source not in PROTECTED_ITEM_SOURCES
+                or section_permits((), target, origin=origin))
     lineage = Lineage.from_json(raw, origin=origin)
     if not lineage.sections:
         return section_permits((), target, origin=origin)

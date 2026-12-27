@@ -188,9 +188,12 @@ class GraphReadTools:
         target, here = held.target, held.target.room
         if held.scope.whole_unit or held.scope.is_dm:
             # Nobody else reads the answer, so whoever is in a room it searches may be asked for.
-            here_too = view.people if view is not None and view.available else ()
-            return await self._unit_matches(
-                target.rooms, held.scope.search_rooms, name, here_too)
+            seen = view is not None and view.available
+            matches = await self._unit_matches(
+                target.rooms, held.scope.search_rooms, name, view.people if seen else ())
+            if not (matches or seen or held.scope.whole_unit):
+                raise RetrievalUnavailableError("person_lookup_unavailable")
+            return matches
         if (room is None or view is None or here is None
                 or room.platform != held.reading.platform
                 or not here.is_room(conversation_id) or not view.available):
