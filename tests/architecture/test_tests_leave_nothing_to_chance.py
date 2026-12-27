@@ -175,6 +175,12 @@ async def test_skipped_time_is_exact_and_refuses_an_open_socket() -> None:
             await asyncio.wait_for(asyncio.Event().wait(), 3600)
         await asyncio.sleep(0.25)
         assert time_.passed == 3600.25
+    for seconds in (0.05, 0.1, 0.3, 0.7, 1.1):
+        with SkippedTime() as time_:
+            for _ in range(20):
+                began = time_.t
+                await asyncio.sleep(seconds)
+                assert time_.t - began >= seconds
     server = await asyncio.start_server(lambda *_: None, "127.0.0.1", 0)
     try:
         with SkippedTime() as time_, pytest.raises(AssertionError, match="a socket is open"):
