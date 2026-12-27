@@ -46,7 +46,7 @@ together, with the events behind them, and read as one like a person's profile i
 - **It [expects](expecting.md)**: if Carl comes, Ben comes. When that does not hold, she looks again.
 - **It gathers like any note that is held** ([gather](reflection.md#gather)).
 - What was told in private stays there, also when it is about somebody else, and each of them can see
-  what is held about them ([claims](claims.md#disputes-deletion-and-decay)).
+  what is held about them from the rooms they are in ([claims](claims.md#disputes-deletion-and-decay)).
 
 ## How it is learned
 
