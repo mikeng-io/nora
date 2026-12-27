@@ -189,7 +189,8 @@ async def test_stopping_nora_stops_the_decoding_at_once(
     await world.post("slow", "ada", _slow_photo(), ago=2)
     tick = asyncio.create_task(world.copies(maker=SmallCopyProcess()))
     async with asyncio.timeout(20):
-        while not (await world.small() and _decoders()):  # noqa: ASYNC110 - it sets no event
+        # The list of processes names a decoder before `started` does, and the first may be meant.
+        while not (await world.small() and len(started) == 2 and _decoders()):  # noqa: ASYNC110
             await asyncio.sleep(0.05)
     tick.cancel()
     with pytest.raises(asyncio.CancelledError):
