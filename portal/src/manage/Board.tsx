@@ -12,7 +12,7 @@ export const GIVEN: Record<Given, MessageKey> = {
   talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
 };
 /** A place by its name, which not every one of them has. */
-export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : "manage.unnamedPlace");
+export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : place.kind === "instance" ? "manage.instance" : "manage.unnamedPlace");
 /** How a place is called where it stands for all that is in it. */
 export const called = (place: Place) => (place.kind === "room" ? nameOf(place) : t("manage.allOf", { place: nameOf(place) }));
 /** The same, a room with the server it is in. */

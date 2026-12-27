@@ -6,9 +6,6 @@ import { Unavailable, Unserved } from "./client";
 import { answered, demo, sampled } from "./demo";
 import type { Person, Read, Whole } from "./proposed";
 
-/** The two management actions that stand on the instance alone, which the contract does not name yet. */
-export type InstanceAction = "manage_settings" | "manage_credentials";
-
 /** How one stands, as docs/design/system/connections.md names it. The last three are what *setups* tells until connections have a read of their own. */
 export type Standing = "not_set_up" | "waiting" | "connecting" | "connected" | "needs_you" | "paused" | "partly" | "not_working" | "unknown";
 /** One outside service she uses. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */

@@ -3,7 +3,7 @@ import { Activity, Cable, ChartNoAxesColumn, Gauge, ListChecks, MessagesSquare, 
 import { useEffect, type ReactNode } from "react";
 import { Unserved } from "../api/client";
 import type { Place } from "../api/managed";
-import { panel, type InstanceAction } from "../api/panel";
+import { panel } from "../api/panel";
 import { q } from "../api/queries";
 import { Reaching } from "../shell/icons";
 import { PAGES, type PageName } from "./names";
@@ -17,11 +17,11 @@ export const ICONS: Record<PageName, ReactNode> = {
 /** Where a page of the panel is. */
 export const addressOf = (page: PageName) => (page === "overview" ? "/panel" : `/panel/${page}`);
 
-/** The instance itself, which the contract still calls a workspace. */
-const isInstance = ({ kind }: Place) => (kind as string) === "instance" || kind === "workspace";
-/** What this instance is called. Until the contract carries its name it says "default" there, which is nobody's. */
-export const calledOf = (places: Place[]) => places.find((p) => (p.kind as string) === "instance")?.name ?? "Nora";
-const onIt = (places: Place[], action?: InstanceAction) => places.some((p) => isInstance(p) && (action ? (p.actions as string[]).includes(action) : p.actions.length > 0));
+/** The instance itself, the one top of all places. */
+const isInstance = ({ kind }: Place) => kind === "instance";
+/** What this instance is called, where somebody named it. */
+export const calledOf = (places: Place[]) => places.find(isInstance)?.name ?? "Nora";
+const onIt = (places: Place[], action?: Place["actions"][number]) => places.some((p) => isInstance(p) && (action ? p.actions.includes(action) : p.actions.length > 0));
 
 /** How she is set up. It is asked for only by somebody of whom she might tell it, and then whether she does decides what they see. What was told before is nobody's once they may not ask any more. */
 export function useSetup(places: Place[]) {
