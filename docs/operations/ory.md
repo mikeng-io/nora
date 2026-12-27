@@ -611,11 +611,15 @@ malformed body or per-item `error` marks every question it touches
 OPL document's syntax during contract checks.
 
 The declared OPL namespaces (`deploy/ory/keto/namespaces.ts`) hold only
-containment (`workspace`, `unit`, `space`) and the per-action grant/deny
+containment (`instance`, `unit`, `space`) and the per-action grant/deny
 relations (`grant_*`, `deny_*`) — there are no role relations (`member`,
 `admin`, `restricted`). Every statement lives in Nora's `access_statement` table
 with its source; publishing rebuilds Keto to match the statements in force over
 the current resource registry.
+
+Keto refuses with 404 to delete an entry that names a namespace its model does not declare, and one
+such entry stops every publish. So a namespace that is no longer written stays declared, empty, until
+no install can hold an entry of it.
 
 Keto does not validate that a tuple's object exists or that a claimed room
 really sits inside the named unit — a check over objects with no matching

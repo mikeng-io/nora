@@ -4,10 +4,9 @@ process's loop, each with a database login of its own, against stand-ins for the
 from __future__ import annotations
 
 import asyncio
-import functools
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -22,13 +21,16 @@ from nora.app.api import build_public_door
 from nora.app.connecting import Connecting, SetAside
 from nora.app.connection_operations import connection_operations_route
 from nora.app.connection_trials import Tried
-from nora.app.connections_api import Connections, WhoConnects, connections_route
+from nora.app.connections_api import Connections, connections_route
 from nora.app.given_keys import GivenKeyring
 from nora.app.known_services import known_services
+from nora.app.management_routes import who_connects
 from nora.app.status_api import RecordedHealth
+from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.connections import NoOutsideKeyError, OutsideAccount, key_now
 from nora.domain.credentials import SecretValue
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.credentials import FileMasterKey, make_master_key
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
@@ -37,15 +39,14 @@ from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
 from nora.obs.tracing import root_span
-from nora.people import looks_after_primary, read_by_management
 from tests.process_logins import own_logins
-from tests.web.test_management_reach_api import World, _h, _seeded
+from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 CONNECTIONS, OPERATIONS = "/v1/management/connections", "/v1/management/operations"
 VALUE, OTHER = "planted-credential-5b1e77", "planted-credential-9c40d2"
 HERS, ANOTHER = OutsideAccount("7001", "@her_bot"), OutsideAccount("7002", "@other_bot")
 #: Who may only manage credentials, and who holds every action.
-MANAGER, EVERYTHING = "members", "unitadmin"
+MANAGER, EVERYTHING = "members", "wsadmin"
 
 
 @dataclass
@@ -161,15 +162,10 @@ async def nora(
         return None if made.fresh["is"] else MissingProof(
             FreshProofStep.SECOND_FACTOR, (ProofWay.PASSKEY,))
 
-    def _who(manages: Callable[[Any], bool]) -> Callable[..., Awaitable[Any]]:
-        return functools.partial(read_by_management, topology=world.topology,
-                                 authority=world.authority, manages=manages)
-
-    # Two real reaches stand for the two rights, as if those were the actions.
-    who = WhoConnects(_who(looks_after_primary), _who(
-        lambda reach: looks_after_primary(reach) and any(
-            action.value == "manage_grants" for item in reach.resources
-            for action in item.actions)))
+    await world.add(*(_allow(person, action, INSTANCE) for person, action in (
+        (MANAGER, Action.MANAGE_CREDENTIALS), (EVERYTHING, Action.MANAGE_CREDENTIALS),
+        (EVERYTHING, Action.MANAGE_SETTINGS))))
+    who = who_connects(world.topology, world.authority)
     made.client = await aiohttp_client(build_public_door(
         routes=(connections_route(connections, who=who),),
         operations=(connection_operations_route(connections, who=who, fresh_proof=_missing),),
@@ -200,7 +196,7 @@ async def test_a_key_is_given_tried_put_in_use_and_used(nora: Nora) -> None:
     after = await nora.shown("tavily")
     assert (after["state"], after["offers"], after["account"]) == (
         "connected", ["replace", "pause", "disconnect"], None)
-    assert after["credential"]["by"] == {"id": EVERYTHING, "name": "Unitadmin"}
+    assert after["credential"]["by"] == {"id": EVERYTHING, "name": "Wsadmin"}
     assert after["credential"]["since"] and after["revision"] == given["id"]
 
 

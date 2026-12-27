@@ -17,6 +17,7 @@ from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
 from nora.app.setup_api import Setup, setups_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
+from nora.app.usage_api import UsageReads, usage_routes
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.infra.sql.features import SqlFeatures
 from nora.people import (
@@ -66,6 +67,7 @@ def management_routes(
     features: SqlFeatures | None,
     connections: Connections | None,
     settings: DoorSettings | None,
+    usage: UsageReads | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -101,6 +103,12 @@ def management_routes(
         if topology is None or authority is None:
             raise ValueError("settings, topology and authority go together")
         routes += settings_routes(settings, by_management=functools.partial(
+            read_by_management, topology=topology, authority=authority,
+            manages=manages_settings))
+    if usage is not None:
+        if topology is None or authority is None:
+            raise ValueError("usage, topology and authority go together")
+        routes += usage_routes(usage, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
             manages=manages_settings))
     if installation is not None:

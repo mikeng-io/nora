@@ -21,6 +21,7 @@ from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import add_persons_subcommand
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.price_cli import add_price_subcommand
 from nora.app.registry_cli import add_registry_subcommand
 from nora.app.service_credentials import add_auth_subcommand
 from nora.clients import (
@@ -195,15 +196,14 @@ def add_subcommands(
              "(written to assess_report unless --no-record)",
     )
     run_nightly.add_argument(
-        "--no-record", action="store_true",
-        help="print the report without writing it",
-    )
+        "--no-record", action="store_true", help="print the report without writing it")
     run_nightly.set_defaults(func=cmd_assess_run_nightly)
 
     # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
     # config_cli.py for the atomic-write and double-validation guarantees.
     config_cli.add_config_subcommands(subparsers, parent)
     _add_get_subcommand(subparsers, parent)
+    add_price_subcommand(subparsers, parent, _config, _database_url)
     # OAuth bootstrap writers; current chains remain in state/.
     xai_login = subparsers.add_parser(
         "xai-login", parents=[parent],
@@ -742,7 +742,8 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
             )
             print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
-                print(f"  not copied: {count} {table} rows whose parent was not held at T")
+                print(f"  not copied: {count} {table} rows whose parent was not held at T, "
+                      "or whose kind of place is gone")
     finally:
         await source.dispose()
     return 0

@@ -17,14 +17,13 @@ from nora.policy import load_policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
-from tests.unit.test_managed_authority import PERSON, ROOM, UNIT, WS, _op, _person
+from tests.unit.test_managed_authority import PERSON, ROOM, UNIT, _op, _person
 from tests.web.test_management_reach_api import CHANNEL, GUILD, policy_text
 
 
 async def test_a_roster_that_somebody_left_waits_for_the_process_that_knows_every_room() -> None:
     store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
-    topology = FakeTopologySource(rooms={ROOM.id: UNIT.id}, units={UNIT.id: WS.id},
-                                  workspaces={WS.id})
+    topology = FakeTopologySource(rooms={ROOM.id: UNIT.id}, units={UNIT.id})
     service = AuthorityService(store, statements, grants, topology)
     await _person(store, PERSON)
     await store.set_membership(

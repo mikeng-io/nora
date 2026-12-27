@@ -151,6 +151,7 @@ class Dependencies:
     media_join: MediaJoin
     metrics: Metrics
     policy: EngagePolicy
+    usage: Any
     documents: DocumentStore
     document_service: DocumentService
     # Every file she holds, by its content; None when media custody is off.
@@ -328,8 +329,10 @@ async def _compose_dependencies(
     )
     audit = _stores_audit.audit
     owner.own_audit(audit)
-    mobility = _location_wire.stores(engine=engine).mobility
-    _stores_runtime_stores = runtime_stores(engine=engine)
+    _location_stores = _location_wire.stores(engine=engine)
+    mobility = _location_stores.mobility
+    _stores_runtime_stores = runtime_stores(
+        engine, metrics, lambda work: background.spawn(work), keep_usage=clock is wall_clock)
     compute_jobs = _stores_runtime_stores.compute_jobs
     tool_call_log_store = _stores_runtime_stores.tool_call_log_store
     background: BackgroundTasks
@@ -970,10 +973,9 @@ async def _compose_dependencies(
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
-        oauth_keepalive=oauth_keepalive,
-        social_poller=social_poller,
+        oauth_keepalive=oauth_keepalive, social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry, owed_readings=comprehension,
+        story_expiry=story_expiry, owed_readings=comprehension, usage=_stores_runtime_stores.usage,
         area_loops=area_loops(
             cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
             _stores_backend.custody),
@@ -987,7 +989,7 @@ async def _compose_dependencies(
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
-                metrics=metrics, units=allowlist.unit_workspaces, blobs=blobs,
+                metrics=metrics, units=allowlist.units, blobs=blobs,
                 media_inputs=_memory_wire.read_media_inputs,
             )
             if cfg.memory.index.embed

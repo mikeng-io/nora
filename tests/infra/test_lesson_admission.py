@@ -352,7 +352,7 @@ async def test_show_refuses_a_lesson_outside_policy_a_non_lesson_and_an_id_in_tw
     scenario, clean_pg_url, monkeypatch,
 ):
     outside = "unit-outside-policy"
-    assert outside not in scenario.policy.unit_workspaces()
+    assert outside not in scenario.policy.units()
     await scenario.claim("outside-lesson", unit=outside, part="lesson")
     await scenario.claim("plain-fact")
     await scenario.claim("twin-lesson", part="lesson")
@@ -362,7 +362,7 @@ async def test_show_refuses_a_lesson_outside_policy_a_non_lesson_and_an_id_in_tw
     policy = replace(scenario.policy, conversations=rooms, _by_id={
         (room.platform, key): room for room in rooms for key in room.ids
     })
-    assert {UNIT, "second-unit"} <= set(policy.unit_workspaces())
+    assert {UNIT, "second-unit"} <= set(policy.units())
     await scenario.claim("shared-lesson", part="lesson")
     await scenario.claim("shared-lesson", unit="second-unit", part="lesson")
     monkeypatch.setattr(cli, "_config", lambda _args: SimpleNamespace())

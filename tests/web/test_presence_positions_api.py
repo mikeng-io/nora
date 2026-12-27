@@ -64,7 +64,6 @@ NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
 EXPIRES = NOW + timedelta(hours=24)
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT_A = Scope(ScopeKind.UNIT, "family")
 UNIT_B = Scope(ScopeKind.UNIT, "trip")
 ROOM_LOC = ("signal", "room-loc")
@@ -184,8 +183,7 @@ async def _build_world(
             SCOPE_NO_LOC.id: (UNIT_A.id, False),
             SCOPE_OPEN.id: (UNIT_A.id, False),
         },
-        units={UNIT_A.id: WS.id, UNIT_B.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT_A.id, UNIT_B.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     presence = store if store is not None else FakePresenceStore()
@@ -333,7 +331,7 @@ async def _async_return(value: Any) -> Any:
 async def test_public_routes_partial_dependencies_and_location_unit() -> None:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
-    topology = FakeTopologySource(rooms={}, units={}, workspaces=set())
+    topology = FakeTopologySource(rooms={}, units=())
     authority = AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology)
     presence = FakePresenceStore()
 
@@ -748,8 +746,7 @@ async def test_authority_binding_failure_does_not_log_planted_person_id(
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={SCOPE_LOC.id: (UNIT_A.id, False)},
-        units={UNIT_A.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT_A.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     await _register(

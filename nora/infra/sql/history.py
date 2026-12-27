@@ -351,6 +351,8 @@ NOT_RESTORED: dict[str, str] = {
     "credential_event": "who did what to a live credential; no turn reads it",
     "feature_change": "switches of the web app's own pages; no turn reads one",
     "room_name": "what the web app calls a room, read again from its platform; no turn reads it",
+    "model_call": "what calls of models took, for the panel and deleted by age; no turn reads it",
+    "model_price": "what models cost, for the panel; no turn reads it",
     "room_hold": "live holds on rooms' speaking slots; no restore speaks",
     "work_hold": "live holds on units' reflection and operations' identities; no restore runs",
     # Restore computer audit records only because the sandbox owns neither the live VMs nor

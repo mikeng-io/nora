@@ -97,7 +97,7 @@ export const standing = {
 function tells(place: Place | undefined, action: Action) {
   const holds = (...any: Place["actions"]) => !!place?.actions.some((a) => any.includes(a));
   if (action === "speak" || action === "view") return holds("manage_grants", "delegate");
-  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "workspace") : holds("delegate");
+  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "instance") : holds("delegate");
 }
 function shown(at: string): Statement[] {
   const place = standing.places().find((p) => p.id === at), all = standing.on(at).filter(({ action }) => tells(place, action));

@@ -81,7 +81,7 @@ async def test_the_import_leaves_the_files_registry_and_twice_changes_nothing(en
         tree = {tuple(row) for row in await conn.execute(TREE)}
         before = await conn.scalar(HISTORY)
         assert await conn.scalar(sa.select(sa.func.count()).select_from(MANAGED_OPERATION)) == 1
-    kinds = {"instance": "workspace", "room": "group_room"}
+    kinds = {"room": "group_room"}
     assert {(kinds.get(kind, kind), key, kinds.get(up, up), parent)
             for kind, key, up, parent in tree} == {
         (held.address.kind.value, held.address.key, held.parent.kind.value, held.parent.key)

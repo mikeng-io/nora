@@ -56,6 +56,7 @@ from nora.app.settings_api import DoorSettings
 from nora.app.setup_api import Setup
 from nora.app.startup import StartupError
 from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.app.usage_api import UsageReads
 from nora.calls import DoorCalls
 from nora.conversation import (
     CardPictureReads,
@@ -98,6 +99,7 @@ from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.infra.sql.usage import SqlUsage
 from nora.memory import OfferHolders, OfferReads, SqlOfferHolders
 from nora.obs.metrics import Metrics
 from nora.obs.page_faults import PageFaultSender
@@ -217,6 +219,7 @@ class DoorParts:
     setup: Setup
     #: What she is connected to outside, for whoever may manage credentials.
     connections: Connections
+    usage: UsageReads
     relinks: SqlRelinks
     #: What of the web app is switched on under Manage.
     features: SqlFeatures
@@ -515,6 +518,7 @@ def _parts(
         setup=Setup.from_config(cfg, policy, recorded_health, SqlSetupReads(engine),
                                 features=features, names=names_of),
         connections=door_connections(cfg, engine, policy, recorded_health, names_of),
+        usage=UsageReads(SqlUsage(engine), cfg.cognition.timezone, policy.unit_name),
         settings=DoorSettings(cfg, SqlSettingReads(engine), SqlSettingRequests(engine), names_of),
         portal_origin=cfg.api.public.portal_origin, live_changes=cfg.api.public.live_changes,
         relinks=SqlRelinks(engine), features=features, fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -595,7 +599,8 @@ def public_door(parts: DoorParts) -> web.Application:
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, setup=parts.setup, people=parts.people,
-        features=parts.features, settings=parts.settings, connections=parts.connections,
+        features=parts.features, settings=parts.settings, usage=parts.usage,
+        connections=parts.connections,
         notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,

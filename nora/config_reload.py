@@ -266,10 +266,8 @@ class ReloadFiles:
                 raise ReloadRefusedError("it lists no conversation and the running one does")
             if candidate.registry.primary_unit() != boot_policy.registry.primary_unit():
                 raise RestartRequiredError("policy.units primary unit")
-            if (candidate.units_declared, candidate._unit_workspace) != (
-                boot_policy.units_declared, boot_policy._unit_workspace,
-            ):
-                raise RestartRequiredError("policy.units workspace binding")
+            if candidate.declared_units != boot_policy.declared_units:
+                raise RestartRequiredError("policy.units")
 
         def check_persons(candidate: Persons) -> None:
             validate_pair(candidate, ai_peer)

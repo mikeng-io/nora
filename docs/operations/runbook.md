@@ -994,7 +994,7 @@ missing or allow-nothing policy edits keep the last good version and log WARNING
 `nora_config_reloads_total{file,outcome}` distinguishes `applied`, `refused` and
 `restart_required`; `/health` reports a file stale while disk differs from the
 last applied content. A change to the policy's primary unit or its
-unit/workspace declarations refuses the whole reload and requires recreation.
+unit declarations refuses the whole reload and requires recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
 inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 
@@ -1037,7 +1037,7 @@ or stale file fallback for the handoff.
 After the handoff, run the local
 [operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
 to delegate management authority to the approved canonical person at the
-chosen workspace or unit. Switch the backend to managed after bootstrap.
+instance or a unit. Switch the backend to managed after bootstrap.
 
 Take the [coordinated backup](backup-and-upgrade.md#take-a-backup), with matching configuration, schema, OPL and pinned
 images. Stop identity writers, provisioning and reconciliation before capture. Bindings, aliases,

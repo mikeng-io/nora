@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 
 from nora.domain.ports import SttResult
+from nora.domain.usage import measured
 
 log = logging.getLogger("nora.speech")
 
@@ -54,19 +55,21 @@ class SenseVoiceTranscriber:
             f"Content-Type: {media_type}\r\n\r\n"
         ).encode() + data + f"\r\n--{boundary}--\r\n".encode()
         try:
-            async with (
-                aiohttp.ClientSession(timeout=self._timeout) as session,
-                session.post(
-                    self._url,
-                    headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-                    data=body,
-                ) as response,
-            ):
-                if response.status != 200:
-                    log.warning("stt refused (http %s)", response.status)
-                    return SttResult(available=False, reason="error")
-                payload: Any = await response.json(content_type=None)
-                text = (payload or {}).get("text") or ""
+            with measured("listening", self._model) as call:
+                async with (
+                    aiohttp.ClientSession(timeout=self._timeout) as session,
+                    session.post(
+                        self._url,
+                        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+                        data=body,
+                    ) as response,
+                ):
+                    if response.status != 200:
+                        call.refused()
+                        log.warning("stt refused (http %s)", response.status)
+                        return SttResult(available=False, reason="error")
+                    payload: Any = await response.json(content_type=None)
+                    text = (payload or {}).get("text") or ""
         except asyncio.CancelledError:
             raise                       # shutdown is not a transcription failure
         except (TimeoutError, aiohttp.ClientError) as exc:

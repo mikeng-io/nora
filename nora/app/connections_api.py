@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from nora.app.known_services import known_services
 from nora.app.setup_api import PersonNames, SetupReads
 from nora.app.status_api import ByManagement, RecordedHealth, refused_to_manage
-from nora.domain.access_contract import MANAGEMENT_ACTIONS
+from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.api import (
     Caller,
     CallerKind,
@@ -47,23 +47,18 @@ if TYPE_CHECKING:
 log = logging.getLogger("nora.app.connections_api")
 
 _SOURCE = "management.connections"
-MANAGE_CREDENTIALS, MANAGE_SETTINGS = "manage_credentials", "manage_settings"
-
-
-def _on_the_instance(reach: Reach) -> frozenset[str]:
-    return frozenset(action.value for item in reach.resources if item.kind == "instance"
-                     for action in item.actions)
 
 
 def manages_credentials(reach: Reach) -> bool:
     """Whether they may manage the credentials of this instance, which is held at the top alone."""
-    return MANAGE_CREDENTIALS in _on_the_instance(reach)
+    return any(item.kind == "instance" and Action.MANAGE_CREDENTIALS in item.actions
+               for item in reach.resources)
 
 
 def manages_everything(reach: Reach) -> bool:
     """Whether they hold every management action on the instance."""
-    every = {action.value for action in MANAGEMENT_ACTIONS}
-    return _on_the_instance(reach) >= every | {MANAGE_CREDENTIALS, MANAGE_SETTINGS}
+    return any(item.kind == "instance" and set(item.actions) >= MANAGEMENT_ACTIONS
+               for item in reach.resources)
 
 
 @dataclass(frozen=True)

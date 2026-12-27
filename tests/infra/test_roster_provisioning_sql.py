@@ -57,8 +57,7 @@ async def engine(database):
 
 def services(engine, registry, grants):
     graph = ManagedServices(SqlBindingStore(engine), SqlStatementRecord(engine), grants,
-        FakeTopologySource(units={UNIT.id: "generated-workspace"},
-                           workspaces={"generated-workspace"}),
+        FakeTopologySource(units={UNIT.id}),
         registry, SqlLinkRequests(engine))
     return graph, RosterProvisioning(graph.bindings, registry, graph.topology,
                                      graph.registration, graph.authority)

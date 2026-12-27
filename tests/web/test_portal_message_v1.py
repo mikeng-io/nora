@@ -51,7 +51,7 @@ from tests.infra.test_item_registration import (
     _registration,
     engine,  # noqa: F401
 )
-from tests.web.test_intake_operations_v1 import SCOPE_A, VIEW_A, WS, _DirectRooms, _person
+from tests.web.test_intake_operations_v1 import SCOPE_A, VIEW_A, _DirectRooms, _person
 
 PERSON, OTHER, FORMER = "fixture-portal-ada", "fixture-portal-bob", "fixture-portal-ada-before"
 TOKENS = {who: f"synthetic-portal-token-{n}" for n, who in enumerate((PERSON, OTHER, FORMER))}
@@ -119,8 +119,7 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
     statements, grants = FakeStatementRecord(), FakeGrantStore()
-    topology = FakeTopologySource(rooms={SCOPE_A.id: (UNIT, False)}, units={UNIT: WS.id},
-                                  workspaces={WS.id})
+    topology = FakeTopologySource(rooms={SCOPE_A.id: (UNIT, False)}, units={UNIT})
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(add=VIEW_A, operation_id="op-seed")
     await authority.publish()

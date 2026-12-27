@@ -254,7 +254,7 @@ async def build_world(
     """Alice asks; Bob and Carol share circle `c1` and the one location room with her now."""
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
     topology = FakeTopologySource(
-        rooms={ROOM_SCOPE.id: (UNIT, False)}, units={UNIT: "home"}, workspaces={"home"})
+        rooms={ROOM_SCOPE.id: (UNIT, False)}, units={UNIT})
     authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
     async with engine.begin() as conn:
         build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(

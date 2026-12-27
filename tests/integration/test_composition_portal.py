@@ -49,7 +49,7 @@ async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_confi
         'default = "deny"\n[dm]\npersons = ["miles"]\n'
         '[[conversations]]\nplatform = "signal"\nid = "Z3JvdXA="\nlabel = "group"\n'
         'persons = "*"\nunit = "family"\n'
-        '[units.family]\nworkspace = "default"\nprimary = true\n')
+        '[units.family]\nprimary = true\n')
     path = tmp_path / "config.toml"
     path.write_text(tomli_w.dumps(cfg))
     return path

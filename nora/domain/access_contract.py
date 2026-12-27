@@ -17,7 +17,7 @@ from typing import Protocol
 class ResourceKind(Enum):
     """The closed set of things a statement or a question can name."""
 
-    WORKSPACE = "workspace"
+    INSTANCE = "instance"
     UNIT = "unit"
     SPACE = "space"
     GROUP_ROOM = "group_room"
@@ -26,8 +26,8 @@ class ResourceKind(Enum):
 
 #: The kinds each resource may sit in; any other parent breaks its lineage.
 PARENT_KINDS: Mapping[ResourceKind, frozenset[ResourceKind]] = MappingProxyType({
-    ResourceKind.WORKSPACE: frozenset(),
-    ResourceKind.UNIT: frozenset({ResourceKind.WORKSPACE}),
+    ResourceKind.INSTANCE: frozenset(),
+    ResourceKind.UNIT: frozenset({ResourceKind.INSTANCE}),
     ResourceKind.SPACE: frozenset({ResourceKind.UNIT}),
     ResourceKind.GROUP_ROOM: frozenset({ResourceKind.UNIT, ResourceKind.SPACE}),
     ResourceKind.DIRECT_ROOM: frozenset({ResourceKind.UNIT}),
@@ -42,13 +42,20 @@ class Action(Enum):
     DIRECT = "direct"
     MANAGE_MEMBERS = "manage_members"
     MANAGE_GRANTS = "manage_grants"
+    MANAGE_SETTINGS = "manage_settings"
+    MANAGE_CREDENTIALS = "manage_credentials"
     DELEGATE = "delegate"
 
 
 ACCESS_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT})
-MANAGEMENT_ACTIONS: frozenset[Action] = frozenset(
-    {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE}
+#: The management actions that are about the whole agent: a statement or a question names them on
+#: the instance alone.
+INSTANCE_ACTIONS: frozenset[Action] = frozenset(
+    {Action.MANAGE_SETTINGS, Action.MANAGE_CREDENTIALS}
 )
+MANAGEMENT_ACTIONS: frozenset[Action] = INSTANCE_ACTIONS | {
+    Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE,
+}
 #: The only actions *anyone* may be allowed, and never denied.
 ANYONE_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW})
 
@@ -94,6 +101,11 @@ class ResourceAddress:
     def __post_init__(self) -> None:
         if not isinstance(self.key, str) or not self.key.strip() or self.key != self.key.strip():
             raise ValueError("a resource address carries a non-blank, trimmed key")
+
+
+def instance_address() -> ResourceAddress:
+    """The agent itself, the one resource without a parent. Its key is no name, never changes."""
+    return ResourceAddress(ResourceKind.INSTANCE, "instance")
 
 
 class SourceKind(Enum):
@@ -150,8 +162,6 @@ class ResourceRegistry(Protocol):
 
     def registered(self) -> tuple[RegisteredResource, ...]: ...
 
-    def workspaces(self) -> frozenset[ResourceAddress]: ...
-
     def primary_unit(self) -> ResourceAddress | None: ...
 
     def direct_room_identity(self, address: ResourceAddress) -> Identity | None: ...
@@ -169,7 +179,8 @@ class StatementRefusal(Enum):
     ANYONE_DIRECT = "anyone_direct"
     ANYONE_MANAGEMENT = "anyone_management"
     DIRECT_ALLOWED_OFF_PRIMARY_UNIT = "direct_allowed_off_primary_unit"
-    DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_WORKSPACE = "direct_denied_off_primary_unit_or_workspace"
+    DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_INSTANCE = "direct_denied_off_primary_unit_or_instance"
+    INSTANCE_ACTION_OFF_INSTANCE = "instance_action_off_instance"
 
 
 def refusal(statement: Statement, registry: ResourceRegistry) -> StatementRefusal | None:
@@ -192,12 +203,14 @@ def refusal(statement: Statement, registry: ResourceRegistry) -> StatementRefusa
             return StatementRefusal.DIRECT_ALLOWED_OFF_PRIMARY_UNIT
         places = _direct_deny_places(registry)
         if statement.effect is Effect.DENY and statement.resource not in places:
-            return StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_WORKSPACE
+            return StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_INSTANCE
+    if statement.action in INSTANCE_ACTIONS and statement.resource != instance_address():
+        return StatementRefusal.INSTANCE_ACTION_OFF_INSTANCE
     return None
 
 
 def _direct_deny_places(registry: ResourceRegistry) -> frozenset[ResourceAddress]:
-    """The primary unit and its workspace; empty when no unit is primary."""
+    """The primary unit and the instance; empty when no unit is primary."""
     primary = registry.primary_unit()
     if primary is None:
         return frozenset()
@@ -263,7 +276,8 @@ def resolve_question(
     elif action is Action.DIRECT:
         if sender is None or held.address != registry.primary_unit():
             return None
-    elif sender is None and action not in ANYONE_ACTIONS:
+    elif (sender is None and action not in ANYONE_ACTIONS) or (
+            action in INSTANCE_ACTIONS and held.address != instance_address()):
         return None
     reach = _live_lineage(held, registry)
     if reach is None:
@@ -288,7 +302,7 @@ def evaluate(
 def _direct_verdict(
     effective: EffectiveQuestion, statements: tuple[Statement, ...], registry: ResourceRegistry
 ) -> Verdict:
-    """`direct` on the primary unit: allowed there only, denied there or on its workspace."""
+    """`direct` on the primary unit: allowed there only, denied there or on the instance."""
     deny_places = _direct_deny_places(registry) & effective.reach
     allowed = False
     for statement in statements:
@@ -319,7 +333,7 @@ def _tree_verdict(
 def _live_lineage(
     held: RegisteredResource, registry: ResourceRegistry
 ) -> frozenset[ResourceAddress] | None:
-    """Its live ancestors, or `None` for a missing or misplaced parent, a cycle or no workspace."""
+    """Its live ancestors, or `None` for a missing or misplaced parent, a cycle or no instance."""
     reach: set[ResourceAddress] = set()
     seen: set[ResourceAddress] = set()
     current = held
@@ -329,7 +343,7 @@ def _live_lineage(
         seen.add(current.address)
         if not current.retired:
             reach.add(current.address)
-        if current.address.kind is ResourceKind.WORKSPACE:
+        if current.address.kind is ResourceKind.INSTANCE:
             return frozenset(reach) if current.parent is None else None
         if current.parent is None or current.parent.kind not in PARENT_KINDS[current.address.kind]:
             return None
@@ -374,7 +388,7 @@ class PrivateConversationUser:
 
 @dataclass(frozen=True)
 class Admin:
-    """The admin role, listed once for the installation."""
+    """The admin role, listed once for the instance."""
 
     identity: Identity
 
@@ -385,7 +399,8 @@ class Admin:
 
 RoleListing = RoomUser | PrivateConversationUser | Admin
 
-_ADMIN_WORKSPACE_ACTIONS: tuple[Action, ...] = (
+#: Without the actions of the instance alone, which nobody holds until somebody grants them.
+_ADMIN_INSTANCE_ACTIONS: tuple[Action, ...] = (
     Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE,
 )
 
@@ -417,9 +432,7 @@ def _listing_statements(listing: RoleListing, registry: ResourceRegistry) -> fro
     if isinstance(listing, PrivateConversationUser):
         return direct
     return direct | frozenset(
-        _allow(listing.identity, action, workspace)
-        for workspace in registry.workspaces()
-        for action in _ADMIN_WORKSPACE_ACTIONS
+        _allow(listing.identity, action, instance_address()) for action in _ADMIN_INSTANCE_ACTIONS
     )
 
 
@@ -482,9 +495,9 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
             listings.add(candidate)
             remaining -= wanted
             continue
-        # An incomplete admin is named by its workspace statements alone, so its
+        # An incomplete admin is named by its instance statements alone, so its
         # `direct` can still complete a private-conversation listing.
-        named = _admin_workspace_part(wanted) if isinstance(candidate, Admin) else wanted
+        named = _admin_instance_part(wanted) if isinstance(candidate, Admin) else wanted
         present = remaining & named
         if present:
             misfits.append(Misfit(MisfitKind.PARTIAL_LISTING, frozenset(present)))
@@ -497,22 +510,21 @@ def fit_role_listings(statements: Iterable[Statement], registry: ResourceRegistr
     return ExactFit(fitted, (), expand(fitted, registry).without_private_conversation)
 
 
-def _admin_workspace_part(wanted: frozenset[Statement]) -> frozenset[Statement]:
-    return frozenset(s for s in wanted if s.resource.kind is ResourceKind.WORKSPACE)
+def _admin_instance_part(wanted: frozenset[Statement]) -> frozenset[Statement]:
+    return frozenset(s for s in wanted if s.resource == instance_address())
 
 
 def _candidate_listings(
     statements: set[Statement], registry: ResourceRegistry
 ) -> list[RoleListing]:
     """Each listing some statement belongs to; admins come first so they claim their `direct`."""
-    workspaces = registry.workspaces()
     primary = registry.primary_unit()
     admins: list[RoleListing] = []
     others: list[RoleListing] = []
     for statement in sorted(statements, key=statement_row):
         subject, resource, action = statement.subject, statement.resource, statement.action
-        if isinstance(subject, Identity) and resource in workspaces and (
-            action in _ADMIN_WORKSPACE_ACTIONS
+        if isinstance(subject, Identity) and resource == instance_address() and (
+            action in _ADMIN_INSTANCE_ACTIONS
         ):
             admins.append(Admin(subject))
         elif isinstance(subject, Identity) and action is Action.DIRECT and resource == primary:

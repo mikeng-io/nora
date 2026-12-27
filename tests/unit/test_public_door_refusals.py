@@ -116,7 +116,7 @@ def test_in_a_container_it_listens_where_the_command_says_and_not_the_file(
     (folder / "identity.toml").write_text("")
     (folder / "policy.toml").write_text(
         'default = "deny"\n[dm]\npersons = []\n[admin]\npersons = []\n'
-        '[units.family]\nworkspace = "default"\n'
+        '[units.family]\n'
         '[[conversations]]\nplatform = "signal"\nid = "generated"\nunit = "family"\n'
         'label = "Family"\npersons = []\n')
     with example_config_path.open("a", encoding="utf-8") as config:

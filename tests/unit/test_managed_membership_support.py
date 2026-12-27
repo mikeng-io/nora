@@ -35,7 +35,6 @@ from tests.unit.test_managed_authority import (
     ROOM,
     ROOM_ADDR,
     UNIT,
-    WS,
     _grant_operator,
     _op,
     _person,
@@ -140,7 +139,7 @@ async def test_reconciliation_clears_block_after_interrupted_revoke() -> None:
     statements = FakeStatementRecord()
     grants = _RebuildFails()
     topology = FakeTopologySource(
-        rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id: WS.id}, workspaces={WS.id}
+        rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id}
     )
     service = AuthorityService(store, statements, grants, topology)
     await _person(store, PERSON)

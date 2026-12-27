@@ -3,7 +3,6 @@ connection stands, and what is said of one whose credential the host's own files
 
 from __future__ import annotations
 
-import functools
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -11,32 +10,34 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
-from nora.app.api import build_public_door, public_routes
+from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.connecting import Connecting, kept_at_host
 from nora.app.connections_api import (
     Connections,
-    WhoConnects,
     connections_route,
     manages_credentials,
     manages_everything,
 )
 from nora.app.known_services import known_services
+from nora.app.management_routes import who_connects
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.domain.access_contract import MANAGEMENT_ACTIONS
+from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.identity import PlatformIdentity
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
-from nora.people import looks_after_primary, read_by_management
+from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_health_history import MINUTE
-from tests.web.test_management_reach_api import World, _h, _seeded
+from tests.web.test_management_reach_api import ADMINS, World, _allow, _h, _seeded
 
 PATH = "/v1/management/connections"
 NOW = datetime(2026, 5, 6, 7, 30, tzinfo=UTC)
@@ -73,19 +74,16 @@ class Door:
 async def door(
     clean_pg_url: str, aiohttp_client: Any, tmp_path: Path, example_config: Any,
 ) -> AsyncIterator[Door]:
-    """The route for whoever looks after the primary unit, as if that were the action."""
     world: World = await _seeded(tmp_path)
+    await world.add(_allow("unitadmin", Action.MANAGE_CREDENTIALS, INSTANCE))
     engine = create_sql_engine(clean_pg_url)
     connections = Connections(
         known_services(example_config), world.policy,
         RecordedHealth(recorded_parts(example_config), SqlHealthHistory(engine)),
         SqlSetupReads(engine), SqlConnections(engine), person_names(world.bindings.person),
         clock=lambda: NOW)
-    theirs = functools.partial(
-        read_by_management, topology=world.topology, authority=world.authority,
-        manages=looks_after_primary)
     client = await aiohttp_client(build_public_door(
-        routes=(connections_route(connections, who=WhoConnects(theirs, theirs)),),
+        routes=(connections_route(connections, who=who_connects(world.topology, world.authority)),),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     try:
         yield Door(client, engine, world, connections)
@@ -148,20 +146,32 @@ async def test_what_left_the_host_is_told_so_and_a_waiting_bridge_holds_nothing(
     assert not any(item["at_host"] for item in (await door.items()).values())
 
 
-async def test_nobody_else_is_told_and_until_the_action_exists_nobody_is(
-    door: Door, aiohttp_client: Any,
+async def test_the_door_as_it_is_built_opens_to_manage_credentials_and_to_nothing_else(
+    door: Door, aiohttp_client: Any, tmp_path: Path,
 ) -> None:
-    for person in ("spaceadmin", "viewer", "bob"):
-        body = await (await door.client.get(PATH, headers=_h(person))).json()
-        assert (body["outcome"], body["payload"]) == ("nothing_found", None), person
-    world = door.world
-    real = await aiohttp_client(build_public_door(
-        routes=public_routes(
-            bindings=world.bindings, sessions=world.sessions, topology=world.topology,
-            authority=world.authority, connections=door.connections),
+    world = await _seeded(tmp_path)  # everything else somebody may manage, and not this
+    await world.add(_allow("members", Action.MANAGE_SETTINGS, INSTANCE))
+    given = {"bindings": world.bindings, "sessions": world.sessions, "topology": world.topology,
+             "authority": world.authority, "connections": door.connections}
+    client = await aiohttp_client(build_public_door(
+        routes=public_routes(**given),
+        operations=public_operations(
+            **given, statements=FakeStatementRecord(), fresh_proof_seconds=300,
+            documents=SimpleNamespace()),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
-    body = await (await real.get(PATH, headers=_h("wsadmin"))).json()
-    assert (body["outcome"], body["payload"]) == ("nothing_found", None)
+
+    async def _told(person: str) -> tuple[str, str]:
+        read = await (await client.get(PATH, headers=_h(person))).json()
+        asked = await (await client.post("/v1/management/operations", headers=_h(person), json={
+            "id": str(uuid4()), "kind": "pause_connection", "subject": "tavily",
+            "revision": "none"})).json()
+        return read["outcome"], asked["outcome"]
+
+    for person in (*ADMINS, "members", "viewer", "bob"):
+        assert await _told(person) == ("nothing_found", "denied"), person
+    await world.add(_allow("viewer", Action.MANAGE_CREDENTIALS, INSTANCE))
+    read, asked = await _told("viewer")
+    assert read == "ok" and asked != "denied"
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_not_set_up(
@@ -174,15 +184,12 @@ async def test_a_record_that_cannot_be_read_is_unavailable_and_never_not_set_up(
 
 
 def test_only_the_instance_gives_the_right_and_a_first_account_takes_every_action() -> None:
-    def reach(kind: str, *actions: str) -> Any:
-        return SimpleNamespace(resources=(SimpleNamespace(
-            kind=kind, actions=[SimpleNamespace(value=action) for action in actions]),))
+    def reach(kind: str, *actions: Action) -> Any:
+        return SimpleNamespace(resources=(SimpleNamespace(kind=kind, actions=actions),))
 
-    every = ({action.value for action in MANAGEMENT_ACTIONS}
-             | {"manage_credentials", "manage_settings"})
-    assert manages_credentials(reach("instance", "manage_credentials"))
-    assert not manages_credentials(reach("unit", "manage_credentials"))
-    assert not manages_credentials(reach("instance", "manage_settings"))
-    assert manages_everything(reach("instance", *every))
-    for missing in every:
-        assert not manages_everything(reach("instance", *(every - {missing}))), missing
+    assert manages_credentials(reach("instance", Action.MANAGE_CREDENTIALS))
+    assert not manages_credentials(reach("unit", Action.MANAGE_CREDENTIALS))
+    assert not manages_credentials(reach("instance", Action.MANAGE_SETTINGS))
+    assert manages_everything(reach("instance", *MANAGEMENT_ACTIONS))
+    for missing in MANAGEMENT_ACTIONS:
+        assert not manages_everything(reach("instance", *(MANAGEMENT_ACTIONS - {missing}))), missing

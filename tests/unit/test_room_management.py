@@ -113,8 +113,7 @@ def _services(
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM_ID: (UNIT_ID, False)},
-        units={UNIT_ID: WS_ID},
-        workspaces={WS_ID},
+        units={UNIT_ID},
     )
     registry = registry or FakeIdentityRegistry()
     services = ManagedServices(

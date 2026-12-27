@@ -69,7 +69,6 @@ def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, obje
     for unit in units:
         answers |= {
             f"unit {unit} name": policy.unit_name(unit),
-            f"unit {unit} workspace": registry.workspace_of(unit),
             f"unit {unit} location flags": registry.location_flags(unit),
             f"unit {unit} home": homes[unit].primary_id if unit in homes else None,
             f"unit {unit} unsettled": registry.unsettled(unit),
@@ -88,7 +87,7 @@ def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, obje
     return answers | {
         "primary unit": registry.primary_unit(), "direct tools": registry.direct_tools,
         "servers": registry.spaces(), "unlisted servers": registry.unlisted_spaces,
-        "units of rooms": registry.unit_workspaces(), "instance": registry.workspaces(),
+        "units of rooms": registry.units(),
     }
 
 

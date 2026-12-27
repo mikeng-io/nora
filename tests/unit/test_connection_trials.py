@@ -17,6 +17,7 @@ from nora.app.composition_readers import search_provider
 from nora.app.connection_trials import trials
 from nora.app.given_keys import outside_custody
 from nora.app.known_services import known_services
+from nora.app.raw_clients import _StructuredCompletionClient
 from nora.app.startup import StartupError
 from nora.config import ConfigError, RouteConfig, load
 from nora.config_custody import CustodyConfig
@@ -24,6 +25,7 @@ from nora.config_models import ModelRoute, ProviderConfig
 from nora.config_search import SearchConfig
 from nora.domain.connections import NoOutsideKeyError
 from nora.domain.credentials import SecretValue
+from nora.domain.usage import ModelCall, keep_usage
 from nora.infra.credentials import make_master_key
 from nora.infra.geocode import GoogleGeocoder
 from nora.infra.routes.client import RouteClient
@@ -32,7 +34,8 @@ from tests.builders import override_config
 GOOD, BAD = "planted-good-key", "planted-bad-key"
 ANSWER = {"choices": [{"message": {"role": "assistant", "content": "yes"},
                        "finish_reason": "stop", "index": 0}],
-          "id": "x", "object": "chat.completion", "created": 1, "model": "m"}
+          "id": "x", "object": "chat.completion", "created": 1, "model": "m",
+          "usage": {"prompt_tokens": 9, "completion_tokens": 2, "total_tokens": 11}}
 
 
 class Service:
@@ -264,3 +267,51 @@ async def test_a_start_is_refused_where_what_is_given_would_never_open(
     assert "is not the public half of the master key" in await refused()
     file.chmod(0o640)
     assert "must be a file of mode 0600 or 0400" in await refused()
+
+
+def _told(took: list[ModelCall]) -> list[tuple[Any, ...]]:
+    return [(c.model, c.served_model, c.outcome, c.input_tokens, c.output_tokens) for c in took]
+
+
+async def test_the_trial_of_a_models_key_is_a_call_in_the_usage_record(
+    example_config: Any, service: tuple[Service, str], tmp_path: Path,
+) -> None:
+    took: list[ModelCall] = []
+    keep_usage(took.append)
+    there, url = service
+    trial = trials(_cfg(example_config, url, tmp_path))["models.big"]
+    await trial(SecretValue(GOOD))
+    await trial(SecretValue(BAD))
+    there.said = lambda: web.json_response({**ANSWER, "usage": "much", "model": "a\0b"})
+    await trial(SecretValue(GOOD))
+    assert _told(took) == [("big-one", "m", "ok", 9, 2), ("big-one", None, "failed", None, None),
+                           ("big-one", None, "ok", None, None)]
+
+
+async def test_each_call_is_recorded_whatever_becomes_of_the_key_while_she_runs(
+    example_config: Any, service: tuple[Service, str], tmp_path: Path,
+) -> None:
+    took: list[ModelCall] = []
+    keep_usage(took.append)
+    there, url = service
+    now: dict[str, str | None] = {"key": GOOD}
+
+    async def _key() -> str:
+        if now["key"] is None:
+            raise NoOutsideKeyError("none")
+        return now["key"]
+
+    cfg = _cfg(example_config, url, tmp_path)
+    cfg.use_given_keys(lambda _service: _key)
+    client = _StructuredCompletionClient(
+        client=lane(cfg).client, model="big-one", max_tokens=5, temperature=0,
+        timeout_seconds=5, reasoning_effort="none", job="reacting")
+    await client.complete(system="s", prompt="p")
+    now["key"] = None  # it was paused: a pass whose last call this was did not end well
+    with pytest.raises(NoOutsideKeyError):
+        await client.complete(system="s", prompt="p")
+    now["key"] = GOOD
+    await client.complete(system="s", prompt="p")
+    assert _told(took) == [("big-one", "m", "ok", 9, 2), ("big-one", None, "failed", None, None),
+                           ("big-one", "m", "ok", 9, 2)]
+    assert len(there.asked) == 2

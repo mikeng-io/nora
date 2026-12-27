@@ -120,8 +120,7 @@ async def _seed(
 def _roster() -> tuple[ManagedServices, RosterProvisioning]:
     services = ManagedServices(
         FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
-        FakeTopologySource(units={UNIT.id: "generated-workspace"},
-                           workspaces={"generated-workspace"}),
+        FakeTopologySource(units={UNIT.id}),
         FakeIdentityRegistry(), FakeLinkRequests())
     return services, RosterProvisioning(
         bindings=services.bindings, registry=services.registry,

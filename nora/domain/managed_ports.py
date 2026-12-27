@@ -328,11 +328,11 @@ class TopologySource(Protocol):
         ...
 
     async def scope_exists(self, scope: Scope) -> bool:
-        """The scope is a real workspace, unit, space or room in the topology."""
+        """The scope is the instance or a real unit, space or room in the topology."""
         ...
 
     async def parent_of(self, scope: Scope) -> Scope | None:
-        """A room's unit, a space's unit, a unit's workspace; `None` for a workspace or unknown."""
+        """A room's or a space's unit, and the instance for a unit; `None` for any other."""
         ...
 
     async def scopes(self) -> tuple[Scope, ...]:

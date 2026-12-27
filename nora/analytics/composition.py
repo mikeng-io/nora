@@ -287,9 +287,8 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
     boot = policy.current
 
     def validate(candidate: Policy) -> None:
-        if (candidate.units_declared, candidate._unit_workspace) != (
-                boot.units_declared, boot._unit_workspace):
-            raise RestartRequiredError("analytics policy unit workspace")
+        if candidate.declared_units != boot.declared_units:
+            raise RestartRequiredError("analytics policy units")
 
     reload = FileReload(cfg.policy_file, policy, load_policy, validate, Metrics())
     try:

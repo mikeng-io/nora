@@ -83,7 +83,7 @@ RUNS_AT_HOME = Counter({
     "StreamReader.run": 3, "SummonsConsumer.run": 1, "WakePoller.run": 1,
     "WorkRunner._claim_loop": 5, "WorkRunner.run": 1, "_persist_discovered_rooms": 1,
     "debounce_sweep_loop": 1, "event_loop_lag_loop": 1, "graph_embed_loop": 1, "heartbeat": 1,
-    "keep_leases": 1, "prune_loop": 2, "record_messages_forever": 1, "record_model_forever": 1,
+    "keep_leases": 1, "prune_loop": 3, "record_messages_forever": 1, "record_model_forever": 1,
     "supervise_adapter": 3,
 })
 

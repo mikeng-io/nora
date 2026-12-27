@@ -51,7 +51,7 @@ async def _world() -> SimpleNamespace:
     bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room_scope_id(r.platform, r.primary_id): (UNIT, False) for r in ROOMS},
-        units={UNIT: "generated-ws"}, workspaces={"generated-ws"})
+        units={UNIT})
     services = ManagedServices(bindings, statements, grants, topology,
                                FakeIdentityRegistry(), FakeLinkRequests())
     for person, platform, kind, value in (

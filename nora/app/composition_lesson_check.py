@@ -3,6 +3,7 @@
 from collections.abc import Callable
 
 from nora.agent import factory, tool_choice
+from nora.agent.usage_spans import job_of
 from nora.app.composition_helpers import _reasoning_effort
 from nora.app.raw_clients import _SourceCompletionClient, _StructuredCompletionClient
 from nora.app.startup import StartupError
@@ -35,7 +36,8 @@ def completion_client(
     return _StructuredCompletionClient(
         client=connection, model=model, max_tokens=max_tokens, temperature=temperature,
         timeout_seconds=timeout_seconds,
-        reasoning_effort=_reasoning_effort(effort, source=f"{agent_name} reasoning effort"))
+        reasoning_effort=_reasoning_effort(effort, source=f"{agent_name} reasoning effort"),
+        job=job_of(agent_name))
 
 
 def reviser_client(

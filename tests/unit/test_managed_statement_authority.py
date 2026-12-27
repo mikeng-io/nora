@@ -38,7 +38,6 @@ from tests.unit.test_managed_authority import (
     ROOM,
     ROOM_ADDR,
     UNIT,
-    WS,
     _grant_operator,
     _op,
     _person,
@@ -169,8 +168,7 @@ async def test_an_open_room_admits_an_unmapped_sender_without_widening():
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={"signal/conv-open": (UNIT.id, False), ROOM.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     services = ManagedServices(
         store, statements, grants, topology, FakeIdentityRegistry(), FakeLinkRequests()
@@ -209,8 +207,7 @@ async def test_open_room_admission_grants_no_unit_and_no_sibling_read():
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={open_room.id: (UNIT.id, False), ROOM.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     services = ManagedServices(
         store, statements, grants, topology, FakeIdentityRegistry(), FakeLinkRequests()

@@ -61,7 +61,6 @@ SURFACE = {LinkSide.INITIATING: ConsentSurface.DISCORD_REAUTH,
            LinkSide.RECEIVING: ConsentSurface.SIGNAL_PRIVATE}
 ROOM = Scope(ScopeKind.ROOM, "signal/synthetic-room")
 UNIT = Scope(ScopeKind.UNIT, "synthetic-unit")
-WS = Scope(ScopeKind.WORKSPACE, "synthetic-workspace")
 
 
 @pytest.fixture
@@ -139,8 +138,7 @@ async def _world(store_tuple):
     statements = SqlStatementRecord(engine)
     grants = FakeGrantStore()
     topology = FakeTopologySource(
-        rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id},
     )
     authority = AuthorityService(store, statements, grants, topology)
     registry = FakeIdentityRegistry()

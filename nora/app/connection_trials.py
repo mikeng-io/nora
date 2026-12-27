@@ -25,6 +25,7 @@ from nora.app.known_services import (
 )
 from nora.domain.connections import OutsideAccount, model_service
 from nora.domain.credentials import SecretValue
+from nora.domain.usage import measured, told_model
 from nora.platform.telegram.bot_api import (
     DEFAULT_BASE_URL,
     BotApi,
@@ -120,10 +121,18 @@ async def _model(cfg: Config, service: str, value: SecretValue) -> Tried:
         if end != "works":
             return Tried(end)
         model = _first_model(listed)
-    end, answer = await _ask(service, _Asked(
-        f"{address}/chat/completions", headers, {
-            "model": model, "max_tokens": _FEW_TOKENS, "stream": False,
-            "messages": [{"role": "user", "content": "Say yes."}]}, taken=taken))
+    with measured("other", told_model(model)) as call:
+        end, answer = await _ask(service, _Asked(
+            f"{address}/chat/completions", headers, {
+                "model": model, "max_tokens": _FEW_TOKENS, "stream": False,
+                "messages": [{"role": "user", "content": "Say yes."}]}, taken=taken))
+        if not isinstance(answer, dict) or not answer.get("choices"):
+            call.refused()
+        else:
+            call.answered(answer.get("model"))
+            used = answer.get("usage")
+            used = used if isinstance(used, dict) else {}
+            call.tell(input=used.get("prompt_tokens"), output=used.get("completion_tokens"))
     if end == "works" and not (isinstance(answer, dict) and answer.get("choices")) and not (
             taken and answer is None):
         return Tried("failed")  # such as an error in the body of a 200

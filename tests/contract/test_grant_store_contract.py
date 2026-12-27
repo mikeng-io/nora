@@ -31,6 +31,7 @@ from nora.domain.access_contract import (
     Verdict as ContractVerdict,
 )
 from nora.domain.managed import OutcomeStatus, Verdict
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.people import GrantStore
 from nora.people.adapters import keto_grant_store
@@ -50,7 +51,6 @@ from nora.testing.access_conformance import (
     S,
     U,
     VerdictCase,
-    W,
     allow,
     ask,
     deny,
@@ -167,8 +167,8 @@ async def test_suspended_retired_and_anyone_identity_name_follow_contract(
 ) -> None:
     literal_anyone = Identity("anyone")
     held = (
-        allow(ID_A, Action.SPEAK, W),
-        allow(ANYONE, Action.SPEAK, W),
+        allow(ID_A, Action.SPEAK, INSTANCE),
+        allow(ANYONE, Action.SPEAK, INSTANCE),
         allow(ID_A, Action.DIRECT, U),
         allow(literal_anyone, Action.VIEW, R),
     )
@@ -193,17 +193,17 @@ async def test_suspended_retired_and_anyone_identity_name_follow_contract(
         Verdict.DENIED,
     ]
 
-    # Retired space: statements on it are not published; workspace allows still traverse it.
+    # Retired space: statements on it are not published; allows of the instance still traverse it.
     retired_space = _retiring(TREE, S)
-    ret_stmts = (allow(ID_A, Action.SPEAK, W), deny(ID_A, Action.SPEAK, S))
+    ret_stmts = (allow(ID_A, Action.SPEAK, INSTANCE), deny(ID_A, Action.SPEAK, S))
     assert (await harness.store.rebuild(retired_space, ret_stmts)).status is OutcomeStatus.COMPLETE
     assert (await harness.store.ask([ask(ID_A, Action.SPEAK, R)], retired_space))[0].verdict is (
         Verdict.ALLOWED
     )
 
-    # Retired workspace deny of direct is not published; retired room & primary unit deny locally.
-    retired_ws = _retiring(TREE, W)
-    direct_stmts = (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, W))
+    # Retired instance deny of direct is not published; retired room & primary unit deny locally.
+    retired_ws = _retiring(TREE, INSTANCE)
+    direct_stmts = (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, INSTANCE))
     assert (await harness.store.rebuild(retired_ws, direct_stmts)).status is OutcomeStatus.COMPLETE
     assert (await harness.store.ask([ask(ID_A, Action.DIRECT, U)], retired_ws))[0].verdict is (
         Verdict.ALLOWED
@@ -225,7 +225,7 @@ async def test_mixed_questions_exceeding_one_batch_answered_in_order(
     held: list[Statement] = [
         allow(ANYONE, Action.SPEAK, S),
         allow(ID_A, Action.DIRECT, U),
-        allow(ID_A, Action.MANAGE_GRANTS, W),
+        allow(ID_A, Action.MANAGE_GRANTS, INSTANCE),
         deny(ID_B, Action.SPEAK, R),
         *(allow(person, Action.VIEW, R) for person in people[::2]),
         *(deny(person, Action.SPEAK, R) for person in people[::3]),
@@ -259,7 +259,7 @@ async def test_rebuild_from_empty_changed_repeated_foreign_and_multi_source(
     harness: _Harness,
 ) -> None:
     # Start from empty.
-    empty = RegistryDescription((RegisteredResource(W, None),), None)
+    empty = RegistryDescription((RegisteredResource(INSTANCE, None),), None)
     assert (await harness.store.rebuild(empty, ())).status is OutcomeStatus.COMPLETE
     writes_after_empty = harness.writes()
 

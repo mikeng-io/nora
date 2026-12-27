@@ -84,8 +84,7 @@ class LinkWorld:
         self.ahead = timedelta(0)
         self.services = ManagedServices(
             self.bindings, self.statements, FakeGrantStore(),
-            FakeTopologySource(rooms={}, units={UNIT.id: "synthetic-workspace"},
-                               workspaces={"synthetic-workspace"}),
+            FakeTopologySource(rooms={}, units={UNIT.id}),
             self.registry, self.links, proofs=FakeProofAuthority())
         self.holder = HolderLinkService(
             self.bindings, self.registry, self.links, self.services.publication,

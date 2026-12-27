@@ -56,7 +56,6 @@ RECEIVING = Identifier(platform="discord", kind="user_id", value="22000000000000
 UNIT = Scope(kind=ScopeKind.UNIT, id="family")
 SPACE = Scope(kind=ScopeKind.SPACE, id="discord/g1")
 ROOM = Scope(kind=ScopeKind.ROOM, id="kitchen")
-WORKSPACE = Scope(kind=ScopeKind.WORKSPACE, id="home")
 
 HOLDER = Actor(kind=ActorKind.HOLDER, person_id="miles", account=ACCOUNT,
                proof_issuer="signal-cli:install")
@@ -472,7 +471,8 @@ def test_outcomes_keep_refusal_and_unavailability_distinct():
 def test_permit_vocabularies_match_the_declared_model():
     assert frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT}) == ACCESS_ACTIONS
     assert frozenset(
-        {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE}
+        {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.MANAGE_SETTINGS,
+         Action.MANAGE_CREDENTIALS, Action.DELEGATE}
     ) == MANAGEMENT_ACTIONS
 
 

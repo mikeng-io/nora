@@ -66,7 +66,6 @@ WEBP = b"RIFF\x10\x00\x00\x00WEBP" + b"\x00" * 16
 SVG = b"<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
 HTML = b"<!doctype html><script>alert(1)</script>"
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, "family")
 ROOM_A = ("signal", "room-a")
 ROOM_B = ("signal", "room-b")
@@ -170,8 +169,7 @@ async def _setup_world(
     grants = grant_store if grant_store is not None else FakeGrantStore()
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     store = doc_store if doc_store is not None else FakeDocumentStore()

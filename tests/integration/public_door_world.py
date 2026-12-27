@@ -52,7 +52,6 @@ persons = []
 [admin]
 persons = []
 [units.{UNIT}]
-workspace = "default"
 primary = true
 [[conversations]]
 platform = "{ROOM[0]}"

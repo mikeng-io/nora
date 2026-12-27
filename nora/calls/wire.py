@@ -67,7 +67,7 @@ def passes(
             may_call=may_call, **parts),
         CallRequests(engine, owe=owe, lines=history,
                      owners=functools.partial(portal_owners, access)),
-        watching=watching).route()
+        model=settings.model, watching=watching).route()
 
 
 def host(

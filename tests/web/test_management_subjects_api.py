@@ -26,6 +26,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.api import decode_cursor, encode_cursor
 from nora.domain.managed import OutcomeStatus
+from nora.domain.resource_registry import INSTANCE
 from nora.people import subjects_route
 from tests.web.test_management_reach_api import (
     ADMINS,
@@ -33,7 +34,6 @@ from tests.web.test_management_reach_api import (
     FAMILY,
     GUILD,
     HALL,
-    HOME,
     NORTH,
     PHONE,
     ROSTER,
@@ -147,7 +147,7 @@ async def test_nothing_outside_the_scope_changes_a_byte_of_the_answer(
 
     cases: list[tuple[str, Any]] = [
         ("roomadmin", lambda w: w.add(_allow("bob", Action.SPEAK, FAMILY))),
-        ("unitadmin", lambda w: w.add(Statement(ANYONE, Action.VIEW, HOME, Effect.ALLOW))),
+        ("unitadmin", lambda w: w.add(Statement(ANYONE, Action.VIEW, INSTANCE, Effect.ALLOW))),
         ("roomadmin", lambda w: w.add(_allow("bob", Action.SPEAK, SOUTH))),
         ("spaceadmin", lambda w: w.add(_allow("carol", Action.VIEW, NORTH))),
         ("unitadmin", lambda w: w.add(_allow("carol", Action.DELEGATE, FAMILY))),
@@ -169,7 +169,7 @@ async def test_an_id_outside_reach_and_one_with_nothing_readable_find_the_same_n
     unknown = await _raw(client, _subjects(UNKNOWN), "roomadmin")
     assert json.loads(unknown[1])["outcome"] == "nothing_found"
     for person, within in (("roomadmin", rid[NORTH]), ("viewer", rid[HALL]),
-                           ("members", rid[FAMILY]), ("roomadmin", rid[HOME])):
+                           ("members", rid[FAMILY]), ("roomadmin", rid[INSTANCE])):
         assert await _raw(client, _subjects(within), person) == unknown, person
 
 
@@ -234,6 +234,8 @@ async def test_each_filter_alone_and_together(aiohttp_client: Any, tmp_path: Any
 
     assert await holders("&action=view") == ["plain", "bob"]
     assert await holders("&action=view&action=speak") == ["anyone", "pct", "plain", "bob"]
+    every = "".join(f"&action={action.value}" for action in Action)
+    assert await holders(every) == await holders("")
     assert await holders("&person=anyone") == ["anyone"]
     assert await holders("&person=bob&action=view") == ["bob"]
     assert await holders("&person=bob&action=speak") == []
@@ -351,7 +353,7 @@ async def test_a_space_in_scope_that_could_not_be_listed_makes_the_answer_partia
     whole = await get(_subjects(rid[NORTH], "&person=nobody-known"), "wsadmin")
     assert (whole["outcome"], whole["payload"]) == ("nothing_found", None)
     # An action lost while it was asked releases not even that.
-    world.grants.lose = _allow("wsadmin", Action.MANAGE_GRANTS, HOME)
+    world.grants.lose = _allow("wsadmin", Action.MANAGE_GRANTS, INSTANCE)
     refused = await get(_subjects(rid[FAMILY], "&person=nobody-known"), "wsadmin")
     assert (refused["outcome"], refused["payload"]) == ("unavailable", None)
 
@@ -399,7 +401,7 @@ async def test_reads_and_grant_questions_do_not_grow_with_places_or_people(
         get = _getter(await aiohttp_client(world.door()))
         rid = await ids_of(get)
         world.grants.asks, world.reads.queries = 0, 0
-        body = await get(_subjects(rid[HOME]), "wsadmin")
+        body = await get(_subjects(rid[INSTANCE]), "wsadmin")
         assert body["outcome"] == "ok"
         counts.append((world.grants.asks, world.reads.queries))
     assert counts == [(2, 2), (2, 2)]
@@ -425,7 +427,7 @@ async def test_no_answer_cursor_log_span_or_metric_carries_a_platform_id_or_raw_
                 seen += json.dumps(await _walk(client, person, _subjects(item["id"], "&limit=1")))
     world.reads.down = True
     rid = await ids_of(get)
-    seen += json.dumps(await get(_subjects(rid[HOME]), "wsadmin"))
+    seen += json.dumps(await get(_subjects(rid[INSTANCE]), "wsadmin"))
     assert '"outcome": "unavailable"' in seen
     spans = exporter.get_finished_spans()
     assert spans

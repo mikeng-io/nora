@@ -178,7 +178,7 @@ async def test_completion_commits_the_journal_and_only_own_release(seam):
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={room.id: ("generated-unit", False)},
-        units={"generated-unit": "generated-workspace"}, workspaces={"generated-workspace"})
+        units={"generated-unit"})
     authority = AuthorityService(store, statements, grants, topology)
     room_addr = ResourceAddress(ResourceKind.GROUP_ROOM, room.id)
     assert (

@@ -32,7 +32,9 @@ def _deps(passes: _Passes, **more) -> SimpleNamespace:
     return SimpleNamespace(
         metrics=Metrics(), audit=SimpleNamespace(prune_all=passes.of("record", fails=True)),
         lapsed_files=SimpleNamespace(prune_all=passes.of("files")),
-        drafts=SimpleNamespace(prune_all=passes.of("drafts")), **more)
+        drafts=SimpleNamespace(prune_all=passes.of("drafts")),
+        usage=SimpleNamespace(
+            prune_all=passes.of("usage"), add_list_prices=passes.of("prices")), **more)
 
 
 async def test_each_pass_is_made_once_and_a_failure_is_counted_without_its_text(
@@ -58,7 +60,7 @@ async def test_each_pass_is_made_once_and_a_failure_is_counted_without_its_text(
         deps = _deps(passes, managed_session=session, managed_services=SimpleNamespace(
             reconcile=passes.of("reconcile"), bindings=FakeBindingStore(), registry=None))
         await Upkeep(cfg, deps).run()
-    assert passes.made == ["record", "files", "drafts", "reconcile", "notices"]
+    assert passes.made == ["record", "files", "drafts", "usage", "prices", "reconcile", "notices"]
     assert asked == ["/admin/identities"]
     assert deps.metrics.get("nora_errors_total", stage="prune") == 1
     assert deps.metrics.get("nora_errors_total", stage="provider_accounts") == 0
@@ -70,4 +72,4 @@ async def test_what_the_settings_leave_off_is_not_done(example_config):
     deps = _deps(passes)
     deps.drafts = deps.lapsed_files = None
     await Upkeep(override_config(example_config, {"store.prune_enabled": False}), deps).run()
-    assert passes.made == []
+    assert passes.made == ["usage", "prices"]  # what no setting takes away
