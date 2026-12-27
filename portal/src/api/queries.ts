@@ -203,6 +203,8 @@ export const q = {
   ways: queryOptions({ queryKey: ["ways"], queryFn: ways, networkMode: "always", staleTime: 60_000, refetchInterval: ({ state }) => !!state.data?.codes_unavailable && 20_000 / pace() }),
   /** What this installation offers and allows, the same for everyone. No notice tells of a feature that is switched under Manage, so it is read again while the page is looked at. */
   installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: 60_000, refetchInterval: () => 60_000 / pace() }),
+  /** Whether the one who asks may call her, and what a call is. It is another's to switch and no notice tells of that, so it is read again now and then. */
+  callOffers: queryOptions({ queryKey: ["call-offers"], queryFn: () => read(api.GET("/v1/voice/call-offers")), staleTime: 60_000, refetchInterval: () => (5 * 60_000) / pace() }),
   health: queryOptions({ queryKey: ["health", "parts"], queryFn: () => read(api.GET("/v1/system/health")), refetchInterval: () => 60_000 / pace() }),
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),

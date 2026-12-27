@@ -16,7 +16,8 @@ links:
   sheets, 320ms for route changes.
 - Easing `cubic-bezier(0.2, 0, 0, 1)` in and `cubic-bezier(0.4, 0, 1, 1)` out.
 - `transform` and `opacity` only. Only live state and the thread loop: a presence
-  pulse, Nora's rosette, an open-ended spinner, the ribbon behind the page.
+  pulse, Nora's rosette, an open-ended spinner, the ribbon behind the page, and her
+  picture in a call.
 - **One ribbon of thread lies behind the pages.** It drifts, parts around the
   pointer and moves to a new lie when the page changes, so going somewhere is
   following the thread. On the sign-in page it leaves the last knot of the story
@@ -35,6 +36,13 @@ links:
   petals. It turns slowly while she is awake, opens as someone types to her, gathers
   into a swell that runs round while she works, ripples when her words arrive, and lies grey and still
   when she cannot answer or [nobody can say](../web/status.md#how-she-is). Words beside it say the same.
+- **In a [live call](../voice/live-call.md) she is there in person, drawn in light**: her five petals as a
+  body, and round them the net of her mind. It is the one picture of her on the desk that fills the window,
+  only while the call lasts, and always night, in the dark that the device has. Her petals move with the sound of her
+  real voice and with nothing invented in its place. She turns to the person while they speak, gives them the word
+  when they speak over her, and gathers while she looks something up, when the words of that look that the page may
+  show stand in the net and what she found goes into her as she says it. Her gestures follow her own words and end
+  within three seconds. A word beside her says the same as her mood.
 - **What is touched answers.** The thread beside a row leans to the hand and springs
   back, a length of time is pulled between two knots, a tool on her thread swings, a
   figure rolls to its value, a document grows out of its sheet. An answer ends when
@@ -68,7 +76,8 @@ links:
 With reduced motion, no script, a data saver or no WebGL2, every scene shows
 its key frame as a still with its full text, and scenes cross-fade. Live state
 keeps going; everything else stops. The whole story reads without the world. On the
-desk the ribbon and the rosette lie still where the page wants them, and a person can
+desk the ribbon and the rosette lie still where the page wants them, in a call she is one still picture
+for each mood with the mood in words, and a person can
 ask for that on their device whatever its own setting is.
 
 ## Performance
@@ -81,4 +90,5 @@ slow.
 
 The desk never makes a person wait for what it draws. When frames come late it draws
 fewer dots, then holds still, and while nobody touches it, it draws only as often as a
-drift needs.
+drift needs. Her picture in a call is loaded when one begins and is drawn less sharply
+when frames come late; the sound never waits for it.

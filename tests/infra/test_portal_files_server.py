@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import re
+import socket
 import subprocess
 import threading
 import uuid
@@ -73,6 +74,13 @@ class _Answer(BaseHTTPRequestHandler):
         if self.path in self.server.refuses:
             self.send_response(503 if self.path == "/health/ready" else 401)
             self.end_headers()
+            return
+        if self.path == "/v1/voice/calls":
+            assert self.headers["Upgrade"] == "websocket"
+            self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\n"
+                             b"Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+            while said := self.rfile.read1():
+                self.wfile.write(said)
             return
         if self.path == "/v1/changes":
             self._start("text/event-stream")
@@ -234,8 +242,9 @@ def test_everything_the_portal_sends_carries_the_security_headers(portal, path):
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["Referrer-Policy"] == "same-origin"
     allowed = headers["Permissions-Policy"].split(", ")
-    assert "microphone=(self)" in allowed
-    assert all(rule.endswith("=()") for rule in allowed if rule != "microphone=(self)")
+    own = {"microphone=(self)", "camera=(self)"}  # a voice note and a live call
+    assert own <= set(allowed)
+    assert all(rule.endswith("=()") for rule in allowed if rule not in own)
 
 
 @pytest.mark.parametrize(("path", "kept"), [
@@ -328,6 +337,19 @@ def test_a_live_change_arrives_while_the_stream_stays_open(portal):
     portal.door.release.set()
     assert response.read() == b"\ndata: second\n\n"
     connection.close()
+
+
+def test_the_line_of_a_call_is_open_both_ways(portal):
+    with socket.create_connection(("127.0.0.1", portal.port), timeout=WAIT) as line:
+        line.sendall(b"GET /v1/voice/calls HTTP/1.1\r\nHost: portal.example\r\n"
+                     b"Upgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+        answer = line.makefile("rb")
+        assert b" 101 " in answer.readline()
+        while answer.readline().strip():
+            pass
+        for said in (b"some sound", b"and more of it"):
+            line.sendall(said)
+            assert answer.read(len(said)) == said
 
 
 def test_an_upload_reaches_the_door_while_it_is_being_sent(portal):
