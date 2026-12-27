@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import nullcontext
+from contextlib import AsyncExitStack, nullcontext
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,9 +21,10 @@ from nora.agent.telemetry import (
     protect_strands_telemetry,
     start_raw_model_span,
 )
+from nora.app.lifecycle import _push_close_order
 from nora.app.runtime import BackgroundTasks
 from nora.app.usage import start_usage
-from nora.domain.usage import ModelCall, measured, record_usage, usage_of_unit
+from nora.domain.usage import Measured, ModelCall, measured, record_usage, usage_of_unit
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 from nora.infra.sql.schema_usage import MODEL_CALL
@@ -246,6 +248,38 @@ async def test_a_record_that_cannot_be_written_is_counted_and_the_call_goes_on(k
     async with kept.engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE model_call_away RENAME TO model_call"))
     record_usage(a_call())
+    assert len(await kept.rows()) == 1
+
+
+@pytest.mark.parametrize("name", ["a\0b", "a\ud800b", "n" * 129, "a\nb"])
+async def test_what_a_provider_tells_cannot_cost_other_calls_their_rows(
+    kept, _strands_provider, name,
+):
+    protect_strands_telemetry()
+    span = start_raw_model_span(messages=[], model_id="asked")
+    end_raw_model_span(span=span, content="", finish_reason="stop", input_tokens=10**30,
+                       output_tokens=-1, total_tokens=1, response_model=name)
+    record_usage(a_call())
+    assert [(row.model, row.served_model, row.input_tokens, row.output_tokens)
+            for row in await kept.rows()] == [("asked", None, None, None), ("m", None, 10, 2)]
+    [traced] = [s for s in _strands_provider.get_finished_spans() if s.name == "chat"]
+    assert "gen_ai.response.model" not in traced.attributes
+
+
+def test_the_names_of_one_answer_are_not_collected_without_end():
+    call = Measured("talking", "asked")
+    for n in range(100):
+        call.answered(f"m{n}")
+    assert (call.served, len(call._answered)) == (None, 2)
+
+
+async def test_a_call_that_ends_while_the_door_closes_is_written(kept):
+    async def cleanup() -> None:
+        record_usage(a_call())
+
+    async with AsyncExitStack() as closing:
+        _push_close_order(closing, usage=kept.record, background=kept.background,
+                          api_runner=SimpleNamespace(cleanup=cleanup))
     assert len(await kept.rows()) == 1
 
 

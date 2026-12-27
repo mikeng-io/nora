@@ -32,6 +32,8 @@ def add_price_subcommand(
 
     verbs = commands.add_parser(
         "price", help="the prices that costs are told by (operator only)",
+        description="A model that a later release no longer lists keeps its last list price; set "
+        "one to override it.",
     ).add_subparsers(dest="price_command", required=True)
     shown = verbs.add_parser("list", parents=[parent], help="tell every price held")
     shown.add_argument("text", nargs="?", default="", help="only models with this in their name")
@@ -71,6 +73,8 @@ async def _set(record: SqlUsage, args: argparse.Namespace) -> int:
                   args.input if args.cached is None else args.cached, args.output)
     await record.set_price(price, valid_from=args.valid_from)
     _tell(price, "set", args.valid_from)
+    if not await record.meets_a_call(args.model):
+        print("No recorded call goes by this name yet, so no cost is told by it.")
     return 0
 
 

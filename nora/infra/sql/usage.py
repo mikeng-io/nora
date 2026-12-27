@@ -161,6 +161,12 @@ class SqlUsage:
                 _P.model, _P.source, _P.valid_from))).all()
         return [HeldPrice(_price(row), row.source, row.valid_from) for row in rows]
 
+    async def meets_a_call(self, model: str) -> bool:
+        """Whether any recorded call goes by a name that a price of `model` is for."""
+        async with self._engine.connect() as conn:
+            names = (await conn.execute(sa.select(_ANSWERED).distinct())).scalars().all()
+        return any(same_model(name, {model}) for name in names)
+
     async def used(
         self, by: UsageBy, *, since: datetime, until: datetime, timezone: str,
         unit: str | None = None,
@@ -220,10 +226,10 @@ class SqlUsage:
     ) -> sa.Select[Any]:
         begun = _P.valid_from <= _C.at
         price = sa.select(MODEL_PRICE).where(sa.or_(
-            sa.and_(_P.source == "set", _P.model == named.c.set),
+            sa.and_(_P.source == "set", _P.model == named.c.set, begun),
             sa.and_(_P.source == "listed", _P.model == named.c.listed),
         )).order_by(
-            # What was set wins over what is listed, and before every price the first one holds.
+            # What was set wins from its time on. Before every list price the first one holds.
             begun.desc(), sa.and_(begun, _P.source == "set").desc(),
             sa.case((begun, _P.valid_from)).desc(), _P.valid_from,
         ).limit(1).lateral("price")

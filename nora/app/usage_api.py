@@ -63,7 +63,9 @@ class Cost(BaseModel):
     amount: str = Field(description="A decimal number, not rounded.")
     list_price: bool = Field(
         description="Whether it is reckoned at the makers' public list prices, and not at what "
-        "was set for this instance. What was really paid can be less.")
+        "was set for this instance. The first list price of a model is also taken for calls before "
+        "it. What was really paid can be less, by a plan, or more: a long context and what is "
+        "written to a cache can cost more than this price.")
 
 
 class UsageItem(BaseModel):

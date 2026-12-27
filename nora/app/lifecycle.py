@@ -35,6 +35,8 @@ def _push_close_order(
     """Push every closable onto `stack` in the one close order (see `StartupOwner`)."""
     if audit is not None:
         stack.push_async_callback(audit.aclose)
+    if usage is not None:  # once nothing is left that could still end a call
+        stack.push_async_callback(usage.close)
     if managed_session is not None:
         stack.push_async_callback(managed_session.close)
     blob_close = getattr(blobs, "aclose", None)
@@ -58,8 +60,6 @@ def _push_close_order(
         stack.push_async_callback(api_runner.cleanup)
     if health_runner is not None:
         stack.push_async_callback(health_runner.cleanup)
-    if usage is not None:
-        stack.push_async_callback(usage.close)
     if background is not None:
         stack.push_async_callback(background.cancel_all)
     if subagent_backend is not None:

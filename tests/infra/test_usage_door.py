@@ -156,8 +156,18 @@ async def test_a_new_list_price_leaves_past_costs_and_what_is_set_wins_over_it(d
     assert await door.record.unset_price("m") == 1
     assert await costs() == [usd("6.9", listed=True)]
     await price(door, "m", 0, CALL.at + timedelta(hours=1))  # it did not hold yet
+    assert await costs() == [usd("6.9", listed=True)]
     await door.record.add_calls([row(model="m", at=CALL.at + timedelta(hours=2))])
     assert await costs() == [usd("0", listed=False), usd("6.9", listed=True)]
+
+
+async def test_what_is_set_from_a_time_prices_nothing_before_it(door):
+    await price(door, "m", 10, CALL.at + timedelta(hours=1))
+    await door.record.add_calls([row(model="m"), row(model="m", at=CALL.at + timedelta(hours=1))])
+    [item] = await door.items(USAGE)
+    assert (item["costs"], item["calls_without_price"]) == ([usd("6.9", listed=False)], 1)
+    for name, met in (("m", True), ("maker/m", False), ("m-2026-01-01", True), ("n", False)):
+        assert await door.record.meets_a_call(name) is met, name
 
 
 async def test_a_day_begins_where_nora_is(door):

@@ -85,6 +85,17 @@ def outcome_of(error: BaseException) -> CallOutcome:
     return "failed"
 
 
+def told_model(name: object) -> str:
+    """The name of a model as somebody outside tells it: empty unless it is short and printable,
+    for a database refuses some characters, and with them every row written beside them."""
+    return name if isinstance(name, str) and len(name) <= 128 and name.isprintable() else ""
+
+
+def _told_count(count: int | None) -> int | None:
+    """A count as somebody outside tells it, where it can be one."""
+    return count if type(count) is int and 0 <= count < 2**53 else None
+
+
 class Measured:
     """One call under way. `end` counts the first time only."""
 
@@ -103,8 +114,8 @@ class Measured:
 
     def answered(self, model: object) -> None:
         """Take the name that an answer, or a part of one, says it is from."""
-        if isinstance(model, str) and model:
-            self._answered.add(model)
+        if len(self._answered) < 2 and (name := told_model(model)):
+            self._answered.add(name)
 
     def tell(self, *, input: int | None, output: int | None, cached: int | None = None) -> None:
         self._tokens = (input, cached, output)
@@ -128,7 +139,7 @@ class Measured:
         if self._ended:
             return
         self._ended = True
-        used, cached, made = self._tokens
+        used, cached, made = map(_told_count, self._tokens)
         if cached is not None and (used is None or cached > used):
             cached = None
         record_usage(ModelCall(

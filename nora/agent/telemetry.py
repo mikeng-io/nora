@@ -15,7 +15,7 @@ from strands.telemetry.tracer import get_tracer, serialize
 from strands.types.content import Message, Messages
 from strands.types.event_loop import Metrics, StopReason, Usage
 
-from nora.domain.usage import UsageJob
+from nora.domain.usage import UsageJob, told_model
 
 from .eval_span import REQUEST_PROBE, add_eval_event, capture_active
 from .replay_capture import (
@@ -75,6 +75,7 @@ def end_raw_model_span(
     never invalidate a model verdict."""
     if span is None:
         return
+    response_model = told_model(response_model)
     name_served(span, response_model)
     if story_withheld(span):
         content = ""
