@@ -63,9 +63,11 @@ stays in `config.toml`, whatever `source` says. An installation on AWS stays on 
 To move an installation:
 
 1. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
-   none. A setting the file does not name stays as it is, and a second import changes nothing.
+   none. A second import changes nothing. A setting that the file does not name stays as it is in
+   the database, one from an earlier import too.
 2. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
-   some do, and 1 when it could not compare.
+   some do, and 1 when it could not compare. Go on only at 0: that also finds a value stored
+   earlier which the file no longer names.
 3. Set `source = "database"`, take the declared settings out of the file and start again. One left
    there with the stored value does no harm. With another value the start is refused, and the
    message names the keys.
@@ -74,10 +76,14 @@ To go back, put the settings into the file again and set `source = "file"`.
 
 A process reads them once, at its start. A value that the running release no longer allows is
 logged by its name and the default holds, or, for a setting that guards something, the value that
-keeps it shut. A database that cannot be read stops the start. `nora config validate` and the
-processes without a database (the bridges, the Telegram receiver and the call host) read the file
-alone, and none of them uses a declared setting. `nora config set` changes the file, so in
-`database` mode it is not the way to change one.
+keeps it shut. A database that cannot be read stops the start.
+
+`nora config validate`, `nora migrate`, the checks before a release, the bridges, the Telegram
+receiver and the call host read the file alone. None of them uses a declared setting, and in
+`database` mode they leave out each rule that asks for one, such as that `[social.linkedin]` needs
+`[social] enabled`. So a change of the file that goes against a stored setting passes there and is
+refused by Nora's start. `nora config set` refuses a declared setting in that mode, and `unset`
+takes it out of the file alone.
 
 ## File access
 

@@ -69,7 +69,8 @@ def _write(path: Path, values: dict[str, Any], *, source: str = "file") -> None:
 
 
 @pytest.fixture
-def config_path(example_config_path: Path) -> Path:
+def config_path(example_config_path: Path, monkeypatch) -> Path:
+    monkeypatch.setenv("GENERATED_KEY", "generated")
     _write(example_config_path, GENERATED)
     return example_config_path
 
@@ -185,6 +186,44 @@ async def test_a_change_that_does_not_hold_is_refused_and_nothing_is_stored(
         await _change(engine, config_path, beside, change)
     assert refused.value.why == why and change.name in refused.value.names
     assert await _counts(engine) == before
+
+
+async def test_a_provider_whose_key_is_not_set_is_not_stored(engine, config_path, monkeypatch):
+    data = tomllib.loads(config_path.read_text("utf-8"))
+    data["providers"]["keyless"] = {"base_url": "http://generated.invalid/v1",
+                                    "api_key_env": "GENERATED_ABSENT"}
+    config_path.write_text(tomlkit.dumps(data), "utf-8")
+    await _import(engine, config_path)
+    before = await _counts(engine)
+    change = Change("llm.provider", "keyless", "second")
+    monkeypatch.delenv("GENERATED_ABSENT", raising=False)
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, change)
+    assert refused.value.why == "credential"
+    assert "GENERATED_ABSENT" not in str(refused.value) + refused.value.detail
+    assert await _counts(engine) == before
+    monkeypatch.setenv("GENERATED_ABSENT", "generated")
+    await _change(engine, config_path, change)
+
+
+async def test_a_model_that_would_judge_its_own_lessons_is_not_stored(engine, config_path):
+    _write(config_path, {"judge.model": "generated/judge", "dreamer.model": None})
+    await _import(engine, config_path)
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, Change("llm.model", "generated/judge", GENERATED[
+            "llm.model"]))
+    assert refused.value.why == "clash"
+
+
+async def test_a_stored_name_this_release_does_not_declare_can_be_set_back(engine, config_path):
+    await _import(engine, config_path)
+    async with engine.begin() as conn:
+        await put_setting(conn, "generated.gone", "left", operation_id="generated-import")
+    with pytest.raises(SettingRefusedError) as refused:
+        await _change(engine, config_path, Change("generated.gone", "other", "left"))
+    assert refused.value.why == "undeclared"
+    await _change(engine, config_path, Change("generated.gone", None, "left"))
+    assert (await compare_settings(engine, config_path)) == ((), ())
 
 
 async def test_a_change_is_refused_while_the_file_still_sets_it_too(engine, config_path):

@@ -417,12 +417,13 @@ class PublicDoorProcess:
 
 
 def public_door_process(
-    config_path: Path, listen: dict[str, Any] | None = None,
+    config_path: Path, listen: dict[str, Any] | None = None, *, reads_settings: bool = True,
 ) -> PublicDoorProcess:
     """The process for `config_path`, refused before anything opens when the door is off or its
-    settings are incomplete. `listen` holds the `host` and `port` to take instead of the file's."""
+    settings are incomplete. `listen` holds the `host` and `port` to take instead of the file's.
+    Without `reads_settings` it is good for that check alone, where there is no database."""
     try:
-        cfg = load(config_path, require_secrets=False)
+        cfg = load(config_path, require_secrets=False, reads_settings=reads_settings)
     except ConfigError as exc:
         raise PublicDoorStartupError(str(exc)) from None
     return PublicDoorProcess(cfg, listen=listen)

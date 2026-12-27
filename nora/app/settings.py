@@ -13,6 +13,9 @@ from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.agent.bedrock_models import ModelChoiceError
+from nora.app.model_start import check_models
+from nora.app.startup import StartupError
 from nora.config import ConfigError
 from nora.config_settings import (
     SETTINGS,
@@ -22,18 +25,20 @@ from nora.config_settings import (
     read_file,
     same,
     two_places,
+    with_credentials,
 )
 from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.settings import Stored, Value, lock_settings, put_setting, stored_settings
 
-Why = Literal["undeclared", "not_allowed", "changed_since", "clash", "in_file"]
+Why = Literal["undeclared", "not_allowed", "changed_since", "clash", "in_file", "credential"]
 _WORDS: MappingProxyType[Why, str] = MappingProxyType({
     "undeclared": "no such setting",
     "not_allowed": "not a value this setting takes",
     "changed_since": "changed since it was read",
     "clash": "the configuration does not hold with it",
     "in_file": "config.toml still gives it another value",
+    "credential": "a start with it would lack a credential that it demands",
 })
 
 
@@ -66,8 +71,10 @@ async def change_settings(
     asked = {change.name: change for change in changes}
     if not asked or len(asked) != len(changes):
         raise ValueError("an operation changes at least one setting, and each once")
-    if unknown := [name for name in asked if name not in SETTINGS]:
-        raise SettingRefusedError("undeclared", unknown)
+    # One that an earlier release declared may still be stored, and is only set back.
+    unknown = [one for one in changes if one.name not in SETTINGS]
+    if named := [one.name for one in unknown if one.value is not None or one.seen is None]:
+        raise SettingRefusedError("undeclared", named)
     if wrong := [one.name for one in changes
                  if one.value is not None and not SETTINGS[one.name].takes(one.value)]:
         raise SettingRefusedError("not_allowed", wrong)
@@ -92,7 +99,7 @@ async def change_settings(
 
 
 def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
-    """Refuse what the next start would refuse: the whole configuration is built from it."""
+    """Refuse what Nora's next start would refuse, as far as that is known without a provider."""
     data = read_file(config_path)
     if held_in_database(data) and (names := in_two_places(data, after)):
         raise SettingRefusedError("in_file", names, two_places(names))
@@ -102,6 +109,14 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
         raise SettingRefusedError("clash", list(asked), str(exc)) from None
     if wrong := sorted(built.refused & {name for name in asked if name in after}):
         raise SettingRefusedError("not_allowed", wrong)
+    try:
+        cfg = with_credentials(built.config, config_path.parent, starting=True)
+    except ConfigError:  # its words name the variable
+        raise SettingRefusedError("credential", list(asked)) from None
+    try:
+        check_models(cfg)
+    except (ModelChoiceError, StartupError) as exc:
+        raise SettingRefusedError("clash", list(asked), str(exc)) from None
 
 
 async def _stored(engine: AsyncEngine) -> Stored:

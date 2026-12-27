@@ -10,7 +10,7 @@ import tomlkit
 
 from nora import config_settings
 from nora.config import ConfigError, load
-from nora.config_settings import SETTINGS, UNREAD, Setting, build, in_two_places, read_file
+from nora.config_settings import SETTINGS, Setting, build, in_two_places, read_file
 
 
 def _held_in_database(path: Path, *taken_out: str) -> None:
@@ -178,7 +178,7 @@ def test_a_database_that_cannot_be_read_stops_the_start_and_quotes_no_address(
 
     _held_in_database(example_config_path)
     monkeypatch.delenv("DATABASE_URL", raising=False)
-    with pytest.raises(ConfigError, match="DATABASE_URL is not set"):
+    with pytest.raises(ConfigError, match=r"\[store\] database_url_env names is not set"):
         load(example_config_path, require_secrets=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://generated:hidden@db/generated")
     monkeypatch.setattr("nora.infra.sql.settings.read_settings", broken)
@@ -187,13 +187,16 @@ def test_a_database_that_cannot_be_read_stops_the_start_and_quotes_no_address(
     assert "cannot be read" in str(stopped.value) and "hidden" not in str(stopped.value)
 
 
-def test_a_process_without_the_database_starts_and_gets_no_model_to_use(
-    example_config_path, monkeypatch,
+def test_an_address_written_where_a_variables_name_belongs_is_not_printed(
+    example_config_path, rows,
 ):
-    _held_in_database(example_config_path, "llm.base_url")
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-    cfg = load(example_config_path, require_secrets=False, reads_settings=False)
-    assert cfg.llm.model == cfg.llm.base_url == UNREAD
+    _held_in_database(example_config_path)
+    data = tomllib.loads(example_config_path.read_text("utf-8"))
+    data.setdefault("store", {})["database_url_env"] = "postgresql://generated:hidden@db/generated"
+    example_config_path.write_text(tomlkit.dumps(data), "utf-8")
+    with pytest.raises(ConfigError, match="database_url_env") as stopped:
+        load(example_config_path, require_secrets=False)
+    assert "hidden" not in str(stopped.value)
 
 
 def test_a_key_at_its_default_in_the_file_is_no_second_place(example_config_path):

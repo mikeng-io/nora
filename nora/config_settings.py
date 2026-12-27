@@ -18,10 +18,10 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, get_args, get_origin
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, ValidationInfo
 
 from nora import secret
-from nora.config_models import REASONING_EFFORTS
+from nora.config_models import BEDROCK, REASONING_EFFORTS, ProviderConfig
 
 if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
@@ -31,8 +31,17 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("nora.config_settings")
 
-#: Stands for a model or an address that a process without the database must not use.
+#: Her model's name where it is in the database and the process does not read it. No provider knows
+#: it. It is the one stand-in: every other declared setting has a default, and the rules across
+#: keys that ask for one are left out there (`settings_unread`).
 UNREAD = "held in the database"
+_CONTEXT = "settings_unread"
+
+
+def settings_unread(info: ValidationInfo) -> bool:
+    """Whether the declared settings are unknown here. A rule that asks for one says nothing then:
+    a start that reads them applies it, and every change of a setting does."""
+    return bool(info.context and info.context.get(_CONTEXT))
 
 
 class SettingsConfig(BaseModel):
@@ -216,20 +225,23 @@ class Built:
     refused: frozenset[str] = frozenset()
 
 
-def build(data: Mapping[str, Any], base: Path, stored: Stored | None = None) -> Built:
-    """Validate the whole configuration: the file alone, or with every declared setting from
-    `stored`. A stored value that is not allowed is left out and named; whatever else is wrong,
-    a rule across several keys too, raises `ConfigError`."""
+def build(
+    data: Mapping[str, Any], base: Path, stored: Stored | None = None, *, unread: bool = False,
+) -> Built:
+    """Validate the whole configuration: the file, with the declared settings of `stored` where it
+    is given. A stored value that is not allowed is left out and named; anything else wrong raises
+    `ConfigError`. `unread` leaves out the rules that ask for a declared setting."""
     from nora.config import Config, ConfigError
 
     held = {name: value for name, value in (stored or {}).items() if name in SETTINGS}
     refused = {name for name, value in held.items() if not SETTINGS[name].takes(value)}
+    context = {"base": base, _CONTEXT: unread}
     while True:
         whole = data if stored is None else _merged(data, {
             name: SETTINGS[name].shut if name in refused else value
             for name, value in held.items()})
         try:
-            return Built(Config.model_validate(whole, context={"base": base}), frozenset(refused))
+            return Built(Config.model_validate(whole, context=context), frozenset(refused))
         except ValidationError as exc:
             wrong = {".".join(map(str, error["loc"])) for error in exc.errors()}
             wrong &= held.keys() - refused
@@ -265,7 +277,8 @@ def database_url(data: Mapping[str, Any], base: Path) -> str:
     except secret.SecretError as exc:
         raise ConfigError(str(exc)) from None
     if not url:
-        raise ConfigError(f"the settings are held in the database, and {name} is not set")
+        raise ConfigError("the settings are held in the database, and the variable that [store] "
+                          "database_url_env names is not set")
     return url
 
 
@@ -286,18 +299,6 @@ def _read_stored(data: Mapping[str, Any], base: Path) -> Stored:
                           f"({type(exc).__name__})") from None
 
 
-def _unread(data: Mapping[str, Any]) -> dict[str, Any]:
-    """The file for a process without the database, with `UNREAD` for a model it does not name."""
-    whole = copy.deepcopy(dict(data))
-    for name in ("llm.model", "media.describe.image.model"):
-        if SETTINGS[name].in_file(data) is None:
-            _put(whole, SETTINGS[name].path, UNREAD)
-    llm = whole["llm"]
-    if isinstance(llm, dict) and not llm.get("provider") and not llm.get("base_url"):
-        llm["base_url"] = UNREAD
-    return whole
-
-
 def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Config:
     """The configuration from where `[settings] source` says. `reads_settings` is False for a
     process without the database, which may read none of the declared settings."""
@@ -307,7 +308,10 @@ def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Co
     if not held_in_database(data):
         return build(data, base).config
     if not reads_settings:
-        return build(_unread(data), base).config
+        if SETTINGS["llm.model"].in_file(data) is None:
+            data = copy.deepcopy(data)
+            _put(data, SETTINGS["llm.model"].path, UNREAD)
+        return build(data, base, unread=True).config
     stored = _read_stored(data, base)
     if names := in_two_places(data, stored):
         raise ConfigError(two_places(names))
@@ -318,3 +322,33 @@ def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Co
     for name in sorted(stored.keys() - SETTINGS.keys()):
         log.warning("this release knows no setting %s: the stored value is not used", name)
     return built.config
+
+
+def with_credentials(
+    cfg: Config, base: Path, *, require_secrets: bool = True, starting: bool = False,
+    main_model: bool = True,
+) -> Config:
+    """The settings with their credentials at hand, those a start needs demanded. `main_model` is
+    False where the caller does not know who answers it, and then its key is not demanded."""
+    from nora.config import ConfigError
+
+    if cfg.llm.provider:
+        provider = cfg.providers[cfg.llm.provider]
+        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
+            "base_url": provider.address, "api_key_env": provider.api_key_env,
+        })})
+    cfg._secret_path = base / "secret.toml"
+    try:
+        cfg._credentials = secret.read(cfg._secret_path) if require_secrets else None
+        if require_secrets:
+            default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
+            routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
+            for endpoint in (*([default] if main_model else []), *routed):
+                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+                    secret.require(cfg.credentials, endpoint.api_key_env)
+            if cfg.social.accounts.enabled:
+                secret.require(cfg.credentials, cfg.social.accounts.credential_env)
+            cfg.api.check_secrets(cfg.credentials, starting=starting)
+    except ValueError as exc:  # `SecretError` is one, and what `check_secrets` refuses
+        raise ConfigError(str(exc)) from None
+    return cfg

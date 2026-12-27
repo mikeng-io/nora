@@ -14,6 +14,7 @@ import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
 from nora.config import Config, ConfigError, DreamerConfig, load
+from nora.config_settings import SETTINGS, held_in_database
 
 #: The tree the running service resolves its config file's relative folders in.
 _INSTALLED = Path(__file__).resolve().parents[2]
@@ -173,6 +174,10 @@ def _cmd_set(args: argparse.Namespace) -> int:
     _load_config(args)
     path = Path(args.config)
     old_text, doc = _read_doc(path)
+    if args.key in SETTINGS and held_in_database(doc):
+        raise _cli_error(f"{args.key} is held in the database, and a second value here would stop "
+                         "the next start. `nora settings import` with a config.toml that names it "
+                         "stores the value")
 
     container, key = _navigate(doc, args.key)
     old = container.get(key)
@@ -208,6 +213,9 @@ def _cmd_set(args: argparse.Namespace) -> int:
             f"{args.key}: {_render_display(old, secret=secret)} -> "
             f"{_render_display(value, secret=secret)}"
         )
+    if args.key == "settings.source" and held_in_database(doc):
+        print("before the restart: `nora settings compare` must print no difference. A setting "
+              "stored earlier and no longer in this file would count")
     print("restart to apply: docker compose up -d --force-recreate nora")
     return 0
 
@@ -235,6 +243,9 @@ def _cmd_unset(args: argparse.Namespace) -> int:
         f"unset {args.key} "
         f"(was {_render_display(old, secret=_is_secret_env_key(args.key))})"
     )
+    if args.key in SETTINGS and held_in_database(doc):
+        print("taken out of the file alone: it is held in the database, and that value stays")
+        return 0
     print("restart to apply: docker compose up -d --force-recreate nora")
     return 0
 

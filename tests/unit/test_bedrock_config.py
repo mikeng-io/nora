@@ -14,6 +14,7 @@ from nora.agent.bedrock_models import ModelChoiceError
 from nora.app.composition_dreamer import dreamer_model_source
 from nora.app.composition_lesson_check import build_graph_lesson_check
 from nora.app.composition_models import lane, source
+from nora.app.model_start import check_models
 from nora.app.raw_clients import _SourceCompletionClient
 from nora.config import Config, ProviderConfig, load
 from nora.doctrine.loader import DoctrineStore
@@ -87,6 +88,20 @@ def test_a_half_filled_provider_names_what_is_wrong(example_config_path, provide
 def test_a_feature_without_a_bedrock_path_is_refused_by_name(example_config_path):
     with pytest.raises(ValidationError, match=r"vision cannot run .*comprehension = false"):
         _config(example_config_path, comprehension=True)
+
+
+@pytest.mark.parametrize(("llm", "said"), [
+    ({"model": "generated.model-v1:0"}, "not a Bedrock model"),
+    ({"model": NOVA, "reasoning_effort": "high"}, "does not run at"),
+    ({"model": NOVA, "reasoning_effort": "low"}, "required tool"),
+])
+def test_a_model_or_an_effort_that_cannot_run_is_told_without_a_call(
+        example_config_path, llm, said):
+    fits = override_config(_config(example_config_path), {
+        "judge.model": NOVA, "proactive.reasoning_effort": "low"})
+    check_models(fits)
+    with pytest.raises(ModelChoiceError, match=said):
+        check_models(override_config(fits, {f"llm.{key}": value for key, value in llm.items()}))
 
 
 def test_loading_asks_for_no_model_key(example_config_path, monkeypatch):

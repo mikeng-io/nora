@@ -29,7 +29,6 @@ from nora.config_google_cloud import GoogleCloudConfig, VertexImageGenConfig, Ve
 from nora.config_identity import IdentityBackendConfig
 from nora.config_live_call import LiveCallConfig, check_live_call
 from nora.config_models import (
-    BEDROCK,
     ModelRoute,
     ProviderConfig,
     check_bedrock_purposes,
@@ -44,7 +43,12 @@ from nora.config_plugins import (
 )
 from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
-from nora.config_settings import SettingsConfig, read_config
+from nora.config_settings import (
+    SettingsConfig,
+    read_config,
+    settings_unread,
+    with_credentials,
+)
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import (
     AccountsSandboxConfig,
@@ -716,7 +720,9 @@ class SocialConfig(BaseModel):
     actions: SocialActionsConfig = Field(default_factory=SocialActionsConfig)
 
     @model_validator(mode="after")
-    def _what_reads_through_the_bridge_needs_it(self) -> SocialConfig:
+    def _what_reads_through_the_bridge_needs_it(self, info: ValidationInfo) -> SocialConfig:
+        if settings_unread(info):
+            return self
         for name in ("linkedin", "accounts"):
             if getattr(self, name).enabled and not self.enabled:
                 raise ValueError(f"[social.{name}] enabled needs [social] enabled: LinkedIn is "
@@ -1854,11 +1860,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         return address, self.credentials.get(endpoint.api_key_env, ""), selected
 
     @model_validator(mode="after")
-    def _validate_model_routes(self) -> Config:
-        if self.llm.provider and self.llm.provider not in self.providers:
-            raise ValueError("unknown default model provider")
-        if not self.llm.provider and not self.llm.base_url:
-            raise ValueError("llm requires provider or base_url")
+    def _the_routes_are_known(self) -> Config:
         purposes = {"tag", "proactive", "summons", "browse", "vision",
                     "speech_format", "reaction", "standing", "lesson_check",
                     "dreamer", "subagent", "eval_judge"}
@@ -1867,6 +1869,17 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
                 raise ValueError("unknown model route purpose")
             if route.provider and route.provider not in self.providers:
                 raise ValueError("unknown model route provider")
+        return self
+
+    @model_validator(mode="after")
+    def _the_models_hold_together(self, info: ValidationInfo) -> Config:
+        if settings_unread(info):
+            return self
+        if self.llm.provider and self.llm.provider not in self.providers:
+            raise ValueError("unknown default model provider")
+        if not self.llm.provider and not self.llm.base_url:
+            raise ValueError("llm requires provider or base_url")
+        for route in self.model_routes.values():
             if route.provider and route.provider != self.llm.provider and not route.model:
                 raise ValueError("a changed provider requires an explicit model")
         validate_media_providers(self)
@@ -2073,8 +2086,10 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         )
 
     @model_validator(mode="after")
-    def _the_lesson_judge_is_not_the_writer(self) -> Config:
+    def _the_lesson_judge_is_not_the_writer(self, info: ValidationInfo) -> Config:
         """Require a distinct model so the lesson writer cannot judge itself."""
+        if settings_unread(info):
+            return self
         # Compared by configured name: two aliases for one model are not caught.
         judge = self.judge.model or self.llm.model
         if self.lessons.enabled and judge == self.dreamer_model():
@@ -2180,24 +2195,6 @@ def load(
     `reads_settings=False`. More: docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     cfg = read_config(path, source, reads_settings=reads_settings)
-    if cfg.llm.provider:
-        provider = cfg.providers[cfg.llm.provider]
-        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
-            "base_url": provider.address, "api_key_env": provider.api_key_env,
-        })})
-    cfg._secret_path = path.parent / "secret.toml"
-    from nora.secret import read, require
-    try:
-        cfg._credentials = read(path.parent / "secret.toml") if require_secrets else None
-        if require_secrets:
-            default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
-            routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
-            for endpoint in (default, *routed):
-                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
-                    require(cfg.credentials, endpoint.api_key_env)
-            if cfg.social.accounts.enabled:
-                require(cfg.credentials, cfg.social.accounts.credential_env)
-            cfg.api.check_secrets(cfg.credentials, starting=starting)
-    except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
-        raise ConfigError(str(exc)) from None
-    return cfg
+    unknown = not reads_settings and cfg.settings.source == "database" and not cfg.llm.provider
+    return with_credentials(cfg, path.parent, require_secrets=require_secrets, starting=starting,
+                            main_model=not unknown)
