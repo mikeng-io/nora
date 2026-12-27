@@ -304,7 +304,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         return
     new_model, new_services = resolve(path, manifest)
     _allow_the_old_web_app_to_leave(old_model, old_services)
-    # Fifteen changes independent of Ory are allowed only forward, from a base that predates them.
+    # Sixteen changes independent of Ory are allowed only forward, from a base that predates them.
     if "honcho" in old_model["networks"] and "honcho" not in new_model["networks"]:
         old_model["networks"].pop("honcho")
         old_model["services"]["nora"]["networks"].pop("honcho", None)
@@ -377,6 +377,11 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         if name not in old_nora["depends_on"]:
             assert new_nora["depends_on"].pop(name) == {
                 "condition": "service_healthy", "required": False}
+    # Signal's too, since a bridge without an account waits like any other.
+    if old_nora["depends_on"]["signal-bridge"]["required"]:
+        assert new_nora["depends_on"]["signal-bridge"] == {
+            "condition": "service_healthy", "required": False}
+        old_nora["depends_on"]["signal-bridge"]["required"] = False
     if "VOICE_WAKE_CREDENTIAL" not in old_model["services"]["voice-wake"]["environment"]:
         # The voice contract: a credential for each caller, empty until set, and new addresses.
         for name, gone, come in (

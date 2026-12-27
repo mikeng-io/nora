@@ -17,6 +17,7 @@ from uuid import uuid4
 
 from nora.app.api import build_public_door, private_routes, public_routes
 from nora.app.public_door import may_speak
+from nora.app.settings_api import DoorSettings
 from nora.conversation.app.drafts import DraftReads
 from nora.conversation.domain.drafts import Draft, DraftRoom
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
@@ -24,6 +25,7 @@ from nora.domain.identity import room_handle
 from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
+from nora.infra.sql.setting_reads import SettingChange
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
 from nora.media import AttachmentReads
@@ -73,6 +75,8 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "proofs"): "answers the whole list in one page",
     ("management", "client-sign-ins"): "answers the whole list in one page",
     ("management", "rooms"): "answers the whole list in one page",
+    ("management", "settings"): "answers the whole list in one page",
+    ("management", "doctrine-layers"): "answers in one page, false where no start recorded any",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("voice", "call-offers"): "there is one, or none for whoever may not call",
@@ -444,6 +448,32 @@ async def _attachments(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+class _HeldChanges:
+    """Three changes of one setting, the newest first, and those after a place among them."""
+
+    rows = tuple(SettingChange(f"generated-{n}", "llm.model", None, f"generated/{n}", None,
+                               ago(hours=n)) for n in (1, 2, 3))
+
+    async def setting_changes(self, *, limit: int, before: Any = None) -> tuple[Any, ...]:
+        left = [r for r in self.rows
+                if before is None or (r.at, r.operation_id, r.name) < before]
+        return tuple(left[:limit])
+
+
+async def _configuration_changes(_env: dict[str, Any]) -> list[Page]:
+    async def nobody(_ids: Any) -> Any:
+        return {}
+
+    unused: Any = None
+    held: Any = _HeldChanges()
+    reads = DoorSettings(cfg=unused, record=held, requests=unused, names=nobody)
+
+    async def fetch(cursor: str | None) -> Page:
+        page = await reads.changes(cursor, 1)
+        return page.complete, page.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "attachments"): _attachments,
     ("files", "documents"): _documents,
@@ -467,6 +497,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("management", "subjects"): _subjects,
     ("management", "people"): _people,
     ("management", "changes"): _access_changes,
+    ("management", "configuration-changes"): _configuration_changes,
 }
 
 

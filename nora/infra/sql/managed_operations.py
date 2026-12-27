@@ -4,10 +4,17 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.managed import OperationConflictError, OperationRecord
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
+
+
+async def is_recorded(engine: AsyncEngine, operation_id: str) -> bool:
+    """Whether the journal holds the operation, whatever became of it."""
+    async with engine.connect() as conn:
+        return bool(await conn.scalar(sa.select(sa.exists().where(
+            MANAGED_OPERATION.c.operation_id == operation_id))))
 
 
 async def record_once(conn: AsyncConnection, record: OperationRecord) -> bool:

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import shutil
 import tomllib
 from dataclasses import replace
@@ -784,3 +785,38 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                           doctrine=SimpleNamespace(canary=""))
     App(cfg=cfg, deps=deps, driven=driven)._start_clocks()
     assert (loop in deps.background.names) is not driven
+
+
+@pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
+@pytest.mark.parametrize("changes", [False, True], ids=["file", "database"])
+def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_holds_them(
+    driven, changes,
+):
+    started = []
+
+    class _Settings:
+        async def run(self) -> None: ...
+
+    class _Poller:
+        async def run(self, on=None) -> None:
+            started.append(on)
+
+    class _Kept(_Spawns):
+        def spawn(self, coro):
+            if coro.__qualname__.endswith("_Poller.run"):
+                with contextlib.suppress(StopIteration):
+                    coro.send(None)
+            return super().spawn(coro)
+
+    deps = SimpleNamespace(
+        background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
+        health_recorder=None, managed_services=None, lapsed_files=None, drafts=None,
+        proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
+    cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
+                          identity=SimpleNamespace(backend="file"))
+    live = SimpleNamespace(changes=changes, value_of={"heartbeat.enabled": False}.get,
+                           loop=lambda engine, managed: _Settings())
+    App(cfg=cfg, deps=deps, driven=driven, live=live)._start_clocks()
+    kept = changes and not driven
+    assert any(name.endswith("_Settings.run") for name in deps.background.names) is kept
+    assert [on() for on in started] == ([False] if kept else [])

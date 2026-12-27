@@ -85,6 +85,10 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("managed_link_decision", "evidence"): "account proof and nonce hash; no media",
     ("managed_operation", "snapshot"): "identity/scope/policy effects, never blob addresses",
     ("managed_operation", "steps"): "named journal step states, not payloads or blob addresses",
+    ("setting_request", "value"): "the value asked for one setting",
+    ("setting_request", "seen"): "the value of that setting its asker saw",
+    ("setting_request", "refusal"): "why a change of a setting was refused",
+    ("deploy_revision", "settings"): "names and values of the settings a start ran with",
     ("otp_challenge", "account_proof"): "retained account-authentication claims, not media custody",
     ("messages", "platform_message_ids_json"): (
         "confirmed native message identifiers; media_json owns attachment custody"
