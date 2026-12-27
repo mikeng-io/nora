@@ -116,7 +116,8 @@ people's responses to her acts, never only her own earlier words. Her three
 
 - Model-composed deliveries come only from the engagement loop, through the
   tag pipeline or the fire path, after the guards run against the current room
-  and roster. The other admitted routes — deterministic notifications and
+  and roster. Speech in a [live call](../voice/live-call.md#speaking-without-a-guard-before-it)
+  is guarded before by what the pass is given and during by stopping it. The other admitted routes — deterministic notifications and
   public publication, with its own ledger — are the ones in [acts](acts.md),
   through the same common guards. Every act passes the act envelope.
 - Credential and doctrine leak protection always run.

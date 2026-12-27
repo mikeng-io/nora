@@ -110,6 +110,9 @@ connects to; what she can use.
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
 
+A **live** pass takes the called pass's context, made shorter and built once, when the
+[live call](../voice/live-call.md#what-she-knows) starts; it settles on how the call ended.
+
 **A wake shows each changed message once.** A message that woke the pass is
 shown in the transcript or in `changes`, never in both: two copies of one
 message read as two pieces of evidence.

@@ -14,7 +14,8 @@ links:
 Nora can hear a deliberately woken utterance in a Discord voice channel and answer
 aloud. **Voice is a surface of its bound room**: it is not a new conversation, a new
 memory scope or an autonomous listener. Music plays on the same connection
-([music](music.md)).
+([music](music.md)). A person can also talk with her from their portal, in a
+[live call](live-call.md); the rest of this file is about the voice channel.
 
 ## Parts
 
@@ -49,7 +50,8 @@ boundary like any other.
   and cannot be replayed. A voice note is different: its audio is the retained
   message.
 - **Inbound audio stays on local speech services.** Only already-disclosable reply
-  text may reach an outbound speech provider.
+  text may reach an outbound speech provider. A [live call](live-call.md#what-leaves-the-house)
+  is the one exception.
 - The wake gate reports each **woken utterance** to
   [Nora's API](../api/contracts.md#sound) as an event of its own: the speaking account,
   the guild and the words, with the voice channel as provenance only. It reports as
