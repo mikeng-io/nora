@@ -848,4 +848,27 @@ export const hans: Said = {
   "price.meanwhileBack": "期间有人把它恢复为公开定价。",
   "read.prices": "模型的价格",
   "change.priceBack": "恢复公开定价：{what}",
+
+  "deed.unknown": "没有这项记录，可能已超出保存期限。",
+  "deed.order": "它依次做了什么",
+  "deed.never": "这里不会显示说过、查过或发送过的内容。",
+  "deed.whole": "整体",
+  "deed.served": "由 {model} 回答",
+  "deed.sentNothing": "没有发送",
+  "deed.after": "{time}后",
+  "deed.used": "使用了 {tool}",
+  "deed.wrote": "发送了消息",
+  "deed.wroteOn": "在 {platform} 发送了消息",
+  "deed.nothing": "没有记录到调用、工具或消息。",
+  "deed.call.failed": "失败",
+  "deed.call.timeout": "超时没有响应",
+  "deed.failed": "没有成功，没有更改任何东西。",
+  "deed.moved": "更改内容",
+  "deed.field": "更改的部分",
+  "deed.now": "查看现在的情况",
+  "deed.open": "查看全部",
+
+  "deed.first": "开始时",
+
+  "read.order": "它依次做过的事",
 };

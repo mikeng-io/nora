@@ -327,6 +327,8 @@ export const panel = {
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
   steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask((s): Whole<Step> => s.steps()) }),
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (cursor) => passes(narrowed, cursor)),
+  pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => ask((s): PassWhole | null => s.pass(id)) }),
+  change: (id: string) => queryOptions({ queryKey: ["managed", "panel", "change", id], queryFn: () => ask((s): Changed | null => s.change(id)) }),
   acts: (narrowed: Narrowed) => listed("acts", narrowed, (cursor) => ask((s) => s.acts(narrowed, cursor))),
   changed: (narrowed: Narrowed) => listed("changed", narrowed, (cursor) => changed(narrowed, cursor)),
   usage: (of: Span, grouping: Split) => queryOptions({

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { panel, type Length, type Spent, type UsageItem } from "../api/panel";
+import { panel, type Length, type PassWhole, type Spent, type UsageItem } from "../api/panel";
 import { nowMs } from "../now";
 import { calendarDay, dateOfDay, dayOfDate } from "../time";
 
@@ -12,6 +12,11 @@ export function spent(items: UsageItem[]): Spent {
     calls, failed: sum("failed_calls"), untold, unpriced: sum("calls_without_price"), cost: [...cost].map(([currency, amount]) => ({ currency, amount })),
     input: known ? sum("input_tokens") : null, cached: known ? sum("cached_tokens") : null, output: known ? sum("output_tokens") : null, listed: items.every((i) => i.costs.every((c) => c.list_price)),
   };
+}
+/** What one pass took, as its own calls tell it. */
+export function spentOn({ calls, costs, calls_without_price }: PassWhole): Spent {
+  const of = (what: "input_tokens" | "cached_tokens" | "output_tokens") => calls.map((c) => c[what]).reduce(plus, null), untold = calls.filter((c) => c.input_tokens === null).length;
+  return { calls: calls.length, failed: calls.filter((c) => c.outcome !== "ok").length, untold, unpriced: calls_without_price, input: of("input_tokens"), cached: of("cached_tokens"), output: of("output_tokens"), cost: costs.map(({ currency, amount }) => ({ currency, amount: Number(amount) })), listed: costs.every((c) => c.list_price) };
 }
 const monthOf = (day: number) => dateOfDay(day).slice(0, 7);
 /** The month of `day` and so many before it, the newest first. */
@@ -30,4 +35,4 @@ export const together = (days: Used[]): Spent => (days.length ? days.map((d) => 
   calls: a.calls + b.calls, failed: a.failed + b.failed, untold: a.untold + b.untold, unpriced: a.unpriced + b.unpriced, listed: a.listed && b.listed, input: plus(a.input, b.input), cached: plus(a.cached, b.cached), output: plus(a.output, b.output),
   cost: [...new Set([...a.cost, ...b.cost].map((c) => c.currency))].map((currency) => ({ currency, amount: [...a.cost, ...b.cost].reduce((n, c) => n + (c.currency === currency ? c.amount : 0), 0) })),
 }));
-const plus = (a: number | null, b: number | null) => (a === null || b === null ? (a ?? b) : a + b);
+function plus(a: number | null, b: number | null) { return a === null || b === null ? (a ?? b) : a + b; }

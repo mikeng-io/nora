@@ -134,7 +134,8 @@ export function changeResource({ subject, revision, set }: ChangeResource): Reso
     }
     at.settings = now as RoomSettings;
   }
-  record(at.kind === "unit" ? "group_changed" : "room_changed", at.id, { name: at.name ?? "" });
+  // Which part it was, and never what somebody wrote in it.
+  for (const field of Object.keys(set)) record(at.kind === "unit" ? "group_changed" : "room_changed", at.id, { name: at.name ?? "", field });
   return done(at);
 }
 

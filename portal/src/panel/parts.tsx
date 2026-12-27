@@ -8,7 +8,7 @@ import { p, type Word } from "./words";
 import { en } from "./words/en";
 
 /** The head of a page: what it is, what it answers, and what is chosen for all of it. */
-export const Head = ({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) => (
+export const Head = ({ title, lede, children }: { title: ReactNode; lede?: ReactNode; children?: ReactNode }) => (
   <div className="top">
     <div>
       <h1>{title}</h1>

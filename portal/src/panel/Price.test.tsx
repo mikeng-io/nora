@@ -84,6 +84,9 @@ test("back to the list price takes back all that was set, for past calls too, an
   await saved();
   expect([(await held("talker-large")).source, main().querySelector("aside")]).toEqual(["listed", null]);
   await gone();
+  await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
+  expect(main().querySelector("h1")!.textContent).toBe("Back to the list price: talker-large");
+  await gone();
   await open("usage", { item: "looker-1" });
   expect([radio("The maker's list price").getAttribute("aria-disabled"), chosen()]).toEqual(["true", []]);
 });

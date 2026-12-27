@@ -847,4 +847,27 @@ export const en = {
   "price.meanwhileBack": "Somebody else has set it back to the list price meanwhile.",
   "read.prices": "What the models cost",
   "change.priceBack": "Back to the list price: {what}",
+
+  "deed.unknown": "There is no such record. It may be older than what is kept.",
+  "deed.order": "What it did, in its order",
+  "deed.never": "What was said, looked up or sent is told nowhere here.",
+  "deed.whole": "All of it",
+  "deed.served": "answered by {model}",
+  "deed.sentNothing": "Nothing",
+  "deed.after": "after {time}",
+  "deed.used": "Used {tool}",
+  "deed.wrote": "Sent a message",
+  "deed.wroteOn": "Sent a message on {platform}",
+  "deed.nothing": "No call, tool or message is on record for it.",
+  "deed.call.failed": "Failed",
+  "deed.call.timeout": "No answer in time",
+  "deed.failed": "It didn't work out, and nothing was changed.",
+  "deed.moved": "From and to",
+  "deed.field": "What of it",
+  "deed.now": "See it as it is now",
+  "deed.open": "See all of it",
+
+  "deed.first": "at the start",
+
+  "read.order": "What it did one after the other",
 };

@@ -848,4 +848,27 @@ export const hant: Said = {
   "price.meanwhileBack": "期間有人把它恢復為公開定價。",
   "read.prices": "模型的價格",
   "change.priceBack": "恢復公開定價：{what}",
+
+  "deed.unknown": "沒有這項記錄，可能已超出保存期限。",
+  "deed.order": "它依次做了甚麼",
+  "deed.never": "這裏不會顯示說過、查過或發送過的內容。",
+  "deed.whole": "整體",
+  "deed.served": "由 {model} 回答",
+  "deed.sentNothing": "沒有發送",
+  "deed.after": "{time}後",
+  "deed.used": "使用了 {tool}",
+  "deed.wrote": "發送了訊息",
+  "deed.wroteOn": "在 {platform} 發送了訊息",
+  "deed.nothing": "沒有記錄到調用、工具或訊息。",
+  "deed.call.failed": "失敗",
+  "deed.call.timeout": "逾時沒有回應",
+  "deed.failed": "沒有成功，沒有更改任何東西。",
+  "deed.moved": "更改內容",
+  "deed.field": "更改的部分",
+  "deed.now": "查看現在的狀況",
+  "deed.open": "查看全部",
+
+  "deed.first": "開始時",
+
+  "read.order": "它依次做過的事",
 };

@@ -1,7 +1,7 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type Span, type Split, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
@@ -50,6 +50,24 @@ function narrow<T extends { id: string; at: string; kind?: string | null; group?
 }
 export const passes = (narrowed: Narrowed, cursor: string | null) => { const page = narrow(passed().map(toPass), narrowed, cursor); return { ...page, items: page.items.map((x) => x.of) }; };
 export const acts = (narrowed: Narrowed, cursor: string | null) => narrow(acted(), narrowed, cursor);
+/** All that is told of one: its calls one after the other, a tool between each two, and what it sent at the end. */
+export function pass(id: string): PassWhole | null {
+  const of = passed().find((x) => x.id === id);
+  if (!of) return null;
+  const began = Date.parse(of.began_at), at = (share: number) => new Date(began + of.seconds * 1_000 * share).toISOString(), day = calendarDay(began), job = of.kind === "reflection" ? "remembering" : "talking", all = of.models.reduce((n, m) => n + m.calls, 0);
+  const calls = of.models.flatMap((m) => Array.from({ length: m.calls }, (_, i): PassWhole["calls"][number] => {
+    // The first of them reads the most, and each later one finds what was read before in the cache.
+    const part = (whole: number | null, first: number) => (whole === null ? null : i === 0 ? whole - Math.floor((whole * (1 - first)) / Math.max(1, m.calls - 1)) * (m.calls - 1) : Math.floor((whole * (1 - first)) / (m.calls - 1))), input = part(m.input_tokens, 1 / m.calls + 0.04);
+    return { at: at(i / all), job, model: m.name, served_model: m.served_model, seconds: Math.round((of.seconds / all) * 8) / 10, outcome: of.outcome === "failed" && i === m.calls - 1 ? "timeout" : "ok", input_tokens: input, cached_tokens: input === null ? null : i ? Math.round(input * 0.8) : 0, output_tokens: part(m.output_tokens, 1 / m.calls) };
+  }));
+  const costs = calls.map((c) => { const rate = rateOn(c.model, day); return rate && c.input_tokens !== null ? ((c.input_tokens - c.cached_tokens!) * Number(rate.price.input) + c.cached_tokens! * Number(rate.price.cached) + c.output_tokens! * Number(rate.price.output)) / 1_000_000 : null; }), known = costs.filter((c) => c !== null), rate = calls[0] && rateOn(calls[0].model, day);
+  const sent = of.sent === null ? [] : of.sent === "partly" ? ["arrived", "not_arrived"] as const : [of.sent];
+  return {
+    ...of, calls, uses: of.tools.map((tool, i) => ({ at: at((i + 0.85) / all), tool })), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: "telegram", verdict })),
+    costs: rate && known.length ? [{ currency: rate.price.currency, amount: String(known.reduce((a, b) => a + b, 0)), list_price: rate.listed }] : [], calls_without_price: calls.filter((c) => !rateOn(c.model, day)).length,
+  };
+}
+export const change = (id: string) => changesMade().find((c) => c.id === id) ?? null;
 /** Nora takes no filter for these. */
 export const changed = (cursor: string | null) => narrow(changesMade(), {}, cursor);
 

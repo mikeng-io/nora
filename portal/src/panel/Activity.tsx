@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { BookOpenText, ChevronDown, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, TriangleAlert, UserPlus, Heart, type LucideIcon } from "lucide-react";
+import { ArrowRight, BookOpenText, ChevronDown, ChevronRight, CircleQuestionMark, LoaderCircle, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, TriangleAlert, UserPlus, Heart, type LucideIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
 import { Fragment, useEffect, useId, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Toggle } from "@portal/ui/toggle";
@@ -7,7 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/
 import { Unserved } from "../api/client";
 import { isHere, type Place } from "../api/managed";
 import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
-import { listed, t } from "../i18n";
+import { listed, parts, t } from "../i18n";
 import { nowMs } from "../now";
 import { nameOf, platformName } from "../shell/people";
 import { Waiting } from "../shell/states";
@@ -89,9 +90,11 @@ function useWhom(): [{ value: string; label: string }[], () => void] {
   return [[...who].map(([value, label]) => ({ value, label })), () => setAll(true)];
 }
 
+/** Where one of them stands by itself. Passes and changes are counted apart, so its address says which of the two it is. */
+export const addressOfDeed = ({ what, id }: { what: "pass" | "change"; id: string }) => `/panel/activity/${what}-${encodeURIComponent(id)}`;
 const MARKS: Record<NonNullable<Pass["kind"]> | Act["act"], LucideIcon> = { answer: MessageCircle, reflection: Moon, own: Sparkles, document_made: FileText, document_revised: PenLine, picture_made: Image, followed: UserPlus, liked: Heart };
 /** What it was, in a word or two. How it ended stands beside it, and is not said here too. */
-const called = (row: Deed) => (row.what === "act" ? p(`did.${row.act}`) : row.kind === null ? p("did.unnamed") : p(`did.${row.kind}`));
+export const called = (row: Deed) => (row.what === "act" ? p(`did.${row.act}`) : row.kind === null ? p("did.unnamed") : p(`did.${row.kind}`));
 export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.atHost"));
 
 /** The setting that was changed, while this release still has it. */
@@ -106,7 +109,7 @@ export function ChangeLine({ of: { change, subject, group, name: said, after }, 
   return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
 }
 /** From what to what, in the words of what was changed. */
-function useFromTo({ change, subject, before, after }: Changed) {
+export function useFromTo({ change, subject, before, after }: Changed) {
   const one = useSetting(change === "setting" ? subject : null);
   // Of a setting nothing stored means that the default holds. Of the rest it was not told.
   if (before === after || (change !== "setting" && (before === null || after === null))) return null;
@@ -114,7 +117,7 @@ function useFromTo({ change, subject, before, after }: Changed) {
   return p("did.fromTo", { from: say(before), to: say(after) });
 }
 
-const Ended = ({ row }: { row: Deed | Changed }) => {
+export const Ended = ({ row }: { row: Deed | Changed }) => {
   if (row.outcome === "failed") return <Is mood="bad">{p("did.outcome.failed")}</Is>;
   if (row.outcome === "silent") return <Is mood="soft">{p("did.outcome.silent")}</Is>;
   if (row.outcome === "running") return <Is mood="soft" mark={LoaderCircle}>{p("did.outcome.running")}</Is>;
@@ -132,7 +135,7 @@ function Row({ row }: { row: Deed | Changed }) {
     <>
       <time dateTime={row.at}>{hourMinute(Date.parse(row.at))}</time>
       <Icon className="i" aria-hidden="true" />
-      <span className="cp-what">{row.what === "change" ? <ChangeLine of={row} /> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
+      <span className="cp-what">{row.what === "change" ? <Link to={addressOfDeed(row) as never} search={true as never} className="cp-over"><ChangeLine of={row} /></Link> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
       <span className="soft">{row.group && (row.group.name ?? t("room.unnamed"))}</span>
       <span className="soft">{row.what === "change" && (row.by ? p("did.byWho", { name: whoOf(row) }) : whoOf(row))}</span>
       <span className="cp-num soft">{pass && took(pass.of.seconds)}</span>
@@ -140,8 +143,8 @@ function Row({ row }: { row: Deed | Changed }) {
       <Ended row={row} />
     </>
   );
-  // Of the rest there is nothing more to tell, so there is nothing to open.
-  if (!pass) return <div className="cp-row">{line}<span /></div>;
+  // Of an act there is nothing more to tell, so there is nothing to open.
+  if (!pass) return <div className="cp-row">{line}{row.what === "change" ? <ChevronRight className="i" aria-hidden="true" /> : <span />}</div>;
   return (
     <Collapsible className="cp-one">
       <CollapsibleTrigger className="cp-row">{line}<ChevronDown className="i turn" aria-hidden="true" /></CollapsibleTrigger>
@@ -157,14 +160,14 @@ function Moved({ of }: { of: Changed }) {
 /** All that is told of one pass, and never what was said in it. */
 function Whole({ pass }: { pass: PassItem }) {
   return (
-    <Facts all={[
+    <><Facts all={[
       [p("did.woken"), p(`did.woken.${pass.occasion ?? "unknown"}`)],
       [p("did.took"), took(pass.seconds)],
       [p("did.models"), pass.models.map((m) => (
-        <span className="cp-model" key={m.name}>{m.name} <span className="soft">{pn("did.calls", m.calls)}, {m.input_tokens === null || m.output_tokens === null ? p("did.untold") : p("did.tokens", { input: few(m.input_tokens), output: few(m.output_tokens) })}</span></span>
+        <span className="cp-model" key={m.name}>{m.name} <span className="soft">{parts([pn("did.calls", m.calls), m.input_tokens === null || m.output_tokens === null ? p("did.untold") : p("did.tokens", { input: few(m.input_tokens), output: few(m.output_tokens) })])}</span></span>
       ))],
       [p("did.tools"), pass.tools.length ? listed(pass.tools) : p("did.noTools")],
       [p("did.messages"), pass.sent && p(`did.sent.${pass.sent}`)],
-    ]} />
+    ]} /><p className="cp-all"><Link to={addressOfDeed({ what: "pass", id: pass.id }) as never} search={true as never} className="cp-go">{p("deed.open")}<ArrowRight className="i" aria-hidden="true" /></Link></p></>
   );
 }
