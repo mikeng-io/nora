@@ -24,6 +24,7 @@ import { Head } from "./parts";
 import { RoomPage } from "./Room";
 import { SetUp } from "./SetUp";
 import { UsagePage } from "./Usage";
+import { useView } from "./view";
 import { accounted } from "./vitals";
 import { p } from "./words";
 import "./panel.css";
@@ -31,6 +32,7 @@ import "./panel.css";
 /** One page of the control panel (docs/design/web/control-panel.md). `page` is undefined for an address that has none. One that is not for whoever asks is told no other way. */
 export default function PanelPage({ page, item }: { page: PageName | undefined; item?: string | undefined }) {
   const { managed, places, told, setup, steps, left, pages } = usePages(), of = calledOf(places);
+  const [{ who }, show] = useView();
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
   if (managed.isSuccess && !places.length) return <Area name={page} of={of}><Nobody /></Area>;
@@ -39,9 +41,9 @@ export default function PanelPage({ page, item }: { page: PageName | undefined; 
   if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : page === "set-up" && left ? <Steps read={steps} of={of} /> : <NoPage />;
   const draws: Record<PageName, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
-    people: () => <ManagePage key="people" view="people" />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" />),
+    people: () => <ManagePage key="people" view="people" who={who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} accounts={pages.includes("connections")} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
-    health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
+    health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => (setup ? <Instance setup={setup} places={places} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };
   return <Area name={page} of={of}>{draws[page]()}</Area>;
 }

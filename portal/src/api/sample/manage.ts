@@ -40,6 +40,7 @@ const state = (subject: Person | "anyone", actions: Action[], at: string, days: 
 const list = (resource: string): Partial<Statement> => ({ sources: [{ kind: "member_list", resource }] }), deny: Partial<Statement> = { effect: "deny" };
 
 let statements: Statement[] = [
+  ...state(you, ["manage_members", "manage_grants", "manage_settings", "manage_credentials", ROOMS as Action, "delegate"], INSTANCE, 96), ...state(theo, ["manage_settings"], INSTANCE, 20),
   ...state(you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96),
   ...state(theo, [...TALK, "direct", "manage_members"], UNIT, 90),
   ...state(mei, TALK, rooms.hikers.id, 61, list(rooms.hikers.id)), ...state(mei, ["direct"], UNIT, 61), ...state(mei, TALK, CRAG, 40), ...state(mei, TALK, KYOTO, 11),
@@ -185,7 +186,7 @@ export function changeList(within: string, { person, ...asked }: Asked & { perso
   return found?.payload ? { ...found, payload: { ...found.payload, items: (found.payload.items as typeof all).map(({ c }) => c) } } : found;
 }
 
-const KEEPS: Action[] = ["manage_members", "manage_grants", "delegate"];
+const KEEPS: Action[] = ["manage_members", "manage_grants", "manage_settings", "manage_credentials", ROOMS as Action, "delegate"];
 type StatementOp = Schemas["management_operations.grant"] | Schemas["management_operations.retract"];
 type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision" | "proofs">>;
 /** What became of each change, by its id: the same id again is the same change. */

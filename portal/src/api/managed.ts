@@ -48,6 +48,8 @@ export const people = (within: string, named: string, cursor: string | null) => 
 /** What was given to somebody, or to anyone, and taken back within a place, newest first. */
 export const changes = (within: string, person: string, cursor: string | null) => read(api.GET("/v1/management/changes", { params: { query: { within, person, ...after(cursor) } } }));
 
-/** Everybody who was given a management action within a place, with those statements alone. */
-export const keepers = (within: string) =>
-  every((cursor) => read(api.GET("/v1/management/subjects", { params: { query: { within, action: ["manage_members", "manage_grants", "delegate"], ...after(cursor) } } })));
+/** Everybody who was given a management action within a place, with those statements alone. The one over rooms is asked for where Nora knows it (`rooms`), for she refuses a name that she does not know. */
+export const keepers = (within: string, rooms: boolean) => {
+  const action = ["manage_members", "manage_grants", "manage_settings", "manage_credentials", "delegate", ...(rooms ? ["manage_rooms"] : [])] as Action[];
+  return every((cursor) => read(api.GET("/v1/management/subjects", { params: { query: { within, action, ...after(cursor) } } })));
+};

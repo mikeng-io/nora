@@ -21,7 +21,7 @@ export const hans: Said = {
   "lede.behaviour": "她用哪些模型、可以做什么，以及什么时候主动发言。",
   "lede.activity": "她做过什么，谁更改过什么。这里不会显示说过的话，也不包括私人聊天室。",
   "lede.usage": "用了多少，由 Nora 自己计算。",
-  "lede.instance": "这里运行着什么。全部都在 Nora 的主机上设置。",
+  "lede.instance": "谁在打理这个 Nora，以及上面运行的东西。",
   "lede.set-up": "还缺什么，以及因此有什么用不了。",
 
   "read.connections": "她的账户和密钥",
@@ -702,4 +702,20 @@ export const hans: Said = {
   "rooms.sure.again": "重新加入",
 
   "rooms.why.stale_revision": "期间有其他人更改了它。这里显示的是现状，请看过后再试一次。",
+
+  "keeps.rooms": "打理群组和聊天室",
+  "keeps.roomsNote": "添加、设置和移除群组与聊天室。",
+  "keeps.rooms.sure": "{name} 将可在“{unit}”添加和移除聊天室，并设置 Nora 在当中做什么。",
+  "keeps.settingsNote": "她的行为、做过什么、用了多少，不包括任何人说过的话。",
+  "keeps.settings.sure": "{name} 将可更改 {unit} 的运作方式，并看到她做过什么、花了多少。",
+  "keeps.credentialsNote": "连接、暂停和断开。首次连接聊天账户需要拥有这里全部权限。",
+  "keeps.credentials.sure": "{name} 将可连接和断开 {unit} 的账户，并更换她的密钥。持有她密钥的人可以用她的身份行事。",
+  "keeps.delegateNote": "可给予和收回以上各项。",
+  "keeps.all": "在这里给予的权限适用于 {name} 的所有群组和聊天室。",
+  "instance.keepers": "由谁打理",
+  "instance.everything": "全部",
+  "instance.change": "更改",
+  "instance.give": "让其他人一起打理",
+  "instance.giveNote": "在“人员”中打开某人，那里会列出他们打理的事项。",
+  "instance.atHost": "这里运行的部分在 Nora 的主机上设置。",
 };

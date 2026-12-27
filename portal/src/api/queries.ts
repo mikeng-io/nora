@@ -212,7 +212,7 @@ export const q = {
   /** How this installation is set up. Only whoever looks after the primary unit finds it. */
   setup: queryOptions({ queryKey: ["managed", "setup"], queryFn: () => read(api.GET("/v1/system/setups")), refetchInterval: () => 60_000 / pace() }),
   standing: (place: string) => queryOptions({ queryKey: ["managed", "standing", place], queryFn: () => standing(place) }),
-  keepers: (within: string) => queryOptions({ queryKey: ["managed", "keepers", within], queryFn: () => keepers(within) }),
+  keepers: (within: string, rooms: boolean) => queryOptions({ queryKey: ["managed", "keepers", within, rooms], queryFn: () => keepers(within, rooms) }),
   holders: (within: string, named = "") => infiniteQueryOptions({
     queryKey: ["managed", "holders", within, named],
     queryFn: ({ pageParam }) => holders(within, named, pageParam),

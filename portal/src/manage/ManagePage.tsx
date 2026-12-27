@@ -28,8 +28,11 @@ const BESIDE = 24;
 const NONE: never[] = [];
 const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitList })));
 
+/** Whose row is open, where the page's address says it. */
+type Shown = { who?: Who | undefined; onWho?: (who: Who | null) => void };
+
 /** Two pages of the control panel, for those who look after a unit: what was given to whom in it, and its rooms. */
-export function ManagePage({ view }: { view: "people" | "rooms" }) {
+export function ManagePage({ view, ...opened }: { view: "people" | "rooms" } & Shown) {
   const managed = useQuery(q.places);
   const chosen = kept.use();
   const places = managed.data?.payload?.items ?? NONE;
@@ -54,7 +57,7 @@ export function ManagePage({ view }: { view: "people" | "rooms" }) {
         {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => kept.set(tops.find((u) => u.id === id)!)} />}
       </div>
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} />)}</Held>
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
       {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
     </>
   );
@@ -78,8 +81,8 @@ function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {
   );
 }
 
-function People({ unit, places }: { unit: Place; places: Place[] }) {
-  const [open, setOpen] = useState<Who | null>(null);
+function People({ unit, places, who, onWho }: { unit: Place; places: Place[] } & Shown) {
+  const [own, setOwn] = useState<Who | null>(who ?? null), open = onWho ? (who ?? null) : own, setOpen = onWho ?? setOwn;
   const [find, setFind] = useState("");
   const [many, setMany] = useState(PAGE);
   const named = useDeferredValue(find.trim());
@@ -97,6 +100,9 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
     setMany(many + PAGE);
     if (!whole && people.length < many + PAGE) next();
   };
+  // Somebody whose address was opened is looked for until all were read, and drawn wherever they stand.
+  const seek = !!open && open !== "anyone" && !people.some((m) => m.id === open), at = people.findIndex((m) => m.id === open);
+  useEffect(() => { if (seek && ready && !whole && !reading && !named) next(); }, [seek, ready, whole, reading, named, next]);
   // That nobody is there is also what she answers to somebody who may not know it any more, so it is asked again what is theirs.
   const client = useQueryClient();
   useEffect(() => { if (empty) void client.invalidateQueries({ queryKey: q.places.queryKey }); }, [empty, client]);
@@ -133,7 +139,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
         {blind && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
         {unproven && <p className="small soft">{t("manage.unproven")}</p>}
-        {board && <Board stands={stands} people={people.slice(0, many)} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
+        {board && <Board stands={stands} people={people.slice(0, Math.max(many, at + 1))} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} able={able} />}
         </Board>}
         {ready && !named && !people.length && whole && !lacks && !blind && <p className="soft" role="status">{t("manage.nobodyYet")}</p>}

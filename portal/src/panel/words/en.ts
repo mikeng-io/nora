@@ -20,7 +20,7 @@ export const en = {
   "lede.behaviour": "Which models she uses, what she may do and when she writes by herself.",
   "lede.activity": "What she did and who changed what. It never shows what was said, and private rooms aren't in it.",
   "lede.usage": "What it took, counted by Nora herself.",
-  "lede.instance": "What runs here. All of it is set on Nora's own machine.",
+  "lede.instance": "Who looks after this Nora, and what runs on it.",
   "lede.set-up": "What is still missing, and what it keeps from working.",
 
   "read.connections": "Her accounts and keys",
@@ -701,4 +701,20 @@ export const en = {
   "rooms.sure.again": "To come back",
 
   "rooms.why.stale_revision": "Somebody else changed it meanwhile. It is shown here as it is now. Look at it, then try again.",
+
+  "keeps.rooms": "Look after groups and rooms",
+  "keeps.roomsNote": "Adds them, sets how Nora is there, and takes them away.",
+  "keeps.rooms.sure": "{name} will add and take away rooms in {unit}, and set what Nora does in them.",
+  "keeps.settingsNote": "Her behaviour, what she did and what she used. Never what anybody said.",
+  "keeps.settings.sure": "{name} will change how {unit} works, and see what she did and what it cost.",
+  "keeps.credentialsNote": "Connects, pauses and ends them. Connecting her first chat account takes all of these.",
+  "keeps.credentials.sure": "{name} will connect and end the accounts of {unit}, and replace her keys. Whoever holds her keys can act as her.",
+  "keeps.delegateNote": "Gives all of these and takes them back.",
+  "keeps.all": "What is given here holds in every group and room of {name}.",
+  "instance.keepers": "Who looks after it",
+  "instance.everything": "All of it",
+  "instance.change": "Change",
+  "instance.give": "Let somebody else look after it",
+  "instance.giveNote": "Open somebody under People. What of Nora they look after stands there.",
+  "instance.atHost": "What runs here is set on Nora's own machine.",
 };

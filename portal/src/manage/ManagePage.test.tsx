@@ -26,12 +26,15 @@ async function open(view: "people" | "rooms" = "people", { proven = true, until 
   if (proven) await access.prove();
   // Opened again in one test, it is made of the sample itself and not of what was made of it before.
   if (vi.isMockFunction(standing.people)) standing.people.mockRestore();
+  if (vi.isMockFunction(standing.on)) standing.on.mockRestore();
   if (places && vi.isMockFunction(standing.places)) standing.places.mockRestore();
   const { places: every, on, people: known } = standing;
   // One group and what is in it, as somebody has it who looks after no other.
   const all = () => every().filter((p) => p.id !== "place-books" && p.parent !== "place-books");
   if (!vi.isMockFunction(standing.places)) vi.spyOn(standing, "places").mockImplementation(() => (places ? places(all()) : all()));
-  if (statements) vi.spyOn(standing, "on").mockImplementation((at) => statements(on(at), at).map((s) => ({ ...s, resource: at })));
+  // What stands on the whole of Nora is another matter, and reaches into every place.
+  if (!statements) vi.spyOn(standing, "on").mockImplementation((at) => (at === "instance" ? [] : on(at)));
+  if (statements) vi.spyOn(standing, "on").mockImplementation((at) => statements(at === "instance" ? [] : on(at), at).map((s) => ({ ...s, resource: at })));
   // As in Nora, whoever holds something in a place is among the people there. Null is what cannot be read.
   const below = (id: string): string[] => [id, ...standing.places().filter((p) => p.parent === id).flatMap((p) => below(p.id))];
   vi.spyOn(standing, "people").mockImplementation((within) => {
@@ -266,7 +269,11 @@ test("whoever chooses who looks after it and nothing else reads the rest in word
   await press(row("Jonas").querySelector("button"));
   expect(at("#lifts").querySelector(".st")!.textContent).toBe("Talk");
   expect(box.querySelectorAll(".person1 [aria-pressed]")).toHaveLength(0);
-  expect(box.querySelectorAll(".person1 [role=switch]")).toHaveLength(3);
+  // Three for the group, and for the whole of Nora the two besides that stand nowhere else.
+  expect([...box.querySelectorAll(".person1 [role=switch]")].map((s) => s.getAttribute("aria-labelledby"))).toEqual([
+    "k-manage_members-place-friends", "k-manage_grants-place-friends", "k-delegate-place-friends",
+    "k-manage_members-instance", "k-manage_grants-instance", "k-manage_settings-instance", "k-manage_credentials-instance", "k-delegate-instance",
+  ]);
 });
 
 test("a line is drawn for a server that has one room, wherever its rooms come in the answer", async () => {
@@ -511,7 +518,7 @@ test("who looks after a server alone is said in the unit it is in, and can be ta
   const { manage } = await open("people", { statements: only({ "place-crag": [says("Jonas", "manage_grants")] }) });
   expect(row("Jonas").querySelector("b .i")).toBeNull();
   await press(row("Jonas").querySelector("button"));
-  const there = [...box.querySelectorAll(".kept")].at(-1)!;
+  const there = [...box.querySelectorAll(".kept")].find((k) => k.textContent!.includes("All of Crag club"))!;
   expect(there.textContent).toContain("Decide who may do whatAll of Crag clubGiven here");
   await make(there.querySelector("[role=switch]"));
   expect(ops(manage)[0]).toEqual({ kind: "retract_allow", subject: "person-jonas", actions: ["manage_grants"], place: "place-crag" });
@@ -653,10 +660,10 @@ test("whoever cannot prove themselves yet is not given to look after it, and tha
   await open();
   await press(row("Jonas").querySelector("button"));
   const given = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-labelledby^=k-manage], [aria-labelledby^=k-delegate]")];
-  expect(given().map((s) => s.disabled)).toEqual([true, true, true]);
+  expect(given().map((s) => s.disabled)).toEqual(Array(10).fill(true));
   expect(box.querySelector(".person1")!.textContent).toContain("Jonas needs a passkey or an authenticator app first. They add it themselves");
   await press(row("Mei").querySelector("button"));
-  expect(given().map((s) => s.disabled)).toEqual([false, false, false]);
+  expect(given().map((s) => s.disabled)).toEqual(Array(10).fill(false));
 });
 
 test("anyone at all can be let in to talk, is never shut out, and is shown a room only by a choice that says so", async () => {
@@ -1246,4 +1253,55 @@ test("somebody is said to be in the rooms they are in, and what they would only 
     ["Would also be let in to: Sunday hikers, Flat 12", "small soft"], ["Let in, but it isn't known whether they are there: Kyoto in March", "small soft"],
   ]);
   expect(await told("Lin")).toEqual([["Is in Flat 12, where nothing was given to them.", ""], ["Would also be let in to: #lifts in Crag club", "small soft"]]);
+});
+
+/* what stands on the whole of Nora */
+
+const held = (person: string, ...actions: string[]) => actions.map((action) => ({ ...both(person)[0]!, action: action as Action }));
+
+test("what is given of the whole of Nora stands apart from the group, and is given by the same steps on her own id", async () => {
+  const { manage } = await open("people", { statements: only({ instance: held("Mei", "manage_settings") }) });
+  // Whoever holds one of them is not said to look after the group.
+  expect(row("Mei").querySelector("svg[aria-label]")?.getAttribute("aria-label")).toBe("Looks after Nora");
+  expect(box.querySelector(".top p")!.textContent).not.toContain("Mei");
+  await press(row("Mei").querySelector("button"));
+  expect(box.querySelector(".sum")!.textContent).toContain("Looks after Nora");
+  const lever = (action: string) => box.querySelector(`[aria-labelledby=k-${action}-instance]`);
+  expect(["manage_settings", "manage_credentials"].map((a) => [lever(a)!.getAttribute("aria-checked"), box.querySelector(`[aria-labelledby=k-${a}-place-friends]`)])).toEqual([["true", null], ["false", null]]);
+  await press(lever("manage_credentials"));
+  expect(box.querySelector(".leave")!.textContent).toContain("Mei will connect and end the accounts of Nora, and replace her keys. Whoever holds her keys can act as her.");
+  await press(button(box, "Give it"));
+  await sees(() => expect(manage).toHaveBeenCalled());
+  expect(ops(manage)[0]).toEqual({ kind: "allow", subject: "person-mei", actions: ["manage_credentials"], place: "instance" });
+});
+
+test("somebody whose address is opened is looked for among all, and what they hold of the whole of Nora is brought into sight", async () => {
+  const { ManagePage } = await import("./ManagePage"), scrolled = vi.fn(function (this: Element) { return this.className; }), { client } = await real({ people: alone, statements: only({ "room-flat": crowd(120) }) });
+  expect(souls()).not.toContain("Person 111");
+  Element.prototype.scrollIntoView = scrolled as never;
+  history.replaceState(null, "", "#instance");
+  try {
+    await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view="people" who="person-person 111" onWho={() => {}} /></QueryClientProvider>));
+    await sees(() => expect(row("Person 111").querySelector("button")!.getAttribute("aria-expanded")).toBe("true"));
+    expect(scrolled.mock.results.map((r) => r.value)).toEqual(["cp-whole"]);
+  } finally { history.replaceState(null, "", location.pathname); delete (Element.prototype as Partial<Element>).scrollIntoView; }
+});
+
+test("whoever may not choose who looks after Nora as a whole is told nothing of who does", async () => {
+  await open("people", { places: (all) => all.map((p) => (p.id === "instance" ? { ...p, actions: ["manage_grants"] } : p)), statements: only({ instance: held("Mei", "manage_settings") }) });
+  await press(row("Mei").querySelector("button"));
+  expect(box.querySelector("[id$=-instance]")).toBeNull();
+});
+
+test("the row that the address names is open, and what is opened is told to it", async () => {
+  const { ManagePage } = await import("./ManagePage"), onWho = vi.fn(), scrolled = vi.fn();
+  const { client } = await open();
+  Element.prototype.scrollIntoView = scrolled;
+  await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view="people" who="person-mei" onWho={onWho} /></QueryClientProvider>));
+  await sees(() => expect(row("Mei").querySelector("button")!.getAttribute("aria-expanded")).toBe("true"));
+  await press(row("Jonas").querySelector("button"));
+  expect(onWho.mock.calls).toEqual([["person-jonas"]]);
+  // Without that end of the address it is read from its top.
+  expect(scrolled).not.toHaveBeenCalled();
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
 });

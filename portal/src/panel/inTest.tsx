@@ -10,7 +10,7 @@ const held = vi.hoisted(() => { const heard = new Set<() => void>(); const all =
 /** The address, as far as the panel reads and writes it. */
 export const at = held;
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, search: _s, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
+  Link: ({ children, to, search: _s, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
   useNavigate: () => async ({ to, search }: { to: string; search?: (was: object) => Record<string, string | undefined> }) => { if (to !== ".") held.went.push(to); held.set(typeof search === "function" ? Object.fromEntries(Object.entries(search(held.search)).filter(([, v]) => v !== undefined)) : (search ?? {})); },
 }));
