@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -73,8 +73,12 @@ class PresenceCollector:
         metrics: Any = None,
         health_log: SourceHealthLog | None = None,
         managed_accounts: ManagedPresenceAccounts | None = None,
+        still_on: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self._client = client
+        # Asked before each call to the provider and before what it answered is kept, so that
+        # nothing is taken once collecting is switched off. None where it stays as it started.
+        self._still_on = still_on
         self._managed_accounts = managed_accounts
         self._observed_members: dict[str, tuple[int, tuple[str, ...]]] = {}
         # Append every poll outcome so absence requires proven coverage. None disables recording.
@@ -107,6 +111,16 @@ class PresenceCollector:
         #: Persons each circle's last read listed, so one it drops is recorded unlocatable.
         self._seen: dict[str, set[str]] = {}
         self._seeded: set[str] = set()
+
+    async def _is_on(self) -> bool | None:
+        """None where it cannot be told: nothing is collected then either."""
+        if self._still_on is None:
+            return True
+        try:
+            return await self._still_on()
+        except Exception as exc:  # noqa: BLE001 — what cannot be told keeps it shut
+            log.error("whether to collect cannot be read: %s", type(exc).__name__)
+            return None
 
     def _fresh_members(self, now_ms: int) -> dict[str, tuple[str, ...]]:
         ttl_ms = int(max(self._cadence_seconds, self._cadence_still_seconds) * 2000)
@@ -142,8 +156,16 @@ class PresenceCollector:
     async def collect_once(self, circle: CircleSpec, *, now_ms: int) -> CircleRead:
         """Collect advancing fixes and publish liveness without raising. Flag empty or non-JSON
         responses and return the read so the loop can pace retries."""
+        on = await self._is_on()
         self._first_seen_ms.setdefault(circle.circle_id, now_ms)
-        read = await self._client.read_circle(circle_id=circle.circle_id, now_ms=now_ms)
+        if on:
+            read = await self._client.read_circle(circle_id=circle.circle_id, now_ms=now_ms)
+            on = await self._is_on()
+        if not on:
+            if on is False:  # switched off is not stalled; what cannot be told is
+                self._last_success_ms[circle.circle_id] = now_ms
+            self._publish_liveness(circle.circle_id, now_ms)
+            return CircleRead(ReadStatus.UNAVAILABLE, detail="not switched on")
         self._count("nora_presence_reads_total", circle=circle.circle_id, status=read.status.value)
 
         self._observe(circle, read, now_ms=now_ms)
@@ -246,7 +268,11 @@ class PresenceCollector:
         ) else None
         if due_after is not None and now_ms < due_after:
             return
+        if not await self._is_on():
+            return
         read = await self._client.read_places(circle_id=cid, now_ms=now_ms)
+        if not await self._is_on():
+            return
         self._count(
             "nora_presence_place_reads_total", circle=cid, status=read.status.value,
         )
@@ -377,16 +403,18 @@ class PresenceCollector:
         """Ping and poll at bounded intervals through the normal write path. Respect auth backoff to
         avoid unpaced calls during bans. Return true only for a newer stored fix, otherwise false
         without raising."""
-        if self._client.auth_failures > 0:
+        if self._client.auth_failures > 0 or not await self._is_on():
             return False
         located = await self._request_refresh(person_id, now_ms=int(time.time() * 1000))
         if located is None:
             return False
         circle, member_id = located
         deadline = time.time() + timeout_seconds
-        while True:
+        while await self._is_on():
             now_ms = int(time.time() * 1000)
             read = await self._client.read_circle(circle_id=circle.circle_id, now_ms=now_ms)
+            if not await self._is_on():
+                return False
             self._observe(circle, read, now_ms=now_ms)
             if read.status is not ReadStatus.OK:
                 # A challenge may start after admission. Stop immediately and fall back to the
@@ -400,6 +428,7 @@ class PresenceCollector:
             if time.time() + poll_interval >= deadline:
                 return False
             await asyncio.sleep(poll_interval)
+        return False
 
     def sleep_seconds(self, circle_id: str) -> float:
         """Wait for the larger of adaptive cadence and exponential authentication backoff, capped
