@@ -284,6 +284,37 @@ test("the element that is not the one that sounds says nothing, and a song that 
   expect(freed).toEqual(["blob:/c", "blob:/b"]);
 });
 
+test("a phone that starts the held song before its turn is stopped at once, and that is reported while nobody is told of a pause", async () => {
+  fetching();
+  const reported: Error[] = [];
+  vi.stubGlobal("reportError", (e: Error) => reported.push(e));
+  await started();
+  const [one, other] = Sound.all as [Sound, Sound];
+  await settle();
+  const before = said.length, starts = async (a: Sound) => { await a.play(); a.dispatchEvent(new Event("play")); };
+  expect([other.src, other.paused]).toEqual(["blob:/b", true]);
+  await starts(other);
+  await settle();
+  expect([one.src, one.paused, other.src, other.paused, reported.length, said.length]).toEqual(["/a", false, "blob:/b", true, 1, before]);
+  // Its turn comes, and then it is the last song that may not start again.
+  one.end();
+  await starts(other);
+  expect([one.paused, other.paused, reported.length]).toEqual([true, false, 1]);
+  await starts(one);
+  expect([one.paused, other.paused, reported.length]).toEqual([true, false, 2]);
+  // Word of a start that comes after it was stopped is nothing new.
+  one.dispatchEvent(new Event("play"));
+  expect(reported.length).toBe(2);
+});
+
+test("the silent clip that opens the second element is let run", async () => {
+  vi.stubGlobal("reportError", () => { throw new Error("reported"); });
+  await started();
+  const other = Sound.all[1]!;
+  other.dispatchEvent(new Event("play"));
+  expect([other.src.startsWith("data:"), other.paused]).toEqual([true, false]);
+});
+
 test("the music ends when the person signs out, also before Nora has answered them", async () => {
   const speaker = await started();
   const { session } = await import("../shell/session");
