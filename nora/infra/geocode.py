@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
+from nora.domain.connections import OutsideKey, key_now
 from nora.domain.ports import PlaceArea, join_bilingual
 
 if TYPE_CHECKING:
@@ -148,7 +149,7 @@ class GoogleGeocoder(CachingBilingualGeocoder):
     """Use Google reverse geocoding only when composition supplies credentials."""
 
     def __init__(
-        self, *, api_key: str, url: str = GEOCODE_URL, timeout_seconds: float = 5.0,
+        self, *, api_key: OutsideKey, url: str = GEOCODE_URL, timeout_seconds: float = 5.0,
         cache_store: GeocodeCacheStore | None = None,
         area_screen: AreaScreen | None = None,
     ) -> None:
@@ -192,10 +193,9 @@ class GoogleGeocoder(CachingBilingualGeocoder):
 
     async def _get(self, params: dict[str, str], language: str) -> Any:
         """Return a decoded provider response or None when the request fails."""
-        params = {
-            **params, "key": self._api_key, "language": "zh-HK" if language == "zh" else "en",
-        }
+        params = {**params, "language": "zh-HK" if language == "zh" else "en"}
         try:
+            params["key"] = await key_now(self._api_key)
             timeout = aiohttp.ClientTimeout(total=self._timeout_seconds)
             async with (
                 aiohttp.ClientSession(timeout=timeout) as session,

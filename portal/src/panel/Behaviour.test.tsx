@@ -277,15 +277,16 @@ test("where somebody else did just what was meant there is nothing left to save"
 test("where a key is given is said by what was read: at that connection, on her own machine, or by whoever manages them", async () => {
   await refuses({ reason: "no_credential", names: ["search.provider"] });
   vi.resetModules();
-  await open("behaviour", { real: () => null });
+  // A Nora from before the read of the connections.
+  await open("behaviour", { real: (url) => (url.pathname === "/v1/management/connections" ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null) });
   await proven();
   await choose("Search service", "Exa");
   await save("Search service");
   await sees(() => expect(alert("Search service")).toBe("She has no key for Exa yet, and couldn't start with it. The key is given on her own machine."));
   expect(row("Search service").querySelector(".cp-ask a")).toBeNull();
-  const { whereKeys } = await import("./Connections"), read = { items: [{ id: "exa" }], data: {}, unserved: null } as never;
-  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa")])
-    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, "host", "others", null]);
+  const { whereKeys } = await import("./Connections"), read = { items: [{ id: "exa" }], data: {}, unserved: null, others: false } as never;
+  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: {}, unserved: null, others: true } as never, true)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa")])
+    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, "host", "others", "others", null]);
 });
 
 test("what was read of her settings is on the page no more once the right to them is gone, though the page stays", async () => {

@@ -482,8 +482,8 @@ export const hans: Said = {
   "con.show": "显示已输入的内容",
   "con.hide": "隐藏已输入的内容",
   "con.try": "试用",
-  "con.fault.token": "令牌是一串没有空格的字符，请完整粘贴。",
-  "con.fault.key": "密钥是一串没有空格的字符，请完整粘贴。",
+  "con.fault.token": "令牌是一串没有空格的字符，至少 8 个。请完整粘贴。",
+  "con.fault.key": "密钥是一串没有空格的字符，至少 8 个。请完整粘贴。",
   "con.scan": "用手机关联 {name}",
   "con.scanNote": "请准备好装有她 {name} 的手机。这里会出现一个代码，要用手机扫描。",
   "con.scanGo": "显示代码",
@@ -911,4 +911,6 @@ export const hans: Said = {
   "rooms.waitsListAlone": "当 {platform} 的成员名单显示添加的人在里面时，她就会自行加入。",
   "rooms.waitsUnheard": "这个确认是有人在聊天室内说的一句话，但这个 Nora 还不能接收。在此之前，它会继续等待。",
   "step.room.next": "然后告诉 Nora 是哪个聊天室。",
+
+  "ways.others": "这些账户属于谁，以及她有哪些密钥，只有管理她账户和密钥的人才能看到。",
 };

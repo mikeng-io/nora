@@ -11,11 +11,11 @@ import { settle } from "../you/keyboard";
 import { AddGroup } from "./AddRoom";
 import { useChange } from "./change";
 import { Connect } from "./Connection";
-import { useConnections } from "./connected";
+import { useConnections, type Asking as Told } from "./connected";
 import { nameOfWay, whereKeys } from "./Connections";
 import type { PageName } from "./names";
 import { OwnAccount } from "./OwnAccount";
-import { onIt, type useSetup } from "./pages";
+import { onIt } from "./pages";
 import { Choice, Head, Is, Stands } from "./parts";
 import { changes, whyNot } from "./registry";
 import { InRoom } from "./Room";
@@ -23,7 +23,6 @@ import { SettingRow } from "./Setting";
 import { ifTheirs } from "./steady";
 import { p, pn } from "./words";
 
-type Told = Pick<ReturnType<typeof useSetup>, "setup" | "error">;
 const addressOf = (id: Step["id"]) => `/panel/set-up/${id}`;
 /** How often it is looked whether one is done that is done elsewhere: in a chat, or by Nora. */
 const LOOKS_MS = 5_000;
@@ -96,13 +95,13 @@ function Doing({ step: { id, state }, told, places, account }: { step: Step; tol
 const ToYou = () => <p><Link to="/you" search={{ view: "control" }} data-slot="button" className={cn(buttonVariants())}>{p("step.toYou")}<ArrowRight className="i" aria-hidden="true" /></Link></p>;
 
 /** Which of several services, where there is a choice, and then what that one takes. */
-function One({ all, every, label }: { all: Connection[]; every: Connection[]; label: string }) {
+function One({ all, every, everything, label }: { all: Connection[]; every: Connection[]; everything: boolean; label: string }) {
   const [id, setId] = useState<string | null>(null), way = all.find((c) => c.id === id) ?? all.find((c) => c.trying) ?? all.find((c) => c.credential) ?? all[0];
   if (!way) return <p className="soft">{p("con.doneAtHost")}</p>;
   return (
     <>
       {all.length > 1 && <Choice label={label} named value={way.id} onChoose={setId} items={all.map((c) => ({ value: c.id, label: nameOfWay(c) }))} />}
-      <Connect key={way.id} way={way} all={every} />
+      <Connect key={way.id} way={way} all={every} everything={everything} />
     </>
   );
 }
@@ -115,7 +114,7 @@ function Model({ told }: { told: Told }) {
   return (
     <>
       {!!ready.length && <ul className="cp-sets">{ready.map((c) => <li key={c.id} className="cp-have"><b>{nameOfWay(c)}</b><Stands state={c.state} /></li>)}</ul>}
-      {(!ready.length || more) && <One all={models.filter((c) => !c.credential)} every={items} label={p("step.model.provider")} />}
+      {(!ready.length || more) && <One all={models.filter((c) => !c.credential)} every={items} everything={told.everything} label={p("step.model.provider")} />}
       {!!ready.length && !more && models.length > ready.length && <div className="cp-another"><Button variant="link" size="sm" onClick={() => setMore(true)}>{p("step.model.another")}</Button></div>}
       {!!ready.length && <><h3>{p("step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} keyAt={whereKeys(ways, true)} {...(s.id === "llm.provider" && { keyOf })} />)}</ul></>}
     </>
@@ -124,7 +123,7 @@ function Model({ told }: { told: Told }) {
 
 function Account({ told }: { told: Told }) {
   const { items } = useConnections(told);
-  return <One all={items.filter((c) => c.kind === "chat" && c.way !== "host")} every={items} label={p("step.account.which")} />;
+  return <One all={items.filter((c) => c.kind === "chat" && c.way !== "host")} every={items} everything={told.everything} label={p("step.account.which")} />;
 }
 
 /** Said from inside, so that nobody has to look for the id of a group. */

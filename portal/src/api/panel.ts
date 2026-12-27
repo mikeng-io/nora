@@ -26,76 +26,42 @@ export type UnsetSetting = Omit<Schemas["setting_operations.unset_setting"], "id
 /** What comes back of either: why nothing was changed, the settings that is about, the rule they break and what is set now. */
 export type SettingChanged = Partial<Pick<Schemas["SettingOperationItem"], "reason" | "names" | "rule" | "current">>;
 
-/* ───── connections: management/connections and its operations of feat/connections at 60ec3ca846, for manage credentials ───── */
+/* ───── connections, for manage credentials ───── */
 
-/** How one stands, as docs/design/system/connections.md names it. `partly` and `not_working` are told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last two are the page's own, by `used` (panel/connected.ts): her settings use one that she has no key for, and nothing uses one yet that she has a key for. */
-export type Standing = "not_set_up" | "waiting" | "connecting" | "connected" | "needs_you" | "paused" | "unknown" | "partly" | "not_working" | "no_key" | "unused";
+/** One outside service as Nora tells it. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
+type Served = Schemas["OutsideConnection"];
+/** How one stands. `partly` and `not_working` are told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last two are the page's own, by `used` (panel/connected.ts): her settings use one that she has no key for, and nothing uses one yet that she has a key for, of which it is only known that it was not turned away. */
+export type Standing = Served["state"] | "partly" | "not_working" | "no_key" | "unused";
 /** What can be done with one now. */
-export type Offer = "connect" | "replace" | "pause" | "resume" | "disconnect";
+export type Offer = Served["offers"][number];
 /** PROPOSED: what a service must still allow, which only a person at the service can: `invite`, she is in no server or group yet; `messages`, she may not read what is written; `members`, she may not see who is there. */
 export type Lack = { what: "invite" | "messages" | "members"; /** Where that is done, at the service's own address. */ url: string | null };
-/** One outside service that she uses or could use, of those the release knows. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
-export type Connection = {
-  /** The service: `telegram`, or `models.` and a provider by its name in the settings. */
-  id: string;
-  /** What she uses it for. PROPOSED: `posts`, for docs/design/social/threads.md. */
-  kind: "chat" | "models" | "search" | "maps" | "positions" | "posts";
-  /** What the service is called. Of a chat platform the page has its own word. */
-  name: string;
-  /** How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host. */
-  way: "paste" | "scan" | "sign_in" | "host";
-  /** What is pasted, by the names it is kept under, such as `token` or `key`. Empty for every other way. */
-  asks: string[];
-  /** The account by the name the service gives it: a handle, or a phone by its last four digits. Null where it has none or it is not known. */
-  account: string | null;
-  /** Whether it is known which account it was, also after it was disconnected, so that only that one is taken back here. */
-  bound: boolean;
-  state: Standing;
-  /** Since when it stands so. */
-  since: string | null;
-  /** When somebody but Nora last wrote in a group there, never in private. Null for none, and for what is no chat. */
-  last_written_at: string | null;
-  /** That there is a credential, since when and by whom. Null while there is none; both are null where the host's file holds it. */
-  credential: { since: string | null; by: Person | null } | null;
-  /** Whether her settings have her use it now. One that is not used can be given a key first and then be chosen. A key of a model provider that nothing uses is only known not to have been turned away. */
-  used: boolean;
-  /** Whether the host's file holds the credential. It works, and is changed there. */
-  at_host: boolean;
-  /** What the one who asks may do with it now. Nothing for what this Nora can't do yet, so no control stands without an effect. The first account of a chat platform is offered only to whoever holds every management action. */
-  offers: Offer[];
-  /** The operation that is making it now, whoever asked for it. */
-  trying: string | null;
-  /** Another value for each change, which an operation names back. */
-  revision: string;
-  lacks?: Lack[];
-};
+/** One of them as its pages take it. PROPOSED: `posts`, for docs/design/social/threads.md, and `lacks`. */
+export type Connection = Omit<Served, "kind" | "state"> & { kind: Served["kind"] | "posts"; state: Standing; lacks?: Lack[] };
 
-/** Gives what the service asks for, for the first time or in place of what is there, which works on until the new one worked. `values` are the credentials by the names in `asks`, each one word: they are in no answer, no record and no log. */
-export type GiveCredential = { kind: "give_credential"; subject: string; values: Record<string, string>; revision: string };
+/** Gives what the service asks for, for the first time or in place of what is there, which works on until the new one worked. `values` are the credentials by the names in `asks`: they are in no answer, no record and no log. */
+export type GiveCredential = Omit<Schemas["connection_operations.give_credential"], "id">;
+/** How short and how long one of them may be, as the contract has it. */
+export const VALUE = { least: 8, most: 3_000 };
 /** PROPOSED: has the platform's code shown for a phone to scan, as `relink` does for WhatsApp, which this takes the place of. `key` is the public half of a key pair that the browser made. */
 export type LinkAccount = { kind: "link_account"; subject: string; key: string; revision: string };
 /** PROPOSED: begins a sign-in at the provider. The answer has the address to go to, and the provider sends the browser back to `/panel/connections/{subject}`. */
 export type SignInThere = { kind: "sign_in_there"; subject: string; revision: string };
 /** Says that `account`, as the page showed it, is meant. Only then a first account counts. `trying` is the operation that brought it. */
-export type AcceptAccount = { kind: "accept_account"; subject: string; trying: string; account: string };
+export type AcceptAccount = Omit<Schemas["connection_operations.accept_account"], "id">;
 /** Leaves what is under way. What was given for it is removed, and what worked before was never interrupted. */
-export type LeaveConnecting = { kind: "leave_connecting"; subject: string; trying: string };
+export type LeaveConnecting = Omit<Schemas["connection_operations.leave_connecting"], "id">;
 /** Stops one that keeps its account and its credential, or goes on with it. */
-export type PauseConnection = { kind: "pause_connection" | "resume_connection"; subject: string; revision: string };
+export type PauseConnection = Omit<Schemas["connection_operations.pause_connection"] | Schemas["connection_operations.resume_connection"], "id">;
 /** Ends one and removes what she is known by there. Which account it was stays known. */
-export type Disconnect = { kind: "disconnect"; subject: string; revision: string };
-export const REFUSALS = ["turned_away", "other_account", "no_answer", "waiting", "lapsed", "left", "failed", "stale_revision", "not_allowed", "at_host", "not_connected", "not_offered", "no_such_attempt"] as const;
-/** How what was asked of a connection stands: the answer to each of these, and what `GET management/operations/{id}` tells of it. She does all of them a moment later, so each begins as `pending`. */
-export type Connecting = {
-  id: string; subject: string;
-  /** `complete`: it is in use, or done. `rejected`: what was given is removed, and what worked before works on. */
-  outcome: "complete" | "pending" | "rejected";
-  /** While it goes on. `asked`: she has it. `trying`: the service is asked. `answered`: it said whose account it is, and somebody has to say that this one is meant. PROPOSED, for a scan and a sign-in: `away`, somebody is to sign in at `url`; `showing`, a code to scan is in `sealed`; `joining`, it was scanned. */
-  state: "asked" | "trying" | "answered" | "away" | "showing" | "joining" | null;
-  /** `turned_away`: the service does not take it. `other_account`: it belongs to another account than before. `waiting`: another one is being tried. `lapsed`: nobody went on for ten minutes. `not_allowed`: a first account takes every management action. */
-  reason: (typeof REFUSALS)[number] | null;
+export type Disconnect = Omit<Schemas["connection_operations.disconnect"], "id">;
+/** How what was asked of a connection stands: the answer to each of these, and what `GET management/operations/{id}` tells of it. She does all of them a moment later, so each begins as `pending`. PROPOSED, for a scan and a sign-in: `away`, somebody is to sign in at `url`; `showing`, a code to scan is in `sealed`; `joining`, it was scanned. */
+export type Connecting = Pick<Schemas["ConnectionChange"], "id" | "subject"> & {
+  outcome: Extract<Schemas["ConnectionChange"]["outcome"], "complete" | "pending" | "rejected">;
+  state: Schemas["ConnectionChange"]["state"] | "away" | "showing" | "joining";
+  reason: Schemas["ConnectionChange"]["reason"];
   /** Whose it is, once the service said so. Of a service that names nobody it stays null, and nothing is asked. */
-  account: string | null;
+  account: Schemas["ConnectionChange"]["account"];
   /** The code for the browser that asked alone, as `RelinkItem` has it. */
   sealed?: string | null;
   /** Where to sign in, at the provider's own address. */
@@ -325,7 +291,7 @@ async function counts(days: Length) {
 
 /** Kept under what is managed, so that whatever makes that stale makes these so too. */
 export const panel = {
-  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => ask((s): Whole<Connection> => s.connections()), refetchInterval: 60_000 }),
+  connections: queryOptions({ queryKey: ["managed", "panel", "connections"], queryFn: () => read(api.GET("/v1/management/connections")) as Promise<Read<Whole<Connection>>>, refetchInterval: 60_000 }),
   // Nothing tells the page of a change, so it is asked again whenever somebody comes to it.
   settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => read(api.GET("/v1/management/settings")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),

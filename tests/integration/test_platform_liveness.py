@@ -291,10 +291,11 @@ async def test_platform_state_gauge_is_one_hot_and_follows_promotion():
                 out.setdefault(d["platform"], {})[d["state"]] = value
         return out
 
-    expected_off = {"live": 0.0, "degraded": 0.0, "disabled": 1.0}
+    expected_off = {"live": 0.0, "degraded": 0.0, "not_set_up": 0.0, "disabled": 1.0}
     assert states() == {
         "signal": expected_off, "discord": expected_off, "whatsapp": expected_off,
         "instagram": expected_off,
-        "telegram": {"live": 0.0, "degraded": 1.0, "disabled": 0.0}}
+        "telegram": {"live": 0.0, "degraded": 1.0, "not_set_up": 0.0, "disabled": 0.0}}
     await registry.recover("telegram", sleep=_no_wait)
-    assert states()["telegram"] == {"live": 1.0, "degraded": 0.0, "disabled": 0.0}
+    assert states()["telegram"] == {
+        "live": 1.0, "degraded": 0.0, "not_set_up": 0.0, "disabled": 0.0}

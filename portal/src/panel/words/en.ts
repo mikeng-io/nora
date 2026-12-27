@@ -481,8 +481,8 @@ export const en = {
   "con.show": "Show what is typed",
   "con.hide": "Hide what is typed",
   "con.try": "Try it",
-  "con.fault.token": "A token is one word, without a space. Paste all of it.",
-  "con.fault.key": "A key is one word, without a space. Paste all of it.",
+  "con.fault.token": "A token is one word of at least 8 characters, without a space. Paste all of it.",
+  "con.fault.key": "A key is one word of at least 8 characters, without a space. Paste all of it.",
   "con.scan": "Link {name} with a phone",
   "con.scanNote": "Have the phone with her {name} at hand. A code appears here that it has to scan.",
   "con.scanGo": "Show the code",
@@ -910,4 +910,6 @@ export const en = {
   "rooms.waitsListAlone": "She takes part by herself once the member list of {platform} shows whoever added it.",
   "rooms.waitsUnheard": "The sign is a sentence that somebody says in the room, and this Nora can't take it yet. Until she can, it goes on waiting.",
   "step.room.next": "Then tell Nora which room it is.",
+
+  "ways.others": "Whose accounts these are, and which keys she has, is told only to whoever manages her accounts and keys.",
 };

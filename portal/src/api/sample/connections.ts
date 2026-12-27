@@ -1,4 +1,5 @@
 // The outside services of the sample's Nora. Every account, key and address here is invented, and what is typed into a field is looked at and forgotten.
+import { holdsEverything } from "../../manage/access";
 import { attempt } from "../../shell/store";
 import { befalls } from "../demo";
 import type { AcceptAccount, Connecting, Connection, Disconnect, GiveCredential, LeaveConnecting, LinkAccount, Offer, PauseConnection, SignInThere, Standing } from "../panel";
@@ -33,9 +34,8 @@ const BASE: () => Told[] = () => {
 };
 /** What was made of one while the page is open, and how often it was changed. */
 const changed = new Map<string, Partial<Told>>(), times = new Map<string, number>();
-/** The management actions that stand on the instance, all of which a first account asks for. */
-const EVERY = ["manage_members", "manage_grants", "delegate", "manage_settings", "manage_credentials"] as const;
-const holdsAll = () => { const held = standing.places().find((p) => p.kind === "instance")?.actions ?? []; return EVERY.every((a) => held.includes(a)); };
+/** Whether they hold all that may be given on the instance, which a first account asks for. */
+const holdsAll = () => holdsEverything(standing.places());
 
 /* how one is made */
 

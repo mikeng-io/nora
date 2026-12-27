@@ -209,15 +209,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         )
         for name in ("append_revision", "revision_chain", "successor")
     },
-    **{
-        ("credentials.py", name): _Pin(
-            "deferred_consumer",
-            "The custody of outside credentials is built before its callers: the door's operation, "
-            "the main process's hand-over to a bridge and the host's change of the master key.",
-        )
-        for name in ("give_credential", "open_credential", "relock_credentials",
-                     "remove_credential", "replace_credential")
-    },
     ("lessons.py", "lessons"): _Pin(
         "operator_script",
         "The unit state dump `scripts/cognition_loop/state.py` reads the "
@@ -360,7 +351,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "lessons.py", "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
-        "changes.py", "credentials.py", "decision_log.py", "documents.py",
+        "changes.py", "connections.py", "credentials.py", "decision_log.py", "documents.py",
         "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memory_embed.py",

@@ -6,7 +6,7 @@ import { Button } from "@portal/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@portal/ui/input-group";
 import { begin, lookAt, type Begins } from "../api/change";
 import { SignedOut } from "../api/client";
-import type { Connecting, Connection as Way, Lack } from "../api/panel";
+import { VALUE, type Connecting, type Connection as Way, type Lack } from "../api/panel";
 import { leaving } from "../gate/Provider";
 import { parts } from "../i18n";
 import { Code, LinkAgain } from "../manage/LinkAgain";
@@ -29,14 +29,14 @@ import { p } from "./words";
 /** One connection at its own address: how it stands, and whatever can be done with it. */
 export function Connection({ told, id }: { told: Parameters<typeof useConnections>[0]; id: string }) {
   const read = useConnections(told), way = read.items.find((c) => c.id === id);
-  if (way) return <One key={id} way={way} all={read.items} />;
+  if (way) return <One key={id} way={way} all={read.items} everything={told.everything} others={read.others} />;
   return <><Back /><Head title={p("page.connections")} /><Held read={read} what={p("read.connections")} many={3}>{() => <p className="soft">{p("con.unknown")}</p>}</Held></>;
 }
 const Back = () => <Link to={"/panel/connections" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.connections")}</Link>;
 
 /** One that this page asked for. `key`: what opens its code, held by this page alone. */
 type Own = { id: string; key?: CryptoKey; /** Where she would have somebody sign in, which no browser should open. */ unsafe?: string };
-function One({ way, all }: { way: Way; all: Way[] }) {
+function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
   const { state, kind, account, since, last_written_at: last } = way;
   const facts: [string, ReactNode][] = [
     [p("ways.since"), since && clock(since)], [p("ways.account"), account ?? (way.bound ? p("con.bound") : null)], [p(way.asks[0] === "token" ? "con.token" : "ways.key"), givenAs(way)], [p("ways.wrote"), kind === "chat" && last && age(last)],
@@ -46,20 +46,22 @@ function One({ way, all }: { way: Way; all: Way[] }) {
       <Back />
       <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><h1>{nameOfWay(way)}</h1><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
       <div className="cp-one-way">
-        <Connect way={way} all={all} />
+        <Connect way={way} all={all} {...asks} />
         {(facts.some(([, is]) => is) || kind === "chat") && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && <p className="small soft">{p("ways.private")}</p>}</aside>}
       </div>
     </>
   );
 }
 
+/** Of who asks: whether they hold every management action, which a first account asks for, and whether her accounts and keys are somebody else's to look after. */
+type Asks = { everything: boolean; others?: boolean };
 /** Makes one, follows how that goes, and does whatever else can be done with it. */
-export function Connect({ way, all }: { way: Way; all: Way[] }) {
+export function Connect({ way, all, everything, others = false }: { way: Way; all: Way[] } & Asks) {
   const { offers, state, at_host: atHost, kind, lacks = [] } = way, name = nameOfWay(way);
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== said?.id) setSeen(way.trying);
-  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), /* The list still tells of the one that has ended here, and offers nothing for as long. */ behind = !!said && way.trying === said.id, begins = !trying && gives && (wants || giving);
+  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), /* The list still tells of the one that has ended here, and offers nothing for as long. */ behind = !!said && way.trying === said.id, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && way.id === "whatsapp" && !gives && state !== "not_set_up";
   const ended = (how: Connecting) => { setSaid(how); setOwn(null); setSeen(null); setGiving(how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
@@ -72,9 +74,9 @@ export function Connect({ way, all }: { way: Way; all: Way[] }) {
       {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
       {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
-      {!trying && way.id === "whatsapp" && !gives && <LinkAgain out={state === "needs_you"} />}
+      {again && <LinkAgain out={state === "needs_you"} />}
       {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
-      {!offers.length && !trying && !behind && <p className="soft">{p(atHost ? "con.heldAtHost" : wants && gives === undefined && way.way !== "host" && kind === "chat" && !way.bound ? "con.everyAction" : "con.doneAtHost")}</p>}
+      {!offers.length && !trying && !behind && (!again || others) && <p className="soft">{p(others ? "ways.others" : atHost && way.way !== "scan" ? "con.heldAtHost" : wants && way.way !== "host" && kind === "chat" && !way.bound && !everything ? "con.everyAction" : "con.doneAtHost")}</p>}
       {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}
     </div>
   );
@@ -133,7 +135,7 @@ function Give({ way, onLeave, ...on }: Beginning) {
   useEffect(() => { if (onLeave) fields()[0]?.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const give = async (e: FormEvent) => {
     e.preventDefault();
-    const each = fields().map((f) => [f.name, f.value.trim()] as const), bad = each.findIndex(([, v]) => !/^[!-~]{1,3000}$/.test(v));
+    const each = fields().map((f) => [f.name, f.value.trim()] as const), bad = each.findIndex(([, v]) => v.length < VALUE.least || v.length > VALUE.most || !/^[!-~]*$/.test(v));
     setFault(bad >= 0);
     if (bad >= 0) return fields()[bad]!.focus();
     const came = await go({ kind: "give_credential", subject: id, values: Object.fromEntries(each), revision });

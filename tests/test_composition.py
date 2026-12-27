@@ -246,16 +246,6 @@ async def test_the_nora_aipeer_id_is_reserved_and_no_human_may_hold_it(cfg):
         await build_dependencies(override_config(cfg, {"agent.name": "miles"}))
 
 
-async def test_no_enabled_platform_refuses_to_start(cfg):
-    """`platforms.signal.enabled = false` is honoured
-    (nora.platform.registry.AdapterRegistry): SignalAdapter does not start. With no
-    platform enabled there is nothing for the engagement pipeline to send through, so this
-    is a startup failure, not a degraded start."""
-    disabled = override_config(cfg, {"platforms.signal.enabled": False})
-    with pytest.raises(StartupError, match="no platform adapter is enabled"):
-        await build_dependencies(disabled)
-
-
 def test_build_dependencies_never_wires_the_real_database(cfg, tmp_path, clean_pg_url):
     """A fixture that forgot to point the store at a throwaway database would wire a real
     SqlRecordStore against production. The store's URL comes from DATABASE_URL, which

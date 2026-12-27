@@ -24,8 +24,8 @@ from nora.domain.credentials import (
     SecretValue,
 )
 from nora.infra.credentials import (
-    FileLockingKey,
     FileMasterKey,
+    PublicHalf,
     make_master_key,
     open_sealed,
     relock,
@@ -36,10 +36,10 @@ VALUE = "planted-token-7f3a91"
 PLACE = CredentialPlace("nora", "telegram", "bot-token", "operation-1")
 
 
-def _keys(directory: Path, name: str = "master") -> tuple[Path, Path]:
-    paths = directory / f"{name}.pem", directory / f"{name}.pub.pem"
-    make_master_key(*paths)
-    return paths
+def _keys(directory: Path, name: str = "master") -> tuple[Path, str]:
+    """The file of a new master key, and its public half as the settings hold it."""
+    path = directory / f"{name}.pem"
+    return path, make_master_key(path).text
 
 
 @pytest.fixture
@@ -49,7 +49,7 @@ def master(tmp_path: Path) -> FileMasterKey:
 
 async def test_what_the_public_half_sealed_opens_with_the_master_key(tmp_path: Path) -> None:
     private, public = _keys(tmp_path)
-    sealed = seal(SecretValue(VALUE), PLACE, FileLockingKey.read(public))
+    sealed = seal(SecretValue(VALUE), PLACE, PublicHalf.parse(public))
     assert VALUE.encode() not in sealed.sealed_value + sealed.key.sealed_data_key
     assert (await open_sealed(sealed, PLACE, FileMasterKey.read(private))).reveal() == VALUE
 
@@ -129,7 +129,7 @@ def test_a_master_key_that_others_may_touch_is_refused(tmp_path: Path, mode: int
 
 
 def test_a_missing_or_unfit_key_file_is_refused_without_its_content(tmp_path: Path) -> None:
-    private, public = _keys(tmp_path)
+    private, _ = _keys(tmp_path)
     other_kind = tmp_path / "p256.pem"
     other_kind.touch(0o600)
     other_kind.write_bytes(ec.generate_private_key(ec.SECP256R1()).private_bytes(
@@ -137,34 +137,33 @@ def test_a_missing_or_unfit_key_file_is_refused_without_its_content(tmp_path: Pa
     unreadable = tmp_path / "text.pem"
     unreadable.touch(0o600)
     unreadable.write_text(VALUE)
-    for path in (tmp_path / "none", other_kind, unreadable, public):
-        if path == public:
-            path.chmod(0o600)
+    for path in (tmp_path / "none", other_kind, unreadable):
         with pytest.raises(MasterKeyError) as refused:
             FileMasterKey.read(path)
         assert VALUE not in str(refused.value)
-    # The door cannot be handed the master key by mistake: it takes a public half only.
-    with pytest.raises(MasterKeyError):
-        FileLockingKey.read(private)
+    # Anything else in the settings is refused, and the master key itself is not repeated.
+    for text in ("", "no base64!", "c2hvcnQ=", private.read_text()):
+        with pytest.raises(MasterKeyError) as refused:
+            PublicHalf.parse(text)
+        assert str(refused.value) == "the public half of the master key is not one"
 
 
 def test_making_a_key_never_replaces_one(tmp_path: Path) -> None:
-    private, public = _keys(tmp_path)
+    private, _ = _keys(tmp_path)
     before = private.read_bytes()
-    assert private.stat().st_mode & 0o777 == 0o600
-    for paths in ((private, tmp_path / "new.pub"), (tmp_path / "new", public)):
-        with pytest.raises(FileExistsError):
-            make_master_key(*paths)
-    assert private.read_bytes() == before and not (tmp_path / "new").exists()
+    with pytest.raises(FileExistsError):
+        make_master_key(private)
+    assert private.read_bytes() == before
 
 
-def test_the_public_half_is_readable_whatever_the_umask(tmp_path: Path) -> None:
-    before = os.umask(0o077)
+def test_the_master_key_is_its_owners_alone_whatever_the_umask(tmp_path: Path) -> None:
+    before = os.umask(0)
     try:
         private, public = _keys(tmp_path)
     finally:
         os.umask(before)
-    assert (private.stat().st_mode & 0o777, public.stat().st_mode & 0o777) == (0o600, 0o644)
+    assert private.stat().st_mode & 0o777 == 0o600
+    assert FileMasterKey.read(private).public_half.text == public
 
 
 def test_a_value_never_shows_itself() -> None:

@@ -14,6 +14,7 @@ from typing import Any
 from aiohttp import web
 
 from nora.domain.api import PartState
+from nora.domain.platform_state import NOT_SET_UP
 
 
 @dataclass(frozen=True)
@@ -305,7 +306,9 @@ def build_health_app(
         platforms = {measured.name: _platform_entry(measured)
                      for measured in measurement.platforms}
         # A platform that is away stays its own trouble (docs/design/platform/liveness.md).
-        healthy = any(measured.live for measured in measurement.platforms)
+        # One that is not set up is not away: with none set up there is nobody to be away from.
+        set_up = [m for m in measurement.platforms if m.registry_state != NOT_SET_UP]
+        healthy = not set_up or any(m.live for m in set_up)
         if measurement.store.reachable:
             store_body: dict[str, Any] = {"reachable": True, "rows": measurement.store.rows}
         else:

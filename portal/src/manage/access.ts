@@ -100,6 +100,8 @@ const OF_INSTANCE = ["manage_settings", "manage_credentials"] as const satisfies
 export const keepsOn = ({ kind }: Pick<Place, "kind">, rooms: boolean): Action[] => ["manage_members", "manage_grants", ...(rooms ? [ROOMS] : []), ...(kind === "instance" ? OF_INSTANCE : []), "delegate"];
 /** Whether Nora knows the action over rooms: she names it wherever the one who asks holds it. */
 export const knowsRooms = (places: Place[]) => places.some(managesRooms);
+/** Whether the one who asks holds all of them on the instance. */
+export const holdsEverything = (places: Place[]) => { const top = places.find((p) => p.kind === "instance"); return !!top && keepsOn(top, knowsRooms(places)).every((action) => (top.actions as Action[]).includes(action)); };
 const holds = (all: Statement[], action: Action) => !!states(all, action) && !states(all, action, "deny");
 /** Whether somebody was given to look after a place, there or for all of what it is in. */
 export function looksAfter(stands: Stands, who: Who, places: Place[], place: Place) {

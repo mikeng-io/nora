@@ -8,6 +8,8 @@ import logging
 import math
 from typing import Any
 
+from nora.domain.connections import NoOutsideKeyError, OutsideKey, key_now
+
 from ._http import POST_FAILED, post_json
 from ._shared import (
     UNAVAILABLE_FETCH,
@@ -29,7 +31,7 @@ class TavilySearchProvider:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: OutsideKey,
         url: str = TAVILY_SEARCH_URL,
         max_results: int = 5,
         search_depth: str = "basic",
@@ -55,6 +57,8 @@ class TavilySearchProvider:
         """Return bounded ranked snippets. Only a successful empty search establishes no matches."""
         try:
             return await self._search(query)
+        except NoOutsideKeyError:
+            return dict(UNAVAILABLE_SEARCH)
         except Exception:
             # Preserve the turn by reporting unexpected search errors as unavailable.
             log.exception("tavily search failed")
@@ -70,7 +74,7 @@ class TavilySearchProvider:
         }
         payload: Any = await post_json(
             self._url, body,
-            headers={"Authorization": f"Bearer {self._api_key}"},
+            headers={"Authorization": f"Bearer {await key_now(self._api_key)}"},
             timeout_seconds=self._timeout_seconds, log=log, label="tavily",
         )
         if payload is POST_FAILED:
@@ -115,6 +119,8 @@ class TavilySearchProvider:
         """
         try:
             return await self._fetch(url, max_chars)
+        except NoOutsideKeyError:
+            return dict(UNAVAILABLE_FETCH)
         except Exception:
             # Preserve the turn by reporting unexpected extraction errors as unavailable.
             log.exception("tavily extract failed")
@@ -129,7 +135,7 @@ class TavilySearchProvider:
         }
         payload: Any = await post_json(
             self._extract_url, body,
-            headers={"Authorization": f"Bearer {self._api_key}"},
+            headers={"Authorization": f"Bearer {await key_now(self._api_key)}"},
             timeout_seconds=self._timeout_seconds, log=log,
             label="tavily extract",
         )

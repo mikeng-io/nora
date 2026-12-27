@@ -24,8 +24,8 @@ export const addressOfWay = (id: string) => `/panel/connections/${id}`;
 /** Where she is given a key that she lacks: at an address here, on her own machine, or by whoever manages her accounts and keys. Null where that can't be told. */
 export type KeyAt = { to: string } | "host" | "others" | null;
 /** That, of one service or, with null, of whichever it is: only a connection that was read has a page. `may`: whether they are theirs to see. */
-export const whereKeys = ({ items, data, unserved }: ReturnType<typeof useConnections>, may: boolean) => (id: string | null): KeyAt =>
-  !may ? "others" : unserved ? "host" : !data ? null : id === null ? { to: "/panel/connections" } : items.some((c) => c.id === id) ? { to: addressOfWay(id) } : "host";
+export const whereKeys = ({ items, data, unserved, others }: ReturnType<typeof useConnections>, may: boolean) => (id: string | null): KeyAt =>
+  !may || others ? "others" : unserved ? "host" : !data ? null : id === null ? { to: "/panel/connections" } : items.some((c) => c.id === id) ? { to: addressOfWay(id) } : "host";
 
 /** What is wrong with one that needs somebody. */
 export const whyOut = ({ kind, state }: Pick<Connection, "kind" | "state">) => p(state === "waiting" ? "con.waits" : state === "no_key" ? "con.noKey" : kind === "chat" ? "ways.out" : "ways.refused");
@@ -35,9 +35,11 @@ export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Ic
 
 /** Since when there is a credential and who gave it, or how it is linked without one. */
 export function givenAs({ credential, state, way, at_host: atHost }: Connection): string | null {
+  // A phone that is linked is known to her bridge alone, which Nora tells as kept at the host too.
+  if (way === "scan") return state === "not_set_up" ? null : p("ways.byPhone");
   if (atHost) return p("con.atHost");
   if (credential?.since) return credential.by ? p("ways.keyed", { when: clock(credential.since), name: nameOf(credential.by) }) : p("ways.keyedOnly", { when: clock(credential.since) });
-  return way === "scan" && state !== "not_set_up" ? p("ways.byPhone") : null;
+  return null;
 }
 
 /** Every account and provider she uses, and how each stands. Each leads to where it is changed. */
@@ -55,9 +57,9 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
           {([["chat", here.filter((c) => c.kind === "chat")], ["provider", here.filter((c) => c.kind !== "chat")]] as const).map(([kind, all]) => all.length > 0 && (
             <section className="blk" key={kind}>
               <h2>{p(`ways.${kind}`)}</h2>
-              <ul className="cp-ways" data-kind={kind} data-short={!!read.unserved || undefined}>
-                <li className="cp-named"><span>{over("name")}</span>{!read.unserved && <><span aria-hidden="true">{p("ways.account")}</span><span aria-hidden="true">{p("ways.key")}</span></>}<span>{over("since")}</span>{kind === "chat" && <span>{over("wrote")}</span>}<span>{over("state")}</span></li>
-                {sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : p(`state.${c.state}`))).map((way) => <Way key={way.id} way={way} short={!!read.unserved} />)}
+              <ul className="cp-ways" data-kind={kind} data-short={read.short || undefined}>
+                <li className="cp-named"><span>{over("name")}</span>{!read.short && <><span aria-hidden="true">{p("ways.account")}</span><span aria-hidden="true">{p("ways.key")}</span></>}<span>{over("since")}</span>{kind === "chat" && <span>{over("wrote")}</span>}<span>{over("state")}</span></li>
+                {sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : p(`state.${c.state}`))).map((way) => <Way key={way.id} way={way} short={read.short} />)}
               </ul>
             </section>
           ))}
@@ -76,7 +78,7 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
         </>
       )}</Held>
       <ReadNotice error={read.unserved} what={p("read.connections")} />
-      <p className="infile small soft">{sentences([p("ways.private"), p("ways.kept")])}</p>
+      <p className="infile small soft">{sentences([...(read.others && read.short ? [p("ways.others")] : []), p("ways.private"), p("ways.kept")])}</p>
     </>
   );
 }

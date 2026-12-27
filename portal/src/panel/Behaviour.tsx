@@ -11,10 +11,9 @@ import { withProof } from "../shell/proof";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
-import { useConnections } from "./connected";
+import { useConnections, type Asking } from "./connected";
 import { addressOfWay, whereKeys } from "./Connections";
 import { Facts, Head } from "./parts";
-import type { useSetup } from "./pages";
 import { declared, SettingRow } from "./Setting";
 import { Finds } from "./sort";
 import { ifTheirs } from "./steady";
@@ -41,14 +40,14 @@ export function sides(groups: Group[]): [Group[], Group[]] {
 }
 
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `may`: whether her settings are for them to see, and `accounts`, whether her connections are. */
-export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; may: boolean; accounts: boolean }) {
+export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: string | undefined; may: boolean; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
   const read = ifTheirs(may, useQuery({ ...panel.settings, enabled: may })), layers = ifTheirs(may, useQuery({ ...panel.layers, enabled: may })), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
   const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
     const way = ways.items.find((c) => c.id === `models.${name}` || c.id === name);
-    if (!way) return accounts ? undefined : { how: "untold", at: null };
+    if (!way) return accounts && !ways.others ? undefined : { how: "untold", at: null };
     return !way.credential ? { how: "none", at: addressOfWay(way.id) } : way.state === "paused" ? { how: "paused", at: addressOfWay(way.id) } : undefined;
   };
   const area = (of: Setting["area"]): Group => {

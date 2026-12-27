@@ -54,6 +54,17 @@ type Store struct{ Dir string }
 // Path is the file `name` inside the session directory.
 func (s Store) Path(name string) string { return filepath.Join(s.Dir, name) }
 
+// HasCredential says whether a credential, or the paste one is made from, lies here. One that cannot
+// be looked at counts as there, so that the bridge says what is wrong with it.
+func (s Store) HasCredential() bool {
+	for _, name := range []string{"cookies.json", "cookies.curl"} {
+		if _, err := os.Stat(s.Path(name)); !errors.Is(err, os.ErrNotExist) {
+			return true
+		}
+	}
+	return false
+}
+
 // writeAtomic is write-to-temp-then-rename, and it is load-bearing for
 // cookies.json and state.json specifically: both are rewritten while the
 // bridge is live, and a truncated cookie file read at the next boot is

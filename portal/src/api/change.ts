@@ -1,4 +1,4 @@
-// Asks for what the control panel changes and no contract names yet (./panel.ts). Once one does, its operation goes by the generated types and leaves here.
+// Asks for what the control panel changes: what the contract names, by its generated types, and what it does not name yet (./panel.ts).
 import { acted, api, read, SignedOut } from "./client";
 import type { AddRoom, AddUnit, Asked, ChangeResource, Connecting, Effects, GiveCredential, LinkAccount, MoveResource, RemoveResource, RestoreResource, SignInThere } from "./panel";
 import type { Act } from "./proposed";

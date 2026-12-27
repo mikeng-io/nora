@@ -346,6 +346,7 @@ NOT_RESTORED: dict[str, str] = {
     "account_relink": "asked in the web app and carried out at once; no turn reads it",
     # A version kept here would outlive the credential somebody replaced or removed.
     "connection": "what the running Nora is connected to; a sandbox connects nothing",
+    "host_connection": "what the running host keeps; a sandbox connects nothing",
     "credential": "sealed credentials keep no history and are copied nowhere",
     "credential_event": "who did what to a live credential; no turn reads it",
     "feature_change": "switches of the web app's own pages; no turn reads one",

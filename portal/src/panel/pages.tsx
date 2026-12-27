@@ -5,6 +5,7 @@ import { Unserved } from "../api/client";
 import type { Place } from "../api/managed";
 import { panel } from "../api/panel";
 import { q } from "../api/queries";
+import { holdsEverything } from "../manage/access";
 import { Reaching } from "../shell/icons";
 import { PAGES, type PageName } from "./names";
 import { useSteady } from "./steady";
@@ -27,7 +28,7 @@ export const onIt = (places: Place[], action?: Place["actions"][number]) => plac
 /** How she is set up. It is asked for only by somebody of whom she might tell it, and then whether she does decides what they see. What was told before is nobody's once they may not ask any more. */
 export function useSetup(places: Place[]) {
   const asks = places.some((p) => (isInstance(p) || p.primary) && p.actions.length > 0), { data, error, isFetched, dataUpdatedAt } = useQuery({ ...q.setup, enabled: asks });
-  return { asks, isFetched, dataUpdatedAt, data: asks ? data : undefined, error: asks ? error : null, setup: (asks && data?.payload?.items[0]) || null };
+  return { asks, isFetched, dataUpdatedAt, /** Whether her accounts and keys are told to them, and whether a first account is theirs to choose. */ keys: onIt(places, "manage_credentials"), everything: holdsEverything(places), data: asks ? data : undefined, error: asks ? error : null, setup: (asks && data?.payload?.items[0]) || null };
 }
 
 /** What is read by the right to the settings: all of the panel but these two, so that a new one is not forgotten here. */

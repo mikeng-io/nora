@@ -482,8 +482,8 @@ export const hant: Said = {
   "con.show": "顯示已輸入的內容",
   "con.hide": "隱藏已輸入的內容",
   "con.try": "試用",
-  "con.fault.token": "token 是一串沒有空格的字元，請完整貼上。",
-  "con.fault.key": "密鑰是一串沒有空格的字元，請完整貼上。",
+  "con.fault.token": "token 是一串沒有空格的字元，至少 8 個。請完整貼上。",
+  "con.fault.key": "密鑰是一串沒有空格的字元，至少 8 個。請完整貼上。",
   "con.scan": "以手機連結 {name}",
   "con.scanNote": "請準備好裝有她 {name} 的手機。這裏會出現一個代碼，要用手機掃描。",
   "con.scanGo": "顯示代碼",
@@ -911,4 +911,6 @@ export const hant: Said = {
   "rooms.waitsListAlone": "當 {platform} 的成員名單顯示新增的人在裏面時，她就會自行加入。",
   "rooms.waitsUnheard": "這個確認是有人在聊天室內說的一句話，但這個 Nora 還未能接收。在此之前，它會繼續等待。",
   "step.room.next": "然後告訴 Nora 是哪個聊天室。",
+
+  "ways.others": "這些帳戶屬於誰，以及她有哪些密鑰，只有管理她帳戶和密鑰的人才能看到。",
 };

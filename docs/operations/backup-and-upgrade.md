@@ -29,6 +29,7 @@ the keys in the settings. Take it together, prove it, and restore it together.
 | `MEDIA_ENCRYPTION_KEY` | `secret.toml`, or wherever yours comes from | all encrypted media stays unreadable |
 | Kratos' cipher and Hydra's system secret and pairwise salt | the same | Ory's data cannot be decrypted; with another salt every person is a stranger to every app |
 | `state/` | the installation directory | Signal, WhatsApp and Instagram sign-ins, bridge journals, rotating logins |
+| `state/master-key`, with [`[custody]`](configuration.md#credentials-given-while-she-runs) | the installation directory; **not in this set**: keep a copy where the dumps are not | every credential given in the web app has to be given again |
 | `data/`, or your `NORA_DATA_HOST_ROOT` | the installation directory, or that path | Nora's local files |
 | audio controller (when Discord voice is installed) | `voice-sidecar:/var/lib/audio-controller` | which voice channels to return to |
 | social write state (when installed) | `nora-social-write:/app/data` | a halt is lifted, spent tokens and the day's count start again |
@@ -100,7 +101,7 @@ for f in .env config.toml identity.toml policy.toml secret.toml compose.d; do
   if [ -e "$RUNTIME/$f" ]; then settings+=("$f"); fi
 done
 tar -C "$RUNTIME" -cf "$BACKUP/settings.tar" "${settings[@]}"
-tar -C "$RUNTIME" -cf "$BACKUP/state.tar" state
+tar -C "$RUNTIME" --exclude='state/master-key*' -cf "$BACKUP/state.tar" state
 tar -C "$DATA" -cf "$BACKUP/data.tar" .
 for v in rustfs:/data voice-sidecar:/var/lib/audio-controller nora-social-write:/app/data; do
   if docker container inspect "${v%%:*}" > /dev/null 2>&1; then
@@ -111,7 +112,7 @@ docker ps -a --no-trunc --filter label=com.docker.compose.project=nora \
   --format '{{.Label "com.docker.compose.service"}} {{.Image}}' > "$BACKUP/images.txt"
 ```
 
-Copy `state/` whole. Single files out of `state/signal-cli/` can lose the Signal device registration.
+Copy `state/` whole but for the master key, which with a dump opens every credential in it. Single files out of `state/signal-cli/` can lose the Signal device registration.
 
 **4. Prove it.** Read every dump and archive to its end; `pg_restore --list` reads only the table of contents and
 passes a dump that was cut off. Then restore into a throwaway server.
@@ -259,7 +260,7 @@ set that in it again now, before anything starts.
 An older copy offers spent tokens again and can end the Signal, WhatsApp or image sign-in.
 
 ```bash
-find "$RUNTIME/state" -mindepth 1 -delete
+find "$RUNTIME/state" -mindepth 1 ! -name 'master-key*' -delete
 tar -C "$RUNTIME" -xf "$BACKUP/state.tar"
 ```
 

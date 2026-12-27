@@ -11,6 +11,7 @@ from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
 from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import names_in_rooms, recognition_erasers
+from nora.app.given_keys import OutsideCustody, outside_custody
 from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
@@ -70,6 +71,7 @@ def identity(
             metrics=metrics,
             policy_channels=channel_directory,
             strict_boot=strict_boot,  # the agent: a boot file that fails to read refuses start
+            platforms_on=any(platform.enabled for _, platform in cfg.platforms),
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise StartupError(f"identity/policy error: {exc}") from exc
@@ -334,6 +336,7 @@ class IdentityBackendWiring:
     managed: ManagedIdentityWiring
     access: Any
     persons_view: Any
+    custody: OutsideCustody | None = None
 
 
 async def identity_backend(
@@ -374,6 +377,7 @@ async def identity_backend(
         managed=managed,
         access=access,
         persons_view=access.persons_view(),
+        custody=await outside_custody(cfg, stores_database.engine),
     )
 
 
