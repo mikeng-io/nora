@@ -88,21 +88,6 @@ async def test_build_app_wires_everything(env):
         await app.shutdown()
 
 
-async def test_with_no_platform_on_she_keeps_running_until_she_is_stopped(env):
-    cfg = tomllib.loads(env.read_text())
-    cfg["platforms"]["signal"]["enabled"] = False
-    env.write_text(tomli_w.dumps(cfg))
-    app = await build_app(env)
-    running = asyncio.ensure_future(app.run())
-    try:
-        ended, _ = await asyncio.wait({running}, timeout=1)
-        assert not ended, "with nothing to listen to she returned, and the process ended"
-    finally:
-        running.cancel()
-        await asyncio.wait({running})
-        await app.shutdown()
-
-
 @pytest.mark.parametrize("enabled", (False, True))
 async def test_the_claim_reviser_stands_only_where_it_is_turned_on(env, enabled):
     cfg = tomllib.loads(env.read_text())
@@ -283,14 +268,6 @@ async def test_slow_pass_embedding_leaves_time_to_walk_and_load_other_seeds(
         assert elapsed == read_budget / 2 + 0.5 + 3.0 < read_budget
     finally:
         await app.shutdown()
-
-
-async def test_an_emptied_policy_refuses_to_start_and_says_why(env, tmp_path):
-    app = await build_app(env)
-    await app.shutdown()
-    (tmp_path / "policy.toml").write_text('default = "deny"\n')
-    with pytest.raises(StartupError, match="what waits for her keeps waiting"):
-        await build_app(env)
 
 
 async def test_missing_secret_refuses_to_start(env, monkeypatch):

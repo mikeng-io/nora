@@ -264,6 +264,17 @@ def _allow_the_old_web_app_to_leave(old_model, old_services):
         old_services.remove("app")
 
 
+def _allow_no_bridge_to_hold_nora_back(before, after):
+    """She starts after the bridges replaced with her; one that stays ill never holds her."""
+    well = {"condition": "service_healthy", "required": False}
+    for name in ("discord-bridge", "whatsapp-bridge", "instagram-bridge"):
+        if name not in before:
+            assert after.pop(name) == well
+    if before["signal-bridge"]["required"]:
+        assert after["signal-bridge"] == well
+        before["signal-bridge"]["required"] = False
+
+
 def _allow_the_page_scraper(new_model):
     """Its services, its networks and the gateway's leg into them."""
     for section in ("services", "networks", "volumes"):
@@ -372,16 +383,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         assert after["healthcheck"]["test"] == [
             "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18081/ready"]
         before["healthcheck"]["test"] = after["healthcheck"]["test"]
-    # Nora starts after the bridges that are replaced with her; one that stays ill never holds her.
-    for name in ("discord-bridge", "whatsapp-bridge", "instagram-bridge"):
-        if name not in old_nora["depends_on"]:
-            assert new_nora["depends_on"].pop(name) == {
-                "condition": "service_healthy", "required": False}
-    # Signal's too, since a bridge without an account waits like any other.
-    if old_nora["depends_on"]["signal-bridge"]["required"]:
-        assert new_nora["depends_on"]["signal-bridge"] == {
-            "condition": "service_healthy", "required": False}
-        old_nora["depends_on"]["signal-bridge"]["required"] = False
+    _allow_no_bridge_to_hold_nora_back(old_nora["depends_on"], new_nora["depends_on"])
     if "VOICE_WAKE_CREDENTIAL" not in old_model["services"]["voice-wake"]["environment"]:
         # The voice contract: a credential for each caller, empty until set, and new addresses.
         for name, gone, come in (
