@@ -79,17 +79,22 @@ An identity made with the [set-up link](../system/connections.md#set-up-from-not
 account. Its first is **claimed**, not linked, because there is no second holder to ask:
 
 1. In the portal, with their passkey, the person says that they are about to write to Nora.
-2. They send her `!!!link` in private from their account, and she answers there with a code.
-3. They type the code in the portal. The page shows which account it came from, by platform and name, and
-   they confirm with their passkey.
+2. They send her `!!!link` in private from their account, and she answers there with a code
+   and whose sign-in it would add the chat to.
+3. They type the code in the portal. The page shows which account it came from, by platform, name and the last
+   digits of a number, and says to type only a code read in one's own chat. They confirm with their passkey.
+4. She says in the chat that it is done, and how it is undone from there.
 
 - **It proves both ends.** Only whoever reads that private chat has the code, and only whoever holds the passkey can
   use it. It needs no sign-in at the platform, so it works wherever Nora is written to in private.
-- **Only for an identity that never held an account.** The second is linked like anybody's. Only one that holds a
+- **Only for an identity that holds no account now.** The second is linked like anybody's. Only one that holds a
   management action can wait for its first.
 - **The account must be nobody's yet.** One that was registered [by itself](registration.md) and never signed in, linked or
-  was allowed more than its member list gave counts as nobody's, and what it said stays its own. Any other is refused, and is a link with
+  was allowed more than its member list gave counts as nobody's, and what it said stays its own. One that is suspended,
+  denied something or said no to something does not. Any other is refused, and is a link with
   both approvals.
+- **A code given while somebody waits claims and does nothing else**, and a link code never claims.
+- **All of it is checked again when it is confirmed**, and a few wrong codes end the wait.
 - **She answers strangers only while somebody waits**, for some minutes. The code is as short-lived and used once as
   any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
 - It is recorded as the person's act. The other holders of a management action are told.
@@ -132,7 +137,8 @@ same link service that a private chat uses.
 ## Proof differs by platform, the contract does not
 
 Each platform proves control its own way: a private exchange with the exact account
-where Nora can hold one, or provider login on Discord and Telegram. The proof
+where Nora can hold one, or provider login on Discord and Telegram. A [first account](#the-first-account) is
+proved by its private message on every platform. The proof
 records which exact account, which identifier and which authenticated surface
 carried it. A platform with neither a provider login nor private delivery to the
 exact account cannot link; it is unavailable, never approximated.

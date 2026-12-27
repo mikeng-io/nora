@@ -120,12 +120,13 @@ answer without a shell.
    every management action on the instance, and nothing else yet.
 3. **A model.** They give a provider's key and it is tried.
 4. **A group.** They name the first unit, which is the [primary](../identity/resources.md#topology). The same
-   operation allows them private messages, and from here Nora answers them in the web app.
+   operation allows them private messages and to talk and look in that group, and from here Nora answers them in the web app.
 5. **A chat account** for Nora, if they want one.
 6. **Their own chat account**, [claimed](../identity/linking.md#the-first-account) by writing to her in private and typing the code she answers
    with. From then on she knows them there. No sign-in at the platform and no file at the host is needed.
 7. **A room.** They add her to it and [register it from inside](../identity/administration.md#registering-a-room), so nobody has to
-   find the id of a group.
+   find the id of a group. Where people can write only to somebody they share a server with, as on Discord, she is
+   added to the server before step 6.
 
 - **The link works once, for a short time, and only while nobody holds *delegate* on the instance.** The host prints
   another, which ends the one before. It is a secret of whoever installed her: whoever uses it first looks after her.

@@ -46,7 +46,7 @@ platform adapter   transport for a network: receives, sends, reports health.
 |---|---|---|---|
 | instance | the agent itself, an authority scope and never a read boundary; exactly one | its key | the install |
 | unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its key | somebody who manages rooms on the instance |
-| space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | somebody who manages rooms on its unit |
+| space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | somebody who manages rooms on the instance |
 | room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#keys-and-scope) keys it | a group room is [added or discovered](#added-and-discovered); a direct room is held for each identity allowed `direct` |
 
 - **An address is a kind and a stable key.** The instance and units carry a

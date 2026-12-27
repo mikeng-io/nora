@@ -58,10 +58,12 @@ room it is in says that it is one. Signal, WhatsApp and Instagram mark none, so 
 
 - **What it says wakes nobody.** It is recorded like any message, and no statement changes that. So two agents
   in one room do not answer each other.
-- **Until one is marked, a guard stands in.** It counts the turns Nora takes in a room in one unbroken chain, each an
-  answer to somebody who had answered her, whoever they are. Past a bound far above what people reach she
-  lets the room rest a while, and whoever manages members there is told that an account may be an agent's. So a chain of
-  unmarked agents ends, however slow it is and however many they are.
+- **A mark that somebody made holds where they manage members and below**, and nowhere else: never in a private
+  chat, and never on somebody who holds a management action. Whoever is marked sees it on their own page.
+- **Until one is marked, a guard stands in.** It counts every turn that a message called in a group room, over a
+  long stretch, whoever wrote and whatever it answered. Past a bound far above what people reach she
+  lets the room rest a while, and whoever manages members there is told that an account may be an agent's. So no number of
+  unmarked agents makes her answer faster than that bound. A private chat has no such guard.
 - Saying it and taking it back are operations, on the page [People](../web/manage.md#what-can-be-changed). What the platform
   marks cannot be taken back.
 

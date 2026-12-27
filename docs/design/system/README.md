@@ -110,7 +110,7 @@ or several side by side. Everything else on this page describes one instance.
   room for the channel with its own access, settings and memory. What an agent says
   [wakes no other](../identity/registration.md#bots-and-agents).
 - **No instance's process reaches another's.** Each has a network of its own for its identity services, its private door
-  and its queue, and nothing shared stands on it. A shared server or helper is met on a further network that holds only it
+  and its queue, and nothing shared stands on it. A shared server or helper is met on a further network for each instance that holds only it
   and the processes that call it, so it reaches none of what is unguarded inside. One that is taken over still sees and can falsify what every
   instance hands it, so an instance may have its own.
 - **An account belongs to one instance.** Nothing looks across two databases, so an account given to two is
