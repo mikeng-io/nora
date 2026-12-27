@@ -4,6 +4,7 @@ own login may do, and that neither command replaces what is there."""
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -137,3 +138,15 @@ async def test_the_master_key_is_written_for_its_owner_alone_and_never_replaced(
     assert await args.func(args) == 1
     assert file.read_bytes() == kept
     assert "not touched" in capsys.readouterr().err
+
+
+def test_compose_gives_each_process_its_own_address_and_todays_until_one_is_set() -> None:
+    root = Path(__file__).resolve().parents[2]
+    text = "".join((root / name).read_text() for name in (
+        "docker-compose.yml", "deploy/telegram-bridge/compose.yaml"))
+    given = re.findall(r"\bDATABASE_URL(?:=|: )(.+)", text)
+    named = {line.partition(":-")[0]: line.partition(":-")[2] for line in given}
+    assert set(named) == {f"${{NORA_{process.upper()}_DATABASE_URL" for process in PROCESSES}
+    assert len(given) == len(PROCESSES)
+    assert all(today.startswith("postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?")
+               for today in named.values())
