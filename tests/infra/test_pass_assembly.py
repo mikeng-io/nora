@@ -12,12 +12,13 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.agent.room import Room
+from nora.agent.room import Room, RoomView
 from nora.agent.toolkit.rooms import ROOM_ACTIVITY_WINDOW_HOURS
 from nora.agent.tools import build_tools
 from nora.domain.blocks import ContextBlock
 from nora.domain.events import Event
 from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.models import PersonRef
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.audit import SqlRecordStore
@@ -274,8 +275,19 @@ async def test_as_of_passes_through_to_the_real_retrieval(scenario) -> None:
     assert "later-quote" not in body
 
 
+class _KnownRoom(Room):
+    """A room whose roster was read and names one person."""
+
+    async def scope(self) -> RoomView:
+        return RoomView(available=True, people=(PersonRef(PERSON, "Fixture reader"),))
+
+
 def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, store=None):
     persons, policy = scenario.persons, scenario.policy
+    lineage = LineagePolicy.from_policy(policy)
+    rooms = {(room.platform, key): room if ROOM in room.ids or DM in room.ids
+             else replace(room, persons=frozenset({PERSON, OTHER}))
+             for room in lineage.rooms for key in room.ids}
     directory = PresenceReader(
         policy=policy, adapters={"signal": FakeAdapter(account="fixture")}, rosters={},
     )
@@ -283,8 +295,9 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, st
         store=store if store is not None else FakeRecordStore(), persons=persons,
         conversation_id=ROOM,
         conversation_type="group", deliverer=SinkSender(), metrics=Metrics(),
-        room=Room(platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
-        rooms=directory,
+        room=_KnownRoom(
+            platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
+        rooms=directory, lineage=replace(lineage, rooms=tuple(rooms.values()), _by_id=rooms),
         profile_reader=assembler if assembler is not None else _assembler(scenario),
         clock=lambda: NOW,
     )
@@ -383,7 +396,7 @@ async def test_room_list_reads_each_rooms_profile_in_the_turn_audience(scenario)
     assert "This belongs to the unit." not in str(result)
 
 
-async def test_room_list_culture_skips_an_uncited_dm_claim_and_marks_a_cited_one(scenario):
+async def test_room_list_culture_never_takes_a_claim_from_a_dm(scenario):
     await pointers(scenario)
     dm_origin = f"signal:{DM}"
     dm_lineage = Lineage.of({ROW: (message(dm_origin),)}).to_json()
@@ -412,8 +425,7 @@ async def test_room_list_culture_skips_an_uncited_dm_claim_and_marks_a_cited_one
     await scenario.item("shared-evidence")
     await write_edge(scenario, "dm-cited", "shared-evidence", "cites")
     assert here(await _room_list(scenario)()) == {
-        "status": "ok", "part": "trait",
-        "summary": "Told in a direct chat. (From a private conversation. Do not share)",
+        "status": "ok", "part": "trait", "summary": "Keeps its decisions brief.",
     }
 
 
@@ -486,7 +498,8 @@ async def test_fire_prefill_uses_the_room_unit_person_and_nora_profiles(
         await _trait(scenario, f"trait-{pointer}", pointer, body)
     await scenario.claim("fixture-lesson", part="lesson")
     await write_edge(scenario, "fixture-lesson", "nora-pointer", "about")
-    await intention(scenario, "fire-unit-standing", origin_room=None)
+    await intention(scenario, "fire-unit-standing", origin_room=None,
+                    lineage=Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json())
     await scenario.claim("fire-room-situation", part="situation")
     await write_edge(scenario, "fire-room-situation", "room-here", "about")
     calls = []
@@ -567,7 +580,11 @@ async def test_wake_profile_requires_every_agenda_room_to_permit_the_claim(scena
     from tests.infra.test_retrieval_scope import OTHER_ROOM, UNIT
 
     await pointers(scenario)
-    await scenario.claim("public-profile", exposure="external")
+    scenario.policy = replace(scenario.policy, conversations=(rooms := tuple(
+        replace(room, persons=frozenset({PERSON, OTHER})) if OTHER_ROOM in room.ids else room
+        for room in scenario.policy.conversations)), _by_id={
+            (room.platform, key): room for room in rooms for key in room.ids})
+    await scenario.claim("public-profile", exposure="external", origin_room=f"signal:{OTHER_ROOM}")
     await scenario.claim("first-room-only", exposure="external", origin_room=f"signal:{ROOM}",
                          lineage=Lineage.of({ROW: (message(f"signal:{ROOM}"),)}).to_json())
     for claim in ("public-profile", "first-room-only"):

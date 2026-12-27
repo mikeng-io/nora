@@ -37,7 +37,7 @@ from nora.memory.adapters.recorded_social_items import SqlRecordedSocialItems
 from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.social.app.actions import SocialActionExecutor
-from nora.testing import FakeSocialActionAdapter
+from nora.testing import FakeRosterSource, FakeSocialActionAdapter
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import FixedModelSource
 from tests.infra.test_cognitive_graph_admission import _rows
@@ -145,6 +145,9 @@ class _World:
         bind_sql_clock(scenario.engine, lambda: self.now)
         rooms = tuple(replace(room, proactive=True) for room in scenario.policy.rooms())
         scenario.policy = Policy(rooms, _by_id={(r.platform, a): r for r in rooms for a in r.ids})
+        # The room's member list names this account.
+        scenario.persons = replace(scenario.persons, index={
+            **scenario.persons.index, ("signal", PERSON): PERSON})
         await pointers(scenario)
         registration = SqlItemRegistration(
             RegistrationScope(scenario.policy, scenario.persons),
@@ -203,7 +206,8 @@ class _World:
         await SqlDueSchedules(self.scenario.engine).publish_due(tick_of_at(self.now))
         speaker = _Speaker(*after, **how)
         poller, sender, _ = setup(
-            self.scenario, speaker, now=lambda: self.now, social_actions=self.executor)
+            self.scenario, speaker, now=lambda: self.now, social_actions=self.executor,
+            roster=FakeRosterSource(groups={ROOM: (frozenset({PERSON}),)}))
         await poller.poll()
         await poller.poll()
         assert _CONTENT in speaker.prompt.split("<intention_due_now ", 1)[1]

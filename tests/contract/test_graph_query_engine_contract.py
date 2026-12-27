@@ -482,7 +482,9 @@ async def test_sql_room_lineage_never_removes_an_admitted_search_candidate(scena
             )))
             assert admitted <= candidates, (room, admitted - candidates)
             assert "unknown-room" not in candidates
-            assert {"empty-list", "empty-object", "direct-claim"} <= candidates
+            # What no source names is still found in its own room, and only there.
+            assert ({"empty-list", "empty-object"} <= candidates) == (room is READ)
+            assert ("direct-claim" in candidates) == (room.conversation_id == DM)
 
 
 async def test_exact_vector_scope_fills_slots_after_a_lineage_denial(query_backend, scenario):

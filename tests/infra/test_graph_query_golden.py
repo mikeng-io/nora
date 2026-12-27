@@ -18,6 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
     FORGET_REQUEST,
+    GRAPH_EXCHANGE,
     GRAPH_SEARCH,
     REGISTRY,
 )
@@ -52,8 +53,10 @@ from tests.infra.test_retrieval_scope import (
     BOUNDS,
     DM,
     OTHER,
+    OTHER_ROOM,
     PERSON,
     READ,
+    ROOM,
     UNIT,
     claim_values,
     write_edge,
@@ -88,7 +91,7 @@ async def _seed_audience(scenario):
     await scenario.graph.revise(CLAIM, claim_values(
         "generated-revision", replaces="generated-prior", content={"text": "Synthetic revision"},
     ))
-    await scenario.entity("generated-topic", name="Synthetic topic")
+    await scenario.entity("generated-topic", name="Synthetic topic", origin_room=ROOM)
     await scenario.claim("generated-private", exposure="operator")
     await write_edge(scenario, "generated-revision", "generated-message", "cites")
     await write_edge(scenario, "generated-revision", "generated-topic", "about")
@@ -262,6 +265,13 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
                 GRAPH_SEARCH.c.graph_id,
             ))
             assert written == search_key
+        # Drawn from two rooms: the search's one room column holds the first alone.
+        both = [["message", None, f"signal:{ROOM}"], ["message", None, f"signal:{OTHER_ROOM}"]]
+        for table in (GRAPH_EXCHANGE, GRAPH_SEARCH):
+            await conn.execute(sa.update(table).where(
+                table.c.unit == UNIT, table.c.graph_id == exchanges["generated-dm"],
+            ).values(origin_room=ROOM, lineage=both, **(
+                {"lineage_room": f"signal:{ROOM}"} if table is GRAPH_SEARCH else {})))
         await seed_ann_probe(conn, UNIT, nearer=0, total=total, embeddings=False)
         await cluster_foreground_vectors(conn, UNIT, total=total)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)

@@ -10,30 +10,23 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
 
 from ..domain.lineage import (
-    BODY,
     FACE,
     MESSAGE,
     PERCEPTION,
     PLAY,
     PORTAL,
     PRESENCE,
-    ROW,
     SOCIAL,
     UNRESOLVED,
-    WORKING_SET,
-    Lineage,
     LineageEntry,
     LineageMode,
     LiveRoom,
     RenderRoom,
     RoomFacts,
-    room_key,
 )
 from ..domain.live import LiveMapping, LiveSequence
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
-from ..domain.notes import Note
-from ..domain.standing import Standing
 from ..policy import Conversation, Policy
 from .room import Room
 from .whereis import Circle, DisclosureGuard
@@ -50,12 +43,9 @@ _ProfileItem = TypeVar("_ProfileItem", bound=_ProfileDisclosure)
 
 __all__ = [
     "PREDICATES",
-    "DerivedView",
     "LineagePolicy",
-    "derived_view",
     "entry_permits",
     "section_permits",
-    "visible_sections",
 ]
 
 # ---- the predicates, one per kind -------------------------------------------
@@ -163,18 +153,6 @@ def section_permits(
     if not listed:
         return target.room is not None and target.room.is_room(origin)
     return all(entry_permits(e, target, origin=origin) for e in listed)
-
-
-def visible_sections(
-    lineage: Lineage, sections: Iterable[str], target: RenderRoom, *,
-    origin: str | None,
-) -> dict[str, bool]:
-    """For each of `sections`, whether B may be shown it."""
-    names = tuple(sections)
-    return {
-        name: section_permits(lineage.section(name), target, origin=origin)
-        for name in names
-    }
 
 
 @dataclass(frozen=True)
@@ -286,52 +264,6 @@ class LineagePolicy:
                             mode=self.mode, content_checks=self.content_checks,
                             unknown_members=snapshot.unknown)
         return result.with_live(live)
-
-
-@dataclass(frozen=True)
-class DerivedView:
-    """Select notes and Standing sections for the reading room. Count withheld items per block and
-    omit zeros."""
-
-    notes: tuple[Note, ...]
-    standing: bool
-    standing_working_set: bool
-    withheld: tuple[tuple[str, int], ...] = ()
-
-
-def derived_view(
-    *, notes: Iterable[Note], standing: Standing | None, target: RenderRoom,
-) -> DerivedView:
-    """Apply lineage to the derived rows a prompt carries: each row, field or
-    section is rendered only where its lineage passes for the room. A section
-    that fails is dropped whole; the rest of its row stays."""
-    shown = tuple(
-        n for n in notes
-        if visible_sections(
-            n.lineage, (ROW,), target, origin=n.established_in,
-        )[ROW]
-    )
-    held = tuple(notes)
-    stand = (
-        visible_sections(
-            standing.lineage, (BODY, WORKING_SET), target,
-            origin=room_key(standing.platform, standing.conversation_id),
-        )
-        if standing is not None else {BODY: True, WORKING_SET: True}
-    )
-    counts = (
-        ("notes", len(held) - len(shown)),
-        ("standing", int(not stand[BODY])),
-        ("standing_working_set", int(
-            standing is not None and bool(standing.working_set)
-            and not stand[WORKING_SET]
-        )),
-    )
-    return DerivedView(
-        notes=shown, standing=stand[BODY],
-        standing_working_set=stand[WORKING_SET],
-        withheld=tuple((name, n) for name, n in counts if n),
-    )
 
 
 async def profile_lines_for(

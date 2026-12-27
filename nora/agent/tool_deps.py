@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -384,12 +384,16 @@ class ToolDeps:
         """Epoch milliseconds off the SAME clock every other tool here reads."""
         return int(self.now_fn().timestamp() * 1000)
 
-    async def _lineage_target(self, tool: str) -> tuple[RenderRoom, RoomFacts, Any] | None:
+    async def _lineage_target(
+        self, tool: str, *, always: bool = False,
+    ) -> tuple[RenderRoom, RoomFacts, Any] | None:
         """This room's `RenderRoom` with its live roster read, the room's own"""
         if self.lineage is None:
             _record(self.metrics, tool, "unavailable", reason="unwired")
             return None
-        target = await self.lineage.read_room(
+        # `always`: the people of the rooms are read whatever `[lineage] mode` renders by.
+        lineage = replace(self.lineage, mode="on") if always else self.lineage
+        target = await lineage.read_room(
             platform=self.room.platform, conversation_id=self.bound_conversation_id
         )
         if target.room is None:
