@@ -6,6 +6,13 @@ import functools
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from nora.app.connections_api import (
+    Connections,
+    WhoConnects,
+    connections_route,
+    manages_credentials,
+    manages_everything,
+)
 from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
 from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
@@ -33,6 +40,13 @@ from nora.people import (
 from nora.web.v1 import CollectionRoute
 
 
+def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
+    """Who may manage credentials here, and who may choose a first account."""
+    asked = functools.partial(read_by_management, topology=topology, authority=authority)
+    return WhoConnects(credentials=functools.partial(asked, manages=manages_credentials),
+                       everything=functools.partial(asked, manages=manages_everything))
+
+
 def management_routes(
     *,
     bindings: BindingStore,
@@ -52,6 +66,7 @@ def management_routes(
     social: SocialChoiceOperations | None,
     setup: Setup | None,
     features: SqlFeatures | None,
+    connections: Connections | None,
     settings: DoorSettings | None,
     usage: UsageReads | None,
     steps: SetUpSteps | None,
@@ -88,6 +103,10 @@ def management_routes(
         routes.append(set_up_steps_route(steps, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
             manages=manages_instance)))
+    if connections is not None:
+        if topology is None or authority is None:
+            raise ValueError("connections, topology and authority go together")
+        routes.append(connections_route(connections, who=who_connects(topology, authority)))
     if settings is not None:
         if topology is None or authority is None:
             raise ValueError("settings, topology and authority go together")

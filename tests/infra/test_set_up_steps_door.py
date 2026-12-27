@@ -20,10 +20,12 @@ from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.authentication import HeldProof, PersonSession
+from nora.domain.connections import model_service
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.resource_registry import INSTANCE
 from nora.domain.source_health import STATUS_SCOPE
+from nora.infra.sql.connections import ConnectionDesk, ConnectionFacts, Given, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
@@ -73,6 +75,9 @@ class Door:
         await self.write(SOURCE_HEALTH, source="signal", scope=scope, event="poll",
                          outcome=outcome, detail="", at_ms=_now_ms())
 
+    async def key_at_host(self, provider: str) -> None:
+        await ConnectionDesk(self.engine).say_at_host({model_service(provider): None})
+
     async def starts(self, **settings: Any) -> None:
         await self.write(DEPLOY_REVISION, started_at=datetime.now(UTC), manifest_status="ok",
                          version="8.1.0", settings=settings)
@@ -99,7 +104,7 @@ async def _door(world: World, engine: Any, cfg: Any, aiohttp_client: Any) -> Doo
     steps = SetUpSteps(
         cfg, SqlSetUpSteps(engine), SqlSettingReads(engine),
         RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)), world.bindings,
-        world.topology, proofs)
+        world.topology, proofs, SqlConnections(engine))
     made.client = await aiohttp_client(build_public_door(
         routes=public_routes(
             bindings=world.bindings, sessions=world.sessions, topology=world.topology,
@@ -175,6 +180,8 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
     await new.starts()
     assert left_is(await left(), "model", "group", "account", "own_account", "room", "answer")
     await new.starts(**{"llm.model": "talker", "llm.provider": "maker"})
+    assert left_is(await left(), "model", "group", "account", "own_account", "room", "answer")
+    await new.key_at_host("maker")  # and with a key she can use it
     assert left_is(await left(), "group", "account", "own_account", "room", "answer")
     await new.reports("", "down")  # she has an account there, though it does not work now
     assert left_is(await left(), "group", "own_account", "room", "answer")
@@ -195,6 +202,23 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
 
 def left_is(left: list[str], *expected: str) -> bool:
     return set(left) == set(expected)
+
+
+@pytest.mark.parametrize("fact, state", [
+    (ConnectionFacts(given=Given(reach.NOW, "first")), "done"),
+    (ConnectionFacts(at_host=True), "done"),
+    (ConnectionFacts(given=Given(reach.NOW, "first"), paused=True), "open"),
+    (ConnectionFacts(), "open"),
+])
+async def test_a_model_is_there_once_its_provider_has_a_key_she_may_use(
+    new: Door, monkeypatch: pytest.MonkeyPatch, fact: ConnectionFacts, state: str,
+) -> None:
+    async def _facts(_self: Any) -> dict[str, ConnectionFacts]:
+        return {"models.maker": fact, "models.other": ConnectionFacts(at_host=True)}
+
+    monkeypatch.setattr(SqlConnections, "connection_facts", _facts)
+    await new.starts(**{"llm.model": "talker", "llm.provider": "maker"})
+    assert (await new.states())["model"] == state
 
 
 async def test_only_a_passkey_that_works_is_one(new: Door) -> None:
@@ -226,6 +250,7 @@ async def test_a_step_put_aside_asks_for_nobody_until_it_is_taken_up_or_done(new
     assert (await new.states())["model"] == "open"
     await new.ask(ASIDE, "model")
     await new.starts(**{"llm.model": "talker"})
+    await new.key_at_host("")
     assert (await new.states())["model"] == "done", "putting it aside hid that it is done"
     await new.starts()
     assert (await new.states())["model"] == "aside"
@@ -277,7 +302,7 @@ async def test_the_same_operation_counts_once_and_its_id_is_the_askers_own(new: 
     assert (await new.ask(ASIDE, "nothing"))[0] == 400
 
 
-@pytest.mark.parametrize("lost", ["proofs", "journal", "health", "messages", "starts"])
+@pytest.mark.parametrize("lost", ["proofs", "journal", "health", "messages", "starts", "keys"])
 async def test_a_step_that_cannot_be_told_leaves_no_answer_that_says_open(
     new: Door, lost: str,
 ) -> None:
@@ -285,7 +310,8 @@ async def test_a_step_that_cannot_be_told_leaves_no_answer_that_says_open(
         new.world.proofs.down = True
     else:
         table = {"journal": "managed_operation", "health": "source_health_stretch",
-                 "messages": "messages", "starts": "deploy_revision"}[lost]
+                 "messages": "messages", "starts": "deploy_revision",
+                 "keys": "host_connection"}[lost]
         async with new.engine.begin() as conn:
             await conn.execute(sa.text(f"ALTER TABLE {table} RENAME TO gone"))
     found = await new.read()

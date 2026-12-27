@@ -297,6 +297,8 @@ KNOWN_CALLS = {
  'agent/unsent.py': {'UnsentWords.send h.send': 1},
  'app/clean_notes_cli.py': {"apply notes.put one['kind']": 1},
  'app/compute_poller.py': {'ComputeJobPoller._keep self._blobs.put': 1},
+ # Asks a service whether a key that was given is good. The query of a search is fixed.
+ 'app/connection_trials.py': {"_ask session.request 'GET' if asked.body is None else 'POST'": 1},
  'app/computer_queue.py': {"_lifecycle_work lifecycle.request 'acquire'": 1,
                            "_lifecycle_work lifecycle.request 'release'": 1},
  'app/computer_task_acts.py': {'ComputerTaskActs._publish self._redis.xadd': 1},
@@ -398,6 +400,7 @@ KNOWN_CALLS = {
  'infra/sql/credentials.py': {'CredentialCustody.replace_credential sa.delete CREDENTIAL': 1,
                               'CredentialCustody.remove_credential sa.delete CREDENTIAL': 1},
  # A change notice is queued on the document write's own transaction, part of that act.
+ 'infra/sql/connections.py': {'ConnectionDesk.say_at_host sa.delete HOST_CONNECTION': 1},
  'infra/sql/compute_jobs.py': {'SqlComputeJobStore.release sa.delete COMPUTE_JOB_LEASE': 1,
                               'SqlComputeJobStore.mark sa.delete COMPUTE_JOB_LEASE': 1,
                               'SqlComputeJobStore._sweep sa.delete COMPUTE_JOB_LEASE': 1},

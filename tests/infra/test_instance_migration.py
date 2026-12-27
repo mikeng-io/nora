@@ -15,8 +15,8 @@ from alembic.script import ScriptDirectory
 from nora.infra.sql.engine import create_sync_engine
 from nora.infra.sql.migrations_runner import alembic_config, current_revision, run_migrations
 
-_REVISION, _BEFORE = next(
-    (step.revision, str(step.down_revision))
+_BEFORE = next(
+    str(step.down_revision)
     for step in ScriptDirectory.from_config(alembic_config("postgresql://")).walk_revisions()
     if step.revision.endswith("_instance"))
 _TABLES = ("access_statement", "managed_membership", "managed_membership_support",
@@ -127,8 +127,8 @@ def test_a_deny_on_the_instance_stops_the_way_back_and_nothing_changed(
     engine: sa.Engine, clean_pg_url: str, sql: str, said: str, values: dict[str, str],
 ) -> None:
     _write(engine, sql, kind="instance", key="instance", **values)
-    before = _held(engine)
+    before, stood = _held(engine), current_revision(clean_pg_url)
     with pytest.raises(RuntimeError) as stopped:
         _back(clean_pg_url)
     assert str(stopped.value).startswith(f"{said}: ")
-    assert _held(engine) == before and current_revision(clean_pg_url) == _REVISION
+    assert _held(engine) == before and current_revision(clean_pg_url) == stood

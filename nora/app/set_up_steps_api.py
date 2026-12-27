@@ -16,6 +16,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nora.app.connections_api import Connections
 from nora.app.status_api import ByManagement, RecordedHealth, refused_to_manage
 from nora.domain.access_contract import Action, ResourceKind
 from nora.domain.api import (
@@ -32,9 +33,11 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.connections import model_service
 from nora.domain.managed import OperationConflictError, OutcomeStatus
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.resource_registry import INSTANCE, PolicyRegistry
+from nora.infra.sql.connections import SqlConnections
 from nora.infra.sql.set_up_steps import PUT_ASIDE, TAKE_UP, SqlSetUpSteps, StepChange
 from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.people import OwnProofs, Reach, journal_id
@@ -67,7 +70,7 @@ _KEEPS: Mapping[StepName, tuple[Kept, ...]] = MappingProxyType({
     "answer": (),
 })
 #: What no operation of this API does yet, so that it is done with the files of the host.
-_AT_HOST: frozenset[StepName] = frozenset({"group", "account", "own_account", "room"})
+_AT_HOST: frozenset[StepName] = frozenset({"group", "own_account", "room"})
 #: The action somebody needs for a step, where it is not one for whoever manages anything here.
 _NEEDS: Mapping[StepName, Action] = MappingProxyType({
     "model": Action.MANAGE_SETTINGS, "account": Action.MANAGE_CREDENTIALS,
@@ -146,18 +149,23 @@ class SetUpSteps:
     bindings: BindingStore
     topology: TopologySource
     proofs: OwnProofs
+    connections: SqlConnections
 
     @classmethod
     def from_config(
-        cls, cfg: Config, engine: AsyncEngine, managed: Any, health: RecordedHealth,
-        proofs: OwnProofs,
+        cls, cfg: Config, engine: AsyncEngine, managed: Any, proofs: OwnProofs,
+        connections: Connections,
     ) -> SetUpSteps:
-        return cls(cfg, SqlSetUpSteps(engine), SqlSettingReads(engine), health,
-                   managed.bindings, managed.topology, proofs)
+        return cls(cfg, SqlSetUpSteps(engine), SqlSettingReads(engine), connections.health,
+                   managed.bindings, managed.topology, proofs, connections.reads)
 
     async def items(self, caller: Caller) -> tuple[SetUpStepItem, ...]:
         done, aside = await self._done(caller), await self.record.put_aside()
-        host = _AT_HOST | ({"model"} if self.cfg.settings.source == "file" else frozenset())
+        host = set(_AT_HOST)
+        if self.cfg.settings.source == "file":
+            host.add("model")
+        if not self.connections.seals:
+            host.add("account")
         return tuple(SetUpStepItem(
             id=step, state="done" if step in done else "aside" if step in aside else "open",
             keeps=[] if step in done else list(_KEEPS[step]), at_host=step in host,
@@ -189,7 +197,11 @@ class SetUpSteps:
     async def _runs_a_model(self) -> bool:
         """By her last start, else by this process: a model no start took up answers nobody."""
         started = await self.settings.settings_at_start()
-        return bool(self.cfg.llm.model if started is None else started.get("llm.model"))
+        provider, model = (self.cfg.llm.provider, self.cfg.llm.model) if started is None else (
+            started.get("llm.provider"), started.get("llm.model"))
+        key = (await self.connections.connection_facts()).get(model_service(str(provider or "")))
+        return bool(model) and key is not None and not key.paused and (
+            key.at_host or key.given is not None)
 
     async def _has_account(self) -> bool:
         """Whether she has an account on a chat platform, however it is doing now."""

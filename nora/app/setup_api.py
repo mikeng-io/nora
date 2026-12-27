@@ -190,11 +190,10 @@ class Setup:
                    features, names, clock)
 
     async def item(self, at: datetime) -> SetupItem:
-        now_ms = (at - _EPOCH) // timedelta(milliseconds=1)
-        on = tuple(part for part in self.connected_by.values() if part is not None)
-        recorded = await self.health.history.present(on, now_ms=now_ms)
+        stands = await self.health.stands_since(
+            [part for part in self.connected_by.values() if part is not None], at)
         # One nobody has given its account is off, as one switched off is.
-        states = {part: now for part, now in recorded.items() if not now.absent}
+        states = {part: stand for part, stand in stands.items() if not stand[0].absent}
         rooms: dict[str, set[str]] = {}
         for room in self.policy.rooms():
             rooms.setdefault(room.platform, set()).update(room.ids)
@@ -206,9 +205,10 @@ class Setup:
             started_at=None if running is None else running[1],
             connections=[
                 ConnectionItem(
-                    id=name, state=_state(None if part is None else states.get(part.id)),
-                    since=None if part is None or part.id not in states else await self._since(
-                        part, states[part.id], now_ms),
+                    id=name,
+                    state=_state(None if part is None or part.id not in states
+                                 else states[part.id][0]),
+                    since=None if part is None or part.id not in states else states[part.id][1],
                     last_message_at=_at(said.get(name)) if part is not None else None)
                 for name, part in self.connected_by.items()],
             models=self.models(None if running is None else running[2]),
@@ -225,16 +225,6 @@ class Setup:
                         changed_by=PersonRef(id=change.person_id,
                                              name=names.get(change.person_id)))
             for name in FEATURES]
-
-    async def _since(self, part: RecordedPart, now: PartNow, now_ms: int) -> datetime | None:
-        """Since when it is as it is, from the last time it was otherwise or its first record."""
-        if now.state == "unknown":
-            return None
-        past = await self.health.history.past(part, since_ms=0, now_ms=now_ms, limit=1)
-        if past.stretches:
-            newest = past.stretches[0]
-            return _at(newest.from_ms if newest.until_ms is None else newest.until_ms)
-        return _at(past.since_ms) if past.since_ms == now.recorded_since_ms else None
 
 
 def _state(now: PartNow | None) -> ConnectionState:

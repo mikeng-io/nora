@@ -234,6 +234,11 @@ class BridgeAdapter(DegradeLatch):
 
     # ---- PlatformAdapter -------------------------------------------------
 
+    def set_aside(self) -> None:
+        """Somebody paused or disconnected it in Nora: closed, and nothing about it is amiss."""
+        self._known = None
+        self.await_setup()
+
     async def _missing(self) -> str:
         """What `not_set_up` means here; unreadable is a fault, not to hide a lost account."""
         root = self._transport_owner or self

@@ -46,6 +46,8 @@ class ServiceConfig(BaseModel):
     collections: tuple[str, ...] | None = None
     sources: tuple[str, ...] = ()
     platform_account: str | None = None
+    # The outside service whose credential it is handed when one was given to Nora.
+    connection: str | None = Field(default=None, min_length=1)
     recogniser_env: str = Field(min_length=1)
 
 
@@ -286,6 +288,7 @@ class ApiConfig(BaseModel):
                 sources=frozenset(service.sources), platform_account=service.platform_account,
                 collections=(None if service.collections is None
                              else frozenset(service.collections)),
+                connection=service.connection,
             ), service.recogniser_env)
             for name, service in self.services.items()
         )

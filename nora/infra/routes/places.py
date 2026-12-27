@@ -9,6 +9,8 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+from nora.domain.connections import NoOutsideKeyError, OutsideKey, key_now
+
 from .http import post_json
 
 log = logging.getLogger("nora.routes")
@@ -86,7 +88,7 @@ class PlaceResolver:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: OutsideKey,
         search_url: str = PLACES_SEARCH_URL,
         timeout_seconds: float,
         region_code: str = "",
@@ -103,9 +105,13 @@ class PlaceResolver:
         text = str(query or "").strip()
         if not text:
             return PlaceResolution(status="not_found", asked=text)
+        try:
+            key = await key_now(self._api_key)
+        except NoOutsideKeyError:
+            return PlaceResolution(status="unavailable", asked=text)
         payload = await post_json(
             self._search_url,
-            api_key=self._api_key,
+            api_key=key,
             field_mask=PLACES_FIELD_MASK,
             body={
                 "textQuery": text,

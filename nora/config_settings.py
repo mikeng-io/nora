@@ -439,7 +439,9 @@ def with_credentials(
             default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
             routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
             for endpoint in (*([default] if known else []), *routed):
-                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+                # Where keys can be given here, one that is missing is given while she runs.
+                if not (cfg.custody.on or (
+                        isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK)):
                     secret.require(cfg.credentials, endpoint.api_key_env)
             if cfg.social.accounts.enabled:
                 secret.require(cfg.credentials, cfg.social.accounts.credential_env)

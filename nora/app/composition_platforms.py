@@ -13,10 +13,10 @@ from nora.agent.room import Room
 from nora.agent.whereis import Circle, check_disclosure_invariant
 from nora.app.bridge_endpoints import bridge_endpoint, shared_by_bridges, unknown_to_bridges
 from nora.app.composition_helpers import _presence_reader
+from nora.app.connecting import up_unless_set_aside
 from nora.app.startup import StartupError
 from nora.domain.live import LiveSet
 from nora.domain.ports import ChannelDirectory, EngagePolicy, PlatformAdapter, RosterSource
-from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.ingest.policy import (
     CompositePolicy,
     MentionPolicy,
@@ -240,7 +240,6 @@ async def adapters(
                 "set — refusing to start deaf"
             )
     scope = engine.get_execution_options()["item_registration"].scope
-    health_log = SqlSourceHealthLog(engine)
     try:
         registry = await AdapterRegistry.from_config(
             cfg.platforms,
@@ -259,7 +258,7 @@ async def adapters(
             discord_control_effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
             bridge_credentials={
                 name: bridge_endpoint(cfg, name).token for name in bridged},
-            was_up=lambda name: health_log.was_up(name),
+            was_up=up_unless_set_aside(engine),
             owner=owner,
             # A 1:1 message goes only to somebody the identity backend knows;
             # the senders refuse the rest. `dm_gates` is the managed backend's

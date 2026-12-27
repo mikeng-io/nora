@@ -17,7 +17,6 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    PrivateAttr,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -26,6 +25,7 @@ from pydantic import (
 from nora.agent import no_model as nowhere
 from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
+from nora.config_custody import OutsideKeys
 from nora.config_google_cloud import GoogleCloudConfig, VertexImageGenConfig, VertexTtsConfig
 from nora.config_identity import IdentityBackendConfig
 from nora.config_live_call import LiveCallConfig, check_live_call
@@ -61,6 +61,7 @@ from nora.config_telegram import TelegramPlatformConfig
 from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
 from nora.config_work_queue import WorkQueueConfig
+from nora.domain.connections import OutsideKey, model_service
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.standing import DEFAULT_STANDING_STORE_TIMEOUT_SECONDS
 
@@ -1716,24 +1717,14 @@ _REMOVED_MEMORY_KEYS = (
 )
 
 
-class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credential
+class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
-    _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
-    _credentials: dict[str, str] | None = PrivateAttr(default=None)
 
     @property
     def active_plugins(self) -> tuple[Any, ...]:
         """The enabled plugins with their settings, read from this copy's `[plugins]`."""
         return active_plugins(self.plugins)
-
-    @property
-    def credentials(self) -> dict[str, str]:
-        import os
-
-        from nora.secret import read
-        values = self._credentials if self._credentials is not None else read(self._secret_path)
-        return {**values, **os.environ}
 
     def redaction_values(self) -> list[str]:
         names = {"NORA_BRIDGE_TOKEN", "NORA_OPERATOR_TOKEN", "GIPHY_API_KEY"}
@@ -1749,7 +1740,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         values = self.credentials
         return [values[name] for name in names if values.get(name)]
 
-    def endpoint(self, purpose: str, model: str = "") -> tuple[str, str, str]:
+    def endpoint(self, purpose: str, model: str = "") -> tuple[str, OutsideKey, str]:
         route = self.model_routes.get(purpose, ModelRoute())
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
@@ -1757,7 +1748,8 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         if not self.llm.model and not (route.provider and selected):
             return nowhere.ADDRESS, nowhere.KEY, selected
         address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
-        return address, self.credentials.get(endpoint.api_key_env, ""), selected
+        return address, self.key_for(
+            model_service(provider), self.credentials.get(endpoint.api_key_env, "")), selected
 
     @model_validator(mode="after")
     def _the_routes_are_known(self) -> Config:

@@ -29,7 +29,7 @@ from nora.domain.credentials import (
     SealBrokenError,
     SecretValue,
 )
-from nora.infra.credentials import FileLockingKey, FileMasterKey, make_master_key
+from nora.infra.credentials import FileMasterKey, make_master_key
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
@@ -46,7 +46,7 @@ TABLES = ("connection", "credential", "credential_event")
 
 
 def _key(directory: Path, name: str) -> FileMasterKey:
-    make_master_key(directory / name, directory / f"{name}.pub")
+    make_master_key(directory / name)
     return FileMasterKey.read(directory / name)
 
 
@@ -73,7 +73,7 @@ class World:
     async def give(self, value: str, *, service: str = "telegram", name: str = "bot-token",
                    door: CredentialDoor | None = None) -> str:
         version = f"operation-{uuid4().hex}"
-        # As the owner, because the door's role has no right to record the operation itself.
+        # As the owner: that the door's role can only ask is another test's.
         await self.sql("INSERT INTO managed_operation (operation_id, kind, state) "
                        "VALUES (:id, 'give_credential', 'complete')", id=version)
         await (door or self.door).give_credential(service, name, SecretValue(value),
@@ -112,7 +112,7 @@ async def world(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[World]:
         yield World(
             owner, engines["door"], engines["main"], names, key,
             CredentialDoor(engines["door"], instance="nora",
-                           key=FileLockingKey.read(tmp_path / "master.pub")),
+                           key=key.public_half),
             CredentialCustody(engines["main"], instance="nora", keys=[key]))
     finally:
         for engine in engines.values():
@@ -192,21 +192,40 @@ async def test_giving_the_same_again_after_a_lost_reply_leaves_the_one_in_use(
     assert await world.used() == VALUE
 
 
+async def test_a_version_is_given_once_also_after_it_was_turned_away(world: World) -> None:
+    """A retry that comes late brings nothing back, and one that comes early is no second one."""
+    version = await world.give("wrong-token")
+
+    async def again() -> None:
+        await world.door.give_credential(*TELEGRAM, SecretValue("wrong-token"),
+                                         operation_id=version, by=ASKER)
+
+    with pytest.raises(AlreadyGivenError):
+        await again()
+    await world.custody.remove_credential(*TELEGRAM, version=version, by=MAIN, turned_away=True)
+    with pytest.raises(AlreadyGivenError):
+        await again()
+    assert not await world.sql("SELECT 1 FROM credential")
+
+
 async def test_a_hostile_door_cannot_have_the_one_in_use_removed(world: World) -> None:
     await world.in_use(VALUE)
     async with world.door_login.connect() as conn:
         read = await conn.scalar(sa.text("SELECT max(version) FROM credential_event"))
-    with pytest.raises(DBAPIError) as refused:
+
+    async def add() -> None:
         async with world.door_login.begin() as conn:
             await conn.execute(sa.text(
                 "INSERT INTO credential (service, name, sealed_value, sealed_data_key, "
                 "master_key_id, operation_id) VALUES ('telegram', 'bot-token', '', '', '', :id)"),
                 {"id": read})
+
+    with pytest.raises(DBAPIError) as refused:
+        await add()
     assert getattr(refused.value.orig, "sqlstate", None) == "23505"
     # Had it stood there, turning it away would still have removed no more than it.
     await world.sql("ALTER TABLE credential DROP CONSTRAINT credential_version_key")
-    await world.door.give_credential(*TELEGRAM, SecretValue("bad"), operation_id=str(read),
-                                     by=ASKER)
+    await add()
     await world.custody.remove_credential(*TELEGRAM, version=str(read), by=MAIN, turned_away=True)
     assert await world.used() == VALUE
 
