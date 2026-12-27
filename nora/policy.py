@@ -93,6 +93,8 @@ class Policy:
     _admin_persons: frozenset[str] = field(repr=False, default=frozenset())
     _direct_tools: frozenset[str] = field(repr=False, default=frozenset())
     _unit_names: Mapping[str, str] = field(repr=False, default_factory=dict)
+    # The statements on record, where the rooms come from the tables; None expands the listings.
+    _recorded: frozenset[Statement] | None = field(repr=False, compare=False, default=None)
     statements: frozenset[Statement] = field(repr=False, compare=False, init=False)
     registry: PolicyRegistry = field(repr=False, compare=False, init=False)
 
@@ -104,8 +106,10 @@ class Policy:
             channels=self._channels, discovery=self._discovery, primary=self._primary,
             direct_tools=self._direct_tools,
         )
-        listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
-        statements = expand(listings, registry).statements
+        statements = self._recorded
+        if statements is None:
+            listings = role_listings(self.conversations, self.dm_persons, self._admin_persons)
+            statements = expand(listings, registry).statements
         registry.register_direct_rooms(statements)
         object.__setattr__(self, "statements", statements)
         object.__setattr__(self, "registry", registry)
@@ -152,8 +156,12 @@ class Policy:
 
     def music_channel_for(self, platform: str, guild_id: str) -> str | None:
         """None uses the session's starting channel for music. For voice_room it refuses speech."""
-        convo = self.registry.music_room(platform, guild_id)
-        return convo.music_channel if convo is not None else None
+        return self.music_channels(platform).get(guild_id)
+
+    def music_channels(self, platform: str) -> Mapping[str, str]:
+        """Every server's channel for music announcements: the one place to ask, for which room
+        of the server named it is told only by a file."""
+        return self.registry.music_channels(platform)
 
     def home_rooms(self) -> dict[str, Conversation]:
         """Omit units without a declared home because guessing would choose an unauthorized

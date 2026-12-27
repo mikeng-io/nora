@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0226_connections"
-down_revision = "0225_credential_custody"
+revision = "0227_connections"
+down_revision = "0226_registry_tables"
 branch_labels = None
 depends_on = None
 
