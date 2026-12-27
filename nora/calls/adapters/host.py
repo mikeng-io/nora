@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
+from contextlib import suppress
 from typing import Any
 
 import aiohttp
@@ -146,7 +147,8 @@ class _Page:
     async def say(self, message: ToPage) -> None:
         self._stops += isinstance(message, Stop)
         if not self._line.closed:
-            await self._line.send_str(message.model_dump_json())
+            with suppress(ConnectionError):  # a page that hung up is past telling
+                await self._line.send_str(message.model_dump_json())
 
     async def play(self, sound: bytes) -> None:
         """In order, also where the page takes it slowly; what a stop overtook is not sent."""
@@ -155,7 +157,8 @@ class _Page:
             for start in range(0, len(sound), _SOUND_BYTES):
                 if self._line.closed or stops != self._stops:
                     return
-                await self._line.send_bytes(sound[start:start + _SOUND_BYTES])
+                with suppress(ConnectionError):
+                    await self._line.send_bytes(sound[start:start + _SOUND_BYTES])
 
 
 class _Pass:
