@@ -10,6 +10,7 @@ import pytest
 import tomlkit
 
 from nora import config_settings
+from nora.app.settings import _RULES
 from nora.config import ConfigError, load
 from nora.config_settings import SETTINGS, Setting, build, in_two_places, read_file
 from nora.config_settings_words import WORDS, Language
@@ -227,3 +228,12 @@ def test_a_key_at_its_default_in_the_file_is_no_second_place(example_config_path
     assert "search.enabled" not in in_two_places(data, {})
     data["search"]["enabled"] = True
     assert "search.enabled" in in_two_places(data, {})
+
+
+def test_each_rule_told_in_our_words_is_one_that_the_code_still_has():
+    """By the words the rule itself uses: one that was reworded would be told to nobody."""
+    root = Path(config_settings.__file__).parent
+    source = "".join(path.read_text("utf-8") for path in (
+        root / "config.py", root / "config_models.py", root / "agent/bedrock_models.py"))
+    source += "llm.model\n  Field required"  # pydantic's own
+    assert not [mark for mark, _ in _RULES if mark not in source]

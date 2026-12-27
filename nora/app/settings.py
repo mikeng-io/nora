@@ -116,7 +116,7 @@ _RULES: tuple[tuple[str, str], ...] = (
      "Looking at pictures is switched on and needs a model."),
     ("enabled image describer requires", "Looking at pictures is switched on and needs a model."),
     ("does not accept", "The provider does not take the pictures, sound or videos it would get."),
-    ("cannot run on a bedrock-converse provider",
+    ("provider: name an openai-chat-completions",
      "Something that is switched on does not run at this kind of provider."),
     ("enabled needs [social] enabled",
      "The host's file switches on a network that needs reading social networks."),
