@@ -29,10 +29,11 @@ _C, _OUT, _ACT = MODEL_CALL.c, NORA_PASS_OUTPUT.c, NORA_ACT.c
 Verdict = Literal["done", "failed", "uncertain"]
 Deed = Literal["document", "social", "vote", "music", "voice", "computer", "helper", "outside_tool"]
 #: What an act that sends nothing is, by what carried it out. One that is not here is a step of
-#: something else, such as a sign that she types.
+#: something else, such as a sign that she types; a test names each.
 DID: Mapping[str, Deed] = MappingProxyType({
     "document.write": "document", "social.action": "social", "platform.vote": "vote",
-    "music.queue": "music", "music.group": "music", "voice.control": "voice",
+    "music.queue": "music", "music.group": "music", "bridge.music": "music",
+    "voice.control": "voice",
     "computer.dispatch": "computer", "computer.run": "computer",
     "computer.workspace": "computer", "browser.connect": "computer",
     "browser.mutation": "computer", "subagent.launch": "helper", "mcp.invoke": "outside_tool"})

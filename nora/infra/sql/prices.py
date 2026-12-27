@@ -76,10 +76,12 @@ class ModelPrices:
 
 @dataclass(frozen=True, slots=True)
 class PriceOperation:
-    """What became of one change. `revision` is what stands now, where another one was seen."""
+    """What became of one change of what is set under `set_as`. `revision` is what stands now, to
+    whoever asks for a change that is refused because another one was seen."""
 
     kind: str
     model: str
+    set_as: str
     refused: Refused | None
     at: datetime
     revision: str | None = None
@@ -106,6 +108,7 @@ class SqlPrices:
     async def model_prices(self) -> list[ModelPrices]:
         """Those of each model that a unit's call was answered by, and of each that one was set for.
         What only private rooms used is in neither, or its first call would be told here."""
+        # Every call that is held, which is of 400 days at most (`nora.infra.sql.usage.KEPT`).
         used = sa.select(ANSWERED).where(MODEL_CALL.c.unit_key.is_not(None)).distinct()
         async with self._engine.connect() as conn:
             await conn.execution_options(isolation_level="REPEATABLE READ")
@@ -141,29 +144,32 @@ class SqlPrices:
         async with self._engine.begin() as conn:
             # One change at a time; readers go on.
             await conn.execute(sa.text("LOCK TABLE model_price IN SHARE ROW EXCLUSIVE MODE"))
-            if (done := await _operation(conn, operation_id)) is not None:
-                if done.kind != kind or done.snapshot.get("asked") != asked:
-                    raise OperationConflictError("a change of a price had another effect")
-                return _became(done)
             names = (await conn.execute(sa.select(_P.model).where(
                 _P.source == "set").distinct())).scalars().all()
             # A second name for one model would take the first one's price from its past calls.
             target = model if exactly else same_model(model, names) or model
             rows = (await conn.execute(sa.select(MODEL_PRICE).where(
                 _P.source == "set", _P.model == target).order_by(_P.valid_from))).all()
+            if (done := await _operation(conn, operation_id)) is not None:
+                if done.kind != kind or done.snapshot.get("asked") != asked:
+                    raise OperationConflictError("a change of a price had another effect")
+                return _answered(done, rows)
             # Read once the lock is held: a change that was waited for is before it.
             now = (await conn.execute(sa.select(sa.func.clock_timestamp()))).scalar_one()
             refused: Refused | None = (
                 "stale_revision" if seen is not None and seen != _revision(rows)
                 else "no_such_price" if price is None and not rows else None)
             begins = {"ever": EVER, "now": now}[since] if isinstance(since, str) else since
-            snapshot: dict[str, Any] = {"asked": asked}
+            snapshot: dict[str, Any] = {"asked": asked, "set_as": target}
             if refused is None:
                 snapshot["changes"] = {target: {
                     "from": next((_told_price(row) for row in reversed(rows)
                                   if row.valid_from <= now), None),
                     "to": None if price is None else
-                    {**_told_rates(price), "since": _since(begins)}}}
+                    {**_told_rates(price), "since": _since(begins)},
+                    # What was set for later goes too, unless this has a time of its own.
+                    "later": [] if isinstance(since, datetime) and price is not None else
+                    [_told_price(row) for row in rows if row.valid_from > now]}}
             await record_once(conn, OperationRecord(
                 operation_id, kind, OperationJournalState.COMPLETE, MappingProxyType({}),
                 outcome="complete" if refused is None else "rejected", detail=refused or "",
@@ -171,7 +177,7 @@ class SqlPrices:
             if refused is None:
                 await _store(conn, target, price, since, begins, operation_id)
             done = await _operation(conn, operation_id)
-        return replace(_became(done), revision=_revision(rows) if refused else None)
+        return _answered(done, rows)
 
     async def price_operation(self, operation_id: str) -> PriceOperation | None:
         async with self._engine.connect() as conn:
@@ -203,8 +209,14 @@ async def _operation(conn: AsyncConnection, operation_id: str) -> Any:
 
 
 def _became(done: Any) -> PriceOperation:
-    return PriceOperation(
-        done.kind, done.snapshot["asked"]["model"], done.detail or None, done.created_at)
+    return PriceOperation(done.kind, done.snapshot["asked"]["model"], done.snapshot["set_as"],
+                          done.detail or None, done.created_at)
+
+
+def _answered(done: Any, rows: Collection[Any]) -> PriceOperation:
+    became = _became(done)
+    return replace(became, revision=_revision(rows)
+                   if became.refused == "stale_revision" else None)
 
 
 def _told(

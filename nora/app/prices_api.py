@@ -125,8 +125,9 @@ class SetPriceOperation(BaseModel):
     subject: _Model
     price: Rates
     applies: Literal["from_now", "every_call"] = Field(
-        description="`from_now`: calls of before keep the price they had. `every_call`: also "
-        "those recorded before, and it takes the place of all that was set.")
+        description="`from_now`: calls of before keep the price they had, and what was set for "
+        "later is taken back. `every_call`: also those recorded before, and it takes the place "
+        "of all that was set.")
     revision: str = Field(max_length=64)
 
 
@@ -153,7 +154,8 @@ class PriceOperationItem(BaseModel):
         default=None, description="Why nothing was changed. `stale_revision`: it was changed "
         "since. `no_such_price`: nothing was set that could be taken back.")
     revision: str | None = Field(
-        default=None, description="With `stale_revision`, to whoever sent it: the one now.")
+        default=None, description="With `stale_revision`, the one now, also when it is sent again. "
+        "Null where the operation is read back.")
     recorded_at: datetime | None = None
 
 

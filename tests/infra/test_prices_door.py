@@ -204,6 +204,10 @@ async def test_a_price_set_for_later_is_shown_and_gives_way_to_one_from_now_on(d
     assert [own["price"]["input"] for own in item["own"]] == ["5", "1"]
     await door.set("m", "2", "from_now")
     assert [own["price"]["input"] for own in (await door.price("m"))["own"]] == ["2", "1"]
+    async with door.engine.connect() as conn:  # and the record keeps what went with it
+        [gone] = (await conn.execute(sa.select(MANAGED_OPERATION.c.snapshot).where(
+            MANAGED_OPERATION.c.actor == "unitadmin"))).scalars().one()["changes"]["m"]["later"]
+    assert (gone["input"], gone["since"]) == ("5", later.isoformat())
 
 
 async def test_one_model_that_answered_by_two_names_has_one_price(door):
@@ -236,7 +240,8 @@ async def test_a_change_made_meanwhile_is_told_to_who_did_not_see_it(door):
         await door.ask("m", "wsadmin", revision=(await door.price("m"))["revision"])
         assert (await door.price("m"))["revision"] == seen
         again = await door.ask("m", id=id_, revision=seen, **of)
-        assert (again["outcome"], again["payload"]["reason"]) == ("rejected", "stale_revision")
+        assert (again["outcome"], again["payload"]["reason"], again["payload"]["revision"]) == (
+            "rejected", "stale_revision", (await door.price("m"))["revision"])
         read = await door.get(f"{OPERATIONS}/{id_}")
         assert (read["payload"]["outcome"], read["payload"]["reason"]) == (
             "rejected", "stale_revision")
@@ -350,6 +355,25 @@ async def test_the_command_goes_the_same_way_and_names_nobody(door, capsys):
     assert await price_cli._list(store, asked) == 0
     assert (await door.price("m"))["own"] == []
     capsys.readouterr()
+
+
+@pytest.mark.parametrize("web", ["m", "m-20250101"])
+async def test_the_command_leaves_calls_of_before_their_price_whatever_name_it_is_given(
+    door, capsys, web,
+):
+    await door.record.add_listed([costing("m", 10)])
+    await door.record.add_calls([row(model="m-20250101"), row(model="m")])
+    await door.set(web, "0")
+    before = await door.costs()
+    assert before == [usd("0", listed=False)] * 2
+    later = datetime.now(UTC) + timedelta(days=30)
+    for name in ("m-20250101", "m"):
+        assert await price_cli._set(SqlPrices(door.engine), argparse.Namespace(
+            model=name, currency="USD", input=Decimal(1), output=Decimal(5), cached=None,
+            valid_from=later)) == 0
+        assert capsys.readouterr().out.startswith(f"{web}: set, USD 1 in")
+        assert await door.costs() == before
+    assert {(item["set_as"], len(item["own"])) for item in await door.items()} == {(web, 2)}
 
 
 async def test_prices_that_cannot_be_read_are_unavailable(door):

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
@@ -12,7 +13,7 @@ from uuid import uuid4
 from nora.config import Config
 from nora.infra.list_prices import Price
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.prices import PriceOperation, SqlPrices, When
+from nora.infra.sql.prices import SqlPrices
 
 
 def add_price_subcommand(
@@ -43,7 +44,7 @@ def add_price_subcommand(
     price = verbs.add_parser(
         "set", parents=[parent],
         help="say what a model costs, by the name that `usage` tells it under; the same time "
-             "again corrects it",
+             "again corrects it, and the name it is held under is told",
     )
     price.add_argument("model")
     price.add_argument("--currency", type=_currency, required=True, help="such as USD")
@@ -57,7 +58,7 @@ def add_price_subcommand(
 
     gone = verbs.add_parser(
         "unset", parents=[parent],
-        help="take back all that was set for a model, for past calls as well")
+        help="take back all that was set under this very name, for past calls as well")
     gone.add_argument("model")
     gone.set_defaults(func=on_the_record(_unset))
 
@@ -72,25 +73,20 @@ async def _list(record: SqlPrices, args: argparse.Namespace) -> int:
 async def _set(record: SqlPrices, args: argparse.Namespace) -> int:
     price = Price(args.model, args.currency, args.input,
                   args.input if args.cached is None else args.cached, args.output)
-    await _change(record, args.model, price, args.valid_from)
-    _tell(price, "set", args.valid_from)
-    if not await record.meets_a_call(args.model):
+    done = await record.change_price(
+        args.model, price, since=args.valid_from, operation_id=f"price:{uuid4()}", actor=None)
+    # Another name for a model that something is set for already changes what is set there.
+    _tell(replace(price, model=done.set_as), "set", args.valid_from)
+    if not await record.meets_a_call(done.set_as):
         print("No recorded call goes by this name yet, so no cost is told by it.")
     return 0
 
 
 async def _unset(record: SqlPrices, args: argparse.Namespace) -> int:
-    done = await _change(record, args.model, None)
+    done = await record.change_price(
+        args.model, None, operation_id=f"price:{uuid4()}", actor=None, exactly=True)
     print(f"{args.model}: {'nothing was set' if done.refused else 'taken back'}")
     return 1 if done.refused else 0
-
-
-async def _change(
-    record: SqlPrices, model: str, price: Price | None, since: When = "now",
-) -> PriceOperation:
-    """By the operator at the host, whom Nora may not know, and of the very name that is given."""
-    return await record.change_price(
-        model, price, since=since, operation_id=f"price:{uuid4()}", actor=None, exactly=True)
 
 
 def _tell(price: Price, source: str, since: datetime) -> None:

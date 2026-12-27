@@ -13,8 +13,10 @@ import sqlalchemy as sa
 
 import nora.memory as memory
 from nora.app.usage_api import UsageReads
+from nora.infra.sql.one_pass import DID
 from nora.infra.sql.schema_usage import MODEL_CALL
 from nora.infra.sql.usage import SqlUsage
+from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from tests.infra.test_prices_door import CHANGES
 from tests.infra.test_prices_door import door as priced_door  # noqa: F401 — a fixture
@@ -66,6 +68,7 @@ async def test_one_pass_is_told_with_each_thing_it_did_and_none_of_its_words(doo
         ("platform.reply", "delivery", f"signal:{WORDS}", "failed"),
         ("platform.reply", "delivery", f"portal:{WORDS}", "uncertain"),
         ("document.write", "effect", DOCUMENT, "done"),
+        ("bridge.music", "effect", WORDS, "done"),
         ("mcp.invoke", "effect", WORDS, "failed"), ("bridge.typing", "effect", WORDS, "done"))
     body = await door.get(f"{PASSES}/p1")
     told = body["payload"]
@@ -80,11 +83,19 @@ async def test_one_pass_is_told_with_each_thing_it_did_and_none_of_its_words(doo
     assert [(one["platform"], one["verdict"]) for one in told["sendings"]] == [
         ("signal", "arrived"), (None, "not_arrived"), (None, "uncertain")]
     assert [(one["act"], one["state"]) for one in told["acts"]] == [
-        ("document", "done"), ("outside_tool", "failed")]
+        ("document", "done"), ("music", "done"), ("outside_tool", "failed")]
     assert told["kept"] == {"claims": 0, "intentions": 0}
     assert (told["costs"], told["calls_without_tokens"], told["calls_without_price"]) == (
         [{"currency": "USD", "amount": "6.9", "list_price": True}], 1, 1)
     assert (await door.get(f"{PASSES}/p2"))["payload"]["costs"] == told["costs"]
+
+
+def test_everything_that_carries_out_an_act_is_told_or_left_out_by_name():
+    left_out = {
+        "bridge.typing": "a sign that she types", "discord.command_sync": "a start does it",
+        "browser.stop": "the end of what was told", "computer.lifecycle": "a machine's own care"}
+    acts = {name for name, one in EXECUTORS.items() if one.kind != "delivery"}
+    assert acts == DID.keys() | left_out.keys() and not DID.keys() & left_out.keys()
 
 
 async def test_what_a_pass_wrote_down_is_a_number_and_what_was_forgotten_is_in_none(scenario):
@@ -163,3 +174,12 @@ async def test_one_change_is_told_as_the_list_has_it_and_only_to_who_may_see_the
         assert said(await door.get(f"{CHANGES}/{quote(id_)}")) == nothing, id_
     for person in ("viewer", "members"):
         assert said(await door.get(f"{CHANGES}/{listed[0]['id']}", person)) == nothing
+    async with door.engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE managed_operation RENAME TO away"))
+    try:
+        assert (await door.get(f"{CHANGES}/{'0' * 32}"))["outcome"] == "unavailable"
+        for id_ in ("0" * 31, "0" * 33, "0" * 5000, "A" * 32, "\u0660" * 32):
+            assert said(await door.get(f"{CHANGES}/{quote(id_)}")) == nothing  # never looked for
+    finally:
+        async with door.engine.begin() as conn:
+            await conn.execute(sa.text("ALTER TABLE away RENAME TO managed_operation"))

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -44,6 +45,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("nora.app.settings_api")
 
+#: As `change_id` makes them.
+_CHANGE_ID = re.compile(r"[0-9a-f]{32}")
 SettingValue = bool | int | float | str
 #: The names people go by, for those who have one.
 PersonNames = Callable[[frozenset[str]], Awaitable[Mapping[str, str]]]
@@ -221,9 +224,10 @@ class DoorSettings:
                 "o": found[-1].operation_id, "n": found[-1].name}) if more else None)
 
     async def change(self, id_: str) -> ConfigurationChangeItem | None:
-        # What no database holds, it would refuse to look for.
-        found = () if not id_.isprintable() else await self.record.configuration_changes(
-            limit=1, only=id_)
+        # The search goes through every change, so nothing else is looked for.
+        if _CHANGE_ID.fullmatch(id_) is None:
+            return None
+        found = await self.record.configuration_changes(limit=1, only=id_)
         people = await self._people(one.by for one in found)
         return next((_change(one, people) for one in found), None)
 

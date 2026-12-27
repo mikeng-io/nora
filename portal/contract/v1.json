@@ -9223,7 +9223,7 @@
        }
       ],
       "default": null,
-      "description": "With `stale_revision`, to whoever sent it: the one now.",
+      "description": "With `stale_revision`, the one now, also when it is sent again. Null where the operation is read back.",
       "title": "Revision"
      },
      "subject": {
@@ -19371,7 +19371,7 @@
     "description": "Typed request body for `set_price`: what a model costs here, whatever its maker lists. All\nof it zero is for a plan that is paid by the month. `revision` is that of the price the asker\nsaw; another one now refuses it.",
     "properties": {
      "applies": {
-      "description": "`from_now`: calls of before keep the price they had. `every_call`: also those recorded before, and it takes the place of all that was set.",
+      "description": "`from_now`: calls of before keep the price they had, and what was set for later is taken back. `every_call`: also those recorded before, and it takes the place of all that was set.",
       "enum": [
        "from_now",
        "every_call"

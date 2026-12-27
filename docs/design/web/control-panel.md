@@ -113,7 +113,9 @@ Zero is one, for a plan that is paid by the month.
 
 - **It counts from now on or for every recorded call**, and taking it back lets the list price hold again, also for what was
   used before. Cost is worked out when it is read, so nothing recorded changes with it.
-- **One model has one price**, by whatever names it answered.
+- **One model has one price**, by whatever names it answered: with its maker before it, a date or a region. Only a price
+  that was set for a name with its maker is for that very name, as somebody who resells a model asks another price.
+- What was set for later goes when a price is set from now on.
 - **A model only private rooms used is not listed**, since its first row would tell that somebody just talked with her there.
 - The door carries the change out itself, since no start depends on a price.
 
