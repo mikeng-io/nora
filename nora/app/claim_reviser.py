@@ -76,8 +76,9 @@ class ClaimReviser:
             "nora.reviser.claims": len(batch),
         }):
             try:
-                # A claim that names a room may have been said in a private one.
-                with usage_of_unit(batch[0].unit if batch[0].room is None else None):
+                # A room that any of them came from may be a private one.
+                roomless = not any(claim.room or claim.rooms for claim in batch)
+                with usage_of_unit(batch[0].unit if roomless else None):
                     return await revise_batch(
                         self._claims, self._asked, self._screen, batch, report,
                         language=await self._language(batch[0].unit, batch[0].room))

@@ -1,6 +1,6 @@
 """Route declarations for `management` `usage` and `passes`: what Nora did and what it took, for
 whoever may manage settings (docs/design/web/control-panel.md). Neither tells a word, a person or a
-room, and of private rooms only one sum for a month that is over."""
+room, and of private rooms only one sum for a whole month."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.managed import OutcomeStatus
-from nora.infra.sql.usage import PassFacts, SqlUsage, UsageBy, Used
+from nora.infra.sql.usage import KEPT, PassFacts, SqlUsage, UsageBy, Used
 from nora.people import Reach
 from nora.web.v1 import CollectionRoute
 
@@ -44,11 +44,16 @@ Arrival = Literal["arrived", "partly", "not_arrived", "uncertain"]
 #: The action that opens both reads.
 MANAGE_SETTINGS = "manage_settings"
 
+#: How long after a month its sum of private rooms is told, and how long before its first call is
+#: deleted no more. A call is written when it ends and dated when it began, so the sum of a month
+#: just over could still grow, and one being deleted shrinks: both would tell when.
+_MARGIN = timedelta(days=1)
+
 
 def manages_settings(reach: Reach) -> bool:
-    """Whether they may manage the settings of this instance."""
-    return any(
-        action.value == MANAGE_SETTINGS for item in reach.resources for action in item.actions)
+    """Whether they may manage the settings of this instance, which are held at the top alone."""
+    return any(item.kind == "instance" and action.value == MANAGE_SETTINGS
+               for item in reach.resources for action in item.actions)
 
 
 class Cost(BaseModel):
@@ -77,7 +82,8 @@ class UsageItem(BaseModel):
     calls_without_tokens: int = Field(
         description="Calls whose tokens are not known. With any, the sums are not whole.")
     calls_without_price: int = Field(
-        description="Calls of a model that had no price then. With any, the cost is not whole.")
+        description="Calls of a model that had no price then. With any, or with any calls "
+        "without tokens, the cost is not whole.")
     costs: list[Cost] = Field(description="Empty where nothing is priced, which is not free.")
 
 
@@ -151,11 +157,11 @@ class UsageReads:
                 by, since=since, until=until, timezone=self.timezone, unit=asked.unit)]
         if asked.unit is not None:
             return Page(items=tuple(items), order="value")
-        # A sum that still grows would tell when somebody talks with her.
-        over = until <= self.clock()
-        if over and (rest := await self.record.used_outside_units(since=since, until=until)):
+        now = self.clock()
+        settled = until + _MARGIN <= now <= since + KEPT - _MARGIN
+        if settled and (rest := await self.record.used_outside_units(since=since, until=until)):
             items.append(_usage(asked, None, rest, None))
-        return Page(items=tuple(items), order="value", complete=over)
+        return Page(items=tuple(items), order="value", complete=settled)
 
     async def passes(
         self, unit: str | None, cursor: str | None, limit: int,
@@ -167,7 +173,7 @@ class UsageReads:
             items=tuple(self._pass(one) for one in found), order="began_at desc",
             next_cursor=encode_cursor({
                 "v": 1, "u": unit, "at": found[-1].began.astimezone(UTC).isoformat(),
-                "n": found[-1].number}) if more else None)
+                "p": found[-1].id}) if more else None)
 
     def _pass(self, one: PassFacts) -> PassItem:
         return PassItem(
@@ -223,13 +229,13 @@ def _sent(verdicts: tuple[str, ...]) -> Arrival | None:
     return "partly" if "failed" in verdicts else "arrived"
 
 
-def _before(cursor: str | None, unit: str | None) -> tuple[datetime, int] | None:
+def _before(cursor: str | None, unit: str | None) -> tuple[datetime, str] | None:
     if cursor is None:
         return None
     data = decode_cursor(cursor)
-    at, number = data.get("at"), data.get("n")
-    if (set(data) != {"v", "u", "at", "n"} or data["v"] != 1 or data["u"] != unit
-            or not isinstance(at, str) or type(number) is not int or not 0 < number < 2**63):
+    at, last = data.get("at"), data.get("p")
+    if (set(data) != {"v", "u", "at", "p"} or data["v"] != 1 or data["u"] != unit
+            or not isinstance(at, str) or not isinstance(last, str) or "\0" in last):
         raise InvalidCursorError("invalid passes cursor")
     try:
         when = datetime.fromisoformat(at)
@@ -237,7 +243,7 @@ def _before(cursor: str | None, unit: str | None) -> tuple[datetime, int] | None
         raise InvalidCursorError("invalid passes cursor") from exc
     if when.utcoffset() != timedelta(0):
         raise InvalidCursorError("invalid passes cursor")
-    return when, number
+    return when, last
 
 
 def usage_routes(
@@ -285,8 +291,8 @@ def usage_routes(
             description="What the calls of models took in one `month`, by day, unit, job or "
             "model, with their cost at the price of that time; for whoever may manage settings, "
             "and nothing found for anybody else. What belongs to no unit, private rooms among "
-            "it, is one sum without a day, told once the month is over; until then the answer "
-            "is not complete.",
+            "it, is one sum without a day, told from a day after the month is over until its "
+            "first calls are deleted; before and after that the answer is not complete.",
         ),
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="passes", stable_name="passes",

@@ -30,6 +30,8 @@ _WRITE_SECONDS = 10.0
 class _Store(Protocol):
     async def add_calls(self, rows: Sequence[CallRow]) -> None: ...
 
+    async def prune_all(self) -> int: ...
+
 
 def whose() -> tuple[str | None, str | None]:
     """The unit and the pass a call is made for. A private room's belongs to neither, and so does
@@ -53,6 +55,14 @@ class UsageRecord:
         self._store, self._metrics, self._spawn = store, metrics, spawn
         self._rows: list[CallRow] = []
         self._writing = False
+        self._one_at_a_time = asyncio.Lock()
+
+    async def prune_all(self) -> int:
+        return await self._store.prune_all()
+
+    async def close(self) -> None:
+        """Write what still waits, once the tasks that would have written it are gone."""
+        await self._write()
 
     def __call__(self, call: ModelCall) -> None:
         """Note one call. Never raises and never waits."""
@@ -82,15 +92,16 @@ class UsageRecord:
         try:
             # Not part of the trace whose call happened to be noted first.
             with attached(None):
-                while self._rows:
-                    rows, self._rows = self._rows, []
-                    try:
-                        async with asyncio.timeout(_WRITE_SECONDS):
-                            await self._store.add_calls(rows)
-                        rows = []
-                    except Exception as exc:  # noqa: BLE001 — its text may quote a row
-                        log.error("model calls were not recorded: %s", type(exc).__name__)
-                        self._lose(rows)
+                async with self._one_at_a_time:
+                    while self._rows:
+                        rows, self._rows = self._rows, []
+                        try:
+                            async with asyncio.timeout(_WRITE_SECONDS):
+                                await self._store.add_calls(rows)
+                            rows = []
+                        except Exception as exc:  # noqa: BLE001 — its text may quote a row
+                            log.error("model calls were not recorded: %s", type(exc).__name__)
+                            self._lose(rows)
         finally:
             self._writing = False
             if rows:  # stopped in the middle of it
@@ -99,20 +110,21 @@ class UsageRecord:
 
 def start_usage(
     engine: AsyncEngine, metrics: Metrics, spawn: Callable[[Coroutine[Any, Any, None]], object],
-) -> SqlUsage:
+) -> UsageRecord:
     """Keep every call that this process makes from now on, and give back the record."""
-    store = SqlUsage(engine)
-    keep_usage(UsageRecord(store, metrics, spawn=spawn))
-    return store
+    record = UsageRecord(SqlUsage(engine), metrics, spawn=spawn)
+    keep_usage(record)
+    return record
 
 
 @asynccontextmanager
 async def operator_usage(url: str) -> AsyncIterator[None]:
     """Keep the calls a command makes, and wait at its end until they are written."""
     engine, background = create_sql_engine(url), BackgroundTasks()
-    start_usage(engine, Metrics(), background.spawn)
+    record = start_usage(engine, Metrics(), background.spawn)
     try:
         yield
     finally:
         await background.drain()
+        await record.close()
         await engine.dispose()

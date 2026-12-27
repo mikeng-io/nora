@@ -55,7 +55,11 @@ def upgrade() -> None:
             "input_per_million >= 0 AND cached_per_million >= 0 AND output_per_million >= 0",
             name="ck_model_price_amounts"),
     )
+    # The running Nora writes claims: give up and be tried again rather than hold it up.
+    timeout = op.get_bind().exec_driver_sql("SHOW lock_timeout").scalar_one()
+    op.execute("SET LOCAL lock_timeout = '750ms'")
     op.create_index("idx_graph_stimulus_claim_pass", "graph_stimulus_claim", ["pass_id"])
+    op.get_bind().exec_driver_sql("SELECT set_config('lock_timeout', %s, true)", (timeout,))
 
 
 def downgrade() -> None:

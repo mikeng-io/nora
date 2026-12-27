@@ -119,13 +119,13 @@
  },
  "nora/app/cli.py": {
   "functions": {
-   "add_subcommands": 159
+   "add_subcommands": 158
   }
  },
  "nora/app/composition.py": {
   "file_lines": 1006,
   "functions": {
-   "_compose_dependencies": 719
+   "_compose_dependencies": 716
   }
  },
  "nora/app/computer_queue.py": {
@@ -147,7 +147,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2215
+  "file_lines": 2214
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -193,7 +193,7 @@
  },
  "nora/infra/image_gen/xai_adapter.py": {
   "functions": {
-   "XaiImageGenerator.generate": 145
+   "XaiImageGenerator.generate": 138
   }
  },
  "nora/infra/sql/audit.py": {
@@ -851,8 +851,7 @@
   "comment_blocks": 1
  },
  "tests/test_main.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/test_media_describers.py": {
   "comment_blocks": 1

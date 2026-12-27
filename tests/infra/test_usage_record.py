@@ -10,8 +10,11 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from alembic import command
+from openai.types.chat import ChatCompletionChunk
 from strands import Agent
 
+from nora.agent.punctuation import DashFreeOpenAIModel
 from nora.agent.telemetry import (
     end_raw_model_span,
     protect_strands_telemetry,
@@ -21,6 +24,7 @@ from nora.app.runtime import BackgroundTasks
 from nora.app.usage import start_usage
 from nora.domain.usage import ModelCall, measured, record_usage, usage_of_unit
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 from nora.infra.sql.schema_usage import MODEL_CALL
 from nora.memory import WakeClosed
 from nora.memory.app.act_scope import act_pass
@@ -49,7 +53,7 @@ def within(context: PassContext) -> Any:
 class Kept:
     def __init__(self, engine: Any) -> None:
         self.engine, self.metrics, self.background = engine, Metrics(), BackgroundTasks()
-        start_usage(engine, self.metrics, self.background.spawn)
+        self.record = start_usage(engine, self.metrics, self.background.spawn)
         protect_strands_telemetry()
 
     async def rows(self) -> list[Any]:
@@ -65,6 +69,25 @@ async def kept(clean_pg_url: str) -> AsyncIterator[Kept]:
         yield Kept(engine)
     finally:
         await engine.dispose()
+
+
+class Chat:
+    """A chat-completions provider that streams these chunks, then what the call took."""
+
+    def __init__(self, *chunks: dict[str, Any], usage: dict[str, Any]) -> None:
+        self.chat = self.completions = self
+        said = {"index": 0, "delta": {"role": "assistant", "content": "words"}}
+        self._chunks = (*chunks, {"choices": [said]},
+                        {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                        {"choices": [], "usage": usage})
+
+    async def create(self, **_: Any) -> Any:
+        async def stream() -> AsyncIterator[ChatCompletionChunk]:
+            for chunk in self._chunks:
+                yield ChatCompletionChunk.model_validate({
+                    "id": "c", "created": 1, "object": "chat.completion.chunk",
+                    "model": "answered", **chunk})
+        return stream()
 
 
 def a_call() -> ModelCall:
@@ -106,6 +129,23 @@ async def test_the_row_and_the_span_of_a_call_hold_the_same_numbers(kept, _stran
         assert row.duration_ms <= (traced.end_time - traced.start_time) / 1e6 + 1
 
 
+async def test_a_cache_is_counted_once_where_the_total_holds_reasoning(kept, _strands_provider):
+    protect_strands_telemetry()
+    with within(a_pass()):
+        await ask(DashFreeOpenAIModel(model_id="asked", client=Chat(usage={
+            "prompt_tokens": 10_000, "completion_tokens": 500, "total_tokens": 11_000,
+            "prompt_tokens_details": {"cached_tokens": 8_000}})))
+        span = start_raw_model_span(messages=[], model_id="helper")
+        end_raw_model_span(span=span, content="", finish_reason="stop", input_tokens=10_000,
+                           output_tokens=500, total_tokens=11_000, cached_tokens=8_000)
+    rows = await kept.rows()
+    assert [(row.input_tokens, row.cached_tokens, row.output_tokens) for row in rows] == [
+        (10_000, 8_000, 500)] * 2
+    told = [s.attributes for s in _strands_provider.get_finished_spans() if s.name == "chat"]
+    assert [(t["gen_ai.usage.input_tokens"], t["gen_ai.usage.prompt_tokens"],
+             t["gen_ai.usage.total_tokens"]) for t in told] == [(10_000, 10_000, 11_000)] * 2
+
+
 @pytest.mark.parametrize(("name", "job"), [
     ("her-own-name", "talking"), ("dreamer:wake", "remembering"), ("review", "reviewing"),
     ("subagent", "helping"), ("reaction", "reacting")])
@@ -142,8 +182,6 @@ async def test_a_call_that_fails_leaves_a_row_that_says_how(kept, error, outcome
 
 
 async def test_a_call_that_is_cancelled_leaves_a_row(kept):
-    from nora.agent.punctuation import DashFreeOpenAIModel
-
     begun = asyncio.Event()
 
     class Client:
@@ -192,6 +230,15 @@ async def test_a_record_that_cannot_be_written_is_counted_and_the_call_goes_on(k
     assert len(await kept.rows()) == 1
 
 
+async def test_calls_that_wait_when_nora_stops_are_written(kept):
+    record_usage(a_call())
+    await kept.background.cancel_all()  # before the task that writes them has begun
+    record_usage(a_call())
+    await kept.record.close()
+    assert len(await kept.rows()) == 2
+    assert LOST not in kept.metrics.render()
+
+
 async def test_calls_are_deleted_once_they_are_older_than_they_are_kept(kept):
     from nora.infra.sql.usage import KEPT, CallRow, SqlUsage
 
@@ -202,3 +249,17 @@ async def test_calls_are_deleted_once_they_are_older_than_they_are_kept(kept):
         CallRow(new, "family", "p")])
     assert await store.prune_all() == 1
     assert [row.model for row in await kept.rows()] == ["m"]
+
+
+def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(clean_pg_url):
+    config, engine = alembic_config(clean_pg_url), sa.create_engine(sync_url_for(clean_pg_url))
+    command.downgrade(config, "0224_source_health_stretch")
+    try:
+        with engine.begin() as nora:
+            nora.execute(sa.text("LOCK TABLE graph_stimulus_claim IN ROW EXCLUSIVE MODE"))
+            nora.execute(sa.text("SET LOCAL idle_in_transaction_session_timeout = '10s'"))
+            with pytest.raises(sa.exc.OperationalError, match="lock timeout"):
+                command.upgrade(config, "0225_model_usage")
+        command.upgrade(config, "0225_model_usage")
+    finally:
+        engine.dispose()

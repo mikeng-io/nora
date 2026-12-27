@@ -11,6 +11,7 @@ import sqlalchemy as sa
 
 from nora.domain.media import MediaObject, MediaRef
 from nora.domain.models import NormalizedMessage
+from nora.domain.usage import usage_of_unit, usage_unit
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
@@ -158,6 +159,23 @@ async def test_the_next_start_reads_what_a_stopped_process_never_began(world, re
     assert (await world.held(data)).description == "a cartoon cat"
     assert len(stopped.model.calls + started.model.calls) == 1
     assert await world.mark(data) is None, "a stored reading is no longer owed"
+
+
+async def test_a_picture_read_after_a_restart_is_still_its_units(world):
+    units: list[str | None] = []
+
+    class Asked(FakeMediaInterpreter):
+        async def describe(self, **asked):
+            units.append(usage_unit())
+            return await super().describe(**asked)
+
+    for unit, ref in (("family", IMAGE), (None, MediaRef("second", "image/jpeg"))):
+        stopped = world.process()
+        with usage_of_unit(unit):
+            await stopped.receive(ref)
+        stopped.stop()
+        await world.process(Asked()).reader.read_due()
+    assert units == ["family", None]
 
 
 async def test_a_read_cut_off_by_a_stop_is_done_when_its_turn_runs_out(world):

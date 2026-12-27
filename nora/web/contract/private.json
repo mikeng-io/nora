@@ -1192,17 +1192,33 @@
    },
    "live_passes.from_host.Spent": {
     "additionalProperties": false,
-    "description": "What the speech model says one answer took.",
+    "description": "What the speech model says one answer took; None where it does not say.",
     "properties": {
      "input_tokens": {
-      "minimum": 0,
-      "title": "Input Tokens",
-      "type": "integer"
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Input Tokens"
      },
      "output_tokens": {
-      "minimum": 0,
-      "title": "Output Tokens",
-      "type": "integer"
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Output Tokens"
      },
      "type": {
       "const": "spent",
@@ -1211,10 +1227,6 @@
       "type": "string"
      }
     },
-    "required": [
-     "input_tokens",
-     "output_tokens"
-    ],
     "title": "Spent",
     "type": "object"
    },

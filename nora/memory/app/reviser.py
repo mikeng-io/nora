@@ -92,6 +92,8 @@ class ClaimToRevise:
     valid_to: datetime | None = None
     #: Where it was said, which has a language of its own when it is a direct room.
     room: str | None = None
+    #: Every room it came from, that one included.
+    rooms: frozenset[str] = frozenset()
 
 
 class ClaimsToRevise(Protocol):

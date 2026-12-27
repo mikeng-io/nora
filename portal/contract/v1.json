@@ -11234,7 +11234,7 @@
       "type": "integer"
      },
      "calls_without_price": {
-      "description": "Calls of a model that had no price then. With any, the cost is not whole.",
+      "description": "Calls of a model that had no price then. With any, or with any calls without tokens, the cost is not whole.",
       "title": "Calls Without Price",
       "type": "integer"
      },
@@ -27028,7 +27028,7 @@
   },
   "/v1/management/usage": {
    "get": {
-    "description": "What the calls of models took in one `month`, by day, unit, job or model, with their cost at the price of that time; for whoever may manage settings, and nothing found for anybody else. What belongs to no unit, private rooms among it, is one sum without a day, told once the month is over; until then the answer is not complete.",
+    "description": "What the calls of models took in one `month`, by day, unit, job or model, with their cost at the price of that time; for whoever may manage settings, and nothing found for anybody else. What belongs to no unit, private rooms among it, is one sum without a day, told from a day after the month is over until its first calls are deleted; before and after that the answer is not complete.",
     "operationId": "list_usage",
     "parameters": [
      {

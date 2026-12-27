@@ -22,7 +22,8 @@ from nora.app.usage_api import UsageReads, manages_settings, usage_routes
 from nora.domain.usage import ModelCall
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
-from nora.infra.sql.usage import CallRow, SqlUsage
+from nora.infra.sql.schema_usage import MODEL_CALL
+from nora.infra.sql.usage import KEPT, CallRow, SqlUsage
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
 from nora.people import looks_after_primary, read_by_management
 from nora.persons import Persons
@@ -61,11 +62,18 @@ async def world(tmp_path: Path) -> World:
 
 
 @pytest.fixture
-async def door(clean_pg_url: str, aiohttp_client: Any, world: World) -> AsyncIterator[Door]:
+def clock() -> Any:
+    return SimpleNamespace(now=NOW)
+
+
+@pytest.fixture
+async def door(
+    clean_pg_url: str, aiohttp_client: Any, world: World, clock: Any,
+) -> AsyncIterator[Door]:
     """The two routes for whoever looks after the primary unit, as if that were the action."""
     engine = create_sql_engine(clean_pg_url)
     record = SqlUsage(engine)
-    reads = UsageReads(record, "Asia/Hong_Kong", str.title, clock=lambda: NOW)
+    reads = UsageReads(record, "Asia/Hong_Kong", str.title, clock=lambda: clock.now)
     client = await aiohttp_client(build_public_door(
         routes=usage_routes(reads, by_management=functools.partial(
             read_by_management, topology=world.topology, authority=world.authority,
@@ -173,6 +181,44 @@ async def test_passes_are_given_page_by_page_the_latest_first(door):
     assert [item["id"] for item in await door.items(f"{PASSES}?unit=north")] == ["p4", "p1"]
 
 
+async def test_the_private_sum_is_told_only_while_it_can_neither_grow_nor_shrink(door, clock):
+    await door.record.add_calls([row(None)])
+    began, over = (datetime(2026, month, 1, tzinfo=UTC) - timedelta(hours=8)
+                   for month in (10, 11))
+    for now, told in ((over + timedelta(hours=1), False), (over + timedelta(days=1), True),
+                      (began + KEPT - timedelta(days=1), True),
+                      (began + KEPT - timedelta(hours=1), False)):
+        clock.now = now
+        payload = (await door.get(USAGE))["payload"]
+        assert (len(payload["items"]), payload["complete"]) == (int(told), told), now
+
+
+async def test_private_calls_move_nothing_that_is_told_before_their_month_is_over(door):
+    """Neither an answer nor a cursor: their number and time would show between two of them."""
+    now = NOW - timedelta(days=1)
+
+    async def told(passes: int) -> list[Any]:
+        found = [await door.get(f"/v1/management/usage?month=2026-11&grouping={by}")
+                 for by in ("day", "unit", "job", "model")]
+        cursor = ""
+        for _ in range(passes):
+            page = await door.get(f"{PASSES}?limit=1{cursor}")
+            found.append(page)
+            cursor = f"&cursor={page['payload']['next_cursor']}"
+        return [(body["outcome"], body["payload"]) for body in found]
+
+    async def fill(private: int) -> list[Any]:
+        async with door.engine.begin() as conn:
+            await conn.execute(sa.delete(MODEL_CALL))
+        for n in range(3):
+            await door.record.add_calls([row(pass_id=f"p{n}", at=now + timedelta(minutes=n))])
+            for _ in range(private):
+                await door.record.add_calls([row(None, at=now + timedelta(minutes=n, seconds=9))])
+        return await told(3)
+
+    assert await fill(0) == await fill(4)
+
+
 @pytest.mark.parametrize("path", [USAGE, PASSES])
 async def test_everybody_else_is_told_there_is_nothing(door, path):
     await door.record.add_calls([row("family", "p1"), row(None)])
@@ -200,9 +246,11 @@ async def test_no_other_management_action_opens_them(
     await engine.dispose()
 
 
-def test_whoever_holds_manage_settings_is_let_in():
+def test_whoever_holds_manage_settings_at_the_top_is_let_in():
     held = SimpleNamespace(value="manage_settings")
-    assert manages_settings(SimpleNamespace(resources=[SimpleNamespace(actions=[held])]))  # type: ignore[arg-type]
+    for kind in ("instance", "workspace", "unit", "room"):
+        reach: Any = SimpleNamespace(resources=[SimpleNamespace(kind=kind, actions=[held])])
+        assert manages_settings(reach) is (kind == "instance")
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable(door):

@@ -537,5 +537,6 @@ class HostCall:
         return None
 
 
-def _ways(units: Mapping[str, int], way: str) -> int:
-    return sum(count for kind, count in units.items() if kind.startswith(way))
+def _ways(units: Mapping[str, int], way: str) -> int | None:
+    told = [count for kind, count in units.items() if kind.startswith(way)]
+    return sum(told) if told else None

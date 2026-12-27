@@ -94,8 +94,7 @@ def end_raw_model_span(
                 "outputTokens": output_tokens,
                 "totalTokens": total_tokens,
             }
-            # The SDK takes a cache for part of the input only where the counts add up so.
-            if cached_tokens is not None and input_tokens + output_tokens == total_tokens:
+            if cached_tokens is not None:
                 usage["cacheReadInputTokens"] = cached_tokens
             metrics: Metrics = {
                 "latencyMs": int((latency_seconds or 0.0) * 1000),
@@ -277,7 +276,22 @@ def protect_strands_telemetry() -> None:
     end_with_safe_error._nora_error_policy = True  # type: ignore[attr-defined]
     tracer._end_span = end_with_safe_error  # type: ignore[method-assign]
     withhold_story_content(tracer)
+    _count_input_once(tracer)
     measure_usage(tracer)
+
+
+def _count_input_once(tracer: Any) -> None:
+    # Our model classes tell the cache as part of the input. The SDK adds it a second time where
+    # the total is not input and output, as with a provider that counts reasoning in it alone.
+    add_optional = tracer._add_optional_usage_and_metrics_attributes
+
+    def with_the_input_as_told(attributes, usage, metrics):
+        for name in ("gen_ai.usage.prompt_tokens", "gen_ai.usage.input_tokens"):
+            if name in attributes:
+                attributes[name] = usage["inputTokens"]
+        add_optional(attributes, usage, metrics)
+
+    tracer._add_optional_usage_and_metrics_attributes = with_the_input_as_told
 
 
 async def forward_structured_output(

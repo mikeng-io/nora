@@ -69,7 +69,6 @@ class PassModel:
 class PassFacts:
     """What the records say of one pass, not yet put into words of the API."""
 
-    number: int
     id: str
     unit: str
     began: datetime
@@ -174,19 +173,20 @@ class SqlUsage:
             () if row.cost is None else ((row.currency, row.cost),))) for row in rows]
 
     async def unit_passes(
-        self, *, limit: int, before: tuple[datetime, int] | None = None, unit: str | None = None,
+        self, *, limit: int, before: tuple[datetime, str] | None = None, unit: str | None = None,
     ) -> list[PassFacts]:
-        """The passes of the units that asked a model, the latest begun first."""
+        """The passes of the units that asked a model, the latest begun first, and those of one
+        time by their id: a row's own number counts the calls of private rooms too."""
         earlier = MODEL_CALL.alias("earlier").c
-        first = sa.select(_C.id, _C.pass_id).where(
+        first = sa.select(_C.pass_id).where(
             _C.pass_id.is_not(None),
             _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
             ~sa.exists().where(earlier.pass_id == _C.pass_id, sa.tuple_(
                 earlier.at, earlier.id) < sa.tuple_(_C.at, _C.id)),
-            *(() if before is None else (sa.tuple_(_C.at, _C.id) < before,)),
-        ).order_by(_C.at.desc(), _C.id.desc()).limit(limit)
+            *(() if before is None else (sa.tuple_(_C.at, _C.pass_id) < before,)),
+        ).order_by(_C.at.desc(), _C.pass_id.desc()).limit(limit)
         async with self._engine.connect() as conn:
-            order = {row.pass_id: row.id for row in (await conn.execute(first)).all()}
+            order = list((await conn.execute(first)).scalars())
             if not order:
                 return []
             found = await self._calls(conn, order)
@@ -195,16 +195,16 @@ class SqlUsage:
         return list(found.values())
 
     @staticmethod
-    async def _calls(conn: Any, order: dict[str, int]) -> dict[str, PassFacts]:
+    async def _calls(conn: Any, order: Sequence[str]) -> dict[str, PassFacts]:
         rows = (await conn.execute(sa.select(MODEL_CALL).where(
             _C.pass_id.in_(order)).order_by(_C.at, _C.id))).all()
         found = {}
-        for pass_id, number in order.items():
+        for pass_id in order:
             calls = [row for row in rows if row.pass_id == pass_id]
             # A helper works on after the pass that sent it has ended.
             own = [row for row in calls if row.job != "helping"] or calls
             found[pass_id] = PassFacts(
-                number, pass_id, calls[0].unit_key, calls[0].at,
+                pass_id, calls[0].unit_key, calls[0].at,
                 max(row.at + timedelta(milliseconds=row.duration_ms) for row in own),
                 own[0].job, own[-1].outcome,
                 next((row.trace_id for row in own if row.trace_id), None),

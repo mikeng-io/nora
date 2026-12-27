@@ -212,8 +212,10 @@ class _Conversation:
                 self._start(self._look(told), LookAnswer(
                     id=told.id, outcome="unavailable", said=unmade().said, words=[]))
             case Spent():
-                self.heard = (self.heard or 0) + told.input_tokens
-                self.spoken = (self.spoken or 0) + told.output_tokens
+                if told.input_tokens is not None:
+                    self.heard = (self.heard or 0) + told.input_tokens
+                if told.output_tokens is not None:
+                    self.spoken = (self.spoken or 0) + told.output_tokens
             case DropLook():
                 self._call.drop_look(told.id)
             case Request():

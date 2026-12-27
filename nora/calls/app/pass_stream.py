@@ -113,11 +113,11 @@ class OwnFace(_Told):
 
 
 class Spent(_Told):
-    """What the speech model says one answer took."""
+    """What the speech model says one answer took; None where it does not say."""
 
     type: Literal["spent"] = "spent"
-    input_tokens: Annotated[int, Field(ge=0)]
-    output_tokens: Annotated[int, Field(ge=0)]
+    input_tokens: Annotated[int, Field(ge=0)] | None = None
+    output_tokens: Annotated[int, Field(ge=0)] | None = None
 
 
 FromHost = Annotated[

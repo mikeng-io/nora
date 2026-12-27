@@ -28,6 +28,7 @@ def _push_close_order(
     bridge_stop: Callable[[], None] | None = None,
     health_runner: Any = None,
     api_runner: Any = None,
+    usage: Any = None,
     background: Any = None,
     subagent_backend: Any = None,
 ) -> None:
@@ -57,6 +58,8 @@ def _push_close_order(
         stack.push_async_callback(api_runner.cleanup)
     if health_runner is not None:
         stack.push_async_callback(health_runner.cleanup)
+    if usage is not None:
+        stack.push_async_callback(usage.close)
     if background is not None:
         stack.push_async_callback(background.cancel_all)
     if subagent_backend is not None:
@@ -97,6 +100,7 @@ async def close_dependencies(
             ),
             health_runner=health_runner,
             api_runner=api_runner,
+            usage=getattr(deps, "usage", None),
             background=deps.background,
             subagent_backend=deps.subagent_backend,
         )

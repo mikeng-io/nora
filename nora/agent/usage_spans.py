@@ -9,7 +9,6 @@ from typing import Any
 
 from opentelemetry import trace
 from opentelemetry.trace import NonRecordingSpan
-from strands.telemetry.metrics import _total_prompt_tokens
 
 from nora.domain.usage import Measured, UsageJob
 
@@ -83,10 +82,11 @@ def measure_usage(tracer: Any) -> None:
         return span
 
     def model_ended(span, message, usage, metrics, stop_reason):
-        # The SDK starts from zeros, so all of them zero is a provider that told nothing.
+        # The SDK starts from zeros, so all of them zero is a provider that told nothing. Both of
+        # our model classes count the cache as input, whatever else the total holds.
         told = any(usage.get(name) for name in ("inputTokens", "outputTokens", "totalTokens"))
         end_usage(
-            span, input_tokens=_total_prompt_tokens(usage) if told else None,
+            span, input_tokens=usage["inputTokens"] if told else None,
             output_tokens=usage["outputTokens"] if told else None,
             cached_tokens=usage.get("cacheReadInputTokens") if told else None)
         end_model(span, message, usage, metrics, stop_reason)

@@ -10,11 +10,16 @@ from typing import Any
 import httpx
 import pytest
 
+from nora.calls.app.host_call import _ways
+from nora.calls.app.pass_stream import FROM_HOST, Spent
 from nora.domain.usage import ModelCall, keep_usage
+from nora.domain.video import VideoRequest
 from nora.infra.image_gen.gpt_image import GptImageGenerator
 from nora.infra.image_gen.vertex_adapter import VertexImageGenerator
 from nora.infra.tts import MiniMaxTtsSpeaker
 from nora.infra.tts_vertex import VertexTtsSpeaker
+from nora.infra.video_gen import MiniMaxVideoBackend
+from nora.obs.metrics import Metrics
 
 GEMINI = {
     "candidates": [{"content": {"parts": [{"inlineData": {
@@ -61,6 +66,23 @@ async def test_a_refused_call_is_a_failed_one_with_no_tokens(took):
         200, {"base_resp": {"status_code": 1004}})).speak(text="hello")
     assert [_numbers(call) for call in took] == [
         ("speaking", "voice", "failed", None, None), ("speaking", "cn", "failed", None, None)]
+
+
+@pytest.mark.parametrize(("status", "outcome"), [(0, "ok"), (1026, "failed")])
+async def test_a_clip_refused_inside_a_good_answer_is_a_failed_call(took, status, outcome):
+    await MiniMaxVideoBackend(
+        api_key="k", model="film", resolution="480P", duration_seconds=15, ratio="3:4",
+        metrics=Metrics(), transport=_answers(
+            200, {"task_id": "t", "base_resp": {"status_code": status}}),
+    ).start(VideoRequest(prompt="a cat"))
+    assert [_numbers(call) for call in took] == [("filming", "film", outcome, None, None)]
+
+
+def test_what_the_speech_model_does_not_say_of_a_call_is_empty():
+    units = {"in_text": 5, "in_audio": 2}
+    told = Spent(input_tokens=_ways(units, "in_"), output_tokens=_ways(units, "out_"))
+    assert FROM_HOST.validate_json(told.model_dump_json()) == told
+    assert (told.input_tokens, told.output_tokens) == (7, None)
 
 
 @pytest.mark.parametrize(("sent", "told"), [
