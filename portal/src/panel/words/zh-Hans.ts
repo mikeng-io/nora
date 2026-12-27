@@ -718,4 +718,10 @@ export const hans: Said = {
   "instance.give": "让其他人一起打理",
   "instance.giveNote": "在“人员”中打开某人，那里会列出他们打理的事项。",
   "instance.atHost": "这里运行的部分在 Nora 的主机上设置。",
+
+  "rooms.also.join": "任何人都可以自行加入，无需获准。",
+  "rooms.also.joinUntold": "无法得知其他人能否自行加入。",
+  "rooms.also.gained": "在整个“{unit}”给予的权限也会适用于这里：{what}。",
+  "rooms.also.lost": "在整个“{unit}”给予的权限不再适用于这里：{what}。",
+  "rooms.also.anew": "刚才询问你之后，情况有变。请再看一次。",
 };

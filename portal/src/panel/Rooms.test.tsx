@@ -21,7 +21,7 @@ async function watched() {
   const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
   return () => post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: Record<string, unknown> }).body);
 }
-const NONE: Effects = { new_people: 0, anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
+const NONE: Effects = { digest: "nothing", new_people: 0, others_can_join: false, gained: [], lost: [], anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
 /** Nora answering each change with something else. */
 async function answers(...each: object[]) {
   const sample = await import("../api/sample/registry"), next = () => each.length > 1 ? each.shift()! : each[0]!;
@@ -178,29 +178,44 @@ test("what a change does besides is told by Nora before it is made, and the very
   await press(button(asked()!, "Take away"));
   await sees(() => expect(stands()).toBe("Taken away"));
   const [first, second] = sent();
-  expect([first!.confirmed, second]).toEqual([undefined, { ...first, confirmed: true }]);
+  expect([first!.confirmed, second]).toEqual([undefined, { ...first, confirmed: expect.stringMatching(/^[0-9a-f]+$/) }]);
+}, 15_000);
+
+test("a yes is for just what was told: where that became something else meanwhile it is told anew, and only the last is confirmed", async () => {
+  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, digest: "one", reminders: 1 } }, { reason: "unconfirmed", effects: { ...NONE, digest: "two", reminders: 2 } }, { subject: "room-old-flat", revision: "p1" });
+  await one("room-old-flat");
+  back();
+  await proven();
+  const sent = await watched();
+  await press(button(main(), "Bring back"));
+  await sees(() => expect([asked()!.querySelector("[role=status]"), besides()]).toEqual([null, ["1 reminder that was due there is not given."]]));
+  await press(button(asked()!, "Bring back"));
+  await sees(() => expect([asked()!.querySelector("[role=status]")?.textContent, besides()]).toEqual(["This has changed since you were asked. Look at it once more.", ["2 reminders that were due there are not given."]]));
+  await press(button(asked()!, "Bring back"));
+  await sees(() => expect(asked()).toBeNull());
+  expect([sent().map((s) => s.confirmed), new Set(sent().map((s) => s.id)).size]).toEqual([[undefined, "one", "two"], 1]);
 }, 15_000);
 
 test("where nobody can tell how many are new it is said, and never that nobody is", async () => {
-  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: null } });
+  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: null, others_can_join: null } });
   await one("room-old-flat");
   back();
   await proven();
   await press(button(main(), "Bring back"));
-  await sees(() => expect(besides()).toEqual(["Nobody can tell how many of the people there are new to Friends. All of them share what this group shares."]));
+  await sees(() => expect(besides()).toEqual(["Nobody can tell how many of the people there are new to Friends. All of them share what this group shares.", "Nobody can tell whether others can join it by themselves."]));
   await press(button(asked()!, "Leave it as it is"));
   await sees(() => expect(asked()).toBeNull());
   expect(stands()).toBe("Taken away");
 });
 
 test("each thing that follows has a sentence of its own", async () => {
-  const back = await answers({ reason: "unconfirmed", effects: { new_people: 2, anyone_loses: ["speak", "view"], listed_people_lose: 3, reminders: 1, home_room: true, room_count: 0, history_stays: false } });
+  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: 2, others_can_join: true, gained: ["view", "manage_rooms"], lost: ["speak"], anyone_loses: ["speak", "view"], listed_people_lose: 3, reminders: 1, home_room: true } });
   await one("room-old-flat");
   back();
   await proven();
   await press(button(main(), "Bring back"));
   await sees(() => expect(besides()).toEqual([
-    "2 people who are new to Friends come in with it, and share what this group shares.", "That anyone there may talk with her ends.", "That anyone may look in ends.", "3 people lose what the member list gave them there.", "1 reminder that was due there is not given.", "Friends then has no room that she writes in by herself.",
+    "2 people who are new to Friends come in with it, and share what this group shares.", "Others can join it without anybody letting them in.", "What was given for all of Friends then holds here too: Look, Look after groups and rooms.", "What was given for all of Friends no longer holds here: Talk.", "That anyone there may talk with her ends.", "That anyone may look in ends.", "3 people lose what the member list gave them there.", "1 reminder that was due there is not given.", "Friends then has no room that she writes in by herself.",
   ]));
 });
 
@@ -256,7 +271,7 @@ test("a room is added by its id, waits for a sign from inside, and takes part on
   await sees(() => expect(asked()?.textContent).toContain("Add this to Friends?Nobody can tell"));
   await press(button(asked()!, "Add it"));
   await sees(() => expect(at.went).toEqual(["/panel/rooms/room-made-1"]));
-  expect(sent().map(({ id: _, ...rest }) => rest)).toEqual([{ kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends" }, { kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends", confirmed: true }]);
+  expect(sent().map(({ id: _, ...rest }) => rest)).toEqual([{ kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends" }, { kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends", confirmed: expect.stringMatching(/^[0-9a-f]+$/) }]);
   await gone();
   await one("room-made-1");
   expect([stands(), box.querySelector(".cp-say")!.textContent]).toEqual(["Waits for a sign", expect.stringContaining("@nora !!! register this room to the Friends unit")]);

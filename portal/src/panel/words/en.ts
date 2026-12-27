@@ -717,4 +717,10 @@ export const en = {
   "instance.give": "Let somebody else look after it",
   "instance.giveNote": "Open somebody under People. What of Nora they look after stands there.",
   "instance.atHost": "What runs here is set on Nora's own machine.",
+
+  "rooms.also.join": "Others can join it without anybody letting them in.",
+  "rooms.also.joinUntold": "Nobody can tell whether others can join it by themselves.",
+  "rooms.also.gained": "What was given for all of {unit} then holds here too: {what}.",
+  "rooms.also.lost": "What was given for all of {unit} no longer holds here: {what}.",
+  "rooms.also.anew": "This has changed since you were asked. Look at it once more.",
 };

@@ -2,8 +2,10 @@ import { useRef, useState, type RefObject } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@portal/ui/alert-dialog";
 import type { Came, Registry } from "../api/change";
 import { managesRooms, type Place } from "../api/managed";
-import type { Effects } from "../api/panel";
+import type { Effects, Shared } from "../api/panel";
+import { listed, t } from "../i18n";
 import { nameOf } from "../manage/Board";
+import { keepName } from "../manage/Opened";
 import { useChange } from "./change";
 import { p, pn, type Word } from "./words";
 import { en } from "./words/en";
@@ -15,27 +17,30 @@ export const changes = (place: Place | undefined): boolean => managesRooms(place
 /** Why there is nothing to change on one. */
 export const whyNot = (place: Place) => p(managesRooms(place) ? "rooms.atHost" : "rooms.notYours");
 
-/** Changes a group, a server or a room. Where that does more than was asked for Nora says so first and changes nothing: `back` is what she said, and `mean` tells her that it is meant all the same. */
+/** Changes a group, a server or a room. Where that does more than was asked for Nora says so first and changes nothing: `back` is what she said, and `mean` tells her that just this is meant all the same. */
 export function useRegistry() {
-  const [back, setBack] = useState<{ asked: Registry; effects: Effects } | null>(null), last = useRef<{ what: string; id: string } | null>(null);
+  const [back, setBack] = useState<{ asked: Registry; effects: Effects; /** Whether these are others than those that somebody said yes to. */ anew: boolean } | null>(null), last = useRef<{ what: string; id: string } | null>(null);
   const { ask: change, busy, says, forget } = useChange(({ reason }) => (reason === "unconfirmed" ? null : `rooms.why.${reason}` in en ? p(`rooms.why.${reason}` as Word) : undefined));
   const ask = async (asked: Registry): Promise<Came | null> => {
     const what = JSON.stringify({ ...asked, confirmed: undefined });
     // The same asked again is the same one until it was answered for good.
     if (last.current?.what !== what) last.current = { what, id: crypto.randomUUID() };
     const came = await change(asked, last.current.id), { effects } = came?.payload ?? {}, open = came?.reason === "unconfirmed";
-    setBack(open && effects ? { asked, effects } : null);
+    setBack(open && effects ? { asked, effects, anew: "confirmed" in asked } : null);
     if (came && came.outcome !== "unavailable" && !open) last.current = null;
     return came;
   };
-  return { ask, busy, says, forget, back, mean: () => (back ? ask({ ...back.asked, confirmed: true } as Registry) : Promise.resolve(null)), leave: () => { last.current = null; setBack(null); } };
+  return { ask, busy, says, forget, back, mean: () => (back ? ask({ ...back.asked, confirmed: back.effects.digest } as Registry) : Promise.resolve(null)), leave: () => { last.current = null; setBack(null); } };
 }
 
+/** What is given on a group for all that is in it, in the words of People. */
+const given = (all: Shared[]) => listed(all.map((action) => (action === "speak" ? t("manage.given.talk") : action === "view" ? t("manage.given.look") : keepName(action as never))));
 /** What follows from a change besides, one sentence for each. `unit` is the group it is in afterwards and `was` the one it leaves. */
-function follows({ new_people: news, anyone_loses: anyone, listed_people_lose: listed, reminders, home_room: home, room_count: rooms, history_stays: history }: Effects, unit: string, was: string): string[] {
+function follows({ new_people: news, others_can_join: others, gained, lost, anyone_loses: anyone, listed_people_lose: listed, reminders, home_room: home, room_count: rooms, history_stays: history }: Effects, unit: string, was: string): string[] {
   return [
     history && p("rooms.also.history", { unit: was }), rooms > 0 && pn("rooms.also.rooms", rooms),
     news === null ? p("rooms.also.untold", { unit }) : news > 0 && pn("rooms.also.new", news, { unit }),
+    others === null ? p("rooms.also.joinUntold") : others && p("rooms.also.join"), gained.length > 0 && p("rooms.also.gained", { unit, what: given(gained) }), lost.length > 0 && p("rooms.also.lost", { unit: was, what: given(lost) }),
     ...anyone.map((action) => p(`rooms.also.${action}`)), listed > 0 && pn("rooms.also.listed", listed), reminders > 0 && pn("rooms.also.reminders", reminders), home && p("rooms.also.home", { unit: was }),
   ].filter((line) => line !== false);
 }
@@ -46,7 +51,7 @@ export function Besides({ of: { back, busy, leave }, title, go, bad = false, uni
   return (
     <AlertDialog open={!!back} onOpenChange={(open) => { meant.current = false; if (!open) leave(); }}>
       <AlertDialogContent finalFocus={() => (meant.current && to?.current) || true}>
-        <AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle><AlertDialogDescription render={<div />}>{back && <ul className="cp-also">{follows(back.effects, nameOf(unit), nameOf(was)).map((line) => <li key={line}>{line}</li>)}</ul>}</AlertDialogDescription></AlertDialogHeader>
+        <AlertDialogHeader><AlertDialogTitle>{title}</AlertDialogTitle><AlertDialogDescription render={<div />}>{back?.anew && <p role="status">{p("rooms.also.anew")}</p>}{back && <ul className="cp-also">{follows(back.effects, nameOf(unit), nameOf(was)).map((line) => <li key={line}>{line}</li>)}</ul>}</AlertDialogDescription></AlertDialogHeader>
         <AlertDialogFooter><AlertDialogCancel>{p("do.leave")}</AlertDialogCancel><AlertDialogAction disabled={busy} variant={bad ? "destructive" : "default"} onClick={() => { meant.current = true; onGo(); }}>{go}</AlertDialogAction></AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

@@ -1,7 +1,7 @@
 // The groups, servers and rooms of the sample's Nora as somebody who may manage rooms changes them, by the rules of feat/registry-operations.
 import { befalls } from "../demo";
 import { managesRooms, type Place, type RoomSettings } from "../managed";
-import type { AddRoom, AddUnit, ChangeResource, Effects, MoveResource, RemoveResource, ResourceChanged, RestoreResource } from "../panel";
+import type { AddRoom, AddUnit, ChangeResource, Effects, MoveResource, RemoveResource, ResourceChanged, RestoreResource, Shared } from "../panel";
 import { ago, people } from "./common";
 import { standing } from "./manage";
 import { record } from "./record";
@@ -44,16 +44,19 @@ export function registered(places: Place[]): Place[] {
 /* by the rules */
 
 const D = "\\d{17,20}", GROUPS: Record<string, RegExp> = { discord: RegExp(`^${D}/${D}$`), signal: /^[A-Za-z0-9+/]{43}=$/, telegram: /^-\d{5,20}$/, whatsapp: /^\d[\d-]{4,40}@g\.us$/, instagram: /^\d{5,30}$/ }, SERVERS: Record<string, RegExp> = { discord: RegExp(`^${D}$`) };
-const NONE: Effects = { new_people: 0, anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
+type Follows = Omit<Effects, "digest">;
+const NONE: Follows = { new_people: 0, others_can_join: false, gained: [], lost: [], anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
 const refuse = (reason: ResourceChanged["reason"]): ResourceChanged => (reason === "not_allowed" ? { reason, outcome: "denied" } : { reason });
 const may = (p: Place | undefined) => managesRooms(standing.places().find((x) => x.id === p?.id)), mayAll = () => may(one("instance"));
 const PLATFORMS = ["signal", "discord", "whatsapp", "instagram", "telegram"];
 /** Whether a name is another's in the same unit. */
 const taken = (name: string, at: Place, unit: Place) => (PLATFORMS.includes(name.trim().toLowerCase()) ? "names_a_network" as const : standing.all.some((p) => p.id !== at.id && !p.retired && p.kind === at.kind && (at.kind === "unit" || (p.kind !== "unit" && p.kind !== "instance" && unitOf(p).id === unit.id)) && (labels.get(p.id) ?? p.name)?.toLowerCase() === name.trim().toLowerCase()) ? "name_taken" as const : null);
 const changes = (id: string) => times.set(id, (times.get(id) ?? 0) + 1);
-const done = (p: Place, effects?: Effects): ResourceChanged => { changes(p.id); announce("manage"); return { subject: p.id, revision: revisionOf(p.id), ...(effects && { effects }) }; };
-/** Asks back where it does more than was asked for, until that was said to be meant. */
-const besides = (effects: Effects, confirmed: boolean | undefined) => (!confirmed && JSON.stringify(effects) !== JSON.stringify(NONE) ? { reason: "unconfirmed" as const, effects } : null);
+const done = (p: Place, effects?: Follows): ResourceChanged => { changes(p.id); announce("manage"); return { subject: p.id, revision: revisionOf(p.id), ...(effects && { effects: named(effects) }) }; };
+/** Gives just these effects their name. */
+const named = (follows: Follows): Effects => ({ ...follows, digest: [...JSON.stringify(follows)].reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 7).toString(16) });
+/** Asks back where it does more than was asked for, until just that was said to be meant. */
+const besides = (follows: Follows, confirmed: string | undefined) => { const effects = named(follows); return JSON.stringify(follows) !== JSON.stringify(NONE) && confirmed !== effects.digest ? { reason: "unconfirmed" as const, effects } : null; };
 /** The ids that were typed, for a second time the same one is told. */
 const ids = new Map<string, string>();
 let made = 0;
@@ -80,7 +83,7 @@ export function addRoom({ kind, platform, native_id: native, unit: to, name, con
   const is = name ? taken(name, at, unit) : null;
   if (is) return refuse(is);
   // Whether those who are there are new to the group is known of a channel alone.
-  const effects = { ...NONE, new_people: guild ? 0 : null }, asks = besides(effects, confirmed);
+  const effects = { ...NONE, new_people: guild ? 0 : null, others_can_join: guild ? false : platform === "telegram" ? true : null }, asks = besides(effects, confirmed);
   if (asks) return asks;
   made++;
   ids.set(`${platform} ${native}`, at.id);
@@ -137,7 +140,7 @@ export function changeResource({ subject, revision, set }: ChangeResource): Reso
 
 const all = (at: Place) => [at.id, ...inside(at.id).map((p) => p.id)];
 /** Of what goes along: its rooms that are there, and what was still to be told in one of them. */
-const goes = (at: Place): Pick<Effects, "home_room" | "room_count" | "reminders"> => { const rooms = isServer(at) ? inside(at.id).filter((p) => !p.retired) : [at]; return { home_room: rooms.some((p) => p.settings?.home_room), room_count: isServer(at) ? rooms.length : 0, reminders: rooms.some((p) => p.settings?.home_room && p.settings.proactive) ? 2 : 0 }; };
+const goes = (at: Place): Pick<Follows, "home_room" | "room_count" | "reminders"> => { const rooms = isServer(at) ? inside(at.id).filter((p) => !p.retired) : [at]; return { home_room: rooms.some((p) => p.settings?.home_room), room_count: isServer(at) ? rooms.length : 0, reminders: rooms.some((p) => p.settings?.home_room && p.settings.proactive) ? 2 : 0 }; };
 
 export function moveResource({ subject, revision, unit: to, confirmed }: MoveResource): ResourceChanged {
   const at = first(subject, revision), unit = one(to);
@@ -153,7 +156,9 @@ export function moveResource({ subject, revision, unit: to, confirmed }: MoveRes
   if (standing.among(...all(at), unit.id).some((s) => sees(who(s), ...all(at), unit.id) && !sees(who(s), ...all(at), was.id))) return refuse("opens_history");
   const is = taken(labels.get(at.id) ?? at.name ?? "", at, unit);
   if (is) return refuse(is);
-  const effects = { ...NONE, ...goes(at), new_people: null, history_stays: true }, asks = besides(effects, confirmed);
+  const by = (id: string) => standing.among(id).filter((s) => s.effect === "allow" && s.action !== "direct").map((s) => ({ action: s.action as Shared, key: `${who(s)} ${s.action}` }));
+  const only = (some: string, others: string) => [...new Set(by(some).filter((x) => !by(others).some((y) => y.key === x.key)).map((x) => x.action))];
+  const effects = { ...NONE, ...goes(at), new_people: null, others_can_join: null, gained: only(unit.id, was.id), lost: only(was.id, unit.id), history_stays: true }, asks = besides(effects, confirmed);
   if (asks) return asks;
   at.parent = unit.id;
   for (const room of [at, ...inside(at.id)]) if (room.settings) room.settings = { ...room.settings, home_room: false };
@@ -190,7 +195,7 @@ export function restoreResource({ subject, revision, confirmed }: RestoreResourc
   if (unitOf(at).removed) return refuse("no_such_unit");
   if (isServer(one(at.parent)) && one(at.parent)!.removed) return refuse("with_its_server");
   const listed = new Set(standing.among(...all(at)).filter((s) => s.effect === "allow" && s.subject !== "anyone" && s.sources.every((from) => from.kind === "member_list")).map((s) => (s.subject as { id: string }).id));
-  const effects = { ...NONE, new_people: null, listed_people_lose: listed.size }, asks = besides(effects, confirmed);
+  const effects = { ...NONE, new_people: null, others_can_join: null, listed_people_lose: listed.size }, asks = besides(effects, confirmed);
   if (asks) return asks;
   standing.ends(all(at), true);
   back();

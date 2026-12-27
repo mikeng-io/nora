@@ -102,7 +102,7 @@ export type Connecting = {
   url?: string | null;
 };
 
-/* ───── groups, servers and rooms: what *management* `resources` tells besides and its operations, of feat/registry-operations at f6dc57f082, for manage rooms ───── */
+/* ───── groups, servers and rooms: what *management* `resources` tells besides and its operations, of feat/registry-operations at 1429cf4355, for manage rooms ───── */
 
 /** More of one resource, told only to whoever may manage rooms on it and only where Nora can change it: while the host's file holds the rooms there is none of it. What is empty is left out. It is apart here because the contract does not name it yet. */
 export type Registered = {
@@ -124,20 +124,27 @@ export type Registered = {
 /** Adds a group of people. The first one is the primary, and whoever makes it may talk with her there and in private. */
 export type AddUnit = { kind: "add_unit"; name: string };
 /** Adds a room or a server by the id its platform gives it. It waits for a sign from inside; a channel of a server that is here does not. One that was taken away from this unit comes back by it. */
-export type AddRoom = { kind: "add_room" | "add_space"; platform: string; native_id: string; unit: string; name?: string; confirmed?: boolean };
+export type AddRoom = { kind: "add_room" | "add_space"; platform: string; native_id: string; unit: string; name?: string; confirmed?: string };
 /** Changes how one is set: only what is named. Null sets a name or a purpose back to none, and a room's setting back to its server's. `home_room` makes it the one she acts from for its unit, which the one before stops being. */
 export type ResourceSettings = { name?: string | null; purpose?: string | null; ambient?: boolean | null; location_disclosure?: boolean | null; tools?: string[] | null; home_room?: boolean; proactive?: boolean; voice?: boolean; takes_new_channels?: boolean };
 export type ChangeResource = { kind: "change_resource"; subject: string; revision: string; set: ResourceSettings };
 /** Puts a room, or a server with its rooms, into another unit. What was said stays with the unit that had it. */
-export type MoveResource = { kind: "move_resource"; subject: string; unit: string; revision: string; confirmed?: boolean };
+export type MoveResource = { kind: "move_resource"; subject: string; unit: string; revision: string; confirmed?: string };
 /** Takes one away: nothing more is recorded or answered there, its history stays, and it is never found again by itself. */
-export type RemoveResource = { kind: "remove_resource"; subject: string; revision: string; confirmed?: boolean };
+export type RemoveResource = { kind: "remove_resource"; subject: string; revision: string; confirmed?: string };
 /** Brings back one that was taken away, closed, in the unit that had it and waiting as if it were new. */
-export type RestoreResource = { kind: "restore_resource"; subject: string; revision: string; confirmed?: boolean };
-/** What a change does besides. It is told before the change is made, as `unconfirmed`, and the very same is then asked again by the same id with `confirmed`. */
+export type RestoreResource = { kind: "restore_resource"; subject: string; revision: string; confirmed?: string };
+/** What is given on a unit for all that is in it. */
+export type Shared = "speak" | "view" | "manage_members" | "manage_grants" | "manage_rooms" | "delegate";
+/** What a change does besides. It is told before the change is made, as `unconfirmed`, and the very same is then asked again by the same id with their `digest` as `confirmed`. Where they became others meanwhile she asks back again. */
 export type Effects = {
+  digest: string;
   /** Those who are new to the unit and come in with it. Null: nobody can tell how many, which is never nobody. */
   new_people: number | null;
+  /** Whether others can come in by it whom nobody lets in. Null: nobody can tell. */
+  others_can_join: boolean | null;
+  /** Of a move: what somebody may do there from then on by the unit it goes to, and what somebody no longer may. */
+  gained: Shared[]; lost: Shared[];
   /** What anyone at all may do there now, and no longer. */
   anyone_loses: ("speak" | "view")[];
   /** How many lose what a member list gave them there. */

@@ -718,4 +718,10 @@ export const hant: Said = {
   "instance.give": "讓其他人一起打理",
   "instance.giveNote": "在「人員」中打開某人，那裏會列出他們打理的事項。",
   "instance.atHost": "這裏運行的部分在 Nora 的主機上設定。",
+
+  "rooms.also.join": "任何人都可以自行加入，毋須獲准。",
+  "rooms.also.joinUntold": "無法得知其他人能否自行加入。",
+  "rooms.also.gained": "在整個「{unit}」給予的權限也會適用於這裏：{what}。",
+  "rooms.also.lost": "在整個「{unit}」給予的權限不再適用於這裏：{what}。",
+  "rooms.also.anew": "剛才詢問你之後，情況有變。請再看一次。",
 };
