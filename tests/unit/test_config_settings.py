@@ -73,7 +73,8 @@ def test_every_setting_and_each_of_its_choices_has_its_words_in_every_language()
     ("cognition.timezone", "Asia/Tokyo", True), ("cognition.timezone", "Nowhere/Else", False),
     ("cognition.quiet_seconds", 604_800, True), ("cognition.quiet_seconds", 604_801, False),
     ("speech.tts.voice", "x" * 200, True), ("speech.tts.voice", "x" * 201, False),
-    ("media.describe.image.model", " eyes", False), ("search.enabled", True, True),
+    ("media.describe.image.model", " eyes", False), ("media.describe.image.model", "", False),
+    ("search.enabled", True, True),
     ("search.enabled", 1, False), ("llm.model", " ", False),
 ])
 def test_a_value_is_held_to_its_kind_its_choices_and_its_bounds(name, value, allowed):
@@ -271,3 +272,5 @@ def test_the_picture_model_that_works_while_none_is_named_is_told(example_config
     bare = named.model_copy(update={"media": named.media.model_copy(update={
         "describe": named.media.describe.model_copy(update={"image": None})})})
     assert (one.of(bare), one.unset(bare)) == ("generated/older", "generated/older")
+    # Empty is not named: an import of such a file leaves it unset.
+    assert one.in_file({"media": {"describe": {"image": {"model": ""}}}}) is None

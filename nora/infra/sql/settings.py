@@ -55,7 +55,8 @@ async def stored_settings(conn: AsyncConnection) -> dict[str, Value]:
 async def is_switched_on(engine: AsyncEngine, name: str) -> bool:
     """Whether a setting that is off by default is stored as on."""
     async with engine.connect() as conn:
-        return (await stored_settings(conn)).get(name) is True
+        return await conn.scalar(
+            sa.select(SETTING.c.flag_value).where(SETTING.c.name == name)) is True
 
 
 async def lock_settings(conn: AsyncConnection) -> None:

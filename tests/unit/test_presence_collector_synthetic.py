@@ -501,6 +501,27 @@ async def test_nothing_is_taken_once_it_is_switched_off_or_that_cannot_be_told(a
     assert collector.circle_summary() and not collector._observed_members
 
 
+@pytest.mark.parametrize("answers", [
+    (RuntimeError("no database"),), (True, RuntimeError("no database")),
+])
+async def test_while_it_cannot_be_told_whether_to_collect_the_age_goes_on_growing(answers):
+    client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
+    collector, _ = build(client, still_on=_asks(*answers))
+    await collector.collect_once(SPEC, now_ms=T0 + 1_000)
+    assert collector._last_success_ms == {}
+
+
+@pytest.mark.parametrize(("answers", "places"), [
+    ((True, True, False), 0),  # before the saved places are asked for
+    ((True, True, True, False), 1),  # while the provider was answering
+])
+async def test_no_saved_place_is_kept_once_it_is_switched_off(answers, places):
+    client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
+    collector, store = build(client, still_on=_asks(*answers))
+    await collector.collect_once(SPEC, now_ms=T0 + 1_000)
+    assert (client.places_calls, store.place_writes) == (places, 0)
+
+
 async def test_switched_on_again_it_goes_on_and_was_not_stalled_meanwhile():
     client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
     collector, store = build(client, still_on=_asks(False, True))
@@ -510,9 +531,19 @@ async def test_switched_on_again_it_goes_on_and_was_not_stalled_meanwhile():
     assert len(store.fixes) == 1
 
 
-@pytest.mark.parametrize(("answers", "calls", "pings"), [((False,), 0, 0), ((True, False), 1, 1)])
+@pytest.mark.parametrize(("answers", "calls", "pings"), [
+    ((False,), 0, 0), ((True, False), 0, 1), ((True, True, False), 1, 1),
+])
 async def test_asking_where_one_person_is_takes_nothing_either(answers, calls, pings):
     client = FakeLife360([ok(member("m_alpha", T0))], [PlacesRead(ReadStatus.OK)])
     collector, store = build(client, still_on=_asks(*answers))
     assert await collector.refresh_member(person_id="p_alpha", timeout_seconds=1.0) is False
     assert (client.circle_calls, len(client.pings), store.fixes) == (calls, pings, [])
+
+
+async def test_no_second_look_for_one_person_once_it_is_switched_off(clock):
+    client = FakeLife360([ok(member("m_alpha", T0))])  # the phone has not answered yet
+    collector, _ = await seeded(client, clock)
+    collector._still_on = _asks(True, True, True, False)
+    assert await collector.refresh_member(person_id="p_alpha", timeout_seconds=8.0) is False
+    assert client.circle_calls == 1

@@ -188,7 +188,7 @@ class Setting:
         return (isinstance(value, str) and value.isprintable()
                 and value == value.strip() and len(value) <= LONGEST_TEXT
                 and (not self.choices or value in self.choices)
-                and (self.default is not None or bool(value.strip())))
+                and (bool(value) or (self.default is not None and not self.falls_to)))
 
     def in_file(self, data: Mapping[str, Any]) -> Any:
         """What the file says, read as the config model reads it; None where it says nothing."""
@@ -197,6 +197,8 @@ class Setting:
             if not isinstance(found, dict) or part not in found:
                 return None
             found = found[part]
+        if found == "" and self.falls_to:
+            return None
         try:
             kind: Any = self._found[0].annotation
             return TypeAdapter(kind).validate_python(found)
