@@ -84,9 +84,9 @@ const JOURNAL_PATH = process.env.NORA_BRIDGE_JOURNAL || '';
 const REDIS_URL = process.env.NORA_REDIS_URL || '';
 const CORRELATION_KEY_HEX = process.env.NORA_BRIDGE_CORRELATION_KEY || '';
 const KEY_VERSION = parseInt(process.env.NORA_BRIDGE_CORRELATION_KEY_VERSION || '1', 10) || 1;
-// Required, opaque: the stream/account leg the app's account_key must match.
-// Never derived from a platform id, never a silent 'default' — a bridge that
-// guesses its account leg publishes to a stream nobody consumes.
+// Required once a session is here, opaque: the stream/account leg the app's account_key must
+// match. Never derived from a platform id, never a silent 'default' — a bridge that guesses its
+// account leg publishes to a stream nobody consumes.
 const ACCOUNT_KEY = process.env.NORA_BRIDGE_ACCOUNT_KEY || '';
 const PROJECTION_DIR = process.env.NORA_BRIDGE_PROJECTION_DIR || '/bridge-projection';
 const ATTACH_DIR = process.env.NORA_BRIDGE_ATTACH_DIR
@@ -112,7 +112,6 @@ if (!PAIR_MODE) {
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
     refuse('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes)');
   }
-  if (!ACCOUNT_KEY) refuse('NORA_BRIDGE_ACCOUNT_KEY is not set (opaque account leg)');
   if (!DATABASE_URL) log('DATABASE_URL is not set: every operation is unavailable', 'WARNING');
   try {
     callers = new Callers(registeredIn(process.env));
@@ -133,6 +132,11 @@ let connected = false;
 // paired = usable auth state exists. Seeded from the presence of creds.json;
 // cleared if WhatsApp tells us loggedOut; set on connection open.
 let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
+// Without a session nothing is received, so the bridge may wait without the key.
+if (!PAIR_MODE && paired && (!ACCOUNT_KEY || ACCOUNT_KEY === 'default')) {
+  log('NORA_BRIDGE_ACCOUNT_KEY is not set, or is "default", and a session is here; refusing to start', 'ERROR');
+  process.exit(2);
+}
 let loggedOut = false;
 let journalBroken = false;
 let stopping = false;

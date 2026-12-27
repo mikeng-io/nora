@@ -249,7 +249,7 @@ In `secret.toml` (`[credentials]`):
 
 In `.env`:
 
-- `WHATSAPP_BRIDGE_ACCOUNT_KEY` (non-empty opaque key)
+- `WHATSAPP_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 
 ### Configuration
 
@@ -301,7 +301,7 @@ In `secret.toml` (`[credentials]`):
 
 In `.env`:
 
-- `INSTAGRAM_BRIDGE_ACCOUNT_KEY` (non-empty opaque key)
+- `INSTAGRAM_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
 - Optional comment-write controls: `INSTAGRAM_COMMENT_WRITES` (default `off`), `INSTAGRAM_COMMENT_DAILY_CAP` (default `10`), `INSTAGRAM_COMMENT_MIN_INTERVAL` (default `90s`), and `INSTAGRAM_*_DOC_ID`.
 
 ### Configuration

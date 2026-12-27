@@ -120,9 +120,6 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 	if redisURL == "" {
 		missing = append(missing, "NORA_REDIS_URL")
 	}
-	if accountKey == "" {
-		missing = append(missing, "NORA_BRIDGE_ACCOUNT_KEY")
-	}
 	if keyHex == "" {
 		missing = append(missing, "NORA_BRIDGE_CORRELATION_KEY")
 	}
