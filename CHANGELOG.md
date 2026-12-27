@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.0.41](https://github.com/mikeng-io/nora/compare/v8.0.40...v8.0.41) (2026-12-27)
+
+
+### Features
+
+* **api:** the line of a live call, and who may open it ([d2e4907](https://github.com/mikeng-io/nora/commit/d2e4907fca673d776523364c8be351bc88825ffe))
+* **deploy:** run the call host in a release, off until it is switched on ([9c91a5b](https://github.com/mikeng-io/nora/commit/9c91a5ba317493c056f8d082c60f5f3dca9ab5c2))
+* **deploy:** the web app may ask for the camera, for its own pages alone ([7d5a480](https://github.com/mikeng-io/nora/commit/7d5a480261b6ac2cc575ff165f6b3f3f7846b4eb))
+* **engagement:** one open pass for a whole live call ([9f222f9](https://github.com/mikeng-io/nora/commit/9f222f9760cbd0d8401cdc26cae875a202f1f55f))
+* **portal:** a line said in a call says so, and tells no device ([bf66f7b](https://github.com/mikeng-io/nora/commit/bf66f7b09470c226201b542db69dfb939e75faa6))
+* **portal:** the page of a live call, with a switch for everything its person gives and gets ([de6066b](https://github.com/mikeng-io/nora/commit/de6066bc6c49689bcc5e0a68e362750868edd33b))
+* **voice:** carry a live call from the page to the speech model ([8092d77](https://github.com/mikeng-io/nora/commit/8092d7746b86dc658b15afd2ae3f047d4a34e022))
+
+
+### Bug Fixes
+
+* **voice:** answer what she asked for together at once, and keep sound in order ([2fc55dc](https://github.com/mikeng-io/nora/commit/2fc55dc683dd40085488dcc9fe1bf5b1dbded709))
+* **voice:** greet in the person's language, and show only what she looks for ([cd08d42](https://github.com/mikeng-io/nora/commit/cd08d42133cebe51d58f28797b68df7375df8032))
+* **voice:** keep only what was heard, and close the line while calls are off ([4a72812](https://github.com/mikeng-io/nora/commit/4a728123f9d3be413745aa0fb4436e73ac20f13d))
+* **voice:** let her finish a sentence whose words came before its sound ([ceaf500](https://github.com/mikeng-io/nora/commit/ceaf500533c7b2870901388c8ea665ed98aa3d30))
+* **voice:** only the person in their own session, and the named host, open a call ([73b1551](https://github.com/mikeng-io/nora/commit/73b1551b048d36fb9b51f0888215c0b1323b5c8f))
+
 ## [8.0.40](https://github.com/mikeng-io/nora/compare/v8.0.39...v8.0.40) (2026-12-26)
 
 
