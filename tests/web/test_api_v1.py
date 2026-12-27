@@ -666,6 +666,7 @@ async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
         audit=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore("d" * 64),
         metrics=Metrics(),
+        live_passes=None,
         model_clients=(),
         client=None,
         computer_lifecycle=None,
@@ -753,6 +754,7 @@ async def test_a_taken_port_leaves_the_door_closed_and_nora_running(
         audit=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
         metrics=Metrics(),
+        live_passes=None,
     )
     holder = await open_private_door(deps, port=0, token=OP_TOKEN)
     assert holder is not None

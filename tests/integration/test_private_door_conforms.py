@@ -18,6 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.api import build_private_door, private_operations, private_routes
+from nora.calls.adapters.pass_line import closed_route
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -127,7 +128,7 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
                     store=store, set_aside=_none_set_aside, inspect_queues=_not_inspected))
             server = await aiohttp_server(build_private_door(
                 routes=private_routes(deps), operations=private_operations(deps),
-                metrics=Metrics(), token=OPERATOR,
+                metrics=Metrics(), token=OPERATOR, line=closed_route(),
                 services=Services([(BRIDGE, RECOGNISER), (OTHER, OTHER_RECOGNISER),
                                    (NARROW, NARROW_RECOGNISER)])))
             return str(server.make_url(""))
@@ -162,6 +163,8 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
             "the suite cannot stop it during the effect, so whether the identity was written down "
             "first is not seen")]
     assert sorted(report.unchecked) == sorted([
+        # A line that is held open, which this suite does not speak on.
+        "GET /v1/voice/live-passes: the suite has no check of `call`",
         "GET /v1/system/queues/{id}: the list is empty, so nothing is read by its id",
         "POST /v1/intake/operations event: one identity from two callers: a bridge derives it "
         "from its own account's event", *by_nature])
