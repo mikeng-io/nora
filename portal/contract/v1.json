@@ -959,6 +959,7 @@
           "management.link",
           "management.link_code",
           "management.profile",
+          "management.put_aside_step",
           "management.refuse_link",
           "management.relink",
           "management.remove_notified_device",
@@ -966,6 +967,7 @@
           "management.renew_notified_device",
           "management.retract",
           "management.set_setting",
+          "management.take_up_step",
           "management.turn_off_feature",
           "management.turn_off_recognition",
           "management.turn_off_social_reading",
@@ -6923,6 +6925,45 @@
     "title": "PagePayload[SessionItem]",
     "type": "object"
    },
+   "PagePayload_SetUpStepItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SetUpStepItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SetUpStepItem]",
+    "type": "object"
+   },
    "PagePayload_SettingItem_": {
     "properties": {
      "complete": {
@@ -9475,6 +9516,65 @@
     "title": "SessionItem",
     "type": "object"
    },
+   "SetUpStepItem": {
+    "description": "One step from nothing to her first answer.",
+    "properties": {
+     "at_host": {
+      "description": "Whether it is done with the files of the host, and nothing here does it.",
+      "title": "At Host",
+      "type": "boolean"
+     },
+     "id": {
+      "enum": [
+       "passkey",
+       "model",
+       "group",
+       "account",
+       "own_account",
+       "room",
+       "answer"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "keeps": {
+      "description": "What does not work while it is left. Empty once it is done.",
+      "items": {
+       "enum": [
+        "signing_in_without_a_chat",
+        "answering",
+        "talking_here",
+        "adding_rooms",
+        "private_chats",
+        "claiming_an_account",
+        "being_known_in_chats",
+        "group_chats"
+       ],
+       "type": "string"
+      },
+      "title": "Keeps",
+      "type": "array"
+     },
+     "state": {
+      "description": "`done` where what it is for is there, whoever did it and wherever, also after it was put aside. `passkey` and `own_account` are told of whoever asks.",
+      "enum": [
+       "done",
+       "open",
+       "aside"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state",
+     "keeps",
+     "at_host"
+    ],
+    "title": "SetUpStepItem",
+    "type": "object"
+   },
    "SettingItem": {
     "description": "One declared choice of how she behaves.",
     "properties": {
@@ -10305,6 +10405,78 @@
      "until"
     ],
     "title": "Stay",
+    "type": "object"
+   },
+   "StepOperationItem": {
+    "description": "One recorded change of a step, or the refusal of one whose id is another operation's.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "put_aside_step",
+       "take_up_step"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "default": "complete",
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "const": "operation_conflict",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "subject": {
+      "enum": [
+       "passkey",
+       "model",
+       "group",
+       "account",
+       "own_account",
+       "room",
+       "answer"
+      ],
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "StepOperationItem",
     "type": "object"
    },
    "SubjectProofItem": {
@@ -15792,6 +15964,9 @@
         "$ref": "#/components/schemas/SettingOperationItem"
        },
        {
+        "$ref": "#/components/schemas/StepOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -15832,7 +16007,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem, StepOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -15926,6 +16101,9 @@
         "$ref": "#/components/schemas/SettingOperationItem"
        },
        {
+        "$ref": "#/components/schemas/StepOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -15966,7 +16144,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem, StepOperationItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -19079,6 +19257,134 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[SessionItem]]",
+    "type": "object"
+   },
+   "set_up_step_operations.put_aside_step": {
+    "additionalProperties": false,
+    "description": "Typed request body for `put_aside_step`: the step asks for nobody any more.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "put_aside_step",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "enum": [
+       "passkey",
+       "model",
+       "group",
+       "account",
+       "own_account",
+       "room",
+       "answer"
+      ],
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "PutAsideStepOperation",
+    "type": "object"
+   },
+   "set_up_step_operations.take_up_step": {
+    "additionalProperties": false,
+    "description": "Typed request body for `take_up_step`: a step that was put aside asks again.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "take_up_step",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "enum": [
+       "passkey",
+       "model",
+       "group",
+       "account",
+       "own_account",
+       "room",
+       "answer"
+      ],
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TakeUpStepOperation",
+    "type": "object"
+   },
+   "set_up_steps.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SetUpStepItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SetUpStepItem]]",
     "type": "object"
    },
    "setting_operations.set_setting": {
@@ -26684,6 +26990,7 @@
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
           "profile": "#/components/schemas/management_operations.profile",
+          "put_aside_step": "#/components/schemas/set_up_step_operations.put_aside_step",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
           "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
@@ -26691,6 +26998,7 @@
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "retract": "#/components/schemas/management_operations.retract",
           "set_setting": "#/components/schemas/setting_operations.set_setting",
+          "take_up_step": "#/components/schemas/set_up_step_operations.take_up_step",
           "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
           "turn_off_social_reading": "#/components/schemas/management_operations.turn_off_social_reading",
@@ -26774,6 +27082,12 @@
          },
          {
           "$ref": "#/components/schemas/setting_operations.unset_setting"
+         },
+         {
+          "$ref": "#/components/schemas/set_up_step_operations.put_aside_step"
+         },
+         {
+          "$ref": "#/components/schemas/set_up_step_operations.take_up_step"
          }
         ]
        }
@@ -26947,7 +27261,9 @@
      "turn_on_feature",
      "turn_off_feature",
      "set_setting",
-     "unset_setting"
+     "unset_setting",
+     "put_aside_step",
+     "take_up_step"
     ],
     "x-nora-kind": "operation",
     "x-nora-name": "management_operations",
@@ -26975,7 +27291,9 @@
      "turn_on_feature",
      "turn_off_feature",
      "set_setting",
-     "unset_setting"
+     "unset_setting",
+     "put_aside_step",
+     "take_up_step"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -28629,6 +28947,101 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "sessions",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/set-up-steps": {
+   "get": {
+    "description": "Every step from nothing to her first answer, in order: which are done, open or put aside, and what each keeps from working; for whoever holds a management action on the instance, and nothing found for anybody else.",
+    "operationId": "list_set_up_steps",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/set_up_steps.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/set_up_steps.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List the steps to Nora's first answer.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "set-up-steps",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "set_up_steps",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

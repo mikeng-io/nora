@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
@@ -144,6 +145,15 @@ async def test_the_first_person_comes_in_with_the_link_and_looks_after_her(world
     again = world.stranger()
     assert (await sign_in_with(again, ada.device))[0] == 200
     assert (await again.step("new-proof", kind="second_factor"))[0] == 200
+    # What is left is told at the same door, and one of it is put aside.
+    _, told = await again.ask("GET", "/v1/management/set-up-steps")
+    steps = {step["id"]: step["state"] for step in told["payload"]["items"]}
+    assert (steps["passkey"], steps["own_account"], steps["answer"]) == ("done", "open", "open")
+    status, put = await again.ask("POST", "/v1/management/operations", {
+        "id": str(uuid.uuid4()), "kind": "put_aside_step", "subject": "own_account"})
+    assert (status, put["outcome"]) == (200, "complete")
+    _, told = await again.ask("GET", "/v1/management/set-up-steps")
+    assert told["payload"]["items"][4]["state"] == "aside"
     # Nobody comes in by the link again, and the host prints no other.
     late = await world.someone(ada.secret)
     assert await late.browser.step("set-up", secret=ada.secret) == OVER

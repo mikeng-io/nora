@@ -1303,6 +1303,8 @@ export const en = {
   "you.may.management.turn_off_feature": "hide a page of the web app from everybody",
   "you.may.management.set_setting": "change how Nora behaves",
   "you.may.management.unset_setting": "put one of Nora's settings back to its default",
+  "you.may.management.put_aside_step": "put aside a step of setting Nora up",
+  "you.may.management.take_up_step": "take up a step of setting Nora up again",
   "you.may.management.grant": "give rights to others, or shut them out",
   "you.may.management.retract": "take rights back from others",
   "you.may.management.profile": "change how you are drawn",

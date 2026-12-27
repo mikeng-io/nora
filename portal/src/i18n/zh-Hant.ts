@@ -1278,6 +1278,8 @@ export const hant: Catalogue = {
   "you.may.management.turn_off_feature": "向所有人隱藏網站的一個頁面",
   "you.may.management.set_setting": "更改 Nora 的設定",
   "you.may.management.unset_setting": "把 Nora 的設定還原為預設值",
+  "you.may.management.put_aside_step": "暫時擱置設定 Nora 的一個步驟",
+  "you.may.management.take_up_step": "重新進行設定 Nora 的一個步驟",
   "you.may.management.grant": "給予其他人權限，或禁止他們",
   "you.may.management.retract": "收回其他人的權限",
   "you.may.management.profile": "更改你的頭像",

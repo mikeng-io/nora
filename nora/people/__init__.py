@@ -134,6 +134,7 @@ from nora.people.app.room_invocation import (
     parse_room_command as parse_room_command,
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
+from nora.people.app.session_operations import journal_id as journal_id
 from nora.people.app.set_up import SET_UP_PAGE as SET_UP_PAGE
 from nora.people.app.set_up import SetUp as SetUp
 from nora.people.app.set_up import new_set_up_secret as new_set_up_secret

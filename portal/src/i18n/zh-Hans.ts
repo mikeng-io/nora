@@ -1278,6 +1278,8 @@ export const hans: Catalogue = {
   "you.may.management.turn_off_feature": "向所有人隐藏网站的一个页面",
   "you.may.management.set_setting": "更改 Nora 的设置",
   "you.may.management.unset_setting": "把 Nora 的设置恢复为默认值",
+  "you.may.management.put_aside_step": "暂时搁置设置 Nora 的一个步骤",
+  "you.may.management.take_up_step": "重新进行设置 Nora 的一个步骤",
   "you.may.management.grant": "给其他人权限，或禁止他们",
   "you.may.management.retract": "收回其他人的权限",
   "you.may.management.profile": "更改你的头像",
