@@ -57,7 +57,9 @@ behind that port.
 - **A voice is never recognised as a person.** Whoever speaks near the microphone is
   heard. A line of the call is evidence that it was said in that person's call, and is not
   proof of who said it.
-- A call nobody speaks in ends by itself, and so does a very long one.
+- **A quiet call ends by itself, soon.** Quiet is when neither speaks and she is looking
+  nothing up, the camera on or off. The page says so shortly before, and a word keeps the
+  call. A very long call ends too.
 
 ## What she knows
 

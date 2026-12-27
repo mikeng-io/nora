@@ -304,7 +304,7 @@
 | reading join | the one shared step that puts an item's reading beside its handle in every presentation |  | [design/media/comprehension.md](design/media/comprehension.md) |
 | Real-Text Rule | every word on the stage is live text in the document, even when a scene draws it over WebGL |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | reasoning | how an inferred row was reached, told, deduced, induced or abduced, held at low, medium or high confidence |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| recognition | comparing the faces and things in a held picture with learned references, off the ingest path and beside its reading |  | [design/media/recognition.md](design/media/recognition.md) |
+| recognition | comparing the faces and things in a picture with learned references: a held one off the ingest path and beside its reading, a live call's camera as it comes |  | [design/media/recognition.md](design/media/recognition.md) |
 | recognition anchors | the features that must survive in every image of her |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | recorded run | the model outputs of one live trial, kept so the same trial can be replayed deterministically |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | recorded social stream | the background observation of listed, opted-in members' own posts and stories |  | [design/social/instagram.md](design/social/instagram.md) |
