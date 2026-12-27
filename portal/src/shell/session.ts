@@ -26,7 +26,7 @@ type Session = {
 };
 export const session = store<Session>({ person: null, me: null, sure: false, asking: 0 });
 export const useMe = (): Me | null => session.use().me;
-/** Whether they look after anything. Manage is open to them then, and not named to anybody else. */
+/** Whether they look after anything. The control panel is open to them then, and not named to anybody else. */
 export const useManages = () => !!useQuery(q.places).data?.payload?.items.length;
 /** Whether the menu names it. A fault is no word of hers that there is nothing, so while she cannot say it stays, and the page tells what is wrong. */
 export function useManageNamed(): boolean {

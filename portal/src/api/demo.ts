@@ -16,6 +16,8 @@ export const demo = {
   locationDown: store(false),
   signedIn: store(true),
   manages: store(true),
+  /** Whether that is one group alone and nothing of Nora herself. */
+  oneGroup: store(false),
   copies: store(true),
   answers,
 };

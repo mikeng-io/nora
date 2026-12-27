@@ -201,7 +201,7 @@ export const q = {
   /** Asked before anybody is signed in, so it waits for nobody. An app that codes are sent through may stop or come back while the page is open;
       while none works, it is asked again until one does. */
   ways: queryOptions({ queryKey: ["ways"], queryFn: ways, networkMode: "always", staleTime: 60_000, refetchInterval: ({ state }) => !!state.data?.codes_unavailable && 20_000 / pace() }),
-  /** What this installation offers and allows, the same for everyone. No notice tells of a feature that is switched under Manage, so it is read again while the page is looked at. */
+  /** What this installation offers and allows, the same for everyone. No notice tells of a feature that is switched in the control panel, so it is read again while the page is looked at. */
   installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: 60_000, refetchInterval: () => 60_000 / pace() }),
   /** Whether the one who asks may call her, and what a call is. It is another's to switch and no notice tells of that, so it is read again now and then. */
   callOffers: queryOptions({ queryKey: ["call-offers"], queryFn: () => read(api.GET("/v1/voice/call-offers")), staleTime: 60_000, refetchInterval: () => (5 * 60_000) / pace() }),

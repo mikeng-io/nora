@@ -63,5 +63,5 @@ export const toDocuments = (tab?: "files" | "archived", room?: string) => ahead(
 export const toDocument = (id: string) => ahead((c) => { void c.prefetchQuery(q.document(id)); if (id.length > 12) void c.prefetchQuery(q.revisions(id)); });
 export const toFile = (id: string, sent = false) => ahead((c) => void (sent ? c.prefetchQuery(q.attachment(id)) : c.prefetchQuery(q.file(id))));
 export const toYou = () => aheadIn((c, units) => units.forEach((u) => void c.prefetchQuery(q.claims(u))));
-export const toManage = () => ahead((c) => void c.prefetchQuery(q.places));
+export const toPanel = () => ahead((c) => void c.prefetchQuery(q.places));
 export const toStatus = () => ahead((c) => { void c.prefetchQuery(q.health); void c.prefetchQuery(q.places); });

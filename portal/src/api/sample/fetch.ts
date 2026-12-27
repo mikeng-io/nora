@@ -283,7 +283,7 @@ export const routes: [string, RegExp, Handler][] = [
     const shown = (await r.json()) as S["sign_in.proof.request"];
     if (shown.kind !== "passkey" && shown.code !== CODE) return json({ error: "refused" }, 403);
     sampleState.signedInAgain = true;
-    // Manage keeps its own proof until its operations have a route.
+    // What is given and taken back keeps its own proof until its operations have a route.
     await access.prove();
     return json({ until: new Date(Date.now() + 5 * 60_000).toISOString() });
   }],

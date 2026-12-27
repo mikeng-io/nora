@@ -1,5 +1,6 @@
 // The sample's unit as somebody who looks after it reads and changes it.
 import type { Schemas } from "../client";
+import type { InstanceAction } from "../panel";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
@@ -10,19 +11,23 @@ type Person = Schemas["PersonRef"];
 const someone = (name: string): Person => ({ id: `person-${name.toLowerCase()}`, name });
 const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].map(someone) as [Person, Person, Person, Person, Person];
 
-const UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
+const INSTANCE = "instance", BOOKS = "place-books", UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
 const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =>
   ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, ...p });
 const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings => ({ ambient: true, tools, purpose: null, location_disclosure: false, home_room: false, proactive: false, voice: false, ...more });
 const channel = (name: string, more: Partial<Place> = {}): Place =>
   place({ id: `room-crag-${name}`, kind: "room", name: `#${name}`, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
 const places: Place[] = [
-  place({ id: UNIT, kind: "unit", name: "Friends", parent: null, primary: true }),
+  // The two actions that stand on her alone are not in the contract yet (../panel.ts), nor is her own name for what it calls a workspace.
+  place({ id: INSTANCE, kind: "workspace", name: "Nora", parent: null, actions: ["delegate", "manage_grants", "manage_members", ...(["manage_settings", "manage_credentials"] satisfies InstanceAction[] as unknown as Place["actions"])] }),
+  place({ id: UNIT, kind: "unit", name: "Friends", parent: INSTANCE, primary: true }),
   place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: does(["Weather", "Places", "Transport", "Music"], { purpose: "Walks, weather and who brings what.", location_disclosure: true, home_room: true, proactive: true }) }),
   place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: does(["Places", "Transport"], { location_disclosure: true }) }),
   place({ id: CRAG, kind: "space", name: "Crag club", platform: "discord", listing: "complete" }),
   channel("general"), channel("topos"), channel("lifts"), channel("summer-trip", { retired: true }),
   place({ id: KYOTO, kind: "room", name: "Kyoto in March", platform: "telegram", settings: does(["Places"], { ambient: false }) }),
+  place({ id: BOOKS, kind: "unit", name: "Book circle", parent: INSTANCE, primary: false }),
+  place({ id: "room-books", kind: "room", name: "Next chapter", parent: BOOKS, platform: "telegram", settings: does(["Documents"], { home_room: true, proactive: true }) }),
 ];
 
 const TALK: Action[] = ["view", "speak"], AUTHORED: Statement["sources"][number] = { kind: "authored", resource: null };
@@ -41,6 +46,7 @@ let statements: Statement[] = [
   ...state(tobias, TALK, CRAG, 33), ...state(tobias, TALK, "room-crag-general", 6, deny),
   ...state(bo, TALK, rooms.flat.id, 30, list(rooms.flat.id)), ...state(bo, [...TALK, "direct"], UNIT, 2, deny),
   ...state("anyone", ["speak"], "room-crag-general", 33),
+  ...state(you, [...TALK, "manage_members", "manage_grants", "delegate"], BOOKS, 40), ...state(mei, TALK, BOOKS, 38), ...state(lin, TALK, "room-books", 12),
 ];
 
 /** What was given and taken back so far, oldest first. Of what was there from the beginning nobody wrote down who did it. */
@@ -89,8 +95,9 @@ function allowed(among: Statement[], who: string, action: Action, at: string): b
 
 /** What stands and who is there, whoever asks. */
 export const standing = {
-  people: (_within: string) => known,
-  places: () => places,
+  people: (within: string) => (within === BOOKS ? known.filter((p) => [you, mei, lin].some((m) => m.id === p.id)) : known),
+  /** Somebody who looks after one group alone finds nothing of what is around it. */
+  places: () => (demo.oneGroup.get() ? places.filter((p) => p.id !== INSTANCE && p.id !== BOOKS && p.parent !== BOOKS).map((p) => (p.id === UNIT ? { ...p, parent: null, primary: null } : p)) : places),
   on: (resource: string) => statements.filter((s) => s.resource === resource),
 };
 /** Whether the one who asks may read what stands of an action on a place, and what changed of it, as docs/design/identity/access.md has it. */

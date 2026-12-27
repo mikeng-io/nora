@@ -51,6 +51,8 @@
 :is([data-slot=toggle-group-item][aria-pressed=true], [data-slot=tabs-trigger][aria-selected=true]:is([data-slot])) { background: light-dark(var(--p1), var(--p7)); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
 @media (hover: hover) { :is([data-slot=toggle-group-item]:not([aria-pressed=true]), [data-slot=tabs-trigger][aria-selected=false]):hover { background: var(--p6); } }
 @media not (hover: hover) { :is([data-slot=toggle-group-item]:not([aria-pressed=true]), [data-slot=tabs-trigger][aria-selected=false]):hover { background: none; } }
+/* A line under a row is drawn only where the rows share their borders. */
+[data-slot=table] { border-collapse: collapse; } [data-slot=table-row] { border-bottom: 1px solid var(--p6); }
 /* An open list is as wide as what is in it, and no name in it is cut. */
 [data-slot=select-content] { width: auto; min-width: var(--anchor-width); max-width: var(--available-width); padding: 4px; }
 [data-slot=select-item] > div:first-child { flex-shrink: 1; min-width: 0; white-space: normal; }

@@ -2,8 +2,9 @@ import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 import type { Place, RoomSettings } from "../api/managed";
 import { Brand } from "../gate/Brand";
-import { listed, parts, t } from "../i18n";
+import { listed, t } from "../i18n";
 import { platformName } from "../shell/people";
+import { p as say } from "../panel/words";
 import { inTree } from "./access";
 import { RoomPeople } from "./RoomPeople";
 
@@ -13,6 +14,7 @@ export function Rooms({ unit, places }: { unit: Place; places: Place[] }) {
   return (
     <>
       <ul className="rooms">
+        <li className="columns" aria-hidden="true"><span>{say("rooms.name")}</span><span>{say("rooms.hears")}</span><span>{say("rooms.where")}</span><span>{say("rooms.unasked")}</span></li>
         {inTree(places, unit.parent).map(({ place }) => place).filter((p) => p.kind === "space" || p.kind === "room").map((p) => (p.kind === "space"
           ? <li key={p.id} className="server"><Brand of={p.platform ?? ""} /><h3>{p.name}</h3><span className="small soft">{t(p.retired ? "manage.retired" : `manage.from.${p.origin}`)}</span>{p.listing === "unavailable" && <span className="small danger">{t("manage.notListed")}</span>}</li>
           : <Room key={p.id} room={p} inside={places.find((s) => s.id === p.parent)?.kind === "space"} unit={unit} places={places} open={open === p.id} onOpen={() => setOpen(open === p.id ? null : p.id)} />))}
@@ -29,8 +31,10 @@ function Room({ room, inside, unit, places, open, onOpen }: { room: Place; insid
         <span className="tile"><Brand of={room.platform ?? ""} /></span>
         <span>
           <b>{room.name ?? t("room.unnamed")}</b>
-          <span className="small soft">{room.retired ? t("manage.retired") : parts([platformName(room.platform ?? ""), room.settings && t(room.settings.ambient ? "manage.line.all" : "manage.line.addressed")])}</span>
+          <span className="small soft">{room.retired ? t("manage.retired") : <>{platformName(room.platform ?? "")}{room.settings && <span className="hears">{t("join.parts")}{t(room.settings.ambient ? "manage.line.all" : "manage.line.addressed")}</span>}</>}</span>
         </span>
+        {/* Where there is room for them, what an opened room says of itself stands beside its name too. */}
+        {!room.retired && room.settings && <Columns settings={room.settings} />}
         <ChevronDown className="i turn" aria-hidden="true" />
       </button>
       {open && (
@@ -45,6 +49,14 @@ function Room({ room, inside, unit, places, open, onOpen }: { room: Place; insid
     </li>
   );
 }
+
+const Columns = ({ settings: { ambient, location_disclosure: tells, home_room: home, proactive } }: { settings: RoomSettings }) => (
+  <>
+    <span className="column" aria-hidden="true">{say(ambient ? "rooms.hears.all" : "rooms.hears.addressed")}</span>
+    <span className="column" aria-hidden="true">{say(tells ? "rooms.where.yes" : "rooms.where.no")}</span>
+    <span className="column" aria-hidden="true">{t(home && proactive ? "manage.yes" : "manage.no")}</span>
+  </>
+);
 
 function Settings({ settings, origin }: { settings: RoomSettings; origin: Place["origin"] }) {
   return (

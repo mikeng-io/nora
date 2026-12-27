@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Braces, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, Utensils, WifiOff, Wind } from "lucide-react";
+import { Braces, Hourglass, Images, Languages, LogOut, Map as MapIcon, MapPinOff, Moon, RadioTower, SlidersHorizontal, SunMoon, UsersRound, Utensils, WifiOff, Wind } from "lucide-react";
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -78,7 +78,7 @@ function SampleControls() {
   const lost = demo.signalLost.use();
   const down = demo.locationDown.use();
   const offline = demo.offline.use();
-  const manages = demo.manages.use();
+  const manages = demo.manages.use(), oneGroup = demo.oneGroup.use();
   const copies = demo.copies.use();
   const answers = demo.answers.use(), client = useQueryClient();
   const [theo, setTheo] = useState(false);
@@ -95,6 +95,7 @@ function SampleControls() {
       {flip(<RadioTower className="i" aria-hidden="true" />, t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
       {flip(<MapPinOff className="i" aria-hidden="true" />, t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}
       {flip(<SlidersHorizontal className="i" aria-hidden="true" />, t("sample.manages"), t("sample.managesNote"), manages, () => demo.manages.set(!manages), "s-man")}
+      {manages && flip(<UsersRound className="i" aria-hidden="true" />, t("sample.oneGroup"), t("sample.oneGroupNote"), oneGroup, () => demo.oneGroup.set(!oneGroup), "s-one")}
       {flip(<Images className="i" aria-hidden="true" />, t("sample.copies"), t("sample.copiesNote"), copies, () => demo.copies.set(!copies), "s-cop")}
       <Row mark={<Hourglass className="i" aria-hidden="true" />} id="s-ans" name={t("sample.answers")} line={t("sample.answersNote")}>
         <Select aria-labelledby="s-ans" value={answers} onChange={(e) => { demo.answers.set(ANSWERS.find((a) => a === e.target.value)!); void client.resetQueries(); }}>

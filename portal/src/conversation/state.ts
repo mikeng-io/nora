@@ -7,7 +7,9 @@ export const WIDE = "(min-width: 1100px)";
 const wide = matchMedia(WIDE), roomy = matchMedia("(min-width: 1440px)");
 /** What the map takes: its list, its days and its controls share what the menu and the conversation leave. */
 const mapped = matchMedia("(min-width: 1280px)");
-let onMap = false;
+/** A page that needs more room than others: the map, or the control panel, whose tables take all of it. */
+export type Roomy = "map" | "panel" | null;
+let on: Roomy = null;
 /** Whether the conversation has a place beside the page that is open. */
 export const beside = store(wide.matches);
 const KEPT = "talk", shown = store(false);
@@ -29,18 +31,19 @@ export const talk = {
 
 // A window that changes its shape closes what no longer fits beside the page, before it is drawn over it, and opens nothing.
 const fit = () => {
-  const fits = (onMap ? mapped : wide).matches;
+  const fits = on !== "panel" && (on === "map" ? mapped : wide).matches;
   if (fits === beside.get()) return;
   beside.set(fits);
   if (!fits) shown.set(false);
 };
 for (const width of [wide, mapped]) width.addEventListener("change", fit);
 
-/** Whether the page that opens is the map. Where only the page before had room for it, it closes, and is as it was left once another has. */
-export function besideMap(map: boolean) {
+/** Which page opens. Where only the page before had room for it, it closes, and is as it was left once another has. Over the control panel it opens only when it is asked for. */
+export function besidePage(page: Roomy) {
   const fitted = beside.get();
-  onMap = map;
+  on = page;
   fit();
+  if (page === "panel") shown.set(false);
   if (beside.get() && !fitted) asLeft();
 }
 

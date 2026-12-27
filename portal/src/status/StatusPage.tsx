@@ -9,14 +9,19 @@ import { silent } from "./vitals";
 
 /** How each part of Nora is doing, for everyone signed in (docs/design/web/status.md). */
 export default function StatusPage() {
+  return <div className="in wide"><Vitals title={t("nav.status")} /></div>;
+}
+
+/** The same wherever it stands; in the control panel it is called Health. */
+export function Vitals({ title }: { title: string }) {
   const read = useQuery(q.health);
   // Whoever looks after something finds more in each part, so that is asked for beside it and not after.
   useManages();
   return (
-    <div className="in wide">
+    <>
       <div className="top">
         <div>
-          <h1>{t("nav.status")}</h1>
+          <h1>{title}</h1>
           <p className="soft">{t("status.lede")}</p>
         </div>
       </div>
@@ -24,6 +29,6 @@ export default function StatusPage() {
         // Without an answer there is no part to speak of; that she gives none is what there is to say.
         ? <div className="weft"><header><div><h2>{t("status.silent")}</h2><ReadNotice error={read.error} what={t("read.health")} /></div><Rosette size={132} /></header></div>
         : <Held read={read} what={t("read.health")} many={6} none={t("status.nothing")}>{() => <Status read={read.data!} />}</Held>}
-    </div>
+    </>
   );
 }

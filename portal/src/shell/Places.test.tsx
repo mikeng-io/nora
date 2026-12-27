@@ -45,7 +45,7 @@ test("the button lists every place the person may go to, says which one is open,
   await show("/pictures");
   expect(rows().filter((r) => r.textContent!.includes("open now")).map((r) => r.textContent)).toEqual(["Circle (open now)"]);
   await show("/people/mei", true);
-  expect(row("Manage")).toBeTruthy();
+  expect(row("Control panel")).toBeTruthy();
 });
 
 test("a place is gone to, and Nora opens over the page that is there", async () => {

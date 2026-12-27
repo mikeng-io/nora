@@ -1375,7 +1375,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 10px; }
 .bk-plot > p { grid-column: 2; } .bk-plot b { font-weight: 600; }
 .bk-plot .ys { display: grid; font: 450 12px/1 var(--mono); color: var(--soft); text-align: right; } .bk-plot .ys span { grid-area: 1 / 1; position: relative; height: 0; translate: 0 -6px; } .bk-plot .ys { height: 170px; } .bk-plot .ys span { align-self: start; }
-.bk-plot .field { position: relative; height: 170px; touch-action: pan-y; }
+.bk-plot .field { position: relative; display: block; height: 170px; touch-action: pan-y; }
 .bk-plot svg { display: block; width: 100%; height: 100%; overflow: visible; animation: along 1.3s .1s var(--in) backwards; }
 .bk-plot line { stroke: var(--p6); vector-effect: non-scaling-stroke; }
 .bk-plot .along { fill: none; stroke: var(--indigo); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }

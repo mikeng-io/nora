@@ -87,9 +87,17 @@ what they give goes nowhere. In Chrome, `--use-fake-device-for-media-stream` sta
 A control or a common pattern is the official shadcn/ui one on Base UI
 ([ADR 0051](../docs/adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). `npx shadcn@4.24.1 add <name>`
 puts it into `src/ui`, where it stays as it came; `src/ui/ui.css` gives all of them Nora's look and names the folders whose
-class names Tailwind reads, so a page that writes such names is added there when it moves. Manage, Settings, You, a call, the menu's
+class names Tailwind reads, so a page that writes such names is added there when it moves. The control panel, Settings, You, a call, the menu's
 choice of light or dark and the large view of a message's picture have moved: the others have the plain elements of `styles.css`
 until they are changed.
+
+## Control panel
+
+`src/panel/` is the [area for whoever looks after something](../docs/design/web/control-panel.md), loaded when it is opened: `PanelPage.tsx` is
+its pages, `Menu.tsx` the menu it has in place of the portal's, `pages.tsx` says which pages somebody's actions open, and `words/` and
+`panel.css` are its own words and styles, so that no other page carries them. People and Groups and rooms are drawn by `src/manage/`, and Health is
+Status under another name. What Nora has no route for yet is typed and read in `src/api/panel.ts`, as in `proposed.ts`. In Settings the sample can be
+switched to somebody who looks after one group alone.
 
 ## Glass
 

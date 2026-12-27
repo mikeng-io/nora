@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 
 // Imported, it would be empty here: no style is loaded in a test.
-const css = readFileSync(join(import.meta.dirname, "styles.css"), "utf8");
+const read = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8"), css = read("styles.css");
+/** What is loaded with the control panel alone. */
+const panel = read("panel/panel.css");
 const code = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.") && !f.startsWith("ui/")).map((f) => readFileSync(join(import.meta.dirname, f), "utf8")).join("\n");
 
 /** Every rule outside of a condition, as its selectors and what it sets. */
@@ -27,6 +29,7 @@ test("outside of a condition no plain name is laid out twice, for every page sha
   expect(shared(".key { position: absolute; } .list, .key { display: flex; }")).toEqual([".key"]);
   expect(rules(css).length).toBeGreaterThan(500);
   expect(shared(css)).toEqual([]);
+  expect(shared(css + panel)).toEqual([]);
 });
 
 test("the question about faces is not seen beside a window that asks something else", () => {
@@ -72,5 +75,5 @@ test("a name that a component gives has a rule, so that one which goes with a pa
   const given = [...new Set([...code.matchAll(/className="([^"]+)"/g)].flatMap((m) => m[1]!.split(" ")))];
   expect(given.length).toBeGreaterThan(300);
   // These two are only names.
-  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css)).sort()).toEqual(["settings"]);
+  expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css + panel)).sort()).toEqual(["settings"]);
 });

@@ -6,6 +6,7 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "
 import { readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
+import { p as say } from "../panel/words";
 import { useNames } from "../shell/people";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
@@ -18,8 +19,6 @@ import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
 import { Rooms } from "./Rooms";
-import { ThisNora } from "./ThisNora";
-import { VIEWS, type View } from "./views";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
 const MANY = 12, PAGE = 50;
@@ -28,8 +27,8 @@ const BESIDE = 24;
 const NONE: never[] = [];
 const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitList })));
 
-/** For those who look after a unit: what was given to whom in it, and its rooms. */
-export function ManagePage({ view }: { view: View }) {
+/** Two pages of the control panel, for those who look after a unit: what was given to whom in it, and its rooms. */
+export function ManagePage({ view }: { view: "people" | "rooms" }) {
   const managed = useQuery(q.places);
   const [chosen, setChosen] = useState<Place | null>(null);
   const places = managed.data?.payload?.items ?? NONE;
@@ -41,28 +40,19 @@ export function ManagePage({ view }: { view: View }) {
   useEffect(() => { if (!chosen && top) setChosen(top); }, [chosen, top]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
-  // To anybody else nothing says that there is such a part.
-  const runs = places.some((p) => p.primary && p.actions.length > 0), shown = view === "nora" && !runs ? "people" : view;
   return (
-    <div className="in wide manage-page">
+    <>
       <div className="top">
         <div>
-          <h1>{top?.name ?? t("manage.title")}</h1>
+          <h1>{say(`page.${view}`)}</h1>
           {top ? <KeptBy key={top.id} unit={top} places={mine} /> : <p className="soft">{t("manage.lede")}</p>}
         </div>
         {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => setChosen(tops.find((u) => u.id === id)!)} />}
       </div>
-      {(top || managed.isPending) && <nav className="tabs" aria-label={t("manage.title")}>
-        {VIEWS.filter((v) => v !== "nora" || runs).map((v) => (
-          <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
-            {t(`manage.tab.${v}`)}
-          </Link>
-        ))}
-      </nav>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : shown === "nora" ? <ThisNora /> : shown === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
       {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
-    </div>
+    </>
   );
 }
 
@@ -78,7 +68,7 @@ function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {
   const { keepers, error, shownAt } = useKeepers(unit, places), names = useNames();
   return (
     <>
-      <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
+      <p className="soft">{[unit.name, keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")].filter(Boolean).join(" · ")}</p>
       <ReadNotice error={error} what={t("read.keepers")} shownAt={shownAt} />
     </>
   );

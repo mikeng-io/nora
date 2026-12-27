@@ -8,7 +8,7 @@ import { useManageNamed, useManages } from "./session";
 
 const Said = () => <>{[useManages(), useManageNamed()].join()}</>;
 
-test("Manage is offered only to somebody of whom Nora says that they look after something", async () => {
+test("the control panel is offered only to somebody of whom Nora says that they look after something", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const says = async (items: unknown[] | null) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: () => Promise.reject(new Error()), staleTime: Infinity } } }), box = document.createElement("div");

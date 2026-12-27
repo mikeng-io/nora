@@ -1,0 +1,87 @@
+import { Check, CircleDashed, CirclePause, CircleQuestionMark, LoaderCircle, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@portal/ui/table";
+import type { Spent, Standing } from "../api/panel";
+import { inLanguage } from "../i18n";
+import { p } from "./words";
+
+/** The head of a page: what it is, what it answers, and what is chosen for all of it. */
+export const Head = ({ title, lede, children }: { title: string; lede?: ReactNode; children?: ReactNode }) => (
+  <div className="top">
+    <div>
+      <h1>{title}</h1>
+      {lede && <p className="soft">{lede}</p>}
+    </div>
+    {children}
+  </div>
+);
+
+export type Mood = "ok" | "bad" | "soft";
+/** How something is, by a mark and a word and never by its colour alone. */
+export function Is({ mood, mark: Mark = mood === "ok" ? Check : mood === "bad" ? TriangleAlert : CircleDashed, children }: { mood: Mood; mark?: LucideIcon; children: ReactNode }) {
+  return <span className={mood === "ok" ? "st sent" : mood === "bad" ? "st refused" : "st soft"}><Mark aria-hidden="true" />{children}</span>;
+}
+const STANDS: Record<Standing, [Mood, LucideIcon?]> = {
+  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"],
+};
+export function Stands({ state }: { state: Standing }) {
+  const [mood, mark] = STANDS[state];
+  return <Is mood={mood} {...(mark && { mark })}>{p(`state.${state}`)}</Is>;
+}
+/** Whether somebody has to do something there. */
+export const needs = (state: Standing) => state === "needs_you" || state === "waiting";
+
+/** What every row has in this column, and whether that is a number. */
+type Column = { name: string; number?: boolean };
+/** A table that has all its columns wherever there is room for them. On a narrow page each row is a block of its own, in which every value says what it is. */
+export function Sheet({ label, columns, rows, few = false }: { label: string; /** So little that it fits everywhere as it is. */ few?: boolean; columns: Column[]; rows: { id: string; cells: ReactNode[] }[] }) {
+  return (
+    <div className="cp-sheet" data-few={few || undefined}>
+      <Table aria-label={label} role="table">
+        <TableHeader role="rowgroup"><TableRow role="row">{columns.map((c) => <TableHead key={c.name} role="columnheader" scope="col" data-number={c.number || undefined}>{c.name}</TableHead>)}</TableRow></TableHeader>
+        <TableBody role="rowgroup">
+          {rows.map(({ id, cells }) => (
+            <TableRow key={id} role="row">
+              {cells.map((cell, i) => (i === 0
+                ? <TableHead key={i} role="rowheader" scope="row">{cell}</TableHead>
+                : <TableCell key={i} role="cell" data-number={columns[i]!.number || undefined} data-name={columns[i]!.name}>{cell}</TableCell>))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+/** One thing to choose from a list. */
+export function Choice<T extends string>({ label, value, items, onChoose }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void }) {
+  return (
+    <Select items={items} value={value} onValueChange={(to) => { if (to !== null) onChoose(to); }}>
+      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
+    </Select>
+  );
+}
+
+/** What is known, by its name; what is not is left out. */
+export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+
+const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
+const money = (amount: number, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency }).format(amount), MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l));
+const seconds = inLanguage((l) => new Intl.NumberFormat(l, { style: "unit", unit: "second", unitDisplay: "short", maximumFractionDigits: 1 }));
+const share = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent" }));
+/** A large number in a few digits: "2.4M". */
+export const few = (n: number) => short().format(n);
+export const counted = (n: number) => full().format(n);
+export const took = (ms: number) => seconds().format(ms < 10_000 ? ms / 1_000 : Math.round(ms / 1_000));
+export const part = (of: number, all: number) => share().format(all ? of / all : 0);
+
+/** How many tokens, or that nobody told. */
+export const told = (n: number | null) => (n === null ? <span className="soft">{p("use.unknown")}</span> : few(n));
+export const tokensOf = ({ input, output }: Pick<Spent, "input" | "output">) => (input === null && output === null ? null : (input ?? 0) + (output ?? 0));
+/** What it cost, as far as its models have a price. */
+export function Cost({ of: { cost, unpriced, untold, calls } }: { of: Spent }) {
+  if (cost.length) return <>{cost.map((c) => money(c.amount, c.currency)).join(" + ")}</>;
+  return <span className="soft">{p(unpriced || !calls ? "use.unpriced" : untold ? "use.unknown" : "use.unpriced")}</span>;
+}

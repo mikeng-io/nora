@@ -7,12 +7,12 @@ import { Legal } from "./gate/Legal";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { choosingOf, useGallery } from "./pictures/data";
-import { VIEWS, type View } from "./manage/views";
+import { PAGES } from "./panel/names";
 import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
+import { toCircle, toDocument, toDocuments, toFile, toMusic, toNora, toPanel, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
@@ -28,7 +28,7 @@ import { Weave } from "./thread/Weave";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const SignIn = lazyRouteComponent(() => import("./gate/SignIn"), "SignIn");
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
-const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const PanelPage = lazyRouteComponent(() => import("./panel/PanelPage"));
 const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");
 const YouPage = lazyRouteComponent(() => import("./you/YouPage"), "YouPage");
 const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
@@ -219,14 +219,15 @@ const you = createRoute({
 });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, loader: () => SettingsPage.preload?.(), component: () => <SettingsPage /> });
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
-const manage = createRoute({
-  getParentRoute: () => frame,
-  path: "/manage",
-  staticData: { called: "nav.manage" },
-  loader: () => { toManage(); return ManagePage.preload?.(); },
-  validateSearch: (s: Record<string, unknown>): { view?: View } => ({ view: VIEWS.find((v) => v === s.view && v !== "people") }),
-  component: function Manage() {
-    return <ManagePage view={manage.useSearch().view ?? "people"} />;
+/** The control panel: its first page, and each other one below that. */
+const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
+const panel = createRoute({ ...ofPanel, path: "/panel", component: () => <PanelPage page="overview" /> });
+const panelPage = createRoute({
+  ...ofPanel,
+  path: "/panel/$page",
+  component: function Panel() {
+    const { page } = panelPage.useParams();
+    return <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} />;
   },
 });
 const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
@@ -245,7 +246,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, manage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, status, other]),
 ]);
 
 export const router = createRouter({
