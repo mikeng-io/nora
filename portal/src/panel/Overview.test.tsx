@@ -1,0 +1,243 @@
+import { act } from "react";
+import { expect, onTestFinished, test, vi } from "vitest";
+import type { Connection, Standing, Step } from "../api/panel";
+import type { HealthPart, HerState } from "../status/vitals";
+import { howSheIs } from "./how";
+import { answering, button, card, figure, figureOf, gone, main, open, press, sees, standing } from "./inTest";
+
+/* the sentence at the top */
+
+const KINDS: Partial<Record<string, Connection["kind"]>> = { models: "models", maps: "maps", life360: "positions" };
+const ways = (states: Record<string, Standing>) => Object.entries({ signal: "connected", telegram: "connected", models: "connected", maps: "connected", life360: "connected", ...states }).map(([id, state]) => ({ id, kind: KINDS[id] ?? "chat", name: id, jobs: id === "models" ? ["talking"] : [], state })) as unknown as Connection[];
+const parts = (states: Record<string, HealthPart["state"]>) => Object.entries({ messages: "ok", model: "ok", positions: "ok", files: "ok", computer: "ok", "platform.signal": "ok", ...states }).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })) as unknown as HealthPart[];
+const steps = (states: Partial<Record<Step["id"], Step["state"]>>) => Object.entries({ model: "done", group: "done", ...states }).map(([id, state]) => ({ id, state })) as Step[];
+type Case = { her?: HerState; w?: Record<string, Standing> | null; h?: Record<string, HealthPart["state"]> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
+const ANSWERS = "Nora answers people.";
+test.each<[what: string, is: Case, says: string, mark: string, rows: number]>([
+  ["all is well", {}, "Nora is well. Nothing needs you.", "ok", 0],
+  ["what was paused or never set up is as somebody wants it", { w: { signal: "paused", maps: "not_set_up" } }, "Nora is well. Nothing needs you.", "ok", 0],
+  ["she gives no answer, whatever else is so", { her: "silent", w: { signal: "needs_you" }, s: { model: "open" } }, "Nora gives no answer right now.", "bad", 2],
+  ["there is no model yet", { her: "unavailable", h: { model: "unavailable" }, s: { model: "open" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 2],
+  ["there is no group yet, and somebody put that aside", { s: { group: "aside" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 0],
+  ["her work on messages is down", { her: "unavailable", h: { messages: "unavailable" } }, "Nora can't answer anybody right now.", "bad", 1],
+  ["the key of her models is refused, though her model was well when it was last looked at", { w: { models: "needs_you" } }, "Nora can't answer anybody right now.", "bad", 1],
+  ["nobody can say whether she can answer", { her: "unknown", h: null }, "Whether Nora can answer people can't be told right now.", "unknown", 0],
+  ["every chat account was signed out", { w: { signal: "needs_you", telegram: "not_working" } }, "Nobody can reach Nora in a chat right now.", "bad", 2],
+  ["all but one that somebody paused were signed out", { w: { signal: "needs_you", telegram: "paused" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
+  ["one of two chat accounts was signed out", { w: { signal: "needs_you" } }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
+  ["a step that is left is one of the things that are counted", { w: { signal: "needs_you" }, s: { own_account: "open", room: "open" } }, `${ANSWERS} 2 things need you.`, "bad", 2],
+  ["where people are is down, beside another connection that is", { w: { maps: "needs_you" }, h: { positions: "unavailable" } }, `${ANSWERS} 2 things need you.`, "bad", 2],
+  ["where people are is down because its account was turned away", { w: { life360: "needs_you" }, h: { positions: "unavailable" } }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
+  ["a part is down whose connection is only on its way", { w: { signal: "connecting" }, h: { "platform.signal": "unavailable" } }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
+  ["one part is slow", { h: { files: "degraded" } }, `${ANSWERS} File storage is slow.`, "slow", 0],
+  ["one is slow and one can't be checked", { h: { files: "degraded", computer: "unknown" } }, `${ANSWERS} File storage is slow. Her computer can't be checked.`, "slow", 0],
+  ["one can't be checked", { h: { computer: "unknown" } }, `${ANSWERS} Her computer can't be checked.`, "unknown", 0],
+  ["a connection is on its way", { w: { signal: "connecting" } }, `${ANSWERS} Signal is still connecting.`, "slow", 0],
+  ["a step is left and nothing else", { s: { own_account: "open" } }, `${ANSWERS} Her set-up isn't finished.`, "open", 1],
+  ["the steps could not be read", { s: null }, `${ANSWERS} Whether anything needs you can't be told right now.`, "unknown", 0],
+  ["the connections could not be read", { w: null }, `${ANSWERS} Whether anything needs you can't be told right now.`, "unknown", 0],
+  ["what is known of them is old, and one of them was out then", { w: { signal: "needs_you" }, old: true }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
+  ["what is known is old", { old: true }, `${ANSWERS} Whether anything needs you can't be told right now.`, "unknown", 0],
+  ["the connections are not theirs to see", { w: null, theirs: false }, "Nora is well. Nothing that you can see here needs you.", "ok", 0],
+])("how she is, where %s", (_what, { her = "awake", w = {}, h = {}, s = {}, theirs = true, old = false }, says, mark, rows) => {
+  const how = howSheIs({ her, parts: h && parts(h), ways: w && ways(w), theirs, steps: s && steps(s), old });
+  expect([how.says, how.mark, how.down.length + how.out.length + (how.left.length ? 1 : 0)]).toEqual([says, mark, rows]);
+  // The number in it is the number of rows below it.
+  const told = /(\d+) things? needs?/.exec(how.says)?.[1];
+  if (told) expect(Number(told)).toBe(rows);
+});
+
+/* the page */
+
+const needs = () => [...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent);
+
+const how = () => [main().querySelector(".cp-how")!.textContent, main().querySelector<HTMLElement>(".cp-how")!.dataset.mood];
+
+test("the overview begins with how she is, and each thing that needs somebody is one way to where it is mended", async () => {
+  await open("overview", { until: ".cp-lately li" });
+  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["WhatsApp needs you.", "Still to set up: Your own chat account."]]);
+  expect([...main().querySelectorAll(".cp-needs a")].map((a) => [a.getAttribute("href"), a.textContent!.includes("Go to")])).toEqual([["/panel/connections", true], ["/panel/set-up", true]]);
+  expect(main().querySelector(".cp-needs li:last-child")!.textContent).toContain("5 of 6 steps done");
+});
+
+test("that nothing needs somebody is said only when her parts, every connection and the steps were read and are as they should be", async () => {
+  await standing({ search: "not_set_up", signal: "paused" });
+  await open("overview");
+  expect([how(), needs()]).toEqual([["Nora is well. Nothing needs you.", "ok"], []]);
+  await gone();
+  await standing({ maps: "not_working", signal: "partly", discord: "unknown" });
+  await open("overview");
+  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "Maps is not working."]]);
+});
+
+test("while message handling is down it is said that she answers nobody, and never that nothing needs somebody", async () => {
+  await standing({}, { parts: { messages: "unavailable" } });
+  await open("overview");
+  expect([how(), needs()]).toEqual([["Nora can't answer anybody right now.", "bad"], ["Message handling is down."]]);
+  expect(main().querySelector(".cp-needs a")!.getAttribute("href")).toBe("/panel/health");
+  await gone();
+  await standing({}, { parts: { model: "unknown" } });
+  await open("overview");
+  expect(how()).toEqual(["Whether Nora can answer people can't be told right now.", "soft"]);
+  await gone();
+  await standing({}, { parts: { files: "degraded" } });
+  await open("overview");
+  expect([how(), needs()]).toEqual([["Nora answers people. File storage is slow.", "soft"], []]);
+});
+
+test("an account that was signed out is down, whatever the part says that watches its process, on both pages", async () => {
+  await standing({ whatsapp: "needs_you" });
+  await open("overview");
+  // It is said once: the connection says it already.
+  expect([needs(), card("Health").textContent!.includes("WhatsApp")]).toEqual([["WhatsApp needs you."], false]);
+  await gone();
+  await open("health");
+  expect(main().querySelector('[data-part="platform.whatsapp"]')!.textContent).toContain("Down");
+});
+
+test("each part that is not well says how it is itself, and one that can't be checked is not called slow", async () => {
+  await standing({}, { parts: { files: "degraded", computer: "unknown" } });
+  await open("overview");
+  expect([...card("Health").querySelectorAll("li")].map((li) => li.textContent)).toEqual(["File storageSlow", "Her computerNot checked", "Hears and answersWorks", "Thinks and remembersWorks", "Lets people inWorks"]);
+});
+
+test("where the steps can't be read, that nothing needs somebody is not said", async () => {
+  await standing({}, { steps: "unread" });
+  await open("overview");
+  expect([how(), main().textContent!.includes("The steps of the first set-up")]).toEqual([["Nora answers people. Whether anything needs you can't be told right now.", "soft"], true]);
+  await gone();
+  await open("set-up");
+  expect(main().querySelector("h1")!.textContent).toBe("Set up");
+});
+
+test("a figure and what it is held against are both of full days, and it says so in words", async () => {
+  const { counts } = await import("../api/sample/panel"), { days } = counts(14), sum = (some: typeof days) => some.reduce((n, d) => n + d.answered, 0), now = sum(days.slice(14, -1)), before = sum(days.slice(1, 14));
+  await open("overview");
+  expect(figure("Messages answered")).toEqual([String(now), `in 13 full days, ${before} in the 13 before${Math.round((now / before - 1) * 100)}% more`]);
+  expect(figure("Time to answer")).toEqual(["6.3 sec", "7.1 sec in the 14 days before11% shorter"]);
+  expect(figure("Cost at list price")[1]).toMatch(/^in 13 full days, US\$[\d.]+ in the 13 before\d+% (more|less)$/);
+  expect(["Messages answered", "Time to answer", "Cost at list price"].map((n) => figureOf(n).querySelector("h3 a")!.getAttribute("href"))).toEqual(["/panel/activity", "/panel/activity", "/panel/usage"]);
+  expect(main().querySelector(".cp-figures > p")!.textContent).toBe("Private rooms, and work for no single group, are in none of these figures.");
+});
+
+test("all of what she did and what it took is of the days that are chosen", async () => {
+  await open("overview");
+  const note = () => card("What it went to").querySelector("[data-slot=card-description]")!.textContent;
+  expect(note()).toBe("Tokens in the last 14 days");
+  await press(button(main(), "30 days"));
+  await sees(() => expect([figure("Messages answered")[1], note(), main().querySelectorAll('table[aria-label="What she did"] tbody tr').length]).toEqual([expect.stringContaining("in 29 full days"), "Tokens in the last 30 days", 30]));
+});
+
+test("nothing is said to be more or less than days that were not recorded, and none of those is drawn as an idle one", async () => {
+  await answering(({ counts, usage }) => ({
+    counts: (n: 14 | 30) => ({ ...counts(n), days: counts(n).days.slice(-n - 3), middle_seconds_before: null }),
+    usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), { days } = counts(14); return of[1] === "day" ? { ...page, items: page.items.filter((i) => i.value !== null && i.value >= days[20]!.date) } : page; },
+  }));
+  await open("overview");
+  for (const name of ["Messages answered", "Time to answer", "Cost at list price"]) expect([name, figure(name)[1]]).toEqual([name, expect.stringMatching(/Nothing to compare with yet$/)]);
+  await press(button(card("What she did"), "Cost"));
+  await sees(() => expect(main().querySelectorAll('table[aria-label="Cost at list price"] tbody tr')).toHaveLength(8));
+});
+
+test("today is not over, and is called so", async () => {
+  await open("overview");
+  expect(main().querySelector('table[aria-label="What she did"] tbody tr:last-child th')!.textContent).toBe("Today, so far");
+  // How a figure went ends with the last day that is over.
+  expect(main().querySelectorAll('table[aria-label="Messages answered"] tbody tr')).toHaveLength(13);
+});
+
+test("every chart can be read as a table, and no drawing is read out", async () => {
+  const { counts } = await import("../api/sample/panel"), { days, hours, units } = counts(14);
+  // The library draws only where there is room, and there is none here by itself.
+  const measured = vi.fn(() => new DOMRect(0, 0, 600, 280)), own = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = measured;
+  onTestFinished(() => { Element.prototype.getBoundingClientRect = own; });
+  await open("overview");
+  const table = (name: string) => [...main().querySelectorAll(`table[aria-label="${name}"] tbody tr`)].map((r) => [...r.querySelectorAll("td")].map((c) => Number(c.textContent)));
+  const each = (c: (typeof days)[number] | (typeof units)[number]) => [c.answered, c.reflected, c.own, c.silent, c.failed];
+  expect(table("What she did")).toEqual(days.slice(-14).map(each));
+  expect(table("Groups")).toEqual(units.map(each));
+  expect(table("When she is busy").map(([n]) => n)).toEqual(hours.map((h) => Math.round((10 * (h.answered + h.reflected + h.own + h.silent + h.failed)) / 14) / 10));
+  await sees(() => expect(main().querySelectorAll("svg.recharts-surface").length).toBeGreaterThan(4));
+  for (const svg of main().querySelectorAll("svg.recharts-surface")) expect(svg.closest("[aria-hidden=true]")).not.toBeNull();
+  expect(main().querySelector(".cp-chart [tabindex='0']")).toBeNull();
+});
+
+test("a part that can't be read says so for itself, and the others stand", async () => {
+  await answering(() => ({ counts: () => { throw new TypeError("no line"); } }));
+  await open("overview");
+  expect(figureOf("Messages answered").querySelector("[role=status]")!.textContent).toContain("How much she did");
+  expect([figureOf("Cost at list price").querySelector(".cp-figure"), card("Connections").querySelector(".cp-list"), card("Last changes").querySelector("li")].every(Boolean)).toBe(true);
+});
+
+test("a part that no route tells yet says so for itself", async () => {
+  await open("overview", { real: () => null });
+  expect(card("What she did").textContent).toContain("How much she did can't be shown here yet.");
+  expect(figureOf("Cost at list price").textContent).toContain("What it took can't be shown here yet.");
+  expect(card("Connections").querySelectorAll(".cp-list li").length).toBeGreaterThan(2);
+});
+
+
+test("a read that failed and is tried again keeps the page and what was chosen on it", async () => {
+  await answering(() => ({ connections: () => { throw new Error("no line"); } }));
+  const { client } = await open("overview", { until: ".cp-when" });
+  await press(button(main().querySelector(".cp-when")!, "30 days"));
+  const seen: boolean[] = [], look = () => seen.push(!!main().querySelector(".cp-how") && !!main().querySelector(".note.bad")), watch = new MutationObserver(look);
+  watch.observe(main(), { childList: true, subtree: true, attributes: true });
+  await act(async () => { await client.refetchQueries({ queryKey: ["managed", "panel", "connections"] }); });
+  watch.disconnect();
+  look();
+  expect([seen.every(Boolean), button(main().querySelector(".cp-when")!, "30 days")!.getAttribute("aria-pressed") ?? button(main().querySelector(".cp-when")!, "30 days")!.getAttribute("data-on")]).toEqual([true, expect.anything()]);
+  expect(main().querySelector(".cp-figures")!.textContent).toMatch(/29 full days/);
+});
+
+test("Health beside the connections leaves out what they say already, and tells a fault that they don't know of", async () => {
+  await open("overview");
+  expect([...card("Health").querySelectorAll("li")].map((li) => li.textContent)).toEqual(["File storageSlow", "Her computerNot checked", "Hears and answersWorks", "Thinks and remembersWorks", "Lets people inWorks"]);
+  expect(card("Health").textContent).toMatch(/^HealthBeside her connections, \d of \d parts work/);
+  const vital = await import("../api/sample/health"), read = vital.healthList();
+  vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => ({ ...read, payload: { ...read.payload, items: read.payload!.items.map((x) => (x.id === "platform.signal" ? { ...x, state: "unavailable" } : x)) } }) }));
+  vi.resetModules();
+  await gone();
+  await open("overview");
+  expect(card("Health").textContent).toContain("SignalDown");
+});
+
+test("of a young record it is said how many days there are, and nothing is compared", async () => {
+  const young = <T extends { date: string }>(days: T[]) => days.slice(-4);
+  await answering(({ counts, usage }) => ({
+    counts: (length: 14 | 30) => { const all = counts(length); return { ...all, days: young(all.days), middle_seconds_before: null }; },
+    usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return of[1] === "day" ? { ...page, items: page.items.slice(-4) } : page; },
+  }));
+  await open("overview", { until: ".cp-figures .cp-change" });
+  await sees(() => expect(figureOf("Cost at list price").querySelector(".cp-change")).not.toBeNull());
+  expect(["Messages answered", "Cost at list price"].map((name) => figureOf(name).querySelector(".cp-change")!.textContent)).toEqual(Array(2).fill("in 3 full daysNothing to compare with yet"));
+});
+
+test("on the first day there is no full one, and no number is made of that", async () => {
+  await answering(({ counts, usage }) => ({
+    counts: (length: 14 | 30) => { const all = counts(length); return { ...all, days: all.days.slice(-1), middle_seconds_before: null }; },
+    usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return of[1] === "day" ? { ...page, items: page.items.slice(-1) } : page; },
+  }));
+  await open("overview", { until: ".cp-figures .cp-change" });
+  await sees(() => expect(figureOf("Cost at list price").querySelector(".cp-change")).not.toBeNull());
+  expect(["Messages answered", "Cost at list price"].map((name) => [figureOf(name).querySelector(".cp-figure")!.textContent, figureOf(name).querySelector(".cp-change")!.textContent])).toEqual(Array(2).fill(["Not known", "No full day yetNothing to compare with yet"]));
+});
+
+test("the number of what failed is of these days, and the way to the list promises no number", async () => {
+  await open("overview", { until: ".cp-chart" });
+  await sees(() => expect(card("What she did").querySelector(".cp-go")).not.toBeNull());
+  expect([card("What she did").querySelector(".cp-go")!.textContent, card("What she did").textContent]).toEqual(["See what failed", expect.stringMatching(/\d+ failed\. See what failed/)]);
+});
+
+test("the last changes are read, heard and walked through where they are seen", async () => {
+  const titles = () => [...main().querySelectorAll(".cp-dash > *")].map((c) => c.querySelector("h2")?.textContent ?? c.className);
+  await open("overview", { until: ".cp-lately li" });
+  expect(titles().at(-1)).toBe("Last changes");
+  await gone();
+  // Not as a spy, for each opening of a page puts those back.
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1500 });
+  onTestFinished(() => void delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth);
+  await open("overview", { until: ".cp-lately li" });
+  expect(titles().slice(0, 3)).toEqual(["Connections", "Health", "Last changes"]);
+});

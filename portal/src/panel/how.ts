@@ -1,0 +1,50 @@
+import type { Connection, Step } from "../api/panel";
+import type { HealthPart, HerState } from "../status/vitals";
+import { saying, sentences } from "../status/words";
+import { nameOfWay } from "./Connections";
+import { needs, well } from "./parts";
+import { p, pn } from "./words";
+
+/** What was read, each null while it could not be. */
+export type Known = {
+  /** Whether she can answer people, as Status has it. */
+  her: HerState | null;
+  parts: HealthPart[] | null;
+  /** `theirs`: whether the connections are for them to see. Where they are not, nothing is said of them. */
+  ways: Connection[] | null; theirs: boolean;
+  steps: Step[] | null;
+  /** Whether some of it is older than the last try to read it. */
+  old: boolean;
+};
+/** How she is. `mark` is what it weighs: that all is well, that something is wrong, slow or on its way, open or not known. The rows are all that needs somebody, and `says` counts them. */
+export type How = { mark: "ok" | "bad" | "slow" | "open" | "unknown"; says: string; down: HealthPart[]; out: Connection[]; left: Step[] };
+
+/** Whether a connection says already how a part of hers is. */
+export const toldBy = (part: HealthPart, one: Connection) => part.id === `platform.${one.id}` || (part.id === "positions" && one.kind === "positions") || (part.id === "model" && answers(one));
+/** Whether she can't answer anybody without it. */
+const answers = ({ kind, jobs }: Connection) => kind === "models" && jobs.includes("talking");
+
+/** How she is in one sentence, and whatever needs somebody. What stands first here is what is said, and that nothing needs anybody only where all of it was read. */
+export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
+  const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly"), left = (steps ?? []).filter((s) => s.state === "open");
+  const down = (parts ?? []).filter((x) => x.state === "unavailable" && !out.some((c) => toldBy(x, c)));
+  const how = (mark: How["mark"], says: string): How => ({ mark, says, down, out, left });
+  if (her === "silent") return how("bad", p("how.silent"));
+  // Before that anything is down: without these there is nothing yet that could be.
+  if (steps?.some((s) => (s.id === "model" || s.id === "group") && s.state !== "done")) return how("open", p("how.notYet"));
+  const dead = (c: Connection) => needs(c.state) || c.state === "not_working";
+  if (her === "unavailable" || out.some((c) => answers(c) && dead(c))) return how("bad", p("how.down"));
+  if (her !== "awake") return how("unknown", p("how.unknown"));
+  const chats = all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused");
+  if (chats.length && chats.every(dead)) return how("bad", p("how.noChat"));
+  const count = down.length + out.length + (left.length ? 1 : 0);
+  if (down.length + out.length) return how("bad", pn("how.needs", count));
+  if (old || !parts || !steps || (theirs && !ways)) return how("unknown", p("how.unread"));
+  // What is slow, on its way or not known needs nobody, so it is named here and has no row.
+  const halts = [...(parts.some((x) => x.state !== "ok") ? saying(parts) : []), ...all.filter((c) => !well(c.state)).map((c) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) }))];
+  if (halts.length) {
+    const unsure = parts.every((x) => x.state === "ok" || x.state === "unknown") && all.every((c) => well(c.state) || c.state === "unknown");
+    return how(unsure ? "unknown" : "slow", sentences([p("how.answers"), ...halts]));
+  }
+  return left.length ? how("open", p("how.left")) : how("ok", p(theirs ? "how.well" : "how.wellSeen"));
+}

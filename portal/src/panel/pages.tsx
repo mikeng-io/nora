@@ -7,6 +7,7 @@ import { panel, type InstanceAction } from "../api/panel";
 import { q } from "../api/queries";
 import { Reaching } from "../shell/icons";
 import { PAGES, type PageName } from "./names";
+import { useSteady } from "./steady";
 
 const icon = (I: LucideIcon) => <I className="i" aria-hidden="true" />;
 export const ICONS: Record<PageName, ReactNode> = {
@@ -31,7 +32,7 @@ export function useSetup(places: Place[]) {
 /** What the one who asks manages, and the pages that their actions open: null until both are known. A page that is not theirs is not named anywhere. */
 export function usePages() {
   const managed = useQuery(q.places), places = managed.data?.payload?.items ?? NONE, told = useSetup(places), { setup, asks } = told;
-  const holds = onIt(places), left = holds || !!setup, stepping = useQuery({ ...panel.steps, enabled: left });
+  const holds = onIt(places), left = holds || !!setup, stepping = useSteady(useQuery({ ...panel.steps, enabled: left }));
   const steps = { data: left ? stepping.data : undefined, error: left ? stepping.error : null, isFetched: !left || stepping.isFetched, dataUpdatedAt: stepping.dataUpdatedAt };
   // A fault is no word of hers that it is not theirs. The page then says what cannot be read.
   const fails = asks && told.isFetched && !told.data && !(told.error instanceof Unserved), settings = onIt(places, "manage_settings"), keys = onIt(places, "manage_credentials");

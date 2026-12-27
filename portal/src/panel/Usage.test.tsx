@@ -1,0 +1,44 @@
+import { expect, test } from "vitest";
+import { answering, button, card, figureOf, main, open, press, sees } from "./inTest";
+
+test("what was not told is no zero, and a sum with a model that has no price says that it is not whole", async () => {
+  await open("usage", { until: ".cp-sheet" });
+  const cells = (name: string) => [...[...main().querySelectorAll(".cp-sheet tbody tr")].find((r) => r.querySelector("th")!.textContent === name)!.querySelectorAll("td")].slice(1).map((c) => c.textContent);
+  expect(cells("Hearing voice messages")).toEqual(["Not known", "Not known", "Not known", "Not known"]);
+  expect(cells("Looking at pictures").at(-1)).toBe("Not priced");
+  expect(figureOf("Cost at list price").textContent).toContain("Some of it is missing: calls without a price, or whose provider gave no numbers.");
+  expect(card("Private rooms").textContent).toContain("once the month is over");
+  // Private rooms are one sum a month, in no group.
+  await press(button(main(), "Group"));
+  await sees(() => expect([...main().querySelectorAll(".cp-sheet tbody")][0]!.querySelectorAll("tr")).toHaveLength(2));
+  expect([...main().querySelectorAll(".cp-sheet tbody")][0]!.textContent).not.toContain("rivate");
+});
+
+test("a share is of everything, also of what stands together as the others, and what was not told is said", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), one = page.items[0]!; return of[1] === "job" ? { ...page, items: Array.from({ length: 9 }, (_, i) => ({ ...one, id: `j${i}`, value: i ? `job-${i}` : "talking", input_tokens: 100, output_tokens: 0, calls_without_tokens: i === 8 ? 5 : 0 })) } : page; } }));
+  await open("overview");
+  expect([...card("What it went to").querySelectorAll(".cp-shares li")].map((li) => li.textContent)).toEqual(["Answering people11%100", ...[1, 2, 3, 4].map((i) => `job-${i}11%100`), "Others44%400"]);
+  expect(card("What it went to").textContent).toContain("5 calls aren't counted: the provider gave no numbers.");
+});
+
+test("each job that Nora counts has a word of its own", async () => {
+  const { jobName } = await import("./parts");
+  for (const job of ["talking", "remembering", "reviewing", "checking", "revising", "reacting", "phrasing", "helping", "browsing", "looking", "watching", "listening", "speaking", "drawing", "filming", "calling", "other"]) expect(jobName(job)).not.toBe(job);
+});
+
+test("the numbers at a chart go up in even, round steps", async () => {
+  const { steps } = await import("./charts");
+  expect([steps(71, false), steps(165, false), steps(2, false), steps(0.75, true), steps(0, false)]).toEqual([[0, 25, 50, 75], [0, 100, 200], [0, 1, 2], [0, 0.25, 0.5, 0.75], [0, 1]]);
+});
+
+test("a cost is said to be at list price only while every price in it is", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i, n) => (n ? i : { ...i, costs: i.costs.map((c) => ({ ...c, list_price: false })) })) }; } }));
+  await open("usage", { until: ".cp-sheet" });
+  expect([!!figureOf("Cost"), !!figureOf("Cost at list price")]).toEqual([true, false]);
+});
+
+test("a flat plan costs nothing, which is another thing than having no price", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0", list_price: true }] })) }; } }));
+  await open("usage", { until: ".cp-sheet" });
+  expect(figureOf("Cost at list price").querySelector(".cp-figure")!.textContent).toBe("US$0.00");
+});
