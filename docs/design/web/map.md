@@ -38,7 +38,7 @@ is not drawn, and neither is what would only act on it; one quiet line names wha
 | **places** | homes and other [saved places](../location/README.md#place-resolution) | a mark for what it is. While somebody is there it is lit: their pictures stand on it as one group, and under it are its name, theirs and how long each has been there. It opens who saved it, who may see it and what happens there. Of one that a person saved it says who is there now, and nothing of the days gone by, which do not name it |
 | **a guess** | a forecast from the viewer's own routine | words marked as a guess on their own day, never a pin or a line; another person's is never shown |
 
-**It opens on most of the people.** It opens on the area the installation chose, framed on the
+**It opens on most of the people.** It opens on the area the instance chose, framed on the
 people in it inside what the page leaves free. A few who are far off, a third at most, stand at
 the edge until everyone is asked for, where the rest can be seen from much nearer then. The
 ground a place covers is drawn quietly, and more so the nearer one is.
@@ -73,7 +73,7 @@ the lines of the whole day.
 
 **The ground is drawn in one of two ways**, chosen on the device: from straight above,
 or standing up with its buildings and hills. What lies on it is the same in both. Around
-the city an installation chose there are streets, buildings and hills; beyond it only
+the city an instance chose there are streets, buildings and hills; beyond it only
 the outline of the world, and the map says so where streets would be expected.
 
 **Each kind can be hidden.** People, events and places are shown or hidden by the viewer,

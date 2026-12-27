@@ -38,6 +38,10 @@ Behaviour that no schema can carry is authored by category, never by tool name: 
 front of her are the whole of what she can do, that she never promises an act no tool performs, and
 that a source she can confirm comes before the open web.
 
+**Seed is each [instance](../system/README.md#instances)'s own**, a file at the host with her name in it. Law and
+practice come with the release and are the same for all, so a second agent sounds different and is held to the same
+rules. A new instance begins with a plain seed. Nobody [reads one](../web/README.md#places) in the web app.
+
 A voice stays concrete and human; it cannot be derived and is not abstracted.
 
 ## Authority

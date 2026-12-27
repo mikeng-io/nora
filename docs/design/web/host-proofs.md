@@ -13,7 +13,8 @@ links:
 
 A person adds and removes their own [strong proofs](sign-in.md#passkeys-and-the-second-factor) in the portal.
 Two things cannot be done there: giving the first one to somebody who already manages, and helping somebody
-who lost every one.
+who lost every one. The first person of a new instance needs neither: their [set-up
+link](../system/connections.md#set-up-from-nothing) makes one.
 
 Whoever runs Nora can reach her database, so the host is the last word on who somebody is. There the
 operator does what the portal cannot do safely, for one named person at a time:

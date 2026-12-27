@@ -106,8 +106,8 @@ becomes evidence or a wake.
 
 ## Linking again
 
-An account that WhatsApp signed out is linked again by whoever looks after the
-[primary unit](../identity/resources.md), in [the web app](../web/manage.md#this-nora) with
+An account that WhatsApp signed out is linked again by whoever may manage
+[credentials](../identity/access.md#the-access-model), in [the control panel](../web/control-panel.md#connections) with
 [fresh proof](../web/sign-in.md#fresh-proof), or by the operator on the host. It is done with a code to
 scan, never with a phone-number pairing code.
 

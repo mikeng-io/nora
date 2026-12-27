@@ -282,7 +282,7 @@ by how rarely it gives a wrong name, then by how many it finds.
 - **Not a vision model asked "who is this?"** It would need everyone's face sent with every
   picture and could not say how sure it was.
 - **Asked, unless the operator answers for it.** Whether she may know a face is the person's to say, so
-  asking is what an installation begins with. Beyond that one answer nobody feeds her pictures or
+  asking is what an instance begins with. Beyond that one answer nobody feeds her pictures or
   answers more: what she needs is in what she already reads.
 - **Not weighed even to protect others.** Measuring the face of somebody who said no, so that it is
   not taken for a friend's, would still use it. The price is a wrong name that this would have

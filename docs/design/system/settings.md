@@ -1,0 +1,75 @@
+---
+class: design
+subject: where each fact about how an instance is set up is held, and how a setting is declared and changed
+owns:
+  - host fact: "what a process must know before it can reach its database, held in a file at the host"
+  - inside secret: "a secret only Nora's own processes use with each other, made by the install and typed by nobody"
+  - setting: "one declared choice of how an instance behaves, held in its database and changed while it runs"
+area: system
+links:
+  - {to: docs/design/system/connections.md, rel: uses}
+  - {to: docs/design/identity/resources.md, rel: uses}
+  - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/api/conventions.md, rel: uses}
+---
+
+# Settings
+
+How an instance is set up is many facts of a few kinds. Each kind has one home, so nobody has to
+guess which of two places wins.
+
+| kind | is | held in | changed by |
+|---|---|---|---|
+| **host fact** | addresses, ports, the database, the sign-in's origin, where telemetry goes, the outbound rules | a file at the host | the operator, with a restart |
+| **inside secret** | what her processes prove themselves to each other with | a file at the host | the install, which makes it |
+| **[credential](connections.md#credentials)** | what an outside service knows her by | her database, sealed | whoever may manage credentials |
+| **setting** | which model does which job, how much it may think, limits, tools, features, when she speaks unasked, how long something is kept | her database | whoever may manage settings |
+| **[resource](../identity/resources.md)** | her groups, servers and rooms, with the settings of each | the resource registry, in her database | whoever may manage rooms |
+| **[identity](../identity/identity.md) and [access](../identity/access.md)** | who people are and what they may do | where each says | as each says |
+
+The code, her law and her practice are the release's, and her character is a file at the host
+([doctrine](../agent/doctrine.md)). None of them is a setting.
+
+## A setting
+
+- **It is declared once, in code**: its name, what it is, its type and bounds, its default, whether a
+  change takes effect at once or at the next start, and which area owns it. The check, the API's
+  answer and the form on the page all come from that declaration, so a new setting needs no new page.
+- **It has one value of one type**: a text, a number or a yes or no. What would be a list is several rows of
+  the thing it lists.
+- **Not set means the default.** Whoever reads a setting is told which of the two it is. Setting it back removes
+  the value, so a later default is taken up.
+- **A value the declaration does not allow is refused before it is stored.** One that a new release no longer
+  allows is reported and the default holds, unless the setting guards something: then what it guards stays shut.
+- **Where the store cannot be read, the last read holds** in a running process, and is said to be old. A
+  process that has read none does not begin that work.
+- **It names no credential and no address of a stranger's choosing.** A model provider is chosen from
+  those the release knows, each at its fixed address. One's own address is a host fact, because whoever
+  borrows a session could otherwise send every conversation to a server of theirs. The outbound rules stay at
+  the host for the same reason.
+
+## A change
+
+- **It is an [operation](../api/conventions.md#operations)** of the [one management
+  boundary](../identity/access.md#one-management-boundary), with fresh proof, whether it is asked for on the page
+  or on the command line.
+- **It names the value it saw**, so two people do not undo each other unknowingly.
+- **What changed, from what to what, when and by whom is kept.** Undoing it is another change.
+- **What needs a start says so**, and what runs and what is set are shown apart until then.
+- **A chat never changes one** ([what a chat may change](../identity/administration.md#what-it-may-change)).
+
+## Files and back
+
+All settings and resources can be written out as one file, and read in again at the host or by whoever may
+manage each. A file read in is checked whole and applied whole, or not at all. It holds no credential and says
+which are missing. It is a copy, for a backup, for a second instance that begins like the first and for people who
+like files; nothing reads it by itself.
+
+## Why this shape
+
+- **Few facts at the host.** Whatever stands in a file there can be changed only by somebody with a shell, and
+  those who look after a Nora often have none.
+- **No setting in both places.** A file that overrides the page, or a page that overrides the file, leaves
+  somebody changing the one that does not count.
+- **Types and not a document.** One stored document of settings cannot be checked, compared or attributed
+  a value at a time.

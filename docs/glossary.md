@@ -8,7 +8,7 @@
 | a linked post suppresses the redundant cover read | a link points at the item itself, so its cover is not offered as a second, easier read |  | [design/media/presentation.md](design/media/presentation.md) |
 | A-n | an architectural invariant, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | accepted risk | a risk the operator has ruled out of scope, so a finding that only restates it is not a defect |  | [design/security/README.md](design/security/README.md) |
-| access action | one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms and delegate |  | [design/identity/access.md](design/identity/access.md) |
+| access action | one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms, manage settings, manage credentials and delegate |  | [design/identity/access.md](design/identity/access.md) |
 | access model | the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource |  | [design/identity/access.md](design/identity/access.md) |
 | access statement | a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
@@ -32,7 +32,7 @@
 | API doors | the public door, which serves people and the MCP clients they allowed, and the private door, which serves Nora's own network |  | [design/api/callers.md](design/api/callers.md) |
 | API names | the one word every contract uses for the same thing, in paths, filters, fields and operations |  | [design/api/conventions.md](design/api/conventions.md) |
 | API operation | a typed request to change something, with an identity that makes sending it twice harmless and a record that can be read back |  | [design/api/conventions.md](design/api/conventions.md) |
-| app | a site of its own that the installation names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's |  | [design/api/callers.md](design/api/callers.md) |
+| app | a site of its own that the instance names: it learns from the issuer who somebody is, by a name and a number made for it, and reaches nothing of Nora's |  | [design/api/callers.md](design/api/callers.md) |
 | approval | the operator's host-local authorization of a run plan or judge lock, held outside every agent worktree |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | area | the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | asked about | the thread, person, place, document or row a portal message was opened from, carried with the message as a reference and never as text |  | [design/web/chat.md](design/web/chat.md) |
@@ -92,12 +92,14 @@
 | computer scope | the binding that owns one computer's workspace, sessions and browser |  | [design/computer/README.md](design/computer/README.md) |
 | computer session | one task continuing across passes, derived from observed events and never model-written |  | [design/computer/sandbox.md](design/computer/sandbox.md) |
 | conclusion | what Nora takes to be behind things that belong together, held as a guess until events settle it |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
+| connection | one outside service an instance uses under one account: a chat platform, or a provider of models, search, maps or positions |  | [design/system/connections.md](design/system/connections.md) |
 | consent to recognition | a person's own yes or no to being recognised, or, where the operator includes members, that they have not said no |  | [design/media/consent.md](design/media/consent.md) |
 | consolidation | the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | context header | the authored framing that opens a pass's context, stating why the pass is awake and what context is already present |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | continuity | what carries a pass over a previous one is persisted context, never a retained agent |  | [design/agent/README.md](design/agent/README.md) |
 | contract | one namespace of Nora's API, named for what it holds, with one set of implementers and a stated set of callers |  | [design/api/README.md](design/api/README.md) |
 | contract document | the machine-readable description of what one process serves, generated from the types it serves, and the one description put together from all of them |  | [design/api/README.md](design/api/README.md) |
+| control panel | the full-width area of the portal for whoever holds a management action, with every page that administers one instance |  | [design/web/control-panel.md](design/web/control-panel.md) |
 | conversation | one platform chat admitted as a group room, holding one or more conversation ids of which one is the stable primary |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation id | one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | conversation slot | the one in-flight engagement pass per room, a live pass apart, durable and shared by every path and process, so a reminder, a tag and a reflection write never collide in one room; held under an expiring hold its holder renews |  | [design/cognition/execution.md](design/cognition/execution.md) |
@@ -106,6 +108,7 @@
 | corpus binding | the trial count k and statistic by which a corpus binds repeated trials |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | counterfactual case | a case that explicitly varies a named input or condition and is reported apart from anchored reconstruction |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | coverage | the statement of what a platform, account mode and field could and could not report for an observation |  | [design/platform/observations.md](design/platform/observations.md) |
+| credential | what an outside service knows Nora by, such as a bot's token or a provider's key; given to her and never shown again |  | [design/system/connections.md](design/system/connections.md) |
 | culture | a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | custody completes before the record promises bytes | a handle exists only for bytes Nora holds |  | [design/media/custody.md](design/media/custody.md) |
 | DEC-n | a decision that holds now, one row; a row that no longer holds is deleted and its number never reused |  | [design/decisions.md](design/decisions.md) |
@@ -156,7 +159,7 @@
 | exposure | which already-built blocks reach the model, decided after retrieval |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | facts resolver | a named production reader that reconstructs required facts without inline production rows |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | fails closed | a guard or step that cannot decide blocks the whole delivery or leaves its input pending, and an unavailable read is unknown, never absence |  | [design/cognition/README.md](design/cognition/README.md) |
-| feature | a part of everybody's web app that is off until whoever looks after the primary unit switches it on |  | [design/web/manage.md](design/web/manage.md) |
+| feature | a part of everybody's web app that is off until whoever may manage settings switches it on |  | [design/web/control-panel.md](design/web/control-panel.md) |
 | federation | one standard for every interface of Nora's, served by many processes, with nothing in front of them |  | [design/api/README.md](design/api/README.md) |
 | fetch backend | one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it |  | [design/social/public-web.md](design/social/public-web.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
@@ -177,6 +180,7 @@
 | holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id |  | [design/api/contracts.md](design/api/contracts.md) |
 | home room | a unit's one designated room, through whose roster a unit-wide room-scoped read resolves |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | host code | a one-time code the operator makes at the host and hands over in person, with which somebody who manages and holds no strong proof sets one up |  | [design/web/host-proofs.md](design/web/host-proofs.md) |
+| host fact | what a process must know before it can reach its database, held in a file at the host |  | [design/system/settings.md](design/system/settings.md) |
 | identifier kind |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity | the stable registered subject Nora recognises across every platform, room and unit, to which admitted accounts resolve; humans, agents and bots share one model |  | [design/identity/identity.md](design/identity/identity.md) |
 | identity area |  |  | [design/identity/README.md](design/identity/README.md) |
@@ -185,10 +189,13 @@
 | in mind | Nora's own wants, what the people near what came in want, what she expects and what she wants to find out; what a change is held against to tell whether it matters |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | initiative | Nora doing something because she wants it, with nobody asking and nothing having happened; its limit is the harm it could do |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | injection | a word the code never uses for context assembly; a block is assembled, never injected |  | [engineering/conventions.md](engineering/conventions.md) |
+| inside secret | a secret only Nora's own processes use with each other, made by the install and typed by nobody |  | [design/system/settings.md](design/system/settings.md) |
 | instagram bridge | the only door to Instagram, holding its one session for both messaging and social reads |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram id spaces | messaging people, social accounts, usernames and thread references, which are distinct types and never inferred from one another |  | [design/platform/instagram.md](design/platform/instagram.md) |
 | instagram reader | the read-only reader for profiles, stories, post lists and individual posts through the instagram bridge |  | [design/social/instagram.md](design/social/instagram.md) |
+| installation | what runs on one host: one instance, or several side by side |  | [design/system/README.md](design/system/README.md) |
 | installation readiness | what paths exist to run Nora today and the exact gaps that block a stranger's clean-host first install |  | [operations/install.md](operations/install.md) |
+| instance | one agent, whole: a name, a character, accounts, people, groups, settings and memory, with processes and a database that no other agent uses |  | [design/system/README.md](design/system/README.md) |
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
@@ -219,11 +226,12 @@
 | looking around | Nora looking at how things stand with the people and matters around her, with what she wants, at a rhythm of her own and without anything having happened |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | loop suite | the cases that measure one production loop's own decisions: the reflection suite or the engagement suite |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | main process | the one process that takes in events, runs both loops and delivers; called Nora wherever no other process is meant |  | [design/system/README.md](design/system/README.md) |
-| Manage | the place in the portal that shows the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
+| Manage | the pages People and Groups and rooms of the control panel, which show the people and rooms of a unit with every access statement that stands there, and where whoever may write one does so |  | [design/web/manage.md](design/web/manage.md) |
 | management operation |  |  | [design/identity/access.md](design/identity/access.md) |
 | management subjects | the holders of access statements within one resource of a person's management reach, each with every statement there that person may read |  | [design/api/contracts.md](design/api/contracts.md) |
 | many accounts |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | map time | the one moment the whole map shows: now, a minute of a past day, or a day ahead |  | [design/web/map.md](design/web/map.md) |
+| master key | the one key, kept outside the database, that opens the key of each credential |  | [design/system/connections.md](design/system/connections.md) |
 | MCP grant | an MCP client's client sign-in: a person's permission for that client to call Nora's API for them, naming the operation kinds allowed |  | [design/api/callers.md](design/api/callers.md) |
 | MCP server | an entry point that offers parts of Nora's API to an outside model as tools, on behalf of one person |  | [design/api/callers.md](design/api/callers.md) |
 | mechanics check | a deterministic check of a loop's plumbing that replays a recorded run's model outputs and calls no live model |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
@@ -254,7 +262,7 @@
 | operation kind | one named change a contract offers, with one owner, which alone carries it out |  | [design/api/contracts.md](design/api/contracts.md) |
 | operation outcomes | the closed set of ways a request to change something ends |  | [design/api/conventions.md](design/api/conventions.md) |
 | operation table | a bridge's closed list of the platform operations it will forward, and of the parameters each may be given |  | [design/platform/administration.md](design/platform/administration.md) |
-| optional part | a process an installation may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest |  | [design/system/README.md](design/system/README.md) |
+| optional part | a process an instance may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest |  | [design/system/README.md](design/system/README.md) |
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | organising | Nora putting what she holds in order: bringing together what is one thing, naming what has formed, ending what is over, seeing what is missing; it changes how her mind is arranged and makes nothing truer |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
@@ -320,8 +328,8 @@
 | requires | the deployment features a case needs, whose absence makes the trial ERROR, never a skip |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | resolve within scope | a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | resolved quote | quoted text shown to the model is the stored parent's text, or nothing |  | [design/conversation/README.md](design/conversation/README.md) |
-| resource | anything Nora can be admitted to or an operator can manage: a workspace, a unit, a space or a room |  | [design/identity/resources.md](design/identity/resources.md) |
-| resource address | a resource's kind and its stable key: an operator-declared key for a workspace or unit, a platform-scoped key for a space or group room, the key direct messages gives a direct room |  | [design/identity/resources.md](design/identity/resources.md) |
+| resource | anything Nora can be admitted to or somebody can manage: the instance itself, a unit, a space or a room |  | [design/identity/resources.md](design/identity/resources.md) |
+| resource address | a resource's kind and its stable key: a key of Nora's own for the instance or a unit, a platform-scoped key for a space or group room, the key direct messages gives a direct room |  | [design/identity/resources.md](design/identity/resources.md) |
 | resource registry | the one record of every resource's address, kind, parent and settings |  | [design/identity/resources.md](design/identity/resources.md) |
 | restore-equivalence diagnostic | the standalone smoke check that compares restored state with its source and is not part of the behavioural runner |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | retired case | a case removed from the suite by deletion |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -350,8 +358,10 @@
 | seed | counterfactual initial state written only through production store writers |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | semantic clock | the one domain clock that starts at the trial's cut and can advance explicitly or with elapsed time |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | sent file | a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it |  | [design/media/custody.md](design/media/custody.md) |
-| service | a process of Nora's own that calls her API under a credential of its own, registered by the installation and never an identity |  | [design/api/callers.md](design/api/callers.md) |
+| service | a process of Nora's own that calls her API under a credential of its own, registered by the instance and never an identity |  | [design/api/callers.md](design/api/callers.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
+| set-up link | a link the host prints, with which the first person signs in to an instance nobody looks after yet |  | [design/system/connections.md](design/system/connections.md) |
+| setting | one declared choice of how an instance behaves, held in its database and changed while it runs |  | [design/system/settings.md](design/system/settings.md) |
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |
 | sign-in | proving to the portal which registered person this is |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |
@@ -394,7 +404,6 @@
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
-| This Nora | the part of Manage that tells whoever looks after the primary unit how this installation is connected, which models it uses and what is switched on, and where they switch a feature of the web app |  | [design/web/manage.md](design/web/manage.md) |
 | thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |
@@ -424,6 +433,7 @@
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
+| usage record | one row for each model call: when, for which group and job, which model, how many tokens, how long and how it ended, without a word of it |  | [design/obs/README.md](design/obs/README.md) |
 | venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |
@@ -438,7 +448,6 @@
 | work door | the way to ask Nora for one piece of recorded work when she runs without intervals of her own |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | worker | a coding harness inside the computer that does multi-step work for a sub-agent and is never Nora |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | worker port | start, prompt, cancel and result, shaped on the agent client protocol |  | [design/subagents/worker.md](design/subagents/worker.md) |
-| workspace | a group of units under one operator, an authority scope only and never a read boundary |  | [design/identity/resources.md](design/identity/resources.md) |
 | world | a shared 3D place visited in the portal whose fixed base is built by hand and whose contents are a presentation of the unit's graph |  | [design/web/world.md](design/web/world.md) |
 | world placement | Nora's act of making a claim or intention real as an object in her unit's world, with a short spec of how it looks |  | [design/web/world.md](design/web/world.md) |
 | world response | a non-model external response returned inside a trial's isolated dependency boundary |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |

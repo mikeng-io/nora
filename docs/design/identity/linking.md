@@ -88,7 +88,7 @@ same link service that a private chat uses.
   again, until it lapses or is used. Nora keeps only what recognises it: the code is worked
   out from the operation and a key that is not in the database.
 - An account says what may be done with it and, where it cannot be linked, why: this kind
-  never is, sign in with it, or give a second factor. An installation without that key makes
+  never is, sign in with it, or give a second factor. An instance without that key makes
   no codes, and says so there.
 - A request shows whose identity remains and what ends with the other.
 - **Whoever waits is told.** Both holders, and nobody who merely sees one of them, get a
@@ -147,7 +147,7 @@ approved survivor. The retired id stays resolvable to the survivor as a
 The authenticated holder of an exact account can unlink it. An account that a link brought
 in can also be unlinked from an account the surviving identity held before that link, so a
 borrowed phone cannot join a stranger to it for good. An account brought in has no such power
-over the accounts that were there before it. Installation
+over the accounts that were there before it. Instance
 authority can suspend an identity but never asserts or removes ownership. Unlinking
 detaches the binding and revokes the sessions and access that binding carried, those opened
 by a passkey added through it included, also while the sign-in service is away. The

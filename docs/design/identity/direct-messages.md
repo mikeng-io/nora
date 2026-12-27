@@ -34,11 +34,11 @@ then, or that came from anyone but the holder and Nora, is read by nobody.
 
 - Only its identity talks with Nora there, and only while allowed `direct`;
   nobody else holds any action on it.
-- It is **sealed**: no statement names it, none on the primary unit, its workspace
+- It is **sealed**: no statement names it, none on the primary unit, the instance
   or anywhere else in the tree reaches it, and nobody manages it.
 - Whoever may [manage grants](access.md) on the primary unit decides only whether
   it may exist, by allowing or denying `direct` there. A deny of `direct` on the
-  workspace counts in that same verdict on the primary unit; it never reaches the
+  instance counts in that same verdict on the primary unit; it never reaches the
   room. Nobody but its identity decides what is said in it.
 - What the holder controls stays the holder's: opting a platform out, and asking
   Nora to forget or dispute something.

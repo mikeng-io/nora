@@ -4,11 +4,13 @@ subject: observability, the evidence a claim about a turn is re-derived from
 owns:
   - trace roots own their stages: "one root span per entry point, its stages and actions its children; spawned work attaches its intended context explicitly"
   - trace content boundary: "a trace carries a model call's full input and output, to a sink the operator owns, and nowhere else"
+  - usage record: "one row for each model call: when, for which group and job, which model, how many tokens, how long and how it ended, without a word of it"
   - silent failure: "Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room"
 area: obs
 links:
   - {to: docs/design/cognition/execution.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/web/control-panel.md, rel: uses}
   - {to: docs/operations/observability.md, rel: uses}
 ---
 
@@ -23,7 +25,28 @@ nothing in them.
 How the pieces are deployed, queried and recovered is in
 [operations](../../operations/observability.md).
 
-## Parts
+## Her record and her telemetry
+
+Two stores answer two kinds of question, and only the first is part of Nora.
+
+| | her own record | telemetry |
+|---|---|---|
+| answers | what did she do, who changed what, what did it cost | why was it slow, what broke inside, what did a model see |
+| held in | her database, whole, for as long as the instance [says](../system/settings.md) | any backend that takes OpenTelemetry, for as long as that keeps it, perhaps thinned |
+| read by | the [control panel](../web/control-panel.md) and the API | whoever operates her, in that backend |
+| without it | she does not run | everything she does and every page still works |
+
+- **No page asks a telemetry backend for anything.** So Nora needs none, and no key to a store with every
+  prompt stands near the door. Where the operator named a trace viewer, a pass leads to it by a link.
+- **There is no audit log beside the record.** Who changed what is the
+  [operation](../api/conventions.md#operations), what she did is her [acts](../cognition/acts.md) and passes, and a page reads
+  them together. A copy would be a second truth.
+- **Each model call leaves a usage record**, made from the measurement its span carries, so the two cannot
+  count differently. What a provider did not tell is unknown, never zero.
+- **Cost is worked out when it is read**, from the usage and the model's price at that time. A model with no price is
+  *not priced*.
+
+## Parts of telemetry
 
 | part | answers |
 |---|---|

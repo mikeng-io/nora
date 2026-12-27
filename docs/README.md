@@ -59,7 +59,7 @@
 | design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
 | design | [design/identity/linking.md](design/identity/linking.md) | how two platform accounts become one identity, by both holders' consent |
 | design | [design/identity/registration.md](design/identity/registration.md) | which people are registered as identities without anyone's work, and when, on every platform |
-| design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of workspace, unit, space and room that access is granted on |
+| design | [design/identity/resources.md](design/identity/resources.md) | the resource registry, the topology of instance, unit, space and room that access is granted on |
 | design | [design/identity/rooms.md](design/identity/rooms.md) | rooms and conversation ids, and how a room is resolved, addressed and listed |
 | design | [design/location/README.md](design/location/README.md) | location, reading where people have been and grounding journeys, places and live conditions |
 | design | [design/media/README.md](design/media/README.md) | media, the images, audio and video Nora holds, reads and makes |
@@ -94,16 +94,19 @@
 | design | [design/subagents/README.md](design/subagents/README.md) | a sub-agent takes a model-driven job in the background and reports its result once |
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/system/README.md](design/system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect |
+| design | [design/system/connections.md](design/system/connections.md) | what an instance is connected to outside: its accounts and providers, how their credentials are kept, and how a new instance is set up |
+| design | [design/system/settings.md](design/system/settings.md) | where each fact about how an instance is set up is held, and how a setting is declared and changed |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/live-call.md](design/voice/live-call.md) | the live call: one person talking with Nora aloud, in one open pass of the engagement loop |
 | design | [design/voice/music.md](design/voice/music.md) | music as a deterministic per-guild player, a control surface of voice |
 | design | [design/web/README.md](design/web/README.md) | the portal, the signed-in place where people talk with Nora, see what she holds and decide with her |
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications |
+| design | [design/web/control-panel.md](design/web/control-panel.md) | the control panel, the area of the portal from which an instance is set up, connected, tuned and looked over |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
 | design | [design/web/host-proofs.md](design/web/host-proofs.md) | strong proofs at the host: what whoever runs Nora does with a person's passkeys that the portal cannot do safely |
-| design | [design/web/manage.md](design/web/manage.md) | Manage, the place where somebody who looks after a unit sees what was given to whom in it, and changes it |
+| design | [design/web/manage.md](design/web/manage.md) | Manage, the pages of the control panel where somebody who looks after a unit sees what was given to whom in it, and changes it |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
@@ -164,6 +167,8 @@
 | adr | [adr/0050-work-issues-live-in-a-private-github-repository.md](adr/0050-work-issues-live-in-a-private-github-repository.md) | work issues live in a private GitHub repository, not in Linear or a self-hosted tracker |
 | adr | [adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md](adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md) | the web app's controls and common patterns come from the official shadcn/ui set on Base UI, in Nora's look |
 | adr | [adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md](adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md) | Nora's own site accounts live in one sandbox of their own, read by OpenCLI first and by a free public reader second |
+| adr | [adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md](adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md) | An agent is an instance with a database, a sign-in and processes of its own; one host may hold several |
+| adr | [adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md](adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md) | Settings, rooms and outside credentials live in Nora's database and are changed while she runs |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
 | guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |

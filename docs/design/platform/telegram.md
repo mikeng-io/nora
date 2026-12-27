@@ -23,12 +23,12 @@ reaches a log, trace, metric, fixture or answer.
 The bridge **asks** for updates and holds the request open until one arrives.
 It is as prompt as being called, and it needs no public entry point, so
 [no bridge publishes a port](README.md#trust-boundary) stays true. Telegram
-serves one reader for each bot: a bot belongs to one installation, and two
+serves one reader for each bot: a bot belongs to one instance, and two
 copies of the bridge never read together.
 
 ### Where nothing runs between messages
 
-An installation whose Nora is [asked instead of waiting](../cognition/execution.md#asked-instead-of-waiting)
+An instance whose Nora is [asked instead of waiting](../cognition/execution.md#asked-instead-of-waiting)
 keeps no process that could ask Telegram. There **Telegram calls**: it posts each update to one
 address, and that earns the one public entry point a bridge can have.
 
@@ -72,9 +72,8 @@ A room is one audience, so a Telegram chat is one room however it is divided:
   channel, names no person. Telegram fills in a stand-in sender there, and that
   stand-in is never resolved to an identity.
 - Telegram gives a group a new id when it becomes a supergroup. The two ids are one room,
-  and that is never guessed: policy declares the old id as an alias for a declared room, and
-  for a room registered from a chat the [registry
-  records](../identity/resources.md#declared-registered-from-a-chat-and-discovered)
+  and that is never guessed: the [registry
+  records](../identity/resources.md#added-and-discovered)
   Telegram's own notice of the move.
 - An answer returns to the topic of the message it answers.
 - A bot cannot open a private chat: a person writes first, and until then a send
@@ -123,7 +122,7 @@ deletion there is never observed.
 ## Liveness and recovery
 
 The bot's identity is read from Telegram before anything is captured. A refused
-token is misconfiguration; an unreachable Telegram is a lost connection and is
+token [needs somebody](../system/connections.md#how-one-stands); an unreachable Telegram is a lost connection and is
 retried. A second reader, or a webhook set on the bot, stops a bridge that asks: it
 reports the other holder and removes neither, because the other holder may be the rightful
 one. Health tells the token, the reading, the journal and the queue apart.
