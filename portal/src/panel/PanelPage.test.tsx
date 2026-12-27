@@ -144,6 +144,21 @@ test("a setting says what it does, its value and where that comes from, and what
   expect(row("Make pictures")).toMatch(/Default$/);
 });
 
+const fails = (name: string) => (url: URL) => (url.pathname === `/v1/management/${name}` ? new Response(FAULT, { status: 503 }) : null);
+test("while her settings can't be read the models from how she is set up are there", async () => {
+  await open("behaviour", { real: fails("settings") });
+  expect([main().querySelector(".note.bad")!.textContent, main().textContent!.includes("Talkingtalker-large")]).toEqual([expect.stringContaining("Her settings can't be read right now."), true]);
+});
+
+test("that the versions of what she goes by can't be read or weren't recorded is said, and the rest is there", async () => {
+  await open("behaviour", { real: fails("doctrine-layers") });
+  const part = () => [...main().querySelectorAll("section")].find((s) => s.querySelector("h2")!.textContent === "What she goes by")!;
+  expect([part().textContent, main().querySelectorAll(".cp-sets li").length > 5]).toEqual([expect.stringContaining("What she goes by can't be read right now."), true]);
+  await gone();
+  await open("behaviour", { real: (url) => (url.pathname.endsWith("doctrine-layers") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items: [], order: "authority", complete: false, next_cursor: null } })) : null) });
+  expect(part().textContent).toBe("What she goes byWhich versions run can't be told right now.");
+});
+
 test("whoever may switch the pictures and not manage her settings is told her models, and no setting", async () => {
   await open("behaviour", { places: today });
   expect([main().querySelector("[role=switch]") !== null, main().textContent!.includes("Talkingtalker-large"), main().querySelector(".cp-sets, .unserved, .note")]).toEqual([true, true, null]);

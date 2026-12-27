@@ -62,9 +62,9 @@ export function Sheet({ label, columns, rows }: { label: string; columns: Column
 }
 
 /** One thing to choose from a list. */
-export function Choice<T extends string>({ label, value, items, onChoose, named = false }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void; /** Whether what is chosen says what it is of: "Result: any". */ named?: boolean }) {
+export function Choice<T extends string>({ label, value, items, onChoose, onOpen, named = false }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void; onOpen?: () => void; /** Whether what is chosen says what it is of: "Result: any". */ named?: boolean }) {
   return (
-    <Select items={items} value={value} onValueChange={(to) => { if (to !== null) onChoose(to); }}>
+    <Select items={items} value={value} onValueChange={(to) => { if (to !== null) onChoose(to); }} onOpenChange={(open) => { if (open) onOpen?.(); }}>
       <SelectTrigger aria-label={label}><SelectValue>{named ? (to: T) => p("did.filter", { of: label, is: items.find((i) => i.value === to)?.label ?? to }) : undefined}</SelectValue></SelectTrigger>
       <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
     </Select>

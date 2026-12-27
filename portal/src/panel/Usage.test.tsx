@@ -1,5 +1,5 @@
-import { expect, test } from "vitest";
-import { answering, button, card, figureOf, main, open, press, sees } from "./inTest";
+import { expect, test, vi } from "vitest";
+import { answering, button, card, choose, figureOf, main, open, press, sees } from "./inTest";
 
 test("what was not told is no zero, and a sum with a model that has no price says that it is not whole", async () => {
   await open("usage", { until: ".cp-sheet" });
@@ -41,4 +41,16 @@ test("a flat plan costs nothing, which is another thing than having no price", a
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0", list_price: true }] })) }; } }));
   await open("usage", { until: ".cp-sheet" });
   expect(figureOf("Cost at list price").querySelector(".cp-figure")!.textContent).toBe("US$0.00");
+});
+
+test("a month that was used in private rooms alone tells their sum, and one without any call says that none is on record", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of), one = page.items[0]!; return { ...page, items: typeof of[0] === "string" && of[0].endsWith("-12") ? [] : [{ ...one, id: "none", value: null, name: null, calls: 210, costs: [{ currency: "USD", amount: "0.5", list_price: false }] }], complete: true }; } }));
+  vi.setSystemTime(new Date("2026-12-28T08:00:00Z"));
+  await open("usage");
+  await sees(() => expect(main().textContent).toContain("No calls are on record for this time."));
+  expect(main().querySelector(".cp-dash")).toBeNull();
+  await choose("Month", "November 2026");
+  await sees(() => expect(main().querySelector(".cp-dash")).not.toBeNull());
+  expect(main().textContent).toContain("No group used anything in this time.");
+  expect([[...main().querySelectorAll(".cp-dash h2")].map((h) => h.textContent), card("Private rooms").querySelector("tbody")!.textContent, card("Private rooms").querySelector("thead")!.textContent]).toEqual([["Private rooms"], expect.stringContaining("210"), expect.not.stringContaining("list price")]);
 });

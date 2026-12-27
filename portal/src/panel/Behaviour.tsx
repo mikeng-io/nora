@@ -1,11 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Search } from "lucide-react";
 import { useDeferredValue } from "react";
 import { Button } from "@portal/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
 import { Switch } from "@portal/ui/switch";
 import { Unserved, type Schemas } from "../api/client";
-import { panel, type Setting } from "../api/panel";
+import { panel, type DoctrineLayer, type Setting } from "../api/panel";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { parts, t } from "../i18n";
@@ -34,7 +34,7 @@ export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `may`: whether her settings are for them to see, and `accounts`, whether her connections are. */
 export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; may: boolean; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
-  const read = useQuery({ ...panel.settings, enabled: may }), layers = useQuery({ ...panel.layers, enabled: may }).data?.payload?.items ?? [], unserved = !may || read.error instanceof Unserved || (!!read.data && !read.data.payload), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
+  const read = useQuery({ ...panel.settings, enabled: may }), layers = useQuery({ ...panel.layers, enabled: may }), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
   const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
@@ -65,17 +65,29 @@ export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType
       <div className="cp-sides">
         <div>
           {!sought && (!setup || setup.features.length > 0) && <section><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>}
-          {unserved && setup && setup.models.length > 0 && <section><h2>{t("manage.nora.models")}</h2><Facts all={setup.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name])} /></section>}
+          {modelsAlone && setup && setup.models.length > 0 && <section><h2>{t("manage.nora.models")}</h2><Facts all={setup.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name])} /></section>}
           {may && !read.error && !read.data && <Held read={read} what={p("read.settings")} many={6}>{() => null}</Held>}
           {area("thinks")}{area("does")}
         </div>
         <div>
           {area("speaks")}{area("keeps")}
-          {!sought && layers.length > 0 && <section><h2>{p("area.doctrine")}</h2><Facts all={layers.map(({ id, version, since }) => [p(`doctrine.${id}`), <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></>])} /></section>}
+          {!sought && may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved))) && <section><h2>{p("area.doctrine")}</h2><GoesBy read={layers} /></section>}
         </div>
       </div>
       {!setup && <ReadNotice error={error} what={t("read.setup")} />}
       <ReadNotice error={read.error} what={p("read.settings")} shownAt={read.data && read.dataUpdatedAt} />
+    </>
+  );
+}
+
+/** Which version of each layer of her doctrine runs, or that it can't be told: a start that recorded none leaves the list short. */
+function GoesBy({ read: { data, error, dataUpdatedAt } }: { read: UseQueryResult<{ payload: { items: DoctrineLayer[]; complete: boolean } | null }> }) {
+  const { items = [], complete = true } = data?.payload ?? {};
+  return (
+    <>
+      {items.length > 0 && <Facts all={items.map(({ id, version, since }) => [p(`doctrine.${id}`), <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></>])} />}
+      {!complete && <p className="soft" role="status">{p("doctrine.untold")}</p>}
+      <ReadNotice error={error} what={p("area.doctrine")} shownAt={data && dataUpdatedAt} />
     </>
   );
 }

@@ -21,20 +21,27 @@ export function UsagePage() {
   const months = monthsTo(calendarDay(nowMs()), BACK), [month, setMonth] = useState(months[0]!), [split, setSplit] = useState<Split>("job"), [by, setBy] = useState<"tokens" | "cost">("cost");
   const days = useQuery(panel.usage(month, "day")), read = useQuery(panel.usage(month, split)), byModel = useQuery(panel.usage(month, "model"));
   const named = ({ value, name }: UsageItem) => (split === "job" ? jobName(value!) : split === "day" ? writtenDay(value!, true) : split === "unit" ? (name ?? t("room.unnamed")) : value!);
-  const items = whole(days), inside = whole(read);
+  // Of a month in which nothing was used but in private rooms there is something to tell all the same.
+  const inside = whole(read);
   return (
     <>
       <Head title={p("page.usage")} lede={p("lede.usage")}><Choice label={p("use.month")} value={month} onChoose={setMonth} items={months.map((m) => ({ value: m, label: monthName().format(onDay(dayOfDate(`${m}-15`))) }))} /></Head>
-      <Shown read={items} what={p("read.usage")} high={420} none={p("use.none")}>{({ items: each }) => {
-        const all = spent(each), outside = days.data?.payload?.items.filter((i) => i.value === null) ?? [], first = dayOfDate(`${month}-01`), last = Math.min(calendarDay(nowMs()), ...Array.from({ length: 4 }, (_, i) => first + 28 + i).filter((d) => !dateOfDay(d).startsWith(month)).map((d) => d - 1));
-        const cost = p(all.listed ? "use.costListed" : "use.cost");
-        const columns = (name: string) => [{ name }, ...[p("use.calls"), p("use.in"), p("use.cached"), p("use.out"), cost].map((c) => ({ name: c, number: true }))];
+      <Shown read={{ ...days, data: days.data && { payload: days.data.payload && { ...days.data.payload, complete: true } } }} what={p("read.usage")} high={420} none={p("use.none")}>{({ items: all }) => {
+        const each = inGroups(all), sum = spent(each), outside = all.filter((i) => i.value === null), first = dayOfDate(`${month}-01`), last = Math.min(calendarDay(nowMs()), ...Array.from({ length: 4 }, (_, i) => first + 28 + i).filter((d) => !dateOfDay(d).startsWith(month)).map((d) => d - 1));
+        const costOf = ({ listed }: Spent) => p(listed ? "use.costListed" : "use.cost"), cost = costOf(sum);
+        const columns = (name: string, cost: string) => [{ name }, ...[p("use.calls"), p("use.in"), p("use.cached"), p("use.out"), cost].map((c) => ({ name: c, number: true }))];
+        const apart = (
+          <Box size={12} title={p("use.private")} note={p(outside.length ? "use.privateNote" : days.data?.payload?.complete ? "use.privateNone" : "use.privateLater")}>
+            {outside.length > 0 && <Sheet label={p("use.private")} columns={columns(p("use.month"), costOf(spent(outside)))} rows={outside.map((i) => ({ id: i.id, cells: [p("use.outside"), ...numbers(spent([i]))] }))} />}
+          </Box>
+        );
+        if (!each.length) return <><p className="soft" role="status">{p("use.noGroup")}</p><div className="cp-dash cp-apart">{apart}</div></>;
         return (
           <div className="cp-dash" aria-busy={days.isPlaceholderData || read.isPlaceholderData}>
             <div className="cp-figures">
-              <Sum title={cost} of={<Cost of={all} alone />} says={[all.unpriced + all.untold > 0 && p("use.notWhole")]} />
-              <Sum title={p("use.tokens")} of={told(tokensOf(all))} says={[!!all.input && all.cached !== null && p("use.cachedShare", { share: part(all.cached, all.input) }), all.untold > 0 && pn("use.untold", all.untold), p("use.token")]} />
-              <Sum title={p("use.calls")} of={counted(all.calls)} says={[all.failed > 0 && pn("use.failed", all.failed)]} />
+              <Sum title={cost} of={<Cost of={sum} alone />} says={[sum.unpriced + sum.untold > 0 && p("use.notWhole")]} />
+              <Sum title={p("use.tokens")} of={told(tokensOf(sum))} says={[!!sum.input && sum.cached !== null && p("use.cachedShare", { share: part(sum.cached, sum.input) }), sum.untold > 0 && pn("use.untold", sum.untold), p("use.token")]} />
+              <Sum title={p("use.calls")} of={counted(sum.calls)} says={[sum.failed > 0 && pn("use.failed", sum.failed)]} />
               <p className="small soft">{p("dash.outside")}</p>
             </div>
             <Box size={8} title={p("use.perDayOf")} beside={<OneOf label={p("dash.shows")} value={by} onChoose={setBy} items={(["cost", "tokens"] as const).map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
@@ -42,11 +49,9 @@ export function UsagePage() {
             </Box>
             <Box size={4} title={p("dash.by.model")} note={p("use.tokens")}><Shown read={whole(byModel)} what={p("read.usage")} high={260}>{({ items }) => <WentTo items={items} by="model" most={8} said />}</Shown></Box>
             <Box size={12} title={p("use.split")} beside={<OneOf label={p("use.split")} value={split} onChoose={setSplit} items={SPLITS.map((s) => ({ value: s, label: p(`use.split.${s}`) }))} />}>
-              <Shown read={inside} what={p("read.usage")} high={220}>{({ items: rows }) => <Sheet label={p("page.usage")} columns={columns(p(`use.split.${split}`))} rows={ordered(rows, split).map((i) => ({ id: i.id, cells: [named(i), ...numbers(spent([i]))] }))} />}</Shown>
+              <Shown read={inside} what={p("read.usage")} high={220}>{({ items: rows }) => <Sheet label={p("page.usage")} columns={columns(p(`use.split.${split}`), cost)} rows={ordered(rows, split).map((i) => ({ id: i.id, cells: [named(i), ...numbers(spent([i]))] }))} />}</Shown>
             </Box>
-            <Box size={12} title={p("use.private")} note={p(outside.length ? "use.privateNote" : days.data?.payload?.complete ? "use.privateNone" : "use.privateLater")}>
-              {outside.length > 0 && <Sheet label={p("use.private")} columns={columns(p("use.month"))} rows={outside.map((i) => ({ id: i.id, cells: [p("use.outside"), ...numbers(spent([i]))] }))} />}
-            </Box>
+            {apart}
             <p className="cp-price small soft">{p("use.priceNote")}</p>
           </div>
         );
@@ -55,8 +60,9 @@ export function UsagePage() {
   );
 }
 
+const inGroups = (items: UsageItem[]) => items.filter((i) => i.value !== null);
 /** What belongs to units. The one sum that does not has a place of its own, and that it is still missing is said there. */
-const whole = ({ data, error, dataUpdatedAt }: { data?: { payload: { items: UsageItem[] } | null } | undefined; error: unknown; dataUpdatedAt: number }) => ({ data: data && { payload: data.payload && { items: data.payload.items.filter((i) => i.value !== null), complete: true } }, error, dataUpdatedAt });
+const whole = ({ data, error, dataUpdatedAt }: { data?: { payload: { items: UsageItem[] } | null } | undefined; error: unknown; dataUpdatedAt: number }) => ({ data: data && { payload: data.payload && { items: inGroups(data.payload.items), complete: true } }, error, dataUpdatedAt });
 const ordered = (items: UsageItem[], split: Split) => [...items].sort((a, b) => (split === "day" ? b.value!.localeCompare(a.value!) : b.input_tokens + b.output_tokens - a.input_tokens - a.output_tokens));
 const numbers = (s: Spent) => [<>{counted(s.calls)}{s.untold > 0 && s.untold < s.calls && <span className="small soft">{` ${pn("use.without", s.untold)}`}</span>}</>, told(s.input), told(s.cached), told(s.output), <Cost of={s} />];
 
