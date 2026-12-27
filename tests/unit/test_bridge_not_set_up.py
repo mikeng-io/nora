@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import importlib.util
 import os
 import sys
@@ -52,12 +53,24 @@ async def _never_wait(_seconds: float) -> None:
     raise AssertionError("a bridge that is not set up was waited for")
 
 
-async def _registry(server: TestServer) -> AdapterRegistry:
+async def _never_up(_platform: str) -> bool:
+    return False
+
+
+async def _was_up(_platform: str) -> bool:
+    return True
+
+
+async def _no_record(_platform: str) -> bool:
+    raise ConnectionError("the database is away")
+
+
+async def _registry(server: TestServer, *, was_up=_never_up) -> AdapterRegistry:
     platforms = SimpleNamespace(telegram=SimpleNamespace(
         enabled=True, mode="bridge", base_url=str(server.make_url("")).rstrip("/")))
     return await AdapterRegistry.from_config(
         platforms, metrics=Metrics(), bridge_credentials={"telegram": _CREDENTIAL},
-        sleep=_never_wait)
+        was_up=was_up, sleep=_never_wait)
 
 
 async def test_a_waiting_bridge_is_healthy_and_says_it_is_not_set_up(aiohttp_client):
@@ -138,6 +151,76 @@ async def test_health_is_well_with_nothing_set_up_and_not_when_one_that_is_set_u
     assert await status(registry.adapters) == 200
     registry.states["signal"] = "degraded"
     assert await status({**registry.adapters, "signal": _Away()}) == 503
+
+
+async def _told(registry: AdapterRegistry, aiohttp_client) -> tuple:
+    """What is recorded, shown and answered of the one platform there is."""
+    written: list[tuple[str, str]] = []
+
+    class _Log:
+        async def record(self, *, outcome, detail, **_kwargs):
+            written.append((outcome, detail))
+            return True
+
+    health = await registry.get("telegram").health()
+    await AdapterHealthRecorder(log=_Log(), metrics=Metrics()).sample(health)
+    app = build_health_app(
+        adapter=None, adapters=registry.adapters, registry=registry, store=_Store(),
+        doctrine_store=_Doctrine(), metrics=Metrics(), started_at=0.0, llm_state=LLMState())
+    response = await (await aiohttp_client(app)).get("/health")
+    said = (await response.json())["platforms"]["telegram"]
+    return written, transport_state(health), (response.status, said["degraded"], said["detail"])
+
+
+def _lost(reason: str) -> tuple:
+    return [("signed_out", reason)], "needs_a_person", (503, True, reason)
+
+
+async def test_a_platform_that_loses_its_credential_while_nora_runs_is_signed_out(
+    aiohttp_client,
+):
+    server = TestServer(_SET_UP.part(bridge_services(_RECOGNISER)))
+    await server.start_server()
+    port = server.port
+    assert port is not None
+    registry = await _registry(server)  # nothing on record yet: she saw it live herself
+    assert registry.state_of("telegram") == "live"
+
+    await server.close()
+    again = TestServer(_waiting(), port=port)
+    await again.start_server()
+    try:
+        assert await _told(registry, aiohttp_client) == _lost("account_lost")
+    finally:
+        await again.close()
+
+
+@pytest.mark.parametrize(("record", "reason"), [
+    (_was_up, "account_lost"), (_no_record, "account_unread"),
+])
+async def test_after_a_restart_a_platform_that_was_up_is_signed_out_not_new(
+    waiting, aiohttp_client, record, reason,
+):
+    registry = await _registry(waiting, was_up=record)
+
+    assert registry.state_of("telegram") == "degraded"
+    assert await _told(registry, aiohttp_client) == _lost(reason)
+    assert not (await registry.get("telegram").send(
+        target=ConversationTarget("telegram", "1", "group"), text="hello")).ok
+
+
+async def test_a_record_that_reads_again_clears_the_doubt_about_a_new_platform(waiting):
+    registry = await _registry(waiting, was_up=_no_record)
+    registry.get("telegram")._was_up = functools.partial(_never_up, "telegram")
+
+    async def once(_seconds: float) -> None:
+        if registry.state_of("telegram") == "not_set_up":
+            raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        async with asyncio.timeout(10):
+            await registry.recover_forever(sleep=once)
+    assert (await registry.get("telegram").health()).detail == "not_set_up"
 
 
 class _Store:

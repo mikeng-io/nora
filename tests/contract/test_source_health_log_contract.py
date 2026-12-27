@@ -110,3 +110,28 @@ async def test_a_failed_write_answers_false_and_never_raises(clean_pg_url):
     assert await fake.record(source="presence", scope="c1", event="poll",
                              outcome="ok", at_ms=NOW) is False
     assert fake.rows == []
+
+
+@pytest.mark.parametrize(("source", "scope", "outcome", "detail", "was_up"), [
+    ("signal", "", "up", "", True),
+    ("signal", "", "stale", "", True),
+    ("signal", "", "degraded", "", True),
+    ("signal", "", "signed_out", "account_lost", True),  # the proof outlives the readings before it
+    ("signal", "", "signed_out", "account_unread", False),
+    ("signal", "", "signed_out", "qr", False),
+    ("signal", "", "down", "", False),
+    ("signal", "status", "up", "", False),
+    ("telegram", "", "up", "", False),
+])
+async def test_only_a_reading_of_a_connected_account_says_a_platform_was_up(
+    clean_pg_url, source, scope, outcome, detail, was_up,
+):
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        log = SqlSourceHealthLog(engine)
+        assert await log.was_up("signal") is False
+        assert await log.record(source=source, scope=scope, event="transition",
+                                outcome=outcome, at_ms=NOW, detail=detail)
+        assert await log.was_up("signal") is was_up
+    finally:
+        await engine.dispose()
