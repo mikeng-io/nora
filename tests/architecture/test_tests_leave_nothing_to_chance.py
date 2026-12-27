@@ -175,7 +175,8 @@ def test_no_test_reads_a_time_as_text() -> None:
     assert not list(times_as_text('assert a["since"][11:16] == "03:00"', answers=True))
     assert not list(times_as_text('assert a["items"][:2] == b and a["at"] == c', answers=True))
     found = [f"{path}:{line}" for path, source in _python_tests()
-             for line in times_as_text(source, answers=bool(_ANSWER.search(source)))]
+             for line in times_as_text(source, answers=(
+                 path.startswith("tests/web/") or bool(_ANSWER.search(source))))]
     assert not found, f"compare `datetime.fromisoformat` of both: {found}"
 
 
