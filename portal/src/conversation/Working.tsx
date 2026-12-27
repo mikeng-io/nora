@@ -14,7 +14,7 @@ function lie(step: Step, u: number, i: number, s: number): [number, number] {
     const near = Math.exp(-(((u - 0.5 - 0.4 * Math.sin(s * 1.7)) / 0.13) ** 2));
     return [x, mid + 17 * near * Math.sin(turn + s * 2.4) + held * 1.6 * Math.sin(u * 20 - s * 5 + i)];
   }
-  if (step === "taken") return [x, mid + held * 7 * Math.sin(u * 7 - s * 2.6 + turn)];
+  if (step === "taken" || step === "noModel") return [x, mid + held * 7 * Math.sin(u * 7 - s * 2.6 + turn)];
   if (step === "working") return [x, mid + held * 12 * Math.sin(u * 9 - s * 4.4 + turn) * Math.cos(turn * 0.5 + s * 0.9)];
   if (step === "drafting") return [x, mid + 16 * u ** 1.4 * ((i / (STRANDS - 1)) * 2 - 1) * (0.8 + 0.2 * Math.sin(u * 14 - s * 6))];
   const loop = u * 6.283 * 8;
@@ -91,7 +91,7 @@ export function Working(told: Doing) {
     return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", go); };
   }, []);
   useEffect(() => show.current(), [step]);
-  const words = t(`talk.step.${step}`), general = step === "taken" ? step : "working";
+  const words = t(`talk.step.${step}`), general = step === "taken" || step === "noModel" ? step : "working";
   return (
     <div className="m hers working swap">
       <div className="bub">

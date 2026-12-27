@@ -48,7 +48,8 @@ class SetUpPasskeyResponse(BaseModel):
 
 
 class SetUpSessionRequest(_WithTheLink):
-    """The passkey that was made. Where no answer came, the same is sent again."""
+    """The passkey that was made. Where no answer came, the same is sent again; a 401 may then mean
+    that it went through before, and whoever sent it signs in with that passkey."""
 
     ceremony: Ceremony
     credential: PasskeyCreation = Field(repr=False)

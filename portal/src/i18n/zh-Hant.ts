@@ -408,6 +408,7 @@ export const hant: Catalogue = {
   "talk.pointHint": "輸入 @ 可以指出一件事、一個人、一個地點或一份文件",
   "talk.pointHintFew": "輸入 @ 可以指出一件事或一份文件",
   "talk.step.taken": "Nora 收到你的訊息了",
+  "talk.step.noModel": "Nora 還未能回答，因為還沒有人為她設定模型。她之後會回答你的訊息。",
   "talk.step.working": "Nora 正在處理",
   "talk.step.reading": "正在閱讀",
   "talk.step.looking": "正在查找",

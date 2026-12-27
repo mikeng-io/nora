@@ -4635,6 +4635,20 @@
       "default": null,
       "description": "While `working`, what she is doing, as last recorded. `reading`: taking in the message, what belongs to it, or what she found. `looking`: looking something up. `writing`: putting a message into words, whichever room it is for. `drafting`: saying it in another room, which is known only once it is written. Null when none of these fits, when it is not recorded, and in every other state.",
       "title": "Step"
+     },
+     "waits_for": {
+      "anyOf": [
+       {
+        "const": "model",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "While `waiting`, what has to be there before she can answer: `model` while nobody has given her one. The message is kept, and she answers it then. Null when it only waits its turn, and in every other state.",
+      "title": "Waits For"
      }
     },
     "required": [
@@ -20765,7 +20779,7 @@
    },
    "sign_in.set-up-session.request": {
     "additionalProperties": false,
-    "description": "The passkey that was made. Where no answer came, the same is sent again.",
+    "description": "The passkey that was made. Where no answer came, the same is sent again; a 401 may then mean\nthat it went through before, and whoever sent it signs in with that passkey.",
     "properties": {
      "ceremony": {
       "pattern": "^[A-Za-z0-9-]{1,64}$",

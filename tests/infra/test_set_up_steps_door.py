@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from nora.app.api import build_public_door, public_routes
 from nora.app.set_up_steps_api import SetUpSteps, may_do, step_operations_route
 from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.config_models import ProviderConfig
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.authentication import HeldProof, PersonSession
@@ -32,6 +33,7 @@ from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.set_up_steps import SqlSetUpSteps
 from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.people import OwnProofs, read_by_management
+from tests.builders import override_config
 from tests.web import test_management_reach_api as reach
 from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
@@ -133,7 +135,9 @@ async def new(
     monkeypatch.setattr(reach, "policy_text", lambda **_: 'default = "deny"\n')
     world = World(tmp_path)
     await _first(world)
-    return await _door(world, engine, example_config, aiohttp_client)
+    cfg = override_config(example_config, {"providers": {
+        "maker": ProviderConfig(base_url="http://maker.invalid/v1", api_key_env="NOBODY")}})
+    return await _door(world, engine, cfg, aiohttp_client)
 
 
 @pytest.fixture
@@ -202,6 +206,19 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
 
 def left_is(left: list[str], *expected: str) -> bool:
     return set(left) == set(expected)
+
+
+async def test_a_model_on_bedrock_needs_no_key(
+    engine: Any, aiohttp_client: Any, tmp_path: Path, example_config: Any,
+) -> None:
+    world = await _seeded(tmp_path)
+    await _first(world)
+    cfg = override_config(example_config, {"providers": {
+        "aws": ProviderConfig(api="bedrock-converse", region="us-east-1")}})
+    door = await _door(world, engine, cfg, aiohttp_client)
+    for model, state in (("", "open"), ("talker", "done")):
+        await door.starts(**{"llm.model": model, "llm.provider": "aws"})
+        assert (await door.states())["model"] == state
 
 
 @pytest.mark.parametrize("fact, state", [

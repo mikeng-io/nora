@@ -144,7 +144,7 @@ async def nora(
     desk = ConnectionDesk(engines["main"], custody)
     keyring = GivenKeyring(custody, desk, [s for s in services if s.id == "tavily"])
     connections = Connections(
-        services, world.policy, RecordedHealth((), SqlHealthHistory(owner)),
+        lambda _: services, world.policy, RecordedHealth((), SqlHealthHistory(owner)),
         SqlSetupReads(engines["door"]),
         SqlConnections(engines["door"], sealing=CredentialDoor(
             engines["door"], instance="nora", key=public)),

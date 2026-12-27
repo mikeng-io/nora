@@ -17,7 +17,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from nora.app.connections_api import Connections
+from nora.app.setup_api import as_started
 from nora.app.status_api import ByManagement, RecordedHealth, refused_to_manage
+from nora.config_models import BEDROCK
 from nora.domain.access_contract import Action, ResourceKind
 from nora.domain.api import (
     Caller,
@@ -196,12 +198,12 @@ class SetUpSteps:
 
     async def _runs_a_model(self) -> bool:
         """By her last start, else by this process: a model no start took up answers nobody."""
-        started = await self.settings.settings_at_start()
-        provider, model = (self.cfg.llm.provider, self.cfg.llm.model) if started is None else (
-            started.get("llm.provider"), started.get("llm.model"))
-        key = (await self.connections.connection_facts()).get(model_service(str(provider or "")))
-        return bool(model) and key is not None and not key.paused and (
-            key.at_host or key.given is not None)
+        llm = as_started(self.cfg, await self.settings.settings_at_start()).llm
+        provider = self.cfg.providers.get(llm.provider)
+        if not llm.model or (provider is not None and provider.api == BEDROCK):
+            return bool(llm.model)  # one on Bedrock signs in through AWS and has no key
+        key = (await self.connections.connection_facts()).get(model_service(llm.provider))
+        return key is not None and not key.paused and (key.at_host or key.given is not None)
 
     async def _has_account(self) -> bool:
         """Whether she has an account on a chat platform, however it is doing now."""

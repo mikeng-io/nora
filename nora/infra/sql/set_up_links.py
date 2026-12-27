@@ -85,6 +85,19 @@ async def _begun(conn: AsyncConnection, secret: str, ceremony: str) -> FirstPers
     return None if found is None else FirstPerson(**found)
 
 
+async def _to_finish(
+    conn: AsyncConnection, secret: str, ceremony: str,
+) -> tuple[dict[str, Any], FirstPerson] | Ended:
+    """The link and whom the ceremony was opened for, while they may still look after her."""
+    link, first = await _the_link(conn, secret), await _begun(conn, secret, ceremony)
+    if link is None or first is None or link["used_by"] == first.person_id:
+        return Ended.CLOSED
+    if link["used_by"] is not None or await _looked_after(conn):
+        return Ended.ANOTHER_WAS_FIRST
+    # The tries end what is begun, never what was begun while there were some.
+    return (link, first) if await _open(conn, {**link, "tries": 0}) else Ended.CLOSED
+
+
 class SqlSetUpLinks:
     """See `nora.domain.set_up.SetUpLinks`. The database's clock is the only one asked."""
 
@@ -118,9 +131,10 @@ class SqlSetUpLinks:
                 "kratos_identity_id": first.kratos_identity_id})
         return True
 
-    async def begun(self, secret: str, ceremony: str) -> FirstPerson | None:
-        async with self._engine.connect() as conn:
-            return await _begun(conn, secret, ceremony)
+    async def begun(self, secret: str, ceremony: str) -> FirstPerson | Ended:
+        async with self._engine.begin() as conn:
+            found = await _to_finish(conn, secret, ceremony)
+        return found if isinstance(found, Ended) else found[1]
 
     async def look_after(
         self, secret: str, ceremony: str, *, statements: Iterable[Statement],
@@ -128,14 +142,10 @@ class SqlSetUpLinks:
     ) -> Ended:
         async with self._engine.begin() as conn:
             await _writer(conn)
-            link, first = await _the_link(conn, secret), await _begun(conn, secret, ceremony)
-            if link is None or first is None or link["used_by"] == first.person_id:
-                return Ended.CLOSED
-            if link["used_by"] is not None or await _looked_after(conn):
-                return Ended.ANOTHER_WAS_FIRST
-            # The tries end what is begun, never what was begun while there were some.
-            if not await _open(conn, {**link, "tries": 0}):
-                return Ended.CLOSED
+            found = await _to_finish(conn, secret, ceremony)
+            if isinstance(found, Ended):
+                return found
+            link, first = found
             await _insert_person(conn, ManagedPerson(
                 first.person_id, PersonLifecycle.ACTIVE, display_name=first.name,
                 kratos_identity_id=first.kratos_identity_id))

@@ -408,6 +408,7 @@ export const hans: Catalogue = {
   "talk.pointHint": "输入 @ 可以指出一件事、一个人、一个地点或一份文档",
   "talk.pointHintFew": "输入 @ 可以指出一件事或一份文档",
   "talk.step.taken": "Nora 收到你的消息了",
+  "talk.step.noModel": "Nora 还无法回答，因为还没有人为她设置模型。她之后会回答你的消息。",
   "talk.step.working": "Nora 正在处理",
   "talk.step.reading": "正在阅读",
   "talk.step.looking": "正在查找",

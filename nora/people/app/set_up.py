@@ -83,6 +83,10 @@ def _looks_after(person_id: str) -> OperationRecord:
         snapshot=_op_snapshot(operation), actor=operation.actor.person_id)
 
 
+def _over(ended: Ended) -> Outcome:
+    return denied(ANOTHER_WAS_FIRST if ended is Ended.ANOTHER_WAS_FIRST else "closed")
+
+
 class SetUp:
     """The three steps of the link. Every refusal of the link itself is one and the same."""
 
@@ -127,8 +131,8 @@ class SetUp:
         """Register whoever made the passkey, let them look after her, use the link up and give
         their session. Stopped anywhere before that, the same again goes on."""
         first = await self._links.begun(secret, ceremony)
-        if first is None:
-            return denied("closed"), None
+        if isinstance(first, Ended):  # before Kratos is asked for anything
+            return _over(first), None
         if not owner_checked_at_creation(created["response"]["attestationObject"]):
             return denied(PASSKEY_REFUSED), None
         outcome, passkey = await self._held(first.person_id, ceremony, created)
@@ -139,16 +143,15 @@ class SetUp:
             return unavailable(outcome.detail), None
         kept = False
         try:
-            await record_passkey_session(self._bindings, opened.session.session_id, passkey)
             ended = await self._links.look_after(
                 secret, ceremony, operation=_looks_after(first.person_id), statements=[
                     Statement(
                         Identity(first.person_id), action, INSTANCE, Effect.ALLOW, authored())
                     for action in sorted(MANAGEMENT_ACTIONS, key=lambda one: one.value)])
             if ended is not Ended.YOURS:
-                return denied(ANOTHER_WAS_FIRST if ended is Ended.ANOTHER_WAS_FIRST
-                              else "closed"), None
+                return _over(ended), None
             log.info("somebody looks after this Nora now, by the set-up link")
+            await record_passkey_session(self._bindings, opened.session.session_id, passkey)
             await self._publish(first.person_id)
             kept = True
             return complete(), opened

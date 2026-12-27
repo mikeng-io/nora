@@ -55,8 +55,9 @@ class SetUpLinks(Protocol):
         """Note who a ceremony was opened for, which takes a try. False when the link is over."""
         ...
 
-    async def begun(self, secret: str, ceremony: str) -> FirstPerson | None:
-        """Who this link opened the ceremony for."""
+    async def begun(self, secret: str, ceremony: str) -> FirstPerson | Ended:
+        """Who this link opened the ceremony for, while `look_after` would still take them; else
+        how it would end. It holds nobody off, so `look_after` asks again."""
         ...
 
     async def look_after(

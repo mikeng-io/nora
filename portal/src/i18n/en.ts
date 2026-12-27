@@ -415,6 +415,7 @@ export const en = {
   "talk.pointHint": "Type @ to point at a thread, a person, a place or a document",
   "talk.pointHintFew": "Type @ to point at a thread or a document",
   "talk.step.taken": "Nora has your message",
+  "talk.step.noModel": "Nora can't answer yet, because nobody has given her a model. Your message waits for her.",
   "talk.step.working": "Nora is on it",
   "talk.step.reading": "Reading",
   "talk.step.looking": "Looking it up",

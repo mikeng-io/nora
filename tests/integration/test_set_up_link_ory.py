@@ -34,7 +34,7 @@ from nora.domain.managed import OperationJournalState, unavailable
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema_managed import MANAGED_PERSON
+from nora.infra.sql.schema_managed import MANAGED_OPERATION, MANAGED_PERSON
 from tests.integration.own_proofs_world import ORIGIN, Answer, Browser, sign_in_with
 from tests.integration.passkey_device import PasskeyDevice
 from tests.integration.public_door_world import door_config, ory, started, until_ready
@@ -53,13 +53,15 @@ class Someone:
     browser: Browser
     secret: str
     ceremony: str = ""
+    options: dict[str, Any] = field(default_factory=dict)
     device: PasskeyDevice = field(default_factory=lambda: PasskeyDevice(ORIGIN))
     made: dict[str, Any] = field(default_factory=dict)
 
     async def begins(self, name: str) -> Answer:
         status, body = await self.browser.step("set-up-passkey", secret=self.secret, name=name)
         if status == 200:
-            self.ceremony, self.made = body["ceremony"], self.device.create(body["options"])
+            self.ceremony, self.options = body["ceremony"], body["options"]
+            self.made = self.device.create(self.options)
         return status, body
 
     async def finishes(self) -> Answer:
@@ -101,6 +103,12 @@ class World:
     async def people(self) -> list[str]:
         async with self.engine.connect() as conn:
             return list(await conn.scalars(sa.select(MANAGED_PERSON.c.display_name)))
+
+    async def journal(self) -> list[tuple[str, str, str]]:
+        """Every row of the operation journal, whole."""
+        async with self.engine.connect() as conn:
+            return [(row.operation_id, row.kind, repr(tuple(row))) for row in await conn.execute(
+                sa.select(MANAGED_OPERATION).order_by(MANAGED_OPERATION.c.operation_id))]
 
     async def names_an_administrator(self) -> Statement:
         given = Statement(
@@ -169,6 +177,9 @@ async def test_of_two_who_hold_the_link_at_once_one_gets_in(world: World) -> Non
     eve = await world.someone(ada.secret)
     await ada.begins("Ada"), await eve.begins("Eve")
     answers = await asyncio.gather(ada.finishes(), eve.finishes())
+    # A test's Kratos writes for one at a time, and has the other come again.
+    answers = [await one.finishes() if answer[0] == 503 else answer
+               for one, answer in zip((ada, eve), answers, strict=True)]
     assert sorted(status for status, _ in answers) == [200, 409]
     first, second = (ada, eve) if answers[0][0] == 200 else (eve, ada)
     assert FIRST_WAS_ANOTHER in answers and second.browser.token is None
@@ -177,6 +188,68 @@ async def test_of_two_who_hold_the_link_at_once_one_gets_in(world: World) -> Non
     assert (await sign_in_with(world.stranger(), second.device))[0] == 401
     # The first one's identity holds their own passkey and no other.
     assert len(await first.browser.proofs()) == 1
+
+
+@pytest.mark.parametrize("over", ["used", "used by another", "run out", "replaced"])
+@pytest.mark.parametrize("checked", [True, False])
+async def test_the_last_step_sent_again_once_the_link_is_over_asks_and_writes_nothing(
+    world: World, over: str, checked: bool,
+) -> None:
+    ada = await world.someone()
+    await ada.begins("Ada")
+    if over == "used":
+        assert (await ada.finishes())[0] == 200
+    elif over == "used by another":
+        eve = await world.someone(ada.secret)
+        await eve.begins("Eve")
+        assert (await eve.finishes())[0] == 200
+    elif over == "run out":
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.text(
+                "UPDATE managed_operation SET snapshot = snapshot || "
+                """'{"until": "2026-01-01T00:00:00+00:00"}' WHERE operation_id = 'set-up-link'"""))
+    else:
+        await world.prints()
+    if not checked:  # a passkey that was not checked tells no more of the link than a good one
+        ada.device.verifies = False
+        ada.made = ada.device.create(ada.options)
+    before, asked = await world.journal(), []
+
+    async def _asked(*_: Any, **__: Any) -> Any:
+        asked.append(over)
+        raise OSError("Kratos was asked")
+
+    set_up = world.process.parts.set_up
+    with world.monkeypatch.context() as watched:
+        for service, name in ((set_up._proofs, "passkey_of"), (set_up._proofs, "add"),
+                              (set_up._proofs, "describe"), (set_up._proofs, "end_session"),
+                              (set_up._opener, "open_session")):
+            watched.setattr(type(service), name, _asked)
+        for _ in range(2):
+            assert await ada.finishes() == (
+                FIRST_WAS_ANOTHER if over == "used by another" else OVER)
+    assert asked == [] and await world.journal() == before
+
+
+async def test_the_one_who_was_second_leaves_no_word_of_a_session(world: World) -> None:
+    """Both were let past the first look, and the locked one decides."""
+    ada = await world.someone()
+    eve = await world.someone(ada.secret)
+    await ada.begins("Ada"), await eve.begins("Eve")
+    links = world.process.parts.set_up._links
+    real = links.begun
+
+    async def _then_ada(secret: str, ceremony: str) -> Any:
+        first = await real(secret, ceremony)
+        if ceremony == eve.ceremony:
+            assert (await ada.finishes())[0] == 200
+        return first
+
+    with world.monkeypatch.context() as between:
+        between.setattr(links, "begun", _then_ada)
+        assert await eve.finishes() == FIRST_WAS_ANOTHER
+    kinds = [kind for _, kind, _ in await world.journal()]
+    assert kinds.count("passkey-session") == 1 and eve.browser.token is None
 
 
 async def test_what_was_begun_by_another_link_or_browser_cannot_be_finished(world: World) -> None:

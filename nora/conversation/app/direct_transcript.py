@@ -211,7 +211,8 @@ def _answer(turn: OwedTurn | None, answering: frozenset[int]) -> ShownAnswer:
     if turn is None:
         return ShownAnswer("unknown")
     if not turn.ended:
-        return ShownAnswer("working", turn.step) if turn.working else ShownAnswer("waiting")
+        return ShownAnswer("working", turn.step) if turn.working else ShownAnswer(
+            "waiting", waits_for="model" if turn.lacks_model else None)
     return ShownAnswer("answered" if turn.id in answering else "ended")
 
 

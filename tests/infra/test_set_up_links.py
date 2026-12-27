@@ -197,7 +197,7 @@ async def test_a_ceremony_belongs_to_the_link_it_was_begun_with(record: Record) 
     old = await record.link()
     ceremony = await record.begun(old, "ada")
     new = await record.link()
-    assert await record.links.begun(new, ceremony) is None
+    assert await record.links.begun(new, ceremony) is Ended.CLOSED
     assert await record.use(new, ceremony, "ada") is Ended.CLOSED
     assert await record.use(old, ceremony, "ada") is Ended.CLOSED
 

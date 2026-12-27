@@ -30,6 +30,8 @@ from nora.domain.api import (
 from nora.domain.managed import OutcomeStatus
 from nora.domain.source_health import PartNow, RecordedPart
 from nora.infra.sql.features import FEATURES, FeatureName, SqlFeatures
+from nora.infra.sql.settings import Stored
+from nora.infra.sql.setup_reads import Running
 from nora.web.v1 import CollectionRoute, PersonRef
 
 if TYPE_CHECKING:
@@ -105,7 +107,7 @@ class SetupItem(BaseModel):
 class SetupReads(Protocol):
     """What the record says of the installation; each raises when it cannot be read."""
 
-    async def running(self) -> tuple[str | None, datetime, str | None] | None: ...
+    async def running(self) -> Running | None: ...
 
     async def last_messages(self, rooms: Mapping[str, frozenset[str]]) -> dict[str, int]: ...
 
@@ -118,10 +120,20 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-def _models(cfg: Config, main: str | None) -> list[ModelItem]:
-    """`main` is the model Nora runs, where her start said: this process began at another time."""
-    if main is not None:
-        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={"model": main})})
+def as_started(cfg: Config, started: Stored | None) -> Config:
+    """The settings with the main model of Nora's last start, where that said it. She takes up
+    her first one by herself, and this process began before it."""
+    if started is None:
+        return cfg
+    provider, model = (str(started.get(f"llm.{name}") or "") for name in ("provider", "model"))
+    if provider and provider not in cfg.providers:  # the file was changed in between
+        return cfg
+    return cfg.model_copy(update={
+        "llm": cfg.llm.model_copy(update={"provider": provider, "model": model})})
+
+
+def _models(cfg: Config, started: Stored | None) -> list[ModelItem]:
+    cfg = as_started(cfg, started)
     speech, image, video = cfg.speech, cfg.image_gen, cfg.video_gen
     looks, watches, hears = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
     held = cfg.media.enabled
@@ -163,7 +175,7 @@ class Setup:
     """The settings as they may be told, and the reads of what changes while she runs."""
 
     connected_by: Mapping[ConnectionName, RecordedPart | None]
-    models: Callable[[str | None], list[ModelItem]]
+    models: Callable[[Stored | None], list[ModelItem]]
     parts: tuple[PartItem, ...]
     plugins: tuple[str, ...]
     policy: Policy
@@ -201,8 +213,8 @@ class Setup:
             {platform: frozenset(ids) for platform, ids in rooms.items()})
         running = await self.reads.running()
         return SetupItem(
-            id="setup", version=None if running is None else running[0],
-            started_at=None if running is None else running[1],
+            id="setup", version=None if running is None else running.version,
+            started_at=None if running is None else running.started_at,
             connections=[
                 ConnectionItem(
                     id=name,
@@ -211,7 +223,7 @@ class Setup:
                     since=None if part is None or part.id not in states else states[part.id][1],
                     last_message_at=_at(said.get(name)) if part is not None else None)
                 for name, part in self.connected_by.items()],
-            models=self.models(None if running is None else running[2]),
+            models=self.models(None if running is None else running.settings),
             parts=list(self.parts), plugins=list(self.plugins),
             features=await self._features())
 
