@@ -114,8 +114,9 @@ with `[identity] backend = "managed"`, neither then nor when the grants cannot b
 A `policy.toml` that lists no conversation, for a platform that is on and whose
 list once had rooms, is treated as settings that do not load: the publisher is
 unready, says so on every tick and loads the file once it has rooms again.
-`{platform}.had-rooms` remembers that there were rooms and is never removed. To
-allow nothing there, switch the platform off.
+`{platform}.had-rooms` remembers that there were rooms and is never removed. A
+publisher that is already running keeps its rooms and reports `stale`, as after
+any refused reload. To allow nothing there, switch the platform off.
 
 ## Deployed shape
 

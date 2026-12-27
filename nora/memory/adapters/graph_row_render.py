@@ -441,7 +441,8 @@ def from_direct_room(row: RetrievedRow, dm_rooms: Set[str]) -> bool:
 
 
 def _other_dm(sources: Iterable[str | None], room: RoomFacts, dm_rooms: Set[str]) -> bool:
-    return any(source in dm_rooms and not room.is_room(source) for source in sources)
+    """A private chat reads only its own holder's, which are all one."""
+    return not room.references & dm_rooms and any(source in dm_rooms for source in sources)
 
 
 def _keep_here(fragments: Iterable[str], exposure: str, *, direct: bool) -> None:
