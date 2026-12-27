@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { BookOpenText, ChevronDown, FileText, Image, MessageCircle, Moon, PenLine, Sparkles, SlidersHorizontal, UserPlus, Heart, type LucideIcon } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import type { Place } from "../api/managed";
@@ -32,9 +32,12 @@ export function ActivityPage({ places }: { places: Place[] }) {
   const deeds = useInfiniteQuery({ ...panel.deeds({ ...some, ...(kind !== "all" && kind !== "change" && { kind }) }), enabled: does }), changed = useInfiniteQuery({ ...panel.changed({ ...some, ...(by !== "all" && { by }) }), enabled: changes });
   const reads = [...(does ? [deeds] : []), ...(changes ? [changed] : [])];
   // The two lists are read apart. Below the last of one that goes on something of it may still be missing, so nothing older is shown before that is read.
-  const ends = Math.max(0, ...reads.filter((r) => r.hasNextPage).map((r) => Date.parse(r.data!.pages.at(-1)!.payload!.items.at(-1)!.at)));
+  const ends = Math.max(0, ...reads.filter((r) => r.hasNextPage).map((r) => { const last = r.data!.pages.flatMap((page): (Deed | Changed)[] => page.payload?.items ?? []).at(-1); return last ? Date.parse(last.at) : Infinity; }));
+  // A page may be empty and the list go on all the same. Then the next one is read without being asked for, for there is nothing to look at yet.
+  const on = reads.find((r) => r.hasNextPage && !r.isFetching && !r.isError && !r.data!.pages.at(-1)!.payload?.items.length)?.fetchNextPage;
+  useEffect(() => void on?.());
   const rows = reads.flatMap((r): (Deed | Changed)[] => (r.data?.pages ?? []).flatMap((page): (Deed | Changed)[] => page.payload?.items ?? [])).filter((r) => Date.parse(r.at) >= ends).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const waits = reads.some((r) => r.isPending), today = calendarDay(nowMs()), whom = useWhom();
+  const waits = reads.some((r) => r.isPending) || !!on || ends === Infinity, today = calendarDay(nowMs()), whom = useWhom();
   const all = (word: string, items: { value: string; label: string }[]) => [{ value: "all", label: word }, ...items];
   return (
     <>
@@ -76,12 +79,12 @@ function called(row: Deed) {
 export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.somebody"));
 
 /** A change by what was changed, called as its own page calls it. */
-export function ChangeLine({ of: { change, subject }, called: name = "Nora" }: { of: Changed; called?: string }) {
+export function ChangeLine({ of: { change, subject, group }, called: name = "Nora" }: { of: Changed; called?: string }) {
   const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
   if (change === "version") return <>{p("change.version")}</>;
   const way = change === "connected" || change === "disconnected" || change.startsWith("credential");
   const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfWay({ id: subject, kind: "chat" }) : subject;
-  return <>{p(`change.${change}`, { what: what || name })}</>;
+  return <>{p(`change.${change}`, { what: what || name, where: group?.name ?? name })}</>;
 }
 /** From what to what, in the words of what was changed. */
 function useFromTo({ change, subject, from, to }: Changed) {
@@ -109,7 +112,7 @@ function Row({ row }: { row: Deed | Changed }) {
       <span className="cp-what">{row.what === "change" ? <ChangeLine of={row} /> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
       <span className="soft">{row.what === "change" ? whoOf(row) : (row.group.name ?? t("room.unnamed"))}</span>
       <span className="cp-num soft">{pass && took(pass.duration_ms)}</span>
-      <span className="cp-num soft">{pass && (tokens === null ? p("did.untold") : p("did.tokensOnly", { count: few(tokens) }))}</span>
+      <span className="cp-num soft">{pass && (tokens === null ? p("did.untold") : p(each.includes(null) ? "did.tokensLeast" : "did.tokensOnly", { count: few(tokens) }))}</span>
       <Ended row={row} />
     </>
   );
@@ -134,7 +137,7 @@ function Whole({ pass }: { pass: Pass }) {
       [p("did.woken"), p(`did.woken.${pass.woken_by}`)],
       [p("did.took"), took(pass.duration_ms)],
       [p("did.models"), pass.models.map((m) => (
-        <span className="cp-model" key={m.model}>{m.model} <span className="soft">{pn("did.calls", m.calls)}, {m.input === null || m.output === null ? p("did.untold") : p("did.tokens", { input: few(m.input), cached: few(m.cached ?? 0), output: few(m.output) })}</span></span>
+        <span className="cp-model" key={m.model}>{m.model} <span className="soft">{pn("did.calls", m.calls)}, {m.input === null || m.output === null ? p("did.untold") : m.cached === null ? p("did.tokensPlain", { input: few(m.input), output: few(m.output) }) : p("did.tokens", { input: few(m.input), cached: few(m.cached), output: few(m.output) })}</span></span>
       ))],
       [p("did.tools"), pass.tools.length ? listed(pass.tools) : p("did.noTools")],
       [p("did.messages"), pass.sent && pn("did.messages", pass.sent.messages)],

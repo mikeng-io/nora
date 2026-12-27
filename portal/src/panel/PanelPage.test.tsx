@@ -94,13 +94,126 @@ test("each of the two actions on the instance opens its own pages", async () => 
 
 test("whoever looks after nothing is told so and led to their own page", async () => {
   await open("overview", { places: () => [] });
-  expect([menu(), main().textContent, main().querySelector("a")!.getAttribute("href")]).toEqual([[], "Control panelYou look after nothing here.Go to your own page", "/you"]);
+  expect([menu(), main().textContent, main().querySelector("a")!.getAttribute("href")]).toEqual([[], "NoraControl panelYou look after nothing here.Go to your own page", "/you"]);
 });
 
 test("the overview begins with what needs somebody", async () => {
   await open("overview", { until: ".cp-lately li" });
   expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toEqual(["WhatsApp needs you.", "Still to set up: Your own chat account."]);
   expect([...main().querySelectorAll(".cp-needs a")].map((a) => a.getAttribute("href"))).toEqual(["/panel/connections", "/panel/set-up"]);
+});
+
+const gone = async () => { await act(async () => root!.unmount()); box.remove(); };
+const FAULT = JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null });
+const noSetup = (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(FAULT, { status: 503 }) : null);
+/** The instance as the contract has it today: a workspace without the two actions of the panel, and with the name it has there. */
+const today = (all: Place[]) => all.map((p) => (p.kind === "workspace" ? { ...p, name: "default", actions: ["manage_grants"] as never } : p));
+
+test.each(["overview", "connections", "behaviour", "instance", "activity", "usage", "set-up"] as const)("once the right is gone %s is gone with it, and so is all that was read by it", async (page) => {
+  let all = true;
+  const { client } = await open(page, { places: (every) => (all ? every : every.filter((p) => p.id === "place-books" || p.parent === "place-books")) });
+  const kept = () => client.getQueryCache().getAll().filter((x) => x.state.data !== undefined).map((x) => x.queryKey.slice(0, 3).join(" ")).filter((key) => key === "managed setup" || key.startsWith("managed panel"));
+  expect(kept()).toContain("managed setup");
+  all = false;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect(menu()).toEqual(["People", "Groups and rooms", "Health"]));
+  await sees(() => expect(kept()).toEqual([]));
+  expect(main().querySelector(".cp-way, .cp-sets, .cp-needs, .cp-sheet, .cp-row, .cp-steps, [role=switch], dl.told")).toBeNull();
+});
+
+test("a Nora without the two actions who can't say how she is set up has Connections and Behaviour all the same, and each says what can't be read", async () => {
+  for (const page of ["overview", "connections", "behaviour"] as const) {
+    if (root && box.isConnected) await gone();
+    await open(page, { places: today, real: noSetup });
+    expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Health", "This instance"]);
+    expect([page, main().querySelector(".note.bad")?.textContent]).toEqual([page, expect.stringMatching(/can't be read right now/)]);
+    expect(main().textContent).not.toContain("Nothing needs you");
+    expect([page, main().textContent!.includes("Her accounts and keys can't be shown here yet")]).toEqual([page, false]);
+  }
+});
+
+/** The connections and steps of the sample, made into others. */
+async function standing(states: Record<string, string>, steps: "done" | "unread" = "done") {
+  const sample = await import("../api/sample/panel"), { connections } = sample, all = connections();
+  vi.doMock("../api/sample/panel", () => ({ ...sample, connections: () => ({ ...all, items: all.items.map((c) => ({ ...c, state: states[c.id] ?? "connected" })) }), steps: () => { if (steps === "unread") throw new Error("no line"); return { items: [{ id: "model", state: "done" }], complete: true }; } }));
+}
+afterEach(() => void vi.doUnmock("../api/sample/panel"));
+
+test("that nothing needs somebody is said only when every connection stands as it should and the steps were read", async () => {
+  const says = () => [main().querySelector(".cp-well")?.textContent, ...[...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)];
+  await standing({ search: "not_set_up", signal: "paused" });
+  await open("overview");
+  expect(says()).toEqual(["Nothing needs you."]);
+  await gone();
+  await standing({ maps: "not_working", signal: "partly", discord: "unknown" });
+  await open("overview");
+  expect(says()).toEqual([undefined, "Only part of Signal is connected.", "How Discord stands isn't known.", "Maps is not working."]);
+});
+
+test("where the steps can't be read, that nothing needs somebody is not said", async () => {
+  await standing({}, "unread");
+  await open("overview");
+  expect([main().querySelector(".cp-well")?.textContent, main().textContent!.includes("The steps of the first set-up")]).toEqual(["Every connection is as it should be.", true]);
+  await gone();
+  await open("set-up");
+  expect(main().querySelector("h1")!.textContent).toBe("Set up");
+});
+
+test("the page of the steps waits for them, and never says meanwhile that it is not there", async () => {
+  const seen: string[] = [], watch = new MutationObserver(() => { const h1 = document.querySelector("main h1"); if (h1) seen.push(h1.textContent!); });
+  watch.observe(document.body, { childList: true, subtree: true });
+  await open("set-up");
+  watch.disconnect();
+  expect([...new Set(seen)]).toEqual(["Set up"]);
+});
+
+test("the group that was chosen among the people is the one whose rooms are shown, until somebody else is here", async () => {
+  await open("people");
+  await press(button(main(), "Book circle"));
+  await sees(() => expect(button(main(), "Book circle")!.getAttribute("aria-pressed")).toBe("true"));
+  const { chosen } = await import("../manage/chosen"), { askAgain } = await import("../shell/session");
+  await gone();
+  await open("rooms");
+  expect([button(main(), "Book circle")!.getAttribute("aria-pressed"), button(main(), "Friends")!.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+  await gone();
+  askAgain();
+  expect(chosen.get()).toBeNull();
+});
+
+test("the instance is called Nora while the contract has no name for it, and the page says so where the menu can't", async () => {
+  await open("overview", { places: today });
+  expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of")!.textContent, box.textContent!.includes("default")]).toEqual(["Nora", "Nora", false]);
+});
+
+test("a chat that no longer lets her in says what to do, and so does a key that is refused", async () => {
+  await standing({ telegram: "needs_you", maps: "needs_you" });
+  await open("connections");
+  expect([...main().querySelectorAll(".cp-do")].map((d) => d.textContent)).toEqual([
+    "The service no longer lets her in. Sign her in again, or give her a new key, on Nora's own machine.", "The service no longer takes her key. Give her a new one on Nora's own machine.",
+  ]);
+});
+
+test("every value of a row carries its name for whoever hears it", async () => {
+  await open("connections");
+  const signal = main().querySelector(".cp-way")!;
+  expect([...signal.querySelectorAll(".cp-name")].map((n) => n.textContent!.trim())).toEqual(["Account", "Key", "Since", "Last message"]);
+  await gone();
+  await open("rooms", { until: ".room" });
+  expect(main().querySelector(".room .head")!.textContent).toMatch(/Takes in: .+Where people are: .+Writes by herself: /);
+  expect(main().querySelector(".room .column[aria-hidden]")).toBeNull();
+});
+
+test("an empty page of a list that goes on is passed over", async () => {
+  const sample = await import("../api/sample/panel"), { deeds } = sample;
+  vi.doMock("../api/sample/panel", () => ({ ...sample, deeds: (narrowed: object, cursor: string | null) => (cursor === null ? { items: [], complete: true, next_cursor: "on" } : deeds(narrowed, cursor === "on" ? null : cursor)) }));
+  await open("activity", { until: ".cp-row" });
+  expect(main().querySelectorAll(".cp-one").length).toBeGreaterThan(5);
+});
+
+test("a change of who looks after something names it", async () => {
+  await open("activity");
+  await choose("Kind", "Changes");
+  await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toContain("May now look after Book circle: Theo"));
 });
 
 test("where Nora has no route for a part yet the page says so in one quiet line, and shows the rest", async () => {

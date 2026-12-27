@@ -29,6 +29,8 @@ export function Stands({ state }: { state: Standing }) {
   const [mood, mark] = STANDS[state];
   return <Is mood={mood} {...(mark && { mark })}>{p(`state.${state}`)}</Is>;
 }
+/** Whether it is as it should be: it works, or somebody wants it so. */
+export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up";
 /** Whether somebody has to do something there. */
 export const needs = (state: Standing) => state === "needs_you" || state === "waiting";
 
@@ -79,9 +81,13 @@ export const part = (of: number, all: number) => share().format(all ? of / all :
 
 /** How many tokens, or that nobody told. */
 export const told = (n: number | null) => (n === null ? <span className="soft">{p("use.unknown")}</span> : few(n));
-export const tokensOf = ({ input, output }: Pick<Spent, "input" | "output">) => (input === null && output === null ? null : (input ?? 0) + (output ?? 0));
-/** What it cost, as far as its models have a price. */
-export function Cost({ of: { cost, unpriced, untold, calls } }: { of: Spent }) {
-  if (cost.length) return <>{cost.map((c) => money(c.amount, c.currency)).join(" + ")}</>;
+export const tokensOf = ({ input, output }: Pick<Spent, "input" | "output">) => (input === null || output === null ? null : input + output);
+/** A number that leaves something out says so beside it. */
+const NotWhole = () => <span className="small soft">{` ${p("use.part")}`}</span>;
+/** How many tokens some calls took together. */
+export const Tokens = ({ of }: { of: Spent }) => { const all = tokensOf(of); return <>{told(all)}{all !== null && of.untold > 0 && <NotWhole />}</>; };
+/** What it cost, as far as its models have a price and their providers told what they took. `alone`: what is missing is said beside it. */
+export function Cost({ of: { cost, unpriced, untold, calls }, alone = false }: { of: Spent; alone?: boolean }) {
+  if (cost.length) return <>{cost.map((c) => money(c.amount, c.currency)).join(" + ")}{!alone && unpriced + untold > 0 && <NotWhole />}</>;
   return <span className="soft">{p(unpriced || !calls ? "use.unpriced" : untold ? "use.unknown" : "use.unpriced")}</span>;
 }

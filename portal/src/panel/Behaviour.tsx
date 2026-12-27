@@ -10,6 +10,7 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
 import { counted, Facts, Head } from "./parts";
+import type { useSetup } from "./pages";
 import { p } from "./words";
 
 type Setup = Schemas["SetupItem"];
@@ -23,7 +24,7 @@ export function valued(value: Value, { choices, unit }: Declared): string {
 }
 
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares, and the feature that is switched here. */
-export function Behaviour({ setup }: { setup: Setup | null }) {
+export function Behaviour({ told: { setup, error } }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error"> }) {
   const read = useQuery(panel.settings), unserved = read.error instanceof Unserved;
   return (
     <>
@@ -38,6 +39,7 @@ export function Behaviour({ setup }: { setup: Setup | null }) {
         })}
         {read.data?.payload && <section><h2>{p("area.doctrine")}</h2><Facts all={(["character", "law", "practice"] as const).map((layer) => [p(`doctrine.${layer}`), p("doctrine.version", { version: read.data.payload!.doctrine[layer] })])} /></section>}
       </div>
+      {!setup && <ReadNotice error={error} what={t("read.setup")} />}
       <ReadNotice error={read.error} what={p("read.settings")} shownAt={read.data && read.dataUpdatedAt} />
       <p className="infile small soft">{p("set.toRead")}</p>
     </>

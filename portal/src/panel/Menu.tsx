@@ -8,7 +8,7 @@ import { PhoneMenu } from "../shell/Places";
 import { ThemeSwitch } from "../shell/Schemes";
 import { Lamp } from "../status/Lamp";
 import type { PageName } from "./names";
-import { addressOf, ICONS, instanceOf, usePages } from "./pages";
+import { addressOf, calledOf, ICONS, usePages } from "./pages";
 import { p } from "./words";
 
 /** The pages in the parts people look for them in: who is there, how she works, what she did, and what she runs on. */
@@ -16,7 +16,7 @@ const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections",
 
 /** The control panel's own menu, in place of the portal's. It names only the pages that are there for whoever looks, and the instance it is about. */
 export default function PanelMenu({ path, phone }: { path: string; phone: boolean }) {
-  const { places, pages } = usePages(), name = instanceOf(places)?.name ?? "Nora", at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page);
+  const { places, pages } = usePages(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page);
   const back = <ArrowLeft className="i" aria-hidden="true" />, mark = (page: PageName) => page === "health" && <Lamp />;
   if (phone) return <PhoneMenu label={p("menu")} rows={[{ to: "/", name: p("back"), icon: back }, ...(pages ?? []).map((page) => ({ to: addressOf(page), name: <>{p(`page.${page}`)}{mark(page)}</>, icon: ICONS[page], here: here(page) }))]} />;
   return (

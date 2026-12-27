@@ -11,6 +11,7 @@ import { undone } from "../gate/returned";
 import { forgetMaps } from "../map/pieces";
 import { group } from "../threads/group";
 import { useLater } from "./calm";
+import { chosen } from "../manage/chosen";
 import { hush } from "./push";
 import { attempt, store } from "./store";
 
@@ -53,6 +54,7 @@ function become(next: Partial<Session> & Pick<Session, "person">) {
   if (next.person !== was.person) {
     view.set(startView);
     group.set(null);
+    chosen.set(null);
     writtenBy(next.person);
     asLeft();
   }

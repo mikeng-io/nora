@@ -2,20 +2,21 @@ import { Link, Navigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@portal/ui/button";
+import { Unserved } from "../api/client";
 import { t } from "../i18n";
 import { ManagePage } from "../manage/ManagePage";
 import { NoPage } from "../shell/Lost";
 import { useOwnName } from "../shell/tab";
 import { Waiting } from "../shell/states";
 import { Vitals } from "../status/StatusPage";
-import { Held } from "../threads/ReadNotice";
+import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ActivityPage } from "./Activity";
 import { Behaviour } from "./Behaviour";
 import { Connections } from "./Connections";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
-import { addressOf, usePages, useSetup } from "./pages";
+import { addressOf, calledOf, usePages } from "./pages";
 import { Head } from "./parts";
 import { SetUp } from "./SetUp";
 import { UsagePage } from "./Usage";
@@ -24,26 +25,26 @@ import "./panel.css";
 
 /** One page of the control panel (docs/design/web/control-panel.md). `page` is undefined for an address that has none. One that is not for whoever asks is told no other way. */
 export default function PanelPage({ page }: { page: PageName | undefined }) {
-  const all = usePages(), { managed, places, setup, steps, pages } = all;
+  const { managed, places, told, setup, steps, left, pages } = usePages(), of = calledOf(places);
   if (page === undefined) return <NoPage />;
-  if (!pages) return <Area><Waiting what={p("panel")} like="page" /></Area>;
-  if (managed.isSuccess && !places.length) return <Area name={page}><Nobody /></Area>;
+  if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
+  if (managed.isSuccess && !places.length) return <Area name={page} of={of}><Nobody /></Area>;
   // What they look after cannot be read, and with it which pages are theirs.
-  if (!pages.length) return <Area name={page}><Head title={p(`page.${page}`)} /><Held read={managed} what={t("read.managed")}>{() => null}</Held></Area>;
-  if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : page === "set-up" ? <Finished may={pages.includes("overview")} all={all} /> : <NoPage />;
+  if (!pages.length) return <Area name={page} of={of}><Head title={p(`page.${page}`)} /><Held read={managed} what={t("read.managed")}>{() => null}</Held></Area>;
+  if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : page === "set-up" && left ? <Steps read={steps} of={of} /> : <NoPage />;
   const draws: Record<PageName, () => ReactNode> = {
-    overview: () => <Overview places={places} setup={setup} pages={pages} steps={steps} />,
+    overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" />, rooms: () => <ManagePage key="rooms" view="rooms" />,
-    connections: () => <Connections setup={setup} />, behaviour: () => <Behaviour setup={setup} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
-    health: () => <Vitals title={p("page.health")} />, instance: () => <Runs places={places} />, "set-up": () => <SetUp steps={steps} />,
+    connections: () => <Connections told={told} />, behaviour: () => <Behaviour told={told} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
+    health: () => <Vitals title={p("page.health")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };
-  return <Area name={page}>{draws[page]()}</Area>;
+  return <Area name={page} of={of}>{draws[page]()}</Area>;
 }
 
-/** All of the width, under the page's own name in the browser's tab. */
-function Area({ name, children }: { name?: PageName; children: ReactNode }) {
+/** All of the width, under the page's own name in the browser's tab. `of`: which instance it is about, where the menu has no room to say it. */
+function Area({ name, of, children }: { name?: PageName; of: string; children: ReactNode }) {
   useOwnName(name && p(`page.${name}`));
-  return <div className="in wide cp" data-page={name}>{children}</div>;
+  return <div className="in wide cp" data-page={name}><p className="cp-of small soft">{of}</p>{children}</div>;
 }
 
 function Nobody() {
@@ -56,12 +57,9 @@ function Nobody() {
   );
 }
 
-/** Its page is not in the menu once no step is left, but whoever still has its address is told how it ended. */
-function Finished({ may, all: { steps } }: { may: boolean; all: ReturnType<typeof usePages> }) {
-  return may && steps.length ? <Area name="set-up"><SetUp steps={steps} /></Area> : <NoPage />;
+/** Its page is not in the menu while no step is known to be left, but whoever has its address is told how it ended, or that it can't be told. */
+function Steps({ read, of }: { read: ReturnType<typeof usePages>["steps"]; of: string }) {
+  if (!read.isFetched) return <Area name="set-up" of={of}><Waiting what={p("page.set-up")} like="page" /></Area>;
+  if (read.data?.payload?.items.length) return <Area name="set-up" of={of}><SetUp steps={read.data.payload.items} /></Area>;
+  return read.error && !(read.error instanceof Unserved) ? <Area name="set-up" of={of}><Head title={p("page.set-up")} lede={p("lede.set-up")} /><ReadNotice error={read.error} what={p("read.steps")} /></Area> : <NoPage />;
 }
-
-const Runs = ({ places }: { places: Parameters<typeof useSetup>[0] }) => {
-  const read = useSetup(places);
-  return read.setup ? <Instance setup={read.setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={read} what={t("read.setup")} many={4}>{() => null}</Held></>;
-};

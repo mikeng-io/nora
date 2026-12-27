@@ -15,6 +15,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-g
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { above, allows, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
+import { chosen as kept } from "./chosen";
 import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
@@ -30,14 +31,14 @@ const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitL
 /** Two pages of the control panel, for those who look after a unit: what was given to whom in it, and its rooms. */
 export function ManagePage({ view }: { view: "people" | "rooms" }) {
   const managed = useQuery(q.places);
-  const [chosen, setChosen] = useState<Place | null>(null);
+  const chosen = kept.use();
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
   const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
   const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
   // What they looked after a moment ago and do not any more is said, and not only gone.
   const lost = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
-  useEffect(() => { if (!chosen && top) setChosen(top); }, [chosen, top]);
+  useEffect(() => { if (!chosen && top) kept.set(top); }, [chosen, top]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
   return (
@@ -47,7 +48,7 @@ export function ManagePage({ view }: { view: "people" | "rooms" }) {
           <h1>{say(`page.${view}`)}</h1>
           {top ? <KeptBy key={top.id} unit={top} places={mine} /> : <p className="soft">{t("manage.lede")}</p>}
         </div>
-        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => setChosen(tops.find((u) => u.id === id)!)} />}
+        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => kept.set(tops.find((u) => u.id === id)!)} />}
       </div>
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
       <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>

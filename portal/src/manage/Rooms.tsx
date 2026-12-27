@@ -4,7 +4,7 @@ import type { Place, RoomSettings } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, t } from "../i18n";
 import { platformName } from "../shell/people";
-import { p as say } from "../panel/words";
+import { p as say, type Word } from "../panel/words";
 import { inTree } from "./access";
 import { RoomPeople } from "./RoomPeople";
 
@@ -50,11 +50,13 @@ function Room({ room, inside, unit, places, open, onOpen }: { room: Place; insid
   );
 }
 
+/** What the head over the column says to the eye is said with each value to whoever hears it. */
+const Column = ({ of, children }: { of: Word; children: string }) => <span className="column"><span className="sr">{` ${say(of)}: `}</span>{children}</span>;
 const Columns = ({ settings: { ambient, location_disclosure: tells, home_room: home, proactive } }: { settings: RoomSettings }) => (
   <>
-    <span className="column" aria-hidden="true">{say(ambient ? "rooms.hears.all" : "rooms.hears.addressed")}</span>
-    <span className="column" aria-hidden="true">{say(tells ? "rooms.where.yes" : "rooms.where.no")}</span>
-    <span className="column" aria-hidden="true">{t(home && proactive ? "manage.yes" : "manage.no")}</span>
+    <Column of="rooms.hears">{say(ambient ? "rooms.hears.all" : "rooms.hears.addressed")}</Column>
+    <Column of="rooms.where">{say(tells ? "rooms.where.yes" : "rooms.where.no")}</Column>
+    <Column of="rooms.unasked">{t(home && proactive ? "manage.yes" : "manage.no")}</Column>
   </>
 );
 

@@ -5,6 +5,8 @@
 .frame.solo .main > .in.cp { padding-top: calc(32px + var(--off)); }
 .cp > .top p { max-width: 76ch; }
 :where(.cp) h2 { font-size: 18px; }
+/* Beside a menu that has no room for it, the page says which instance it is about. */
+.cp-of { display: none; }
 .cp .infile { max-width: 84ch; margin-top: 24px; }
 .cp .told { gap: 10px; }
 .cp .st { vertical-align: middle; }
@@ -56,6 +58,8 @@
 .cp-named { min-height: 34px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .cp-way { min-height: 60px; } .cp-way > span { min-width: 0; padding-block: 8px; overflow-wrap: anywhere; }
 .cp-is { display: flex; }
+.cp-way .cp-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.cp-way > .cp-do { grid-column: 1 / -1; max-width: 76ch; padding: 0 0 14px 52px; }
 .cp-who { display: flex; align-items: center; gap: 12px; } .cp-who b { font-weight: 550; }
 .cp-way[data-state=not_set_up] { color: var(--soft); }
 .cp-way > .again { grid-column: 1 / -1; padding: 0 0 18px 52px; }
@@ -101,7 +105,7 @@
 
 @media (max-width: 1099px) {
   .in.cp { padding-inline: 24px; }
-  .cp-mark > span { display: none; }
+  .cp-mark > span { display: none; } .cp-of { display: block; margin-bottom: 2px; }
   .cp > .top { padding-right: 0; }
   .cp-menu > div { justify-items: center; }
 }
@@ -116,10 +120,10 @@
   .cp-one .told { padding-left: 76px; }
   .cp-ways[data-kind] > li { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 8px 0 12px; }
   .cp-ways[data-kind] > .cp-named { display: none; }
-  .cp-ways .cp-way > [data-name] { padding-block: 0; }
+  .cp-ways .cp-way > .cp-told { padding-block: 0; }
   .cp-ways .cp-who { flex: 1 1 calc(100% - 200px); } .cp-ways .cp-is { order: 1; } .cp-ways .cp-who ~ span:not(.cp-is) { order: 2; font-size: 13px; }
-  .cp-way > [data-name]:empty { display: none; } .cp-way > [data-name]::before { content: attr(data-name) " "; color: var(--soft); }
-  .cp-way::after { content: ""; order: 1; flex: 0 0 100%; height: 0; } .cp-way > .again { order: 3; flex: 0 0 100%; padding: 8px 0 4px; }
+  .cp-way > .cp-told[data-void] { display: none; } .cp-way .cp-name { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); }
+  .cp-way::after { content: ""; order: 1; flex: 0 0 100%; height: 0; } .cp-way > :is(.again, .cp-do) { order: 3; flex: 0 0 100%; padding: 8px 0 4px; }
 }
 @container (max-width: 620px) {
   .cp-sheet:not([data-few]) :is([data-slot=table], [data-slot=table-body]) { display: block; } .cp-sheet:not([data-few]) [data-slot=table-header] { display: none; }

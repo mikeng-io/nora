@@ -18,7 +18,7 @@ const month = writer({ month: "long", year: "numeric" });
 export function UsagePage() {
   const [split, setSplit] = useState<Split>("job"), [span, setSpan] = useState<Span>("week"), read = useQuery(panel.usage(split, span));
   const named = ({ id, name }: { id: string; name: string | null }) => (split === "job" ? jobName(id) : split === "day" ? writtenDay(id, true) : split === "group" ? (name ?? t("room.unnamed")) : id);
-  const numbers = (s: Spent) => [counted(s.calls), told(s.input), told(s.cached), told(s.output), <Cost of={s} />];
+  const numbers = (s: Spent) => [<>{counted(s.calls)}{s.untold > 0 && s.untold < s.calls && <span className="small soft">{` ${pn("use.without", s.untold)}`}</span>}</>, told(s.input), told(s.cached), told(s.output), <Cost of={s} />];
   const columns = (first: string) => [{ name: first }, ...(["calls", "in", "cached", "out", "cost"] as const).map((c) => ({ name: p(`use.${c}`), number: true }))];
   return (
     <>
@@ -28,7 +28,7 @@ export function UsagePage() {
           <dl className="cp-sums">
             <div><dt>{p("use.tokens")}</dt><dd>{told(tokensOf(total))}</dd>{!!total.input && total.cached !== null && <dd className="small soft">{p("use.cachedShare", { share: part(total.cached, total.input) })}</dd>}</div>
             <div><dt>{p("use.calls")}</dt><dd>{counted(total.calls)}</dd>{total.untold > 0 && <dd className="small soft">{pn("use.untold", total.untold)}</dd>}</div>
-            <div><dt>{p("use.cost")}</dt><dd><Cost of={total} /></dd>{total.unpriced > 0 && <dd className="small soft">{p("use.notWhole")}</dd>}</div>
+            <div><dt>{p("use.cost")}</dt><dd><Cost of={total} alone /></dd>{total.unpriced > 0 && <dd className="small soft">{p("use.notWhole")}</dd>}</div>
           </dl>
           {days.length > 1 && <section className="blk"><Chart props={{ kind: "line", caption: p("use.perDay"), data: days.map((d) => ({ label: writtenDay(d.day), value: Number(d.tokens.toPrecision(3)) })) }} /></section>}
           <section className="blk">
