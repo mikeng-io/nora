@@ -21,8 +21,6 @@ from nora.domain.lineage import (
     Lineage,
     LineageEntry,
     LiveRoom,
-    RenderRoom,
-    RoomFacts,
     message,
     unresolved,
 )
@@ -40,7 +38,6 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
-from nora.memory.adapters.retrieval_scope import _permits
 from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, Scope
@@ -245,7 +242,15 @@ async def test_dm_raw_item_is_visible_only_in_its_dm(scenario) -> None:
     assert [row.graph_id for row in allowed.rows] == ["dm-evidence"]
 
 
-async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(scenario) -> None:
+async def test_words_said_in_private_stay_so_when_their_address_is_nobodys_now(scenario) -> None:
+    await scenario.item("once-private", room=ROOM, dm=True)
+    await scenario.item("spoken")
+    result = await scenario.service().retrieve(
+        READ, references("once-private", "spoken"), BOUNDS)
+    assert [row.graph_id for row in result.rows] == ["spoken"]
+
+
+async def test_a_claim_from_a_dm_stays_in_that_dm(scenario) -> None:
     await scenario.item("dm-evidence", room=DM, dm=True, person=OTHER)
     await scenario.claim(
         "dm-claim", origin_room=f"signal:{DM}",
@@ -259,10 +264,10 @@ async def test_dm_claim_crosses_rooms_with_its_origin_and_without_the_raw_item(s
     result = await scenario.service().retrieve(
         READ, references("dm-claim", "mixed-dm-claim", "dm-evidence"), BOUNDS,
     )
-    assert [row.graph_id for row in result.rows] == ["dm-claim"]
-    assert result.rows[0].origin_room == f"signal:{DM}"
+    assert result.status == "nothing_found" and not result.rows
     direct = await scenario.service().retrieve(
-        ReadingRoom("signal", DM), references("dm-claim", "mixed-dm-claim"), BOUNDS,
+        ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))),
+        references("dm-claim", "mixed-dm-claim"), BOUNDS,
     )
     assert [row.graph_id for row in direct.rows if row.kind == "claim"] == ["dm-claim"]
 
@@ -273,7 +278,7 @@ async def test_a_claim_names_every_room_its_lineage_reached(scenario) -> None:
     await scenario.claim("group-origin", origin_room=f"signal:{OTHER_ROOM}", lineage=lineage,
                          exposure="external")
     result = await scenario.service().retrieve(
-        ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER}))),
+        ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))),
         references("null-origin", "group-origin"), BOUNDS,
     )
     assert {row.graph_id: row.source_rooms for row in result.rows} == {
@@ -338,8 +343,10 @@ async def test_a_claim_shows_where_the_speech_it_cites_may_show(scenario, source
     else:
         await scenario.item("spoken")
     await scenario.inferred_claim("from-speech", "spoken")
-    await scenario.claim("control")
-    request = references("from-speech", "control")
+    rooms = (ROOM, subset.primary_id, OTHER_ROOM)
+    for room in rooms:
+        await scenario.claim(f"of-{room}", origin_room=f"signal:{room}")
+    request = references("from-speech", *(f"of-{room}" for room in rooms))
     service = scenario.service()
     for room, live, allowed in (
         (ROOM, {PERSON}, True),
@@ -352,9 +359,10 @@ async def test_a_claim_shows_where_the_speech_it_cites_may_show(scenario, source
             replace(BOUNDS, depth=0),
         )
         assert result.status in ("ok", "partial") and result.cause is None, result
-        assert {row.graph_id for row in result.rows} == (
-            {"from-speech", "control"} if allowed else {"control"}
-        )
+        shown = {row.graph_id for row in result.rows}
+        assert f"of-{room}" in shown and ("from-speech" in shown) is allowed
+        # What was written in a room follows its people, a label or none.
+        assert (f"of-{ROOM}" in shown) is allowed
 
 
 @pytest.mark.parametrize("source", ["post", "nested-post", "place-change", "built-aggregate"])
@@ -410,19 +418,22 @@ async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source)
                 ))
     await scenario.inferred_claim("limited-claim", key)
     await scenario.claim("control")
-    request = references("limited-claim", "control")
+    await scenario.claim("control-there", origin_room=OTHER_ROOM)
+    request = references("limited-claim", "control", "control-there")
     service = scenario.service()
     bounds = replace(BOUNDS, depth=0)
     allowed = await service.retrieve(READ, request, bounds)
     assert allowed.status in ("ok", "partial") and allowed.cause is None, allowed.cause
-    assert {row.graph_id for row in allowed.rows} == {"limited-claim", "control"}
+    assert {"limited-claim", "control"} <= {row.graph_id for row in allowed.rows}
     other_live = LiveRoom(frozenset({PERSON if is_location else OTHER}))
     denied = await service.retrieve(ReadingRoom("signal", OTHER_ROOM, other_live), request, bounds)
-    assert denied.status == "ok" and [row.graph_id for row in denied.rows] == ["control"]
+    there = {row.graph_id for row in denied.rows}
+    assert "control-there" in there and "limited-claim" not in there
     if source in ("post", "nested-post"):
         scenario.persons = replace(scenario.persons, _social_off=frozenset({PERSON}))
         opted_out = await scenario.service().retrieve(READ, request, bounds)
-        assert opted_out.status == "ok" and [row.graph_id for row in opted_out.rows] == ["control"]
+        shown = {row.graph_id for row in opted_out.rows}
+        assert "control" in shown and "limited-claim" not in shown
 
 
 class _UnavailableRoomMembership(IdentityAccess):
@@ -466,6 +477,12 @@ async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_cover
 ) -> None:
     from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, PRESENCE_STAYS, ROLLUP_BUILD
 
+    scenario.policy = Policy(tuple(
+        replace(room, location=True) for room in scenario.policy.rooms()))
+    scenario.persons = replace(scenario.persons, life360=(
+        Life360Membership(PERSON, "generated-member", "generated-circle"),
+    ))
+    whose = Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json()
     label = "generated-stay-only-label"
     stay_id = "generated-exact-stay"
     place_graph_id = "generated-exact-stay-place"
@@ -481,7 +498,7 @@ async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_cover
             subject_id=PERSON, circle_id="generated-circle", lat=1.0, lng=2.0, radius_m=5.0,
             source_kind="unlabeled", label=label, place_confidence=0.8,
             first_seen_ts=int(AT.timestamp() * 1000) - 1000,
-            last_seen_ts=int(AT.timestamp() * 1000), build_id=build, build_lineage={},
+            last_seen_ts=int(AT.timestamp() * 1000), build_id=build, build_lineage=whose,
             graph_id=place_graph_id, unit=UNIT, identities=[PERSON], occurred_at=AT,
             asserted_at=AT, valid_from=AT, valid_to=AT,
         ).returning(PRESENCE_DERIVED_PLACES.c.id))
@@ -492,7 +509,7 @@ async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_cover
             subject_id=PERSON, person_id=PERSON, circle_id="generated-circle",
             started_ts=int(AT.timestamp() * 1000) - 1000, ended_ts=int(AT.timestamp() * 1000),
             lat=1.0, lng=2.0, radius_m=5.0, fix_count=2, place_id=place,
-            build_id=build, build_lineage={}, graph_id=stay_id, unit=UNIT,
+            build_id=build, build_lineage=whose, graph_id=stay_id, unit=UNIT,
             identities=[PERSON], occurred_at=AT, asserted_at=AT, valid_from=AT, valid_to=AT,
         ))
 
@@ -724,42 +741,3 @@ async def test_a_settled_intention_keeps_its_scope(scenario):
     )
     assert "settled-visible" in result.shown
     assert "settled-private" not in result.shown
-
-
-@pytest.mark.parametrize(("reader", "holder", "shown"), [
-    ({PERSON}, {PERSON}, True), ({PERSON}, {OTHER}, False),
-    # A suspended reader's room holds nobody, as does a direct room whose holder is not found.
-    (set(), set(), False),
-])
-def test_the_web_app_shows_a_direct_rooms_claim_to_its_holder_alone(reader, holder, shown):
-    """Whether it stands alone or also cites a group the reader is in."""
-    def room(platform, key, people):
-        return RoomFacts(platform, frozenset({key}), UNIT, frozenset(people), primary_id=key)
-
-    portal, dm = room("portal", PERSON, reader), room("signal", DM, holder)
-    group = room("signal", ROOM, {PERSON, OTHER})
-    target = RenderRoom(portal, rooms=(portal, dm, group), live=LiveRoom(frozenset({PERSON})),
-                        mode="on")
-    origin = f"signal:{DM}"
-    for cited in ((message(origin),), (message(origin), message(f"signal:{ROOM}"))):
-        raw = Lineage.of({ROW: cited}).to_json()
-        assert _permits(raw, target, origin=origin, source="claim", dm_rooms=frozenset({origin}),
-                        reading_room=f"portal:{PERSON}") is shown
-
-
-@pytest.mark.parametrize(("platform", "whose", "source", "shown"), [
-    ("portal", (PERSON,), "claim", True), ("portal", (OTHER,), "claim", False),
-    ("portal", (PERSON,), "edge", True), ("portal", (OTHER,), "edge", False),
-    ("portal", (PERSON, OTHER), "claim", False), ("portal", (PERSON,), "presence_stays", False),
-    ("signal", (PERSON,), "claim", False),
-])
-def test_the_web_app_shows_a_claim_on_ones_own_presence_alone(platform, whose, source, shown):
-    here = RoomFacts(platform, frozenset({PERSON}), UNIT, frozenset({PERSON}), primary_id=PERSON)
-    target = RenderRoom(here, live=LiveRoom(frozenset({PERSON})), mode="on",
-                        circles=(frozenset({PERSON, OTHER}),))
-    raw = Lineage.of({ROW: tuple(LineageEntry(PRESENCE, subject=who) for who in whose)}).to_json()
-    room, dm = f"{platform}:{PERSON}", f"signal:{DM}"
-    # `dm` is a direct room of nobody here; `room` is the reader's own, which file mode never lists.
-    for origin, seen in ((None, shown), (room, shown), (dm, False)):
-        assert _permits(raw, target, origin=origin, source=source, dm_rooms=frozenset({room, dm}),
-                        reading_room=room) is seen

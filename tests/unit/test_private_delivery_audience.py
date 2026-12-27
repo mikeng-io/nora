@@ -3,9 +3,11 @@
 
 import pytest
 
-from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, LineageSnapshot
+from nora.access import IdentityAccess
+from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, LineageSnapshot, message
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
+from nora.persons import Persons
 from nora.policy import Conversation, Policy
 
 HOLDER, OTHER = "generated-holder", "generated-other"
@@ -58,3 +60,22 @@ async def test_a_saved_place_is_looked_for_only_in_circles_that_hold_everyone_th
     assert tuple(around) == circles
     if private:
         assert around["partial"] == {HOLDER, f"former-{HOLDER}"}
+
+
+@pytest.mark.parametrize(("written_in", "delivered"), [("wide", True), ("narrow", False)])
+async def test_what_was_written_in_a_room_is_delivered_only_where_its_people_are(
+    written_in, delivered,
+):
+    """Whatever it cites besides: here only the room that it is delivered in."""
+    people = {"narrow": frozenset({HOLDER}), "wide": frozenset({HOLDER, OTHER}),
+              "here": frozenset({HOLDER, OTHER})}
+    policy = Policy(tuple(Conversation(
+        "signal", frozenset({key}), named, primary_id=key, unit="generated-unit",
+    ) for key, named in people.items()))
+    admission = AdmissionIdentity(None, policy, access=IdentityAccess.for_files(
+        Persons({}, {}), policy))
+    row = RowFacts("generated-row", "claim", "observed", "current", "generated-unit",
+                   origin_room=f"signal:{written_in}",
+                   lineage=Lineage.of({ROW: (message("signal:here"),)}))
+    here = RoomReference("signal:here", "generated-unit", is_dm=False)
+    assert await admission.delivery_permits(row, here) is delivered

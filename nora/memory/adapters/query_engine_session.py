@@ -51,7 +51,7 @@ from nora.memory.adapters.query_engine_search import (
     vector_ids,
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
-from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, read_cause, unit_permits
+from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, read_cause
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
@@ -717,24 +717,12 @@ class SqlGraphRead:
             return self._authority in ("mechanical", "operator")
         audience = self._audience
         scope = audience.scope
-        origin = image.get("origin_room")
-        dm = origin in audience.dm_rooms or image.get("conversation_type") == "dm"
-        raw_room_text = route.kind == "item" or route.source in ("graph_exchange", "graph_deed")
-        if raw_room_text and dm and (not scope.is_dm or origin not in audience.aliases):
+        # The address of a private chat may be nobody's any more: what it was then still holds.
+        if social_blocked or (image.get("conversation_type") == "dm" and not scope.is_dm):
             return False
-        if route.source == "graph_deed" and origin is None and not scope.whole_unit:
-            return False
-        if social_blocked:
-            return False
-        if scope.whole_unit:
-            return unit_permits(scope, route.source, origin, image.get("lineage"))
         return _permits(
-            image.get("lineage"),
-            audience.target,
-            origin=origin,
-            source=route.source,
-            dm_rooms=audience.dm_rooms,
-            reading_room=scope.room,
+            image.get("lineage"), audience.target, origin=image.get("origin_room"),
+            source=route.source, scope=scope, pointer=image.get("pointer_kind") is not None,
         )
 
     def _project(

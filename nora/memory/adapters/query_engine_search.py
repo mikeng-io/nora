@@ -104,8 +104,6 @@ def _search_scope(
     filters.append(sa.or_(s.table_name != "nora_act_outcome", document_scope(time, audience)))
     if audience is not None:
         filters.append(s.exposure != "operator")
-        if not audience.whole_unit:
-            filters.append(sa.or_(s.table_name != "graph_deed", s.origin_room.is_not(None)))
         if audience.search_rooms is not None:
             filters.extend(_room_lineage_scope(audience))
     return tuple(filters)
@@ -113,28 +111,9 @@ def _search_scope(
 
 def _room_lineage_scope(audience: RetrievalScope) -> tuple[Any, ...]:
     s = GRAPH_SEARCH.c
-    room = s.lineage_room
-    permitted = (audience.search_rooms or frozenset()) | {""}
-    dm_exceptions = audience.search_dm_rooms - permitted
-    origin = s.origin_room
-    origin_filter = ()
-    if audience.whole_unit:
-        origin_filter = (sa.or_(
-            origin.is_(None), origin.in_(sorted(permitted - {""})),
-            sa.and_(s.table_name == "claim", origin.in_(sorted(dm_exceptions))),
-        ),)
-    if not dm_exceptions:
-        return (*origin_filter, room.in_(sorted(permitted)),)
-    return (
-        *origin_filter,
-        sa.or_(
-            room.in_(sorted(permitted)),
-            sa.and_(
-                room.in_(sorted(dm_exceptions)), s.table_name == "claim",
-                s.origin_room.in_(sorted(audience.search_dm_rooms)),
-            ),
-        ),
-    )
+    permitted = audience.search_rooms or frozenset()
+    return (sa.or_(s.origin_room.is_(None), s.origin_room.in_(sorted(permitted))),
+            s.lineage_room.in_(sorted(permitted | {""})))
 
 
 async def lexical_ids(
@@ -283,7 +262,7 @@ def _merge_room_keys(
 
 
 def _permitted_room_keys(audience: RetrievalScope) -> tuple[str, ...]:
-    return tuple(sorted((audience.search_rooms or frozenset()) | audience.search_dm_rooms | {""}))
+    return tuple(sorted((audience.search_rooms or frozenset()) | {""}))
 
 
 def _has_keys(audience: RetrievalScope | None) -> bool:
