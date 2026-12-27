@@ -133,8 +133,8 @@ let connected = false;
 // cleared if WhatsApp tells us loggedOut; set on connection open.
 let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
 // Without a session nothing is received, so the bridge may wait without the key.
-if (!PAIR_MODE && paired && (!ACCOUNT_KEY || ACCOUNT_KEY === 'default')) {
-  log('NORA_BRIDGE_ACCOUNT_KEY is not set, or is "default", and a session is here; refusing to start', 'ERROR');
+if (!PAIR_MODE && paired && !ACCOUNT_KEY) {
+  log('NORA_BRIDGE_ACCOUNT_KEY is not set and a session is here; refusing to start', 'ERROR');
   process.exit(2);
 }
 let loggedOut = false;

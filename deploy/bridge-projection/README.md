@@ -111,6 +111,12 @@ that `{platform}.last-good.json` confirms, for a day after the last confirmation
 (`KEEP_LAST_GOOD_SECONDS`), and otherwise writes a withheld one. Nothing is kept
 with `[identity] backend = "managed"`, neither then nor when the grants cannot be read.
 
+A `policy.toml` that lists no conversation, for a platform that is on and whose
+list once had rooms, is treated as settings that do not load: the publisher is
+unready, says so on every tick and loads the file once it has rooms again.
+`{platform}.had-rooms` remembers that there were rooms and is never removed. To
+allow nothing there, switch the platform off.
+
 ## Deployed shape
 
 Compose service `bridge-projection` (see root `docker-compose.yml`): private

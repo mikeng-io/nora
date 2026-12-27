@@ -15,7 +15,7 @@ from uuid import uuid4
 import aiohttp
 import pytest
 from aiohttp import web
-from aiohttp.test_utils import TestServer, unused_port
+from aiohttp.test_utils import TestServer
 
 from nora.app.source_health import AdapterHealthRecorder
 from nora.domain.models import ConversationTarget
@@ -33,6 +33,7 @@ from nora.platform.registry import AdapterRegistry
 from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from nora.web.v1.services import issue_service_credential
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
+from tests.ports import lease_port
 
 ROOT = Path(__file__).resolve().parents[2]
 _CREDENTIAL, _RECOGNISER = issue_service_credential()
@@ -301,7 +302,7 @@ async def test_each_bridge_without_its_credential_stays_up_and_starts_nothing_el
     async def no_child(*_args, **_kwargs):
         raise AssertionError("the platform's own machinery was started")
 
-    port = unused_port()
+    port = lease_port()
     _nothing_given(monkeypatch, tmp_path, port)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", no_child)
     running = asyncio.ensure_future(start(_entry(path)))

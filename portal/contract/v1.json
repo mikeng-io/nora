@@ -12715,7 +12715,7 @@
        "type": "string",
        "writeOnly": true
       },
-      "description": "By the names in `asks` of the connection.",
+      "description": "By the names in `asks` of the connection, each one word of 8 to 3000 characters.",
       "maxProperties": 4,
       "minProperties": 1,
       "title": "Values",

@@ -99,8 +99,8 @@ async def cmd_auth_database_logins(url: str, *, renew: bool) -> int:
         sys.stdout.write(f'NORA_{process.upper()}_DATABASE_URL = "{address}"\n')
     sys.stderr.write(
         "Put these in secret.toml under [credentials]. A process has its own login once it "
-        "is recreated. NORA_MAIN_DATABASE_URL may not change the schema: with it, run `nora migrate` as "
-        "the schema's owner before each release that has a migration.\n")
+        "is recreated. NORA_MAIN_DATABASE_URL may not change the schema: with it, run `nora "
+        "migrate` as the schema's owner before each release that has a migration.\n")
     return 0
 
 

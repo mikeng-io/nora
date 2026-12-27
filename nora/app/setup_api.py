@@ -185,8 +185,10 @@ class Setup:
                    features, names, clock)
 
     async def item(self, at: datetime) -> SetupItem:
-        states = await self.health.stands_since(
+        stands = await self.health.stands_since(
             [part for part in self.connected_by.values() if part is not None], at)
+        # One nobody has given its account is off, as one switched off is.
+        states = {part: stand for part, stand in stands.items() if not stand[0].absent}
         rooms: dict[str, set[str]] = {}
         for room in self.policy.rooms():
             rooms.setdefault(room.platform, set()).update(room.ids)
@@ -198,8 +200,10 @@ class Setup:
             started_at=None if running is None else running[1],
             connections=[
                 ConnectionItem(
-                    id=name, state=_state(None if part is None else states[part.id][0]),
-                    since=None if part is None else states[part.id][1],
+                    id=name,
+                    state=_state(None if part is None or part.id not in states
+                                 else states[part.id][0]),
+                    since=None if part is None or part.id not in states else states[part.id][1],
                     last_message_at=_at(said.get(name)) if part is not None else None)
                 for name, part in self.connected_by.items()],
             models=list(self.models), parts=list(self.parts), plugins=list(self.plugins),

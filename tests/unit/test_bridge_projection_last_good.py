@@ -39,6 +39,10 @@ async def _published(root: Path, **kw: Any) -> tuple[ProjectionPublisher, bytes]
     return pub, pub.target.read_bytes()
 
 
+def _text(path: Path) -> str:
+    return path.read_text()
+
+
 def _age(pub: ProjectionPublisher, seconds: float) -> None:
     path = pub.target.with_suffix(".last-good.json")
     proof = json.loads(path.read_text())
@@ -270,8 +274,9 @@ def test_the_container_is_healthy_only_when_its_settings_loaded():
     assert service["bridge-projection"]["healthcheck"]["test"][-1].endswith(":8091/ready")
 
 
-#: A file that reads well and allows nothing, as an editor or a botched copy leaves it.
-_EMPTIED = ['default = "deny"\n', ""]
+#: A file that reads well and allows nothing: an editor's empty save, a botched copy, or the
+#: units kept and every room gone.
+_EMPTIED = ['default = "deny"\n', "", 'default = "deny"\n[units.home]\nworkspace = "home"\n']
 
 
 @pytest.mark.parametrize("emptied", _EMPTIED)
@@ -287,39 +292,105 @@ async def test_an_emptied_policy_takes_no_room_from_a_running_publisher(
     assert pub.status()["ok"] is False
 
 
+def _said_emptied(caplog: pytest.LogCaptureFixture) -> int:
+    return sum("lists no conversation and an earlier list had rooms" in r.getMessage()
+               for r in caplog.records)
+
+
+def _withheld_for_the_file(pub: ProjectionPublisher) -> bool:
+    listed = _read(pub)
+    return (listed.get("access_unknown"), listed["rooms"], pub.ready) == (
+        "settings_unloaded", [], False)
+
+
 @pytest.mark.parametrize("emptied", _EMPTIED)
-async def test_a_publisher_started_on_an_emptied_policy_keeps_the_confirmed_rooms(
+async def test_a_publisher_started_on_an_emptied_policy_keeps_the_rooms_for_a_day(
         example_config_path: Path, emptied: str, caplog: pytest.LogCaptureFixture):
     root = example_config_path.parent
     first, good = await _published(root)
     _write(root / "policy.toml", emptied)
-    _age(first, KEEP_LAST_GOOD_SECONDS + 600)  # as old as a running publisher would still hold it
 
     restarted = _publisher(root)
     await restarted.tick()
+    await restarted.tick()
 
     assert restarted.target.read_bytes() == good
-    assert restarted.ready
-    assert (restarted.status()["ok"], restarted.status()["rooms_kept"]) == (False, True)
-    assert "lists no conversation" in caplog.text
+    assert not restarted.ready and "lists no room" in restarted.unready
+    assert (restarted.status()["ok"], restarted.status()["policy_emptied"]) == (False, True)
+    assert _said_emptied(caplog) == 2  # on every tick, not once
+    _age(first, KEEP_LAST_GOOD_SECONDS + 600)
+    await restarted.tick()
+    assert _withheld_for_the_file(restarted)
+    again = _publisher(root)  # what is on disk has no room left, and it still knows there were
+    await again.tick()
+    await again.tick()
+    assert _withheld_for_the_file(again)
     _write(root / "policy.toml", _POLICY)
-    mended = _publisher(root)
-    await mended.tick()
-    assert mended.status()["rooms_kept"] is False
-    assert ROOM_SIGNAL in _read(mended)["rooms"]
+    await again.tick()  # the mended file is loaded without a restart
+    assert again.ready and again.status()["policy_emptied"] is False
+    assert ROOM_SIGNAL in _read(again)["rooms"]
+
+
+async def test_a_managed_publisher_started_on_an_emptied_policy_is_unready(
+        example_config_path: Path, caplog: pytest.LogCaptureFixture):
+    root = example_config_path.parent
+
+    async def read(_cfg: Any, _policy: Any, _platform: str) -> AdmittedSenders:
+        return AdmittedSenders(rooms={ROOM_SIGNAL: ("+85290000101",)}, direct=())
+
+    await _published(root, config_loader=_managed, read_senders=read)
+    _write(root / "policy.toml", _EMPTIED[0])
+
+    for restarted in (_publisher(root, config_loader=_managed, read_senders=read),
+                      _publisher(root, config_loader=_managed, read_senders=read)):
+        await restarted.tick()
+        await restarted.tick()
+        assert _withheld_for_the_file(restarted)
+    assert _said_emptied(caplog) == 4
+
+
+async def test_a_list_published_before_rooms_were_remembered_still_counts(
+        example_config_path: Path):
+    root = example_config_path.parent
+    first, _ = await _published(root)
+    first.target.with_suffix(".had-rooms").unlink()  # as an earlier release left the volume
+    _write(root / "policy.toml", _EMPTIED[0])
+    _age(first, KEEP_LAST_GOOD_SECONDS + 600)
+
+    restarted = _publisher(root)
+    await restarted.tick()
+    assert _withheld_for_the_file(restarted)
+    await restarted.tick()
+    assert _withheld_for_the_file(restarted)
 
 
 async def test_switching_the_platform_off_takes_the_rooms_an_emptied_policy_would_not(
         example_config_path: Path):
     root = example_config_path.parent
     await _published(root)
+    on = _text(example_config_path)
     _write(root / "policy.toml", _EMPTIED[0])
     _edit_config(example_config_path, **{_SIGNAL_ENABLED_LINE: "enabled = false"})
 
     off = _publisher(root)
     await off.tick()
+    assert (_read(off)["enabled"], _read(off)["rooms"], off.ready) == (False, [], True)
 
-    assert (_read(off)["enabled"], _read(off)["rooms"]) == (False, [])
+    _write(example_config_path, on)  # on again, the file still empty: not a list that denies
+    back = _publisher(root)
+    await back.tick()
+    assert _withheld_for_the_file(back)
+
+
+async def test_a_policy_file_that_is_gone_keeps_the_last_good_list(example_config_path: Path):
+    root = example_config_path.parent
+    _, good = await _published(root)
+    (root / "policy.toml").unlink()
+
+    restarted = _publisher(root)
+    await restarted.tick()
+
+    assert restarted.target.read_bytes() == good and not restarted.ready
 
 
 async def test_a_first_set_up_that_allows_nothing_is_published_as_it_is(
@@ -330,5 +401,9 @@ async def test_a_first_set_up_that_allows_nothing_is_published_as_it_is(
 
     await pub.tick()
     await pub.tick()
+    again = _publisher(root)
+    await again.tick()
 
-    assert (_read(pub)["rooms"], pub.status()["rooms_kept"]) == ([], False)
+    for listed in (pub, again):
+        assert (_read(listed)["rooms"], listed.status()["policy_emptied"]) == ([], False)
+        assert "access_unknown" not in _read(listed)

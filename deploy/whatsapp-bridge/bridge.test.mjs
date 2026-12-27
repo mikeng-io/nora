@@ -1169,21 +1169,27 @@ function boot(t, accountKey, { session: paired }) {
   return { child, said: () => said };
 }
 
-test('a session without its account key is refused, as `default` is', async (t) => {
-  for (const key of ['', 'default']) {
-    const { child, said } = boot(t, key, { session: true });
-    const [code] = await once(child, 'exit');
-    assert.equal(code, 2, `account key "${key}": ${said()}`);
-    assert.match(said(), /NORA_BRIDGE_ACCOUNT_KEY/);
-  }
-});
-
-test('with no session it waits and needs no account key yet', async (t) => {
-  const { child, said } = boot(t, '', { session: false });
-  while (!said().includes('NOT PAIRED')) {
+/** Waits for the line, then on, since the start runs on behind it. */
+async function stays({ child, said }, line) {
+  while (!said().includes(line)) {
     assert.equal(child.exitCode, null, said());
     await new Promise((resolve) => { setTimeout(resolve, 20); });
   }
-  await new Promise((resolve) => { setTimeout(resolve, 1500); }); // its start runs on behind that line
+  await new Promise((resolve) => { setTimeout(resolve, 1500); });
   assert.equal(child.exitCode, null, said());
+}
+
+test('a session without its account key is refused', async (t) => {
+  const { child, said } = boot(t, '', { session: true });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 2, said());
+  assert.match(said(), /NORA_BRIDGE_ACCOUNT_KEY/);
+});
+
+test('a session with the key `default` starts: it is what Nora reads where none is named', async (t) => {
+  await stays(boot(t, 'default', { session: true }), 'listening');
+});
+
+test('with no session it waits and needs no account key yet', async (t) => {
+  await stays(boot(t, '', { session: false }), 'NOT PAIRED');
 });

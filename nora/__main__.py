@@ -39,6 +39,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .people import OPERATOR_TOKEN_ENV
+from .policy import PolicyError
 from .web.bridge import register_bridge_routes
 from .web.v1.services import Services
 
@@ -105,7 +106,7 @@ async def build_app(
         await beside(cfg)
     try:
         deps = await build_dependencies(cfg, boot_config=(config_path, source), loops=loops)
-    except ModelChoiceError as exc:
+    except (ModelChoiceError, PolicyError) as exc:
         raise StartupError(str(exc)) from exc
     return App(cfg=cfg, deps=deps, config_path=config_path, services=services, driven=not loops)
 

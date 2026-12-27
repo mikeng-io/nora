@@ -46,6 +46,8 @@ A bridge without `NORA_BRIDGE_RECOGNISER` keeps capturing messages, answers `503
 
 With `[identity] backend = "file"`, add people to `identity.toml` (under `[[persons.<id>.<platform>]]`) and rooms to `policy.toml` (under `[[conversations]]`). Valid edits hot-reload within three seconds; see [identity.example.toml](../../identity.example.toml) and [policy.example.toml](../../policy.example.toml) for the exact shapes.
 
+One first edit needs a restart of Nora and of `bridge-projection`: the one that adds the first room while `[dm]` or `[admin]` lists somebody, or that adds a `[units]` entry with it.
+
 With `[identity] backend = "managed"`, manage people, accounts and room grants through the managed services ([configuration](configuration.md#managed-identity-and-access)).
 
 ### 5. Apply a change through the release wrapper
@@ -249,7 +251,7 @@ In `secret.toml` (`[credentials]`):
 
 In `.env`:
 
-- `WHATSAPP_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
+- `WHATSAPP_BRIDGE_ACCOUNT_KEY` (non-empty opaque key)
 
 ### Configuration
 
@@ -301,7 +303,7 @@ In `secret.toml` (`[credentials]`):
 
 In `.env`:
 
-- `INSTAGRAM_BRIDGE_ACCOUNT_KEY` (opaque `[a-z0-9_-]`, not `"default"`)
+- `INSTAGRAM_BRIDGE_ACCOUNT_KEY` (non-empty opaque key)
 - Optional comment-write controls: `INSTAGRAM_COMMENT_WRITES` (default `off`), `INSTAGRAM_COMMENT_DAILY_CAP` (default `10`), `INSTAGRAM_COMMENT_MIN_INTERVAL` (default `90s`), and `INSTAGRAM_*_DOC_ID`.
 
 ### Configuration
