@@ -238,7 +238,9 @@ def test_each_rule_told_in_our_words_is_one_that_the_code_still_has():
     root = Path(config_settings.__file__).parent
     source = "".join(path.read_text("utf-8") for path in (
         root / "config.py", root / "config_models.py", root / "agent/bedrock_models.py"))
-    assert all(set(told) == set(get_args(Language)) and all(told.values()) for _, told in RULES)
+    for _, told in RULES:
+        assert set(told) == set(get_args(Language)) and all(told.values())
+        assert len(set(told.values())) == len(told)  # each in its own language
     source += "llm.model\n  Field required"  # pydantic's own
     assert not [mark for mark, _ in RULES if mark not in source]
 
