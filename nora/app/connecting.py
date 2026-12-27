@@ -23,7 +23,7 @@ from nora.domain.connections import (
     KnownService,
 )
 from nora.domain.credentials import CredentialActor, CredentialError, NoCredentialError
-from nora.infra.sql.connections import Attempt, ConnectionDesk
+from nora.infra.sql.connections import Attempt, ConnectionDesk, InUse
 from nora.infra.sql.credentials import CredentialCustody
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.logging import never_log
@@ -70,8 +70,8 @@ def kept_at_host(
 
 
 class SetAside:
-    """Closes a platform that somebody paused or ended, and opens it once somebody goes on with it
-    or its bridge took what it connects with."""
+    """Closes a platform that somebody paused or ended, and opens it again. Either may be asked
+    for as often as one likes."""
 
     def __init__(self, registry: Any) -> None:
         self._registry = registry
@@ -86,27 +86,29 @@ class SetAside:
         self._registry.set_aside(platform)
         self._opening[platform] = None
 
-    async def open(self, platform: str) -> None:
+    def open(self, platform: str) -> None:
         if platform in self._opening and self._opening[platform] is None:
             self._opening[platform] = asyncio.create_task(self._registry.recover(platform))
 
 
 class Connecting:
     """Runs for as long as Nora does. Without `custody` it only says what stands at the host.
-    `changed` is called after each round."""
+    `changed` is called after each round; `bridges` is what each said of itself: whether it has
+    the host's."""
 
     def __init__(
         self, desk: ConnectionDesk, services: Sequence[KnownService],
         at_host: Callable[[Collection[str]], Mapping[str, str | None]], *,
         custody: CredentialCustody | None = None, trials: Mapping[str, Trial] | None = None,
         changed: Callable[[], Awaitable[None]] | None = None,
-        platforms: SetAside | None = None,
+        platforms: SetAside | None = None, bridges: dict[str, bool] | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._desk, self._at_host, self._sleep = desk, at_host, sleep
         self._services = {service.id: service for service in services}
         self._custody, self._trials, self._changed = custody, trials or {}, changed
         self._platforms = platforms
+        self._bridges = {} if bridges is None else bridges
         self._said: Mapping[str, str | None] | None = None
 
     async def run(self) -> None:
@@ -131,13 +133,31 @@ class Connecting:
                 await self._carry_out(asked, self._custody)
             except Exception as exc:  # noqa: BLE001 — the next one still has its turn
                 log.warning("%s of %s waits (%s)", asked.kind, asked.service, type(exc).__name__)
+        if self._platforms is not None:
+            self._keep_open(self._platforms, await self._desk.in_use())
         if self._changed is not None:
             await self._changed()
+
+    def _keep_open(self, platforms: SetAside, used: Mapping[str, InUse]) -> None:
+        """Open what has a credential, here or at the host, and close what is paused or has none."""
+        # Each round anew: a start forgets it, and a bridge may say later that it has the host's.
+        kept = self._at_host(used)
+        for service in self._services.values():
+            if not (service.connects and service.names_account):
+                continue
+            now = used.get(service.id)
+            if (service.id in kept) if now is None else not now.paused:
+                platforms.open(service.id)
+            else:
+                platforms.close(service.id)
 
     async def _carry_out(self, asked: Attempt, custody: CredentialCustody) -> None:
         service = self._services.get(asked.service)
         name = None if service is None or not service.asks else service.asks[0]
-        if asked.service in (self._said or {}):
+        # One in use here can be paused and ended whatever its bridge says; another beside the
+        # host's would never be used.
+        if asked.service in (self._said or {}) or (
+                asked.kind == GIVE and self._bridges.get(asked.service)):
             await self._desk.refuse_attempt(asked, "at_host")
         elif service is None or not service.connects or name is None:
             await self._desk.refuse_attempt(asked, "not_offered")
@@ -152,12 +172,9 @@ class Connecting:
             refused = (await self._desk.end_connection(asked, name) if asked.kind == END else
                        await self._desk.set_paused(asked, paused=asked.kind == PAUSE))
             await self._told(asked, refused)
-            if refused is not None or self._platforms is None:
-                return
-            if asked.kind in (PAUSE, END):
-                self._platforms.close(service.id)
-            else:  # its bridge may never have heard of the pause, and then takes nothing anew
-                await self._platforms.open(service.id)
+            if refused is None and asked.kind == END:
+                # What it had was given here, until it says otherwise.
+                self._bridges.setdefault(service.id, False)
 
     async def _try(
         self, asked: Attempt, service: KnownService, name: str, custody: CredentialCustody,
@@ -232,16 +249,15 @@ def connecting(
     """The loop over this Nora's own services, with the custody of what was given to her."""
     services = known_services(cfg)
 
+    bridges = {} if keys is None else keys.own.at_host
+
     def _kept(used: Collection[str]) -> dict[str, str | None]:
-        said = {} if keys is None else keys.own.at_host
-        return kept_at_host(services, cfg.credentials, registry, said, used)
+        return kept_at_host(services, cfg.credentials, registry, bridges, used)
 
     if keys is None:
         return Connecting(ConnectionDesk(engine), services, _kept)
-    platforms = SetAside(registry)
-    keys.own.taken = platforms.open
     return Connecting(keys.desk, services, _kept, custody=keys.custody, trials=trials(cfg),
-                      changed=keys.keyring.refresh, platforms=platforms)
+                      changed=keys.keyring.refresh, platforms=SetAside(registry), bridges=bridges)
 
 
 def up_unless_set_aside(engine: Any) -> Callable[[str], Awaitable[bool]]:

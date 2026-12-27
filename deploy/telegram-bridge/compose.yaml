@@ -79,3 +79,5 @@ services:
       telegram-bridge: {condition: service_healthy, required: false}
     environment:
       - TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}
+      # What she knows it by when it asks for its token ([api.services.telegram-bridge]).
+      - NORA_SERVICE_TELEGRAM_BRIDGE=${NORA_SERVICE_TELEGRAM_BRIDGE:-}

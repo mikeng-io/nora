@@ -65,7 +65,8 @@ def test_the_overlay_runs_one_unpublished_bridge_on_the_private_network():
                       ["environment"])
     assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"] == "${TELEGRAM_BRIDGE_ACCOUNT_KEY:-default}"
     assert overlay["services"]["nora"]["environment"] == [
-        "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}"]
+        "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}",
+        "NORA_SERVICE_TELEGRAM_BRIDGE=${NORA_SERVICE_TELEGRAM_BRIDGE:-}"]
 
 
 def _entry():

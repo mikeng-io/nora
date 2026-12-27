@@ -238,8 +238,25 @@ closes an idle connection after 10 s. The Instagram bridge keeps one for
 
 With `[custody]` the [API](../design/system/connections.md) takes the key of a model provider, of search or of maps,
 and Telegram's bot token, tries it and uses it without a restart. Without `[custody]` nothing changes: the host's files
-hold every credential. **A key the host holds always counts first**, so take it out of `secret.toml` for a given
-one to be used. Nora's own passwords and the other processes' keys stay at the host.
+hold every credential. **A key the host holds always counts first**, so take it out there for a given one to be used.
+Nora's own passwords and the other processes' keys stay at the host.
+
+**Where the host's values stand, and how a change is taken up:**
+
+- **On a release host** in `secret.toml` or `.env`. Every change here is taken up by [deploying the stack
+  anew](platforms.md#5-apply-a-change-through-the-release-wrapper), which recreates `nora` and `public-door` with it.
+- **With Compose alone** in `.env`, for Compose reads no `secret.toml` and says nothing of a value that stands only there.
+  This recreates her. Leave the second file out where you run no Telegram; where you do, she loses without it what
+  Telegram's bridge knows her by:
+
+  ```bash
+  docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --force-recreate nora
+  ```
+
+  The public door is not in that file, as it comes with a release. Start your own [`nora
+  public-door`](#the-public-api-door) again.
+
+`docker restart` reads none of these files again.
 
 1. **The master key.** Run it inside `nora`, whose user must own the file. It refuses to replace one that is there.
 
@@ -253,14 +270,13 @@ one to be used. Nora's own passwords and the other processes' keys stay at the h
    key cannot be read or the two do not belong together.
 3. **The door's own database login**, [below](#a-database-login-for-each-process). Until then the door has every
    right on the database, and only the seal keeps it from reading a credential.
-4. **Recreate `nora` and `public-door` together** with `docker compose up -d --force-recreate nora public-door`, or
-   through the [release wrapper](../../deploy/komodo/README.md) on a release host. `docker restart` does not read `.env` or
-   `secret.toml` again.
+4. **Take it up** as above, Nora and the door in one go.
 
-**Telegram's token** is asked for by its bridge, on Nora's private door:
+**Telegram's token** is asked for by its bridge, on Nora's private door. That bridge [runs with Compose alone so
+far](runbook.md#4b-2-telegram-telegram-bridge), not on a release host:
 
 1. Run `nora auth service`. Put the credential into `.env` as `TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL`, and the recogniser
-   into `secret.toml` as `NORA_SERVICE_TELEGRAM_BRIDGE`.
+   as `NORA_SERVICE_TELEGRAM_BRIDGE`.
 2. In `.env` set `TELEGRAM_BRIDGE_CONNECTION_URL=http://nora:9110` and leave `TELEGRAM_BOT_TOKEN` empty.
 3. In `config.toml`:
 
@@ -275,7 +291,11 @@ one to be used. Nora's own passwords and the other processes' keys stay at the h
    recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
    ```
 
-4. Recreate `nora`, `public-door` and `telegram-bridge`.
+4. Recreate both:
+
+   ```bash
+   docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --force-recreate nora telegram-bridge
+   ```
 
 Without `private_host` the bridge cannot reach Nora. It then waits, looks healthy, and warns in its log that Nora does not
 say how the connection stands. **`private_host` opens the door for more than the bridge:** every container on a network of
@@ -285,14 +305,19 @@ registered service's credential ([exposure](exposure.md)).
 
 **The way back.** What was given stays sealed in the database and is not copied to the host.
 
-1. Put each key back into `secret.toml`, and Telegram's token into `.env`. From the next start the host's is used.
-2. Take `[custody]` and all of `[api.services.telegram-bridge]` out of `config.toml`. Do this before going back to an earlier
-   release: it refuses both and does not start.
-3. Recreate `nora`, `public-door` and `telegram-bridge`. The bridge goes on with the given token until it is recreated.
+1. Put each key back where the host's values stand, and Telegram's token into `.env`.
+2. Take `[custody]` and all of `[api.services.telegram-bridge]` out of `config.toml`, and `private_host` too unless the
+   wake gate or the call host needs it. Do this before going back to an earlier release: it refuses the first two and does
+   not start.
+3. Take it up as above, and with Telegram by the command that recreates both. The bridge goes on with the given token
+   until it is recreated.
+
+With `[custody]` still on, a token that is back in `.env` is the one the bridge uses. Nora then takes no other for it,
+and what was given can still be paused or disconnected.
 
 **Another master key.** Write it beside the present one, name it as `master_key_file` with its `public_key`, name
-the present one as `former_key_file`, and recreate both. Nora locks every credential anew as she starts and logs how
-many. Then take `former_key_file` out, recreate both, and delete the old file.
+the present one as `former_key_file`, and take it up as above. Nora locks every credential anew as she starts and logs how
+many. Then take `former_key_file` out, take that up too, and delete the old file.
 
 ## A database login for each process
 
@@ -303,8 +328,18 @@ instead, which reads and writes rows and cannot change the schema. Only the door
 docker exec nora uv run --no-sync python -m nora auth database-logins
 ```
 
-It prints an address for each process once: put the lines under `[credentials]` in `secret.toml`, or in `.env`. A
-process whose line is there uses it once it is recreated; the others stay as they are. Going back is taking the line out.
+It prints an address for each process once. Put the lines into `.env`; on a release host they may stand under
+`[credentials]` in `secret.toml` instead. A process whose line is there uses it once it is recreated; the others stay as they are.
+Going back is taking the line out.
+
+- **On a release host** deploy the stack anew.
+- **With Compose alone** name the processes whose lines you put in. `nora` and `telegram-bridge` take [both
+  files](#credentials-given-while-she-runs), the rest one:
+
+  ```bash
+  docker compose up -d --force-recreate presence analytics
+  ```
+
 `--renew` makes new passwords for all of them. Both need the owner's address: once `nora` has a login of its own, add
 `-e DATABASE_URL=<the owner's address>` after `exec`.
 

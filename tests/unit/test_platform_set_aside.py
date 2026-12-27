@@ -44,8 +44,8 @@ async def test_one_that_was_paused_is_no_fault_and_opens_again(aiohttp_client) -
     back = TestServer(_SET_UP.part(bridge_services(_RECOGNISER)), port=port)
     await back.start_server()
     try:
-        await platforms.open("telegram")
-        await platforms.open("telegram")  # a second telling starts nothing more
+        platforms.open("telegram")
+        platforms.open("telegram")  # a second telling starts nothing more
         async with asyncio.timeout(10):
             await registry.wait_live("telegram")
         assert registry.state_of("telegram") == "live"
@@ -60,7 +60,7 @@ async def test_one_that_was_never_paused_is_left_to_whoever_looks_after_it(aioht
         registry = await _registry(server)
         platforms = SetAside(registry)
         platforms.close("telegram")
-        await platforms.open("telegram")
+        platforms.open("telegram")
         assert platforms._opening == {}
     finally:
         await server.close()

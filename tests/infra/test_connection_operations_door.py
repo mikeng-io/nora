@@ -337,7 +337,12 @@ class Platforms:
 
     def __init__(self) -> None:
         self.adapters, self.live = {"telegram": object()}, True
+        self.identities: dict[str, Any] = {}
         self.answers = asyncio.Event()
+
+    @property
+    def states(self) -> dict[str, str]:
+        return {"telegram": "live" if self.live else "not_set_up"}
 
     def is_live(self, _platform: str) -> bool:
         return self.live
@@ -505,6 +510,8 @@ async def test_a_login_that_puts_itself_in_the_catalog_settles_no_connection(
         ):
             with pytest.raises(DBAPIError) as refused:
                 async with engine.begin() as conn:
+                    await conn.execute(sa.text(
+                        "SET LOCAL search_path = pg_temp, pg_catalog, public"))
                     await conn.execute(sa.text(
                         "CREATE TEMP TABLE pg_class (oid oid, relowner oid) ON COMMIT DROP"))
                     await conn.execute(sa.text(

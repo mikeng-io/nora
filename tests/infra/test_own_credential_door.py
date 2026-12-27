@@ -19,7 +19,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.app.api import build_private_door
-from nora.app.connecting import kept_at_host, up_unless_set_aside
+from nora.app.connecting import SetAside, kept_at_host, up_unless_set_aside
 from nora.app.connection_trials import Tried, _telegram
 from nora.app.own_credential_api import OwnCredentials, own_credentials_route
 from nora.domain.api import ContractName, ServiceRegistration
@@ -42,6 +42,7 @@ from tests.infra.test_connection_operations_door import (
     OTHER,
     VALUE,
     Nora,
+    Platforms,
     logins,  # noqa: F401 — the fixture
     nora,  # noqa: F401 — the fixture
 )
@@ -250,19 +251,80 @@ def test_where_one_could_be_given_here_it_is_the_hosts_by_word_or_while_it_is_li
     assert ("telegram" in found) is kept
 
 
+def _with_its_platform(nora: Nora, private: Private) -> Platforms:  # noqa: F811
+    """The main process as it is put together, over a platform whose bridge answers."""
+    [telegram] = [s for s in nora.connections.services if s.id == "telegram"]
+    platforms = Platforms()
+    platforms.answers.set()
+    nora.main._bridges, nora.main._platforms = private.own.at_host, SetAside(platforms)
+    nora.main._at_host = lambda used: kept_at_host(
+        [replace(telegram, enabled=True)], {}, platforms, private.own.at_host, used)
+    return platforms
+
+
+async def _a_turn(nora: Nora) -> None:  # noqa: F811
+    await nora.main.once()
+    for _ in range(3):
+        await asyncio.sleep(0)
+
+
+async def test_with_the_hosts_token_back_a_disconnect_leaves_the_platform_open(
+    nora: Nora, private: Private,  # noqa: F811
+) -> None:
+    await nora.connect_telegram()
+    platforms = _with_its_platform(nora, private)
+    await private.door().ask("host")
+    given = await nora.give("telegram", OTHER)
+    assert await nora.done(given) == ("rejected", "at_host")
+    assert OTHER not in nora.tried
+    assert await nora.done(await nora.ask("disconnect", "telegram")) == ("complete", None)
+    await _a_turn(nora)
+    shown = await nora.shown("telegram")
+    assert (platforms.live, shown["at_host"], shown["offers"]) == (True, True, [])
+
+
+async def test_a_bridge_that_says_later_that_it_has_the_hosts_is_open_again(
+    nora: Nora, private: Private,  # noqa: F811
+) -> None:
+    await nora.connect_telegram()
+    platforms = _with_its_platform(nora, private)
+    # It has said nothing yet: then what it had was given here, and is gone.
+    assert await nora.done(await nora.ask("disconnect", "telegram")) == ("complete", None)
+    await _a_turn(nora)
+    assert (platforms.live, (await nora.shown("telegram"))["state"]) == (False, "not_set_up")
+    await private.door().ask("host")
+    await _a_turn(nora)
+    assert (platforms.live, (await nora.shown("telegram"))["at_host"]) == (True, True)
+
+
+async def test_a_pause_holds_also_where_the_bridge_has_the_hosts_and_after_a_start(
+    nora: Nora, private: Private,  # noqa: F811
+) -> None:
+    await nora.connect_telegram()
+    _with_its_platform(nora, private)
+    await private.door().ask("host")
+    assert await nora.done(await nora.ask("pause_connection", "telegram")) == ("complete", None)
+    platforms = _with_its_platform(nora, private)  # a start finds the bridge live
+    await _a_turn(nora)
+    assert (platforms.live, (await nora.shown("telegram"))["state"]) == (False, "paused")
+    assert await nora.done(await nora.ask("resume_connection", "telegram")) == ("complete", None)
+    await _a_turn(nora)
+    assert platforms.live is True
+
+
 async def test_a_bridge_cannot_take_the_one_in_use_out_of_reach(
     nora: Nora, private: Private,  # noqa: F811
 ) -> None:
     await nora.connect_telegram()
-    [telegram] = [s for s in nora.connections.services if s.id == "telegram"]
-    registry = SimpleNamespace(states={"telegram": "live"}, identities={})
-    nora.main._at_host = lambda used: kept_at_host(
-        [replace(telegram, enabled=True)], {}, registry, private.own.at_host, used)
+    platforms = _with_its_platform(nora, private)
     assert (await private.door().ask("host")).value is None
     await nora.main.once()
     shown = await nora.shown("telegram")
     assert (shown["at_host"], shown["offers"]) == (False, ["replace", "pause", "disconnect"])
     assert await nora.done(await nora.ask("pause_connection", "telegram")) == ("complete", None)
+    assert platforms.live is False
+    assert await nora.done(await nora.ask("disconnect", "telegram")) == ("complete", None)
+    assert not await nora.sql("SELECT 1 FROM credential")
 
 
 async def test_a_token_that_does_not_open_is_tried_once_however_often_its_bridge_asks(

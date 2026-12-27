@@ -5,7 +5,6 @@ connection it is registered for, and of no other."""
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -55,14 +54,12 @@ class OwnCredentialItem(BaseModel):
 
 
 class OwnCredentials:
-    """Hands each service its own, and keeps who said that the host gave it one. `taken` is told
-    when a new one was handed over."""
+    """Hands each service its own, and keeps who said that the host gave it one."""
 
     def __init__(self, custody: CredentialCustody, desk: ConnectionDesk) -> None:
         self._custody, self._desk = custody, desk
         #: By connection: whether its process runs with the host's.
         self.at_host: dict[str, bool] = {}
-        self.taken: Callable[[str], Awaitable[None]] | None = None
         #: By connection: the version that does not open, which is not tried again.
         self._broken: dict[str, str] = {}
 
@@ -90,8 +87,6 @@ class OwnCredentials:
             self._broken[connection] = now.version
             return None
         never_log(opened.value.reveal())
-        if self.taken is not None:
-            await self.taken(connection)
         return OwnCredentialItem(id=connection, state="given", version=opened.version,
                                  value=opened.value.reveal())
 
