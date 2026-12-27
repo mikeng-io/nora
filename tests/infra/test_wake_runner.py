@@ -569,7 +569,7 @@ async def test_the_same_waiting_changes_give_the_same_input(scenario):
     assert prompts[0] == prompts[1] == prompts[2]
 
 
-async def test_the_unit_tools_search_other_rooms_and_mark_direct_claims(scenario):
+async def test_the_unit_tools_search_other_rooms_and_never_a_private_chat(scenario):
     await _stored_message(scenario, "local-observation", "Observed this room.")
     await _stored_message(scenario, "other-observation", "Cedar fixture meeting.",
                           room=OTHER_ROOM, person=OTHER)
@@ -587,7 +587,7 @@ async def test_the_unit_tools_search_other_rooms_and_mark_direct_claims(scenario
     transcript = json.dumps(model.seen[-1])
     assert "Cedar fixture meeting" in transcript
     assert OTHER in transcript
-    assert "From a private conversation" in transcript
+    assert '"text": "direct-conclusion"' not in transcript
     assert "Private fixture conversation." not in transcript
 
 

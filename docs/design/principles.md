@@ -59,8 +59,9 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 
 ## One check
 
-Every record carries its **sources**, written when the record is made. Every search, call,
-note, page and message asks one question before anything is shown:
+Every record's **sources** can be told from it: the room it was written in, every room it was made
+from, or the unit it was given to. Every search, call, note, page and message asks one question
+before anything is shown:
 
 > Is everybody here among the people of each source?
 

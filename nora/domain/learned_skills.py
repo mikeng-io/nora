@@ -13,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from nora.domain.lineage import LiveRoom
+
 #: One name rule for authored and learned skills: lowercase words and single hyphens, which
 #: excludes paths, URLs and inline sources.
 NAME_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
@@ -27,11 +29,12 @@ def valid_name(name: object) -> bool:
 
 @dataclass(frozen=True)
 class SkillScope:
-    """The pass a catalogue serves: its unit and the room it runs in."""
+    """The pass a catalogue serves: its unit, the room it runs in, and who is there if known."""
 
     unit: str
     platform: str
     conversation_id: str
+    live: LiveRoom | None = None
 
 
 @dataclass(frozen=True)

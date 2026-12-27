@@ -60,8 +60,10 @@ class RetrievalScope:
     social_off: frozenset[str]
     as_of: datetime | None
     room_keys: Mapping[str, str]
+    #: References of every room whose people all of the readers are among: what may be used here.
     search_rooms: frozenset[str] | None = None
-    search_dm_rooms: frozenset[str] = frozenset()
+    search_dm_rooms: frozenset[str] = frozenset()  # of every private chat, whoever holds it
+    unit_present: bool = False  # everybody present is known and in the unit
     whole_unit: bool = False
     document_rooms: frozenset[str] = frozenset()
     play_audience: frozenset[str] | None = None

@@ -125,7 +125,7 @@ def test_an_event_with_a_computed_lineage_renders_where_its_evidence_may_and_not
     on` every event has an empty one, which renders only in its origin room. A
     computed lineage is the real predicate's input: it passes in the room the
     evidence was said in and fails in an unrelated one."""
-    from nora.agent.lineage import LineagePolicy, visible_sections
+    from nora.agent.lineage import LineagePolicy, section_permits
     from nora.policy import Conversation
 
     def room(cid: str, persons: tuple[str, ...]) -> Conversation:
@@ -147,11 +147,11 @@ def test_an_event_with_a_computed_lineage_renders_where_its_evidence_may_and_not
     )
     here = policy.render_room(platform="signal", conversation_id="ga")
     there = policy.render_room(platform="signal", conversation_id="gb")
-    assert visible_sections(lineage, ("what",), here, origin="signal:ga") == {"what": True}
-    assert visible_sections(lineage, ("what",), there, origin="signal:ga") == {"what": False}
+    assert section_permits(lineage.section("what"), here, origin="signal:ga")
+    assert not section_permits(lineage.section("what"), there, origin="signal:ga")
     # Unwritten: nothing distinguishes it from any other,
     # and the room that holds it is the only one that may show it.
-    assert visible_sections(Lineage(), ("what",), there, origin="signal:ga") == {"what": False}
+    assert not section_permits((), there, origin="signal:ga")
 
 
 # -- citations, held to what was shown --------------------------------------

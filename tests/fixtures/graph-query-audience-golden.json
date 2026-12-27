@@ -165,25 +165,11 @@
     ]
   },
   "shared-room": {
-    "status": "ok",
+    "status": "nothing_found",
     "limits": [],
     "cause": null,
-    "new_count": 1,
-    "rows": [
-      {
-        "id": "generated-dm-claim",
-        "kind": "claim",
-        "basis": "inferred",
-        "state": "live",
-        "distance": 0,
-        "already_shown": false,
-        "edges": [],
-        "evidence": [],
-        "content": {
-          "text": "generated-dm-claim"
-        }
-      }
-    ]
+    "new_count": 0,
+    "rows": []
   },
   "social-opt-out": {
     "status": "ok",

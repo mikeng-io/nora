@@ -1,5 +1,32 @@
 # Changelog
 
+## [8.0.49](https://github.com/mikeng-io/nora/compare/v8.0.48...v8.0.49) (2026-12-27)
+
+
+### Features
+
+* **settings:** hold the declared settings in the database when config.toml says so ([f1f2ace](https://github.com/mikeng-io/nora/commit/f1f2ace1c8dc4faa3ae66222f917c45eda9bdeea))
+
+
+### Bug Fixes
+
+* **settings:** let a host that keeps its settings in the database be released and changed ([22639e6](https://github.com/mikeng-io/nora/commit/22639e680579ef5c7ba3e0ee3543b1ff95c73382))
+* **settings:** refuse at the release check and at the change what the next start would ([0f3dd2a](https://github.com/mikeng-io/nora/commit/0f3dd2aca3e93713dca3e5502f48af9ad879f251))
+
+## [8.0.48](https://github.com/mikeng-io/nora/compare/v8.0.47...v8.0.48) (2026-12-27)
+
+
+### Features
+
+* **identity:** bring policy.toml's rooms into the tables and tell where the two differ ([0c3d202](https://github.com/mikeng-io/nora/commit/0c3d2028388569858a5c34c188e556392d0463a9))
+* **identity:** give groups, servers and rooms tables of their own ([3097fb8](https://github.com/mikeng-io/nora/commit/3097fb826231d18585cf372208cddfeae52facae))
+
+
+### Bug Fixes
+
+* **identity:** keep the music channel, every move and every removal right in the registry's rows ([64d3ad0](https://github.com/mikeng-io/nora/commit/64d3ad0390a046fca15e5fae3b6b812bf1937521))
+* **identity:** let no name a platform gives block a change of the registry ([aa45c97](https://github.com/mikeng-io/nora/commit/aa45c972f41b47653e059262f78e4049952057d0))
+
 ## [8.0.47](https://github.com/mikeng-io/nora/compare/v8.0.46...v8.0.47) (2026-12-27)
 
 

@@ -15,7 +15,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.agent.lineage import (
-    derived_view,
     entry_permits,
     section_permits,
 )
@@ -251,45 +250,6 @@ async def test_the_working_set_ages_against_the_clock_the_read_was_given():
                for e in fresh.entries)
     stale = await read(timedelta(hours=49))
     assert not any("an option" in e.subject for e in stale.entries)
-
-
-# Backfilled rows, as `0073_lineage` writes them for a room's own data.
-NOTE_A = _note("0191f2c4-0000-7000-8000-0000000000a1", "raised here", "a",
-               Lineage.of({ROW: [message("signal:a")]}))
-NOTE_B = _note("0191f2c4-0000-7000-8000-0000000000a2", "raised in the smaller room", "b",
-               Lineage.of({ROW: [message("discord:b")]}))
-NOTE_A_LEGACY = _note("0191f2c4-0000-7000-8000-0000000000a3", "legacy revision", "a",
-                      Lineage.of({ROW: [message("signal:a"), unresolved("a")]}))
-
-
-def test_a_note_is_withheld_in_a_wider_room_and_the_rest_are_visible():
-    """B's people are a subset of A's. A note resting on B is refused in A (it
-    holds p3, who was not there); one resting on A is shown in B; one with an
-    unresolved citation stays in A."""
-    in_b = derived_view(notes=(NOTE_A, NOTE_B, NOTE_A_LEGACY), standing=None,
-                        target=_in(B, live=LIVE_OK))
-    assert [n.title for n in in_b.notes] == ["raised here", "raised in the smaller room"]
-    assert dict(in_b.withheld) == {"notes": 1}
-    # Block assembly reads no live roster today: the note from A is withheld.
-    unread = derived_view(notes=(NOTE_A, NOTE_B), standing=None,
-                          target=_in(B))
-    assert [n.title for n in unread.notes] == ["raised in the smaller room"]
-    in_a = derived_view(notes=(NOTE_A, NOTE_B, NOTE_A_LEGACY), standing=None, target=_in(A))
-    assert [n.title for n in in_a.notes] == ["raised here", "legacy revision"]
-
-
-@pytest.mark.parametrize("withheld", [LineageEntry(kind="presence", subject="p1"), unresolved("c")])
-def test_a_failing_section_is_withheld_independently(withheld):
-    standing = replace(_standing("b"), lineage=Lineage.of({
-        BODY: [message("discord:b")], WORKING_SET: [message("discord:b"), unresolved("b")],
-    }))
-    view = derived_view(notes=(), standing=standing, target=_in(B))
-    assert (view.standing, view.standing_working_set) == (True, True)
-    split = replace(standing, lineage=Lineage.of({
-        BODY: [message("discord:b")], WORKING_SET: [withheld],
-    }))
-    split_view = derived_view(notes=(), standing=split, target=_in(B))
-    assert (split_view.standing, split_view.standing_working_set) == (True, False)
 
 
 def test_a_rows_origin_may_be_a_room_key_or_a_bare_id():
