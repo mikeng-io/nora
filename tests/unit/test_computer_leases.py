@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 
 from nora.domain.computer_leases import ComputerLeases
+from tests.fakes import SkippedTime
 
 
 async def _try(leases: ComputerLeases, key: str):
@@ -38,12 +39,14 @@ async def test_a_background_caller_defers_while_a_live_one_waits():
 
 
 async def test_a_live_caller_waits_then_is_refused():
-    leases = ComputerLeases(live_wait_seconds=0.05)
-    held = await leases.acquire("k", live=True)
-    assert await leases.acquire("k", live=True) is None
-    leases.release(held)
-    again = await leases.acquire("k", live=True)
-    assert again is not None and again.waited_ms < 50
+    with SkippedTime() as time_:
+        leases = ComputerLeases(live_wait_seconds=10, monotonic=lambda: time_.t)
+        held = await leases.acquire("k", live=True)
+        assert await leases.acquire("k", live=True) is None
+        assert time_.passed == 10
+        leases.release(held)
+        again = await leases.acquire("k", live=True)
+    assert again is not None and again.waited_ms == 0
 
 
 async def test_a_live_caller_gets_the_key_when_it_frees_within_the_bound():

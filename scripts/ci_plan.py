@@ -40,7 +40,7 @@ JOBS = (
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 # What each real-service job runs, beyond its own tests. A pull request starts the job
-# only for these; every master push starts them all, but for `ory-journey`.
+# only for these; a master push of code starts them, but for `ory-journey`.
 _ORY_PATHS = (
     "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
     "nora/infra/sql/otp.py", "nora/persons.py", "nora/platform/signal/consent.py",

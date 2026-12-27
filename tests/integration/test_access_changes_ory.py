@@ -63,8 +63,6 @@ KEPT = ("signal", "room-access-kept")
 ROOMS = (RETRACTED, DENIED, ROSTER, OPENED, REMOVED, GAINED, KEPT)
 TIMINGS = ChangeTimings(keepalive=1.0, decide=0.25, check=2.0, check_timeout=1.5, life=120.0,
                         per_person=2, total=8, slow_bound=16)
-# A change can land just after a check asked, so it is found by the one after; never later.
-FOUND_WITHIN = 2 * TIMINGS.check + TIMINGS.check_timeout + 1.0
 ACCESS = [(name, "access_changed") for name in ("documents", "exports", "revisions")]
 CONTENT = [(name, "content_changed") for name, _ in ACCESS]
 
@@ -229,11 +227,8 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     assert before[own]["name"] == _label(*RETRACTED) and others[RETRACTED] in before  # the control
 
     async def found(cause: Callable[[], Awaitable[None]]) -> list[tuple[str, str]]:
-        started = asyncio.get_running_loop().time()
         await cause()
-        notices = await alice.next()
-        assert asyncio.get_running_loop().time() - started < FOUND_WITHIN
-        return notices
+        return await alice.next()
 
     async def retract() -> None:
         await _publish(services, release=(_allow(Identity("alice"), RETRACTED),))

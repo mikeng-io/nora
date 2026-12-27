@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -11,7 +12,7 @@ from pydantic import ValidationError
 
 from nora.app.composition_lesson_check import independent_judge_model
 from nora.app.startup import StartupError as StartupError
-from nora.config import Config
+from nora.config import Config, drop_removed_keys
 from nora.config import ConfigError as ConfigError
 from nora.persons import PersonsError as PersonsError
 from nora.persons import load_persons
@@ -84,6 +85,8 @@ def _config_paths(exc: ValidationError, tree: dict[str, Any], base: Path) -> lis
 
 def validate_config(tree: dict[str, Any], *, base: Path) -> _SchemaConfig:
     """Run the schema and path resolution used by the production config loader."""
+    tree = deepcopy(tree)
+    drop_removed_keys(tree)
     try:
         return _SchemaConfig.model_validate(tree, context={"base": base})
     except ValidationError as exc:

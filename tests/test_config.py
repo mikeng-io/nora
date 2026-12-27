@@ -472,7 +472,6 @@ def test_the_instagram_summons_ships_off_in_dry_run_and_is_live_in_the_example(t
     summons = cfg.social.instagram.summons
     assert summons.enabled is False
     assert summons.mode == "dry_run"
-    assert summons.poll_seconds is None  # deprecated, read by nothing
     assert summons.max_age_minutes == 60.0
     assert summons.handle == "noraexample"
 
@@ -495,18 +494,6 @@ def _in_section(text: str, header: str, old: str, new: str) -> str:
     assert sep, f"no {header} in the example"
     assert old in tail, f"{old!r} not under {header}"
     return head + sep + tail.replace(old, new, 1)
-
-
-def test_the_deprecated_summons_poll_interval_is_still_accepted(toml_path):
-    """The live config.toml sets `poll_seconds = 120` (the retired poller's
-    interval) and the model forbids unknown keys: it must still load, and
-    nothing reads it. Deleting the field would make that config fail to start."""
-    text = _in_section(
-        toml_path.read_text(), "[social.instagram.summons]",
-        "enabled = false\n", "enabled = false\npoll_seconds = 120\n",
-    )
-    toml_path.write_text(text)
-    assert load(toml_path).social.instagram.summons.poll_seconds == 120
 
 
 def test_a_shortener_section_is_refused(toml_path):
@@ -907,8 +894,6 @@ def test_a_config_written_before_the_dreamer_section_existed_still_loads(toml_pa
     assert cfg.dreamer_max_tokens() == cfg.llm.max_tokens
     assert set(cfg.dreamer.budgets) == set()
     assert cfg.dreamer.budget_for("note-curation") == DreamBudgetConfig()
-    assert cfg.dreamer.max_unit_hold_seconds is None
-    assert cfg._dream_unit_hold_known_minimum() == 725.0
 
 
 def test_two_configs_do_not_share_one_defaulted_dreamer_section(tmp_path, monkeypatch):
@@ -1076,66 +1061,6 @@ def test_an_unknown_standing_key_is_a_startup_failure(toml_path):
         load(toml_path)
 
 
-def _uncomment_and_set(text: str, key: str, value: str) -> str:
-    """Turn a commented-out `# key = ...` template line into an active
-    `key = value` line, and ASSERT the edit landed — `_set_key`'s own reason,
-    one step earlier. `[dreamer] max_unit_hold_seconds` ships COMMENTED OUT (a fixed
-    literal would go stale against the deployment's own numbers), so a test that
-    wants an EXPLICIT override has to uncomment it first — `_set_key`'s `^key = .*$`
-    regex does not match a line starting with `# `."""
-    new, n = re.subn(
-        rf"(?m)^# ?{re.escape(key)} = .*$", f"{key} = {value}", text,
-    )
-    assert n == 1, f"commented {key} not found exactly once ({n} matches)"
-    return new
-
-
-def test_the_dream_unit_hold_refuses_an_explicit_budget_the_timeouts_do_not_fit(
-    toml_path,
-):
-    """`[dreamer] max_unit_hold_seconds`, EXPLICITLY SET, must PROVABLY
-    exceed the known-bounded minimum — the model budget, both store bounds, and
-    the media join's own bound — the same shape `[standing]
-    max_slot_hold_seconds` checks one tier over.
-
-    Set one second UNDER the real minimum, DERIVED from `Config.
-    _dream_unit_hold_known_minimum` rather than a literal, so this stays a
-    real probe of the formula rather than of whatever number was typed the
-    day it was written."""
-    known_minimum = load(toml_path)._dream_unit_hold_known_minimum()
-    text = _uncomment_and_set(
-        toml_path.read_text(), "max_unit_hold_seconds", f"{known_minimum - 1:g}",
-    )
-    toml_path.write_text(text)
-    with pytest.raises(ConfigError, match="max_unit_hold_seconds"):
-        load(toml_path)
-
-
-def test_the_dream_unit_hold_check_fires_even_while_the_dreamer_is_off(toml_path):
-    """**Not gated on `[dreamer] enabled`** — `[standing]`'s own sibling check
-    deliberately matches: a number that lies about the deployment is wrong on
-    the page whether or not the loop is running, and the moment `enabled`
-    flips to `true` is the worst one to discover an impossible budget."""
-    toml_path.write_text(
-        _uncomment_and_set(toml_path.read_text(), "max_unit_hold_seconds", "1.0"))
-    with pytest.raises(ConfigError, match="max_unit_hold_seconds"):
-        load(toml_path)
-
-
-def test_an_explicit_dream_unit_hold_above_the_minimum_is_accepted(toml_path):
-    """The POSITIVE control for an explicit override: a value comfortably
-    above the known minimum still loads (the check is `<=`, not a refusal of
-    every explicit value)."""
-    known_minimum = load(toml_path)._dream_unit_hold_known_minimum()
-    text = _uncomment_and_set(
-        toml_path.read_text(), "max_unit_hold_seconds", f"{known_minimum + 1:g}",
-    )
-    toml_path.write_text(text)
-    cfg = load(toml_path)
-    assert cfg.dreamer.max_unit_hold_seconds == known_minimum + 1
-    assert cfg.dreamer_max_unit_hold_seconds() == known_minimum + 1
-
-
 def test_the_dreamer_carries_its_own_reasoning_effort(toml_path):
     """The key is the Dreamer's rather than one level up.
 
@@ -1291,12 +1216,9 @@ def test_no_sidecars_loads_and_fails_closed(toml_path):
 def test_cognition_ships_with_20s_starting_values(toml_path):
     """`quiet_seconds` (settled) is 1800 by operator decision."""
     c = load(toml_path).cognition
-    assert (c.quiet_seconds, c.cue_quiet_seconds, c.rollup_delay_seconds,
-            c.batch_max, c.max_age_seconds, c.cooldown_seconds,
-            c.max_concurrent_sessions, c.reply_quiet_seconds) == (
-        1800, 120, 60, 80, 3600, 300, 2, 600,
-    )
-    assert c.time_floors == ["07:00", "00:00"] and c.timezone == "Asia/Hong_Kong"
+    assert (c.quiet_seconds, c.cue_quiet_seconds, c.batch_max, c.max_age_seconds,
+            c.cooldown_seconds, c.max_concurrent_sessions) == (1800, 120, 80, 3600, 300, 2)
+    assert c.timezone == "Asia/Hong_Kong"
 
 
 def test_cognition_config_bare_default_is_1800():
@@ -1332,13 +1254,8 @@ def test_the_retired_cognition_keys_refuse_to_load(toml_path):
             load(toml_path)
 
 
-def test_a_floor_that_is_not_hh_mm_or_an_unknown_zone_refuses_to_start(toml_path):
-    text = toml_path.read_text()
-    toml_path.write_text(_set_key(text, "time_floors", '["7am"]'))
-    with pytest.raises(ConfigError):
-        load(toml_path)
-    toml_path.write_text(text.replace('timezone = "Asia/Hong_Kong"\nfloor_grace_seconds',
-                                      'timezone = "Mars/Olympus"\nfloor_grace_seconds'))
+def test_an_unknown_zone_refuses_to_start(toml_path):
+    toml_path.write_text(_set_key(toml_path.read_text(), "timezone", '"Mars/Olympus"'))
     with pytest.raises(ConfigError):
         load(toml_path)
 
@@ -1353,10 +1270,7 @@ def _write(path, text):
 
 def test_the_failure_backoff_and_grounding_keys_load_with_their_documented_defaults(toml_path):
     for c in (load(toml_path).cognition, CognitionConfig()):     # the template AND the bare default
-        assert (c.backoff_max_seconds, c.max_consecutive_failures) == (21600.0, 5)
-        assert (c.record_chars, c.message_chars, c.register_lines) == (40000, 400, 40)
-        # window unknown: no overflow is ever proven to be the agenda's
-        assert (c.model_window_tokens, c.overflow_window_fraction) == (None, 0.8)
+        assert (c.backoff_max_seconds, c.record_chars) == (21600.0, 40000)
 
 
 #: The tag turn's own loop bounds on the live deployment: `[llm.limits]` turns /
@@ -1481,14 +1395,6 @@ def test_the_template_pins_the_budget_blocks_it_declares(toml_path):
         assert (budget.output_tokens, budget.timeout_seconds) == (
             COGNITION_OUTPUT_TOKENS, COGNITION_TIMEOUT_SECONDS,
         )
-
-
-def test_the_dream_unit_hold_ships_unset_and_derives_a_default(toml_path):
-    """`[dreamer] max_unit_hold_seconds` ships commented out: the value
-    is derived from this config's own numbers, always above the known minimum."""
-    cfg = load(toml_path)
-    assert cfg.dreamer.max_unit_hold_seconds is None
-    assert cfg.dreamer_max_unit_hold_seconds() > cfg._dream_unit_hold_known_minimum()
 
 
 # --------------------------------------------------------- [subagent]

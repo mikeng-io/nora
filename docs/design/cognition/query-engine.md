@@ -59,9 +59,8 @@ chooses or widens its authority.
   the row rests on is recorded in full, platform and id, and known in the unit.
 - Member never lets a row out of a direct room: what a direct room contributed
   reaches its holder alone, while they are allowed `direct`
-  ([direct messages](../identity/direct-messages.md#ownership)), though the
-  audience authority may show the model a claim citing it
-  ([boundaries](boundaries.md#scope)). A row drawn from the viewer's direct rooms
+  ([direct messages](../identity/direct-messages.md#ownership)), as it does under the
+  audience authority. A row drawn from the viewer's direct rooms
   and any room that is not one of them is not shown.
 - A row drawn from several rooms is shown to a member who may view every one of
   them: each part of its evidence was said to that member already
@@ -167,8 +166,8 @@ revisions or sources unrelated to the request.
   history, and is unavailable where a version or its index is missing.
 - **The audience is recorded state.** What disclosure is decided through, a
   room's settings, its roster as seen and the location-sharing circles, is
-  recorded with system time like any other row. A past-time read decides
-  disclosure through the audience in effect at τ; where no audience is
+  recorded with system time like any other row. A past-time read, which replays a pass and
+  is shown to nobody, decides disclosure through the audience in effect at τ; where no audience is
   recorded at or before τ that input is unavailable, never approximated by the
   current one.
 

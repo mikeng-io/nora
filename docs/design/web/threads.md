@@ -194,7 +194,7 @@ engine owns that rule. A thread adds these:
 |---|---|---|
 | **pick** | whoever the offer is put to | answers it ([cards](cards.md#offers)) |
 | **stop** | the one person the intention is owed to, or the person an [alert](../agenda/README.md#delivery-triggers) is about, whoever asked for it | ends it: its deliveries are withdrawn and its watches end when the act is recorded, and the intention ends dropped with that act as its witness |
-| **ask to change** | anyone allowed to speak in the matter's room | a message to Nora about this thread; she revises the intention, citing it, and it [stays in its room](../cognition/boundaries.md#scope) |
+| **ask to change** | anyone among the people of the matter's room who may speak in it | a message to Nora about this thread; she revises the intention, citing it, and it [stays in its room](../cognition/boundaries.md#scope) |
 | **dispute**, **forget** | as [claims](../cognition/claims.md#disputes-deletion-and-decay) rules | the claim is hidden or marked at once |
 
 Stopping needs no judgement, so code does it: a person need not wait for a model

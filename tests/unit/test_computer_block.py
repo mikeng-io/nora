@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import re
-import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -33,6 +32,7 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeSandboxRuntime,
 )
+from tests.fakes import SkippedTime
 
 NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
 ROOM = "g-block"
@@ -337,9 +337,9 @@ async def test_a_slow_machine_does_not_delay_the_block_past_its_budget():
         caps=ComputerContextCaps(read_timeout_seconds=0.2), clock=lambda: NOW,
         metrics=metrics,
     )
-    started = time.monotonic()
-    view = await reader.read(platform="signal", conversation_id=ROOM)
-    assert time.monotonic() - started < 10
+    with SkippedTime() as time_:
+        view = await reader.read(platform="signal", conversation_id=ROOM)
+    assert time_.passed == 0.2
     block = render_computer(view)
     assert block is not None
     assert "scrape prices" in block.body.text  # the database half still renders

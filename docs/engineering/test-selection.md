@@ -6,7 +6,7 @@ owns: []
 
 # Test selection
 
-Five hosted runs cover a change. Each judges its own result; the CI
+Five hosted runs cover a change, and a sixth looks for unreliable tests. Each judges its own result; the CI
 workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required to merge
 ([Merge rules](../operations/github.md#merge-rules)).
 
@@ -15,6 +15,7 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 | **CI** automatic baseline | every PR and master push | on a PR, static checks and component jobs by changed path; on a master push, every job except `graph-reader-pins`, `codeql-python` and `ory-journey`, whose files Complete runs, and on the commit of a release only the text checks; both with the fast backend baseline below | its component is not selected |
 | **Affected** | a non-draft PR, on open, push, reopen or ready | the tests the PR's diff affects, sharded; ALL when a dependency record the change needs is missing or selection fails | draft or release PR |
 | **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded, on the schedule and on dispatch; a push leaves out the [tests of our own tools](#tests-of-our-own-tools). It publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only; a push that a newer one includes, while another full run is at work or an older one is about to be. The newest push's run stops those between it and the oldest at work |
+| **Night** | nightly, or manual | every backend test and the web app's, on machines kept busy (`scripts/ci_night.py`). It finds a test whose result depends on the machine and says so in the release channel; each one is repaired at its cause. Nothing waits for it | — |
 | **CI** dispatch, `default` | manual, at any branch or ref | every backend test, plus browser and Ory journeys with longer timeouts | — |
 | **CI** dispatch, `named` | manual, with up to 50 failed test IDs | only the named failures, validated against hosted failures, optionally repeated | — |
 

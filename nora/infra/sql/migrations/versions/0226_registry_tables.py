@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0225_registry_tables"
-down_revision = "0224_source_health_stretch"
+revision = "0226_registry_tables"
+down_revision = "0225_credential_custody"
 branch_labels = None
 depends_on = None
 

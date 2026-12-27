@@ -33,6 +33,7 @@ from nora.language.subagents_render import render_subagents
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeComputeJobStore, FakeRecordStore
+from tests.fakes import SkippedTime
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 ROOM = ("signal", "g-sub")
@@ -472,8 +473,8 @@ async def test_a_slow_or_failing_title_read_costs_the_title_never_the_block():
             raise RuntimeError("down")
 
     job = _job(state=ComputeJobState.DONE, finished_minutes=5, result_document_ids=(DOC, DOC))
-    for docs in (_Sleepy(), _Broken()):
-        started = asyncio.get_event_loop().time()
-        body = await _body(await _store(job), documents=docs, timeout=20.0, title_timeout=0.05)
-        assert asyncio.get_event_loop().time() - started < 10
+    for docs, waited in ((_Sleepy(), 0.05), (_Broken(), 0)):
+        with SkippedTime() as time_:
+            body = await _body(await _store(job), documents=docs, timeout=20.0, title_timeout=0.05)
+        assert time_.passed == waited
         assert body.startswith("done · ") and DOC not in body and "documents" not in body

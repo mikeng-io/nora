@@ -1,5 +1,6 @@
 """Fail-closed owner waits and graph predicates on generated Postgres rows."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -553,8 +554,6 @@ async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_a
 
 
 async def test_window_capture_without_polling_fails_immediately_when_no_row_exists(scenario):
-    import time
-
     since = AT - timedelta(minutes=5)
     until = AT + timedelta(minutes=25)
     await scenario.item("msg-miss", at=AT)
@@ -562,10 +561,9 @@ async def test_window_capture_without_polling_fails_immediately_when_no_row_exis
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
     cause = Cause(source_id=id_in, passes=("wake:closed-empty",), since=since, until=until)
 
-    started = time.monotonic()
-    with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
-        await graph.record("ask-window", cause, {"reminder": "intention"}, 60.0, poll=False)
-    assert time.monotonic() - started < 20
+    async with asyncio.timeout(60):  # with polling it would go on for an hour
+        with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
+            await graph.record("ask-window", cause, {"reminder": "intention"}, 3600.0, poll=False)
 
 
 async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario):

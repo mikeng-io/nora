@@ -1,67 +1,30 @@
-"""A test's result depends on the code, not on how busy the machine is or who else runs on it.
+"""A test's result depends on the code, not on how busy the machine is, who else runs on it or
+what the time is.
 
-Three ways tests here went red on code that was right. Each is refused in a new test.
+Four ways tests here went red on code that was right. Each is refused in a new test.
 """
 
 from __future__ import annotations
 
 import ast
+import asyncio
 import re
 import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import pytest
+
+from scripts.ci_shards import NAMED_TEST_FILES
+from tests.fakes import SkippedTime
 from tests.ports import lease_port
 
 ROOT = Path(__file__).resolve().parents[2]
 
 _CLOCKS = {"monotonic", "perf_counter", "process_time", "time", "monotonic_ns", "perf_counter_ns"}
 
-# Each compares time that passed with a limit, so a slow enough machine turns it red. Only shrinks:
-# hold the time still (`tests.fakes.HeldLoopTime`), or wait for the event itself.
-_TIMED: dict[str, int] = {
-    "tests/architecture/test_ci_release_eligibility.py": 1,
-    "tests/infra/computer/test_computerd.py": 3,
-    "tests/infra/test_graph_query_cutover.py": 1,
-    "tests/infra/test_graph_query_cutover_order.py": 1,
-    "tests/infra/test_graph_read_tools.py": 1,
-    "tests/infra/test_migration_lock.py": 1,
-    "tests/infra/test_people_in_reach.py": 1,
-    "tests/infra/test_register_stored_rows.py": 1,
-    "tests/infra/test_small_copies.py": 2,
-    "tests/infra/test_wake_unreadable.py": 3,
-    "tests/infra/test_work_queue.py": 1,
-    "tests/integration/subject/test_eval_journey_graph.py": 1,
-    "tests/integration/subject/test_eval_saved_database.py": 1,
-    "tests/integration/test_access_changes_ory.py": 2,
-    "tests/integration/test_bridges_stop_when_asked.py": 1,
-    "tests/integration/test_public_door_process_ory.py": 1,
-    "tests/integration/test_public_door_traces_ory.py": 1,
-    "tests/integration/test_traces_from_a_function.py": 2,
-    "tests/test_tag_debounce.py": 1,
-    "tests/test_vision.py": 1,
-    "tests/unit/test_bridge_identity_startup_wait.py": 1,
-    "tests/unit/test_canonical_judge.py": 1,
-    "tests/unit/test_computer_block.py": 1,
-    "tests/unit/test_computer_leases.py": 1,
-    "tests/unit/test_document_checker.py": 1,
-    "tests/unit/test_document_schema.py": 2,
-    "tests/unit/test_engagement_pipeline.py": 1,
-    "tests/unit/test_eval_locks.py": 1,
-    "tests/unit/test_external_files_parse_worker.py": 1,
-    "tests/unit/test_external_files_text_bounds.py": 1,
-    "tests/unit/test_instagram_read_readings.py": 3,
-    "tests/unit/test_media_comprehender.py": 1,
-    "tests/unit/test_pii_scan.py": 1,
-    "tests/unit/test_social_actions.py": 1,
-    "tests/unit/test_subagent_tools.py": 2,
-    "tests/unit/test_subagents_block.py": 1,
-    "tests/unit/test_summons_reads_the_post.py": 2,
-}
-
-
-_PASSED = re.compile(r"(?:^|_)(?:elapsed|took|waited|duration)(?:_m?s|_seconds)?$")
+_PASSED = re.compile(r"(?:^|_)(?:elapsed|took)(?:_m?s|_seconds)?$|^(?:waited|duration)_ms$")
 
 
 def _calls(node: ast.AST, names: set[str]) -> bool:
@@ -70,9 +33,26 @@ def _calls(node: ast.AST, names: set[str]) -> bool:
         for n in ast.walk(node))
 
 
+def _length(node: ast.AST) -> bool:
+    """A clock's reading less another moment; less a constant it is still a moment."""
+    return (isinstance(node, ast.BinOp) and isinstance(node.op, ast.Sub)
+            and _calls(node, _CLOCKS) and not _constant(node.right))
+
+
+def _constant(node: ast.AST) -> bool:
+    return not any(isinstance(n, ast.Call) or (isinstance(n, ast.Name) and not n.id.isupper())
+                   for n in ast.walk(node))
+
+
+def _soon(now: ast.AST, limit: ast.AST) -> bool:
+    """The clock itself against a moment and so many seconds. A named deadline only ends a hang."""
+    return (isinstance(now, ast.Call) and _calls(now, _CLOCKS)
+            and isinstance(limit, ast.BinOp) and isinstance(limit.op, ast.Add))
+
+
 def _time_passed(side: ast.AST, passed: set[str]) -> bool:
     return any(
-        (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and _calls(n, _CLOCKS))
+        _length(n)
         or (isinstance(n, ast.Name) and (n.id in passed or bool(_PASSED.search(n.id))))
         or (isinstance(n, ast.Attribute) and bool(_PASSED.search(n.attr)))
         for n in ast.walk(side))
@@ -86,8 +66,7 @@ def timed_limits(source: str) -> int:
             continue
         passed = {
             target.id for node in ast.walk(function) if isinstance(node, ast.Assign)
-            and isinstance(node.value, ast.BinOp) and isinstance(node.value.op, ast.Sub)
-            and _calls(node.value, _CLOCKS)
+            and _length(node.value)
             for target in node.targets if isinstance(target, ast.Name)}
         for node in ast.walk(function):
             if not isinstance(node, ast.Assert):
@@ -97,10 +76,39 @@ def timed_limits(source: str) -> int:
                     continue
                 sides = [test.left, *test.comparators]
                 found += any(
-                    (isinstance(op, ast.Lt | ast.LtE) and _time_passed(sides[at], passed))
-                    or (isinstance(op, ast.Gt | ast.GtE) and _time_passed(sides[at + 1], passed))
+                    (isinstance(op, ast.Lt | ast.LtE) and (
+                        _time_passed(sides[at], passed) or _soon(sides[at], sides[at + 1])))
+                    or (isinstance(op, ast.Gt | ast.GtE) and (
+                        _time_passed(sides[at + 1], passed) or _soon(sides[at + 1], sides[at])))
                     for at, op in enumerate(test.ops))
     return found
+
+
+_ANSWER = re.compile(r"\.json\(\)")
+_TIME_KEY = re.compile(r"^(?:when|since|until|at)$|_at$")
+
+
+def _told_time(node: ast.AST) -> bool:
+    return (isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, str) and bool(_TIME_KEY.search(node.slice.value)))
+
+
+def times_as_text(source: str, *, answers: bool) -> Iterator[int]:
+    """Lines that cut a told time after its seconds, or order two as text. A whole second has no
+    fraction, so its text is shorter and sorts after a later one. In `answers` of the API every
+    told time is text; elsewhere it may be a row's."""
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice):
+            end = node.slice.upper
+            whole = isinstance(end, ast.Constant) and end.value in range(20)  # to the seconds
+            if _told_time(node.value) and not whole:
+                yield node.lineno
+        elif answers and isinstance(node, ast.Compare):
+            sides = [node.left, *node.comparators]
+            if any(isinstance(op, ast.Lt | ast.LtE | ast.Gt | ast.GtE)
+                   and _told_time(sides[at]) and _told_time(sides[at + 1])
+                   for at, op in enumerate(node.ops)):
+                yield node.lineno
 
 
 def ports_given_away(source: str) -> Iterator[int]:
@@ -148,8 +156,28 @@ def test_no_test_measures_the_machine() -> None:
     assert timed_limits("def test_a():\n    assert took >= 1\n") == 0
     assert timed_limits(  # A bound that only ends a hang names a deadline.
         "def test_a():\n    while waiting():\n        assert time.monotonic() < deadline\n") == 0
-    now = {path: n for path, source in _python_tests() if (n := timed_limits(source))}
-    assert now == _TIMED, "see _TIMED: a new limit goes away, a removed one leaves the list"
+    assert timed_limits(  # A moment, not a length.
+        "def test_a():\n    since = time.time() - HOUR\n    assert since < seen\n") == 0
+    assert timed_limits("def test_a():\n    assert time.monotonic() < began + 5\n") == 1
+    now = [path for path, source in _python_tests()
+           if path not in NAMED_TEST_FILES and timed_limits(source)]
+    assert not now, (
+        "a slow enough machine turns these red. Take `tests.fakes.SkippedTime` for a wait, "
+        f"`ends` for what may never end, or run a measurement by name: {now}")
+
+
+def test_no_test_reads_a_time_as_text() -> None:
+    cut, order = 'assert a["until"][:23] == b["when"][:23]', 'assert a["sent_at"] > b["sent_at"]'
+    assert len(list(times_as_text(cut, answers=False))) == 2
+    assert list(times_as_text('a["at"][:None]', answers=False)) == [1]
+    assert len(list(times_as_text(order, answers=True))) == 1
+    assert not list(times_as_text(order, answers=False))
+    assert not list(times_as_text('assert a["since"][11:16] == "03:00"', answers=True))
+    assert not list(times_as_text('assert a["items"][:2] == b and a["at"] == c', answers=True))
+    found = [f"{path}:{line}" for path, source in _python_tests()
+             for line in times_as_text(source, answers=(
+                 path.startswith("tests/web/") or bool(_ANSWER.search(source))))]
+    assert not found, f"compare `datetime.fromisoformat` of both: {found}"
 
 
 def test_no_test_gives_away_the_port_it_found() -> None:
@@ -181,3 +209,23 @@ def test_a_leased_port_is_nobody_elses() -> None:
         cwd=ROOT, capture_output=True, text=True, check=True).stdout)
     assert len(mine | {other}) == 3
     assert max(*mine, other) < 32_768, "the kernel and Docker give out ports from here on"
+
+
+async def test_skipped_time_is_exact_and_refuses_an_open_socket() -> None:
+    with SkippedTime() as time_:
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(asyncio.Event().wait(), 3600)
+        await asyncio.sleep(0.25)
+        assert time_.passed == 3600.25
+    for seconds in (0.05, 0.1, 0.3, 0.7, 1.1):
+        with SkippedTime() as time_:
+            for _ in range(20):
+                began = time_.t
+                await asyncio.sleep(seconds)
+                assert time_.t - began >= seconds
+    server = await asyncio.start_server(lambda *_: None, "127.0.0.1", 0)
+    try:
+        with SkippedTime() as time_, pytest.raises(AssertionError, match="a socket is open"):
+            time_.select(1)
+    finally:
+        server.close()

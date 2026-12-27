@@ -9,6 +9,7 @@ from nora.infra.sql import features as features
 from nora.infra.sql import relinks as relinks
 from nora.infra.sql import room_names as room_names
 from nora.infra.sql import room_roster as room_roster
+from nora.infra.sql import schema_credentials as schema_credentials
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import (
     DatabaseRefusedError,

@@ -105,6 +105,7 @@ def check(path: str, text: str) -> list[str]:
         not in {
             "README.md",
             "decisions.md",
+            "principles.md",
         }
     ):
         found.append("design-root")
