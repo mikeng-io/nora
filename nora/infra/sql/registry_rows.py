@@ -28,6 +28,7 @@ from nora.domain.registry_rows import (
 )
 from nora.domain.resource_registry import ChannelObservation
 from nora.infra.sql.changes import publish
+from nora.infra.sql.engine import reading
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK
 from nora.infra.sql.schema import REMINDERS
 from nora.infra.sql.schema_managed import (
@@ -68,12 +69,18 @@ _KINDS = {"workspace": "instance", "group_room": "room"}
 
 class SqlRegistryRecord:
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._engine, self._reads = engine, reading(engine)
 
     async def read(self) -> RegistryRows:
         """What stands, all of one moment."""
         async with self._snapshot() as conn:
             return await _rows(conn)
+
+    async def registry_revision(self) -> str | None:
+        """The change that the registry is as it is by. Every one marks the instance with it."""
+        async with self._reads.connect() as conn:
+            return await conn.scalar(
+                sa.select(RESOURCE.c.operation_id).where(RESOURCE.c.kind == "instance"))
 
     async def channels_seen(self) -> tuple[tuple[ChannelObservation, ...], frozenset[str]]:
         """The channels Nora last saw of each server, and the servers she ever listed whole."""
@@ -125,7 +132,8 @@ class SqlRegistryTransaction:
             for key in old.keys() & new.keys():
                 if given := _given_up(table.name, old[key], new[key]):
                     await self._conn.execute(sa.update(table).where(*_is(table, key)).values(given))
-        touched: set[tuple[str, str]] = set()
+        # The instance is marked by every change, so that its mark is the registry's revision.
+        touched = {("instance", wanted.instance)} if wanted.instance is not None else set()
         for table in _TABLES:
             old, new = before[table.name], after[table.name]
             changed = [key for key in old.keys() | new.keys() if old.get(key) != new.get(key)]
@@ -148,7 +156,6 @@ class SqlRegistryTransaction:
                 sa.tuple_(RESOURCE.c.kind, RESOURCE.c.key).in_(sorted(touched)),
                 RESOURCE.c.operation_id != operation.operation_id,
             ).values(operation_id=operation.operation_id))
-
 
     async def write_statements(
         self, *, add: Collection[Statement] = (), release: Collection[Statement] = (),

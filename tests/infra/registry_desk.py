@@ -3,9 +3,9 @@ requests that people who look after a place make at it."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Collection, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,10 +20,12 @@ from nora.domain.access_contract import (
     Effect,
     Identity,
     ResourceAddress,
+    ResourceRegistry,
     Statement,
     authored,
+    resolve_question,
 )
-from nora.domain.authentication import PersonSession, SessionProof
+from nora.domain.authentication import PersonSession, RoomAuthentication, SessionProof
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccessQuestion,
@@ -33,6 +35,7 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
     Verdict,
+    check_denied,
 )
 from nora.domain.resource_registry import (
     room_address,
@@ -55,8 +58,10 @@ from nora.people import (
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.managed import ManagedServices
 from nora.people.app.management_reach import resource_id, scope_of
-from nora.people.app.registry_policy import policy_from_rows
+from nora.people.app.recorded_tree import RecordedTree
+from nora.people.app.registry_inside import InsideAnswer, SaidInside
 from nora.people.domain.member_lists import ListKey, MemberList
+from nora.policy import Policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.session_authority import FakeSessionAuthority
@@ -91,6 +96,7 @@ KEEPERS: Mapping[str, tuple[ResourceAddress, tuple[Action, ...]]] = {
     "top": (HOME, (Action.MANAGE_ROOMS, Action.MANAGE_GRANTS, Action.DELEGATE, Action.VIEW)),
     "clubber": (CLUBS, (Action.MANAGE_ROOMS,)),
     "desker": (DESK_ROOM, (Action.MANAGE_ROOMS,)),
+    "server": (CLUB_SERVER, (Action.MANAGE_ROOMS,)),
     "granter": (CLUBS, (Action.MANAGE_GRANTS,)),
 }
 
@@ -105,17 +111,39 @@ class Lists:
         return {key: self.held[key] for key in asked if key in self.held}
 
 
+Hook = Callable[[], Awaitable[None]]
+
+
 class Grants(FakeGrantStore):
-    """The grant store, whose next writes can fail."""
+    """The grant store as Keto is: it answers by the tree it was last given, whatever tree the
+    asking process has. Its writes can fail, and something can happen while it is asked."""
 
     away = False
+    published: ResourceRegistry | None = None
+    asked = 0
+    while_asked: Hook | None = None
+    while_written: Hook | None = None
+
+    async def ask(self, questions: Any, registry: Any) -> Any:
+        self.asked += 1
+        known = [resolve_question(one, registry) is not None for one in questions]
+        answers = await super().ask(questions, self.published or registry)
+        if self.while_asked is not None:
+            await self.while_asked()
+        return tuple(answer if held else check_denied()
+                     for answer, held in zip(answers, known, strict=True))
 
     async def rebuild(self, registry: Any, statements: Any) -> Any:
+        if self.while_written is not None:
+            await self.while_written()
         self.down = self.away
         try:
-            return await super().rebuild(registry, statements)
+            done = await super().rebuild(registry, statements)
         finally:
             self.down = False
+        if done.status is OutcomeStatus.COMPLETE:
+            self.published = registry
+        return done
 
 
 def allow(person: str, action: Action, place: ResourceAddress,
@@ -135,21 +163,16 @@ class Desk:
     lists: Lists
     grants: Grants
     policy: LivePolicy
-    #: How often this process read the rows anew.
-    rereads: list[int] = field(default_factory=list)
-
-    async def reread(self) -> None:
-        self.rereads.append(1)
-        self.policy.swap(policy_from_rows(
-            await self.record.read(), await self.services.statements.all_statements(),
-            channels=self.policy.current._channels, discovery=self.policy.current._discovery))
-
+    #: What a process starts with before it has read the record.
+    file: Policy
     async def post(self, person: str, body: Mapping[str, Any]) -> tuple[int, dict[str, Any]]:
         response = await self.client.post(OPERATIONS, json=body, headers=_h(person))
         return response.status, await response.json()
 
     async def ask(self, person: str, kind: str, **told: Any) -> dict[str, Any]:
-        """One request, about a place by its address and with the revision `person` reads there."""
+        """One request, about a place by its address and with the revision `person` reads there.
+        `confirmed=True` says yes to whatever effects it is told of."""
+        yes = told.get("confirmed") is True and bool(told.pop("confirmed"))
         body: dict[str, Any] = {"id": told.pop("op", None) or str(uuid4()), "kind": kind, **told}
         place = body.get("subject")
         if isinstance(place, ResourceAddress):
@@ -159,6 +182,9 @@ class Desk:
         if isinstance(body.get("unit"), ResourceAddress):
             body["unit"] = resource_id(body["unit"])
         status, answer = await self.post(person, body)
+        if yes and said(answer) == ("rejected", "unconfirmed"):
+            digest = answer["payload"]["effects"]["digest"]
+            status, answer = await self.post(person, {**body, "confirmed": digest})
         assert status in (200, 503), answer
         return answer
 
@@ -189,7 +215,6 @@ class Desk:
     async def give(self, *statements: Statement) -> None:
         out = await self.services.statements.change(add=statements, operation_id=str(uuid4()))
         assert out.status is OutcomeStatus.COMPLETE
-        await self.reread()
         assert (await self.services.authority.publish()).status is OutcomeStatus.COMPLETE
 
     async def journaled(self) -> int:
@@ -221,6 +246,22 @@ async def _person(services: ManagedServices, sessions: FakeSessionAuthority, per
     sessions.strong[person] = frozenset({"passkey"})
 
 
+def process(
+    engine: Any, held: LivePolicy, grants: FakeGrantStore, identities: FakeIdentityRegistry,
+    lists: Lists, *, by_rows: bool = True,
+) -> ManagedServices:
+    """What one process answers and changes with: its policy is its own, all else is shared."""
+    record, statements = SqlRegistryRecord(engine), SqlStatementRecord(engine)
+    recorded = RecordedTree(
+        record, statements, held, channels=held.current._channels,
+        discovery=held.current._discovery) if by_rows else None
+    return ManagedServices(
+        SqlBindingStore(engine), statements, grants,
+        FileTopologySource(held, keeps_rooms=True, recorded=recorded), identities,
+        FakeLinkRequests(), registry_record=record if by_rows else None, member_lists=lists,
+        tool_servers={"weather": "Weather", "maps": "Maps", "trains": "Trains"})
+
+
 @asynccontextmanager
 async def open_desk(
     url: str, folder: Path, serve: Any, *, by_rows: bool = True, policy: str = POLICY,
@@ -234,23 +275,16 @@ async def open_desk(
             await conn.execute(sa.insert(RESOURCE_CHANNEL_LISTING), [
                 {"guild_id": guild, "listed_at": datetime.now(UTC)} for guild in (CLUB, LAB)])
         file = file_policy(folder, policy)
-        record, sessions, lists = SqlRegistryRecord(engine), FakeSessionAuthority(), Lists()
-        assert await import_registry(record, file, OBSERVED, directory(), apply=True)
+        sessions, lists = FakeSessionAuthority(), Lists()
+        assert await import_registry(
+            SqlRegistryRecord(engine), file, OBSERVED, directory(), apply=True)
         held = LivePolicy(replace(file, _channels=directory(), _discovery=discovery()))
         grants, identities = Grants(), FakeIdentityRegistry()
-        services = ManagedServices(
-            SqlBindingStore(engine), SqlStatementRecord(engine), grants,
-            FileTopologySource(held, keeps_rooms=True), identities, FakeLinkRequests())
+        services = process(engine, held, grants, identities, lists, by_rows=by_rows)
         for person in (*PEOPLE, *KEEPERS):
             await _person(services, sessions, person)
-        tools = {"weather": "Weather", "maps": "Maps", "trains": "Trains"}
-
-        async def reread() -> None:
-            await desk.reread()
-
-        operations = RegistryOperations(
-            services=services, sessions=sessions, record=record if by_rows else None,
-            member_lists=lists, tool_servers=tools, reread=reread)
+        record, tools = SqlRegistryRecord(engine), services.registry_changes.tool_servers
+        operations = RegistryOperations(services=services, sessions=sessions)
         door = build_public_door(
             routes=public_routes(
                 bindings=services.bindings, sessions=sessions, topology=services.topology,
@@ -263,7 +297,7 @@ async def open_desk(
                 fresh_proof_seconds=300, registry=operations),
             metrics=Metrics(), bindings=services.bindings, sessions=sessions)
         desk = Desk(engine, await serve(door), services, record, operations, sessions,
-                    identities, lists, grants, held)
+                    identities, lists, grants, held, held.current)
         await services.statements.change(add=file.statements, operation_id="from-the-file")
         if not by_rows:
             await services.authority.publish()
@@ -274,3 +308,21 @@ async def open_desk(
         yield desk
     finally:
         await engine.dispose()
+
+
+async def row_on(desk: Desk, place: ResourceAddress) -> Any:
+    rows = await desk.record.read()
+    every: tuple[Any, ...] = (*rows.units, *rows.spaces, *rows.rooms)
+    return next(row for row in every if row.key == place.key)
+
+
+async def inside(desk: Desk, person: str, told: SaidInside, *, yes: bool = False) -> InsideAnswer:
+    """`yes`: they say yes to whatever effects they are told of."""
+    account, = (one for one in await desk.services.bindings.bound_accounts((person,)))
+    identifier, = account.identifiers
+    desk.identities.identities.setdefault(person, {"state": "active"})
+    done = await desk.services.signs_from_inside.said_inside(RoomAuthentication(
+        "bridge", str(uuid4()), identifier, datetime.now(UTC)), told)
+    if yes and done.reason == "unconfirmed" and done.effects is not None:
+        return await inside(desk, person, replace(told, confirmed=done.effects.digest))
+    return done

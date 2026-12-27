@@ -42,7 +42,7 @@ ADMIN, UNIT = "ada", "family"
 POLICY = FULL_POLICY.replace(
     'platform = "discord"\nguild = "100000000000000901"', 'platform = "signal"\nid = "work-room"')
 assert "discord" not in POLICY
-MANAGES = ("manage_members", "manage_grants", "manage_rooms", "delegate")
+MANAGES = ("manage_members", "manage_grants", "delegate")
 
 #: Runs a command with an action, against the addresses of `at`.
 Command = Callable[..., Awaitable[int]]

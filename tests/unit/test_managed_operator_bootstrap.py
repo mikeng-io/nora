@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from nora.domain.access_contract import MANAGEMENT_ACTIONS, Identity
+from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action, Identity
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.domain.management import ActorKind, Delegation, Scope, ScopeKind, TargetKind
 from nora.people import wire
@@ -66,7 +66,8 @@ async def test_apply_submits_one_installation_delegate(command, capsys, kind, sc
     assert op.actor.kind is ActorKind.INSTALLATION
     assert op.target.kind is TargetKind.SCOPE
     assert op.target.scope == Scope(ScopeKind(kind), scope_id)
-    assert op.payload == Delegation(subject=Identity(PERSON), actions=MANAGEMENT_ACTIONS)
+    assert op.payload == Delegation(
+        subject=Identity(PERSON), actions=MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS})
     assert capsys.readouterr().out == "complete: complete\n"
 
 

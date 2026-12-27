@@ -127,8 +127,9 @@ using `--kratos-admin-key-env` and `--keto-key-env`. On AWS, pass `--region`
 instead, as for the handoff.
 
 Review the read-only plan, then repeat the invocation with `apply` in place of
-`plan`. It delegates `manage_members`, `manage_grants`, `manage_rooms` and `delegate` at that
-scope. Exit `0` confirms the plan or the completed delegation, `2` means
+`plan`. It delegates `manage_members`, `manage_grants`, and `delegate` at that
+scope, and no `manage_rooms`: the policy file holds the rooms, and nobody changes them
+elsewhere. Exit `0` confirms the plan or the completed delegation, `2` means
 refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
 recorded result.

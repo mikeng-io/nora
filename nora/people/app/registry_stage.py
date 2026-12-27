@@ -13,7 +13,15 @@ from types import MappingProxyType
 from typing import Literal
 
 from nora.domain.access_contract import RegisteredResource, ResourceAddress, ResourceKind, Statement
-from nora.domain.registry_rows import AddressRow, RegistryRows, RoomRow, SpaceRow, State, UnitRow
+from nora.domain.registry_rows import (
+    AddressRow,
+    NamedResource,
+    RegistryRows,
+    RoomRow,
+    SpaceRow,
+    State,
+    UnitRow,
+)
 from nora.domain.resource_registry import Conversation, unit_address, workspace_address
 from nora.people.app.registry_change import name_refusal
 
@@ -40,9 +48,8 @@ SETTINGS_OF: Mapping[ResourceKind, frozenset[Setting]] = MappingProxyType({
         "name", "purpose", "ambient", "location_disclosure", "tools", "home_room", "proactive",
         "voice"}),
 })
-#: Those that need `manage_rooms` on the instance, and those of which one of several rooms has it.
+#: Those that need `manage_rooms` on the instance.
 INSTANCE_SETTINGS = frozenset({"location_disclosure", "tools"})
-ONE_OF = frozenset({"home_room", "voice"})
 _SNOWFLAKE = r"\d{17,20}"
 #: The ids of groups. A private chat has another shape where a platform has any for them.
 GROUP_IDS: Mapping[str, re.Pattern[str]] = MappingProxyType({
@@ -86,6 +93,18 @@ class Effects:
     rooms: int = 0
     #: Whether what was said there stays with the unit it leaves.
     history_stays: bool = False
+    #: Whether others can come in by it whom nobody lets in; None where nobody can tell.
+    others_can_join: bool | None = False
+    #: What somebody may do there from now on, and what somebody no longer may, by where it lies.
+    gained: tuple[str, ...] = ()
+    lost: tuple[str, ...] = ()
+    #: Names all this for this one request: whoever says yes to it sends it back.
+    digest: str = ""
+
+    def of(self, asked: Mapping[str, object]) -> Effects:
+        """These effects with their digest, which is another one for another request."""
+        raw = json.dumps([asked, asdict(replace(self, digest=""))], sort_keys=True, default=str)
+        return replace(self, digest=hashlib.sha256(raw.encode()).hexdigest()[:32])
 
 
 @dataclass(frozen=True)
@@ -102,7 +121,8 @@ class RegistryAsked:
     native_id: str = ""
     name: str | None = None
     settings: Mapping[Setting, object] = field(default_factory=dict)
-    confirmed: bool = False
+    #: The digest of the effects that were told, once somebody said yes to them.
+    confirmed: str | None = None
 
     def snapshot(self) -> dict[str, object]:
         """The effect asked for, as it is journaled: another one under the same id is refused."""
@@ -120,8 +140,6 @@ class Edited:
     effects: Effects | None = None
     add: tuple[Statement, ...] = ()
     release: tuple[Statement, ...] = ()
-    #: Whether another resource is registered now, or one lies elsewhere.
-    tree: bool = False
 
 
 @dataclass(frozen=True)
@@ -173,11 +191,14 @@ def with_discovered(
 
 def without_untouched(
     wanted: RegistryRows, full: RegistryRows, standing: RegistryRows,
+    named: Collection[NamedResource],
 ) -> RegistryRows:
-    """`wanted` without the rooms that `full` has from a listing alone and nobody changed."""
+    """`wanted` without the rooms that `full` has from a listing alone and nobody changed. One that
+    a statement, a membership or a nickname names gets a row: those point at a resource."""
+    names = {one.key for one in named if one.kind == "room"}
     given = full.rooms - standing.rooms
     takes = {space.key for space in wanted.spaces if space.takes_new_channels}
-    left = {room.key for room in given & wanted.rooms if room.space_key in takes}
+    left = {room.key for room in given & wanted.rooms if room.space_key in takes} - names
     return replace(
         wanted, rooms=frozenset(room for room in wanted.rooms if room.key not in left),
         addresses=frozenset(row for row in wanted.addresses if row.room_key not in left))
@@ -210,6 +231,12 @@ def row_of(rows: RegistryRows, place: ResourceAddress) -> UnitRow | SpaceRow | R
     return next((row for row in held.get(place.kind, ()) if row.key == place.key), None)
 
 
+def is_unit(rows: RegistryRows, place: ResourceAddress) -> bool:
+    """Whether it is a unit that something can be put in."""
+    row = row_of(rows, place)
+    return isinstance(row, UnitRow) and row.state == "active"
+
+
 def parent_of(rows: RegistryRows, place: ResourceAddress) -> ResourceAddress | None:
     """What a resource lies in, whether or not it is registered."""
     row = row_of(rows, place)
@@ -240,6 +267,20 @@ def state_of(rows: RegistryRows, row: RoomRow | SpaceRow | UnitRow) -> State:
     space = next((one for one in rows.spaces if one.key == row.space_key), None) if isinstance(
         row, RoomRow) else None
     return row.state if row.state != "active" or space is None else space.state
+
+
+def tree_of(rows: RegistryRows) -> frozenset[tuple[str, str, str]]:
+    """What the grant store is told of the registry: what is registered, each with what it lies in,
+    and which servers register a new channel by themselves. Without one of these somebody may do
+    less, and with one more nobody does."""
+    units = {unit.key for unit in rows.units if unit.state == "active"}
+    spaces = [space for space in rows.spaces if space.state == "active" and space.unit_key in units]
+    return frozenset({
+        *(("unit", key, rows.instance or "") for key in units),
+        *(("space", space.key, space.unit_key) for space in spaces),
+        *(("new channels", space.key, "") for space in spaces if space.takes_new_channels),
+        *(("room", room.key, room.space_key or room.unit_key) for room in rows.rooms
+          if room.unit_key in units and state_of(rows, room) == "active")})
 
 
 def free_label(rows: RegistryRows, room: RoomRow) -> RegistryRows:

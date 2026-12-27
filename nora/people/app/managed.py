@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from typing import cast
 from uuid import uuid4
 
@@ -47,6 +48,7 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.domain.presence_circles import CircleObservations, CircleRecord
+from nora.domain.registry_rows import RegistryRecord
 from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
@@ -69,8 +71,11 @@ from nora.people.app.managed_profile import (
     ScopedProfileService,
 )
 from nora.people.app.presence_identity import ManagedPresenceAccounts
+from nora.people.app.registry_inside import SignsFromInside
+from nora.people.app.registry_steps import RegistryChanges
 from nora.people.app.unlinked_proofs import UNLINK_STEPS, UnlinkedProofs
 from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.member_lists import MemberListReads
 from nora.people.domain.proofs import ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
@@ -97,6 +102,9 @@ class ManagedServices:
         record_circles: CircleRecord | None = None,
         proofs: ProofAuthority | None = None,
         client_sign_ins: ClientSignInCleanup | None = None,
+        registry_record: RegistryRecord | None = None,
+        member_lists: MemberListReads | None = None,
+        tool_servers: Mapping[str, str] | None = None,
     ) -> None:
         self.bindings = bindings
         self._client_sign_ins = client_sign_ins
@@ -112,6 +120,10 @@ class ManagedServices:
         self.authority = AuthorityService(
             bindings, statements, grants, topology, self.freshness
         )
+        self.registry_changes = RegistryChanges(
+            bindings, statements, topology, self.authority, registry_record, member_lists,
+            tool_servers or {})
+        self.signs_from_inside = SignsFromInside(self.registry_changes, registry)
         self.publication = LinkPublicationService(
             bindings, statements, self.authority, registry, links, unlinked,
         )
@@ -136,7 +148,9 @@ class ManagedServices:
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""
         finished: list[OperationRecord] = []
+        # The authority publishes, which brings in force every change of the registry as well.
         for service in (self.publication, self.authority, self.profile, self.scoped_profile,
+                        self.signs_from_inside,
                         *((self._client_sign_ins,) if self._client_sign_ins else ())):
             try:
                 finished.extend(await service.reconcile())

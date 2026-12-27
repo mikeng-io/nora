@@ -608,7 +608,7 @@ def public_door(parts: DoorParts) -> web.Application:
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
         # policy.toml holds the rooms, so each of these is refused with that word.
-        registry=RegistryOperations(services=managed, sessions=parts.sessions, record=None),
+        registry=RegistryOperations(services=managed, sessions=parts.sessions),
         social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer,
         sent_files=parts.uploads and parts.uploads.sent,

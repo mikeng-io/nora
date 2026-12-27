@@ -51,6 +51,7 @@ from nora.domain.managed_ports import (
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
 from nora.domain.resource_registry import PolicyRegistry
+from nora.people.app.recorded_tree import RecordedTree
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons
@@ -288,13 +289,22 @@ class FileBindingStore(BindingStore):
 
 
 class FileTopologySource(TopologySource):
-    """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, spaces, units, and the units' workspaces. `keeps_rooms`: this is the running Nora,
-    whose own sightings are the record of a space's rooms, also while its platform is away."""
+    """Scopes and containment as the loaded policy has them, from `policy.toml` or, with `recorded`,
+    from Nora's record. `keeps_rooms`: this is the running Nora, whose own sightings are the record
+    of a space's rooms, also while its platform is away."""
 
-    def __init__(self, policy: Policy, *, keeps_rooms: bool = False) -> None:
+    def __init__(
+        self, policy: Policy, *, keeps_rooms: bool = False, recorded: RecordedTree | None = None,
+    ) -> None:
         self._policy = policy
-        self._keeps_rooms = keeps_rooms
+        self._keeps_rooms, self._recorded = keeps_rooms, recorded
+
+    @property
+    def rooms_on_record(self) -> bool:
+        return self._recorded is not None
+
+    async def refresh(self, *, anew: bool = False) -> str | None:
+        return None if self._recorded is None else await self._recorded.refresh(anew=anew)
 
     async def rooms_known(self) -> bool:
         registry = self._policy.registry

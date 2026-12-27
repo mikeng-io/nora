@@ -318,6 +318,16 @@ class TopologySource(Protocol):
     topology cannot prove that a scope is absent.
     """
 
+    @property
+    def rooms_on_record(self) -> bool:
+        """Whether groups, servers and rooms are held in Nora's record, and by no file."""
+        return False
+
+    async def refresh(self, *, anew: bool = False) -> str | None:
+        """Have the tree that is on record now, and answer its revision. `anew` reads it whatever
+        that says. A failure raises. Without a record there is nothing to do and no revision."""
+        return None
+
     async def registry(self) -> ResourceRegistry:
         """The current resource registry snapshot for evaluation and publishing."""
         ...

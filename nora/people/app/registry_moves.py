@@ -29,6 +29,7 @@ from nora.people.app.registry_stage import (
     Stage,
     free_label,
     instance_of,
+    is_unit,
     main_id,
     placed,
     refuse_names,
@@ -46,7 +47,7 @@ def move(
         raise ChangeRefusedError("not_allowed")
     if isinstance(row, RoomRow) and row.space_key is not None:
         raise ChangeRefusedError("with_its_server")
-    if unit is None or unit.kind is not ResourceKind.UNIT or unit.key == row.unit_key:
+    if unit is None or not is_unit(stage.rows, unit) or unit.key == row.unit_key:
         raise ChangeRefusedError("no_such_unit")
     rows = stage.rows
     moving = rooms_with(rows, place)
@@ -63,10 +64,10 @@ def move(
             rows = free_label(rows, now)
     refuse_names(rows, stage.rows)
     places = [place, *(ResourceAddress(ResourceKind.GROUP_ROOM, room.key) for room in moving)]
-    _refuse_wider(stage, places, unit_address(row.unit_key), unit)
+    gained, lost = _changed_rights(stage, places, unit_address(row.unit_key), unit)
     return Edited(rows, place, Effects(
         new_people=None, home_room=any(room.is_home for room in moving), history_stays=True,
-        rooms=_count(moving, row)), tree=True)
+        rooms=_count(moving, row), others_can_join=None, gained=gained, lost=lost))
 
 
 def _count(rooms: Collection[RoomRow], row: UnitRow | SpaceRow | RoomRow) -> int:
@@ -74,10 +75,10 @@ def _count(rooms: Collection[RoomRow], row: UnitRow | SpaceRow | RoomRow) -> int
             if isinstance(row, SpaceRow) else 0)
 
 
-def _refuse_wider(
+def _changed_rights(
     stage: Stage, places: list[ResourceAddress], old: ResourceAddress, new: ResourceAddress,
-) -> None:
-    """Refuse a move that lifts a denial, or shows somebody a room they could not look at."""
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """What somebody may do there by the new unit, and what no longer, if nothing refuses it."""
     top = instance_of(stage.rows)
     held = [one for one in stage.statements if one.resource in (*places, old, new, top)]
 
@@ -88,17 +89,24 @@ def _refuse_wider(
             if one.effect is Effect.DENY and one.action is not Action.DIRECT}
     if lost - {(one.subject, one.action) for one in on(new, top) if one.effect is Effect.DENY}:
         raise ChangeRefusedError("loses_denial")
-    subjects = {one.subject for one in held}
+    asked = {(one.subject, one.action) for one in held if one.action is not Action.DIRECT}
+    more, less = set[Action](), set[Action]()
     for place in places:
         around = {place, places[0], top}  # the first is the server the others lie in
-        for subject in subjects:
-            if _sees(subject, on(*around, new)) and not _sees(subject, on(*around, old)):
-                raise ChangeRefusedError("opens_history")
+        for subject, action in asked:
+            before, after = (_allowed(subject, action, on(*around, unit)) for unit in (old, new))
+            if after and not before:
+                more.add(action)
+            elif before and not after:
+                less.add(action)
+    if Action.VIEW in more:
+        raise ChangeRefusedError("opens_history")
+    return tuple(sorted(one.value for one in more)), tuple(sorted(one.value for one in less))
 
 
-def _sees(subject: Subject, statements: Collection[Statement]) -> bool:
+def _allowed(subject: Subject, action: Action, statements: Collection[Statement]) -> bool:
     of = [one for one in statements
-          if one.action is Action.VIEW and one.subject in (subject, ANYONE)]
+          if one.action is action and one.subject in (subject, ANYONE)]
     return bool(of) and all(one.effect is Effect.ALLOW for one in of)
 
 
@@ -150,7 +158,7 @@ def remove(
                 label=label if isinstance(row, SpaceRow) else held.label))
     return Edited(rows, place, replace(
         effects, home_room=any(room.is_home for room in rooms), rooms=_count(rooms, row)),
-        release=release, tree=row.state == "active")
+        release=release)
 
 
 def restore(
@@ -163,7 +171,7 @@ def restore(
     if not isinstance(row, RoomRow) and not stage.may(instance_of(stage.rows)):
         raise ChangeRefusedError("not_allowed")
     if isinstance(row, UnitRow):
-        return Edited(placed(stage.rows, row, replace(row, state="active")), place, tree=True)
+        return Edited(placed(stage.rows, row, replace(row, state="active")), place)
     unit = row_of(stage.rows, unit_address(row.unit_key))
     if unit is None or unit.state != "active":
         raise ChangeRefusedError("no_such_unit")
@@ -178,18 +186,26 @@ def restore(
     if isinstance(row, SpaceRow):
         new: SpaceRow | RoomRow = replace(
             row, state=state, waiting=waiting, takes_new_channels=False, location=False,
-            ambient=False)
+            ambient=False, label=asked.name or row.label)
     else:
         own = None if inside is not None else False
         new = RoomRow(
             row.key, row.unit_key, row.platform, row.space_key, label=asked.name or row.label,
             location=own, ambient=own, note=row.note, state=state, waiting=waiting)
-    rows = replace(placed(stage.rows, row, new), permits=frozenset(
-        one for one in stage.rows.permits
-        if (one.resource_kind, one.resource_key) != (KINDS[place.kind], place.key)))
+    rows = placed(stage.rows, row, new)
+    # Its rooms come back with it, as closed as one that is added.
+    closed = [] if isinstance(row, RoomRow) else rooms_with(rows, place)
+    for room in closed:
+        rows = placed(rows, room, RoomRow(
+            room.key, room.unit_key, room.platform, room.space_key, label=room.label,
+            note=room.note, state=room.state))
+    bare = {(KINDS[place.kind], place.key), *(("room", room.key) for room in closed)}
+    rows = replace(rows, permits=frozenset(
+        one for one in rows.permits if (one.resource_kind, one.resource_key) not in bare))
     refuse_names(rows, stage.rows)
-    return Edited(rows, place, replace(effects, new_people=None), release=release,
-                  tree=waiting is None)
+    return Edited(rows, place, replace(
+        effects, new_people=None, others_can_join=None if inside is None else False),
+        release=release)
 
 
 # --- the sign from inside -------------------------------------------------

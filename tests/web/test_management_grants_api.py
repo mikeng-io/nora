@@ -33,8 +33,18 @@ from nora.domain.managed import (
     OperationRecord,
     PersonLifecycle,
     Verdict,
+    denied,
 )
-from nora.domain.management import Scope, ScopeKind
+from nora.domain.management import (
+    Actor,
+    ActorKind,
+    Delegation,
+    Operation,
+    Scope,
+    ScopeKind,
+    Target,
+    TargetKind,
+)
 from nora.people import ManagedChangeAudience, named_viewable_rooms
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.management_reach import scope_of
@@ -260,6 +270,27 @@ async def test_out_of_reach_not_theirs_to_change_and_not_there_are_one_answer(
                          "still": None, "revision": None, "effects": None,
                          "link": None, "state": None, "code": None, "until": None,
                          "proofs": None}
+    assert desk.world.statements.statements == before
+
+
+async def test_nobody_is_given_the_rooms_while_the_file_at_the_host_holds_them(
+    desk: Desk,
+) -> None:
+    """A release from before the action reads no statement of it, so a way back would break."""
+    before = desk.world.statements.statements
+    for effect in ("allow", "deny"):
+        assert said(await desk.ask("unitdelegate", "grant", effect, "bob", "manage_rooms", FAMILY)
+                    ) == ("rejected", "at_host")
+    scope = scope_of(FAMILY)
+    assert scope is not None
+    for effect in Effect:
+        written = await desk.world.authority.apply(Operation(
+            operation_id=str(uuid4()), kind="delegate",
+            actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
+            target=Target(TargetKind.SCOPE, scope=scope), payload=Delegation(
+                subject=Identity("bob"), actions=frozenset({Action.MANAGE_ROOMS}), effect=effect),
+            observed_revisions={"authority": "unversioned"}))
+        assert written == denied("rooms-at-host")
     assert desk.world.statements.statements == before
 
 

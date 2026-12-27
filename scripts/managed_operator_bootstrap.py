@@ -91,7 +91,9 @@ def _delegation(scope: Scope, delegatee: str) -> Operation:
         # of the person receiving management authority.
         actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
         target=Target(TargetKind.SCOPE, scope=scope),
-        payload=Delegation(subject=Identity(delegatee), actions=MANAGEMENT_ACTIONS),
+        # The file this reads holds the rooms, so nobody can manage them yet.
+        payload=Delegation(subject=Identity(delegatee),
+                           actions=MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}),
         observed_revisions={"authority": "unversioned"},
     )
     return replace(operation, operation_id="bootstrap:" + _effect_digest(_op_snapshot(operation)))

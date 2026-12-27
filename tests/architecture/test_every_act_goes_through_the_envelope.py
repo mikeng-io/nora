@@ -596,7 +596,7 @@ KNOWN_CALLS = {
                                    'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
  'people/app/holder_link.py': {'HolderLinkService._open PendingLink.request operation': 1},
  # What the rows say, brought to the grant store; the operation that changed them is journaled.
- 'people/app/registry_operations.py': {'RegistryOperations._in_force self._authority.publish': 1},
+ 'people/app/registry_steps.py': {'RegistryChanges.in_force self.authority.publish': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
  'subject/environment.py': {

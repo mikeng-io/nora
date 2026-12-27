@@ -149,7 +149,8 @@ async def test_a_change_names_its_operation_and_the_home_can_move(engine, tmp_pa
     async with engine.connect() as conn:
         touched = set(await conn.scalars(sa.text(
             "SELECT key FROM resource WHERE operation_id = 'moved'")))
-        assert touched == {"telegram/-1001000000002", "whatsapp/120360000000000001%40g.us",
+        # The instance is marked by every change: its mark is the registry's revision.
+        assert touched == {"home", "telegram/-1001000000002", "whatsapp/120360000000000001%40g.us",
                            f"discord/{CLUB}"}
         was = await conn.scalar(sa.text(
             "SELECT image->>'is_home' FROM row_history WHERE table_name = 'room' "

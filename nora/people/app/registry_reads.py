@@ -14,7 +14,6 @@ from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.registry_rows import RegistryRecord, RegistryRows, RoomRow, SpaceRow, UnitRow
 from nora.domain.resource_registry import PolicyRegistry
 from nora.people.app.management_reach import Reach, ReachedResource, address_parts, resource_id
-from nora.people.app.registry_operations import may_manage_rooms, resources_of
 from nora.people.app.registry_stage import (
     instance_of,
     parent_of,
@@ -22,6 +21,7 @@ from nora.people.app.registry_stage import (
     row_of,
     with_discovered,
 )
+from nora.people.app.registry_steps import may_manage_rooms, resources_of
 from nora.people.domain.statement_record import StatementRecord
 
 #: Platforms that give a group's member list, or a server's; elsewhere only a word in the room is a
@@ -55,6 +55,8 @@ class Managed:
 
     revision: str | None = None
     label: str | None = None
+    #: Of a room: what somebody wrote that it is for.
+    purpose: str | None = None
     server: ServerSettings | None = None
     #: Of a room of a server: which of its settings are its own.
     own: tuple[str, ...] | None = None
@@ -125,6 +127,7 @@ class RegistryReads:
             return replace(told, server=ServerSettings(
                 row.takes_new_channels, row.ambient, row.location,
                 tuple(sorted(one.tool_server for one in permits if one.allowed))))
+        told = replace(told, purpose=row.note)
         if row.space_key is None:
             return told
         return replace(told, own=tuple(name for name, has in (

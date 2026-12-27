@@ -1782,6 +1782,27 @@
       "title": "Anyone Loses",
       "type": "array"
      },
+     "digest": {
+      "description": "Names just these effects of this request, for `confirmed`.",
+      "title": "Digest",
+      "type": "string"
+     },
+     "gained": {
+      "description": "Of a move: what somebody may do there from then on by the unit it goes to.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "manage_members",
+        "manage_grants",
+        "manage_rooms",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "title": "Gained",
+      "type": "array"
+     },
      "history_stays": {
       "description": "Whether what was said there stays with the unit it leaves.",
       "title": "History Stays",
@@ -1797,6 +1818,22 @@
       "title": "Listed People Lose",
       "type": "integer"
      },
+     "lost": {
+      "description": "And what somebody no longer may.",
+      "items": {
+       "enum": [
+        "speak",
+        "view",
+        "manage_members",
+        "manage_grants",
+        "manage_rooms",
+        "delegate"
+       ],
+       "type": "string"
+      },
+      "title": "Lost",
+      "type": "array"
+     },
      "new_people": {
       "anyOf": [
        {
@@ -1808,6 +1845,18 @@
       ],
       "description": "People who are new to the unit and come in with it. Null: nobody can tell how many.",
       "title": "New People"
+     },
+     "others_can_join": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether others can come in by it whom nobody lets in. Null: nobody can tell.",
+      "title": "Others Can Join"
      },
      "reminders": {
       "description": "Reminders that were still to be given there.",
@@ -1826,6 +1875,10 @@
      "listed_people_lose",
      "reminders",
      "home_room",
+     "others_can_join",
+     "gained",
+     "lost",
+     "digest",
      "room_count",
      "history_stays"
     ],
@@ -14438,10 +14491,19 @@
     "description": "Adds a room by its platform's id. It waits for a sign from inside, and until then nothing is\nrecorded or answered there; a channel of a server that is registered does not wait. One that was\ntaken away from this unit comes back with it, as `restore_resource` brings it.",
     "properties": {
      "confirmed": {
-      "default": false,
-      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
-      "title": "Confirmed",
-      "type": "boolean"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The `digest` of the `effects` that `unconfirmed` told, sent with the same `id` once somebody said yes to them. Where they became others meanwhile it asks again.",
+      "title": "Confirmed"
      },
      "id": {
       "format": "uuid",
@@ -14510,10 +14572,19 @@
     "description": "Adds a server, which takes only the channels it is given until it is told otherwise; needs\n`manage_rooms` on the instance.",
     "properties": {
      "confirmed": {
-      "default": false,
-      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
-      "title": "Confirmed",
-      "type": "boolean"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The `digest` of the `effects` that `unconfirmed` told, sent with the same `id` once somebody said yes to them. Where they became others meanwhile it asks again.",
+      "title": "Confirmed"
      },
      "id": {
       "format": "uuid",
@@ -14877,10 +14948,19 @@
     "description": "Puts a room, or a server with its rooms, into another unit; needs `manage_rooms` on the\ninstance. What was said stays with the unit it leaves. Refused as `loses_denial` where a denial\nof it would end, and as `opens_history` where it shows somebody what they could not see.",
     "properties": {
      "confirmed": {
-      "default": false,
-      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
-      "title": "Confirmed",
-      "type": "boolean"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The `digest` of the `effects` that `unconfirmed` told, sent with the same `id` once somebody said yes to them. Where they became others meanwhile it asks again.",
+      "title": "Confirmed"
      },
      "id": {
       "format": "uuid",
@@ -15085,10 +15165,19 @@
     "description": "Takes away a room, a server or an empty unit: nothing more is recorded or answered there, its\nhistory stays, and it comes back only when somebody asks. What anyone may do there ends;\nevery other statement stays and applies to nothing. The primary unit is never taken away.",
     "properties": {
      "confirmed": {
-      "default": false,
-      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
-      "title": "Confirmed",
-      "type": "boolean"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The `digest` of the `effects` that `unconfirmed` told, sent with the same `id` once somebody said yes to them. Where they became others meanwhile it asks again.",
+      "title": "Confirmed"
      },
      "id": {
       "format": "uuid",
@@ -15126,13 +15215,22 @@
    },
    "management_operations.restore_resource": {
     "additionalProperties": false,
-    "description": "Brings back what was taken away, in the unit that had it. A room or a server is closed and\nwaits for a sign from inside as if it were new; what a member list gave there ends.",
+    "description": "Brings back what was taken away, in the unit that had it. A room or a server is closed and\nwaits for a sign from inside as if it were new; what a member list gave there ends. It keeps\nthe name it had.",
     "properties": {
      "confirmed": {
-      "default": false,
-      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
-      "title": "Confirmed",
-      "type": "boolean"
+      "anyOf": [
+       {
+        "maxLength": 64,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The `digest` of the `effects` that `unconfirmed` told, sent with the same `id` once somebody said yes to them. Where they became others meanwhile it asks again.",
+      "title": "Confirmed"
      },
      "id": {
       "format": "uuid",

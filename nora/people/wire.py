@@ -246,6 +246,7 @@ def managed_services(
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
+    from nora.people.adapters.member_lists import SqlMemberLists
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
     from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
@@ -297,7 +298,7 @@ def managed_services(
                                 admin_key=key(managed.kratos_admin_key_env)),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
-        record_circles=record_circles,
+        record_circles=record_circles, member_lists=SqlMemberLists(engine),
         client_sign_ins=None if hydra is None else ClientSignInCleanup(
             bindings, hydra, apps=apps,
             in_a_unit=functools.partial(on_any_list, bindings, topology)),

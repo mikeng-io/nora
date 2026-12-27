@@ -205,6 +205,14 @@ answers it changes, so an answer read across it is asked again.
   it can list every declared space; else it records the change, answers that it is incomplete,
   and the running Nora finishes it on her next pass. The same holds for what follows from
   leaving a room.
+- **The tree is read from the record as the statements are.** A publish takes both anew, under
+  the lock that every change of access, membership or registry takes, so an old tree is never
+  published, whoever publishes. Where the tree or a statement gives somebody less than what is
+  published, their answers are unavailable from the moment it is recorded until a publish has
+  ended. What is only added waits for nothing: until it is published it is denied.
+- **An answer belongs to one tree.** A process that has another tree than the record reads it anew
+  before it asks. Where the tree moves on while it asks, it asks once more and then says that it
+  cannot tell. So no answer joins one tree's rooms with another one's grants.
 - **The grant store holds no provenance.** Nora publishes one grant per statement in
   force, and withdraws a grant only when its last source lets go.
 - **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the

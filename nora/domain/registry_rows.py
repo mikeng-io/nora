@@ -203,6 +203,10 @@ class RegistryRecord(Protocol):
 
     async def read(self) -> RegistryRows: ...
 
+    async def registry_revision(self) -> str | None:
+        """Which change the registry is as it is by: another one after every change of it."""
+        ...
+
     def changing(
         self, *, keep: bool = True,
     ) -> AbstractAsyncContextManager[RegistryTransaction]: ...

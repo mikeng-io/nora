@@ -332,6 +332,8 @@ SMALL = RegistryRows(
      "room discord/1/2: it is called as a network is"),
     (replace(SMALL, rooms=frozenset({replace(CHANNEL, unit_key="v")}),
              units=frozenset({UNIT, UnitRow("v")})), "its server is in another unit"),
+    (replace(SMALL, units=frozenset({replace(UNIT, state="removed")})),
+     "space discord/1: it lies in a unit that is gone"),
     (replace(SMALL, addresses=frozenset()), "one main id and has 0"),
     (replace(SMALL, addresses=frozenset({replace(CHANNEL_ID, native_id="1/3")})),
      "its key is not of its main id"),

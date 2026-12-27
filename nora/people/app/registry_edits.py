@@ -30,7 +30,6 @@ from nora.people.app.registry_moves import move, remove, restore
 from nora.people.app.registry_stage import (
     GROUP_IDS,
     INSTANCE_SETTINGS,
-    ONE_OF,
     SERVER_IDS,
     SETTINGS_OF,
     ChangeRefusedError,
@@ -42,6 +41,7 @@ from nora.people.app.registry_stage import (
     Stage,
     free_label,
     instance_of,
+    is_unit,
     parent_of,
     placed,
     refuse_names,
@@ -73,7 +73,7 @@ def decide(stage: Stage, asked: RegistryAsked) -> Edited:
         raise ChangeRefusedError("not_allowed")
     if asked.kind == "remove_resource":
         return remove(stage, place, row)
-    if state == "waiting":
+    if state == "waiting" and asked.kind != "move_resource":
         raise ChangeRefusedError("waiting")
     return (move if asked.kind == "move_resource" else _change)(stage, asked, place, row)
 
@@ -87,7 +87,7 @@ def _add_unit(stage: Stage, asked: RegistryAsked) -> Edited:
     place = unit_address(unit.key)
     # Whoever makes the first group talks with her there and in private (connections.md, Set-up).
     given = (Action.SPEAK, Action.VIEW, Action.DIRECT) if first and stage.may_grant else ()
-    return Edited(placed(stage.rows, None, unit), place, tree=True, add=tuple(
+    return Edited(placed(stage.rows, None, unit), place, add=tuple(
         Statement(Identity(stage.person), action, place, Effect.ALLOW) for action in given))
 
 
@@ -98,14 +98,15 @@ def _add(stage: Stage, asked: RegistryAsked) -> Edited:
     if shape is None or shape.fullmatch(asked.native_id) is None:
         raise ChangeRefusedError("no_such_place")
     unit = stage.known.get(asked.unit or "")
-    if unit is None or unit.kind is not ResourceKind.UNIT or not stage.may(unit):
+    if unit is None or not is_unit(stage.rows, unit) or not stage.may(unit):
         raise ChangeRefusedError("no_such_unit")
     if server and not stage.may(instance_of(stage.rows)):
         raise ChangeRefusedError("not_allowed")
     place = (space_address if server else room_address)(asked.platform, asked.native_id)
     inside = None if server else _server_of(stage.rows, asked.platform, asked.native_id)
     if asked.platform in SERVER_IDS and not server and (
-            inside is None or inside.unit_key != unit.key or inside.state != "active"):
+            inside is None or inside.unit_key != unit.key or inside.state != "active"
+            or not stage.may(ResourceAddress(ResourceKind.SPACE, inside.key))):
         raise ChangeRefusedError("no_such_place")
     held = row_of(stage.rows, place)
     if held is not None and held.state == "removed" and not isinstance(held, UnitRow) and (
@@ -115,6 +116,8 @@ def _add(stage: Stage, asked: RegistryAsked) -> Edited:
                   if (row.platform, row.native_id) == (asked.platform, asked.native_id)), None)
     if held is not None or taken is not None:
         raise ChangeRefusedError(_held_already(stage, place, held, taken))
+    if inside is not None and inside.takes_new_channels:
+        raise ChangeRefusedError("no_such_place")  # she has all the channels she is shown there
     waiting = None if inside is not None else Waiting(stage.now, stage.person)
     state: State = "active" if waiting is None else "waiting"
     if server:
@@ -131,8 +134,8 @@ def _add(stage: Stage, asked: RegistryAsked) -> Edited:
             asked.platform, asked.native_id, "room", room_key=place.key, is_main=True)})
         rows = free_label(rows, new)
     refuse_names(rows, stage.rows)
-    return Edited(rows, place, Effects(new_people=None if waiting is not None else 0),
-                  tree=waiting is None)
+    return Edited(rows, place, Effects(
+        new_people=None, others_can_join=None if waiting is not None else False))
 
 
 def _held_already(
@@ -162,9 +165,13 @@ def _change(
     names = frozenset(asked.settings)
     if not names or names - SETTINGS_OF[place.kind]:
         raise ChangeRefusedError("not_a_setting")
-    parent = parent_of(stage.rows, place)
-    if (names & INSTANCE_SETTINGS and not stage.may(instance_of(stage.rows))) or (
-            names & ONE_OF and (parent is None or not stage.may(parent))):
+    needed: set[ResourceAddress | None] = (
+        {instance_of(stage.rows)} if names & INSTANCE_SETTINGS else set())
+    if isinstance(row, RoomRow):
+        # Either is taken from another room: the home from any of the unit, the voice in one server.
+        needed |= {unit_address(row.unit_key)} if "home_room" in names else set()
+        needed |= {parent_of(stage.rows, place)} if "voice" in names else set()
+    if not all(where is not None and stage.may(where) for where in needed):
         raise ChangeRefusedError("not_allowed")
     rows, values = stage.rows, asked.settings
     if isinstance(row, UnitRow):
@@ -174,7 +181,7 @@ def _change(
     else:
         rows = _change_room(stage, row, values)
     refuse_names(rows, stage.rows)
-    return Edited(rows, place, tree=bool(names & {"takes_new_channels"}))
+    return Edited(rows, place)
 
 
 def _text(value: object) -> str | None:

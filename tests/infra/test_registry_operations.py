@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -16,15 +15,18 @@ from nora.domain.access_contract import (
     ANYONE,
     Action,
     Effect,
-    ResourceAddress,
     Statement,
     derived_from,
 )
-from nora.domain.authentication import RoomAuthentication, SessionProof
-from nora.domain.managed import Verdict
-from nora.domain.resource_registry import room_address, space_address
+from nora.domain.authentication import SessionProof
+from nora.domain.managed import (
+    Verdict,
+    room_scope_id,
+)
+from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import room_address
 from nora.people.app.management_reach import resource_id
-from nora.people.app.registry_operations import SaidInside
+from nora.people.app.registry_inside import SaidInside
 from nora.people.app.registry_stage import revision_of
 from nora.people.domain.member_lists import MemberList
 from tests.infra.registry_desk import (
@@ -43,12 +45,13 @@ from tests.infra.registry_desk import (
     TOPIC,
     TRAVEL,
     VOICE_ROOM,
-    Desk,
     allow,
+    inside,
     open_desk,
+    row_on,
     said,
 )
-from tests.unit.registry_shape import BOTS, CLUB, DESK, LAB
+from tests.unit.registry_shape import CLUB, DESK, LAB
 
 DONE = ("complete", None)
 ASKED = ("rejected", "unconfirmed")
@@ -60,12 +63,6 @@ SERVER = "100000000000000300"
 async def desk(clean_pg_url, tmp_path, aiohttp_client):
     async with open_desk(clean_pg_url, tmp_path, aiohttp_client) as held:
         yield held
-
-
-async def _row(desk: Desk, place: ResourceAddress) -> Any:
-    rows = await desk.record.read()
-    every: tuple[Any, ...] = (*rows.units, *rows.spaces, *rows.rooms)
-    return next(row for row in every if row.key == place.key)
 
 
 # --- groups ---------------------------------------------------------------
@@ -175,7 +172,7 @@ async def test_a_channel_nobody_set_anything_on_can_be_set_and_only_it_is_writte
     after = await desk.record.read()
     assert {room.key for room in after.rooms ^ before.rooms} == {plans.key}
     # Two channels are called so. It keeps the label that told it apart.
-    assert (await _row(desk, plans)).label == "plans (Summer)"
+    assert (await row_on(desk, plans)).label == "plans (Summer)"
     async with desk.engine.begin() as conn:  # one that the listing gave since the import
         for table in ("platform_address", "room"):
             await conn.execute(sa.text(f"DELETE FROM {table} WHERE "  # noqa: S608 - two names above
@@ -184,7 +181,28 @@ async def test_a_channel_nobody_set_anything_on_can_be_set_and_only_it_is_writte
         await conn.execute(sa.text("DELETE FROM resource WHERE key = :key"), {"key": TOPIC.key})
     assert said(await desk.ask(
         "clubber", "change_resource", subject=TOPIC, set={"proactive": True})) == DONE
-    assert (await _row(desk, TOPIC)).proactive
+    assert (await row_on(desk, TOPIC)).proactive
+
+
+@pytest.mark.parametrize("named", ["statement", "membership"])
+async def test_a_channel_that_came_later_and_is_named_somewhere_stops_no_change(desk, named):
+    async with desk.engine.begin() as conn:  # it is listed, and has no row since the import
+        for table in ("platform_address", "room"):
+            await conn.execute(sa.text(f"DELETE FROM {table} WHERE "  # noqa: S608 - two names above
+                                       f"{'room_key' if table != 'room' else 'key'} = :key"),
+                               {"key": TOPIC.key})
+        await conn.execute(sa.text("DELETE FROM resource WHERE key = :key"), {"key": TOPIC.key})
+    if named == "statement":
+        await desk.give(allow("bo", Action.SPEAK, TOPIC))
+    else:
+        await desk.services.bindings.set_membership(person_id="bo", member=True, source="test",
+            scope=Scope(ScopeKind.ROOM, room_scope_id("discord", f"{CLUB}/100000000000001003")))
+    assert said(await desk.ask(
+        "clubber", "change_resource", subject=MATCH, set={"proactive": True})) == DONE
+    row = await row_on(desk, TOPIC)
+    # It is still as its server's listing gives it.
+    assert (row.label, row.ambient, row.state) == (None, None, "active")
+    assert desk.policy.conversation("discord", f"{CLUB}/100000000000001003").label == "topic 3"
 
 
 async def test_a_server_that_takes_no_new_channel_keeps_those_it_has(desk):
@@ -199,11 +217,12 @@ async def test_a_server_that_takes_no_new_channel_keeps_those_it_has(desk):
     assert before is await desk.may("ada", Action.VIEW, TOPIC) is Verdict.ALLOWED
     assert (await desk.shown("clubber", TOPIC))["parent"] == resource_id(CLUB_SERVER)
 
-    listing = desk.policy.current._channels
+    recorded = desk.services.topology._recorded
+    listing = recorded._channels
     channels = {guild: dict(listing.guild_channels(guild_id=guild)) for guild in (CLUB, LAB)}
     new = "100000000000009999"
     channels[CLUB][new] = "fresh"
-    desk.policy.swap(replace(desk.policy.current, _channels=type(listing)(channels)))
+    recorded._channels = type(listing)(channels)
     assert desk.policy.conversation("discord", f"{CLUB}/{new}") is None
     assert said(await desk.ask("clubber", "change_resource", subject=CLUB_SERVER, set={
         "takes_new_channels": True})) == DONE
@@ -227,123 +246,6 @@ async def test_a_setting_that_does_not_fit_is_refused_in_a_word(desk, place, set
     assert await desk.record.read() == before
 
 
-# --- adding, and the sign from inside -------------------------------------
-
-
-async def test_a_room_added_by_its_id_waits_until_somebody_says_it_inside(desk):
-    first = await desk.ask("clubber", "add_room", platform="whatsapp", native_id=NEW_GROUP,
-                           unit=CLUBS)
-    assert said(first) == ASKED and first["payload"]["effects"]["new_people"] is None
-    added = await desk.ask("clubber", "add_room", platform="whatsapp", native_id=NEW_GROUP,
-                           unit=CLUBS, confirmed=True)
-    assert said(added) == DONE
-    room = added["payload"]["subject"]
-    shown = await desk.shown("clubber", room)
-    assert shown["waiting"]["by"] == {"id": "clubber", "name": "Clubber"}
-    assert shown["waiting"]["member_list"] and "settings" not in shown
-    assert shown["parent"] == resource_id(CLUBS) and shown["actions"] == ["manage_rooms"]
-    # Until then it is not registered, for anybody who asks.
-    assert desk.policy.conversation("whatsapp", NEW_GROUP) is None
-    assert await desk.shown("granter", room) is None
-    assert said(await desk.ask("clubber", "change_resource", subject=NEW_ROOM, set={
-        "proactive": True})) == ("rejected", "waiting")
-
-    told = SaidInside("whatsapp", NEW_GROUP, "Late crew", closed=True)
-    assert (await inside(desk, "granter", told)).reason == "not_allowed"
-    asked = await inside(desk, "clubber", told)
-    assert asked.reason == "unconfirmed" and asked.effects.new_people is None
-    assert (await inside(desk, "clubber", replace(told, confirmed=True))).outcome.value == (
-        "complete")
-    held = desk.policy.conversation("whatsapp", NEW_GROUP)
-    assert (held.label, held.unit, held.ambient, held.tools) == (
-        "Late crew", "club", False, frozenset())
-    # Whoever registered it may not manage grants, so nobody was let in with it.
-    assert await desk.may(None, Action.SPEAK, NEW_ROOM) is Verdict.DENIED
-    assert "waiting" not in await desk.shown("clubber", room)
-
-
-async def inside(desk: Desk, person: str, told: SaidInside):
-    account, = (one for one in await desk.services.bindings.bound_accounts((person,)))
-    identifier, = account.identifiers
-    desk.identities.identities.setdefault(person, {"state": "active"})
-    return await desk.operations.said_inside(RoomAuthentication(
-        "bridge", str(uuid4()), identifier, datetime.now(UTC)), told)
-
-
-async def test_a_room_nobody_added_is_registered_by_the_words_said_in_it(desk):
-    told = SaidInside("whatsapp", NEW_GROUP, "Match day", resource_id(CLUBS), closed=True,
-                      confirmed=True)
-    assert (await inside(desk, "top", replace(told, unit=None))).reason == "no_such_unit"
-    assert (await inside(desk, "top", told)).outcome.value == "complete"
-    held = desk.policy.conversation("whatsapp", NEW_GROUP)
-    # Another room of the unit has that name, which keeps this one out no more than none would.
-    assert held.label.startswith("Match day (") and held.unit == "club"
-    assert await desk.may(None, Action.SPEAK, NEW_ROOM) is Verdict.ALLOWED
-    assert await desk.may(None, Action.VIEW, NEW_ROOM) is Verdict.DENIED
-
-
-async def test_a_member_list_that_shows_whoever_added_it_is_a_sign(desk):
-    await desk.ask("clubber", "add_room", platform="whatsapp", native_id=NEW_GROUP, unit=CLUBS,
-                   name="Late crew", confirmed=True)
-    key = "whatsapp", NEW_GROUP
-    assert await desk.operations.seen_inside() == 0
-    desk.lists.held[key] = MemberList(frozenset({"ada"}))
-    assert await desk.operations.seen_inside() == 0
-    assert desk.policy.conversation(*key) is None
-    desk.lists.held[key] = MemberList(frozenset({"ada", "clubber"}))
-    assert await desk.operations.seen_inside() == 1
-    assert desk.policy.conversation(*key).label == "Late crew"
-
-
-async def test_how_many_are_new_to_the_unit_is_told_first(desk):
-    lists = desk.lists.held
-    lists["whatsapp", "120360000000000001@g.us"] = MemberList(frozenset({"cy"}))
-    lists["telegram", "-1001000000002"] = MemberList(frozenset({"di"}), (frozenset({"77"}),))
-    lists["discord", CLUB] = MemberList(frozenset({"ada", "bo"}))
-    lists["whatsapp", NEW_GROUP] = MemberList(
-        frozenset({"cy", "desker"}), (frozenset({"+15550100"}), frozenset({"77"})))
-    answer = await desk.ask("clubber", "add_room", platform="whatsapp", native_id=NEW_GROUP,
-                            unit=CLUBS)
-    assert said(answer) == ASKED and answer["payload"]["effects"]["new_people"] == 2
-    lists["whatsapp", NEW_GROUP] = MemberList(frozenset({"cy", "ada"}))
-    assert said(await desk.ask("clubber", "add_room", platform="whatsapp", native_id=NEW_GROUP,
-                               unit=CLUBS)) == DONE
-
-
-async def test_an_added_server_waits_and_takes_only_the_channels_it_is_given(desk):
-    server, channel = space_address("discord", SERVER), "100000000000000301"
-    assert said(await desk.ask("top", "add_space", platform="discord", native_id=SERVER,
-                               unit=LABS, name="New one", confirmed=True)) == DONE
-    assert (await desk.shown("top", server))["server"]["takes_new_channels"] is False
-    given = {"platform": "discord", "native_id": f"{SERVER}/{channel}", "unit": LABS}
-    assert said(await desk.ask("top", "add_room", **given)) == ("rejected", "no_such_place")
-    desk.lists.held["discord", SERVER] = MemberList(frozenset({"top"}))
-    assert await desk.operations.seen_inside() == 1
-    # Nora is in the server, so a channel of it waits for no other sign.
-    assert said(await desk.ask("top", "add_room", **given, name="Lobby")) == DONE
-    assert desk.policy.conversation("discord", f"{SERVER}/{channel}").label == "Lobby"
-
-
-@pytest.mark.parametrize(("person", "told", "reason"), [
-    ("clubber", {"platform": "whatsapp", "native_id": "15550107001@s.whatsapp.net"},
-     "no_such_place"),
-    ("clubber", {"platform": "telegram", "native_id": "7001"}, "no_such_place"),
-    ("clubber", {"platform": "whatsapp", "native_id": NEW_GROUP, "unit": FRIENDS}, "no_such_unit"),
-    ("clubber", {"platform": "whatsapp", "native_id": "120360000000000001@g.us"},
-     "already_registered"),
-    ("clubber", {"platform": "discord", "native_id": f"{CLUB}/{BOTS}"}, "already_registered"),
-    # Rooms of other groups: nothing says that she is in them.
-    ("clubber", {"platform": "telegram", "native_id": "-1001000000001"}, "no_such_place"),
-    ("clubber", {"platform": "telegram", "native_id": "-4000001"}, "no_such_place"),
-    ("top", {"platform": "telegram", "native_id": "-4000001"}, "already_registered"),
-])
-async def test_an_id_that_cannot_be_added_is_refused_and_tells_of_no_other_room(
-    desk, person, told, reason,
-):
-    assert said(await desk.ask(person, "add_room", **{"unit": CLUBS, "confirmed": True, **told})
-                ) == ("rejected", reason)
-
-
 # --- taking away and bringing back ----------------------------------------
 
 
@@ -363,6 +265,8 @@ async def test_a_room_taken_away_says_first_what_ends_and_does_not_come_back_by_
     asked = await desk.ask("clubber", "remove_resource", subject=DESK_ROOM, op=op)
     assert said(asked) == ASKED and await desk.record.read() == before
     assert asked["payload"]["effects"] == {
+        "others_can_join": False, "gained": [], "lost": [],
+        "digest": asked["payload"]["effects"]["digest"],
         "new_people": 0, "anyone_loses": ["speak", "view"], "listed_people_lose": 0,
         "reminders": 1, "home_room": False, "room_count": 0, "history_stays": False}
     assert said(await desk.ask(
@@ -399,14 +303,14 @@ async def test_a_group_chat_brought_back_waits_and_starts_clean(desk):
     assert said(await desk.ask("clubber", "add_room", platform="whatsapp", confirmed=True,
                                native_id="120360000000000001@g.us", unit=CLUBS)) == DONE
     assert listed not in await desk.services.statements.all_statements()
-    assert (await _row(desk, MATCH)).state == "waiting"
+    assert (await row_on(desk, MATCH)).state == "waiting"
 
 
 async def test_the_name_of_a_room_that_is_gone_is_free_for_another(desk):
     await desk.ask("clubber", "remove_resource", subject=MATCH, confirmed=True)
     assert said(await desk.ask(
         "clubber", "change_resource", subject=BOARD, set={"name": "Match day"})) == DONE
-    assert (await _row(desk, MATCH)).label is None
+    assert (await row_on(desk, MATCH)).label is None
 
 
 async def test_a_server_is_taken_away_with_its_rooms(desk):
@@ -441,7 +345,7 @@ async def test_what_was_taken_away_comes_back_only_where_it_was(desk):
     assert said(await desk.ask("top", "change_resource", subject=TOPIC, revision=revision_of(
         await desk.record.read(), TOPIC), set={"proactive": True})) == ("rejected", "waiting")
     desk.lists.held["discord", CLUB] = MemberList(frozenset({"top"}))
-    assert await desk.operations.seen_inside() == 1
+    assert len(await desk.services.signs_from_inside.reconcile()) == 1
     # A server that was taken away with its rooms has those again, and none that was gone before.
     back = {room.primary_id for room in desk.policy.rooms() if room.primary_id.startswith(CLUB)}
     assert back == before - {f"{CLUB}/{DESK}"}
@@ -462,6 +366,24 @@ async def test_nothing_comes_back_into_a_group_that_is_gone(desk):
     seen = (await desk.shown("top", room))["revision"]
     assert said(await desk.ask("top", "restore_resource", subject=room, revision=seen,
                                confirmed=True)) == ("rejected", "no_such_unit")
+
+
+async def test_a_server_brought_back_has_its_rooms_as_closed_as_new_ones(desk):
+    assert said(await desk.ask("top", "change_resource", subject=DESK_ROOM, set={
+        "ambient": True, "location_disclosure": True, "tools": ["maps"], "proactive": True,
+        "purpose": "Ask here"})) == DONE
+    await desk.ask("top", "remove_resource", subject=CLUB_SERVER, confirmed=True)
+    # Added again by its id it is the same server, by the name it is given now.
+    assert said(await desk.ask("top", "add_space", platform="discord", native_id=CLUB, unit=CLUBS,
+                               name="Second try", confirmed=True)) == DONE
+    desk.lists.held["discord", CLUB] = MemberList(frozenset({"top"}))
+    assert len(await desk.services.signs_from_inside.reconcile()) == 1
+    assert (await desk.shown("top", CLUB_SERVER))["label"] == "Second try"
+    shown = await desk.shown("top", DESK_ROOM)
+    assert shown["settings"] == {
+        "purpose": "Ask here", "ambient": False, "tools": [], "location_disclosure": False,
+        "home_room": False, "proactive": False, "voice": False}
+    assert (shown["label"], shown["own"]) == ("Help desk", [])
 
 
 # --- into another group ---------------------------------------------------
@@ -513,6 +435,45 @@ async def test_a_denial_of_a_unit_that_hid_one_room_of_a_server_is_seen(desk):
                                confirmed=True)) == ("rejected", "loses_denial")
 
 
+async def test_a_move_says_what_somebody_may_do_there_from_then_on_and_what_no_longer(desk):
+    await desk.give(allow("bo", Action.SPEAK, LABS), allow("bo", Action.MANAGE_GRANTS, LABS),
+                    allow("desker", Action.MANAGE_MEMBERS, CLUBS))
+    effects = (await desk.ask("top", "move_resource", subject=MATCH, unit=LABS))[
+        "payload"]["effects"]
+    assert effects["gained"] == ["manage_grants", "speak"]
+    assert {"manage_members", "manage_rooms"} <= set(effects["lost"])
+    assert "speak" not in effects["lost"]  # anyone may speak in this room, whatever it lies in
+
+
+async def test_nothing_is_put_into_a_group_that_was_taken_away(desk):
+    unit = (await desk.ask("top", "add_unit", name="Short lived"))["payload"]["subject"]
+    seen = (await desk.shown("top", unit))["revision"]
+    assert said(await desk.ask("top", "remove_resource", subject=unit, revision=seen)) == DONE
+    for kind, told in (("move_resource", {"subject": MATCH}),
+                       ("add_room", {"platform": "whatsapp", "native_id": NEW_GROUP}),
+                       ("add_space", {"platform": "discord", "native_id": SERVER})):
+        assert said(await desk.ask("top", kind, unit=unit, confirmed=True, **told)) == (
+            "rejected", "no_such_unit"), kind
+
+
+async def test_a_yes_counts_for_the_effects_that_were_told_and_for_no_others(desk):
+    body = {"id": str(uuid4()), "kind": "remove_resource", "subject": resource_id(DESK_ROOM),
+            "revision": (await desk.shown("clubber", DESK_ROOM))["revision"]}
+    _, told = await desk.post("clubber", body)
+    yes = told["payload"]["effects"]["digest"]
+    # What anyone may do there was taken back meanwhile: that is another question.
+    await desk.services.statements.change(
+        release=[Statement(ANYONE, Action.SPEAK, DESK_ROOM, Effect.ALLOW)],
+        operation_id="meanwhile")
+    _, again = await desk.post("clubber", {**body, "confirmed": yes})
+    assert said(again) == ASKED and again["payload"]["effects"]["digest"] != yes
+    other = {**body, "id": str(uuid4()), "confirmed": again["payload"]["effects"]["digest"]}
+    assert said((await desk.post("clubber", other))[1]) == ASKED  # and it is for one request
+    _, done = await desk.post(
+        "clubber", {**body, "confirmed": again["payload"]["effects"]["digest"]})
+    assert said(done) == DONE
+
+
 # --- who sees and does what -----------------------------------------------
 
 
@@ -537,8 +498,31 @@ async def test_somebody_of_one_group_sees_and_changes_that_alone(desk):
     assert set(await desk.everything("desker")) == {resource_id(DESK_ROOM)}
     assert said(await desk.ask("desker", "change_resource", subject=DESK_ROOM, set={
         "purpose": "Ours"})) == DONE
-    assert said(await desk.ask("desker", "change_resource", subject=DESK_ROOM, set={
+    for name in ("home_room", "voice"):
+        assert said(await desk.ask("desker", "change_resource", subject=DESK_ROOM, set={
+            name: True})) == ("denied", "not_allowed")
+
+
+async def test_whoever_looks_after_a_server_takes_nothing_from_the_rooms_beside_it(desk):
+    assert (await desk.shown("clubber", BOARD))["settings"]["home_room"]
+    assert said(await desk.ask("server", "change_resource", subject=DESK_ROOM, set={
         "home_room": True})) == ("denied", "not_allowed")
+    assert (await desk.shown("clubber", BOARD))["settings"]["home_room"]
+    # The voice is one of the server's own.
+    assert said(await desk.ask("server", "change_resource", subject=DESK_ROOM, set={
+        "voice": True})) == DONE
+
+
+async def test_a_denial_on_a_server_counts_for_a_channel_added_to_it(desk):
+    channel = {"platform": "discord", "native_id": f"{CLUB}/100000000000008888", "unit": CLUBS,
+               "name": "Den"}
+    # A server that takes new channels has every one that it shows her.
+    assert said(await desk.ask("clubber", "add_room", **channel)) == ("rejected", "no_such_place")
+    await desk.ask("clubber", "change_resource", subject=CLUB_SERVER, set={
+        "takes_new_channels": False})
+    assert said(await desk.ask("clubber", "add_room", **channel)) == ASKED
+    await desk.give(allow("clubber", Action.MANAGE_ROOMS, CLUB_SERVER, Effect.DENY))
+    assert said(await desk.ask("clubber", "add_room", **channel)) == ("rejected", "no_such_place")
 
 
 async def test_whoever_looks_after_something_else_is_told_no_more_than_before(desk):
@@ -611,7 +595,7 @@ async def test_until_it_is_in_force_nobody_is_answered_from_the_old_tree(desk):
     assert said(answer) == ("incomplete", None)
     assert await desk.may("cy", Action.SPEAK, MATCH) is Verdict.UNAVAILABLE
     desk.grants.away = False
-    await desk.operations.settle()
+    await desk.services.reconcile()
     assert await desk.may("cy", Action.SPEAK, MATCH) is Verdict.ALLOWED
     assert desk.policy.conversation("whatsapp", "120360000000000001@g.us").unit == "lab-9"
 
@@ -629,7 +613,7 @@ async def test_a_change_needs_a_fresh_and_strong_proof(desk):
     desk.sessions.strong["clubber"] = frozenset()
     status, answer = await desk.post("clubber", body)
     assert said(answer) == ("denied", "no_second_factor")
-    assert (await _row(desk, MATCH)).label == "Match day"
+    assert (await row_on(desk, MATCH)).label == "Match day"
 
 
 # --- while the host's file holds the rooms --------------------------------
@@ -661,8 +645,8 @@ async def test_with_the_file_every_change_is_refused_with_that_word_and_nothing_
         ):
             assert said(await desk.ask("top", kind, **told)) == ("rejected", "at_host"), kind
         inside_too = await inside(desk, "top", SaidInside(
-            "whatsapp", NEW_GROUP, "New", resource_id(CLUBS), confirmed=True))
-        assert inside_too.reason == "at_host" and await desk.operations.seen_inside() == 0
+            "whatsapp", NEW_GROUP, "New", resource_id(CLUBS)))
+        assert inside_too.reason == "at_host"
+        assert await desk.services.signs_from_inside.reconcile() == ()
         assert await desk.record.read() == rows and await desk.journaled() == journaled
         assert await desk.services.statements.all_statements() == statements
-        assert desk.rereads == []

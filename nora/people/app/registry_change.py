@@ -123,6 +123,11 @@ def _misplaced(rows: RegistryRows) -> list[str]:
             reasons.append(f"room {room.key}: its server is in another unit")
         if {lies_in(address) for address in ids[room.key]} - {room.space_key}:
             reasons.append(f"room {room.key}: its server is not the one its id lies in")
+    gone = {unit.key for unit in rows.units if unit.state != "active"}
+    reasons += [f"{kind} {row.key}: it lies in a unit that is gone"
+                for kind, held in (("space", rows.spaces),
+                                   ("room", [room for room in rows.rooms if not room.space_key]))
+                for row in held if row.state != "removed" and row.unit_key in gone]
     return reasons
 
 

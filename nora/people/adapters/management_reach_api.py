@@ -274,7 +274,9 @@ def _project_resource(
         ),
         "primary": item.primary,
         "settings": None if settings is None else RoomSettingsItem(
-            purpose=settings.purpose, ambient=settings.ambient, tools=list(settings.tools),
+            # One that follows its server in anything counts as discovered, and has its own still.
+            purpose=settings.purpose or (told.purpose if told is not None else None),
+            ambient=settings.ambient, tools=list(settings.tools),
             location_disclosure=settings.location, home_room=settings.home_room,
             proactive=settings.proactive, voice=settings.voice,
         ),

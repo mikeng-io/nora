@@ -37,8 +37,9 @@ _Name = Annotated[str, _Words]
 _Revision = Annotated[str, Field(min_length=1, max_length=64, description=(
     "The `revision` that `resources` showed. Another one there now refuses the change as "
     "`stale_revision`, with the current one."))]
-_CONFIRMED = Field(default=False, description=(
-    "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent."))
+_Confirmed = Annotated[str | None, Field(default=None, min_length=1, max_length=64, description=(
+    "The `digest` of the `effects` that `unconfirmed` told, sent with the same `id` once somebody "
+    "said yes to them. Where they became others meanwhile it asks again."))]
 
 
 class _RegistryOperation(BaseModel):
@@ -65,7 +66,7 @@ class _Add(_RegistryOperation):
     unit: Annotated[_Named, Field(description="The unit it is added to, by its id.")]
     name: Annotated[_Name | None, Field(description=(
         "What Nora calls it. Null: as its platform does."))] = None
-    confirmed: Annotated[bool, _CONFIRMED]
+    confirmed: _Confirmed
 
 
 class AddRoomOperation(_Add):
@@ -136,7 +137,7 @@ class MoveResourceOperation(_OnResource):
 
     kind: Literal["move_resource"]
     unit: _Named
-    confirmed: Annotated[bool, _CONFIRMED]
+    confirmed: _Confirmed
 
 
 class RemoveResourceOperation(_OnResource):
@@ -145,15 +146,16 @@ class RemoveResourceOperation(_OnResource):
     every other statement stays and applies to nothing. The primary unit is never taken away."""
 
     kind: Literal["remove_resource"]
-    confirmed: Annotated[bool, _CONFIRMED]
+    confirmed: _Confirmed
 
 
 class RestoreResourceOperation(_OnResource):
     """Brings back what was taken away, in the unit that had it. A room or a server is closed and
-    waits for a sign from inside as if it were new; what a member list gave there ends."""
+    waits for a sign from inside as if it were new; what a member list gave there ends. It keeps
+    the name it had."""
 
     kind: Literal["restore_resource"]
-    confirmed: Annotated[bool, _CONFIRMED]
+    confirmed: _Confirmed
 
 
 RegistryOperation = (
@@ -176,6 +178,10 @@ def registry_asked(body: RegistryOperation) -> RegistryAsked:
     return RegistryAsked(id=str(body.id), settings=settings, **told)
 
 
+_Action = Literal[
+    "speak", "view", "manage_members", "manage_grants", "manage_rooms", "delegate"]
+
+
 class EffectsItem(BaseModel):
     """What a change does besides. It is told before the change is made, and again with it."""
 
@@ -187,6 +193,12 @@ class EffectsItem(BaseModel):
         "How many people lose what a member list gave them there."))
     reminders: int = Field(description="Reminders that were still to be given there.")
     home_room: bool = Field(description="Whether the unit it leaves has no home room afterwards.")
+    others_can_join: bool | None = Field(description=(
+        "Whether others can come in by it whom nobody lets in. Null: nobody can tell."))
+    gained: list[_Action] = Field(description=(
+        "Of a move: what somebody may do there from then on by the unit it goes to."))
+    lost: list[_Action] = Field(description="And what somebody no longer may.")
+    digest: str = Field(description="Names just these effects of this request, for `confirmed`.")
     room_count: int = Field(description="The rooms of the server that go with it.")
     history_stays: bool = Field(description=(
         "Whether what was said there stays with the unit it leaves."))
@@ -197,7 +209,8 @@ def effects_item(effects: Effects | None) -> dict[str, Any] | None:
         "new_people": effects.new_people, "anyone_loses": list(effects.anyone_loses),
         "listed_people_lose": effects.listed_people_lose, "reminders": effects.reminders,
         "home_room": effects.home_room, "room_count": effects.rooms,
-        "history_stays": effects.history_stays}
+        "history_stays": effects.history_stays, "others_can_join": effects.others_can_join,
+        "gained": list(effects.gained), "lost": list(effects.lost), "digest": effects.digest}
 
 
 class ServerSettingsItem(BaseModel):
