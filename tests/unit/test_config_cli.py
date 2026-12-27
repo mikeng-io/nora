@@ -279,3 +279,25 @@ def test_retired_config_section_refuses_and_names_replacement(example_config_pat
     example_config_path.write_text(text)
     with pytest.raises(ConfigError, match=r"\[memory_index\].*\[memory.index\]"):
         load(example_config_path)
+
+
+# ── settings held in the database ──────────────────────────────────────────
+
+def test_set_refuses_a_setting_that_is_held_in_the_database(cfg_path: Path, capsys):
+    where = ("--config", str(cfg_path))
+    assert run_cli("config", "set", "settings.source", "database", *where) == 0
+    assert "nora settings compare" in capsys.readouterr().out
+    before = cfg_path.read_text("utf-8")
+    assert run_cli("config", "set", "llm.model", "generated/model", *where) == 1
+    assert "nora settings import" in capsys.readouterr().err
+    assert cfg_path.read_text("utf-8") == before
+    assert run_cli("config", "set", "llm.max_tokens", "3000", *where) == 0
+
+
+def test_unset_says_that_a_setting_held_in_the_database_stays(cfg_path: Path, capsys):
+    where = ("--config", str(cfg_path))
+    assert run_cli("config", "set", "settings.source", "database", *where) == 0
+    capsys.readouterr()
+    assert run_cli("config", "unset", "llm.model", *where) == 0
+    said = capsys.readouterr().out
+    assert "that value stays" in said and "restart" not in said

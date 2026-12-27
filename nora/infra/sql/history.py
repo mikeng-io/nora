@@ -62,6 +62,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_link_request": ("request_id",),
     "managed_observation": ("service", "collection", "scope_kind", "scope_id"),
     "managed_scoped_name": ("person_id", "scope_kind", "scope_id"),
+    "setting": ("name",),
     "legacy_graph_arrival": ("unit", "message_id", "revision"),
     # Legacy graph truth and retained work participate in the existing as-of
     # history; the graph cutover renamed them legacy_* and created the Cognitive Graph's

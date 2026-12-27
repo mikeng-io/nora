@@ -289,7 +289,8 @@ class ConverseModel(BedrockModel):
 
 
 class BedrockConnection:
-    """One Region's client, shared by every model built on it."""
+    """One Region's client, shared by every model built on it. It calls no model until one is
+    asked, and is refused with `ModelChoiceError` where this process has no AWS sign-in."""
 
     def __init__(self, *, region: str, timeout_seconds: float) -> None:
         failed, signed_in = "", bool(os.environ.get("AWS_BEARER_TOKEN_BEDROCK"))

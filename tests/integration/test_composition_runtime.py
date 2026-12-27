@@ -12,8 +12,11 @@ import sqlalchemy as sa
 
 import nora.documents
 from nora.agent import tool_choice
+from nora.agent.bedrock_models import ModelFacts
 from nora.app.composition import build_dependencies
+from nora.app.model_start import check_models
 from nora.app.startup import StartupError
+from nora.config import ProviderConfig
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.owed_readings import SqlOwedReadings
@@ -22,6 +25,7 @@ from tests.builders import override_config
 from tests.fakes import StaticTranscriptGraph
 from tests.infra.test_situation_staleness import intention
 from tests.test_composition import _spawned, cfg, owned_dependencies  # noqa: F401
+from tests.unit.bedrock_wire import ERGO, NOVA, REGION, made_up_sign_in
 
 _HOME_POLICY = (
     'default = "deny"\n'
@@ -39,6 +43,27 @@ async def test_the_dreamer_runtime_is_built_when_it_is_on(cfg):
     )
 
     assert deps.dreamer_runtime is not None
+
+
+async def test_what_a_change_is_held_to_is_what_a_start_builds(cfg, monkeypatch, tmp_path):
+    made_up_sign_in(monkeypatch, tmp_path)
+    asked: set[tuple] = set()
+    monkeypatch.setattr(ModelFacts, "check", lambda self, **how: asked.add(
+        (self.model, *sorted((key, str(value)) for key, value in how.items()))))
+    aws = ProviderConfig(api="bedrock-converse", region=REGION)
+    on_bedrock = override_config(cfg, {
+        "providers": {"aws": aws}, "llm.provider": "aws", "llm.model": NOVA,
+        "llm.reasoning_effort": "none", "dreamer.model": ERGO, "dreamer.reasoning_effort": "low",
+        "dreamer.max_tokens": 16_000, "judge.model": NOVA, "proactive.reasoning_effort": "medium",
+        "media.comprehension": False, "reaction.enabled": False,
+        "cognition.reviser.enabled": True, "social.instagram.enabled": True,
+        "social.instagram.summons.enabled": True, "subagent.enabled": True,
+        "compute.enabled": True})
+    await build_dependencies(on_bedrock)
+    built = set(asked)
+    asked.clear()
+    check_models(on_bedrock)
+    assert asked == built and len(built) >= 7
 
 
 async def test_the_dreamer_runs_on_a_model_that_can_stop(cfg):

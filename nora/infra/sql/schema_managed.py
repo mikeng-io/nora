@@ -344,6 +344,24 @@ MANAGED_SCOPED_NAME = sa.Table(
 )
 
 
+# How the agent behaves: one typed value for each declared setting that is set. No row means the
+# default in code. `row_history` keeps what each was before.
+SETTING = sa.Table(
+    "setting", METADATA,
+    sa.Column("name", sa.Text, primary_key=True),
+    sa.Column("text_value", sa.Text),
+    sa.Column("number_value", sa.Numeric),
+    sa.Column("flag_value", sa.Boolean),
+    sa.Column("operation_id", sa.Text, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["operation_id"], ["managed_operation.operation_id"],
+        name="setting_operation_fkey", ondelete="RESTRICT"),
+    sa.CheckConstraint("btrim(name) <> ''", name="ck_setting_name"),
+    sa.CheckConstraint(
+        "num_nonnulls(text_value, number_value, flag_value) = 1", name="ck_setting_one_value"),
+)
+
+
 # How a person chose to be drawn; what they left open is NULL. It is read only with a live
 # person's record, so a merge keeps the survivor's own.
 PERSON_LOOK = sa.Table(
