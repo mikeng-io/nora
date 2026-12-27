@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { KeyRound, Search, Slash, X } from "lucide-react";
+import { KeyRound, Plus, Search, Slash, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { isHere, readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
@@ -19,6 +19,7 @@ import { chosen as kept } from "./chosen";
 import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
+import { changes } from "../panel/registry";
 import { Rooms } from "../panel/Rooms";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
@@ -30,15 +31,21 @@ const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitL
 
 /** Whose row is open, where the page's address says it. */
 type Shown = { who?: Who | undefined; onWho?: (who: Who | null) => void };
+/** Which group is looked at, where the page's address says it. */
+type In = { group?: string | undefined; onGroup?: (group: string) => void };
 
 /** Two pages of the control panel, for those who look after a unit: what was given to whom in it, and its rooms. */
-export function ManagePage({ view, ...opened }: { view: "people" | "rooms" } & Shown) {
+export function ManagePage({ view, group, onGroup, ...opened }: { view: "people" | "rooms" } & Shown & In) {
   const managed = useQuery(q.places);
   const chosen = kept.use();
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
   const tops = places.filter((p) => isHere(p) && (p.kind === "unit" || (p.parent === null && p.kind !== "instance")));
-  const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
+  /** This Nora herself, for whoever looks after something of the whole of it: then it is only that there is no group yet. */
+  const whole = places.find((p) => p.kind === "instance" && p.actions.length > 0);
+  const asked = tops.find((u) => u.id === group), top = asked ?? tops.find((u) => u.id === chosen?.id) ?? tops[0];
+  // What an address asks for is what is looked at from then on, on the other page as well.
+  useEffect(() => { if (asked) kept.set(asked); }, [asked]);
   // What they looked after a moment ago and do not any more is said, and not only gone.
   const [lost, setLost] = useState<Place | null>(null), gone = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
   // It is said once: what is looked at instead is what was chosen from now on.
@@ -52,13 +59,13 @@ export function ManagePage({ view, ...opened }: { view: "people" | "rooms" } & S
       <div className="top">
         <div>
           <h1>{say(`page.${view}`)}</h1>
-          {top ? <KeptBy key={top.id} unit={top} places={here} /> : <p className="soft">{t("manage.lede")}</p>}
+          {top ? <KeptBy key={top.id} unit={top} places={here} /> : <p className="soft">{whole && view === "rooms" ? say("lede.rooms") : t("manage.lede")}</p>}
         </div>
-        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => kept.set(tops.find((u) => u.id === id)!)} />}
+        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => { kept.set(tops.find((u) => u.id === id)!); onGroup?.(id); }} />}
       </div>
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
-      {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? (whole ? <div className="cp-empty"><p>{say(view === "rooms" ? "rooms.noGroup" : "people.noGroup")}</p>{changes(whole) && <Link to={"/panel/rooms/new-group" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{say("rooms.addGroup")}</Link>}</div> : <Nothing>{t("manage.nothing")}</Nothing>) : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
+      {!top && !whole && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
     </>
   );
 }

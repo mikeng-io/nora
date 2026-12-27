@@ -71,7 +71,7 @@ test("one that is refused is said so with the reason, its field is empty again, 
   await one("telegram");
   await press(button(main(), "Replace"));
   await give("wrong-token");
-  await sees(() => expect(said()).toBe("Telegram doesn't take it. It was removed. The one she had works on."));
+  await sees(() => expect([said(), !!field()]).toEqual(["Telegram doesn't take it. It was removed. The one she had works on.", true]));
   expect([field()!.value, main().querySelector(".cp-top")!.textContent]).toEqual(["", expect.stringContaining("Connected")]);
 }, 15_000);
 

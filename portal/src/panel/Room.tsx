@@ -105,7 +105,7 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
   const { kind, settings, server: shared, own = [], label = null, platform } = place, uid = useId(), instance = places.find((x) => x.kind === "instance"), all = instance?.tool_servers ?? [], mayAll = managesRooms(instance), above = places.find((x) => x.id === place.parent), mayOne = managesRooms(above) || managesRooms(place) && !above;
   const has = shared ?? settings, inherits = (what: "ambient" | "location_disclosure" | "tools") => !!server && !own?.includes(what);
   const base: ResourceSettings = kind === "unit" ? { name: label } : { name: label, ...(settings && { purpose: settings.purpose ?? null, proactive: settings.home_room && settings.proactive, voice: settings.voice }), ...(shared && { takes_new_channels: shared.takes_new_channels }), ...(has && { ambient: inherits("ambient") ? null : has.ambient, location_disclosure: inherits("location_disclosure") ? null : has.location_disclosure, tools: inherits("tools") ? null : has.tools }) };
-  const [draft, setDraft] = useState<ResourceSettings>({}), [saved, setSaved] = useState(false), { ask, busy, says, forget } = useRegistry(), form = useRef<HTMLFormElement>(null), now = { ...base, ...draft }, open = Object.keys(draft).length > 0;
+  const [draft, setDraft] = useState<ResourceSettings>({}), [saved, setSaved] = useState(false), { ask, busy, says, forget } = useRegistry(true), form = useRef<HTMLFormElement>(null), now = { ...base, ...draft }, open = Object.keys(draft).length > 0;
   useOnlyHere(open);
   const put = <K extends keyof ResourceSettings>(key: K, to: ResourceSettings[K]) => {
     forget();

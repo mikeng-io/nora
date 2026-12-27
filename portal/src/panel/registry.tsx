@@ -18,9 +18,9 @@ export const changes = (place: Place | undefined): boolean => managesRooms(place
 export const whyNot = (place: Place) => p(managesRooms(place) ? "rooms.atHost" : "rooms.notYours");
 
 /** Changes a group, a server or a room. Where that does more than was asked for Nora says so first and changes nothing: `back` is what she said, and `mean` tells her that just this is meant all the same. */
-export function useRegistry() {
+export function useRegistry(drafts = false) {
   const [back, setBack] = useState<{ asked: Registry; effects: Effects; /** Whether these are others than those that somebody said yes to. */ anew: boolean } | null>(null), last = useRef<{ what: string; id: string } | null>(null);
-  const { ask: change, busy, says, forget } = useChange(({ reason }) => (reason === "unconfirmed" ? null : `rooms.why.${reason}` in en ? p(`rooms.why.${reason}` as Word) : undefined));
+  const { ask: change, busy, says, forget } = useChange(({ reason }) => (reason === "unconfirmed" ? null : `rooms.why.${reason}` in en ? p(`rooms.why.${reason}` as Word) : undefined), drafts);
   const ask = async (asked: Registry): Promise<Came | null> => {
     const what = JSON.stringify({ ...asked, confirmed: undefined });
     // The same asked again is the same one until it was answered for good.

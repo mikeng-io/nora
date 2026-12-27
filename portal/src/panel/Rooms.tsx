@@ -1,16 +1,19 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowRight, Hourglass, Plus, Unplug } from "lucide-react";
-import { buttonVariants } from "@portal/ui/button";
+import { useState } from "react";
+import { Button, buttonVariants } from "@portal/ui/button";
 import { isHere, managesRooms, type Place, type RoomSettings } from "../api/managed";
 import { Brand } from "../gate/Brand";
-import { listed, t } from "../i18n";
+import { listed, parts, t } from "../i18n";
 import { inTree } from "../manage/access";
 import { nameOf } from "../manage/Board";
 import { platformName } from "../shell/people";
-import { Is } from "./parts";
+import { Choice, Is } from "./parts";
 import { addressOfPlace, changes, whyNot } from "./registry";
-import { p, type Word } from "./words";
+import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
+import { useView } from "./view";
+import { p, pn, type Word } from "./words";
 
 /** Whether it is there, and what is missing where it is not. */
 export function StandsThere({ place }: { place: Place }) {
@@ -23,18 +26,24 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
   const all = inTree(places, unit.parent).map(({ place }) => place).filter((x) => x.kind === "space" || x.kind === "room"), can = changes(unit), top = every.find((x) => x.kind === "instance");
   // What goes with its server is told with the server.
   const lies = (x: Place) => every.find((s) => s.id === x.parent && s.kind === "space"), here = all.filter((x) => !x.removed && !lies(x)?.removed), gone = [...all.filter((x) => x.removed && !lies(x)?.removed), ...every.filter((x) => x.kind === "unit" && x.removed)];
+  const [{ platform }, show] = useView(), [find, setFind] = useState(""), rooms = here.filter((x) => x.kind === "room"), on = [...new Set(rooms.map((x) => x.platform ?? ""))], only = on.find((x) => x === platform);
+  const columns: By[] = [{ by: "name", name: p("rooms.name") }, { by: "hears", name: p("rooms.hears") }, { by: "where", name: p("rooms.where") }, { by: "unasked", name: p("rooms.unasked"), down: true }], sorts = useSorts(columns);
+  // Put in another order or narrowed, a room stands by itself, and its server beside its name.
+  const alone = !!sorts.sort || !!only || !!find.trim(), found = alone ? sorted(rooms.filter((x) => (!only || x.platform === only) && named(find, nameOf(x), lies(x) && nameOf(lies(x)!))), sorts.sort, worth) : here;
   return (
     <>
       <div className="cp-lead">
         <h2>{p("rooms.all")}</h2>
         {(can || changes(top)) && <div>{can && unit.kind === "unit" && <Link to={addressOfPlace(unit.id) as never} data-slot="button" className={cn(buttonVariants({ variant: "ghost" }))}>{p("rooms.group")}</Link>}{changes(top) && <AddTo to="new-group" name="rooms.addGroup" plain />}{can && here.length > 0 && <AddTo to="new" name="rooms.add" />}</div>}
       </div>
-      {here.length ? (
+      {rooms.length > MANY && <Finds label={p("rooms.find")} value={find} onFind={setFind} says={(find.trim() || only) && pn("rooms.found", found.length)}>{on.length > 1 && <Choice named label={p("rooms.platform")} value={only ?? ALL} onChoose={(to) => show({ platform: to === ALL ? undefined : to })} items={[{ value: ALL, label: p("rooms.anyPlatform") }, ...on.map((x) => ({ value: x, label: platformName(x) }))]} />}<SortBy of={columns} sorts={sorts} /></Finds>}
+      {rooms.length > 1 && rooms.length <= MANY && <SortBy of={columns} sorts={sorts} />}
+      {found.length ? (
         <ul className="rooms">
-          <li className="columns" aria-hidden="true"><span>{p("rooms.name")}</span><span>{p("rooms.hears")}</span><span>{p("rooms.where")}</span><span>{p("rooms.unasked")}</span></li>
-          {here.map((x) => (x.kind === "space" ? <Server key={x.id} server={x} /> : <Room key={x.id} room={x} inside={!!lies(x)} />))}
+          <li className="columns">{columns.map((of) => <span key={of.by}><Over of={of} sorts={sorts} /></span>)}</li>
+          {found.map((x) => (x.kind === "space" ? <Server key={x.id} server={x} /> : <Room key={x.id} room={x} inside={!alone && !!lies(x)} of={alone ? lies(x) : undefined} />))}
         </ul>
-      ) : <div className="cp-empty"><p><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</p>{can && <AddTo to="new" name="rooms.add" />}</div>}
+      ) : here.length ? <div className="cp-empty"><p>{p("rooms.foundNone")}</p><Button variant="outline" onClick={() => { setFind(""); show({ platform: undefined }); }}>{p("find.clear")}</Button></div> : <div className="cp-empty"><p><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</p>{can && <AddTo to="new" name="rooms.add" />}</div>}
       {!can && <p className="small soft">{managesRooms(unit) ? whyNot(unit) : t("manage.addRoomNote")}</p>}
       {gone.length > 0 && (
         <section className="blk">
@@ -53,6 +62,10 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
   );
 }
 
+const ALL = "all";
+/** What a room is put in order by. One that she takes no part in has nothing in those columns. */
+const worth = (x: Place, by: string) => (by === "name" ? nameOf(x) : !x.settings || x.waiting || x.retired ? null : by === "hears" ? hears(x.settings.ambient) : by === "where" ? tellsWhere(x.settings.location_disclosure) : Number(x.settings.home_room && x.settings.proactive));
+
 function Server({ server }: { server: Place }) {
   return (
     <li className="server">
@@ -65,7 +78,7 @@ function Server({ server }: { server: Place }) {
   );
 }
 
-function Room({ room, inside }: { room: Place; inside: boolean }) {
+function Room({ room, inside, of }: { room: Place; inside: boolean; /** Its server, where that does not stand above it. */ of?: Place | undefined }) {
   const { settings, waiting, retired } = room;
   return (
     <li className={inside ? "room inside" : "room"} data-retired={retired || undefined}>
@@ -73,7 +86,7 @@ function Room({ room, inside }: { room: Place; inside: boolean }) {
         <span className="tile"><Brand of={room.platform ?? ""} /></span>
         <span>
           <Link to={addressOfPlace(room.id) as never} className="cp-over">{nameOf(room)}</Link>
-          <span className="small soft">{platformName(room.platform ?? "")}{settings && !retired && <span className="hears">{t("join.parts")}{t(settings.ambient ? "manage.line.all" : "manage.line.addressed")}</span>}</span>
+          <span className="small soft">{parts([platformName(room.platform ?? ""), of && nameOf(of)])}{settings && !retired && <span className="hears">{t("join.parts")}{t(settings.ambient ? "manage.line.all" : "manage.line.addressed")}</span>}</span>
         </span>
         {waiting || retired ? <span className="cp-is"><StandsThere place={room} /></span> : settings && <Columns settings={settings} />}
         <ArrowRight className="i soft" aria-hidden="true" />

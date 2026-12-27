@@ -1,11 +1,13 @@
 import { Link, Navigate } from "@tanstack/react-router";
 import { cn } from "cn";
+import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@portal/ui/button";
 import { Unserved } from "../api/client";
 import type { Step } from "../api/panel";
 import { t } from "../i18n";
 import { ManagePage } from "../manage/ManagePage";
+import { jump } from "../shell/Jump";
 import { NoPage } from "../shell/Lost";
 import { useOwnName } from "../shell/tab";
 import { Waiting } from "../shell/states";
@@ -26,6 +28,7 @@ import { Head } from "./parts";
 import { RoomPage } from "./Room";
 import { SetUp } from "./SetUp";
 import { PricePage } from "./Price";
+import { Reached } from "./Reached";
 import { UsagePage } from "./Usage";
 import { useView } from "./view";
 import { accounted } from "./vitals";
@@ -33,9 +36,11 @@ import { p } from "./words";
 import "./panel.css";
 
 /** One page of the control panel (docs/design/web/control-panel.md). `page` is undefined for an address that has none. One that is not for whoever asks is told no other way. */
-export default function PanelPage({ page, item }: { page: PageName | undefined; item?: string | undefined }) {
+export default function PanelPage(of: Shown) { return <><Reached /><Page {...of} /></>; }
+type Shown = { page: PageName | undefined; item?: string | undefined };
+function Page({ page, item }: Shown) {
   const { managed, places, told, setup, steps, left, pages } = usePages(), of = calledOf(places);
-  const [{ who }, show] = useView();
+  const [{ who, group }, show] = useView(), within = { group, onGroup: (to: string) => show({ group: to, who: undefined, platform: undefined }) };
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
   if (managed.isSuccess && !places.length) return <Area name={page} of={of}><Nobody /></Area>;
@@ -46,7 +51,7 @@ export default function PanelPage({ page, item }: { page: PageName | undefined; 
   if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : <NoPage />;
   const draws: Record<Exclude<PageName, "set-up">, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
-    people: () => <ManagePage key="people" view="people" who={who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" />),
+    people: () => <ManagePage key="people" view="people" {...within} who={who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), /* What she did and how she is set is told by the same right. */ behaviour: () => <Behaviour told={told} item={item} may={pages.includes("activity")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
     health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
@@ -56,7 +61,7 @@ export default function PanelPage({ page, item }: { page: PageName | undefined; 
 /** All of the width, under the page's own name in the browser's tab. `of`: which instance it is about, where the menu has no room to say it. */
 function Area({ name, of, children }: { name?: PageName; of: string; children: ReactNode }) {
   useOwnName(name && p(`page.${name}`));
-  return <div className="in wide cp" data-page={name}><p className="cp-of small soft">{of}</p>{children}</div>;
+  return <div className="in wide cp" data-page={name}><div className="cp-of"><p className="small soft">{of}</p><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
 }
 
 /** How each part of her is, by her accounts as well, for whoever may see those. */

@@ -145,6 +145,8 @@
 .cp-noted { display: flex; align-items: center; gap: 8px; }
 @media (prefers-reduced-motion: no-preference) { .cp-noted > .i { animation: turns 1.4s linear infinite; } }
 @keyframes turns { to { rotate: 1turn; } }
+.cp-by { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; margin-inline: -8px; padding-inline: 8px; border-radius: 8px; font: inherit; color: inherit; white-space: nowrap; } .cp-by:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); } .cp-by svg { width: 13px; height: 13px; opacity: .55; } .cp-by[data-on] { color: var(--ink); } .cp-by[data-on] svg { opacity: 1; }
+.cp-sorts { display: none; margin-bottom: 12px; } .cp-find > .cp-sorts { margin: 0; }
 .cp-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; } .cp-find > [data-slot=input-group] { width: min(100%, 360px); }
 .cp-empty { display: grid; justify-items: start; gap: 12px; padding: 24px 0 40px; }
 
@@ -185,7 +187,7 @@
 
 @media (max-width: 1099px) {
   .in.cp { padding-inline: 24px; }
-  .cp-mark > span { display: none; } .cp-of { display: block; margin-bottom: 2px; }
+  .cp-mark > span { display: none; } .cp-of { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
   .cp > .top { padding-right: 0; }
   .cp-menu > div { justify-items: center; }
 }
@@ -202,7 +204,7 @@
   .cp-row > :last-child { grid-column: 5; grid-row: 1; }
   .cp-one .told, .cp-all { padding-left: 76px; }
   .cp-ways[data-kind] > li { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 8px 0 12px; }
-  .cp-ways[data-kind] > .cp-named { display: none; }
+  .cp-ways[data-kind] > .cp-named { display: none; } .cp-sorts { display: block; }
   .cp-ways .cp-way > .cp-told { padding-block: 0; }
   .cp-ways .cp-who { flex: 1 1 calc(100% - 200px); } .cp-ways .cp-is { order: 1; } .cp-ways .cp-who ~ span:not(.cp-is) { order: 2; font-size: 13px; }
   .cp-way > .cp-told[data-void] { display: none; } .cp-way .cp-name { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); }

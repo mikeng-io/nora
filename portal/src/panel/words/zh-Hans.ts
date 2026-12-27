@@ -871,4 +871,27 @@ export const hans: Said = {
   "deed.first": "开始时",
 
   "read.order": "它依次做过的事",
+
+  "reach.label": "前往页面、设置、聊天室或连接",
+  "reach.placeholder": "页面、设置、聊天室、连接…",
+
+  "sort.by": "排序",
+  "sort.self": "默认",
+  "sort.up": "从小到大",
+  "sort.down": "从大到小",
+
+  "con.find": "查找连接",
+  "con.found.one": "{count} 个连接",
+  "con.found.other": "{count} 个连接",
+  "con.foundNone": "没有这个名称的连接。",
+  "rooms.find": "查找聊天室",
+  "rooms.found.one": "{count} 个聊天室",
+  "rooms.found.other": "{count} 个聊天室",
+  "rooms.foundNone": "这个群组没有符合的聊天室。",
+  "rooms.platform": "平台",
+  "rooms.anyPlatform": "全部",
+
+  "rooms.noGroup": "还没有群组。群组就是她服务的对象，每个聊天室都属于一个群组。",
+  "people.noGroup": "还没有群组，所以还没有人获得任何权限。",
+  "lede.rooms": "她服务的群组，以及她在每个聊天室做什么。",
 };

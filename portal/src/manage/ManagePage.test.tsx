@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { Action, Change, Place, Statement } from "../api/managed";
 
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>, useSearch: () => ({}), useNavigate: () => async () => {} }));
 // The glass window of the proof as a plain one: what is tried here is what it is given and what it does.
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 vi.mock("glisse", () => ({
@@ -633,9 +633,9 @@ test("whoever looks after a server alone is not told to register a room to it", 
   expect(box.textContent).not.toContain("!!!");
 });
 
-test("whoever manages the instance while it has no unit is told that there is nothing here", async () => {
-  await open("people", { places: () => [TOP], until: ".nothing" });
-  expect(box.textContent).toContain("You look after nothing here");
+test("whoever manages the instance while it has no unit is told that there is no group yet, and not that there is nothing for them", async () => {
+  await open("people", { places: () => [TOP], until: ".cp-empty" });
+  expect([box.textContent!.includes("There is no group yet"), box.textContent!.includes("You look after nothing here")]).toEqual([true, false]);
 });
 
 test("a server whose rooms cannot be listed says so, over the people and among the rooms", async () => {

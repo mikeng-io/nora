@@ -14,7 +14,9 @@ import { clock } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange } from "./change";
 import { Box, Shown } from "./dash";
-import { Head, Is, rate, Sheet } from "./parts";
+import { Head, Is, rate } from "./parts";
+import { byOf, Sheet } from "./Sheet";
+import { useSorts } from "./sort";
 import { p } from "./words";
 
 /** A model's name may have a slash in it. */
@@ -27,12 +29,12 @@ const Source = ({ of: { source, price } }: { of: Price }) => (source === null ? 
 
 /** What each model costs that was used, with what is not priced first: that is what a sum lacks. */
 export function Prices() {
-  const read = useQuery(panel.prices), each = p("price.model");
+  const read = useQuery(panel.prices), columns = [{ name: p("price.model"), by: "name" }, ...PARTS.map((part) => ({ name: p(`price.${part}`), number: true, by: part })), { name: p("price.source"), by: "source" }], sorts = useSorts(byOf(columns), true);
   return (
     <Box size={12} title={p("price.title")} note={p("price.per")}>
       <Shown read={read} what={p("read.prices")} high={180} none={p("price.none")}>{({ items }) => (
-        <Sheet label={p("price.title")} columns={[{ name: each }, ...PARTS.map((part) => ({ name: p(`price.${part}`), number: true })), { name: p("price.source") }]} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id)).map((of) => ({
-          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />],
+        <Sheet label={p("price.title")} columns={columns} sorts={sorts} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id)).map((of) => ({
+          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />], is: { name: of.id, source: of.source, ...Object.fromEntries(PARTS.map((part) => [part, of.price && Number(of.price[part])])) },
         }))} />
       )}</Shown>
       <p className="cp-price small soft">{p("use.priceNote")}</p>
@@ -78,7 +80,7 @@ const heldBy = ({ source, price, listed, changed }: Price): Meant => ({
 function Set({ of }: { of: Price }) {
   const [meant, setMeant] = useState<(Meant & { seen: string }) | null>(null), [saved, setSaved] = useState(false), [checked, setChecked] = useState(false), id = useId(), form = useRef<HTMLFormElement>(null);
   const held = heldBy(of), now = meant ?? held, { which, when, currency } = now;
-  const { ask, busy, noted, says, forget } = useChange(({ reason }) => (reason === "stale_revision" ? null : undefined));
+  const { ask, busy, noted, says, forget } = useChange(({ reason }) => (reason === "stale_revision" ? null : undefined), true);
   useOnlyHere(!!meant);
   // What was pressed is gone once it is saved or left, so the keyboard goes back to what is chosen.
   const open = useRef<Which | null>(null);

@@ -3,12 +3,13 @@ import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
 import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
-import { rateOn } from "./prices";
+import { prices as allPrices, rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
+import { sampleState } from "./state";
 
 export { steps } from "./begin";
 export { connections } from "./connections";
-export { prices } from "./prices";
+export const prices = (): ReturnType<typeof allPrices> => (sampleState.anew ? { complete: true, items: [] } : allPrices());
 export { layers, settings } from "./settings";
 
 const HOUR = 3_600_000, MINUTE = 60_000;
@@ -38,7 +39,7 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
   [540, "friends", "liked"],
 ];
 const DAYS = 9;
-const did = () => Array.from({ length: DAYS }, (_, day) => DAY.filter((_, i) => day === 0 || (i * 7 + day * 3) % 5 !== 0).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter((_, i) => day === 0 || (i * 7 + day * 3) % 5 !== 0).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 const passed = () => did().flatMap(({ id, at, group, told }): PassItem[] => (typeof told === "string" ? [] : [{ ...told, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21" }]));
 const acted = () => did().flatMap(({ id, at, group, told }): Act[] => (typeof told === "string" ? [{ id, what: "act", at, kind: "act", group, outcome: "done", act: told }] : []));
 const LONG = 25;
@@ -90,7 +91,8 @@ function took([, model, , calls, input, cached, output, untold]: (typeof TAKES)[
 }
 export function usage(of: Span, grouping: Split): Whole<UsageItem> {
   const today = calendarDay(nowMs()), month = typeof of === "string" ? of : null, first = month ? dayOfDate(`${month}-01`) : 0;
-  const days = month ? Array.from({ length: 31 }, (_, i) => first + i).filter((day) => day <= today && dateOfDay(day).startsWith(month)) : Array.from({ length: grouping === "day" ? 2 * (of as Length) : (of as Length) }, (_, i) => today - i).reverse();
+  // A Nora who is new used nothing yet.
+  const days = sampleState.anew ? [] : month ? Array.from({ length: 31 }, (_, i) => first + i).filter((day) => day <= today && dateOfDay(day).startsWith(month)) : Array.from({ length: grouping === "day" ? 2 * (of as Length) : (of as Length) }, (_, i) => today - i).reverse();
   const all = days.flatMap((day) => TAKES.map((take) => ({ job: take[0], model: take[1], unit: GROUPS[take[2]].id, day: dateOfDay(day), ...took(take, much(day), day) })));
   const item = (value: string | null, some: ReturnType<typeof took>[]): UsageItem => {
     const sum = (what: Exclude<keyof ReturnType<typeof took>, "cost">) => some.reduce((n, s) => n + s[what], 0), costs = new Map<string, UsageItem["costs"][number] & { sum: number }>();
@@ -110,15 +112,15 @@ const CLOCK = [2, 1, 0, 0, 0, 0, 1, 3, 6, 7, 6, 8, 12, 9, 6, 5, 6, 8, 11, 15, 18
 const USUAL: [keyof typeof GROUPS, Counts][] = [["friends", { answered: 19, reflected: 7, own: 1.4, silent: 3.2, failed: 0.3 }], ["books", { answered: 8, reflected: 4, own: 0.6, silent: 1.1, failed: 0.2 }]];
 export function counts(length: Length): PassCounts {
   const today = calendarDay(nowMs()), days = Array.from({ length: 2 * length }, (_, i) => today - 2 * length + 1 + i), asked = days.slice(length);
-  const on = (usual: Counts, day: number) => Object.fromEntries(DID.map((did, i) => [did, Math.round(usual[did] * much(day) * (did === "answered" && day < asked[0]! ? 0.86 : 1) + ((day * 7 + i * 5) % 9) / 10 - 0.4)])) as Counts;
+  const on = (usual: Counts, day: number) => Object.fromEntries(DID.map((did, i) => [did, sampleState.anew ? 0 : Math.round(usual[did] * much(day) * (did === "answered" && day < asked[0]! ? 0.86 : 1) + ((day * 7 + i * 5) % 9) / 10 - 0.4)])) as Counts;
   const sum = (all: Counts[]) => Object.fromEntries(DID.map((did) => [did, all.reduce((n, c) => n + c[did], 0)])) as Counts, whole = sum(asked.flatMap((day) => USUAL.map(([, usual]) => on(usual, day)))), beats = CLOCK.reduce((a, b) => a + b, 0);
   // Each of them is given its hour one after the other, so that the hours together are the days together.
   const gone: Counts = { answered: 0, reflected: 0, own: 0, silent: 0, failed: 0 };
   let share = 0;
   const hours = CLOCK.map((beat, hour) => { share += beat; return { hour, ...(Object.fromEntries(DID.map((did) => { const upTo = Math.round((whole[did] * share) / beats), here = upTo - gone[did]; gone[did] = upTo; return [did, here]; })) as Counts) }; });
   return {
-    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: 5.2 + ((day * 13) % 17) / 6 })), hours,
+    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
     units: USUAL.map(([group, usual]) => ({ unit: GROUPS[group].id, unit_name: GROUPS[group].name, ...sum(asked.map((day) => on(usual, day))) })),
-    middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2, uncounted_before: 0,
+    ...(sampleState.anew ? { middle_seconds: null, middle_seconds_before: null, uncounted: 0 } : { middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2 }), uncounted_before: 0,
   };
 }

@@ -13,13 +13,13 @@ const WHY: Partial<Record<string, Word>> = {
 };
 /** How long it takes at most until what is written down is in force and can be read, as a rule. */
 const SETTLES_MS = 4_000;
-/** How long what was done waits at most to be said, until the page has read it: else what was there before would come back for a moment. */
+/** How long a form keeps what was typed once it is done, at most, until the page has read it: else what was there before would come back for a moment. */
 const READ_MS = 1_500;
 export type Refused = Told & { reason: string };
 
 /** Changes something of Nora's after fresh proof, says what she said against it, and reads all of it again whatever the answer was. `own` says a reason better where a page can, or takes it on itself with `null`.
-    One that she has only taken note of is said to be on its way until it has ended, and never to be done before. */
-export function useChange(own: (refused: Refused) => ReactNode | undefined = () => undefined) {
+    One that she has only taken note of is said to be on its way until it has ended, and never to be done before. `drafts`: it is a form that shows what is meant in place of what holds, and is done with it once that is read. */
+export function useChange(own: (refused: Refused) => ReactNode | undefined = () => undefined, drafts = false) {
   const client = useQueryClient(), { act, busy, failure } = useActHere(), [refused, setRefused] = useState<ReactNode>(null), [noted, setNoted] = useState(false), [stored, setStored] = useState(false), left = useRef<AbortController | null>(null);
   // Whoever leaves the page no longer asks after it. It is done or not all the same, and read anew when they come back.
   useEffect(() => () => left.current?.abort(), []);
@@ -32,7 +32,7 @@ export function useChange(own: (refused: Refused) => ReactNode | undefined = () 
     await act(async (person) => {
       came = await withProof(() => change(person, asked, { noted: () => setNoted(true), signal }, by));
       const { reason, payload, outcome } = came as Came;
-      if (outcome === "complete" && !reason) { read = true; await Promise.race([readAnew(), new Promise((go) => setTimeout(go, READ_MS))]); /* What was read is drawn a turn later. */ await new Promise((go) => setTimeout(go)); return came; }
+      if (drafts && outcome === "complete" && !reason) { read = true; await Promise.race([readAnew(), new Promise((go) => setTimeout(go, READ_MS))]); /* What was read is drawn a turn later. */ await new Promise((go) => setTimeout(go)); return came; }
       // It is written down and she finishes it herself, so there is nothing to be done again.
       if (outcome === "incomplete" && by) { setStored(true); setTimeout(() => void readAnew(), SETTLES_MS); return { outcome: "complete" }; }
       if (!reason || (came.outcome !== "rejected" && reason !== "not_carried_out")) return came;

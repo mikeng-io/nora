@@ -224,9 +224,9 @@ const settings = createRoute({ getParentRoute: () => frame, path: "/settings", s
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 /** The control panel: its first page, and each other one below that. */
 const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
-const panel = createRoute({ ...ofPanel, path: "/panel", component: () => <PanelPage page="overview" /> });
 /** What of a page is shown stands in its address as words, whatever they look like. */
 const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(VIEWS.map((k) => [k, s[k] === undefined || s[k] === "" || typeof s[k] === "object" ? undefined : String(s[k])])) } as const;
+const panel = createRoute({ ...ofPanel, ...viewed, path: "/panel", component: () => <PanelPage page="overview" /> });
 const PageOfPanel = ({ page, item }: { page: string; item?: string }) => <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} item={item} />;
 const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", component: () => <PageOfPanel {...panelPage.useParams()} /> });
 /** One thing of a page, such as a connection or something she did. */

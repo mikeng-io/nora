@@ -70,8 +70,8 @@ export async function choose(list: string, name: string, within: Element = main(
 }
 /** Somebody who has just shown that it is them, so that nothing asks for it. */
 export const proven = async () => { (await import("../api/sample/state")).sampleState.signedInAgain = true; await (await import("../api/sample/manage")).access.prove(); };
-/** What can be pressed or filled in on a page, but for the ways to other pages. */
-export const controls = () => [...main().querySelectorAll("button, input:not([aria-hidden=true]), select, [role=switch], [role=combobox]")];
+/** What can be pressed or filled in on a page, but for the ways to other pages and for what only changes how a list is shown. */
+export const controls = () => [...main().querySelectorAll("button, input:not([aria-hidden=true]), select, [role=switch], [role=combobox]")].filter((c) => !c.closest(".cp-of, .cp-by, .cp-find, .cp-sorts"));
 
 /** One card by its name. */
 export const card = (name: string) => [...main().querySelectorAll("[role=region]")].find((c) => c.querySelector("h2")?.textContent === name)!;

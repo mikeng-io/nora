@@ -1,7 +1,6 @@
 import { Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@portal/ui/table";
 import type { Spent, Standing } from "../api/panel";
 import { inLanguage } from "../i18n";
 import { p, type Word } from "./words";
@@ -38,28 +37,6 @@ export const needs = (state: Standing) => state === "needs_you" || state === "wa
 const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
 /** Those that need somebody first, then what else is not as it should be, and what is not there last. */
 export const byNeed = <T extends { state: Standing }>(all: T[]) => [...all].sort((a, b) => weight(a.state) - weight(b.state));
-
-/** What every row has in this column, and whether that is a number. */
-type Column = { name: string; number?: boolean };
-/** A table that has all its columns wherever there is room for them. On a narrow page each row is a block of its own, in which every value says what it is. */
-export function Sheet({ label, columns, rows }: { label: string; columns: Column[]; rows: { id: string; cells: ReactNode[] }[] }) {
-  return (
-    <div className="cp-sheet">
-      <Table aria-label={label} role="table">
-        <TableHeader role="rowgroup"><TableRow role="row">{columns.map((c) => <TableHead key={c.name} role="columnheader" scope="col" data-number={c.number || undefined}>{c.name}</TableHead>)}</TableRow></TableHeader>
-        <TableBody role="rowgroup">
-          {rows.map(({ id, cells }) => (
-            <TableRow key={id} role="row">
-              {cells.map((cell, i) => (i === 0
-                ? <TableHead key={i} role="rowheader" scope="row">{cell}</TableHead>
-                : <TableCell key={i} role="cell" data-number={columns[i]!.number || undefined} data-name={columns[i]!.name}>{cell && <span>{cell}</span>}</TableCell>))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
-  );
-}
 
 /** One thing to choose from a list. */
 export function Choice<T extends string>({ label, value, items, onChoose, onOpen, named = false }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void; onOpen?: () => void; /** Whether what is chosen says what it is of: "Result: any". */ named?: boolean }) {

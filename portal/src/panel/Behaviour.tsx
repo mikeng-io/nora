@@ -1,8 +1,6 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { Search } from "lucide-react";
 import { useDeferredValue } from "react";
 import { Button } from "@portal/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
 import { Switch } from "@portal/ui/switch";
 import { Unserved, type Schemas } from "../api/client";
 import { panel, type DoctrineLayer, type Setting } from "../api/panel";
@@ -18,6 +16,7 @@ import { addressOfWay } from "./Connections";
 import { Facts, Head } from "./parts";
 import type { useSetup } from "./pages";
 import { declared, SettingRow } from "./Setting";
+import { Finds } from "./sort";
 import { useView } from "./view";
 import { p, pn } from "./words";
 
@@ -50,13 +49,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType
     <>
       <Head title={p("page.behaviour")} lede={p("lede.behaviour")} />
       {all.length > 0 && (
-        <div className="cp-find">
-          <InputGroup>
-            <InputGroupAddon><Search className="i" aria-hidden="true" /></InputGroupAddon>
-            <InputGroupInput type="search" aria-label={p("find.setting")} placeholder={p("find.setting")} maxLength={64} value={find} onChange={(e) => show({ find: e.target.value || undefined })} />
-          </InputGroup>
-          <span className="small soft" role="status">{sought && pn("find.found", found.length)}</span>
-        </div>
+        <Finds label={p("find.setting")} value={find} onFind={(to) => show({ find: to || undefined })} says={sought && pn("find.found", found.length)} />
       )}
       {waits > 0 && !sought && <p className="note" role="status"><span><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</span></p>}
       {untold && !sought && <p className="note" role="status">{p("set.runsUntold")}</p>}

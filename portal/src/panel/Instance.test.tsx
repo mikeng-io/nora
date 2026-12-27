@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Place } from "../api/managed";
-import { main, open } from "./inTest";
+import { controls, main, open } from "./inTest";
 
 const lines = () => [...main().querySelectorAll(".cp-acts > li")].map((li) => [li.querySelector("b")!.textContent, li.querySelector(".small")!.textContent, li.querySelector("a")!.getAttribute("href")]);
 const may = (...actions: string[]) => (all: Place[]) => all.map((p) => (p.kind === "instance" ? { ...p, actions: actions as Place["actions"] } : p));
@@ -12,7 +12,7 @@ test("everybody who looks after the whole of Nora is named with what they hold, 
     ["Theo", "Change how Nora works", "/panel/people"],
     ["Let somebody else look after it", "Open somebody under People. What of Nora they look after stands there.", "/panel/people"],
   ]);
-  expect(main().querySelectorAll("button, [role=switch]")).toHaveLength(0);
+  expect(controls()).toHaveLength(0);
 });
 
 test("who looks after her is not asked by somebody who may not choose it, and the rest of the page is there", async () => {

@@ -1,6 +1,6 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
+import { MessageCircle, Settings, WifiOff } from "lucide-react";
 import { Button } from "glisse";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -22,7 +22,7 @@ import { toPage } from "./arrive";
 import { Glaze } from "./Glaze";
 import { useUnits } from "../threads/data";
 import { group, pick } from "../threads/group";
-import { Jump, jump } from "./Jump";
+import { Find, Jump } from "./Jump";
 import { Again, Broken } from "./Lost";
 import { opening, Opened } from "./opening";
 import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
@@ -259,11 +259,7 @@ function Rail({ inert }: { inert: boolean }) {
         <span>NORA</span>
       </div>
       {units.length > 1 && unit?.name && <div className="unit" title={t("nav.group")}>{unit.name}</div>}
-      <button className="find" onClick={() => jump.set(true)}>
-        <Search className="i" aria-hidden="true" />
-        <span className="l">{t("jump.open")}</span>
-        <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
-      </button>
+      <Find />
       {places.flatMap((p) => {
         const here = isAt(p, path);
         const entry = (

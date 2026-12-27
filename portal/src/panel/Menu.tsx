@@ -4,6 +4,7 @@ import emblem from "../../../assets/nora-emblem.svg";
 import { talk } from "../conversation/state";
 import { Wrote } from "../conversation/Wrote";
 import { t } from "../i18n";
+import { Find } from "../shell/Jump";
 import { PhoneMenu } from "../shell/Places";
 import { ThemeSwitch } from "../shell/Schemes";
 import { Lamp } from "../status/Lamp";
@@ -23,6 +24,7 @@ export default function PanelMenu({ path, phone }: { path: string; phone: boolea
     <>
       <div className="mark cp-mark"><img src={emblem} alt="" /><span><b>{name}</b><small>{p("panel")}</small></span></div>
       <Link to="/" className="nav cp-back" viewTransition>{back}<span className="l">{p("back")}</span></Link>
+      <Find />
       <nav className="cp-menu" aria-label={p("menu")}>
         {GROUPS.map((group) => group.filter((page) => pages?.includes(page))).filter((group) => group.length).map((group) => (
           <div key={group[0]}>

@@ -871,4 +871,27 @@ export const hant: Said = {
   "deed.first": "開始時",
 
   "read.order": "它依次做過的事",
+
+  "reach.label": "前往頁面、設定、聊天室或連接",
+  "reach.placeholder": "頁面、設定、聊天室、連接…",
+
+  "sort.by": "排序",
+  "sort.self": "預設",
+  "sort.up": "由小至大",
+  "sort.down": "由大至小",
+
+  "con.find": "尋找連接",
+  "con.found.one": "{count} 個連接",
+  "con.found.other": "{count} 個連接",
+  "con.foundNone": "沒有這個名稱的連接。",
+  "rooms.find": "尋找聊天室",
+  "rooms.found.one": "{count} 個聊天室",
+  "rooms.found.other": "{count} 個聊天室",
+  "rooms.foundNone": "這個群組沒有符合的聊天室。",
+  "rooms.platform": "平台",
+  "rooms.anyPlatform": "全部",
+
+  "rooms.noGroup": "還沒有群組。群組就是她服務的對象，每個聊天室都屬於一個群組。",
+  "people.noGroup": "還沒有群組，所以還沒有人獲得任何權限。",
+  "lede.rooms": "她服務的群組，以及她在每個聊天室做甚麼。",
 };

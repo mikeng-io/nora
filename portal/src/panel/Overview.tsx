@@ -26,6 +26,7 @@ import { byNeed, counted, few, Head, Is, jobName, money, needs, Stands, tokensOf
 import { useSteady } from "./steady";
 import { together, useDays, type Used } from "./used";
 import { standing } from "./vitals";
+import { useView } from "./view";
 import { p, pn } from "./words";
 
 type Told = ReturnType<typeof useSetup>;
@@ -144,12 +145,12 @@ type Of = { length: Length };
 
 /** How busy she was and what that took, over the days that are chosen here for all of it. */
 function Busy() {
-  const [length, setLength] = useState<Length>(14);
+  const [view, show] = useView(), length = LENGTHS.find((n) => String(n) === view.days) ?? LENGTHS[0];
   return (
     <>
       <div className="cp-when">
         <h2>{p("dash.busy")}</h2>
-        <OneOf label={p("dash.span")} value={String(length)} onChoose={(to) => setLength(Number(to) as Length)} items={LENGTHS.map((n) => ({ value: String(n), label: p("dash.length", { count: n }) }))} />
+        <OneOf label={p("dash.span")} value={String(length)} onChoose={(to) => show({ days: to === String(LENGTHS[0]) ? undefined : to })} items={LENGTHS.map((n) => ({ value: String(n), label: p("dash.length", { count: n }) }))} />
       </div>
       <Figures length={length} />
       <Does length={length} /><Hours length={length} /><Went length={length} /><Groups length={length} />
@@ -207,9 +208,9 @@ function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
 const SHOWS = ["did", "tokens", "cost"] as const;
 /** Each day, by what she did or by what it took. */
 function Does({ length }: Of) {
-  const [by, setBy] = useState<(typeof SHOWS)[number]>("did");
+  const [view, show] = useView(), by = SHOWS.find((x) => x === view.show) ?? "did";
   return (
-    <Box size={8} title={p("dash.what")} page={by === "did" ? "activity" : "usage"} beside={<OneOf label={p("dash.shows")} value={by} onChoose={setBy} items={SHOWS.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
+    <Box size={8} title={p("dash.what")} page={by === "did" ? "activity" : "usage"} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ show: to === "did" ? undefined : to })} items={SHOWS.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
       {by === "did" ? <ByKind length={length} /> : <Taken length={length} by={by} />}
     </Box>
   );
@@ -247,9 +248,9 @@ function Hours({ length }: Of) {
 const WENT = ["job", "model"] as const;
 /** What the tokens of these days went to, by the job or by the model. */
 function Went({ length }: Of) {
-  const [by, setBy] = useState<(typeof WENT)[number]>("job"), { data, error, isFetched, dataUpdatedAt } = useQuery(panel.usage(length, by));
+  const [view, show] = useView(), by = WENT.find((x) => x === view.split) ?? "job", { data, error, isFetched, dataUpdatedAt } = useQuery(panel.usage(length, by));
   return (
-    <Box size={6} title={p("dash.went")} page="usage" note={p("dash.wentNote", { count: length })} beside={<OneOf label={p("dash.shows")} value={by} onChoose={setBy} items={WENT.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
+    <Box size={6} title={p("dash.went")} page="usage" note={p("dash.wentNote", { count: length })} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ split: to === "job" ? undefined : to })} items={WENT.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
       {/* What it leaves out by its nature is said at the figures, once for all of them. */}
       <Shown read={{ data: data && { payload: data.payload && { ...data.payload, complete: true } }, error, isFetched, dataUpdatedAt }} what={p("read.usage")} high={190} none={p("use.none")}>{({ items }) => <WentTo items={items} by={by} />}</Shown>
     </Box>

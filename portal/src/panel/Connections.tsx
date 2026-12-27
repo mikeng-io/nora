@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, AtSign, BrainCircuit, Cable, Map as MapIcon, MapPin, Search, type LucideIcon } from "lucide-react";
+import { Button } from "@portal/ui/button";
 import type { ReactNode } from "react";
 import type { Connection } from "../api/panel";
 import { Brand } from "../gate/Brand";
@@ -9,7 +10,9 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { useConnections } from "./connected";
 import { byNeed, Head, needs, Stands } from "./parts";
-import { p, type Word } from "./words";
+import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
+import { useView } from "./view";
+import { p, pn, type Word } from "./words";
 
 /** What she uses one for, by the page's own words. A chat platform has its own mark in place of one of these. */
 const FOR: Record<Connection["kind"], [Word, LucideIcon]> = { chat: ["con.for.chat", Cable], models: ["ways.models", BrainCircuit], search: ["ways.search", Search], maps: ["ways.maps", MapIcon], positions: ["ways.positions", MapPin], posts: ["con.for.posts", AtSign] };
@@ -34,18 +37,22 @@ export function givenAs({ credential, state, way, at_host: atHost }: Connection)
 
 /** Every account and provider she uses, and how each stands. Each leads to where it is changed. */
 export function Connections({ told }: { told: Parameters<typeof useConnections>[0] }) {
-  const read = useConnections(told), here = byNeed(read.items.filter((c) => c.state !== "not_set_up")), rest = read.items.filter((c) => c.state === "not_set_up");
+  const read = useConnections(told), [{ find = "" }, show] = useView(), found = find.trim() ? read.items.filter((c) => named(find, nameOfWay(c), purposeOf(c))) : read.items, here = byNeed(found.filter((c) => c.state !== "not_set_up")), rest = found.filter((c) => c.state === "not_set_up");
+  const columns: By[] = [{ by: "name", name: p("ways.service") }, { by: "since", name: p("ways.since"), down: true }, { by: "wrote", name: p("ways.wrote"), down: true }, { by: "state", name: p("ways.state") }], sorts = useSorts(columns), over = (by: string) => <Over of={columns.find((c) => c.by === by)!} sorts={sorts} />;
   return (
     <>
       <Head title={p("page.connections")} lede={p("lede.connections")} />
       <Held read={read} what={p("read.connections")} many={6}>{() => (
         <>
+          {read.items.length > MANY && <Finds label={p("con.find")} value={find} onFind={(to) => show({ find: to || undefined })} says={find.trim() && pn("con.found", found.length)}><SortBy of={columns} sorts={sorts} /></Finds>}
+          {here.length > 1 && read.items.length <= MANY && <SortBy of={columns} sorts={sorts} />}
+          {!found.length && <div className="cp-empty"><p>{p("con.foundNone")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
           {([["chat", here.filter((c) => c.kind === "chat")], ["provider", here.filter((c) => c.kind !== "chat")]] as const).map(([kind, all]) => all.length > 0 && (
             <section className="blk" key={kind}>
               <h2>{p(`ways.${kind}`)}</h2>
               <ul className="cp-ways" data-kind={kind} data-short={!!read.unserved || undefined}>
-                <li className="cp-named" aria-hidden="true"><span>{p("ways.service")}</span>{!read.unserved && <><span>{p("ways.account")}</span><span>{p("ways.key")}</span></>}<span>{p("ways.since")}</span>{kind === "chat" && <span>{p("ways.wrote")}</span>}<span>{p("ways.state")}</span></li>
-                {all.map((way) => <Way key={way.id} way={way} short={!!read.unserved} />)}
+                <li className="cp-named"><span>{over("name")}</span>{!read.unserved && <><span aria-hidden="true">{p("ways.account")}</span><span aria-hidden="true">{p("ways.key")}</span></>}<span>{over("since")}</span>{kind === "chat" && <span>{over("wrote")}</span>}<span>{over("state")}</span></li>
+                {sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : p(`state.${c.state}`))).map((way) => <Way key={way.id} way={way} short={!!read.unserved} />)}
               </ul>
             </section>
           ))}

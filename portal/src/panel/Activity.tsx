@@ -14,6 +14,7 @@ import { nameOf, platformName } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
+import { NotYet } from "./NotYet";
 import { declared, valued } from "./Setting";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { useView } from "./view";
@@ -69,7 +70,7 @@ export function ActivityPage({ places }: { places: Place[] }) {
       {passing && <ReadNotice error={passes.error} what={p("read.deeds")} shownAt={passes.data && passes.dataUpdatedAt} />}
       {acting && <ReadNotice error={acts.error} what={p("read.acts")} shownAt={acts.data && acts.dataUpdatedAt} />}
       {changes && <ReadNotice error={changed.error} what={p("read.changed")} shownAt={changed.data && changed.dataUpdatedAt} />}
-      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && answered && <div className="cp-empty"><p>{p(narrowed ? "did.none" : "did.nothing")}</p>{narrowed && clear}</div>}
+      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && answered && (narrowed ? <div className="cp-empty"><p>{p("did.none")}</p>{clear}</div> : <NotYet>{p("did.nothing")}</NotYet>)}
       <div className="cp-did" aria-busy={reads.some((r) => r.isPlaceholderData)}>
         {rows.length > 0 && <div className="cp-row cp-heads" aria-hidden="true"><span>{p("did.when")}</span><span /><span>{p("did.what")}</span><span>{p("did.group")}</span><span>{p("did.byHead")}</span><span className="cp-num">{p("did.took")}</span><span className="cp-num">{p("use.tokens")}</span><span>{p("did.outcome")}</span><span /></div>}
         {rows.map((row, i) => {

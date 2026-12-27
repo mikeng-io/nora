@@ -870,4 +870,27 @@ export const en = {
   "deed.first": "at the start",
 
   "read.order": "What it did one after the other",
+
+  "reach.label": "Go to a page, setting, room or connection",
+  "reach.placeholder": "A page, a setting, a room, a connection…",
+
+  "sort.by": "Order",
+  "sort.self": "as it is",
+  "sort.up": "in rising order",
+  "sort.down": "in falling order",
+
+  "con.find": "Find a connection",
+  "con.found.one": "{count} connection",
+  "con.found.other": "{count} connections",
+  "con.foundNone": "No connection is called that.",
+  "rooms.find": "Find a room",
+  "rooms.found.one": "{count} room",
+  "rooms.found.other": "{count} rooms",
+  "rooms.foundNone": "No room of this group fits that.",
+  "rooms.platform": "Service",
+  "rooms.anyPlatform": "any",
+
+  "rooms.noGroup": "There is no group yet. A group is who she is there for, and every room belongs to one.",
+  "people.noGroup": "There is no group yet, so nobody was given anything in one.",
+  "lede.rooms": "The groups she is there for, and what she does in each of their rooms.",
 };

@@ -69,7 +69,7 @@ export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; 
       return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} <Link className="cp-go" to={(of ? addressOfWay(id === "llm.provider" ? `models.${of}` : of) : "/panel/connections") as never}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></Link></>;
     }
     return undefined;
-  });
+  }, true);
   useOnlyHere(!!meant);
   // What the question was answered with is gone by then, so the keyboard goes back to what it was about.
   const asked = useRef(false);
