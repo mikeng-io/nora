@@ -176,6 +176,8 @@ class _CollectedItems:
     intention_id: str | None
     incomplete: bool
     has_expression: bool
+    #: Whether a line of hers in a live call was heard.
+    spoke: bool = False
 
 
 def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
@@ -190,6 +192,7 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
     intention_id: str | None = None
     incomplete = False
     has_expression = False
+    spoke = False
 
     for item in items:
         if intention_id is None and item.authority_intention is not None:
@@ -233,6 +236,8 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
             incomplete = True
         elif item.kind == "expression":
             has_expression = True
+        elif item.kind == "spoken_line":
+            spoke = spoke or (isinstance(item.content, dict) and bool(item.content.get("heard")))
 
     if started_by is None and intention_id is not None:
         started_by = intention_id
@@ -248,7 +253,7 @@ def _collect_items(items: tuple[DeedItem, ...]) -> _CollectedItems:
 
     return _CollectedItems(
         acts, latest_outcomes, tool_calls, failures, silences,
-        handoff_note_id, started_by, intention_id, incomplete, has_expression,
+        handoff_note_id, started_by, intention_id, incomplete, has_expression, spoke,
     )
 
 
@@ -256,7 +261,7 @@ def _deed_outcome(
     occasion: str, collected: _CollectedItems,
 ) -> tuple[DeedOutcome, str | None, bool]:
     answered = (
-        any(
+        collected.spoke or any(
             info["kind"] == "delivery"
             and info.get("fulfils") is not False
             and collected.latest_outcomes[act_id][0] == "done"
@@ -329,6 +334,8 @@ def fold_deed(
     has_extra = (
         # A called pass that never answered failed, even when a crash left no failure item.
         (occasion == "called" and not answered) or
+        # However a call ends, it leaves one.
+        occasion == "live" or
         collected.handoff_note_id is not None or collected.incomplete or bool(collected.failures)
         or bool(non_delivery_acts) or bool(bad_deliveries) or bool(non_reply_tools)
         or collected.has_expression or silence_has_reason
@@ -393,6 +400,7 @@ def _render_deed_text(
     prefix = {
         "called": "Called pass",
         "proactive": "Proactive pass",
+        "live": "Live call",
         "wake": "Reflection pass",
     }.get(occasion, "Pass")
 

@@ -12,6 +12,7 @@ from nora.domain.api import Caller, ContractName
 
 from .blobs import BlobRoute
 from .door import CloseHook, build_door
+from .line_route import LineRoute
 from .operations import OperationRoute, RecordOperation
 from .routes import CollectionRoute, RecordRead, TraceId
 from .services import Services, service_reach
@@ -24,13 +25,14 @@ def build_service_door(
     trace_id: TraceId, operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None, blobs: Sequence[BlobRoute] = (),
     operator: Callable[[str | None], Caller | None] | None = None,
-    on_close: Sequence[CloseHook] = (), about: str | None = None,
+    on_close: Sequence[CloseHook] = (), about: str | None = None, line: LineRoute | None = None,
 ) -> web.Application:
     """A door for registered `services`, each within its registration, and for the operator, whom
     `services` knows by a recogniser or `operator` by another check."""
     services.check_served(operations, (
         *(f"{route.contract.value}.{route.collection}" for route in routes),
-        *(f"{blob.contract.value}.blobs" for blob in blobs)))
+        *(f"{blob.contract.value}.blobs" for blob in blobs),
+        *(() if line is None else (".".join(line.path.split("/")[2:4]),))))
 
     def _identify(authorization: str | None) -> Caller | None:
         known = None if operator is None else operator(authorization)
@@ -39,7 +41,7 @@ def build_service_door(
     app = build_door(
         routes=routes, identify=_identify, record=record, trace_id=trace_id,
         operations=operations, record_operation=record_operation, blobs=blobs, on_close=on_close,
-        about=about)
+        about=about, line=line)
     app.middlewares.append(service_reach)
     return app
 
@@ -49,7 +51,7 @@ def build_part(
     routes: Sequence[CollectionRoute[Any]] = (), operations: Sequence[OperationRoute] = (),
     record_operation: RecordOperation | None = None, blobs: Sequence[BlobRoute] = (),
     root: Mapping[str, RootHandler] | None = None, on_close: Sequence[CloseHook] = (),
-    about: str | None = None,
+    about: str | None = None, line: LineRoute | None = None,
 ) -> web.Application:
     """The part of a process beside Nora: its own `health` (`measured_health_route`) and what else
     it serves. `root` holds its liveness, readiness and metrics, which ask for no caller; `about`
@@ -62,7 +64,7 @@ def build_part(
     app = build_service_door(
         services=services, routes=(health, *routes), operations=operations, blobs=blobs,
         record=record, record_operation=record_operation, trace_id=trace_id, on_close=on_close,
-        about=about)
+        about=about, line=line)
 
     @web.middleware
     async def _open(request: web.Request, handler: RootHandler) -> web.StreamResponse:

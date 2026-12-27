@@ -75,6 +75,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "rooms"): "answers the whole list in one page",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
+    ("voice", "call-offers"): "there is one, or none for whoever may not call",
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "setups"): "there is one, and it is the whole list",
     ("presence", "statistics"): "one answer for one person",

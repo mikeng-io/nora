@@ -69,12 +69,25 @@ is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.
 `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
 one still picture when it says so.
 
+## A call with Nora
+
+`src/call/` is the page of a live call ([design](../docs/design/voice/live-call.md)). `CallKey.tsx` stands beside the box for a
+message where `call-offers` gives an item; everything else is loaded when somebody presses it. `calling.ts` holds the one call of
+this page, from the press to the last thing let go of, and the parts it is made of: `line.ts` the open line, `microphone.ts` with
+`tap.js` (what the browser runs beside the page, as it stands), `playback.ts` her voice and how much of each line came out of the
+device, and `camera.ts`. `her/` is how she looks in it: `conduct.ts` turns what comes on the line into a mood, gestures and words;
+`body.ts`, `gestures.ts` and `words.ts` move her; `petals.ts`, `kit.ts` and `scene.ts` draw her with WebGL2 and no library.
+
+With the sample, `sample.ts` plays a whole invented call on the same line, with a hum for her voice, somebody she
+knows in the camera's picture and something she will not do from a call. The microphone and the camera are the device's own and
+what they give goes nowhere. In Chrome, `--use-fake-device-for-media-stream` stands in for both.
+
 ## Controls
 
 A control or a common pattern is the official shadcn/ui one on Base UI
 ([ADR 0051](../docs/adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). `npx shadcn@4.24.1 add <name>`
 puts it into `src/ui`, where it stays as it came; `src/ui/ui.css` gives all of them Nora's look and names the folders whose
-class names Tailwind reads, so a page that writes such names is added there when it moves. Manage, Settings, You, the menu's
+class names Tailwind reads, so a page that writes such names is added there when it moves. Manage, Settings, You, a call, the menu's
 choice of light or dark and the large view of a message's picture have moved: the others have the plain elements of `styles.css`
 until they are changed.
 

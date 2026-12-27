@@ -2,11 +2,11 @@
 name: voice
 description: Your role in direct and group conversations.
 order: 20
-applies_to: [tag, heartbeat, proactive]
+applies_to: [tag, heartbeat, proactive, live]
 version: 30
 kind: identity
 authority_above: [constraints, room-constraints]
-authority_below: [conduct, situation, message-content, tool-output]
+authority_below: [conduct, call, situation, message-content, tool-output]
 not_here: >-
   Judgement about acting belongs in conduct.md. Core identity and provenance belong in core/identity.md.
 change_policy: operator-only

@@ -22,6 +22,7 @@ from nora.app.queues_api import queues_route
 from nora.app.relink_api import relink_operations_route
 from nora.app.setup_api import Setup
 from nora.app.status_api import RecordedHealth
+from nora.calls import DoorCalls, call_offers_route
 from nora.computer import (
     computer_exports_route,
 )
@@ -140,6 +141,7 @@ from nora.web.v1 import (
     ChangesRoute,
     ChangeTimings,
     CollectionRoute,
+    LineRoute,
     OperationRoute,
     PageTraces,
     ReportRoute,
@@ -171,7 +173,7 @@ def build_private_door(
     metrics: Metrics,
     token: str,
     operations: Sequence[OperationRoute] = (),
-    services: Services | None = None,
+    services: Services | None = None, line: LineRoute | None = None,
 ) -> web.Application:
     """Build the instrumented private door over the routes it is given: the operator, and each
     registered service within its registration. It takes no sign-in step and ignores cookies."""
@@ -182,7 +184,7 @@ def build_private_door(
         record=api_read_recorder(metrics),
         trace_id=current_trace_id,
         operations=operations,
-        record_operation=api_operation_recorder(metrics),
+        record_operation=api_operation_recorder(metrics), line=line,
     )
     instrument_aiohttp_app(app)
     return app
@@ -209,7 +211,7 @@ def build_public_door(
     max_token_lifetime: timedelta = MAX_TOKEN_LIFETIME,
     identities: RoomHolds | None = None, apps: Sequence[App] = (), traces: PageTraces | None = None,
     in_a_unit: Callable[[str], Awaitable[bool]] | None = None,
-    app_sign_in: AppSignIn | None = None,
+    app_sign_in: AppSignIn | None = None, line: LineRoute | None = None,
 ) -> web.Application:
     """The instrumented door for person routes: a session (cookie or bearer, never both), and the
     sign-in steps for `portal_origin`, of which one without its part is unavailable or refuses; an
@@ -225,7 +227,8 @@ def build_public_door(
     if (issuer is None) != (fresh_proof_seconds is None) or (
             issuer is not None and statements is None):
         raise ValueError("issuer, fresh_proof_seconds and statements go together")
-    stream = (changes,) if changes is not None else ()
+    stream: tuple[ChangesRoute | LineRoute, ...] = (changes,) if changes is not None else ()
+    stream += (line,) if line is not None else ()
     for declared in (*routes, *operations, *blobs, *stream, *reports):
         if CallerKind.PERSON not in declared.callers:
             raise ValueError(
@@ -272,6 +275,7 @@ def build_public_door(
         record_operation=api_operation_recorder(metrics),
         blobs=blobs,
         changes=changes, identities=identities, reports=reports, replaced=replaced.end,
+        line=line,
     )
 
     async def _no_store(_request: web.Request, response: web.StreamResponse) -> None:
@@ -363,7 +367,7 @@ def public_routes(
     statements: StatementRecord | None = None,
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
-    music: DoorMusic | None = None,
+    music: DoorMusic | None = None, calls: DoorCalls | None = None,
     places: DoorPlaces | None = None, issuer: Issuer | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
@@ -451,8 +455,8 @@ def public_routes(
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
-    if notifications is not None:
-        routes.append(notified_devices_route(notifications))
+    routes += (notified_devices_route(notifications),) if notifications is not None else ()
+    routes += (call_offers_route(calls.offer, may_call=calls.may_call),) if calls else ()
     return tuple(routes)
 
 
@@ -735,7 +739,7 @@ async def open_private_door(
         metrics=deps.metrics,
         token=token,
         operations=private_operations(deps),
-        services=services,
+        services=services, line=deps.live_passes,
     )
     try:
         runner = await serve(app, port, host=host)

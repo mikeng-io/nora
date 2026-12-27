@@ -4,6 +4,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { ArrowDown, ArrowUp, AtSign, CornerDownRight, FileText, MapPin, Reply, UserRound, X } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type KeyboardEvent, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { CallEnded, CallKey } from "../call/CallKey";
 import { sampled } from "../api/demo";
 import { api, read } from "../api/client";
 import type { AskedAbout } from "../api/proposed";
@@ -126,6 +127,7 @@ export function Composer({ over }: { /** The words are longer than Nora takes. *
         )}
         <Tray />
         <Speaking />
+        <CallEnded />
         <div className="say">
           <button type="button" className="ib" onClick={point} aria-label={t("talk.point")} title={t(sampled ? "talk.pointHint" : "talk.pointHintFew")}>
             <AtSign className="i" aria-hidden="true" />
@@ -134,6 +136,7 @@ export function Composer({ over }: { /** The words are longer than Nora takes. *
           <label className="sr" htmlFor="say">{t("talk.placeholder")}</label>
           <ComposerPrimitive.Input id="say" rows={1} maxRows={6} placeholder={t("talk.placeholder")} cancelOnEscape={false} onPaste={(e) => { if (limits) pasted(e, (all) => bringFiles(all, limits)); }} onKeyDown={(e) => { toAgain(e); if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing && idle.current) flushSync(idle.current); }} unstable_insertNewlineOnTouchEnter />
           {limits && <Speak limits={limits} />}
+          <CallKey />
           {/* The box keeps the cursor, or the keyboard of a phone would close after every message. */}
           <button type="submit" className="b pri" aria-label={t("talk.send")} disabled={!ready || over || !(words || files.length)} onPointerDown={(e) => e.preventDefault()}>
             <ArrowUp className="i" aria-hidden="true" />

@@ -29,6 +29,9 @@ from .envelope import (
 from .health import HealthPart as HealthPart
 from .health import MeasureHealth as MeasureHealth
 from .health import measured_health_route as measured_health_route
+from .line_route import Carry as Carry
+from .line_route import LineRoute as LineRoute
+from .line_route import MayOpen as MayOpen
 from .operations import FreshProofCheck as FreshProofCheck
 from .operations import OperationEnvelope as OperationEnvelope
 from .operations import OperationHandler as OperationHandler

@@ -1500,6 +1500,40 @@ x-nora-portal:
     portal-front:
       labels: *portal-label
 
+# The call host (docs/design/voice/live-call.md). The release wrapper adds it, beside the public
+# door, only with `[live_call] enabled`, from Nora's own image; the wrapper gives both what they read.
+x-nora-live-call:
+  services:
+    call-host:
+      image: nora:latest
+      container_name: nora-call-host
+      labels:
+        io.nora.release.live-call: "true"
+      restart: unless-stopped
+      networks: [nora]
+      entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.call_host_process"]
+      command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9114"]
+      environment:
+        TZ: Asia/Hong_Kong
+      volumes: ["./config.toml:/app/config.toml:ro"]
+      read_only: true
+      tmpfs: ["/tmp:size=16m"]
+      cap_drop: [ALL]
+      security_opt: [no-new-privileges:true]
+      pids_limit: 128
+      mem_limit: 512m
+      memswap_limit: 513m  # never swapped, like `nora`
+      healthcheck:
+        test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9114/ready"]
+        interval: 30s
+        timeout: 5s
+        start_period: 30s
+        start_interval: 2s
+        retries: 3
+      logging:
+        driver: json-file
+        options: {max-size: "10m", max-file: "3"}
+
 # The social write bridge (docs/operations/runbook.md). The release wrapper adds it only with
 # `[social.actions] enabled`, from Nora's own image; instagram-bridge then learns the write bearer.
 x-nora-social-write:

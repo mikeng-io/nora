@@ -104,7 +104,7 @@ function Begin() {
 
 function Line() {
   const hers = useAuiState((s) => s.message.role === "assistant");
-  const { day, when, about, refused, held, fresh, settled, ended, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
+  const { day, when, about, refused, held, fresh, settled, ended, spoken, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
       {day && <h3 className="dayline">{day}</h3>}
@@ -114,7 +114,7 @@ function Line() {
         <MessagePrimitive.Quote>{(quote) => <Answered {...quote} />}</MessagePrimitive.Quote>
         <MessagePrimitive.Parts components={{ Text: hers ? Hers : Mine, data: { by_name: { card: Attached, files: Files, going: Carries } } }} />
         <Drafted />
-        <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined} data-aui-quote-selectable="false">{ended ? parts([when, t("talk.ended")]) : when}{hers && <Doing />}</span>
+        <span className={refused ? "from bad" : "from"} role={refused ? "alert" : undefined} data-aui-quote-selectable="false">{parts([when, spoken && t(spoken === "cut_off" ? "talk.aloudCut" : "talk.aloud"), ended && t("talk.ended")])}{hers && <Doing />}</span>
         {refused && <Refused />}
         {held && <Held />}
         {again && <div className="quickopts"><button type="button" className="b q sm" onClick={again}>{t("talk.askAgain")}</button></div>}

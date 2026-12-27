@@ -12,6 +12,7 @@ TOOLS = {
             "Reads a file somebody shared a link to, such as a document or a spreadsheet.",
         ),
         outside=True,
+        outlasts_talk=True,
         read_only=True,
         side_effect_state="none",
         idempotency="idempotent",

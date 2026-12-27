@@ -30,7 +30,7 @@ test("what only reads can be tried, and nothing that changes something, signs in
   const all = Object.entries((contract as Described).paths).flatMap(([path, ways]) => Object.entries(ways).map(([way, { "x-nora-kind": kind }]) => ({ path, way, kind })));
   const kinds = (tried: boolean) => [...new Set(all.filter(({ path, way }) => canTry(contract as Described, path, way) === tried).map(({ kind }) => kind ?? "contract"))].sort();
   expect(kinds(true)).toEqual(["blob", "item", "list", "operation_record", "query", "sub_item", "sub_list"]);
-  expect(kinds(false)).toEqual(["changes", "contract", "operation", "report", "sign_in_step", "upload"]);
+  expect(kinds(false)).toEqual(["call", "changes", "contract", "operation", "report", "sign_in_step", "upload"]);
 });
 
 test("a read is tried on the page and answered by Nora, and a change is only described", async () => {

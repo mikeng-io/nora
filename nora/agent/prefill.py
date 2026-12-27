@@ -10,6 +10,7 @@ from typing import Any
 
 from nora.domain.composed import Composed, compose_body, legacy_composed
 from nora.domain.identity import room_handle, sender_handle
+from nora.domain.spoken import said_in_call
 
 from ..domain.asked_about import AskedAbout
 from ..domain.blocks import (
@@ -26,6 +27,7 @@ from ..domain.context_data import RoomLine
 from ..domain.external_files import render_file_links
 from ..domain.framing import (
     ABOUT_MISSING,
+    CALL_REQUEST_TURN,
     CLOSING_LINE,
     SPOKEN_TURN,
     TAG_HEADER,
@@ -239,7 +241,8 @@ def _spoken_turn_block(ctx: TagContext) -> ContextBlock | None:
     """Mark spoken turns from the adapter's typed voice flag."""
     if not ctx.message.voice:
         return None
-    return _block("voice_and_text", body=compose_body(SPOKEN_TURN))
+    said = CALL_REQUEST_TURN if said_in_call(ctx.message.raw) else SPOKEN_TURN
+    return _block("voice_and_text", body=compose_body(said))
 
 
 def _portal_quote_block(ctx: TagContext, now: datetime) -> ContextBlock:

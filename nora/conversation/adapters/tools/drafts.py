@@ -12,6 +12,7 @@ from nora.conversation.domain.drafts import DRAFT_MAX_CHARS, DraftRoom, NewDraft
 from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
 from nora.domain.models import EditTarget
+from nora.domain.spoken import said_in_call
 
 log = logging.getLogger("nora.tools")
 
@@ -55,7 +56,7 @@ def _make_draft_create(deps):
     async def _create(room: str, text: str) -> dict:
         if relay is None or relay.drafts is None:
             return {"status": "unavailable", "note": _UNAVAILABLE}
-        if deps.relay_turn or deps.grant is not None:
+        if deps.relay_turn or (deps.grant is not None and "draft_create" not in deps.grant):
             return {"status": "refused",
                     "note": "This turn cannot prepare words for another room. Answer here."}
         words = render_markdown(_strip_media_markers(text or "")).text.strip()
@@ -65,7 +66,10 @@ def _make_draft_create(deps):
         cleared = await relay.clear_to_send(
             room=room, text=words, requester=deps.relay_requester,
             from_platform=deps.relay_platform, from_conversation_id=deps.conversation_id,
-            draft=True, asked=deps.message.body if deps.message is not None else "")
+            draft=True,
+            # What was said aloud is a reading of sound, and never counts as the asker's own words.
+            asked=deps.message.body if deps.message is not None
+            and not said_in_call(deps.message.raw) else "")
         if isinstance(cleared, Refusal):
             return cleared.answer
         if render_markdown(cleared.outbound).text != cleared.outbound:

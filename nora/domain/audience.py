@@ -31,6 +31,9 @@ ONE_TIME_CODE = "one-time-code"
 #: one-time code's is, and nothing in it is secret.
 LINK_NOTICE = "link-notice"
 
+#: A live call: a speech model says the words itself and nothing is sent, so it is neither kind.
+LIVE = "live"
+
 #: Audiences that send a fixed notice rather than speech: through
 #: `deliver.build`, never a model loop.
 NOTICE_AUDIENCES: tuple[str, ...] = (ONE_TIME_CODE, LINK_NOTICE)

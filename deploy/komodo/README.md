@@ -76,6 +76,17 @@ joins that network too, and the cohort has a fourth service, `portal-issuer`.
 - **A release from before the web app** still applies, for rollback. The wrapper says so and removes the three.
 - Komodo's own service list does not name them, as with the Ory services.
 
+## The call host
+
+A release also describes the [call host](../../docs/operations/configuration.md#live-calls) in the
+extension `x-nora-live-call`, which Compose ignores. While the host's `config.toml` has both
+`[api.public]` and `[live_call]` enabled, the wrapper refuses a missing credential by its name,
+checks the call host's settings in the candidate image before anything changes, runs it from Nora's
+own image with the cohort, and gives the public door its credential for it. Otherwise the wrapper
+removes the container; it has no volume. `komodo_deploy.py` and `secret_delivery.py` of this
+version must be installed together first: under an older wrapper no call host runs, and a call
+answers `unavailable`.
+
 ## The social write bridge
 
 A release also describes the [social write bridge](../../docs/operations/runbook.md#the-social-write-bridge)

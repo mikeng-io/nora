@@ -32,6 +32,7 @@ from nora.app.composition_fire import (
     compute_poller,
     path,
 )
+from nora.app.composition_live_call import build_live_passes
 from nora.app.composition_loops import area_loops
 from nora.app.composition_models import build_runner, lane, runners, source
 from nora.app.composition_onboarding import onboarding
@@ -250,6 +251,7 @@ class Dependencies:
     drafts: DraftSender | None = None
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
+    live_passes: Any = None  # the private door's line for live calls
 
 
 def wall_clock() -> datetime:
@@ -845,13 +847,11 @@ async def _compose_dependencies(
     social_poller = _social_poller.social_poller
     _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
     story_expiry = _social_expiry.story_expiry
-    _pipelines_dispatcher = build_dispatcher(
-        background=background,
-        engagement=engagement,
-        ingest=ingest,
-        room_command=room_commands.is_command,
-    )
-    dispatcher = _pipelines_dispatcher.dispatcher
+    live_passes = build_live_passes(
+        cfg, engine=engine, access=access, policy=allowlist, assembler=assembler, records=audit,
+        graph=engagement_graph, registry=tool_registry, doctrine=doctrine_store, metrics=metrics)
+    dispatcher = build_dispatcher(background=background, engagement=engagement, ingest=ingest,
+                                  room_command=room_commands.is_command).dispatcher
     _bridge_runtime = await runtime(
         access=access,
         allowlist=allowlist,
@@ -967,7 +967,7 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, slots=slots, job_results=_fire_compute_poller,
+        otp=otp, slots=slots, job_results=_fire_compute_poller, live_passes=live_passes,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

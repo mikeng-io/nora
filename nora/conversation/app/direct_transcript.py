@@ -60,6 +60,7 @@ from nora.domain.management import ScopeKind as AccessScopeKind
 from nora.domain.media import MediaBlob, blobs_from_media_json, without_media_markers
 from nora.domain.models import DeliveryStatus
 from nora.domain.prompt import contains_source_span
+from nora.domain.spoken import SpokenState, spoken_state
 from nora.domain.transcript_history import RecordHit
 
 log = logging.getLogger("nora.conversation.direct_transcript")
@@ -129,6 +130,8 @@ class ShownMessage:
     about: ShownAbout | None = None
     #: On a portal line of hers that carries one.
     card: Card | None = None
+    #: On a line of a live call.
+    spoken: SpokenState | None = None
 
 
 def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
@@ -313,6 +316,7 @@ class DirectTranscriptReads:
             answer=answers.get(row.id),
             about=about.get(row.id),
             card=cards.get(row.id),
+            spoken=spoken_state(row.raw_json) if hit.platform == PORTAL else None,
         )
 
     async def _replies(
@@ -358,6 +362,8 @@ class DirectTranscriptReads:
     ) -> tuple[dict[int, ShownAnswer], bool]:
         """The person's portal lines' answers, and whether their turns and her lines were read."""
         said = {h.row.id: h.row.ts for h in hits if h.platform == PORTAL and not h.row.is_nora}
+        # What was said in a call was answered there; only a request it made has a turn.
+        aloud = {h.row.id for h in hits if spoken_state(h.row.raw_json) is not None}
         mine = frozenset(said)
         if not mine:
             return {}, True
@@ -380,7 +386,8 @@ class DirectTranscriptReads:
                 log.warning("%s read failed: error=%s", _ANSWERS, type(exc).__name__)
         if turns is None:
             return dict.fromkeys(mine, ShownAnswer("unknown")), False
-        return {row_id: _answer(turns.get(row_id), answering) for row_id in mine}, True
+        return {row_id: _answer(turns.get(row_id), answering)
+                for row_id in mine if row_id in turns or row_id not in aloud}, True
 
     async def list_messages(
         self, viewer: str, *, room: DirectRoomName, cursor: str | None = None,

@@ -38,6 +38,7 @@ another only through its root. New code goes to its area.
 | `documents/` | structured documents the portal renders |
 | `agenda/` | empty: reminders, triggers and watches are in `memory/`, and `app/` fires them |
 | `voice/` | voice channels, speech, music |
+| `calls/` | live calls: the public door's part, the call host and the line to the live pass |
 | `subagents/` | delegated agent work |
 
 ## Shared runtime
@@ -46,7 +47,7 @@ another only through its root. New code goes to its area.
 `app/` (dispatch, lifecycle, composition root), `language/`, `doctrine/`, `instructions/`,
 `skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
-are `config.py`, `config_api.py`, `config_google_cloud.py`, `config_identity.py`, `config_models.py`, `config_wake.py`,
+are `config.py`, `config_api.py`, `config_google_cloud.py`, `config_identity.py`, `config_live_call.py`, `config_models.py`, `config_wake.py`,
 `config_reload.py`, `config_plugins.py`, `config_recognition.py`, `config_search.py`, `config_skills.py`, `config_social_actions.py`, `config_cards.py`,
 `config_telegram.py`, `config_tracing.py`, `config_work_queue.py`,
 `secret.py`,

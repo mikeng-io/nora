@@ -163,7 +163,7 @@ warn_unused_ignores = true
 module = [
     "nora.domain.*", "nora.config", "nora.config_cards", "nora.config_google_cloud", "nora.config_identity",
     "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
     "nora.skills.*", "nora.instructions.*", "nora.engagement.*", "nora.web.*",
@@ -218,7 +218,8 @@ name = "domain is framework-free"
 type = "forbidden"
 source_modules = [
     "nora.domain",
-    "nora.agenda.domain", "nora.computer.domain", "nora.conversation.domain",
+    "nora.agenda.domain", "nora.calls.domain", "nora.computer.domain",
+    "nora.conversation.domain",
     "nora.documents.domain", "nora.location.domain", "nora.media.domain",
     "nora.memory.domain", "nora.music.domain", "nora.people.domain", "nora.social.domain",
     "nora.subagents.domain", "nora.voice.domain",
@@ -317,13 +318,13 @@ source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
     "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
     "nora.testing", "nora.web", "nora.config_reload", "nora.secret",
-    "nora.agenda", "nora.computer", "nora.conversation", "nora.location",
+    "nora.agenda", "nora.calls", "nora.computer", "nora.conversation", "nora.location",
     "nora.media", "nora.memory", "nora.music", "nora.people", "nora.social",
     "nora.subagents", "nora.voice",
 ]
@@ -346,7 +347,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
 ]
 # An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
 ignore_imports = ["nora.infra.sql.graph_query_prepare -> nora.config_wake"]
@@ -364,7 +365,7 @@ type = "forbidden"
 source_modules = ["nora"]
 forbidden_modules = [
     "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
 ]
 as_packages = false
 
@@ -406,6 +407,7 @@ name = "every area depends inward"
 type = "layers"
 containers = [
     "nora.agenda",
+    "nora.calls",
     "nora.computer",
     "nora.conversation",
     "nora.documents",
@@ -427,6 +429,14 @@ protected_modules = [
     "nora.agenda.domain", "nora.agenda.app", "nora.agenda.adapters", "nora.agenda.wire",
 ]
 allowed_importers = ["nora.agenda"]
+
+[[tool.importlinter.contracts]]
+name = "nora.calls is reachable only through its root"
+type = "protected"
+protected_modules = [
+    "nora.calls.domain", "nora.calls.app", "nora.calls.adapters", "nora.calls.wire",
+]
+allowed_importers = ["nora.calls"]
 
 [[tool.importlinter.contracts]]
 name = "nora.computer is reachable only through its root"

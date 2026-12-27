@@ -27,6 +27,10 @@ EXCEPTIONS: dict[str, str] = {
     "field HoldingDetail.by": "the design's one exception: it points into the row's own `people`",
     "field sign_in.app.request.code_challenge_method": "PKCE's own name of the one method taken",
     "field ThreadClosed.closed_by": "a row of the graph closes a matter, and its `by` is a person",
+    "field calls.to_page.Line.by": "which of the two speaks, `person` or `nora`: it names nobody",
+    "field live_passes.from_host.Said.by":
+        "which of the two speaks, `person` or `nora`: it names nobody",
+    "field live_passes.from_host.Open.person": "a service sends it, and names a person by id",
     "length intake/stop.subject": "a thread's address holds its unit and its anchor",
     "subject intake/message": "what is said is new: its line gets its id from this operation",
     "subject intake/save_place": "the place is new: it gets its id from this operation",

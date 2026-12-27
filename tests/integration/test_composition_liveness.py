@@ -206,7 +206,7 @@ def _reachable(root, names, limit=500000):
             queue.extend(obj)
         else:
             queue.extend(getattr(obj, "__dict__", {}).values())
-            queue.extend(getattr(obj, attr, None) for attr in getattr(obj, "__slots__", ()))
+            queue.extend(getattr(obj, attr, None) for attr in getattr(obj, "__slots__", None) or ())
             # Closures, partials and bound methods hold wired objects too.
             queue.extend(c.cell_contents for c in getattr(obj, "__closure__", None) or ()
                          if c.cell_contents is not None)

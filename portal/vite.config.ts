@@ -19,7 +19,7 @@ export default defineConfig({
   resolve: { alias: { "@portal": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     host: "127.0.0.1",
-    proxy: api ? { "/v1": { target: api, changeOrigin: false } } : undefined,
+    proxy: api ? { "/v1": { target: api, changeOrigin: false, ws: true } } : undefined,
   },
   // MapLibre is one chunk of about 1 MB, loaded only when a map is shown.
   build: {

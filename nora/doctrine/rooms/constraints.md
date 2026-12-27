@@ -2,11 +2,11 @@
 name: room-constraints
 description: Hard rules for answering, attribution, evidence and actions in a room.
 order: 42
-applies_to: [tag, heartbeat, proactive]
+applies_to: [tag, heartbeat, proactive, live]
 version: 13
 kind: constraint
 authority_above: [constraints]
-authority_below: [voice, conduct, situation, message-content, tool-output]
+authority_below: [voice, conduct, call, situation, message-content, tool-output]
 not_here: >-
   Core constraints.md protects every surface. Contribution decisions belong in conduct.md.
 change_policy: operator-only

@@ -1,0 +1,276 @@
+"""The whole path of a live call over real lines: the public door's part, the call host, the
+private door and the live pass on Postgres, with a scripted speech model at the far end. Generated
+placeholders."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, field
+from typing import Any
+
+import aiohttp
+import pytest
+from aiohttp import web
+
+from nora.agent.registry import ToolRegistry
+from nora.app.api import build_private_door
+from nora.app.bridge_obligations import enqueue_portal_turn
+from nora.calls.adapters.door import CALLS_PATH, DoorCalls
+from nora.calls.adapters.host import CallHost
+from nora.calls.adapters.pass_line import PassLines
+from nora.calls.adapters.requests import CallRequests
+from nora.calls.app.host_call import Limits
+from nora.calls.app.page_stream import MAX_TEXT_BYTES
+from nora.calls.domain.speech import (
+    NoraSaid,
+    NoraSound,
+    PersonSaid,
+    SpeechUnavailableError,
+    Tool,
+    ToolAsked,
+    TurnOver,
+)
+from nora.domain.api import ContractName, ServiceRegistration
+from nora.domain.spoken import spoken_state
+from nora.engagement.live import LiveCall
+from nora.engagement.portal_records import portal_owners
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
+from nora.obs.health import serve
+from nora.web.v1.part import build_service_door
+from nora.web.v1.services import Services, issue_service_credential
+from tests.integration.live_call_world import Calls, live_calls
+from tests.integration.portal_world import PERSON, portal_lines
+
+pytestmark = pytest.mark.integration
+
+
+def _service(name: str, collection: str) -> tuple[ServiceRegistration, str, str]:
+    credential, recogniser = issue_service_credential()
+    return ServiceRegistration(
+        name=name, contracts=frozenset({ContractName.VOICE}),
+        collections=frozenset({collection})), credential, recogniser
+
+
+class Voice:
+    """A speech model that says what the test tells it to, and keeps what it is told."""
+
+    def __init__(self) -> None:
+        self.says: asyncio.Queue[Any] = asyncio.Queue()
+        self.told: list[Any] = []
+        self.instructions, self.tools = "", ()
+        self.down = False
+
+    @asynccontextmanager
+    async def connect(self, instructions: str, tools: Sequence[Tool]) -> AsyncIterator[Voice]:
+        if self.down:
+            raise SpeechUnavailableError("down")
+        self.instructions, self.tools = instructions, tuple(tool.name for tool in tools)
+        yield self
+
+    async def events(self) -> AsyncIterator[Any]:
+        while True:
+            yield await self.says.get()
+
+    async def hear(self, sound: bytes) -> None:
+        self.told.append(sound)
+
+    async def see(self, jpeg: bytes) -> None:
+        self.told.append(jpeg)
+
+    async def tell(self, text: str, *, answer: bool) -> None:
+        self.told.append(text)
+
+    async def give(self, asked: ToolAsked, answer: str) -> None:
+        self.told.append((asked.id, answer))
+
+
+@dataclass
+class Path:
+    calls: Calls
+    voice: Voice
+    page: aiohttp.ClientWebSocketResponse
+    came: list[Any] = field(default_factory=list)
+
+    async def until(self, kind: str, when: Callable[[Any], bool] = lambda _: True) -> Any:
+        """The next message of a kind on the page."""
+        async with asyncio.timeout(20):
+            while True:
+                message = await self.page.receive()
+                if message.type is aiohttp.WSMsgType.BINARY:
+                    self.came.append(message.data)
+                    continue
+                assert message.type is aiohttp.WSMsgType.TEXT, (message, self.came)
+                told = json.loads(message.data)
+                self.came.append(told)
+                if told["type"] == kind and when(told):
+                    return told
+
+    async def says(self, *events: Any) -> None:
+        for event in events:
+            await self.voice.says.put(event)
+
+
+async def _served(app: web.Application, runners: list[web.AppRunner]) -> str:
+    """By her own server: what a client sent before it closed its line is still taken."""
+    runner = await serve(app, 0, host="127.0.0.1")
+    runners.append(runner)
+    return f"http://127.0.0.1:{runner.addresses[0][1]}"
+
+
+@pytest.fixture
+async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Path]:
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
+    voice, runners = Voice(), []
+    voice.down = getattr(request, "param", False)
+    async with (live_calls(clean_pg_url, tmp_path) as calls, aiohttp.ClientSession() as session):
+        engine, access = calls.world.engine, calls.world.access()
+        host, host_credential, host_recogniser = _service("call-host", "voice.live-passes")
+        door, door_credential, door_recogniser = _service("public-door", "voice.calls")
+
+        async def owe(conn: Any, message: Any, row_id: int, **more: Any) -> None:
+            await enqueue_portal_turn(conn, message, row_id, store=calls.world.bridge, **more)
+
+        async def owners(person: str) -> frozenset[str]:
+            return await portal_owners(access, person)
+
+        private = await _served(build_private_door(
+            routes=(), metrics=calls.metrics, token="", services=Services([
+                (host, host_recogniser)]),
+            line=PassLines(calls.passes, CallRequests(
+                engine, owe=owe, lines=SqlTranscriptHistory(engine), owners=owners)).route()),
+            runners)
+        hosting = await _served(build_service_door(
+            services=Services([(door, door_recogniser)]), routes=(), record=lambda *_: None,
+            trace_id=lambda: None, line=CallHost(
+                session=session, nora_url=private, credential=host_credential,
+                model=voice, limits=Limits(), counted=lambda *_: None).route()),
+            runners)
+
+        async def may_write(_person: str) -> bool:
+            return True
+
+        async def carried(asked: web.Request) -> web.StreamResponse:
+            line = web.WebSocketResponse()
+            await line.prepare(asked)
+            await DoorCalls(None, (), may_write, session, hosting,
+                            door_credential).carry(PERSON, line)
+            await line.close()
+            return line
+
+        app = web.Application()
+        app.router.add_get(CALLS_PATH, carried)
+        front = await _served(app, runners)
+        async with session.ws_connect(front + CALLS_PATH) as page:
+            yield Path(calls, voice, page)
+        for runner in reversed(runners):
+            await runner.cleanup()
+
+
+async def _in_time(done: Callable[[], Awaitable[Any]]) -> Any:
+    """What `done` gives once it gives something."""
+    for _ in range(500):
+        if found := await done():
+            return found
+        await asyncio.sleep(0.02)
+    raise TimeoutError
+
+
+async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lines(path):
+    await path.until("opened")
+    assert "# You are on a call" in path.voice.instructions
+    assert {"graph_search", "call_request"} <= set(path.voice.tools)
+    await path.page.send_bytes(b"\1\0" * 1600)
+    await path.says(PersonSaid("When is supper?"), NoraSound(b"\0" * 48_000),
+                    NoraSaid("At seven."), TurnOver())
+    line = await path.until("line", lambda m: m["by"] == "nora" and m["text"])
+    await path.page.send_str(json.dumps({"type": "heard", "line": line["id"], "ms": 1000}))
+    await path.until("line", lambda m: m["by"] == "nora" and m["state"] == "settled")
+    await path.page.send_str('{"type": "hang_up"}')
+    assert (await path.until("ended"))["reason"] == "hung_up"
+    assert b"\1\0" * 1600 in path.voice.told
+    assert sum(len(m) for m in path.came if isinstance(m, bytes)) == 48_000
+
+    [_deed] = await _in_time(lambda: path.calls.rows(GRAPH_DEED))
+    kept = [(row["body"], spoken_state(row["raw_json"]))
+            for row in await portal_lines(path.calls.world)]
+    assert kept == [("When is supper?", "settled"), ("At seven.", "settled")]
+
+
+async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path, monkeypatch):
+    await path.until("opened")
+    from_the_record: list[ToolRegistry] = []
+    for_talk = ToolRegistry.for_talk
+    monkeypatch.setattr(ToolRegistry, "for_talk", lambda registry: (
+        from_the_record.append(registry), for_talk(registry))[1])
+    await path.says(PersonSaid("Remind me of supper"), ToolAsked("f1", "call_request", {
+        "request": "Remind them of supper on Friday"}))
+    assert (await path.until("asked"))["state"] == "waiting"
+    await path.says(TurnOver())
+    assert await path.calls.nora.run_next() is not None
+    assert (await path.until("asked"))["state"] == "answered"
+    assert len(from_the_record) == 1  # no fresh reading of a place, which rings a phone
+    [shown] = path.calls.nora.model.shown
+    assert "asked for this aloud" in shown["prompt"]
+    assert "message_send" in shown["tools"] and "fixture_direct_lookup" not in shown["tools"]
+
+    async def told() -> bool:
+        return "(answer) reply-to-Remind them of supper on Friday" in path.voice.told
+
+    assert await _in_time(told)
+
+
+async def test_while_she_looks_the_page_shows_only_the_words_she_looks_for(path):
+    await path.until("opened")
+    await path.says(PersonSaid("Who comes?"), ToolAsked("f1", "graph_search", {
+        "query": "supper", "kind": "message", "since": "2026-12-01"}), TurnOver())
+    assert (await path.until("looking"))["words"] == ["supper"]
+    assert (await path.until("looked"))["outcome"] == "nothing"
+
+
+async def test_a_look_or_a_request_that_fails_is_told_and_leaves_nobody_waiting(
+        path, monkeypatch):
+    async def broken(*_: Any, **__: Any) -> Any:
+        raise RuntimeError("generated")
+
+    monkeypatch.setattr(LiveCall, "look", broken)
+    monkeypatch.setattr(CallRequests, "ask", broken)
+    await path.until("opened")
+    await path.says(PersonSaid("Who comes?"), ToolAsked("f1", "graph_search", {"query": "supper"}),
+                    ToolAsked("f2", "call_request", {"request": "Ask them"}))
+    assert (await path.until("looked"))["outcome"] == "unavailable"
+    assert (await path.until("asked"))["state"] == "failed"
+
+
+async def test_long_sound_reaches_the_page_in_pieces_a_message_may_hold(path):
+    await path.until("opened")
+    await path.says(NoraSaid("A long story. " * 12), NoraSound(b"\0" * 480_000), TurnOver())
+    await path.until("line", lambda m: m["text"])
+    with suppress(TimeoutError):
+        while True:
+            path.came.append((await path.page.receive(0.2)).data)
+    pieces = [m for m in path.came if isinstance(m, bytes)]
+    assert sum(map(len, pieces)) == 480_000 and max(map(len, pieces)) < MAX_TEXT_BYTES
+
+
+@pytest.mark.parametrize("path", [True], indirect=True)
+async def test_a_speech_model_that_is_down_ends_the_call_and_the_pass(path):
+    assert (await path.until("ended"))["reason"] == "unavailable"
+
+    async def over() -> bool:
+        return not path.calls.passes.calls
+
+    assert await _in_time(over)
+
+
+async def test_a_lost_page_ends_the_call_and_closes_what_was_open(path):
+    await path.until("opened")
+    await path.says(PersonSaid("Are you"))
+    await path.until("line")
+    await path.page.close()
+    [_deed] = await _in_time(lambda: path.calls.rows(GRAPH_DEED))
+    [line] = await portal_lines(path.calls.world)
+    assert spoken_state(line["raw_json"]) in ("settled", "cut_off")

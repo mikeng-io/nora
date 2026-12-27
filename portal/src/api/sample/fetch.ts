@@ -154,6 +154,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/system\/setups$/, () => json(setupList())],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
+  ["GET", /^\/v1\/voice\/call-offers$/, () => json(ok(page([{ id: "call", provider: "Google", knows_faces: true, quiet_seconds: 30, longest_seconds: 600 }] satisfies Schemas["CallOfferItem"][], "id")))],
   ["GET", /^\/v1\/system\/tools$/, () => json(toolList())],
   ["GET", /^\/v1\/system\/skills$/, (_m, _r, url) => json(skillList(url.searchParams.get("unit")))],
   ["GET", /^\/v1\/graph\/claims$/, () => json(merged.claims())],

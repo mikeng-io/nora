@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import Exposure, InputScope, aggregate_graph_id
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import Lineage
+from nora.domain.lineage import PORTAL, Lineage, room_key, split_room
+from nora.domain.spoken import call_hold
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_DEED,
@@ -30,6 +31,7 @@ from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import SqlItemRegistration, item_graph_id
 from nora.infra.sql.room_holds import room_held
+from nora.infra.sql.spoken_lines import call_lines, close_open_lines
 from nora.memory.adapters.delivery_arbitration import series_replaced
 from nora.memory.adapters.thread_stops import withdrawn
 from nora.memory.app.act_scope import ActRefused
@@ -54,6 +56,8 @@ OUTCOME = NORA_ACT_OUTCOME
 _stamp = PassContext.stamp
 #: The room a hold keys, from a pass's room and unit; None keeps the pass's own room.
 HoldRoom = Callable[[str, str], str | None]
+#: The passes whose deed is published later where they died before they could.
+_RECOVERED = frozenset({"called", "live"})
 _PROVENANCE = ("writer", "occasion", "pass", "trace", "model", "rev_code",
                "rev_instruction", "rev_skill", "rev_config", "rev_identity", "rev_policy")
 
@@ -184,7 +188,7 @@ class SqlActStore:
                     conn, parent["unit"], parent["pass"], parent["occasion"] == "proactive",
                     planes["occurred_at"], parent["id"], planes["graph_id"], parent["origin_room"],
                 )
-            elif parent["occasion"] == "called":
+            elif parent["occasion"] in _RECOVERED:
                 await queue_recovery(conn, parent["unit"], parent["pass"], False,
                                       planes["occurred_at"])
 
@@ -203,7 +207,7 @@ class SqlActStore:
                 conn, authority, kind, content, ordinal=ordinal,
                 silence_reason=silence_reason, recheck_reason=recheck_reason,
             )
-            if context.occasion == "called":
+            if context.occasion in _RECOVERED:
                 await queue_recovery(conn, context.unit, context.pass_id, False, at)
 
     async def _append_in(
@@ -253,7 +257,7 @@ class SqlActStore:
             if lost:
                 # The marker the pass could not store commits with its deed, or neither does.
                 await self._append_in(conn, authority, "lost_tool", {"count": lost})
-            if context.occasion == "called":
+            if context.occasion in _RECOVERED:
                 pending = PENDING_PASS_STIMULUS.c
                 await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(
                     pending.unit == context.unit, pending.pass_id == context.pass_id,
@@ -350,7 +354,7 @@ async def read_deed_items(
         sa.select(items).where(items.c.graph_id.is_not(None))
         .order_by(items.c.asserted_at, items.c.graph_id),
     )
-    return tuple(
+    found = tuple(
         DeedItem(
             row.graph_id, row.kind, row.asserted_at, row.origin_room, row.occasion,
             row.content, tuple(row.identities or ()), row.authority_intention,
@@ -358,13 +362,25 @@ async def read_deed_items(
         )
         for row in rows
     )
+    room = _call_room(found)
+    return found if room is None else (*found, *(DeedItem(
+        line.graph_id, "spoken_line", line.asserted_at, room_key(PORTAL, room), "live",
+        {"heard": line.is_nora and line.heard}, line.identities,
+    ) for line in await call_lines(conn, unit, room, pass_id)))
+
+
+def _call_room(items: tuple[DeedItem, ...]) -> str | None:
+    """The portal room of a live call, None for any other pass."""
+    named = next((item.room for item in items if item.occasion == "live" and item.room), None)
+    return None if named is None else split_room(named)[1]
 
 
 async def write_deed(
     conn: AsyncConnection, unit: str, pass_id: str, proactive: bool, now: datetime,
+    items: tuple[DeedItem, ...] | None = None,
 ) -> tuple[str, FoldedDeed] | None:
     """Fold stored pass items into one deed row and its computed edges."""
-    items = await read_deed_items(conn, unit, pass_id)
+    items = await read_deed_items(conn, unit, pass_id) if items is None else items
     folded = fold_deed(unit, pass_id, proactive, now, items)
     if folded is None or await _deed_forgotten(conn, unit, pass_id, folded.room_key):
         return None
@@ -563,7 +579,11 @@ async def publish_pass(
     """A failed append must not roll back a settled reply or replay the delivery."""
     try:
         async with conn.begin_nested():
-            result = await write_deed(conn, unit, pass_id, proactive, now)
+            items = await read_deed_items(conn, unit, pass_id)
+            if (room := _call_room(items)) is not None and await close_open_lines(
+                    conn, room, pass_id):
+                items = await read_deed_items(conn, unit, pass_id)
+            result = await write_deed(conn, unit, pass_id, proactive, now, items)
             if result is not None:
                 deed_id, folded = result
                 if folded.occasion != "wake":
@@ -580,12 +600,14 @@ async def publish_pass(
         await queue_recovery(conn, unit, pass_id, proactive, now)
 
 
-async def _called_room_held(
+async def _still_running(
     conn: AsyncConnection, unit: str, pass_id: str, hold_room: HoldRoom | None,
 ) -> bool:
-    """Whether a called pass's room is held now: the pass may still run there, under its hold."""
-    rooms = {item.room for item in await read_deed_items(conn, unit, pass_id)
-             if item.occasion == "called" and item.room is not None}
+    """Whether a pass may still run: its room is held, or its person's call is."""
+    items = await read_deed_items(conn, unit, pass_id)
+    if (person := _call_room(items)) is not None:
+        return await room_held(conn, call_hold(person))
+    rooms = {item.room for item in items if item.occasion == "called" and item.room is not None}
     for room in rooms:
         if await room_held(conn, (hold_room and hold_room(room, unit)) or room):
             return True
@@ -603,7 +625,7 @@ async def recover_pass_stimuli(
         scope, pending.eligible_at <= now,
     ))).all()
     free = [(row.unit, row.pass_id) for row in due
-            if not await _called_room_held(conn, row.unit, row.pass_id, hold_room)]
+            if not await _still_running(conn, row.unit, row.pass_id, hold_room)]
     if not free:
         return
     rows = await conn.execute(sa.delete(PENDING_PASS_STIMULUS).where(

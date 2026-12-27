@@ -65,13 +65,13 @@ async def enqueue_downstream(
 
 
 async def enqueue_portal_turn(
-    conn: Any, message: NormalizedMessage, row_id: int, *, store: Any,
+    conn: Any, message: NormalizedMessage, row_id: int, *, store: Any, tag_id: str | None = None,
 ) -> None:
     """The turn a portal message is owed, in the line's transaction: no bridge event, no stream,
     the room its sender's."""
     await store.enqueue_work(
         conn, event_id=None, kind="turn", ordinal=1, platform=PORTAL, account_key=PORTAL,
         conversation_id=message.conversation_id,
-        payload=turn_payload(tag_id=uuid.uuid4().hex[:12], message=message, row_id=row_id,
-                             decision=PORTAL_DECISION, occasion="tag"),
+        payload=turn_payload(tag_id=tag_id or uuid.uuid4().hex[:12], message=message,
+                             row_id=row_id, decision=PORTAL_DECISION, occasion="tag"),
     )

@@ -27,12 +27,9 @@ from pydantic import (
 
 from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
-from nora.config_google_cloud import (
-    GoogleCloudConfig,
-    VertexImageGenConfig,
-    VertexTtsConfig,
-)
+from nora.config_google_cloud import GoogleCloudConfig, VertexImageGenConfig, VertexTtsConfig
 from nora.config_identity import IdentityBackendConfig
+from nora.config_live_call import LiveCallConfig, check_live_call
 from nora.config_models import (
     BEDROCK,
     ModelRoute,
@@ -1890,6 +1887,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         check_geocoder(self.plugins, self.presence.geocode_provider)
         check_cards(self.cards, public_api=self.api.public.enabled)
         check_notices(self.api, identity_backend=self.identity.backend)
+        check_live_call(self.live_call, self)
         return self
 
     @model_validator(mode="before")
@@ -2025,6 +2023,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     external_files: ExternalFilesConfig = ExternalFilesConfig()
     google: GoogleConfig = GoogleConfig()
     google_cloud: GoogleCloudConfig = GoogleCloudConfig()
+    live_call: LiveCallConfig = LiveCallConfig()  # Optional and defaulted. Ships OFF.
     identity_file: Path
     policy_file: Path
     # `[identity]` — backend selection: `file` (default, unchanged

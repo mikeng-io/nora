@@ -469,6 +469,59 @@ gaps of the past are told as `unknown`.
 | 90 or more | the same 90 days, and the table stops growing |
 | fewer than 90 | each sweep moves a part's `first_recorded_at` up; nothing is said of the days before it, neither that a part worked nor that it did not |
 
+## Live calls
+
+`[live_call]` lets the people it names [talk with Nora aloud](../design/voice/live-call.md)
+from their own conversation in the web app. It is off by default, and off, the web app shows no
+trace of it. **A call sends the person's voice, and the camera's pictures while it is on, to
+Google**, with what Nora is told at its beginning and what she looks up in it.
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | whether there are calls, and whether an installed release runs the call host |
+| `people` | none | the person ids that may call; nobody else is offered one |
+| `recognition` | `false` | whether she is told by name who the camera shows, as [`[media.recognition]`](../design/media/recognition.md) lets her |
+| `model`, `location` | `gemini-3.8-live`, `asia-south1` | the speech model, and where on Vertex AI it runs |
+| `voice`, `language` | `Aoede`, `yue-HK` | how she sounds and what she mostly speaks |
+| `quiet_seconds`, `notice_seconds` | `30`, `10` | a call in which nobody speaks ends after so long; the page says so that long before |
+| `longest_seconds` | `600` | a call ends after so long, whatever happens in it |
+| `host_url`, `nora_url` | `http://call-host:9114`, `http://nora:9110` | where the call host answers the public door, and Nora the call host |
+| `door_credential_env`, `door_recogniser_env`, `credential_env` | `CALL_HOST_DOOR_CREDENTIAL`, `CALL_HOST_DOOR_RECOGNISER`, `CALL_HOST_CREDENTIAL` | the names of the credentials below |
+
+It needs `[api.public]`, a sign-in in `[google_cloud]` whose account may use Vertex AI, and an
+entry for the call host on the private door. It cannot be on with `[content_checks]`: her words
+are heard as she makes them.
+
+1. Run `nora auth service` twice and put the four values into `secret.toml`: one pair as
+   `CALL_HOST_DOOR_CREDENTIAL` and `CALL_HOST_DOOR_RECOGNISER`, the other as
+   `CALL_HOST_CREDENTIAL` and `NORA_SERVICE_CALL_HOST`.
+2. In `config.toml`:
+
+   ```toml
+   [api]
+   private_host = "0.0.0.0"
+
+   [api.services.call-host]
+   contracts = ["voice"]
+   collections = ["voice.live-passes"]
+   recogniser_env = "NORA_SERVICE_CALL_HOST"
+
+   [live_call]
+   enabled = true
+   people = ["<person id>"]
+   ```
+3. Validate and deploy. Nora, the public door and the call host all read these at their start, so
+   all three are remade. Read back: the phone button stands beside the message box of a named
+   person and of nobody else, and `nora_call_host_calls_total{reason="hung_up"}` rises on the
+   call host's `/metrics` after a call.
+
+To switch it off, set `enabled = false` and deploy; the call host is then removed. Lines of past
+calls stay in the conversation.
+
+Outside a release the call host is `python -m nora.app.call_host_process --config config.toml`,
+from the same image. It reads no database and holds nothing after a call. The prices are Google's,
+by the minute of sound and by picture; `nora_call_host_tokens_total` counts what was charged for.
+
 ## Model endpoints
 
 ```toml
@@ -825,6 +878,8 @@ picker; neither setting enables or chooses the agent's reaction.
 | VOICE_CONTROLLER_CREDENTIAL / `[speech.tts] controller_credential_env`, VOICE_CONTROLLER_RECOGNISER | credentials: a pair printed by `nora auth service` | the process with the Discord connection (discord-bridge, or Nora in direct mode) has the credential, each audio controller the recogniser | the controller's `/ready` answers 200, and a reply is heard |
 | VOICE_OWNER_CREDENTIAL, VOICE_OWNER_RECOGNISER | credentials: a second such pair | each audio controller has the credential and reports with it to VOICE_OWNER_URL; discord-bridge has the recogniser, or in direct mode a service in `[api.services]` | the next song starts by itself |
 | VOICE_WAKE_CREDENTIAL | credentials; its recogniser is the one `[api.services.voice-wake]` names | the wake gate alone | its `/ready` answers 200, and `nora_wake_utterances_total{outcome="complete"}` rises after a woken utterance |
+| CALL_HOST_DOOR_CREDENTIAL, CALL_HOST_DOOR_RECOGNISER | credentials: a pair printed by `nora auth service` | with [`[live_call]`](#live-calls) enabled, the public door has the credential and the call host the recogniser; without them the release is refused | a call opens |
+| CALL_HOST_CREDENTIAL | credentials: a second such pair; its recogniser is the one `[api.services.call-host]` names | the call host alone | a call opens |
 | VOICE_CONTROLLER_OPERATOR_RECOGNISER | credentials, optional, of a pair of its own | each audio controller: recognises an operator who reads its health by hand | `system/health` answers that credential |
 | SOCIAL_BRIDGE_CREDENTIAL / `[social.accounts] credential_env`, SOCIAL_BRIDGE_RECOGNISER | credentials: a pair printed by `nora auth service` | with `[social.accounts]` enabled, Nora has the credential and the social bridge the recogniser; without them the release is refused | X answers a read |
 | ACCOUNTS_SANDBOX_CREDENTIAL, ACCOUNTS_SANDBOX_RECOGNISER | credentials: a second such pair | the social bridge has the credential, the [accounts sandbox](../../deploy/accounts-sandbox/README.md) on the host the recogniser; never Nora | the bridge's `/health` says `"sandbox": "ok"` after a read |

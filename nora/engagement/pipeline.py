@@ -17,7 +17,6 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent import step_watch
-from nora.agent.catalog.model import turn_occasion
 from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
@@ -25,6 +24,7 @@ from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.reply_access import Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
+from nora.agent.surface import turn_reach
 from nora.agent.toolkit.results import send_message_text
 from nora.domain import audience as audience_names
 from nora.domain.blocks import ContextBlock
@@ -485,7 +485,7 @@ class EngagementPipeline:
 
             # The guard and tool surface use the same allowlist to keep MCP names private.
             convo = self._policy.conversation(msg.platform, msg.conversation_id)
-            allowed_mcp = convo.tools if convo is not None else frozenset()
+            allowed_mcp, grant, occasion = turn_reach(msg, convo)
             # Default to withholding location data unless this conversation is trusted.
             location_trusted = convo.location if convo is not None else False
             handle = deliver.build(
@@ -528,11 +528,11 @@ class EngagementPipeline:
                     ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
                 ),
             )
-            surface = self._tool_registry.surface(
+            registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
+            surface = registry.surface(
                 # `[llm] defer_tools`.
                 defer=self._defer_tools,
-                # Keep voice tools resident to avoid an audible pause for loading.
-                occasion=turn_occasion(voice=msg.voice),
+                occasion=occasion, grant=grant,
                 store=self._tool_store(msg), conversation_id=msg.conversation_id,
                 conversation_type=msg.conversation_type,
                 persons=self._access.persons_view(),

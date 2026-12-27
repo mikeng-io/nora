@@ -467,8 +467,9 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
     # through the existing secret_delivery mechanism"). A name declared for
     # the overlay must land in its reader's overlay environment; every other
     # name is still held to the base list.
-    projection_delivered = {"computer.scoped.redis_url_env", "google_cloud.credentials_env"}
-    from scripts.secret_delivery import projection
+    projection_delivered = {"computer.scoped.redis_url_env", "google_cloud.credentials_env"} | {
+        name for name in found if name.startswith("live_call.")}
+    from scripts.secret_delivery import live_call_credentials, projection
     delivery_config = tomllib.loads((ROOT / "config.example.toml").read_text())
     delivery_config.setdefault("computer", {}).setdefault("scoped", {})["enabled"] = True
     delivered = projection(
@@ -480,8 +481,12 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
         for service, svc in delivered.get("services", {}).items()
     }
 
-    # The wrapper adds the public door from a part of its own.
-    services = {**compose["x-nora-portal"]["services"], **compose["services"]}
+    overlay_env |= {service: set(names) for service, names in live_call_credentials(
+        delivery_config, {}).items()}
+
+    # The wrapper adds the public door and the call host from parts of their own.
+    services = {**compose["x-nora-portal"]["services"], **compose["x-nora-live-call"]["services"],
+                **compose["services"]}
 
     def passed(service):
         return {e.split("=", 1)[0] for e in services[service]["environment"]}
@@ -496,6 +501,8 @@ def test_every_secret_name_the_config_defaults_reaches_the_container_that_reads_
             return ("presence",)
         if key == "speech.tts.controller_credential_env":
             return ("discord-bridge",)  # and Nora in direct mode alone, by the secret delivery
+        if key.startswith("live_call."):  # never Nora: she knows the call host by its recogniser
+            return ("public-door",) if key.endswith("door_credential_env") else ("call-host",)
         # The door is Telegram's client itself; Nora never asks who signed in there.
         if key.startswith("identity.managed.telegram_client_"):
             return ("public-door",)

@@ -72,6 +72,7 @@ of several owners; a collection is never shared by two.
 | `sources` | `posts` and their `comments`; `profiles`, `stories`, `mentions`, `follow-requests` | [`engage`, `relate`, `publish`](../social/actions.md#risk-tiers-and-canonical-tool-surface) | social |
 | | `places` and `memberships` at the position provider | `refresh`, a position | location |
 | `voice` | `connections`, at the controller; `venue-sessions` | `join`, `leave`, `say`, `play` and `stop` one sound, `pause`, `resume`, `set_volume` | voice |
+| | `call-offers`, what a call is for whoever may start one; `calls`, a person's [live call](../voice/live-call.md#parts), at the public door and at the call host; `live-passes`, the main process's end of one, for the call host alone; each is one line that is open while the call lasts | none | voice |
 | | `lists`, one for each player | `add`, `go_past`, `put_next`, `remove`, `clear`, `pause`, `resume`, `set_volume`; `playback_event`, from the controller | voice |
 | `music` | `lists`, one for a unit; `songs`, with their loudness; the sound of a song on the caller's list, under its [blob key](conventions.md#paths-and-methods) | `add`, `go_past`, `pause`, `resume`, `put_next`, `remove`, `play_on` a device, `stop_on` it, `report` | music |
 | `computer` | `terminals`, `files` | `run`, `write`, `edit`, `import`, `browse`; `cancel`, which ends a command or a browser | computer |

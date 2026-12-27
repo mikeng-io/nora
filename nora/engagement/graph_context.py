@@ -32,7 +32,7 @@ from nora.obs.tracing import annotate, span
 
 log = logging.getLogger(__name__)
 
-EngagementPass = Literal["called", "proactive"]
+EngagementPass = Literal["called", "proactive", "live"]
 _PROACTIVE: EngagementPass = "proactive"
 
 

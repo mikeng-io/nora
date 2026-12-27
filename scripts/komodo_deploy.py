@@ -57,6 +57,17 @@ SOCIAL_PARTS = {
                  'signing_secret_env': 'NORA_SOCIAL_ACTION_SECRET'}),
     'accounts': ('accounts', 'x-nora-accounts', 'social-bridge', 'nora.infra.social.__main__', {}),
 }
+LIVE_CALL_EXTENSION = 'x-nora-live-call'
+# Each service whose settings and credentials the candidate image itself checks, where it runs.
+CANDIDATE_CHECKS = (
+    ('nora', 'from nora.config import load; load(Path("/tmp/config.toml"))',
+     'credential-validation'),
+    ('public-door', 'from nora.app.public_door_process import public_door_process; '
+     'public_door_process(Path("/tmp/config.toml"))', 'public-door-validation'),
+    ('call-host', 'from nora.app.call_host_process import CallHostProcess; from nora.config '
+     'import load; CallHostProcess(load(Path("/tmp/config.toml"), require_secrets=False), '
+     'host="127.0.0.1", port=0)', 'call-host-validation'),
+)
 PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
@@ -511,7 +522,7 @@ def social_overlays(prefix: list[str], config: dict, nora: str, directory: Path)
 
 
 def teardown_switched_off(project: str, *, portal: object, issuer: object, social: dict,
-                          ory: bool) -> None:
+                          ory: bool, live_call: object) -> None:
     """Take away what an earlier release ran and this one does not."""
     for service in RETIRED:
         remove_labelled(project, service, f'com.docker.compose.service={service}')
@@ -523,6 +534,8 @@ def teardown_switched_off(project: str, *, portal: object, issuer: object, socia
         if section not in social:
             # A volume stays: a halt must outlive being switched off and on again.
             remove_labelled(project, part, f'io.nora.release.{part}=true')
+    if not live_call:
+        remove_labelled(project, 'live-call', 'io.nora.release.live-call=true')
     if not ory:  # last: what stood on its network is gone by then
         teardown_ory(project)
 
@@ -571,60 +584,30 @@ def validate_social(section: str, services: dict, config: Path) -> None:
         f'{part}-validation')
 
 
-def validate_bridge_credentials(model: dict, settings: dict) -> None:
-    """Each bridge in use has its two pairs, or their names are printed: without one it stays
-    unhealthy, and a release that has begun cannot be tried again. An older bridge knows none, and
-    only a written `mode = "direct"` says that a bridge which is there is not in use."""
-    def said(service: str, name: str) -> str:
-        return (model['services'].get(service, {}).get('environment') or {}).get(name) or ''
-
-    missing = []
-    for platform, config in (settings.get('platforms') or {}).items():
-        bridge = f'{platform}-bridge'
-        environment = model['services'].get(bridge, {}).get('environment') or {}
-        if ('NORA_BRIDGE_RECOGNISER' not in environment
-                or not config.get('enabled', platform == 'signal')
-                or config.get('mode') == 'direct'):
-            continue
-        for kind, caller in (('', 'nora'), ('PROJECTION_', 'bridge-projection')):
-            name = f'{platform.upper()}_BRIDGE_{kind}'
-            shown = (caller == 'nora' and config.get('credential_env')) or f'{name}CREDENTIAL'
-            missing += [] if said(caller, shown) else [shown]
-            missing += [] if said(bridge, f'NORA_BRIDGE_{kind}RECOGNISER') else [
-                f'{name}RECOGNISER']
-    if missing:
-        print(f'BRIDGES: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
-        raise ValueError('a bridge in use lacks a credential')
-
-
-def validate_voice_credentials(model: dict, settings: dict) -> None:
-    """The same for the audio controller and the wake gate, where a server has a voice. The
-    recogniser of whoever calls Nora's own door is the one its entry in [api.services] names."""
-    def environment(service: str) -> dict:
-        return model['services'].get(service, {}).get('environment') or {}
-
-    tts = (settings.get('speech') or {}).get('tts') or {}
-    if not tts.get('sidecars') or 'VOICE_CONTROLLER_RECOGNISER' not in environment('voice-sidecar'):
-        return
-    discord = (settings.get('platforms') or {}).get('discord') or {}
-    bridge = discord.get('mode', 'direct') == 'bridge'
-    shown = tts.get('controller_credential_env') or 'VOICE_CONTROLLER_CREDENTIAL'
-    wanted = [('discord-bridge' if bridge else 'nora', shown, shown)] + [
-        (service, name, name) for service, name in (
-            ('voice-sidecar', 'VOICE_CONTROLLER_RECOGNISER'),
-            ('voice-sidecar', 'VOICE_OWNER_CREDENTIAL'), ('voice-wake', 'VOICE_WAKE_CREDENTIAL'))]
-    if bridge:
-        wanted.append(
-            ('discord-bridge', 'NORA_BRIDGE_CONTROLLER_RECOGNISER', 'VOICE_OWNER_RECOGNISER'))
-    callers = ((settings.get('api') or {}).get('services') or {}).values()
-    for kind in ('intake.woken_utterance', *(() if bridge else ('voice.playback_event',))):
-        names = [one.get('recogniser_env', '') for one in callers if kind in one.get('kinds', [])]
-        wanted += [('nora', name, name) for name in names] or [
-            ('nora', '', f'an entry in [api.services] with {kind}')]
-    missing = [told for service, name, told in wanted if not environment(service).get(name)]
-    if missing:
-        print(f'VOICE: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
-        raise ValueError('voice is in use and lacks a credential')
+def validate_candidate(services: dict, images: dict, config_bytes: bytes,
+                       social: dict) -> list[str]:
+    """Check the candidate image against the installed settings and each service's own credentials,
+    and answer the Compose options that follow from those settings."""
+    print('VALIDATE: candidate image against installed host config', flush=True)
+    # A copy avoids Docker creating a missing mount source in the runtime directory.
+    # This directory must be bind-mounted at the SAME path in Periphery and the host.
+    with tempfile.TemporaryDirectory(prefix='nora-config-check-',
+                                     dir=Path(__file__).parent) as temporary:
+        config = Path(temporary) / 'config.toml'
+        config.write_bytes(config_bytes)
+        config.chmod(0o600)
+        run(['docker', 'run', '--rm', '--network', 'none',
+             '--user', f'{os.getuid()}:{os.getgid()}',
+             '-v', f'{config}:/tmp/config.toml:ro', '--entrypoint', '/app/.venv/bin/nora',
+             images['nora'], 'config', 'validate', '--config', '/tmp/config.toml'],  # noqa: S108 -- container path
+            stage='config-validation')
+        for service, check, stage in CANDIDATE_CHECKS:
+            if service in images:
+                validate_credentials(services[service], config, check, stage)
+        for section in social:
+            validate_social(section, services, config)
+        # Derive grants from the exact copied config the candidate validated.
+        return stt_overlay(config, Path(__file__).parent)
 
 
 def apply_release(prefix: list[str], manifest: dict, runtime: Path, project: str) -> None:
@@ -643,16 +626,16 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         raise RuntimeError('candidate blocked after failed/interrupted deployment; '
                            'inspect privately')
     try:
-        from secret_delivery import prepare, public_door_credentials, source
+        import secret_delivery as delivery
     except ModuleNotFoundError:
-        from scripts.secret_delivery import prepare, public_door_credentials, source
+        from scripts import secret_delivery as delivery
     config_bytes = (runtime / 'config.toml').read_bytes()
     settings = tomllib.loads(config_bytes.decode())
     ory, door = deploy_ory_enabled(settings), portal_settings(settings)
     issuer = installed_issuer(settings) if ory else None
     if ory:
-        validate_ory_credentials(source(runtime), settings, issuer)
-    prefix = [*prefix, *prepare(
+        validate_ory_credentials(delivery.source(runtime), settings, issuer)
+    prefix = [*prefix, *delivery.prepare(
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
     if ory:
         prefix = [*prefix, *ory_overlay(prefix, private, issuer)]
@@ -661,19 +644,28 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     if portal:
         added, options = portal_parts(
             release, manifest, door.get('portal_origin', ''),
-            public_door_credentials(settings, source(runtime)), private, ory=ory, issuer=issuer)
+            delivery.public_door_credentials(settings, delivery.source(runtime)), private,
+            ory=ory, issuer=issuer)
         images, prefix = {**images, **added}, [*prefix, *options]
     elif door:
         print('PORTAL: this release carries no web app; its services are removed', flush=True)
     social = social_overlays(prefix, settings, images['nora'], private)
     images = {**images, **{SOCIAL_PARTS[section][2]: images['nora'] for section in social}}
     prefix = [*prefix, *itertools.chain(*social.values())]
+    wanted = bool(portal and delivery.live_call_settings(settings))
+    live_call = release.get(LIVE_CALL_EXTENSION) if wanted else None
+    if wanted and not live_call:
+        print('LIVE CALLS: this release carries no call host; nobody can call', flush=True)
+    if live_call:
+        prefix = [*prefix, *overlay_file(delivery.live_call_overlay(
+            live_call, images['nora'], settings, delivery.source(runtime)), 'live-call', private)]
+        images = {**images, 'call-host': images['nora']}
     # Resolve only in this captured host process; never return this config to Komodo.
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='compose-config', output=True))
     validate_final_compose(resolved, images, runtime, project)
-    validate_bridge_credentials(resolved, settings)
-    validate_voice_credentials(resolved, settings)
+    delivery.validate_bridge_credentials(resolved, settings)
+    delivery.validate_voice_credentials(resolved, settings)
     request = Path(__file__).with_name('config-reload.json')
     reload = reload_services(resolved, images, request)
     nora = resolved['services']['nora']
@@ -684,31 +676,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     print('PULL: fetch every owned image before recreation', flush=True)
     run([*prefix, 'pull', *images, *(ORY_SERVICES if ory else ()),
          *(ISSUER_SERVICES if issuer else ())], stage='pull')
-    print('VALIDATE: candidate image against installed host config', flush=True)
-    # A copy avoids Docker creating a missing mount source in the runtime directory.
-    # This directory must be bind-mounted at the SAME path in Periphery and the host.
-    with tempfile.TemporaryDirectory(prefix='nora-config-check-',
-                                     dir=Path(__file__).parent) as temporary:
-        config = Path(temporary) / 'config.toml'
-        config.write_bytes(config_bytes)
-        config.chmod(0o600)
-        run(['docker', 'run', '--rm', '--network', 'none',
-             '--user', f'{os.getuid()}:{os.getgid()}',
-             '-v', f'{config}:/tmp/config.toml:ro', '--entrypoint', '/app/.venv/bin/nora',
-             images['nora'], 'config', 'validate', '--config', '/tmp/config.toml'],  # noqa: S108 -- container path
-            stage='config-validation')
-        validate_credentials(
-            nora, config, 'from nora.config import load; load(Path("/tmp/config.toml"))',
-            'credential-validation')
-        if portal:
-            validate_credentials(
-                resolved['services']['public-door'], config,
-                'from nora.app.public_door_process import public_door_process; '
-                'public_door_process(Path("/tmp/config.toml"))', 'public-door-validation')
-        for section in social:
-            validate_social(section, resolved['services'], config)
-        # Derive grants from the exact copied config the candidate validated.
-        prefix = [*prefix, *stt_overlay(config, Path(__file__).parent)]
+    prefix = [*prefix, *validate_candidate(resolved['services'], images, config_bytes, social)]
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
                               stage='final-compose-config', output=True))
     validate_final_compose(resolved, images, runtime, project)
@@ -724,7 +692,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
-    teardown_switched_off(project, portal=portal, issuer=issuer, social=social, ory=ory)
+    teardown_switched_off(project, portal=portal, issuer=issuer, social=social, ory=ory,
+                          live_call=live_call)
     if ory:
         activate_ory(prefix, project)
         if issuer:

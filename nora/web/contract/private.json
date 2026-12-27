@@ -878,6 +878,686 @@
     "title": "OperationEnvelope[Union[BridgeEventItem, WokenUtteranceItem]]",
     "type": "object"
    },
+   "live_passes.from_host": {
+    "discriminator": {
+     "mapping": {
+      "drop_look": "#/components/schemas/live_passes.from_host.DropLook",
+      "heard_so_far": "#/components/schemas/live_passes.from_host.HeardSoFar",
+      "line_ended": "#/components/schemas/live_passes.from_host.LineEnded",
+      "look_up": "#/components/schemas/live_passes.from_host.LookUp",
+      "open": "#/components/schemas/live_passes.from_host.Open",
+      "request": "#/components/schemas/live_passes.from_host.Request",
+      "said": "#/components/schemas/live_passes.from_host.Said",
+      "seen": "#/components/schemas/live_passes.from_host.Seen",
+      "unseen": "#/components/schemas/live_passes.from_host.Unseen"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Open"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Said"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.HeardSoFar"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.LineEnded"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.LookUp"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.DropLook"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Request"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Seen"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Unseen"
+     }
+    ]
+   },
+   "live_passes.from_host.DropLook": {
+    "additionalProperties": false,
+    "description": "The speech model took the question back.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "drop_look",
+      "default": "drop_look",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id"
+    ],
+    "title": "DropLook",
+    "type": "object"
+   },
+   "live_passes.from_host.HeardSoFar": {
+    "additionalProperties": false,
+    "description": "What was heard until now of a line of hers that still sounds.",
+    "properties": {
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 6000,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+     },
+     "type": {
+      "const": "heard_so_far",
+      "default": "heard_so_far",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "line",
+     "text"
+    ],
+    "title": "HeardSoFar",
+    "type": "object"
+   },
+   "live_passes.from_host.LineEnded": {
+    "additionalProperties": false,
+    "description": "A line is over.",
+    "properties": {
+     "cut_off": {
+      "title": "Cut Off",
+      "type": "boolean"
+     },
+     "heard": {
+      "description": "Whether any of it was heard.",
+      "title": "Heard",
+      "type": "boolean"
+     },
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "maxLength": 6000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What was really said, where that is less than its words so far.",
+      "title": "Text"
+     },
+     "type": {
+      "const": "line_ended",
+      "default": "line_ended",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "line",
+     "text",
+     "cut_off",
+     "heard"
+    ],
+    "title": "LineEnded",
+    "type": "object"
+   },
+   "live_passes.from_host.LookUp": {
+    "additionalProperties": false,
+    "description": "The speech model asks for one of its looks.",
+    "properties": {
+     "arguments": {
+      "additionalProperties": true,
+      "title": "Arguments",
+      "type": "object"
+     },
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 64,
+      "title": "Name",
+      "type": "string"
+     },
+     "type": {
+      "const": "look_up",
+      "default": "look_up",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "arguments"
+    ],
+    "title": "LookUp",
+    "type": "object"
+   },
+   "live_passes.from_host.Open": {
+    "additionalProperties": false,
+    "description": "The first message: whose call this is.",
+    "properties": {
+     "person": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Person",
+      "type": "string"
+     },
+     "type": {
+      "const": "open",
+      "default": "open",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "person"
+    ],
+    "title": "Open",
+    "type": "object"
+   },
+   "live_passes.from_host.Request": {
+    "additionalProperties": false,
+    "description": "What the person asked for that a call cannot do itself, in her words.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+     },
+     "type": {
+      "const": "request",
+      "default": "request",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "text"
+    ],
+    "title": "Request",
+    "type": "object"
+   },
+   "live_passes.from_host.Said": {
+    "additionalProperties": false,
+    "description": "The words of one line so far. The first of a line begins it.",
+    "properties": {
+     "by": {
+      "enum": [
+       "person",
+       "nora"
+      ],
+      "title": "By",
+      "type": "string"
+     },
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 6000,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+     },
+     "type": {
+      "const": "said",
+      "default": "said",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "line",
+     "by",
+     "text"
+    ],
+    "title": "Said",
+    "type": "object"
+   },
+   "live_passes.from_host.Seen": {
+    "additionalProperties": false,
+    "description": "The newest picture of the camera.",
+    "properties": {
+     "jpeg": {
+      "maxLength": 400000,
+      "minLength": 4,
+      "title": "Jpeg",
+      "type": "string"
+     },
+     "type": {
+      "const": "seen",
+      "default": "seen",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "jpeg"
+    ],
+    "title": "Seen",
+    "type": "object"
+   },
+   "live_passes.from_host.Unseen": {
+    "additionalProperties": false,
+    "description": "The camera went off.",
+    "properties": {
+     "type": {
+      "const": "unseen",
+      "default": "unseen",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "Unseen",
+    "type": "object"
+   },
+   "live_passes.from_pass": {
+    "discriminator": {
+     "mapping": {
+      "look_answer": "#/components/schemas/live_passes.from_pass.LookAnswer",
+      "look_shown": "#/components/schemas/live_passes.from_pass.LookShown",
+      "pass_ended": "#/components/schemas/live_passes.from_pass.PassEnded",
+      "pass_opened": "#/components/schemas/live_passes.from_pass.PassOpened",
+      "people_in_view": "#/components/schemas/live_passes.from_pass.PeopleInView",
+      "read": "#/components/schemas/live_passes.from_pass.Read",
+      "refused": "#/components/schemas/live_passes.from_pass.Refused",
+      "request_state": "#/components/schemas/live_passes.from_pass.RequestState",
+      "stop_line": "#/components/schemas/live_passes.from_pass.StopLine"
+     },
+     "propertyName": "type"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.PassOpened"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.Refused"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.Read"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.StopLine"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.LookAnswer"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.LookShown"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.RequestState"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.PeopleInView"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_pass.PassEnded"
+     }
+    ]
+   },
+   "live_passes.from_pass.InView": {
+    "description": "Who the camera shows, by name as far as she knows them.",
+    "properties": {
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "others": {
+      "description": "How many more she does not know.",
+      "minimum": 0,
+      "title": "Others",
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "ok",
+       "unavailable"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "type": {
+      "const": "in_view",
+      "default": "in_view",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "status",
+     "names",
+     "others"
+    ],
+    "title": "InView",
+    "type": "object"
+   },
+   "live_passes.from_pass.LookAnswer": {
+    "description": "What became of a look: `said` for the speech model, `words` for the page.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "found",
+       "nothing",
+       "unavailable"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "said": {
+      "title": "Said",
+      "type": "string"
+     },
+     "type": {
+      "const": "look_answer",
+      "default": "look_answer",
+      "title": "Type",
+      "type": "string"
+     },
+     "words": {
+      "items": {
+       "maxLength": 48,
+       "type": "string"
+      },
+      "title": "Words",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "outcome",
+     "said",
+     "words"
+    ],
+    "title": "LookAnswer",
+    "type": "object"
+   },
+   "live_passes.from_pass.LookOffered": {
+    "description": "A look the speech model may ask for.",
+    "properties": {
+     "description": {
+      "title": "Description",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "parameters": {
+      "additionalProperties": true,
+      "title": "Parameters",
+      "type": "object"
+     }
+    },
+    "required": [
+     "name",
+     "description",
+     "parameters"
+    ],
+    "title": "LookOffered",
+    "type": "object"
+   },
+   "live_passes.from_pass.LookShown": {
+    "description": "Some of what she looks for, for the page, before the look is made.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "type": {
+      "const": "look_shown",
+      "default": "look_shown",
+      "title": "Type",
+      "type": "string"
+     },
+     "words": {
+      "items": {
+       "maxLength": 48,
+       "type": "string"
+      },
+      "title": "Words",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "words"
+    ],
+    "title": "LookShown",
+    "type": "object"
+   },
+   "live_passes.from_pass.PassEnded": {
+    "description": "The main process ended the call.",
+    "properties": {
+     "reason": {
+      "enum": [
+       "replaced",
+       "stopped",
+       "unavailable"
+      ],
+      "title": "Reason",
+      "type": "string"
+     },
+     "type": {
+      "const": "pass_ended",
+      "default": "pass_ended",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ],
+    "title": "PassEnded",
+    "type": "object"
+   },
+   "live_passes.from_pass.PassOpened": {
+    "description": "The live pass is open: what the speech model begins with.",
+    "properties": {
+     "instructions": {
+      "title": "Instructions",
+      "type": "string"
+     },
+     "knows_faces": {
+      "description": "Whether pictures are wanted here.",
+      "title": "Knows Faces",
+      "type": "boolean"
+     },
+     "looks": {
+      "items": {
+       "$ref": "#/components/schemas/live_passes.from_pass.LookOffered"
+      },
+      "title": "Looks",
+      "type": "array"
+     },
+     "type": {
+      "const": "pass_opened",
+      "default": "pass_opened",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "instructions",
+     "looks",
+     "knows_faces"
+    ],
+    "title": "PassOpened",
+    "type": "object"
+   },
+   "live_passes.from_pass.PeopleInView": {
+    "description": "Who is in view now, for the page and in words for the speech model.",
+    "properties": {
+     "said": {
+      "title": "Said",
+      "type": "string"
+     },
+     "type": {
+      "const": "people_in_view",
+      "default": "people_in_view",
+      "title": "Type",
+      "type": "string"
+     },
+     "view": {
+      "$ref": "#/components/schemas/live_passes.from_pass.InView"
+     }
+    },
+    "required": [
+     "view",
+     "said"
+    ],
+    "title": "PeopleInView",
+    "type": "object"
+   },
+   "live_passes.from_pass.Read": {
+    "description": "The words of a line of hers were read so far and may be heard.",
+    "properties": {
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "type": {
+      "const": "read",
+      "default": "read",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "line"
+    ],
+    "title": "Read",
+    "type": "object"
+   },
+   "live_passes.from_pass.Refused": {
+    "description": "There is no call.",
+    "properties": {
+     "reason": {
+      "enum": [
+       "denied",
+       "unavailable"
+      ],
+      "title": "Reason",
+      "type": "string"
+     },
+     "type": {
+      "const": "refused",
+      "default": "refused",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ],
+    "title": "Refused",
+    "type": "object"
+   },
+   "live_passes.from_pass.RequestState": {
+    "description": "Where a request stands, and once it is answered what she wrote.",
+    "properties": {
+     "id": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Id",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "answered",
+       "failed"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Text"
+     },
+     "type": {
+      "const": "request_state",
+      "default": "request_state",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "RequestState",
+    "type": "object"
+   },
+   "live_passes.from_pass.StopLine": {
+    "description": "The words of a line of hers may not be said: its sound stops.",
+    "properties": {
+     "line": {
+      "pattern": "^[A-Za-z0-9-]{1,64}$",
+      "title": "Line",
+      "type": "string"
+     },
+     "type": {
+      "const": "stop_line",
+      "default": "stop_line",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "line"
+    ],
+    "title": "StopLine",
+    "type": "object"
+   },
    "queues.item": {
     "properties": {
      "from": {
@@ -2092,6 +2772,111 @@
      "nothing_found",
      "unavailable"
     ]
+   }
+  },
+  "/v1/voice/live-passes": {
+   "get": {
+    "description": "Text messages only, as `x-nora-messages` says for each direction. The first is `open`. Closing the line ends the call, as cut off unless it is closed as a normal end.",
+    "operationId": "open_live_passes",
+    "responses": {
+     "101": {
+      "description": "The line is open."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Not a WebSocket request, or unexpected parameters."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "404": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "There are no live calls here."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "The caller or access check failed."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Hold one live pass open over a WebSocket for as long as a call lasts.",
+    "tags": [
+     "door"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-kind": "call",
+    "x-nora-messages": {
+     "from_host": {
+      "$ref": "#/components/schemas/live_passes.from_host"
+     },
+     "from_pass": {
+      "$ref": "#/components/schemas/live_passes.from_pass"
+     }
+    },
+    "x-nora-name": "live_passes"
    }
   },
   "/v1/voice/operations": {

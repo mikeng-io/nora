@@ -337,6 +337,8 @@ def test_no_message_text_is_passed_raw_as_a_model_input():
 #: member's message to a model, each with the reason.
 _FSTRING_EXEMPT = {
     ("nora/domain/blocks.py", "render"): "ContextBlock's own body, already rendered",
+    ("nora/engagement/portal_records.py", "as_heard"):
+        "words said aloud in a call: a reading of sound, which holds no file link",
     ("nora/domain/notes.py", "__post_init__"): "a length in an error message",
     ("nora/domain/standing.py", "__post_init__"): "a length in an error message",
     ("nora/testing/standing_store.py", "write"): "a length in an error message",

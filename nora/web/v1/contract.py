@@ -37,6 +37,7 @@ from .envelope import (
 from .envelope import (
     register_schema_defs as _register_defs,
 )
+from .line_route import LineRoute, add_line_path
 from .operations import OperationRoute, add_operation_paths, close_operation_kind_names
 from .reports import ReportRoute, add_report_paths
 from .responses import FRESH_PROOF_PROPERTIES
@@ -365,7 +366,7 @@ def build_contract_document(
     sign_in_steps: Sequence[SignInStep[Any, Any]] = (),
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
-    changes: ChangesRoute | None = None,
+    changes: ChangesRoute | None = None, line: LineRoute | None = None,
     reports: Sequence[ReportRoute] = (),
     session_cookie: str | None = None, about: str | None = None,
 ) -> dict[str, Any]:
@@ -460,6 +461,8 @@ def build_contract_document(
     add_report_paths(paths, schemas, reports)
     if changes is not None:
         add_changes_path(paths, schemas, changes)
+    if line is not None:
+        add_line_path(paths, schemas, line)
 
     return describe_door({
         "openapi": "3.1.0",
