@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.43](https://github.com/mikeng-io/nora/compare/v8.0.42...v8.0.43) (2026-12-27)
+
+
+### Features
+
+* **voice:** in a call, the caller can say that a face is theirs ([8ce1f6f](https://github.com/mikeng-io/nora/commit/8ce1f6f49b951208839e9519249ee55cc998ee85))
+
+
+### Bug Fixes
+
+* **media:** learn the face of somebody who posts many pictures without one ([16ca109](https://github.com/mikeng-io/nora/commit/16ca1091ca3d064467f61592591fdcff486a126f))
+* **voice:** a claimed caller missed once beside a friend stays known ([90b5271](https://github.com/mikeng-io/nora/commit/90b5271125e57ce89a94e1a7a3537cbc23be6836))
+* **voice:** a face said to be the caller's takes nobody else's name ([e1d6730](https://github.com/mikeng-io/nora/commit/e1d67306d9dd1fb18819cc1c10b6ffed29dcc864))
+* **voice:** one missed face no longer changes who is in view ([2b8b7c8](https://github.com/mikeng-io/nora/commit/2b8b7c89c8ea36e2d7518f74581b29707f40c4c0))
+* **voice:** what a caller claims is answered once, and a no is asked in every picture ([3ab08fd](https://github.com/mikeng-io/nora/commit/3ab08fdde85a16ed3f78a425ed2e5c6ddb9cf22d))
+
 ## [8.0.42](https://github.com/mikeng-io/nora/compare/v8.0.41...v8.0.42) (2026-12-27)
 
 
