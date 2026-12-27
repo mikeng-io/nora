@@ -32,7 +32,7 @@ const made = async () => { const all = (await import("../api/sample/record")).ch
 test("beyond the day that is asked for no older changes are read", async () => {
   const { all, days } = await made(), day = days[5]!, pages: (string | null)[] = [];
   await open("activity", { search: { kind: "change", day }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); pages.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 7), "seven") : page(all.slice(7), null); } });
-  await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toEqual(["New version8.0.31 to 8.1.0"]));
+  await sees(() => expect(rows().map((r) => r.querySelector(".cp-what")!.textContent)).toEqual(["Added a room: #lifts"]));
   expect([pages.filter((at) => at !== null), button(main(), "Show earlier")]).toEqual([["two"], undefined]);
 });
 
