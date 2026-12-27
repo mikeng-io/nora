@@ -446,7 +446,7 @@ def _json_doc(*children: Any, title: str = "T") -> str:
 def test_hostile_markdown_does_not_cost_seconds() -> None:
     # `_LINK` must not rescan to the end from every `[`: a second at this length, or an hour.
     with ends():
-        _markdown("[" * 2_000_000, drawn=False)
+        _markdown("[" * 2_000_000, drawn=True)
     nodes = [{"type": "Markdown", "props": {"text": "[" * 20000}}] * 12
     assert _rules(check_document(_page(*nodes))) == {"text"}
     folded = {"type": "Accordion", "props": {"items": [{"title": "t", "text": "[" * 4000}] * 30}}

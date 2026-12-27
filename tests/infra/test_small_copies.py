@@ -165,6 +165,8 @@ def started(monkeypatch: pytest.MonkeyPatch) -> list[asyncio.subprocess.Process]
         return found[-1]
 
     monkeypatch.setattr(small_copy_maker.asyncio, "create_subprocess_exec", kept)
+    # Else the decoder's own limit ends it, on Linux by the same signal.
+    monkeypatch.setattr(small_copy_maker, "MAKE_SECONDS", 3600)
     return found
 
 

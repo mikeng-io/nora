@@ -42,6 +42,7 @@ from nora.infra.sql.migrations_runner import (
     stamp_head,
     sync_url_for,
 )
+from tests.fakes import ends
 
 
 def _fresh_empty_database(pg_admin) -> tuple[str, str]:
@@ -191,7 +192,7 @@ def test_run_migrations_raises_after_the_deadline_while_the_lock_is_held(pg_admi
     url, dbname = _fresh_empty_database(pg_admin)
     holder = _hold_lock(pg_admin, dbname)
     try:
-        with pytest.raises(RuntimeError, match="MIGRATION_LOCK_KEY"):
+        with ends(), pytest.raises(RuntimeError, match="MIGRATION_LOCK_KEY"):
             run_migrations(url)
     finally:
         _release_lock(holder)

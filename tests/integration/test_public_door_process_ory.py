@@ -353,6 +353,8 @@ async def test_a_statement_over_the_limit_ends_unavailable(
 ) -> None:
     cfg = door_config(example_config, tmp_path, ory, statement_timeout_seconds=0.5)
     async with door_world(cfg, clean_pg_url) as world:
+        async with world.process.parts.documents._engine.connect() as conn:
+            assert await conn.scalar(sa.text("SHOW statement_timeout")) == "500ms"
         engine = create_sql_engine(clean_pg_url)
         try:
             async with engine.begin() as conn:
