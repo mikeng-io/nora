@@ -367,12 +367,18 @@ def portal_links(
         reach=[ReachedAt(platform, account or None) for platform, account in reach])
 
 
-def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> LinkNotices:
+def link_notices(
+    services: ManagedServices, delivery: LinkNoticeDelivery,
+    holder: HolderLinkService | None = None,
+) -> LinkNotices:
     """What Nora owes the holders of a link in private, for the process that holds their
-    accounts' platforms."""
+    accounts' platforms; with `holder` also what a claimed first account leaves to be told."""
     from nora.people.app.link_notices import LinkNotices
 
-    return LinkNotices(services.bindings, services.links, delivery)
+    return LinkNotices(
+        services.bindings, services.links, delivery,
+        first=None if holder is None else holder.first,
+        managers=services.publication.every_manager)
 
 
 def _proof_authority(
@@ -404,6 +410,7 @@ def holder_links(
     """Share one managed graph for requests, private views, decisions and exact unlink. Without
     Signal delivery, challenges remain visible only through the holder's own authenticated view.
     A first account is claimed only where `engine` tells who turned recognition off."""
+    from nora.infra.sql.managed_claims import talked_privately
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.app.first_account import FirstAccountChecks
     from nora.people.app.holder_link import HolderLinkService
@@ -425,7 +432,7 @@ def holder_links(
         signal_delivery=signal_delivery,
         code_key=code_key,
         first_accounts=None if engine is None else FirstAccountChecks(
-            services.statements, said_no),
+            services.statements, said_no, functools.partial(talked_privately, engine)),
     )
 
 

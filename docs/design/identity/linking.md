@@ -91,7 +91,8 @@ account. Its first is **claimed**, not linked, because there is no second holder
   management action can wait for its first.
 - **The account must be nobody's yet.** One that was registered [by itself](registration.md) and never signed in, linked or
   was allowed more than its member list gave counts as nobody's, and what it said stays its own. One that is suspended,
-  denied something or said no to something does not. Any other is refused, and is a link with
+  denied something or said no to something does not, nor one Nora has exchanged private words with: whoever held the
+  account would read them. Any other is refused, and is a link with
   both approvals.
 - **A code given while somebody waits claims and does nothing else**, and a link code never claims.
 - **All of it is checked again when it is confirmed**, and a few wrong codes end the wait.

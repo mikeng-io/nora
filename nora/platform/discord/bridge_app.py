@@ -30,7 +30,7 @@ from nora.domain.ports import (
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
-from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
+from nora.platform.bridge.admission import UnknownAccessDrops, admission_rev, unread_list
 from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
@@ -57,6 +57,7 @@ from .bridge_reads import DiscordReads
 from .channels import ClientChannelDirectory, Placement, event_channel
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
+from .link_command import parse_discord_link_command
 from .listener import DiscordListener, token_refused
 from .media import DEFAULT_ATTACHMENT_HOSTS
 from .music_commands import people_in_voice, ready_step, resume_persisted_sessions
@@ -68,7 +69,6 @@ from .parser import (
     parse_discord_channel_update,
     parse_discord_delete,
     parse_discord_edit,
-    parse_discord_link_command,
     parse_discord_member_add,
     parse_discord_member_remove,
     parse_discord_member_update,
@@ -236,18 +236,6 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
             return None
         return (t, eid, uid)
     return None
-
-
-# The projection contract's exactness bound: `revision` must stay inside
-# [0, 2^53-1] so JS/Go/Python all read the same integer out of JSON.
-_MAX_ADMISSION_REV = 9_007_199_254_740_991
-
-
-def _admission_rev(proj: Mapping[str, Any]) -> int:
-    rev = proj.get("revision")
-    if not isinstance(rev, int) or isinstance(rev, bool):
-        return 0
-    return max(0, min(rev, _MAX_ADMISSION_REV))
 
 
 class CaptureSink(Protocol):
@@ -854,7 +842,7 @@ class DiscordBridge:
                     dataclasses.replace(carried[0], received_ms=now))
                     if carried else None),
                 trace=dict(carrier),
-                admission_rev=_admission_rev(proj))
+                admission_rev=admission_rev(proj))
             # The transition ledger step commits ON this event's record.
             ok = (await self._capture_sink.capture(
                 env, transition=transition) if transition is not None
@@ -920,7 +908,7 @@ class DiscordBridge:
             message=None,
             observation=observation_to_dict(o), attachments=(),
             trace=dict(trace or {}),
-            admission_rev=_admission_rev(proj),
+            admission_rev=admission_rev(proj),
         )
         ok = (await self._capture_sink.capture(env, transition=transition)
               if transition is not None

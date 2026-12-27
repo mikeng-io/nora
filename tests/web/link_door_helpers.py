@@ -32,6 +32,8 @@ from nora.domain.managed import (
     Verdict,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.infra.sql.managed_claims import talked_privately
+from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.obs.metrics import Metrics
 from nora.people import AccountSessions, PortalLinks
 from nora.people.app.first_account import FirstAccountChecks
@@ -90,6 +92,7 @@ class LinkWorld:
             self.registry, self.links, proofs=FakeProofAuthority())
         #: Who turned recognition or the reading of their social accounts off.
         self.said_no: set[str] = set()
+        self.talked: set[str] = set()
 
         async def said_no(person_id: str) -> bool:
             return person_id in self.said_no
@@ -97,13 +100,19 @@ class LinkWorld:
         self.holder = HolderLinkService(
             self.bindings, self.registry, self.links, self.services.publication,
             self.services.registration, clock=self.now, code_key=code_key,
-            first_accounts=FirstAccountChecks(self.statements, said_no))
+            first_accounts=FirstAccountChecks(self.statements, said_no, self._talked))
         self.portal = PortalLinks(
             bindings=self.bindings, sessions=self.sessions, links=self.links,
             publication=self.services.publication, service=self.holder, clock=self.now,
             reach=[ReachedAt("signal", "+15550199999"), ReachedAt("telegram")])
         self._registered = datetime(2026, 1, 1, tzinfo=UTC)
         self.client: Any = None
+
+    async def _talked(self, chat: Any, holder: Any, own: Any) -> bool:
+        # The fakes keep no transcript: a test of theirs says who talked with Nora in private.
+        if isinstance(self.bindings, SqlBindingStore):
+            return await talked_privately(self.bindings._engine, chat, holder, own)
+        return bool(self.talked & set(holder) - set(own))
 
     def now(self) -> datetime:
         return datetime.now(UTC) + self.ahead

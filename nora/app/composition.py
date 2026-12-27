@@ -71,6 +71,7 @@ from nora.app.composition_wake import build_wake
 from nora.app.computer_sweeper import ComputerSessionSweeper
 from nora.app.documents_service import DocumentService
 from nora.app.draft_send import DraftSender, draft_sender
+from nora.app.first_account_chat import first_accounts
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
 from nora.app.oauth_keepalive import OAuthKeepalive
@@ -145,6 +146,7 @@ class Dependencies:
     access: IdentityAccess
     config_reload: ReloadFiles
     managed_services: Any
+    link_holder: Any  # the link service that first accounts are claimed through, None with files
     managed_session: Any  # the managed backend's owned Ory session, closed at shutdown
     # The ONE media join, so `__main__` can hand the same instance to lazy adoption and the session
     # readers — the transcript builders this module does not construct itself.
@@ -540,20 +542,16 @@ async def _compose_dependencies(
     vision_client = _media_describers.vision_client
     _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist, engine=engine)
     slots = _runtime_slots.slots
+    _first = first_accounts(
+        cfg, _stores_managed.services, engine, adapters=registry.adapters, records=audit,
+        doctrine_store=doctrine_store, metrics=metrics, slots=slots)
     _pipelines_ingest = build_ingest(
-        _spawn=_spawn,
-        access=access,
-        allowlist=allowlist,
-        audit=audit,
-        blobs=blobs,
-        cfg=cfg,
-        comprehension=comprehension,
-        media_objects=media_objects,
-        media_sources=media_sources,
+        _spawn=_spawn, access=access, allowlist=allowlist, audit=audit, blobs=blobs, cfg=cfg,
+        comprehension=comprehension, media_objects=media_objects, media_sources=media_sources,
         metrics=metrics,
         policy=policy,
         sticker_reader=sticker_reader,
-        transcriber=transcriber,
+        transcriber=transcriber, link_step=_first.step,
     )
     ingest = _pipelines_ingest.ingest
     _media_search = _media_wire.search(cfg=cfg)
@@ -969,7 +967,8 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, slots=slots, job_results=_fire_compute_poller, live_passes=live_passes,
+        otp=otp, link_holder=_first.holder, slots=slots, job_results=_fire_compute_poller,
+        live_passes=live_passes,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),

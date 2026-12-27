@@ -9,7 +9,8 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from nora.domain.audience import LINK_NOTICE
+from nora.domain.actions import ActionOwner
+from nora.domain.audience import LINK_NOTICE, ONE_TIME_CODE
 from nora.domain.managed import ManagedAccount
 from nora.domain.models import ConversationTarget
 from nora.domain.room_hold import HoldLost
@@ -72,34 +73,72 @@ class DirectNotices:
 
     async def deliver(self, account: ManagedAccount, text: str) -> bool:
         target = direct_account_target(account.bound_account())
-        if target is None:
+        return target is not None and await self.say(self._adapters.get(target.platform), target,
+                                                     text)
+
+    async def told_in(self, account: ManagedAccount, conversation_id: str, text: str) -> bool:
+        return await self.say_in(account.platform, conversation_id, text)
+
+    async def say_in(self, platform: str, conversation_id: str, text: str) -> bool:
+        """Say `text` in one private chat that wrote to Nora, whoever holds it by now."""
+        adapter = self._adapters.get(platform)
+        answering = getattr(adapter, "answering", None)
+        return answering is not None and await self.say(
+            answering(conversation_id), ConversationTarget(
+                platform=platform, conversation_id=conversation_id, conversation_type="dm"), text)
+
+    async def say_code(
+        self, platform: str, conversation_id: str, text: str, *, hidden: str,
+        challenge_id: uuid.UUID,
+    ) -> bool:
+        """The same for a text with a code in it, sent under its challenge as a one-time code is:
+        every record holds `hidden` in its place."""
+        answering = getattr(self._adapters.get(platform), "answering", None)
+        return answering is not None and await self.say(
+            answering(conversation_id).bind_owner(
+                ActionOwner(kind="otp_challenge", id=str(challenge_id))),
+            ConversationTarget(platform=platform, conversation_id=conversation_id,
+                               conversation_type="dm"),
+            text, tag_id=f"otp-{challenge_id}", hidden=hidden)
+
+    async def say(
+        self, adapter: Any, target: ConversationTarget, text: str, *, tag_id: str = "",
+        hidden: str | None = None,
+    ) -> bool:
+        """Say `text` once in its room's slot; False only when it certainly did not go out."""
+        if adapter is None:
             return False
         key = (target.platform, target.conversation_id)
         hold = await self._slots.try_acquire(key)
         if hold is None:
             return False
         try:
-            sent: bool = await hold.run(self._say(account, target, text))
+            sent: bool = await hold.run(self._say(
+                adapter, target, text, tag_id or f"link-{uuid.uuid4()}", hidden))
         except HoldLost:
             sent = hold.spoke  # what reached the platform may have arrived
         finally:
             await self._slots.release_and_dispatch(key)
         return sent
 
-    async def _say(self, account: ManagedAccount, target: ConversationTarget, text: str) -> bool:
-        adapter = _Heard(self._adapters[account.platform])
+    async def _say(
+        self, sender: Any, target: ConversationTarget, text: str, tag_id: str,
+        hidden: str | None,
+    ) -> bool:
+        adapter = _Heard(sender)
+        audience = LINK_NOTICE if hidden is None else ONE_TIME_CODE
         try:
             identity = await adapter.resolve_identity()
             handle = deliver.build(
                 store=self._records, adapter=adapter, target=target,
                 doctrine=self._doctrine_store.get(), canary=self._canary,
-                tag_id=f"link-{uuid.uuid4()}", nora_sender_id=identity.primary,
+                tag_id=tag_id, nora_sender_id=identity.primary,
                 conversation_id=target.conversation_id,
                 # One message, no tools: nothing here is a model turn.
                 budgets={"message_send": 1}, terminal=frozenset(),
-                metrics=self._metrics, audience=LINK_NOTICE, composer=None,
+                metrics=self._metrics, audience=audience, composer=None,
             )
-            if await handle.deliverer.deliver(text, source=LINK_NOTICE):
+            if await handle.deliverer.deliver(text, source=audience, record_text=hidden):
                 return True
             # A send that timed out is a plain failure here, and may still have arrived.
             return (handle.deliverer.last_outcome in ("send_failed", "send_uncertain")
@@ -114,4 +153,4 @@ def notice_sender(cfg: Any, deps: Any) -> LinkNotices:
     return link_notices(deps.managed_services, DirectNotices(
         adapters=deps.registry.adapters, records=deps.audit,
         doctrine_store=deps.doctrine_store, canary=cfg.doctrine.canary, metrics=deps.metrics,
-        slots=deps.slots))
+        slots=deps.slots), holder=deps.link_holder)

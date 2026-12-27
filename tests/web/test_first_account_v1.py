@@ -360,6 +360,16 @@ async def _denied(world: FirstWorld, stranger: str) -> None:
     await world.say(stranger, Action.SPEAK, Effect.DENY)
 
 
+async def test_an_account_that_talked_with_her_in_private_is_somebodys(small):
+    stranger = await small.noticed(NEW)
+    ada = await small.newcomer("ada")
+    await small.do(ada, "await_account")
+    code = await small.code()
+    small.talked.add(stranger)
+    assert (await small.claim(ada, code))["reason"] == "account_taken"
+    assert await small.holder_of(NEW) == stranger
+
+
 async def _said_no(world: FirstWorld, stranger: str) -> None:
     world.said_no.add(stranger)
 

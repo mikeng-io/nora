@@ -137,6 +137,14 @@ class BridgeAdapter(DegradeLatch):
         self._ordinal = 0
         self._unowned = uuid4().hex  # in the ids of acts that are nobody's work
         self._known: PlatformIdentity | None = None
+        self._answers: str | None = None
+
+    def answering(self, conversation_id: str) -> BridgeAdapter:
+        """A facade that may write to the one private chat it answers, whoever that is: to give
+        a code of a first account there, or say what became of it."""
+        bound = self.bind_owner(self._owner)
+        bound._answers = conversation_id
+        return bound
 
     def bind_owner(self, owner: ActionOwner | None) -> BridgeAdapter:
         """A facade with a durable action owner — how a fenced work identity
@@ -146,6 +154,7 @@ class BridgeAdapter(DegradeLatch):
                               dm_gate=self._dm_gate)
         bound._transport_owner = self._transport_owner or self
         bound._calls = bound._transport_owner._calls
+        bound._answers = self._answers
         # One latch for the root and every facade: a work-bound or OTP send
         # can never pass a degraded root (platform-liveness.md).
         bound.share_latch(bound._transport_owner)
@@ -296,7 +305,7 @@ class BridgeAdapter(DegradeLatch):
 
     async def _recipient_allowed(self, target: ConversationTarget) -> bool:
         """Refuse an unadmitted 1:1 here, because the bridge has no policy file."""
-        if target.conversation_type != "dm":
+        if target.conversation_type != "dm" or target.conversation_id == self._answers:
             return True
         if self._dm_gate is None:
             return not self._dm_recipients or target.conversation_id in self._dm_recipients

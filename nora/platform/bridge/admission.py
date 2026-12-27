@@ -72,3 +72,16 @@ class UnknownAccessDrops:
             log.error("%s: nobody can say which rooms are allowed (%s); what arrives is dropped "
                       "and counted", self._platform, reason)
             self._told = True
+
+
+# The projection contract's exactness bound: `revision` must stay inside
+# [0, 2^53-1] so JS/Go/Python all read the same integer out of JSON.
+_MAX_ADMISSION_REV = 9_007_199_254_740_991
+
+
+def admission_rev(proj: Mapping[str, Any]) -> int:
+    """The revision of the list something was admitted by; 0 for one that states none."""
+    rev = proj.get("revision")
+    if not isinstance(rev, int) or isinstance(rev, bool):
+        return 0
+    return max(0, min(rev, _MAX_ADMISSION_REV))

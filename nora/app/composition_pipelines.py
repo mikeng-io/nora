@@ -99,7 +99,7 @@ def build_ingest(
     _spawn: Any, access: Any, allowlist: Any, audit: Any, blobs: Any,
     cfg: Any, comprehension: Any, media_objects: Any, media_sources: Any,
     metrics: Any, policy: Any,
-    sticker_reader: Any, transcriber: Any,
+    sticker_reader: Any, transcriber: Any, link_step: Any = None,
 ) -> IngestWiring:
     ingest = IngestPipeline(
         audit=audit,
@@ -114,7 +114,7 @@ def build_ingest(
         stickers=sticker_reader,
         transcriber=transcriber,
         comprehension=comprehension,
-        language=cfg.speech.stt.language,
+        language=cfg.speech.stt.language, link_step=link_step,
     )
     return IngestWiring(ingest=ingest)
 

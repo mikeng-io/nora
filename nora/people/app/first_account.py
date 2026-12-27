@@ -7,7 +7,7 @@ different kinds, so neither is ever found as the other."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -52,6 +52,9 @@ _BY_SOMEBODY = frozenset({MEMBER_BY_HAND, "registration"})
 
 #: Whether the person turned recognition or the reading of their social accounts off.
 SaidNo = Callable[[str], Awaitable[bool]]
+#: Whether this chat, or its account's holder under these ids, has private words with Nora on
+#: record that are none of the claimer's own ids, the last argument.
+Talked = Callable[[PrivateChat, Collection[str], Collection[str]], Awaitable[bool]]
 
 
 class UnreadError(Exception):
@@ -64,6 +67,7 @@ class FirstAccountChecks:
 
     statements: StatementRecord
     said_no: SaidNo
+    talked: Talked
 
 
 @dataclass(frozen=True)
@@ -198,6 +202,10 @@ class FirstAccounts:
             account = await self._nobodys(person_id, chat)
             if isinstance(account, str):
                 return ClaimResult(denied(account), shown)
+            # A private chat is read by its address: whoever holds the account would read it.
+            if await self._checks.talked(chat, await self._ids(account.person_id),
+                                         await self._ids(person_id)):
+                return ClaimResult(denied("account-taken"), shown)
             if not confirmed:
                 return ClaimResult(denied("account-unconfirmed"), shown)
             brought = await self._bindings.claim_account(
@@ -218,6 +226,10 @@ class FirstAccounts:
         return any(
             (claim.snapshot["account_id"], claim.snapshot["person_id"])
             == (account.account_id, account.person_id) for claim in await self._bindings.claims())
+
+    def shown(self, claim: OperationRecord) -> ClaimedFrom:
+        """Whose chat a carried-out claim brought in."""
+        return self._shown(_chat_of(claim.snapshot))
 
     async def end_lapsed(self) -> None:
         """Close the waits whose time is over. They count for nothing already."""

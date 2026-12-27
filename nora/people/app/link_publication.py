@@ -115,9 +115,13 @@ class LinkPublicationService:
     async def managers(self, persons: frozenset[str]) -> frozenset[str]:
         """Those of `persons` who hold a management action anywhere; raises when the record
         cannot be read."""
+        return persons & await self.every_manager()
+
+    async def every_manager(self) -> frozenset[str]:
+        """Everybody who holds a management action anywhere; raises when unread."""
         return frozenset(
             s.subject.id for s in await self._statements.all_statements()
-            if isinstance(s.subject, Identity) and s.subject.id in persons
+            if isinstance(s.subject, Identity)
             and s.effect is Effect.ALLOW and s.action in MANAGEMENT_ACTIONS)
 
     async def first_survivor(self, persons: frozenset[str]) -> str:

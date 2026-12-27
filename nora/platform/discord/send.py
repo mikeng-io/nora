@@ -63,11 +63,9 @@ class DiscordSender:
         quote: OutboundQuote | None = None,
         request_id: str = "",
     ) -> SendResult:
-        if target.conversation_type != "group":
-            log.error(
-                "refusing to send to conversation_type=%r (v1 is guild channels only)",
-                target.conversation_type,
-            )
+        if target.conversation_type != "group" and not target.conversation_id.startswith("@me/"):
+            log.error("refusing to send to conversation_type=%r: it names no private channel",
+                      target.conversation_type)
             return SendResult(ok=False)
         # REST uses only the channel component of the policy's guild and channel key.
         guild_id, _, channel_id = target.conversation_id.partition("/")

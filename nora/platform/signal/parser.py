@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
+from ...domain.identity import Identifier
 from ...domain.link_commands import link_command
 from ...domain.media import MediaRef, label_for, render_placeholder, resolve_media_type
 from ...domain.models import (
@@ -307,6 +308,14 @@ def parse_event(event: dict, own_account: str) -> NormalizedMessage | None:
     except Exception:
         log.exception("unparseable envelope, skipping")
         return None
+
+
+def sender_identifiers(env: dict) -> frozenset[Identifier]:
+    """Every form in which the daemon proved the sender of one envelope."""
+    return frozenset(
+        Identifier("signal", kind, value)
+        for field, kind in (("sourceNumber", "phone"), ("sourceUuid", "uuid"))
+        if isinstance(value := env.get(field), str) and value.strip())
 
 
 def parse_link_command(event: dict, own_account: str) -> NormalizedMessage | None:
