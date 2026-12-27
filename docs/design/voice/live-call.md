@@ -42,8 +42,12 @@ behind that port.
 
 ## Whose call it is
 
-- **Only the person starts one**, by a press on their own [portal](../web/chat.md). Nora
-  never calls anybody, and nothing listens before the press or after the end.
+- **Only the person starts one**, by a press beside the message box of their own
+  [conversation](../web/chat.md) in the portal. Nora never calls anybody, and nothing
+  listens before the press or after the end.
+- **The call page is that conversation, spoken.** It covers the window while the call
+  lasts, has no place in the navigation, and ends where it began, with the call's lines
+  there to be read.
 - It is held in the person's [portal room](../identity/direct-messages.md#the-portal-room),
   under that room's scope and seal. What may be said in it is what may be written there.
 - One person has one call at a time. It does not take the room's turn slot, so a message
