@@ -31,9 +31,9 @@ export function meant(setting: Setting, words: string): boolean {
 /** How a value of a provider stands, where one is chosen: undefined where there is nothing to say of it. */
 export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
 
-/** Something under a heading, with about how many rows it has. */
-type Group = [rows: number, is: ReactNode];
-/** Those that have something in it on two sides of about the same height, in their order: one side is read to its end, and then the other. By its rows alone, for what is opened in one must push none to the other side. */
+/** Something under a heading, with about how many rows it has, and whether what is looked for is not in it. */
+type Group = [rows: number, is: ReactNode, out?: boolean];
+/** Those that have something in it on two sides of about the same height, in their order: one side is read to its end, and then the other. By all of its rows and by nothing else, for neither what is opened in one nor what is looked for may push one to the other side: it would be made anew there, and lose what was begun in it. */
 export function sides(groups: Group[]): [Group[], Group[]] {
   // A heading is as high as half a row.
   const some = groups.filter(([rows]) => rows > 0), high = (all: Group[]) => all.reduce((sum, [rows]) => sum + rows + 0.5, 0), parted = some.map((_, i): [Group[], Group[]] => [some.slice(0, i + 1), some.slice(i + 1)]);
@@ -52,16 +52,17 @@ export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType
     return !way.credential ? { how: "none", at: addressOfWay(way.id) } : way.state === "paused" ? { how: "paused", at: addressOfWay(way.id) } : undefined;
   };
   const area = (of: Setting["area"]): Group => {
-    const some = found.filter((s) => s.area === of);
-    return [some.length, <section key={of}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>];
+    // What is not looked for is out of sight and stays as it is, with what was begun in it.
+    const some = all.filter((s) => s.area === of), out = !some.some((s) => found.includes(s));
+    return [some.length, <section key={of} hidden={out}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} out={!found.includes(s)} sought={s.id === item} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>, out];
   };
   const goesBy = may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved)));
   const groups: Group[] = [
-    [sought ? 0 : setup ? setup.features.length : 1, <section key="features"><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>],
-    [modelsAlone && setup?.models.length ? 1 : 0, <section key="models"><h2>{t("manage.nora.models")}</h2><Facts all={setup?.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name]) ?? []} /></section>],
+    [setup ? setup.features.length : 1, <section key="features" hidden={!!sought}><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>, !!sought],
+    [modelsAlone && setup?.models.length ? 1 : 0, <section key="models" hidden={!!sought}><h2>{t("manage.nora.models")}</h2><Facts all={setup?.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name]) ?? []} /></section>, !!sought],
     [may && !read.error && !read.data ? 6 : 0, <Held key="read" read={read} what={p("read.settings")} many={6}>{() => null}</Held>],
     area("thinks"), area("does"), area("speaks"), area("keeps"),
-    [!sought && goesBy ? 1 : 0, <section key="doctrine"><h2>{p("area.doctrine")}</h2><GoesBy read={layers} /></section>],
+    [goesBy ? 1 : 0, <section key="doctrine" hidden={!!sought}><h2>{p("area.doctrine")}</h2><GoesBy read={layers} /></section>, !!sought],
   ];
   return (
     <>
@@ -72,7 +73,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Pick<ReturnType
       {waits > 0 && !sought && <p className="note" role="status"><span><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</span></p>}
       {untold && !sought && <p className="note" role="status">{p("set.runsUntold")}</p>}
       {all.length > 0 && !found.length && <div className="cp-empty"><p>{p("find.none")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
-      <div className="cp-sides">{sides(groups).map((some, i) => <div key={i}>{some.map(([, is]) => is)}</div>)}</div>
+      <div className="cp-sides">{sides(groups).map((some, i) => <div key={i} hidden={some.every(([, , out]) => out)}>{some.map(([, is]) => is)}</div>)}</div>
       {!setup && <ReadNotice error={error} what={t("read.setup")} />}
       <ReadNotice error={read.error} what={p("read.settings")} shownAt={read.data && read.dataUpdatedAt} />
     </>

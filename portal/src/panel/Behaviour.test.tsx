@@ -297,15 +297,40 @@ test("what was read of her settings is on the page no more once the right to the
   await sees(() => expect([main().querySelectorAll(".cp-sets > li, dl.told dt").length > 0 && row("Effort"), main().querySelector("h1")!.textContent, main().textContent!.includes("What she goes by")]).toEqual([undefined, "Behaviour", false]));
 });
 
+/** The settings in sight, by name. */
+const seen = () => [...main().querySelectorAll(".cp-sets > li")].filter((li) => !li.closest("[hidden]")).map((li) => li.querySelector("b")!.textContent);
+const seek = (words: string) => type(main().querySelector("[type=search]"), words);
+test("what was begun, and what became of it, is still there while it is looked for and after something else was", async () => {
+  await open("behaviour");
+  await proven();
+  const heads = () => [...main().querySelectorAll(".cp-sides > div")].map((side) => [...side.querySelectorAll("h2")].filter((h) => !h.closest("[hidden]")).map((h) => h.textContent)), before = heads();
+  await type(field("Quiet before she reflects"), "600");
+  (await demo()).next.set("never");
+  await press(row("Speak without being asked").querySelector("[role=switch]"));
+  await save("Speak without being asked");
+  const NEVER = "Nora didn't take it in time, so nothing was changed. Try again.";
+  await sees(() => expect(alert("Speak without being asked")).toBe(NEVER));
+  // The two stand on different sides, and either is found alone, together with the other, and not at all.
+  for (const words of ["speak", "reflects", "e", "voice notes"]) {
+    await seek(words);
+    await sees(() => expect(seen()).toEqual(words === "reflects" ? ["Quiet before she reflects"] : words === "voice notes" ? ["Listen to voice notes"] : expect.arrayContaining(["Speak without being asked"])));
+    expect([field("Quiet before she reflects").value, alert("Speak without being asked")]).toEqual(["600", NEVER]);
+  }
+  expect(heads()).toEqual([[], ["What she may do"]]);
+  expect(main().querySelector(".cp-sides > div")!.hasAttribute("hidden")).toBe(true);
+  await seek("");
+  await sees(() => expect(heads()).toEqual(before));
+});
+
 test("a setting is found by typing, and what was typed stands in the address", async () => {
   await open("behaviour");
   await type(main().querySelector("[type=search]"), "speech");
-  await sees(() => expect([...main().querySelectorAll(".cp-sets > li b:first-child")].map((b) => b.textContent)).toEqual(["Listen to voice notes", "Speak in voice channels", "Voice"]));
+  await sees(() => expect(seen()).toEqual(["Listen to voice notes", "Speak in voice channels", "Voice"]));
   expect(at.search).toEqual({ find: "speech" });
   await type(main().querySelector("[type=search]"), "zebra");
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("No setting is called that, or does that.Show all of them"));
   await press(button(main(), "Show all of them"));
-  await sees(() => expect(main().querySelectorAll(".cp-sets > li")).toHaveLength(15));
+  await sees(() => expect(seen()).toHaveLength(15));
   expect(at.search).toEqual({});
 });
 

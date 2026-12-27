@@ -54,7 +54,7 @@ const bounds = ({ least, most }: Pick<Setting, "least" | "most">) => (least !== 
 type Meant = { to: Value; typed: string; seen: Value | null; back?: boolean };
 
 /** One setting as its declaration draws it: what it does, its value with where that comes from, and the control that its kind asks for. Nothing counts before it was said what follows, and saved. */
-export function SettingRow({ setting, all, sought, keyAt, keyOf }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean; /** Where a key is given that Nora says she lacks. */ keyAt: (id: string | null) => KeyAt; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined }) {
+export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf }: { setting: Setting; all: Setting[]; /** Whether something else is looked for. */ out?: boolean; /** Whether its own address was opened. */ sought: boolean; /** Where a key is given that Nora says she lacks. */ keyAt: (id: string | null) => KeyAt; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined }) {
   const words = declared(setting), { readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
   const [meant, setMeant] = useState<Meant | null>(null), [saved, setSaved] = useState(false);
   const called = (names: string[] = []) => listed(names.map((name) => { const one = all.find((s) => s.id === name); return one ? declared(one).name : name; }));
@@ -93,7 +93,7 @@ export function SettingRow({ setting, all, sought, keyAt, keyOf }: { setting: Se
   };
   const note = typeof setting.least === "number" || typeof setting.most === "number" ? bounds(setting) : null, less = meant ? isMore(setting, meant.to) : null, /* What isn't taken holds nowhere, so taking it away changes nothing of how she is. */ drops = !!meant?.back && ignored !== null, key = meant && meant.to !== value && meant.to ? keyOf?.(String(meant.to)) : undefined;
   return (
-    <li ref={row} data-setting={id} data-sought={sought || undefined} data-meant={!!meant || undefined}>
+    <li ref={row} hidden={out} data-setting={id} data-sought={sought || undefined} data-meant={!!meant || undefined}>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }} onKeyDown={(e) => { if (e.key === "Escape" && meant && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); }}>
         <div className="cp-does"><b id={uid}>{words.name}</b><span className="small soft" id={`${uid}-does`}>{words.about}</span></div>
         <div className="cp-holds">

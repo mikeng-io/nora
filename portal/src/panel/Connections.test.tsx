@@ -104,8 +104,8 @@ test("whose account it is is shown before it counts, and nothing counts when tha
   await give("a-token");
   await sees(() => expect(button(main(), "Yes, that is hers")).toBeDefined());
   await press(button(main(), "Yes, that is hers"));
-  await sees(() => expect(said()).toBe("It works. She is @nora.sample on Threads now."));
-  expect(facts().Account).toBe("@nora.sample");
+  // Whose it is stands in the list, which is read a moment later.
+  await sees(() => expect([said(), facts().Account]).toEqual(["It works. She is @nora.sample on Threads now.", "@nora.sample"]));
 }, 20_000);
 
 test("while the list still tells of a try that has ended nothing is said to be done on her own machine", async () => {

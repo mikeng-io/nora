@@ -36,7 +36,7 @@ test("each room leads to its own page, what waits for a sign says so, and what w
   await open("rooms", { until: ".room" });
   const of = (name: string) => [...main().querySelectorAll(".room")].find((r) => r.querySelector("a")!.textContent === name)!;
   expect(of("Flat 12").querySelector("a")!.getAttribute("href")).toBe("/panel/rooms/room-flat");
-  expect(of("Sunday table").textContent).toContain("Waits for a signNothing is recorded or answered there until somebody in the room says that she belongs to it.");
+  expect(of("Sunday table").textContent).toContain("Waits for a signNothing is recorded or answered there until it is certain that she is wanted there.");
   expect(of("Old flat")).toBeUndefined();
   expect([...main().querySelectorAll(".cp-rest a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Old flat", "/panel/rooms/room-old-flat"]]);
   expect([...main().querySelectorAll(".cp-lead a")].map((a) => a.getAttribute("href"))).toEqual(["/panel/rooms/place-friends", "/panel/rooms/new-group", "/panel/rooms/new"]);
