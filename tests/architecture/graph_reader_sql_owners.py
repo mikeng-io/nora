@@ -44,7 +44,11 @@ ENGINE_SQL_OWNERS = (
     # private room no pass is asked about.
     | {("nora.infra.sql.usage", "SqlUsage._outputs"),
        ("nora.infra.sql.usage", "SqlUsage._deliveries"),
-       ("nora.infra.sql.usage", "SqlUsage._claims")}
+       ("nora.infra.sql.usage", "SqlUsage._rules"),
+       ("nora.infra.sql.usage", "SqlUsage._facts_of"),
+       ("nora.infra.sql.usage", "SqlUsage.pass_counts"),
+       ("nora.infra.sql.usage", "_facts"),
+       ("nora.infra.sql.usage", "_facts.left")}
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a
     # message, and only messages that reads may see are counted.
     | {("nora.infra.sql.written_language", "SqlWrittenLanguage.__call__")}

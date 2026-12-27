@@ -30,6 +30,7 @@ def upgrade() -> None:
         sa.Column("duration_ms", sa.Integer, nullable=False),
         sa.Column("outcome", sa.Text, nullable=False),
         sa.Column("pass_id", sa.Text),
+        sa.Column("occasion", sa.Text),
         sa.Column("trace_id", sa.Text),
         sa.CheckConstraint("input_tokens >= 0", name="ck_model_call_input"),
         sa.CheckConstraint("cached_tokens >= 0 AND cached_tokens <= input_tokens",
@@ -37,7 +38,8 @@ def upgrade() -> None:
         sa.CheckConstraint("output_tokens >= 0", name="ck_model_call_output"),
         sa.CheckConstraint("duration_ms >= 0", name="ck_model_call_duration"),
         sa.CheckConstraint("outcome IN ('ok', 'failed', 'timeout')", name="ck_model_call_outcome"),
-        sa.CheckConstraint("unit_key IS NOT NULL OR (pass_id IS NULL AND trace_id IS NULL)",
+        sa.CheckConstraint("unit_key IS NOT NULL OR (pass_id IS NULL AND trace_id IS NULL "
+                           "AND occasion IS NULL)",
                            name="ck_model_call_private"),
     )
     op.create_index("model_call_at", "model_call", ["at"])

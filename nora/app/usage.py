@@ -36,16 +36,16 @@ class _Store(Protocol):
     async def add_listed(self, prices: Iterable[Price]) -> int: ...
 
 
-def whose() -> tuple[str | None, str | None]:
-    """The unit and the pass a call is made for. A private room's belongs to neither, and so does
-    one whose room cannot be told."""
+def whose() -> tuple[str | None, str | None, str | None]:
+    """The unit and the pass a call is made for, and what woke her for it. A private room's
+    belongs to none, and so does one whose room cannot be told."""
     authority = active_act_authority()
     if authority is None:
-        return usage_unit() or None, None
+        return usage_unit() or None, None, None
     context = authority.pass_context
     if context is None or context.room_is_dm:
-        return None, None
-    return context.unit, context.pass_id
+        return None, None, None
+    return context.unit, context.pass_id, context.occasion
 
 
 class UsageRecord:

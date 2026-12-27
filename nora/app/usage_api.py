@@ -1,6 +1,6 @@
-"""Route declarations for `management` `usage` and `passes`: what Nora did and what it took, for
-whoever may manage settings (docs/design/web/control-panel.md). Neither tells a word, a person or a
-room, and of private rooms only one sum for a whole month."""
+"""Route declarations for `management` `usage`, `passes` and `pass-counts`: what Nora did and what
+it took, for whoever may manage settings (docs/design/web/control-panel.md). None tells a word, a
+person or a room, and of private rooms only one sum for a whole month."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 from nora.app.status_api import ByManagement
 from nora.domain.api import (
@@ -29,19 +29,35 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.managed import OutcomeStatus
-from nora.infra.sql.usage import KEPT, PassFacts, SqlUsage, UsageBy, Used
+from nora.infra.sql.usage import (
+    KEPT,
+    Did,
+    PassEnd,
+    PassFacts,
+    PassKind,
+    PassOccasion,
+    PassPlace,
+    SqlUsage,
+    UsageBy,
+    Used,
+)
 from nora.people import Reach
 from nora.web.v1 import CollectionRoute
 
 log = logging.getLogger("nora.app.usage_api")
 
 _Unit = Annotated[str, StringConstraints(min_length=1, max_length=128, pattern=r"^[^\x00]+$")]
+_Day = Annotated[date, Field(ge=date(2000, 1, 1), lt=date(2100, 1, 1))]
 _Month = Annotated[str, StringConstraints(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")]
-Occasion = Literal["called", "proactive", "wake", "review"]
-PassEnd = Literal["done", "silent", "failed", "running", "unknown"]
 Arrival = Literal["arrived", "partly", "not_arrived", "uncertain"]
 
-#: The action that opens both reads.
+
+def _number(given: object) -> object:
+    """A query is text."""
+    return int(given) if isinstance(given, str) and given.isdecimal() else given
+
+
+#: The action that opens each of these reads.
 MANAGE_SETTINGS = "manage_settings"
 
 #: How long after a month its sum of private rooms is told, and how long before its first call is
@@ -124,8 +140,11 @@ class PassItem(BaseModel):
     seconds: float = Field(description="Until its last answer, leaving out its helpers.")
     unit: str
     unit_name: str
-    occasion: Occasion | None = Field(
+    occasion: PassOccasion | None = Field(
         description="What woke her. Null where the record does not say.")
+    kind: PassKind | None = Field(
+        description="An `answer` where she was called, a `reflection` for a wake or a review, "
+        "`own` where she began by herself. Null where the record does not say.")
     rule: str | None = Field(description="The rule that woke a `wake`, where there was one.")
     outcome: PassEnd
     models: list[PassModelItem]
@@ -135,11 +154,66 @@ class PassItem(BaseModel):
 
 
 class PassesQuery(BaseModel):
-    """Those of one unit, or of all."""
+    """Those of all, or of one unit, one kind, one outcome or one day of Nora's."""
 
     model_config = ConfigDict(extra="forbid")
 
     unit: _Unit | None = None
+    kind: PassKind | None = None
+    outcome: PassEnd | None = None
+    date: _Day | None = None
+
+
+class PassNumbers(BaseModel):
+    """How many passes, by what she did in them."""
+
+    answered: int = Field(description="She was called, and it is done.")
+    reflected: int = Field(description="A wake or a review, done.")
+    own: int = Field(description="She began by herself, and it is done.")
+    silent: int = Field(description="She was called or began by herself, and chose to say nothing.")
+    failed: int = Field(description="Any that failed.")
+
+
+class DayNumbers(PassNumbers):
+    date: str
+    middle_seconds: float | None = Field(
+        description="The median time of the day's answers. Null where there was none.")
+
+
+class HourNumbers(PassNumbers):
+    hour: int = Field(ge=0, le=23)
+
+
+class UnitNumbers(PassNumbers):
+    unit: str
+    unit_name: str
+
+
+class PassCount(BaseModel):
+    """What she did in the last days, today among them, in units alone."""
+
+    id: str
+    days: list[DayNumbers] = Field(
+        description="Twice as many as asked for, to compare, the oldest first and today last. One "
+        "before the record began is left out.")
+    hours: list[HourNumbers] = Field(description="Each hour of the clock over the days asked for.")
+    units: list[UnitNumbers] = Field(
+        description="Each unit in which she did anything in the days asked for, the most first.")
+    middle_seconds: float | None = Field(
+        description="The median time of all answers of the days asked for.")
+    middle_seconds_before: float | None = Field(
+        description="The same of as many days before them.")
+    uncounted: int = Field(
+        description="Passes of the days asked for that still run, or of which the record does not "
+        "tell the end or what woke her. They are in no other number.")
+
+
+class PassCountsQuery(BaseModel):
+    """How many days to count."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    days: Annotated[Literal[14, 30], BeforeValidator(_number)] = 14
 
 
 def _now_utc() -> datetime:
@@ -174,23 +248,51 @@ class UsageReads:
         return Page(items=tuple(items), order="value", complete=settled)
 
     async def passes(
-        self, unit: str | None, cursor: str | None, limit: int,
+        self, asked: PassesQuery, cursor: str | None, limit: int,
     ) -> Page[PassItem]:
-        found = await self.record.unit_passes(
-            limit=limit + 1, before=_before(cursor, unit), unit=unit)
-        more, found = len(found) > limit, found[:limit]
+        since = None if asked.date is None else self._midnight(asked.date)
+        until = None if asked.date is None else self._midnight(asked.date + timedelta(days=1))
+        found, following = await self.record.unit_passes(
+            limit=limit, before=_before(cursor, asked), unit=asked.unit, kind=asked.kind,
+            outcome=asked.outcome, since=since, until=until)
         return Page(
             items=tuple(self._pass(one) for one in found), order="began_at desc",
-            next_cursor=encode_cursor({
-                "v": 1, "u": unit, "at": found[-1].began.astimezone(UTC).isoformat(),
-                "p": found[-1].id}) if more else None)
+            next_cursor=None if following is None else encode_cursor({
+                **_narrowed(asked), "at": following[0].astimezone(UTC).isoformat(),
+                "p": following[1]}))
+
+    async def counts(self, days: int) -> Page[PassCount]:
+        today = self.clock().astimezone(ZoneInfo(self.timezone)).date()
+        asked, first = (today - timedelta(days=n * days - 1) for n in (1, 2))
+        told = await self.record.pass_counts(
+            since=self._midnight(first), asked=self._midnight(asked), timezone=self.timezone)
+        if told.since is None:
+            first = today + timedelta(days=1)
+        else:
+            first = max(first, told.since.astimezone(ZoneInfo(self.timezone)).date())
+        shown = [first + timedelta(days=n) for n in range((today - first).days + 1)]
+        units = sorted(((sum(_numbers(did).values()), unit) for unit, did in told.units.items()),
+                       key=lambda one: (-one[0], one[1]))
+        return Page(order="id", items=(PassCount(
+            id=str(days),
+            days=[DayNumbers(date=day.isoformat(), middle_seconds=did.middle_seconds,
+                             **_numbers(did))
+                  for day in shown for did in (told.days.get(day, Did()),)],
+            hours=[HourNumbers(hour=hour, **_numbers(told.hours.get(hour, Did())))
+                   for hour in range(24)],
+            units=[UnitNumbers(unit=unit, unit_name=self.unit_name(unit),
+                               **_numbers(told.units[unit])) for number, unit in units if number],
+            middle_seconds=told.now.middle_seconds,
+            middle_seconds_before=told.before.middle_seconds, uncounted=told.now.rest),))
+
+    def _midnight(self, day: date) -> datetime:
+        return datetime(day.year, day.month, day.day, tzinfo=ZoneInfo(self.timezone))
 
     def _pass(self, one: PassFacts) -> PassItem:
         return PassItem(
             id=one.id, began_at=one.began,
-            seconds=(one.ended - one.began).total_seconds(),
-            unit=one.unit, unit_name=self.unit_name(one.unit), occasion=_occasion(one),
-            rule=one.trigger_rule, outcome=_end(one),
+            seconds=one.seconds, unit=one.unit, unit_name=self.unit_name(one.unit),
+            occasion=one.occasion, kind=one.kind, rule=one.trigger_rule, outcome=one.outcome,
             models=[PassModelItem(name=m.model, served_model=m.served, calls=m.calls,
                                   input_tokens=m.input_tokens,
                                   output_tokens=m.output_tokens) for m in one.models],
@@ -211,24 +313,14 @@ def _usage(asked: UsageQuery, value: str | None, used: Used, name: str | None) -
                     amount=format(cost.amount.normalize(), "f")) for cost in used.costs])
 
 
-def _occasion(one: PassFacts) -> Occasion | None:
-    known: dict[str | None, Occasion] = {
-        "called": "called", "proactive": "proactive", "wake": "wake", "review": "review"}
-    by_job: dict[str, Occasion] = {"remembering": "wake", "reviewing": "review"}
-    return known.get(one.occasion) or by_job.get(one.job)
+def _numbers(did: Did) -> dict[str, int]:
+    return {name: getattr(did, name) for name in PassNumbers.model_fields}
 
 
-def _end(one: PassFacts) -> PassEnd:
-    """How it ended by what was recorded of it, and unknown where nothing was."""
-    if "failure" in one.outputs or one.claim_states & {"released", "parked"}:
-        return "failed"
-    if "claimed" in one.claim_states:
-        return "running"
-    if one.last_outcome != "ok":
-        return "failed"
-    if one.deliveries or "closed" in one.claim_states or one.job == "reviewing":
-        return "done"
-    return "silent" if "silence" in one.outputs else "unknown"
+def _narrowed(asked: PassesQuery) -> dict[str, Any]:
+    """What a cursor is good for: the same question alone."""
+    return {"v": 1, "u": asked.unit, "k": asked.kind, "o": asked.outcome,
+            "d": None if asked.date is None else asked.date.isoformat()}
 
 
 def _sent(verdicts: tuple[str, ...]) -> Arrival | None:
@@ -241,12 +333,12 @@ def _sent(verdicts: tuple[str, ...]) -> Arrival | None:
     return "partly" if "failed" in verdicts else "arrived"
 
 
-def _before(cursor: str | None, unit: str | None) -> tuple[datetime, str] | None:
+def _before(cursor: str | None, asked: PassesQuery) -> PassPlace | None:
     if cursor is None:
         return None
     data = decode_cursor(cursor)
     at, last = data.get("at"), data.get("p")
-    if (set(data) != {"v", "u", "at", "p"} or data["v"] != 1 or data["u"] != unit
+    if (data != {**_narrowed(asked), "at": at, "p": last}
             or not isinstance(at, str) or not isinstance(last, str) or "\0" in last):
         raise InvalidCursorError("invalid passes cursor")
     try:
@@ -261,7 +353,7 @@ def _before(cursor: str | None, unit: str | None) -> tuple[datetime, str] | None
 def usage_routes(
     reads: UsageReads, *, by_management: ByManagement,
 ) -> tuple[CollectionRoute[Any], ...]:
-    """Declare `management` `usage` and `passes`. `by_management` says who may manage settings;
+    """Declare the three. `by_management` says who may manage settings;
     anybody else is answered as if there were none."""
 
     async def _told(request: ReadRequest, source: str, page: Callable[[], Any]) -> Read[Any]:
@@ -292,9 +384,23 @@ def usage_routes(
 
     async def _passes_page(request: ReadRequest) -> Read[Page[PassItem]]:
         return await _told(request, "management.passes", lambda: reads.passes(
-            request.params.unit, request.cursor, request.limit or DEFAULT_PAGE_LIMIT))
+            request.params, request.cursor, request.limit or DEFAULT_PAGE_LIMIT))
+
+    async def _counts_page(request: ReadRequest) -> Read[Page[PassCount]]:
+        return await _told(request, "management.pass_counts",
+                           lambda: reads.counts(request.params.days))
 
     return (
+        CollectionRoute(
+            contract=ContractName.MANAGEMENT, collection="pass-counts", stable_name="pass_counts",
+            summary="Count what Nora did in the last days.",
+            item_type=PassCount, callers=frozenset({CallerKind.PERSON}),
+            list_handler=_counts_page, query_type=PassCountsQuery, item_name="count of passes",
+            description="One item: how many passes there were on each day, at each hour and in "
+            "each unit, by what she did in them, and how long an answer took, for the last `days`. "
+            "Days and hours are of her own time zone. None of a private room is in any number. For "
+            "whoever may manage settings, and nothing found for anybody else.",
+        ),
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="usage", stable_name="usage",
             summary="Tell what Nora's calls of models took in one month.",
@@ -313,7 +419,8 @@ def usage_routes(
             list_handler=_passes_page, query_type=PassesQuery, paged=True, item_name="pass",
             description="The passes in which Nora asked a model, the latest first: when, what "
             "woke her, in which unit, how it ended, which models and tools, and whether what she "
-            "sent arrived. Never what was said or by whom, and none of a private room. For "
+            "sent arrived. Never what was said or by whom, and none of a private room. Of one "
+            "kind, outcome or day a page may hold few or none and still name the next. For "
             "whoever may manage settings, and nothing found for anybody else.",
         ),
     )

@@ -24,6 +24,8 @@ MODEL_CALL = sa.Table(
     sa.Column("duration_ms", sa.Integer, nullable=False),
     sa.Column("outcome", sa.Text, nullable=False),
     sa.Column("pass_id", sa.Text),
+    # What woke her for that pass.
+    sa.Column("occasion", sa.Text),
     sa.Column("trace_id", sa.Text),
     sa.CheckConstraint("input_tokens >= 0", name="ck_model_call_input"),
     sa.CheckConstraint("cached_tokens >= 0 AND cached_tokens <= input_tokens",
@@ -32,7 +34,8 @@ MODEL_CALL = sa.Table(
     sa.CheckConstraint("duration_ms >= 0", name="ck_model_call_duration"),
     sa.CheckConstraint("outcome IN ('ok', 'failed', 'timeout')", name="ck_model_call_outcome"),
     # Nothing leads from a call of nobody's to the pass or the trace it was made in.
-    sa.CheckConstraint("unit_key IS NOT NULL OR (pass_id IS NULL AND trace_id IS NULL)",
+    sa.CheckConstraint("unit_key IS NOT NULL OR (pass_id IS NULL AND trace_id IS NULL "
+                       "AND occasion IS NULL)",
                        name="ck_model_call_private"),
     sa.Index("model_call_at", "at"),
     sa.Index("model_call_pass", "pass_id", "at", "id",

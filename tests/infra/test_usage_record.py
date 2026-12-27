@@ -231,8 +231,9 @@ async def test_nothing_leads_from_a_private_rooms_call_to_anybody(kept, _strands
         with scope:
             await ask(ScriptedModel("words"))
     rows = await kept.rows()
-    assert [(row.unit_key, row.pass_id) for row in rows] == [
-        (None, None), ("family", "ours"), (None, None), ("family", None)]
+    assert [(row.unit_key, row.pass_id, row.occasion) for row in rows] == [
+        (None, None, None), ("family", "ours", "called"), (None, None, None),
+        ("family", None, None)]
     assert [row.trace_id is None for row in rows] == [True, False, True, False]
 
 

@@ -7,7 +7,7 @@ import functools
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +21,7 @@ from nora.app.api import build_public_door, public_routes
 from nora.app.usage_api import UsageReads, manages_settings, usage_routes
 from nora.domain.usage import ModelCall
 from nora.infra.list_prices import Price
+from nora.infra.sql import usage as usage_store
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
@@ -35,6 +36,7 @@ from tests.web.test_management_reach_api import ADMINS, World, _h, _seeded
 NOW = datetime(2026, 11, 20, 4, tzinfo=UTC)
 USAGE = "/v1/management/usage?month=2026-10"
 PASSES = "/v1/management/passes"
+COUNTS = "/v1/management/pass-counts"
 CALL = ModelCall(datetime(2026, 10, 5, 4, tzinfo=UTC), "talking", "big", 2000, "ok",
                  1_000_000, 400_000, 10_000)
 
@@ -73,6 +75,9 @@ async def door(
 ) -> AsyncIterator[Door]:
     """The two routes for whoever looks after the primary unit, as if that were the action."""
     engine = create_sql_engine(clean_pg_url)
+    engine.update_execution_options(item_registration=SqlItemRegistration(
+        RegistrationScope(Policy(()), Persons({}, {})),
+        SimpleNamespace(current=dict)))  # type: ignore[arg-type]
     record = SqlUsage(engine)
     reads = UsageReads(record, "Asia/Hong_Kong", str.title, clock=lambda: clock.now)
     client = await aiohttp_client(build_public_door(
@@ -86,8 +91,11 @@ async def door(
         await engine.dispose()
 
 
-def row(unit: str | None = "family", pass_id: str | None = None, **of_call: Any) -> CallRow:
-    return CallRow(replace(CALL, **of_call), unit, pass_id)
+def row(
+    unit: str | None = "family", pass_id: str | None = None, occasion: str | None = None,
+    **of_call: Any,
+) -> CallRow:
+    return CallRow(replace(CALL, **of_call), unit, pass_id, occasion)
 
 
 def costing(model: str, amount: int) -> Price:
@@ -100,6 +108,27 @@ async def price(door: Door, model: str, amount: int, since: datetime) -> None:
 
 def usd(amount: str, *, listed: bool) -> dict[str, Any]:
     return {"currency": "USD", "amount": amount, "list_price": listed}
+
+
+async def did(
+    door: Door, id_: str, at: datetime, how: str = "done", *, occasion: Any = "called",
+    unit: str = "family", seconds: float = 2, outcome: Any = "ok",
+) -> None:
+    """One pass as it stands in the records: its call, and what it left behind."""
+    await door.record.add_calls([row(
+        unit, id_, occasion, at=at, duration_ms=int(seconds * 1000), outcome=outcome)])
+    context = replace(a_pass(id_, occasion=occasion), unit=unit)
+    authority = ActAuthority(unit, room=context.room, pass_context=context)
+    acts = memory.wire.act_envelope(door.engine)
+    if how == "done":
+        async def _send() -> None:
+            return None
+
+        await acts.perform(
+            Act(ActIdentity("message.send", id_, 0), "delivery", "signal:room", authority,
+                "unknown"), _send, lambda _: Outcome("done"))
+    elif how == "silent":
+        await acts.record_silence(authority)
 
 
 async def test_a_month_is_told_by_what_is_asked_with_the_price_of_each_time(door):
@@ -191,14 +220,11 @@ async def test_private_rooms_are_one_sum_for_a_month_that_is_over(door):
 
 async def test_a_pass_is_told_without_its_words(door):
     await door.record.add_calls([
-        row("family", "p1", job="talking", duration_ms=1500),
+        row("family", "p1", "called", duration_ms=1500),
         row("family", "p1", at=CALL.at + timedelta(seconds=3), model="small",
             served_model="small-1", output_tokens=None),
         row("family", "p1", job="helping", at=CALL.at + timedelta(hours=1)),
         row(None, None)])
-    door.engine.update_execution_options(item_registration=SqlItemRegistration(
-        RegistrationScope(Policy(()), Persons({}, {})),
-        SimpleNamespace(current=dict)))  # type: ignore[arg-type]
     acts = memory.wire.act_envelope(door.engine)
     context = a_pass()
     authority = ActAuthority("family", room=context.room, pass_context=context)
@@ -217,7 +243,7 @@ async def test_a_pass_is_told_without_its_words(door):
     assert told == {
         "id": "p1", "began_at": told["began_at"], "seconds": 5.0, "unit": "family",
         "unit_name": "Family", "occasion": "called", "rule": None, "outcome": "done",
-        "models": [
+        "kind": "answer", "models": [
             {"name": "big", "served_model": None, "calls": 2,
              "input_tokens": 2_000_000, "output_tokens": 20_000},
             {"name": "small", "served_model": "small-1", "calls": 1,
@@ -263,6 +289,7 @@ async def test_private_calls_move_nothing_that_is_told_before_their_month_is_ove
             page = await door.get(f"{PASSES}?limit=1{cursor}")
             found.append(page)
             cursor = f"&cursor={page['payload']['next_cursor']}"
+        found += [await door.get(f"{COUNTS}?days={days}") for days in (14, 30)]
         return [(body["outcome"], body["payload"]) for body in found]
 
     async def fill(private: int) -> list[Any]:
@@ -277,7 +304,88 @@ async def test_private_calls_move_nothing_that_is_told_before_their_month_is_ove
     assert await fill(0) == await fill(4)
 
 
-@pytest.mark.parametrize("path", [USAGE, PASSES])
+async def test_passes_are_narrowed_by_kind_outcome_and_day_and_the_cursor_holds_them(door):
+    day = datetime(2026, 11, 10, 16, tzinfo=UTC)  # midnight where Nora is
+    await did(door, "before", day - timedelta(minutes=1))
+    await did(door, "first", day)
+    await did(door, "quiet", day + timedelta(hours=1), "silent")
+    await did(door, "hers", day + timedelta(hours=2), occasion="proactive")
+    await did(door, "broke", day + timedelta(hours=3), "nothing", outcome="failed")
+    await did(door, "woke", day + timedelta(hours=4), "nothing", occasion="review")
+    await did(door, "last", day + timedelta(hours=5))
+
+    async def ids(asked: str) -> list[str]:
+        return [item["id"] for item in await door.items(f"{PASSES}?{asked}")]
+
+    assert await ids("kind=answer") == ["last", "broke", "quiet", "first", "before"]
+    assert await ids("kind=own") == ["hers"]
+    assert await ids("kind=reflection&outcome=done") == ["woke"]
+    assert await ids("outcome=failed") == ["broke"]
+    assert await ids("kind=answer&outcome=done&date=2026-11-11") == ["last", "first"]
+    assert await ids("date=2026-11-10") == ["before"]
+    page = (await door.get(f"{PASSES}?kind=answer&limit=3"))["payload"]
+    cursor = page["next_cursor"]
+    assert await ids(f"kind=answer&limit=3&cursor={cursor}") == ["first", "before"]
+    refused = await door.client.get(f"{PASSES}?cursor={cursor}", headers=_h("unitadmin"))
+    assert refused.status == 400
+
+
+async def test_a_long_look_for_few_passes_ends_and_says_where_to_go_on(door, monkeypatch):
+    monkeypatch.setattr(usage_store, "_FIRST_LOOK", 2)
+    monkeypatch.setattr(usage_store, "_MOST_LOOKED", 3)
+    await did(door, "quiet", CALL.at, "silent")
+    await door.record.add_calls([
+        row(pass_id=f"p{n}", at=CALL.at + timedelta(minutes=n + 1)) for n in range(4)])
+    pages, cursor = [], ""
+    while cursor is not None:
+        asked = f"{PASSES}?outcome=silent" + (cursor and f"&cursor={cursor}")
+        body = (await door.get(asked))["payload"]
+        pages.append([item["id"] for item in body["items"]])
+        cursor = body["next_cursor"]
+    assert pages == [[], ["quiet"]]
+
+
+async def test_what_she_did_is_counted_by_day_hour_and_unit(door):
+    today = datetime(2026, 11, 20, 1, tzinfo=UTC)  # nine in the morning where Nora is
+    await door.record.add_calls([row(at=today - timedelta(days=20))])  # her record begins
+    await did(door, "a1", today, seconds=2)
+    await did(door, "a2", today, seconds=4)
+    await did(door, "a3", today - timedelta(days=13), seconds=9, unit="north")
+    await did(door, "old", today - timedelta(days=14), seconds=30)
+    await did(door, "quiet", today, "silent", occasion="proactive")
+    await did(door, "hers", today, occasion="proactive")
+    await did(door, "broke", today, "nothing", outcome="failed")
+    await did(door, "woke", today + timedelta(hours=1), "nothing", occasion="review")
+    await did(door, "unknown", today, "nothing")
+    [told] = await door.items(f"{COUNTS}?days=14")
+
+    def numbers(of: dict[str, Any]) -> tuple[int, ...]:
+        return tuple(of[name] for name in ("answered", "reflected", "own", "silent", "failed"))
+
+    assert [day["date"] for day in told["days"]] == [
+        (date(2026, 10, 31) + timedelta(days=n)).isoformat() for n in range(21)]
+    by_day = {day["date"]: (numbers(day), day["middle_seconds"]) for day in told["days"]}
+    assert by_day.pop("2026-11-20") == ((2, 1, 1, 1, 1), 3.0)
+    assert by_day.pop("2026-11-07") == ((1, 0, 0, 0, 0), 9.0)
+    assert by_day.pop("2026-11-06") == ((1, 0, 0, 0, 0), 30.0)
+    assert set(by_day.values()) == {((0,) * 5, None)}
+    assert [hour["hour"] for hour in told["hours"]] == list(range(24))
+    assert {hour["hour"]: numbers(hour) for hour in told["hours"] if any(numbers(hour))} == {
+        9: (3, 0, 1, 1, 1), 10: (0, 1, 0, 0, 0)}
+    assert [(unit["unit"], unit["unit_name"], numbers(unit)) for unit in told["units"]] == [
+        ("family", "Family", (2, 1, 1, 1, 1)), ("north", "North", (1, 0, 0, 0, 0))]
+    assert (told["middle_seconds"], told["middle_seconds_before"], told["uncounted"]) == (
+        4.0, 30.0, 1)
+
+
+async def test_a_record_that_has_not_begun_counts_nothing(door):
+    await door.record.add_calls([row(None)])  # which a private room's call does not begin
+    [told] = await door.items(COUNTS)
+    assert (told["id"], told["days"], told["units"], told["middle_seconds"]) == ("14", [], [], None)
+    assert (await door.client.get(f"{COUNTS}?days=15", headers=_h("unitadmin"))).status == 400
+
+
+@pytest.mark.parametrize("path", [USAGE, PASSES, COUNTS])
 async def test_everybody_else_is_told_there_is_nothing(door, path):
     await door.record.add_calls([row("family", "p1"), row(None)])
     assert (await door.get(path, "unitadmin"))["outcome"] == "ok"
@@ -298,7 +406,7 @@ async def test_no_other_management_action_opens_them(
             usage=UsageReads(SqlUsage(engine), "UTC", str)),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     for person in (*ADMINS, "members"):
-        for path in (USAGE, PASSES):
+        for path in (USAGE, PASSES, COUNTS):
             body = await (await client.get(path, headers=_h(person))).json()
             assert body["outcome"] == "nothing_found", person
     await engine.dispose()
@@ -315,7 +423,7 @@ async def test_a_record_that_cannot_be_read_is_unavailable(door):
     async with door.engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE model_call RENAME TO model_call_away"))
     try:
-        for path in (USAGE, PASSES):
+        for path in (USAGE, PASSES, COUNTS):
             assert (await door.get(path))["outcome"] == "unavailable"
     finally:
         async with door.engine.begin() as conn:

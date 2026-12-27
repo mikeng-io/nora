@@ -2084,7 +2084,7 @@ CONSTRAINT ck_model_call_duration CHECK ((duration_ms >= 0)),
 CONSTRAINT ck_model_call_input CHECK ((input_tokens >= 0)),
 CONSTRAINT ck_model_call_outcome CHECK ((outcome = ANY (ARRAY['ok'::text, 'failed'::text, 'timeout'::text]))),
 CONSTRAINT ck_model_call_output CHECK ((output_tokens >= 0)),
-CONSTRAINT ck_model_call_private CHECK (((unit_key IS NOT NULL) OR ((pass_id IS NULL) AND (trace_id IS NULL))))
+CONSTRAINT ck_model_call_private CHECK (((unit_key IS NOT NULL) OR ((pass_id IS NULL) AND (trace_id IS NULL) AND (occasion IS NULL))))
 CONSTRAINT ck_model_price_amounts CHECK (((input_per_million >= (0)::numeric) AND (cached_per_million >= (0)::numeric) AND (output_per_million >= (0)::numeric))),
 CONSTRAINT ck_model_price_currency CHECK ((currency ~ '^[A-Z]{3}$'::text)),
 CONSTRAINT ck_model_price_source CHECK ((source = ANY (ARRAY['listed'::text, 'set'::text])))
@@ -6210,6 +6210,7 @@ observed_in text[] DEFAULT '{}'::text[] NOT NULL,
 observed_ms bigint NOT NULL,
 observed_ms bigint,
 occasion text DEFAULT 'tag'::text NOT NULL,
+occasion text,
 occasion text,
 occasion text,
 occasion text,
