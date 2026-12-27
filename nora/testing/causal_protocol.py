@@ -24,7 +24,6 @@ CAUSAL_TIMING = {
     "cognition.tick_seconds": 0.25,
     "cognition.cue_quiet_seconds": 0.5,
     "cognition.cooldown_seconds": 1.0,
-    "cognition.time_floors": [],
     "heartbeat.tick_seconds": 1.0,
 }
 
