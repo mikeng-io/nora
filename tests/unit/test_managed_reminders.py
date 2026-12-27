@@ -33,7 +33,6 @@ from tests.unit.test_scoped_engagement_names import (
     _M_ROOM,
     _M_SIBLING,
     _M_UNIT,
-    _M_WS,
     _managed,
     _managed_person,
 )
@@ -90,8 +89,7 @@ async def test_a_member_only_of_a_sibling_unit_is_nobody_in_this_room():
         bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(
             rooms={_M_ROOM.id: (_M_UNIT.id, False), _M_SIBLING.id: (_M_UNIT.id, False),
                    _S_ROOM.id: (_S_UNIT.id, False)},
-            units={_M_UNIT.id: _M_WS.id, _S_UNIT.id: _M_WS.id},
-            workspaces={_M_WS.id}), FakeIdentityRegistry(), FakeLinkRequests()).access
+            units={_M_UNIT.id, _S_UNIT.id}), FakeIdentityRegistry(), FakeLinkRequests()).access
     await _managed_person(bindings)
     await bindings.register(
         person=ManagedPerson(_S_PERSON, PersonLifecycle.ACTIVE,

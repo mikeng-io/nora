@@ -5,6 +5,7 @@ and each refusal is one sentence and exit 1 rather than a partial copy.
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -67,6 +68,28 @@ async def test_a_dry_run_reports_and_writes_nothing(
     # The exceptions still print; none is a memory store, since the graph restores as history.
     assert "step 2" in out and "memory (" not in out
     assert await _count(clean_pg_url, "SELECT count(*) FROM row_history") == before
+
+
+async def test_what_stood_on_a_kind_of_place_that_is_gone_is_left_out_and_counted(
+    clean_pg_url: str, pg_template: str, engine: Any, capsys: Any,
+) -> None:
+    async with engine.begin() as conn:
+        for kind in ("unit", "workspace"):
+            row = {"subject_id": "ada", "action": "speak", "resource_kind": kind,
+                   "resource_key": "home", "effect": "deny", "source": "authored"}
+            await conn.execute(sa.text(
+                "INSERT INTO row_history (table_name, row_key, op, image, recorded_at) VALUES "
+                "('access_statement', CAST(:key AS jsonb), 'insert', CAST(:image AS jsonb), now())"
+            ), {"key": json.dumps(row), "image": json.dumps(
+                {**row, "operation_id": "given", "created_at": "2026-12-01T00:00:00+00:00"})})
+    at, _ = await _state(engine)
+    async with sandbox_database(clean_pg_url, template=pg_template) as target:
+        assert await _run("--at", at, "--source", clean_pg_url, "--into", target) == 0
+        assert "not copied: 1 access_statement rows" in capsys.readouterr().out
+        assert await _count(target, "SELECT count(*) FROM access_statement "
+                            "WHERE resource_kind = 'unit' AND resource_key = 'home'") == 1
+        assert await _count(target, "SELECT count(*) FROM row_history "
+                            "WHERE table_name = 'access_statement'") == 1
 
 
 async def test_into_seeds_an_empty_sandbox_and_refuses_it_twice(

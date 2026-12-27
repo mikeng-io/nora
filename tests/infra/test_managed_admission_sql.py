@@ -83,7 +83,6 @@ label = "Room C"
 persons = ["ada", "listed_only"]
 
 [units.family]
-workspace = "home"
 """
 
 

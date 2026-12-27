@@ -87,7 +87,7 @@ def test_a_unit_is_shown_by_the_name_its_table_gives_it_else_by_its_key(tmp_path
     def named(key: str, line: str = "") -> str:
         path = tmp_path / "policy.toml"
         path.write_text(POLICY.replace('"circle"', f'"{key}"') + (
-            f'[units.{key}]\nworkspace = "home"\n{line}\n'), encoding="utf-8")
+            f'[units.{key}]\n{line}\n'), encoding="utf-8")
         return load_policy(path, channels=_channels({})).unit_name(key)
 
     assert named("board-games") == "Board games"

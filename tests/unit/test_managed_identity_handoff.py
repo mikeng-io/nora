@@ -51,7 +51,6 @@ label = "Room A"
 persons = ["miles"]
 
 [units.family]
-workspace = "home"
 """
 
 

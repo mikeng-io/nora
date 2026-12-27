@@ -60,15 +60,12 @@ class LiveSettings:
             if setting.applies == "at_once":
                 self._now[name] = setting.of(cfg)
 
-    def loop(
-        self, engine: AsyncEngine, managed: Any,
-        manages: Callable[[Any], bool] = manages_settings,
-    ) -> SettingsLoop:
+    def loop(self, engine: AsyncEngine, managed: Any) -> SettingsLoop:
         """What keeps them. `managed` is None where people are in a file: nobody can ask at the
         door then."""
         return SettingsLoop(engine, self._path, self, by_management=None if managed is None else (
             functools.partial(read_by_management, topology=managed.topology,
-                              authority=managed.authority, manages=manages)))
+                              authority=managed.authority, manages=manages_settings)))
 
 
 class SettingsLoop:

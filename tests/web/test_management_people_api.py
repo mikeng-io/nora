@@ -33,6 +33,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import INSTANCE
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.web.test_management_reach_api import (
     ADMINS,
@@ -41,7 +42,6 @@ from tests.web.test_management_reach_api import (
     FAMILY,
     GUILD,
     HALL,
-    HOME,
     NORTH,
     PHONE,
     ROSTER,
@@ -135,7 +135,7 @@ async def test_each_reads_the_members_and_the_holders_whose_statements_they_may_
     assert await _names(client, "unitdelegate", _people(rid[FAMILY])) == [
         "bob", "carol", "dora", "members", "roomadmin", "spaceadmin", "unitadmin",
         "unitdelegate"]
-    assert "erin" in await _names(client, "wsadmin", _people(rid[HOME]))
+    assert "erin" in await _names(client, "wsadmin", _people(rid[INSTANCE]))
     assert await _names(client, "wsadmin", _people(rid[WORK])) == ["erin"]
 
 
@@ -195,7 +195,7 @@ OUTSIDE: dict[str, tuple[str, Change]] = {
     "a statement on what is above": (
         "roomadmin", lambda w: w.add(_allow("erin", Action.SPEAK, FAMILY))),
     "anyone allowed above": (
-        "unitadmin", lambda w: w.add(Statement(ANYONE, Action.VIEW, HOME, Effect.ALLOW))),
+        "unitadmin", lambda w: w.add(Statement(ANYONE, Action.VIEW, INSTANCE, Effect.ALLOW))),
     "a member of a sibling room": ("roomadmin", lambda w: _join(w, "carol", NORTH)),
     "a statement on a sibling room": (
         "spaceadmin", lambda w: w.add(_allow("carol", Action.VIEW, NORTH))),
@@ -497,7 +497,7 @@ async def test_what_is_out_of_reach_and_what_is_not_there_answer_the_same(
     for make in (_people, _changes):
         unknown = await _raw(client, make(UNKNOWN), "roomadmin")
         assert json.loads(unknown[1])["outcome"] == "nothing_found"
-        for person, where in (("roomadmin", rid[NORTH]), ("roomadmin", rid[HOME]),
+        for person, where in (("roomadmin", rid[NORTH]), ("roomadmin", rid[INSTANCE]),
                               ("viewer", rid[HALL]), ("bob", rid[NORTH]),
                               ("unitadmin", rid[DESK])):
             assert await _raw(client, make(where), person) == unknown, (person, make)
@@ -741,7 +741,7 @@ async def test_the_reads_and_grant_questions_do_not_grow_with_the_people(
         client = await aiohttp_client(world.door())
         rid = await ids_of(_getter(client))
         world.grants.asks, world.reads.queries = 0, 0
-        for path in (_people(rid[HOME]), _changes(rid[HOME])):
+        for path in (_people(rid[INSTANCE]), _changes(rid[INSTANCE])):
             assert (await _getter(client)(path, "wsadmin"))["outcome"] == "ok"
         counts.append((world.grants.asks, world.reads.queries))
     assert counts == [(4, 2), (4, 2)]

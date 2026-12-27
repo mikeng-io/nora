@@ -208,7 +208,7 @@ async def _authority(bindings: FakeBindingStore) -> tuple[AuthorityService, Fake
     topology = FakeTopologySource(
         rooms={scope(GROUP): (UNIT, False), scope(HIDDEN): (UNIT, False),
                scope(AWAY): (AFFILIATE, False), scope(OPEN): (UNIT, True)},
-        units={UNIT: "home", AFFILIATE: "home"}, workspaces={"home"}, primary_unit=UNIT)
+        units={UNIT, AFFILIATE}, primary_unit=UNIT)
     statements = FakeStatementRecord()
     authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
     room = ResourceKind.GROUP_ROOM

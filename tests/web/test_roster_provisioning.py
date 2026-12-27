@@ -46,7 +46,7 @@ def roster(key="generated-snapshot", members=None, **kwargs):
 async def surface(aiohttp_client):
     services = ManagedServices(FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: (UNIT.id, False)},
-            units={UNIT.id: "generated-workspace"}, workspaces={"generated-workspace"}),
+            units={UNIT.id}),
         FakeIdentityRegistry(), FakeLinkRequests(),
         freshness=ObservationFreshness(wall_clock=lambda: NOW_MS / 1000))
     app = web.Application()

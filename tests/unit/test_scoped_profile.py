@@ -1,21 +1,6 @@
-"""`ScopedProfileService` + `HumanManagement` — the operator's scoped
-nickname (`authorization.md` «Scoped authority»). The behaviours this
-slice owns:
-
-- the same authenticated operator gate every scoped human operation
-  uses — session, holds, topology and `manage_members` on the payload's
-  scope — runs before any write, and every refusal is honest with no
-  effects;
-- the effect is a Nora-owned metadata row under (canonical person, exact
-  scope) — never the global Kratos trait, an identifier, a grant or a
-  membership;
-- `person_ref(scope=...)` reads the nearest room→unit→workspace nickname
-  then the global name — parent/sibling isolation, canonical folding,
-  absent-versus-unavailable;
-- the journal orders intents PER profile target: a stale replay cannot
-  overwrite a newer nickname in the same scope, and neither side can
-  supersede or replay-overwrite the global name or a sibling scope.
-"""
+"""A nickname of a person inside one scope: who may set it, that a refusal has no effect, and how
+the nearest of room, unit and instance is read. It never touches the global name, an account or a
+grant, and a stale replay overwrites no newer nickname."""
 
 from __future__ import annotations
 
@@ -47,7 +32,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
-from nora.domain.resource_registry import room_address
+from nora.domain.resource_registry import INSTANCE_SCOPE, room_address
 from nora.people import HumanManagement
 from nora.people.app.managed import ManagedServices
 from nora.testing.grant_store import FakeGrantStore
@@ -67,7 +52,6 @@ ROOM = Scope(ScopeKind.ROOM, "generated-room")
 SIBLING = Scope(ScopeKind.ROOM, "generated-sibling-room")
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 SIBLING_UNIT = Scope(ScopeKind.UNIT, "generated-sibling-unit")
-WORKSPACE = Scope(ScopeKind.WORKSPACE, "generated-workspace")
 NICK = "Generated Room Nickname"
 GLOBAL = "Generated Global Name"
 
@@ -75,8 +59,7 @@ GLOBAL = "Generated Global Name"
 def _topology() -> FakeTopologySource:
     return FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False), SIBLING.id: (SIBLING_UNIT.id, False)},
-        units={UNIT.id: WORKSPACE.id, SIBLING_UNIT.id: WORKSPACE.id},
-        workspaces={WORKSPACE.id})
+        units={UNIT.id, SIBLING_UNIT.id})
 
 
 def _services(
@@ -387,7 +370,7 @@ async def test_the_nearest_ancestry_nickname_wins_then_the_global_name():
     services = _services()
     store = services.bindings
     await _person(services)
-    await _operator(services, scope=WORKSPACE)
+    await _operator(services, scope=INSTANCE_SCOPE)
 
     async def set_name(scope, nickname):
         op = _operation(
@@ -396,18 +379,18 @@ async def test_the_nearest_ancestry_nickname_wins_then_the_global_name():
         outcome = await _apply(services, store, op)
         assert outcome.status is OutcomeStatus.COMPLETE
 
-    await set_name(WORKSPACE, "Generated Workspace Name")
+    await set_name(INSTANCE_SCOPE, "Generated Instance Name")
     await set_name(UNIT, "Generated Unit Name")
-    # Room inherits the unit's; the sibling unit's room keeps the workspace's.
+    # Room inherits the unit's; the sibling unit's room keeps the instance's.
     assert (await services.access.person_ref(PERSON, scope=ROOM)).name \
         == "Generated Unit Name"
     assert (await services.access.person_ref(PERSON, scope=SIBLING)).name \
-        == "Generated Workspace Name"
+        == "Generated Instance Name"
     # A room override affects only that room — the sibling stays at unit level.
     await set_name(ROOM, NICK)
     assert (await services.access.person_ref(PERSON, scope=ROOM)).name == NICK
     assert (await services.access.person_ref(PERSON, scope=SIBLING)).name \
-        == "Generated Workspace Name"
+        == "Generated Instance Name"
     # Unscoped stays global throughout.
     assert (await services.access.person_ref(PERSON)).name == GLOBAL
 

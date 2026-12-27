@@ -144,7 +144,8 @@ class SeedReport:
     at: datetime
     copied: dict[str, int]
     #: rows an append-only child held whose parent was not held at T (an
-    #: edit of a message pruned before T): not copied, counted.
+    #: edit of a message pruned before T), and rows on a place of a kind that is
+    #: gone: not copied, counted.
     orphaned: dict[str, int]
     history_rows: int
     #: Copying a cut restores receipt membership. Registration bootstraps ready inputs later.
@@ -480,6 +481,9 @@ def _insert_sql(
         guards.append(
             f'(({nulls}) OR EXISTS (SELECT 1 FROM "{parent}" p WHERE {match}))'  # noqa: S608
         )
+    # A place of a kind that is gone is nowhere now, and a check would refuse the whole restore.
+    guards += [f"r.\"{name}\" <> 'workspace'" for name, _, _ in columns
+               if name in ("scope_kind", "resource_kind")]
     where = f" WHERE {' AND '.join(guards)}" if guards else " WHERE true"
     return (
         f'INSERT INTO "{table}" ({names}) SELECT {", ".join(exprs)} '  # noqa: S608 — table and column names are module constants, never input

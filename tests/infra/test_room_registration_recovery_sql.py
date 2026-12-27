@@ -119,8 +119,7 @@ def services(engine, registry, grants, bindings=None):
         bindings or SqlBindingStore(engine), SqlStatementRecord(engine), grants,
         FakeTopologySource(
             rooms={ROOM_ID: (UNIT_ID, False)},
-            units={UNIT_ID: WS_ID},
-            workspaces={WS_ID},
+            units={UNIT_ID},
         ),
         registry, SqlLinkRequests(engine))
     return graph, RoomManagement(graph)

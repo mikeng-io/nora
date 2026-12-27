@@ -112,7 +112,7 @@ async def _managed() -> Managed:
         bindings, statements, grants,
         FakeTopologySource(rooms={f"signal/{GROUP}": (UNIT, False),
                                   f"signal/{SECOND}": (UNIT, False)},
-                           units={UNIT: "generated-ws"}, workspaces={"generated-ws"},
+                           units={UNIT},
                            primary_unit=UNIT),
         FakeIdentityRegistry(), FakeLinkRequests())
     await bindings.register(

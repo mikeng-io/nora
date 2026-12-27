@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable, Mapping
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -18,7 +17,6 @@ from nora.domain.access_contract import (
 from nora.domain.resource_registry import Conversation, room_address, space_address
 
 EVERYONE = "*"
-_WORKSPACE_NAME = re.compile(r"^[a-zA-Z0-9_-]+$")
 
 
 class PolicyError(Exception):
@@ -41,7 +39,6 @@ class NamedListing(BaseModel):
 class UnitEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    workspace: str
     primary: bool = Field(default=False, strict=True)
     #: What people are shown it as. Nora's own words go by the key.
     name: str | None = Field(default=None, max_length=60)
@@ -53,15 +50,6 @@ class UnitEntry(BaseModel):
         if value is not None and (not value.strip() or not value.isprintable()):
             raise ValueError("a unit's name must be one line of visible text")
         return None if value is None else value.strip()
-
-    @field_validator("workspace")
-    @classmethod
-    def _check_workspace(cls, value: str) -> str:
-        if not _WORKSPACE_NAME.match(value):
-            raise ValueError(
-                f"workspace {value!r} must match ^[a-zA-Z0-9_-]+$"
-            )
-        return value
 
 
 def primary_settings(

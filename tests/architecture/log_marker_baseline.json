@@ -238,7 +238,6 @@
  "tests/unit/test_persons_former_ids.py": 1,
  "tests/unit/test_place_identity.py": 2,
  "tests/unit/test_platform_observation_wired.py": 1,
- "tests/unit/test_policy_units.py": 1,
  "tests/unit/test_presence.py": 1,
  "tests/unit/test_presence_collector_synthetic.py": 9,
  "tests/unit/test_reasoning_carry.py": 1,

@@ -313,9 +313,9 @@ async def test_an_app_is_told_of_nobody_without_a_current_membership(
         assert await asked() == (503, {"error": "unavailable"})
         await member(ROOM_OF_IT, False)
         await member(MEMBER_OF, True)
-        named = world.topology.units.pop(MEMBER_OF.id)  # a unit the settings no longer name
+        world.topology.units.remove(MEMBER_OF.id)  # a unit the settings no longer name
         assert await asked() == (403, {"error": "refused"})
-        world.topology.units[MEMBER_OF.id] = named
+        world.topology.units.add(MEMBER_OF.id)
         assert await _code(world, alpha, GAME)
 
 

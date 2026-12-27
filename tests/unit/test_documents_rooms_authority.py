@@ -44,8 +44,7 @@ POLICY = Policy(conversations=(Conversation(
 async def _managed() -> tuple[ManagedServices, FakeTopologySource, FakeGrantStore]:
     bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     topology = FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)},
-                                  units={"generated-unit": "generated-ws"},
-                                  workspaces={"generated-ws"})
+                                  units={"generated-unit"})
     services = ManagedServices(bindings, statements, grants, topology,
                                FakeIdentityRegistry(), FakeLinkRequests())
     for person in ("generated-file-member", "generated-granted"):

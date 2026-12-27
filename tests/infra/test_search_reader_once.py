@@ -118,7 +118,7 @@ async def world(scenario) -> _World:
     registry = FakeIdentityRegistry()
     topology = FakeTopologySource(
         rooms={f"signal/{room}": (UNIT, False) for room in (ROOM, OTHER_ROOM)},
-        units={UNIT: "generated-workspace"}, workspaces={"generated-workspace"})
+        units={UNIT})
     for person in (STAYS, LEAVES):
         await bindings.register(
             person=ManagedPerson(person, PersonLifecycle.ACTIVE),

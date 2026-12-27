@@ -18,6 +18,7 @@ from nora.domain.access_contract import (
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import (
+    INSTANCE,
     ChannelObservation,
     DiscoveredRooms,
     room_address,
@@ -42,7 +43,6 @@ SPACE = space_address("discord", FIRST_GUILD)
 CID = f"{FIRST_GUILD}/{DISCOVERED}"
 CHANNEL = room_address("discord", CID)
 UNIT = ResourceAddress(ResourceKind.UNIT, "first")
-WORKSPACE = ResourceAddress(ResourceKind.WORKSPACE, "shared")
 
 
 @pytest.fixture
@@ -57,24 +57,21 @@ def test_declared_resources_have_one_parent(shape):
     path, _, directory = shape
     registry = load_policy(path, channels=directory).registry
 
-    assert registry.workspaces() == {
-        WORKSPACE, ResourceAddress(ResourceKind.WORKSPACE, "separate"),
-    }
+    assert [held for held in registry.registered() if held.parent is None] == [
+        RegisteredResource(INSTANCE, None)]
     ordinary = room_address("signal", "test-signal-a")
     assert registry.lookup(ordinary) == RegisteredResource(ordinary, UNIT)
     assert registry.lookup(room_address("signal", "test-signal-old")) is None
-    assert registry.lookup(UNIT) == RegisteredResource(UNIT, WORKSPACE)
-    assert registry.lookup(WORKSPACE) == RegisteredResource(WORKSPACE, None)
+    assert registry.lookup(UNIT) == RegisteredResource(UNIT, INSTANCE)
+    assert registry.lookup(INSTANCE) == RegisteredResource(INSTANCE, None)
     assert registry.lookup(SPACE) == RegisteredResource(SPACE, UNIT)
 
     room = Conversation("signal", frozenset({"generated"}), frozenset(PEOPLE), unit="implicit")
     policy = Policy((room,))
     registry = policy.registry
-    default = ResourceAddress(ResourceKind.WORKSPACE, "default")
     implicit = ResourceAddress(ResourceKind.UNIT, "implicit")
     address = room_address("signal", "generated")
-    assert registry.workspaces() == {default}
-    assert registry.lookup(implicit) == RegisteredResource(implicit, default)
+    assert registry.lookup(implicit) == RegisteredResource(implicit, INSTANCE)
     assert registry.lookup(address) == RegisteredResource(address, implicit)
     assert policy.conversation("signal", "generated") is room
 

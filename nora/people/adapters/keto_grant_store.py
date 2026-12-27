@@ -69,7 +69,7 @@ _ANYONE_RELATIONS = frozenset(
 )
 
 _RESOURCE_NAMESPACE: dict[ResourceKind, str] = {
-    ResourceKind.WORKSPACE: "Workspace",
+    ResourceKind.INSTANCE: "Instance",
     ResourceKind.UNIT: "Unit",
     ResourceKind.SPACE: "Space",
     ResourceKind.GROUP_ROOM: "Room",

@@ -51,7 +51,6 @@ DISCORD_CLIENT = "synthetic-discord-client"
 ISSUER = "synthetic-issuer"
 UNIT = Scope(ScopeKind.UNIT, "synthetic-unit")
 ROOM = Scope(ScopeKind.ROOM, "signal/synthetic-room")
-WS = Scope(ScopeKind.WORKSPACE, "synthetic-workspace")
 
 
 def _clock_holder(start=NOW):
@@ -74,8 +73,7 @@ def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     registry = FakeIdentityRegistry()
     links = links if links is not None else FakeLinkRequests()

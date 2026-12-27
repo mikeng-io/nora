@@ -198,7 +198,7 @@ def test_both_services_come_up_and_a_second_start_changes_nothing(start, databas
     assert read[0] == 200 and read[1]["traits"] == person["traits"]
     assert task.call("GET", "/kratos-public/sessions/whoami")[0] == 401
 
-    right = {"namespace": "Workspace", "object": "home", "relation": "grant_speak",
+    right = {"namespace": "Instance", "object": "instance", "relation": "grant_speak",
              "subject_set": {"namespace": "Identity", "object": person["id"], "relation": ""}}
     assert task.call("PATCH", "/keto-write/admin/relation-tuples",
                      [{"action": "insert", "relation_tuple": right}])[0] == 204
@@ -415,7 +415,7 @@ def _files(**changed: str) -> dict[str, str]:
     return {
         "config.toml": (root / "config.example.toml").read_text(),
         "identity.toml": "", "policy.toml": 'default = "deny"\n[units.home]\n'
-        'workspace = "default"\nprimary = true\n[[conversations]]\nplatform = "telegram"\n'
+        'primary = true\n[[conversations]]\nplatform = "telegram"\n'
         'id = "1"\nunit = "home"\nlabel = "Home"\npersons = []\n',
         "secret.toml": f'[credentials]\nMEDIA_ENCRYPTION_KEY = "{MEDIA_KEY}"\n', **changed}
 
@@ -730,7 +730,6 @@ def test_telegram_calls_and_is_answered_when_the_queue_says_so(
     files = _files(**{
         "config.toml": config, "policy.toml": f"""default = "deny"
 [units.home]
-workspace = "default"
 primary = true
 [[conversations]]
 platform = "telegram"

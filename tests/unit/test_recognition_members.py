@@ -57,7 +57,7 @@ async def _access(
     bindings, grants, registry = FakeBindingStore(), FakeGrantStore(), FakeIdentityRegistry()
     topology = FakeTopologySource(
         rooms={CLOSED: "friends", OPEN: "friends", ELSEWHERE: "others"},
-        units={"friends": "home", "others": "home"}, workspaces={"home"})
+        units={"friends", "others"})
     for person, rooms in ROOMS.items():
         bindings.people[person] = ManagedPerson(
             person, PersonLifecycle.SUSPENDED if person == "sus" else PersonLifecycle.ACTIVE)

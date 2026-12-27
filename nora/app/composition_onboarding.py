@@ -55,7 +55,7 @@ def onboarding(
                 f"onboarding collection {rule.name!r}: a {rule.platform} "
                 "collection is never a room's audience — a guild's member "
                 "set is not a channel's; use audience=\"collection\" with "
-                "a unit or workspace scope")
+                "a unit or instance scope")
         service = cfg.identity.provisioning[rule.service]
         rules.append(OnboardingRule(
             name=rule.name,

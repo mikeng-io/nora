@@ -38,6 +38,7 @@ from nora.domain.access_contract import (
     fit_role_listings,
     refusal,
 )
+from nora.domain.resource_registry import INSTANCE
 from nora.testing.access_conformance import (
     DESIGN_GROUPS,
     ID_A,
@@ -58,7 +59,6 @@ from nora.testing.access_conformance import (
     S,
     U,
     VerdictCase,
-    W,
     allow,
     ask,
     deny,
@@ -67,9 +67,9 @@ from nora.testing.access_conformance import (
 )
 
 YES, NO = Verdict.ALLOWED, Verdict.DENIED
-LEVELS = (W, U, S, R)
+LEVELS = (INSTANCE, U, S, R)
 NO_PRIMARY = tree(primary=None)
-W2 = ResourceAddress(ResourceKind.WORKSPACE, "w2")
+ABOVE = ResourceAddress(ResourceKind.INSTANCE, "above")
 
 
 def _retiring(registry: RegistryDescription, *retired: ResourceAddress) -> RegistryDescription:
@@ -82,9 +82,10 @@ def _retiring(registry: RegistryDescription, *retired: ResourceAddress) -> Regis
 
 def test_the_vocabulary_is_closed() -> None:
     assert {k.value for k in ResourceKind} == {
-        "workspace", "unit", "space", "group_room", "direct_room"}
+        "instance", "unit", "space", "group_room", "direct_room"}
     assert {a.value for a in Action} == {
-        "speak", "view", "direct", "manage_members", "manage_grants", "delegate"}
+        "speak", "view", "direct", "manage_members", "manage_grants",
+        "manage_settings", "manage_credentials", "delegate"}
     assert {e.value for e in Effect} == {"allow", "deny"}
     assert list(Anyone) == [ANYONE]
     assert {s.value for s in SourceKind} == {"authored", "derived"}
@@ -117,18 +118,19 @@ def test_the_vocabulary_is_closed() -> None:
         (deny(ANYONE, Action.SPEAK, S), TREE, StatementRefusal.ANYONE_DENIED),
         (allow(ANYONE, Action.DIRECT, U), TREE, StatementRefusal.ANYONE_DIRECT),
         (allow(ANYONE, Action.MANAGE_MEMBERS, R), TREE, StatementRefusal.ANYONE_MANAGEMENT),
-        (allow(ANYONE, Action.DELEGATE, W), TREE, StatementRefusal.ANYONE_MANAGEMENT),
-        (allow(ID_A, Action.DIRECT, W), TREE, StatementRefusal.DIRECT_ALLOWED_OFF_PRIMARY_UNIT),
+        (allow(ANYONE, Action.DELEGATE, INSTANCE), TREE, StatementRefusal.ANYONE_MANAGEMENT),
+        (allow(ID_A, Action.DIRECT, INSTANCE), TREE,
+         StatementRefusal.DIRECT_ALLOWED_OFF_PRIMARY_UNIT),
         (allow(ID_A, Action.DIRECT, U2), TREE, StatementRefusal.DIRECT_ALLOWED_OFF_PRIMARY_UNIT),
         (allow(ID_A, Action.DIRECT, R), TREE, StatementRefusal.DIRECT_ALLOWED_OFF_PRIMARY_UNIT),
         (allow(ID_A, Action.DIRECT, U), NO_PRIMARY,
          StatementRefusal.DIRECT_ALLOWED_OFF_PRIMARY_UNIT),
         (deny(ID_A, Action.DIRECT, S), TREE,
-         StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_WORKSPACE),
+         StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_INSTANCE),
         (deny(ID_A, Action.DIRECT, U2), TREE,
-         StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_WORKSPACE),
-        (deny(ID_A, Action.DIRECT, W), NO_PRIMARY,
-         StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_WORKSPACE),
+         StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_INSTANCE),
+        (deny(ID_A, Action.DIRECT, INSTANCE), NO_PRIMARY,
+         StatementRefusal.DIRECT_DENIED_OFF_PRIMARY_UNIT_OR_INSTANCE),
         (allow(ID_A, Action.SPEAK, direct_room(ID_A)), TREE, StatementRefusal.NAMES_DIRECT_ROOM),
         (deny(ID_B, Action.VIEW, direct_room(ID_A)), TREE, StatementRefusal.NAMES_DIRECT_ROOM),
         (allow(ID_A, Action.SPEAK, NOWHERE), TREE, StatementRefusal.UNREGISTERED_RESOURCE),
@@ -151,7 +153,9 @@ def test_ill_formed_statements_are_refused(
           for e in Effect),
         allow(ID_A, Action.DIRECT, U),
         deny(ID_A, Action.DIRECT, U),
-        deny(ID_A, Action.DIRECT, W),
+        deny(ID_A, Action.DIRECT, INSTANCE),
+        *(Statement(ID_A, a, INSTANCE, e)
+          for a in (Action.MANAGE_SETTINGS, Action.MANAGE_CREDENTIALS) for e in Effect),
         Statement(ID_A, Action.SPEAK, S, Effect.ALLOW, derived_from("discord:roster")),
     ],
 )
@@ -162,7 +166,7 @@ def test_each_legal_statement_form_is_accepted(statement: Statement) -> None:
 
 REACH = [
     ("deny by default", (), ask(ID_A, Action.SPEAK, R), TREE, NO),
-    ("a workspace allow reaches a room in a space", (allow(ID_A, Action.SPEAK, W),),
+    ("an instance allow reaches a room in a space", (allow(ID_A, Action.SPEAK, INSTANCE),),
      ask(ID_A, Action.SPEAK, R), TREE, YES),
     ("a unit allow reaches its own room", (allow(ID_A, Action.VIEW, U),),
      ask(ID_A, Action.VIEW, RU), TREE, YES),
@@ -177,25 +181,25 @@ REACH = [
     ("a room allow never reaches up", (allow(ID_A, Action.SPEAK, R),),
      ask(ID_A, Action.SPEAK, S), TREE, NO),
     ("a space deny misses a sibling space",
-     (allow(ID_A, Action.SPEAK, W), deny(ID_A, Action.SPEAK, S2)),
+     (allow(ID_A, Action.SPEAK, INSTANCE), deny(ID_A, Action.SPEAK, S2)),
      ask(ID_A, Action.SPEAK, R), TREE, YES),
     ("a deny is limited to its action",
-     (allow(ID_A, Action.VIEW, W), deny(ID_A, Action.SPEAK, W)),
+     (allow(ID_A, Action.VIEW, INSTANCE), deny(ID_A, Action.SPEAK, INSTANCE)),
      ask(ID_A, Action.VIEW, R), TREE, YES),
     ("a statement on a retired space matches nothing", (allow(ID_A, Action.SPEAK, S),),
      ask(ID_A, Action.SPEAK, R), _retiring(TREE, S), NO),
     ("a deny on a retired space matches nothing",
-     (allow(ID_A, Action.SPEAK, W), deny(ID_A, Action.SPEAK, S)),
+     (allow(ID_A, Action.SPEAK, INSTANCE), deny(ID_A, Action.SPEAK, S)),
      ask(ID_A, Action.SPEAK, R), _retiring(TREE, S), YES),
     ("direct on a retired primary unit matches nothing", (allow(ID_A, Action.DIRECT, U),),
      ask(ID_A, Action.SPEAK, direct_room(ID_A)), _retiring(TREE, U), NO),
-    ("a deny of direct on a retired workspace matches nothing",
-     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, W)),
-     ask(ID_A, Action.DIRECT, U), _retiring(TREE, W), YES),
-    ("a retired room is denied whatever the workspace allows",
-     (allow(ID_A, Action.SPEAK, W),), ask(ID_A, Action.SPEAK, R), _retiring(TREE, R), NO),
-    ("a never-registered room is denied whatever the workspace allows",
-     (allow(ID_A, Action.SPEAK, W), allow(ANYONE, Action.SPEAK, W)),
+    ("a deny of direct on a retired instance matches nothing",
+     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, INSTANCE)),
+     ask(ID_A, Action.DIRECT, U), _retiring(TREE, INSTANCE), YES),
+    ("a retired room is denied whatever the instance allows",
+     (allow(ID_A, Action.SPEAK, INSTANCE),), ask(ID_A, Action.SPEAK, R), _retiring(TREE, R), NO),
+    ("a never-registered room is denied whatever the instance allows",
+     (allow(ID_A, Action.SPEAK, INSTANCE), allow(ANYONE, Action.SPEAK, INSTANCE)),
      ask(ID_A, Action.SPEAK, NOWHERE), TREE, NO),
 ]
 
@@ -220,29 +224,33 @@ def _with(*resources: RegisteredResource, primary: ResourceAddress | None = U
 
 
 BROKEN = [
-    ("a room under a missing space, with a workspace deny",
-     (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W)), ask(ID_A, Action.SPEAK, R),
-     _with(RegisteredResource(W, None), RegisteredResource(R, S))),
+    ("a room under a missing space, with an instance deny",
+     (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, INSTANCE)), ask(ID_A, Action.SPEAK, R),
+     _with(RegisteredResource(INSTANCE, None), RegisteredResource(R, S))),
     ("a room under a missing space, with no deny", (allow(ID_A, Action.SPEAK, R),),
-     ask(ID_A, Action.SPEAK, R), _with(RegisteredResource(W, None), RegisteredResource(R, S))),
+     ask(ID_A, Action.SPEAK, R),
+     _with(RegisteredResource(INSTANCE, None), RegisteredResource(R, S))),
     ("a parent cycle between two spaces", (allow(ID_A, Action.SPEAK, S2),),
      ask(ID_A, Action.SPEAK, S1),
-     _with(RegisteredResource(W, None), RegisteredResource(S1, S2), RegisteredResource(S2, S1))),
+     _with(RegisteredResource(INSTANCE, None), RegisteredResource(S1, S2),
+           RegisteredResource(S2, S1))),
     ("a primary unit that is its own parent", (allow(ID_A, Action.DIRECT, U),),
-     ask(ID_A, Action.DIRECT, U), _with(RegisteredResource(W, None), RegisteredResource(U, U))),
+     ask(ID_A, Action.DIRECT, U),
+     _with(RegisteredResource(INSTANCE, None), RegisteredResource(U, U))),
     ("an orphan room", (allow(ID_A, Action.SPEAK, R),), ask(ID_A, Action.SPEAK, R),
-     _with(RegisteredResource(W, None), RegisteredResource(R, None))),
-    ("a workspace that has a parent", (allow(ID_A, Action.SPEAK, W),),
+     _with(RegisteredResource(INSTANCE, None), RegisteredResource(R, None))),
+    ("an instance that has a parent", (allow(ID_A, Action.SPEAK, INSTANCE),),
      ask(ID_A, Action.SPEAK, R),
-     _with(*(r for r in TREE.resources if r.address != W), RegisteredResource(W, W2),
-           RegisteredResource(W2, None))),
-    ("direct on a primary unit whose workspace is missing",
-     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, W)), ask(ID_A, Action.DIRECT, U),
-     _with(RegisteredResource(U, W))),
-    ("a direct room under a primary unit whose workspace is missing",
-     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, W)),
+     _with(*(r for r in TREE.resources if r.address != INSTANCE),
+           RegisteredResource(INSTANCE, ABOVE), RegisteredResource(ABOVE, None))),
+    ("direct on a primary unit whose instance is missing",
+     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, INSTANCE)),
+     ask(ID_A, Action.DIRECT, U),
+     _with(RegisteredResource(U, INSTANCE))),
+    ("a direct room under a primary unit whose instance is missing",
+     (allow(ID_A, Action.DIRECT, U), deny(ID_A, Action.DIRECT, INSTANCE)),
      ask(ID_A, Action.SPEAK, direct_room(ID_A)),
-     _with(RegisteredResource(U, W), RegisteredResource(direct_room(ID_A), U))),
+     _with(RegisteredResource(U, INSTANCE), RegisteredResource(direct_room(ID_A), U))),
 ]
 
 
@@ -280,14 +288,14 @@ def test_anyone_is_bounded() -> None:
     assert evaluate(ask(ID_A, Action.SPEAK, R),
                     (*everyone, deny(ID_B, Action.SPEAK, R)), TREE) is YES
     # Forms the validator refuses still give *anyone* nothing at evaluation.
-    ill_formed = (allow(ANYONE, Action.DIRECT, U), allow(ANYONE, Action.MANAGE_GRANTS, W))
+    ill_formed = (allow(ANYONE, Action.DIRECT, U), allow(ANYONE, Action.MANAGE_GRANTS, INSTANCE))
     assert evaluate(ask(ID_A, Action.DIRECT, U), ill_formed, TREE) is NO
     assert evaluate(ask(ID_A, Action.SPEAK, direct_room(ID_A)), ill_formed, TREE) is NO
     assert evaluate(ask(ID_A, Action.MANAGE_GRANTS, R), ill_formed, TREE) is NO
 
 
 def test_a_suspended_identity_is_refused_first() -> None:
-    held = (allow(ID_A, Action.SPEAK, W), allow(ANYONE, Action.SPEAK, W),
+    held = (allow(ID_A, Action.SPEAK, INSTANCE), allow(ANYONE, Action.SPEAK, INSTANCE),
             allow(ID_A, Action.DIRECT, U))
     for action, resource in ((Action.SPEAK, R), (Action.DIRECT, U),
                              (Action.SPEAK, direct_room(ID_A))):
@@ -303,7 +311,7 @@ def test_a_direct_room_is_sealed() -> None:
     own = direct_room(ID_A)
     direct = (allow(ID_A, Action.DIRECT, U),)
     tree_wide = tuple(
-        allow(i, a, level) for i in (ID_A, ID_B, ANYONE) for level in (W, U)
+        allow(i, a, level) for i in (ID_A, ID_B, ANYONE) for level in (INSTANCE, U)
         for a in (Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS,
                   Action.DELEGATE)
     )
@@ -316,11 +324,11 @@ def test_a_direct_room_is_sealed() -> None:
     for action in (Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE):
         assert evaluate(ask(ID_A, action, own), (*direct, *tree_wide), TREE) is NO
     assert evaluate(ask(ID_A, Action.SPEAK, own),
-                    (*direct, deny(ID_A, Action.DIRECT, W)), TREE) is NO
+                    (*direct, deny(ID_A, Action.DIRECT, INSTANCE)), TREE) is NO
     assert evaluate(ask(ID_A, Action.DIRECT, U),
-                    (*direct, deny(ID_A, Action.DIRECT, W)), TREE) is NO
+                    (*direct, deny(ID_A, Action.DIRECT, INSTANCE)), TREE) is NO
     assert evaluate(ask(ID_A, Action.SPEAK, own),
-                    (*direct, deny(ID_A, Action.SPEAK, W)), TREE) is YES
+                    (*direct, deny(ID_A, Action.SPEAK, INSTANCE)), TREE) is YES
     assert evaluate(ask(ID_A, Action.SPEAK, RU), direct, TREE) is NO
     assert evaluate(ask(ID_A, Action.DIRECT, U), (allow(ID_A, Action.SPEAK, U),), TREE) is NO
     under_affiliate = RegistryDescription(
@@ -335,9 +343,8 @@ def _allows(
     return {Statement(subject, a, resource, Effect.ALLOW) for a in actions}
 
 
-ADMIN_WORKSPACE = (Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS,
-                   Action.DELEGATE)
-TWO_WORKSPACES = RegistryDescription((*TREE.resources, RegisteredResource(W2, None)), TREE.primary)
+ADMIN_INSTANCE = (Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS,
+                  Action.DELEGATE)
 
 
 @pytest.mark.parametrize(
@@ -346,11 +353,10 @@ TWO_WORKSPACES = RegistryDescription((*TREE.resources, RegisteredResource(W2, No
         (RoomUser(ID_A, R), TREE, _allows(ID_A, R, Action.SPEAK, Action.VIEW)),
         (RoomUser(ANYONE, S), TREE, _allows(ANYONE, S, Action.SPEAK, Action.VIEW)),
         (PrivateConversationUser(ID_A), TREE, _allows(ID_A, U, Action.DIRECT)),
-        (Admin(ID_A), TWO_WORKSPACES,
-         _allows(ID_A, W, *ADMIN_WORKSPACE) | _allows(ID_A, W2, *ADMIN_WORKSPACE)
-         | _allows(ID_A, U, Action.DIRECT)),
+        (Admin(ID_A), TREE,
+         _allows(ID_A, INSTANCE, *ADMIN_INSTANCE) | _allows(ID_A, U, Action.DIRECT)),
         (PrivateConversationUser(ID_A), NO_PRIMARY, set()),
-        (Admin(ID_A), NO_PRIMARY, _allows(ID_A, W, *ADMIN_WORKSPACE)),
+        (Admin(ID_A), NO_PRIMARY, _allows(ID_A, INSTANCE, *ADMIN_INSTANCE)),
         (RoomUser(ID_A, S), NO_PRIMARY, _allows(ID_A, S, Action.SPEAK, Action.VIEW)),
     ],
 )
@@ -381,7 +387,7 @@ def test_exact_fit_round_trips_and_names_misfits() -> None:
     denied = deny(ID_B, Action.SPEAK, R)
     derived = Statement(ID_B, Action.VIEW, S, Effect.ALLOW, derived_from("roster-1"))
     partial_room = allow(ID_B, Action.SPEAK, S2)
-    partial_admin = allow(ID_B, Action.MANAGE_GRANTS, W)
+    partial_admin = allow(ID_B, Action.MANAGE_GRANTS, INSTANCE)
     extra = allow(ID_B, Action.SPEAK, U)
     fit = fit_role_listings(
         {*statements, denied, derived, partial_room, partial_admin, extra}, TREE)
@@ -407,8 +413,8 @@ def test_exact_fit_round_trips_and_names_misfits() -> None:
 
 
 def test_exact_fit_names_an_admin_without_private_conversation() -> None:
-    workspace_only = _allows(ID_A, W, *ADMIN_WORKSPACE)
-    fit = fit_role_listings(workspace_only, NO_PRIMARY)
+    instance_only = _allows(ID_A, INSTANCE, *ADMIN_INSTANCE)
+    fit = fit_role_listings(instance_only, NO_PRIMARY)
     assert fit.misfits == ()
     assert fit.listings == {Admin(ID_A)}
     assert fit.without_private_conversation == {Admin(ID_A)}

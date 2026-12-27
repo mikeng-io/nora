@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from nora.domain.access_contract import (
     ANYONE,
     ANYONE_ACTIONS,
+    INSTANCE_ACTIONS,
     Action,
     Effect,
     ResourceAddress,
@@ -28,12 +29,15 @@ def _check_statement(statement: Statement) -> bool:
         statement.effect is not Effect.ALLOW or statement.action not in ANYONE_ACTIONS
     ):
         return False
+    if (statement.action in INSTANCE_ACTIONS
+            and statement.resource.kind is not ResourceKind.INSTANCE):
+        return False
     if statement.action is Action.DIRECT:
         if statement.effect is Effect.ALLOW and statement.resource.kind is not ResourceKind.UNIT:
             return False
         if statement.effect is Effect.DENY and statement.resource.kind not in (
             ResourceKind.UNIT,
-            ResourceKind.WORKSPACE,
+            ResourceKind.INSTANCE,
         ):
             return False
     return True

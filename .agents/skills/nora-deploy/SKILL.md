@@ -106,7 +106,7 @@ creates a missing source as root.
 | edit | applies by | after the copy |
 |---|---|---|
 | `identity.toml` / `policy.toml`: rooms, admission, people, accounts, names, labels, tools, trust flags | in-process hot reload within three seconds | release the lock; read each consumer's `nora_config_reloads_total` `applied` outcome and `/health` config staleness (`stale` false with a non-null `disk_mtime`; a null `disk_mtime` proves nothing). `refused` keeps the last good file: fix or restore the copy |
-| workspace structure, a unit's workspace, which unit is primary (outcome `restart_required`, which refuses the whole file) | restart only | scoped reload request |
+| which units there are, which unit is primary (outcome `restart_required`, which refuses the whole file) | restart only | scoped reload request |
 | `config.toml`, `secret.toml`, `.env` | loaded once | scoped reload request |
 
 **Scoped reload request.** While still locked, write mode-0600

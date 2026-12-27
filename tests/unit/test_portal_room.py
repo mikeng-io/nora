@@ -21,6 +21,7 @@ from nora.computer.wire import _computer_scope_resolver
 from nora.documents.wire import shared_document_room
 from nora.domain.access_contract import (
     ANYONE,
+    INSTANCE_ACTIONS,
     MANAGEMENT_ACTIONS,
     Action,
     Effect,
@@ -42,7 +43,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
-from nora.domain.resource_registry import unit_address, workspace_address
+from nora.domain.resource_registry import INSTANCE, unit_address
 from nora.engagement.slot_keys import resolve_room
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -58,7 +59,6 @@ from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.statement_record import FakeStatementRecord
 
 PRIMARY = "generated-home"
-WORKSPACE = "generated-family"
 GROUP = "generated-group"
 ADA, BEN, ADMIN = "generated-ada", "generated-ben", "generated-admin"
 OLD = "generated-ada-before"
@@ -88,7 +88,7 @@ def write_policy(
 ) -> Policy:
     """`people`: Ada allowed direct and an admin; without it nothing makes a unit primary
     but `primary`."""
-    unit = f'[units.{PRIMARY}]\nworkspace = "{WORKSPACE}"\n'
+    unit = f'[units.{PRIMARY}]\n'
     if primary:
         unit += f'primary = true\ndirect_tools = ["{TOOL}"]\n'
     path = tmp_path / "policy.toml"
@@ -109,7 +109,7 @@ def managed_services(grants: Any = None) -> ManagedServices:
     bindings.aliases[OLD] = ADA
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", GROUP): (PRIMARY, False)},
-        units={PRIMARY: WORKSPACE}, workspaces={WORKSPACE}, primary_unit=PRIMARY,
+        units={PRIMARY}, primary_unit=PRIMARY,
     )
     return ManagedServices(
         bindings, FakeStatementRecord(), grants or FakeGrantStore(), topology,
@@ -174,7 +174,7 @@ async def grant(services: Any, *statements: Statement, release: tuple = ()) -> N
     assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
 
 
-UNIT_AT, WORKSPACE_AT = unit_address(PRIMARY), workspace_address(WORKSPACE)
+UNIT_AT = unit_address(PRIMARY)
 ADA_DIRECT = allow(ADA, Action.DIRECT, UNIT_AT)
 
 
@@ -191,19 +191,20 @@ MANAGED_CASES = (
     Case("the holder without direct", (), ADA, False),
     Case("the holder denied direct on the unit",
          (ADA_DIRECT, deny(ADA, Action.DIRECT, UNIT_AT)), ADA, False),
-    Case("the holder denied direct on the workspace",
-         (ADA_DIRECT, deny(ADA, Action.DIRECT, WORKSPACE_AT)), ADA, False),
+    Case("the holder denied direct on the instance",
+         (ADA_DIRECT, deny(ADA, Action.DIRECT, INSTANCE)), ADA, False),
     Case("another person allowed direct",
          (ADA_DIRECT, allow(BEN, Action.DIRECT, UNIT_AT)), BEN, False),
     Case("an admin of the unit",
-         (ADA_DIRECT, *(allow(BEN, action, UNIT_AT) for action in MANAGEMENT_ACTIONS)),
+         (ADA_DIRECT, *(allow(BEN, action, UNIT_AT)
+                       for action in MANAGEMENT_ACTIONS - INSTANCE_ACTIONS)),
          BEN, False),
     Case("one with view on the unit", (
         ADA_DIRECT, allow(BEN, Action.VIEW, UNIT_AT), allow(BEN, Action.SPEAK, UNIT_AT),
     ), BEN, False),
-    Case("one with view on the workspace", (
-        ADA_DIRECT, allow(BEN, Action.VIEW, WORKSPACE_AT),
-        allow(BEN, Action.SPEAK, WORKSPACE_AT),
+    Case("one with view on the instance", (
+        ADA_DIRECT, allow(BEN, Action.VIEW, INSTANCE),
+        allow(BEN, Action.SPEAK, INSTANCE),
     ), BEN, False),
     Case("nobody named, with anyone allowed on the unit", (
         ADA_DIRECT, allow(None, Action.VIEW, UNIT_AT), allow(None, Action.SPEAK, UNIT_AT),

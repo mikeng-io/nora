@@ -31,7 +31,7 @@ async def test_documents_list_is_unavailable_while_a_declared_space_cannot_be_li
     policy_path = tmp_path / "policy.toml"
     policy_path.write_text(
         'default = "deny"\n\n'
-        '[units.family]\nworkspace = "home"\nprimary = true\n\n'
+        '[units.family]\nprimary = true\n\n'
         '[[conversations]]\nplatform = "signal"\nid = "sig-declared"\n'
         'label = "Kitchen"\nunit = "family"\npersons = ["alice"]\n\n'
         '[[conversations]]\nplatform = "discord"\n'
