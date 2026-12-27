@@ -227,16 +227,19 @@ persons = ["{PRIVATE.id}"]
     authority = AuthorityService(
         FileBindingStore(Persons(by_person={}, index={})), records, grants, topology,
     )
+    listed = MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}  # a grant alone gives that one
     for workspace in ("home", "work"):
         for kind, actions in (
-            (ScopeKind.WORKSPACE, (*MANAGEMENT_ACTIONS, Action.SPEAK, Action.VIEW)),
-            (ScopeKind.UNIT, MANAGEMENT_ACTIONS),
+            (ScopeKind.WORKSPACE, (*listed, Action.SPEAK, Action.VIEW)),
+            (ScopeKind.UNIT, listed),
         ):
             for action in actions:
                 result = await authority.check(
                     scope=Scope(kind, workspace), person_id=ADMIN.id, permit=action,
                 )
                 assert result.verdict is CheckVerdict.ALLOWED
+            assert not (await authority.check(scope=Scope(kind, workspace), person_id=ADMIN.id,
+                                              permit=Action.MANAGE_ROOMS)).allowed
     assert (await authority.check(scope=PRIMARY, person_id=ADMIN.id, permit=Action.DIRECT)).allowed
     rooms = policy.rooms()
     assert any(room.discovered for room in rooms)

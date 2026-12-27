@@ -35,14 +35,23 @@ RESOURCE = sa.Table(
     sa.Column("kind", sa.Text, primary_key=True),
     sa.Column("key", sa.Text, primary_key=True),
     # waiting: added from outside, with no sign from inside yet. It counts as not registered.
+    # retired: its server's listing no longer shows the channel. removed: somebody took it away,
+    # and no listing brings it back.
     sa.Column("state", sa.Text, nullable=False, server_default="active"),
+    sa.Column("waiting_since", sa.DateTime(timezone=True)),
+    # Whoever added it: their account on its member list is a sign from inside.
+    sa.Column("waiting_for", sa.Text),
     # The last change of the resource or of anything that hangs on it.
     _operation("resource"),
     sa.CheckConstraint("kind IN ('instance', 'unit', 'space', 'room')", name="ck_resource_kind"),
     sa.CheckConstraint("key <> '' AND key = btrim(key)", name="ck_resource_key"),
-    sa.CheckConstraint("state IN ('active', 'waiting', 'retired')", name="ck_resource_state"),
+    sa.CheckConstraint("state IN ('active', 'waiting', 'retired', 'removed')",
+                       name="ck_resource_state"),
     sa.CheckConstraint("state <> 'waiting' OR kind IN ('space', 'room')",
                        name="ck_resource_waiting"),
+    sa.CheckConstraint(
+        "(state = 'waiting') = (waiting_since IS NOT NULL) "
+        "AND (state = 'waiting') = (waiting_for IS NOT NULL)", name="ck_resource_waits_for"),
     # The rows are read as having an instance or none, so no other state of it would be seen.
     sa.CheckConstraint("kind <> 'instance' OR state = 'active'", name="ck_resource_instance"),
     sa.Index("resource_one_instance", "kind", unique=True,

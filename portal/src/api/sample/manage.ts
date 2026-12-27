@@ -12,7 +12,7 @@ const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].ma
 
 const UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
 const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =>
-  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, ...p });
+  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, revision: null, label: null, server: null, own: null, waiting: null, removed: null, tool_servers: null, ...p });
 const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings => ({ ambient: true, tools, purpose: null, location_disclosure: false, home_room: false, proactive: false, voice: false, ...more });
 const channel = (name: string, more: Partial<Place> = {}): Place =>
   place({ id: `room-crag-${name}`, kind: "room", name: `#${name}`, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });

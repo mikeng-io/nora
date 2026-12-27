@@ -108,6 +108,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    RegistryOperations,
     SocialChoiceOperations,
     SqlStatementReads,
     app_sign_in,
@@ -606,6 +607,8 @@ def public_door(parts: DoorParts) -> web.Application:
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
+        # policy.toml holds the rooms, so each of these is refused with that word.
+        registry=RegistryOperations(services=managed, sessions=parts.sessions, record=None),
         social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer,
         sent_files=parts.uploads and parts.uploads.sent,

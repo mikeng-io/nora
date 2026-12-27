@@ -7,7 +7,7 @@ from collections.abc import Iterable
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.access_contract import (
     ANYONE,
@@ -47,6 +47,42 @@ def _told(resource: ResourceAddress, actions: Iterable[Action]) -> Change:
         "changes", "people", "statements", "subjects", resource=resource, actions=actions)
 
 
+async def write_statements(
+    conn: AsyncConnection, *, add: Iterable[Statement] = (), release: Iterable[Statement] = (),
+    narrow: Iterable[Subject] = (), operation_id: str,
+) -> None:
+    """`StatementRecord.change` inside the caller's transaction."""
+    changed: dict[ResourceAddress, set[Action]] = {}
+    of: set[Subject] = set()
+    for statement in release:
+        row = [ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
+               for column, value in _values(statement).items()]
+        # Named first, so that the history of the row keeps what took it back.
+        await conn.execute(
+            sa.update(ACCESS_STATEMENT).where(*row).values(operation_id=operation_id))
+        gone = await conn.execute(sa.delete(ACCESS_STATEMENT).where(*row))
+        if gone.rowcount:
+            of.add(statement.subject)
+            changed.setdefault(statement.resource, set()).add(statement.action)
+    for statement in add:
+        new = await conn.execute(
+            pg_insert(ACCESS_STATEMENT)
+            .values(**_values(statement), operation_id=operation_id)
+            .on_conflict_do_nothing(constraint="uq_access_statement"))
+        if new.rowcount:
+            of.add(statement.subject)
+            changed.setdefault(statement.resource, set()).add(statement.action)
+    for subject in of.intersection(narrow):
+        await conn.execute(
+            pg_insert(MANAGED_AUTHORITY_BLOCK)
+            .values(
+                subject_id=subject.id if isinstance(subject, Identity) else None,
+                operation_id=operation_id)
+            .on_conflict_do_nothing(constraint="uq_managed_authority_block_subject"))
+    for resource, actions in changed.items():
+        await publish(conn, _told(resource, actions))
+
+
 class SqlStatementRecord:
     """PostgreSQL `StatementRecord`; `FakeStatementRecord` is its contract-bound test double."""
 
@@ -76,37 +112,10 @@ class SqlStatementRecord:
         narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
-        changed: dict[ResourceAddress, set[Action]] = {}
-        of: set[Subject] = set()
         try:
             async with self._engine.begin() as conn:
-                for statement in release:
-                    row = [ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
-                           for column, value in _values(statement).items()]
-                    # Named first, so that the history of the row keeps what took it back.
-                    await conn.execute(
-                        sa.update(ACCESS_STATEMENT).where(*row).values(operation_id=operation_id))
-                    gone = await conn.execute(sa.delete(ACCESS_STATEMENT).where(*row))
-                    if gone.rowcount:
-                        of.add(statement.subject)
-                        changed.setdefault(statement.resource, set()).add(statement.action)
-                for statement in add:
-                    new = await conn.execute(
-                        pg_insert(ACCESS_STATEMENT)
-                        .values(**_values(statement), operation_id=operation_id)
-                        .on_conflict_do_nothing(constraint="uq_access_statement"))
-                    if new.rowcount:
-                        of.add(statement.subject)
-                        changed.setdefault(statement.resource, set()).add(statement.action)
-                for subject in of.intersection(narrow):
-                    await conn.execute(
-                        pg_insert(MANAGED_AUTHORITY_BLOCK)
-                        .values(
-                            subject_id=subject.id if isinstance(subject, Identity) else None,
-                            operation_id=operation_id)
-                        .on_conflict_do_nothing(constraint="uq_managed_authority_block_subject"))
-                for resource, actions in changed.items():
-                    await publish(conn, _told(resource, actions))
+                await write_statements(
+                    conn, add=add, release=release, narrow=narrow, operation_id=operation_id)
         except IntegrityError:
             return denied("invalid-statement")
         return complete()

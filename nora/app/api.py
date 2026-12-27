@@ -109,6 +109,8 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    RegistryOperations,
+    RegistryReads,
     ReplacedSessions,
     SessionAuthority,
     SocialChoiceOperations,
@@ -346,7 +348,7 @@ def public_routes(
     authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
     server_label: Callable[[str, str], str] | None = None,
-    unit_label: Callable[[str], str] = readable_key,
+    unit_label: Callable[[str], str] = readable_key, registry: RegistryReads | None = None,
     primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
@@ -450,7 +452,7 @@ def public_routes(
         server_label=server_label, unit_label=unit_label, statement_reads=statement_reads,
         statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
-        recognition=recognition, social=social, setup=setup, features=features,
+        recognition=recognition, social=social, setup=setup, features=features, registry=registry,
     )
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
@@ -575,7 +577,7 @@ def public_operations(
     people: DoorPeople | None = None,
     notifications: DeviceNotifications | None = None,
     links: PortalLinks | None = None,
-    grants: GrantOperations | None = None,
+    grants: GrantOperations | None = None, registry: RegistryOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
     places: DoorPlaces | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
@@ -599,6 +601,7 @@ def public_operations(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             looks=None if people is None else people.looks, links=links, grants=grants,
+            registry=registry,
             social=social, proofs=proofs,
             issuer=issuer,
         ))

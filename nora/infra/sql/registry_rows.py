@@ -7,9 +7,12 @@ from contextlib import asynccontextmanager
 from typing import Any, Literal, cast
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.access_contract import ResourceAddress, Statement
+from nora.domain.changes import management_notice
 from nora.domain.managed import OperationRecord
 from nora.domain.registry_rows import (
     AddressRow,
@@ -20,12 +23,16 @@ from nora.domain.registry_rows import (
     RoomRow,
     SpaceRow,
     UnitRow,
+    Waiting,
     keyed,
 )
 from nora.domain.resource_registry import ChannelObservation
+from nora.infra.sql.changes import publish
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK
+from nora.infra.sql.schema import REMINDERS
 from nora.infra.sql.schema_managed import (
     ACCESS_STATEMENT,
+    MANAGED_AUTHORITY_BLOCK,
     MANAGED_MEMBERSHIP,
     MANAGED_OPERATION,
     MANAGED_SCOPED_NAME,
@@ -40,6 +47,7 @@ from nora.infra.sql.schema_registry import (
     TOOL_PERMIT,
     UNIT,
 )
+from nora.infra.sql.statement_record import write_statements
 
 #: Parents first, so what a row points at is there before it.
 _TABLES = (RESOURCE, UNIT, SPACE, ROOM, PLATFORM_ADDRESS, TOOL_PERMIT)
@@ -142,6 +150,33 @@ class SqlRegistryTransaction:
             ).values(operation_id=operation.operation_id))
 
 
+    async def write_statements(
+        self, *, add: Collection[Statement] = (), release: Collection[Statement] = (),
+        operation_id: str,
+    ) -> None:
+        """Change statements together with the rows they stand on."""
+        await write_statements(self._conn, add=add, release=release, operation_id=operation_id)
+
+    async def block_everyone(self, operation_id: str) -> None:
+        """Leave every answer about access unavailable until a publish has the tree as it is now."""
+        await self._conn.execute(
+            pg_insert(MANAGED_AUTHORITY_BLOCK).values(subject_id=None, operation_id=operation_id)
+            .on_conflict_do_nothing(constraint="uq_managed_authority_block_subject"))
+
+    async def announce(self, places: Collection[ResourceAddress]) -> None:
+        """Tell whoever manages each of these places that it changed."""
+        for place in places:
+            await publish(self._conn, management_notice("resources", resource=place))
+
+    async def reminders_in(self, rooms: Collection[tuple[str, str]]) -> int:
+        """How many reminders are still to be given in these rooms, by platform and id."""
+        if not rooms:
+            return 0
+        return await self._conn.scalar(sa.select(sa.func.count()).select_from(REMINDERS).where(
+            REMINDERS.c.state == "pending",
+            sa.tuple_(REMINDERS.c.platform, REMINDERS.c.conversation_id).in_(sorted(rooms)))) or 0
+
+
 def _is(table: sa.Table, key: tuple[str, ...]) -> list[sa.ColumnElement[bool]]:
     return [column == value for column, value in zip(table.primary_key, key, strict=True)]
 
@@ -166,11 +201,13 @@ def _owner(table: str, row: dict[str, object]) -> tuple[str, str]:
 
 async def _rows(conn: AsyncConnection) -> RegistryRows:
     resources = (await conn.execute(sa.select(RESOURCE))).all()
-    states = {(row.kind, row.key): row.state for row in resources}
+    states = {(row.kind, row.key): {"state": row.state} | (
+        {"waiting": Waiting(row.waiting_since, row.waiting_for)} if row.state == "waiting" else {})
+        for row in resources}
 
     def of(found: sa.CursorResult[Any], *without: str) -> list[dict[str, Any]]:
         return [{name: value for name, value in row.items() if name not in without}
-                | ({"state": states[row["kind"], row["key"]]} if "kind" in row else {})
+                | (states[row["kind"], row["key"]] if "kind" in row else {})
                 for row in found.mappings()]
 
     units = of(await conn.execute(sa.select(UNIT)), "kind")

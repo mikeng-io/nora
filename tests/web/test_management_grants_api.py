@@ -83,7 +83,7 @@ async def test_a_grant_and_its_retraction_take_effect_read_back_and_say_what_sti
     payload = given["payload"]
     assert payload == {
         "id": op, "kind": "grant", "subject": "bob", "outcome": "complete", "reason": None,
-        "recorded_at": payload["recorded_at"], "still": None,
+        "recorded_at": payload["recorded_at"], "still": None, "effects": None,
         "link": None, "state": None, "code": None, "until": None, "proofs": None,
         "revision": await desk.revision("unitadmin", "bob", NORTH)}
     assert payload["recorded_at"] is not None
@@ -257,7 +257,7 @@ async def test_out_of_reach_not_theirs_to_change_and_not_there_are_one_answer(
         shown = {k: v for k, v in body["payload"].items()
                  if k not in ("id", "kind", "recorded_at")}
         assert shown == {"subject": "bob", "outcome": "denied", "reason": "not_allowed",
-                         "still": None, "revision": None,
+                         "still": None, "revision": None, "effects": None,
                          "link": None, "state": None, "code": None, "until": None,
                          "proofs": None}
     assert desk.world.statements.statements == before

@@ -425,7 +425,9 @@ def test_no_statement_stands_on_a_server_that_takes_no_new_channels():
     assert refusals(SMALL, [*known, on_it]) == refusals(closed, known) == []
     assert refusals(closed, [*known, on_it]) == [
         "a statement names space discord/1, which takes no new channels: "
-        "it would not count for the rooms in it"]
+        "it did not count so far, and would from now on"]
+    # Once it is registered, what stands on it counts for its rooms.
+    assert refusals(closed, [*known, on_it], standing=SMALL) == []
 
 
 def test_nobody_who_is_denied_private_chat_is_listed_for_it(file, rows):

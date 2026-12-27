@@ -187,7 +187,7 @@ def _p1() -> list[VerdictCase]:
 
 def _p2() -> list[VerdictCase]:
     g, who, cases = CaseGroup.PROOF_P2, ID_A, []
-    for action in (Action.SPEAK, Action.MANAGE_GRANTS):
+    for action in (Action.SPEAK, Action.MANAGE_GRANTS, Action.MANAGE_ROOMS):
         for level, name in _LEVELS:
             cases.append(VerdictCase(f"{action.value}: allow on {name} alone", g, TREE,
                                      ask(who, action, R), _YES, (allow(who, action, level),)))
@@ -283,6 +283,8 @@ def _role_listings() -> list[VerdictCase]:
                     ask(ID_A, Action.SPEAK, RU), _NO, listings=private_a),
         VerdictCase("an admin manages grants in every room", g, TREE,
                     ask(ID_A, Action.MANAGE_GRANTS, R3), _YES, listings=admin_a),
+        VerdictCase("an admin listing gives no manage_rooms", g, TREE,
+                    ask(ID_A, Action.MANAGE_ROOMS, R3), _NO, listings=admin_a),
         VerdictCase("an admin has direct", g, TREE,
                     ask(ID_A, Action.DIRECT, U), _YES, listings=admin_a),
         VerdictCase("an admin cannot speak in another identity's direct room", g, TREE,

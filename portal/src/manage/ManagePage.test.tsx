@@ -239,7 +239,7 @@ const says = (name: string, action: Action, more: Partial<StatementItem> = {}): 
 const both = (name: string, more: Partial<StatementItem> = {}) => (["view", "speak"] as const).map((action) => says(name, action, more));
 /** Nothing but these statements, by the place they stand on. */
 const only = (all: Record<string, StatementItem[]>) => (_: Statement[], at: string) => all[at] ?? [];
-const WORK: Place = { id: "place-work", kind: "workspace", name: "Home", parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null };
+const WORK: Place = { id: "place-work", kind: "workspace", name: "Home", parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, revision: null, label: null, server: null, own: null, waiting: null, removed: null, tool_servers: null };
 const under = (all: Place[]) => [...all.map((p) => (p.kind === "unit" ? { ...p, parent: WORK.id } : p)), WORK];
 /** What is drawn of the line through each room, from the stretches that each path has. */
 const line = (name: string) => {

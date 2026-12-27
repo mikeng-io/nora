@@ -42,12 +42,13 @@ class Action(Enum):
     DIRECT = "direct"
     MANAGE_MEMBERS = "manage_members"
     MANAGE_GRANTS = "manage_grants"
+    MANAGE_ROOMS = "manage_rooms"
     DELEGATE = "delegate"
 
 
 ACCESS_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT})
 MANAGEMENT_ACTIONS: frozenset[Action] = frozenset(
-    {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE}
+    {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.MANAGE_ROOMS, Action.DELEGATE}
 )
 #: The only actions *anyone* may be allowed, and never denied.
 ANYONE_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW})
@@ -385,6 +386,7 @@ class Admin:
 
 RoleListing = RoomUser | PrivateConversationUser | Admin
 
+#: Without `manage_rooms`: a file that lists its admins holds the rooms too, so it would do nothing.
 _ADMIN_WORKSPACE_ACTIONS: tuple[Action, ...] = (
     Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE,
 )

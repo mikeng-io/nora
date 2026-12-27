@@ -133,6 +133,7 @@ def test_opl_scope_relations_are_declared_on_every_scope():
         "grant_speak", "deny_speak", "grant_view", "deny_view",
         "grant_manage_members", "deny_manage_members",
         "grant_manage_grants", "deny_manage_grants",
+        "grant_manage_rooms", "deny_manage_rooms",
         "grant_delegate", "deny_delegate",
     )
     for scope in ("Workspace", "Unit", "Space", "Room"):
@@ -167,9 +168,9 @@ def test_opl_containment_edges_are_the_topology_direction():
 
 def test_opl_permit_inventory_matches_the_declared_model():
     """Every declared permit exists with the scope the design assigns it —
-    the five tree permits on every scope, plus `direct` on `Unit` only,
+    the six tree permits on every scope, plus `direct` on `Unit` only,
     each with its matching `blocked_` evaluator."""
-    permits = {"speak", "view", "manage_members", "manage_grants", "delegate"}
+    permits = {"speak", "view", "manage_members", "manage_grants", "manage_rooms", "delegate"}
     for scope in ("Room", "Space", "Workspace"):
         assert _permits_of(scope) == permits | {f"blocked_{p}" for p in permits}
     unit_permits = permits | {"direct"}
@@ -180,7 +181,8 @@ def test_opl_permit_inventory_matches_the_declared_model():
 def test_opl_deny_relations_are_per_permit_and_distinct_from_grants():
     for scope in ("Workspace", "Unit", "Space", "Room"):
         body = _opl_class_body(scope)
-        for permit in ("speak", "view", "manage_members", "manage_grants", "delegate"):
+        for permit in (
+                "speak", "view", "manage_members", "manage_grants", "manage_rooms", "delegate"):
             assert f"!this.permits.blocked_{permit}(ctx)" in body
             assert f"this.related.deny_{permit}.includes(ctx.subject)" in body
             assert f"this.related.grant_{permit}.includes(ctx.subject)" in body

@@ -247,6 +247,7 @@ class PolicyRegistry:
         music_rooms: Mapping[tuple[str, str], Conversation],
         channels: ChannelDirectory | None, discovery: DiscoveredRooms | None,
         primary: str | None, direct_tools: frozenset[str] = frozenset(),
+        given_spaces: Mapping[tuple[str, str], Conversation] | None = None,
     ) -> None:
         self._declared = tuple(room for room in conversations if not room.guild)
         self._ids = declared_ids
@@ -257,6 +258,8 @@ class PolicyRegistry:
         self._spaces = spaces or {
             (space.platform, space.guild): space for space in conversations if space.guild
         }
+        #: Servers whose only rooms are those with an entry: a parent, and nothing is discovered.
+        self._given = given_spaces or {}
         self._channels = channels
         self._discovery = discovery if discovery is not None else DiscoveredRooms()
         self._units_declared = units_declared
@@ -281,7 +284,7 @@ class PolicyRegistry:
             address = unit_address(unit)
             parent = workspace_address(workspace_id)
             self._resources[address] = RegisteredResource(address, parent)
-        for (platform, guild_id), space in self._spaces.items():
+        for (platform, guild_id), space in (*self._spaces.items(), *self._given.items()):
             address = space_address(platform, guild_id)
             self._resources[address] = RegisteredResource(
                 address, unit_address(space.unit),
@@ -291,7 +294,8 @@ class PolicyRegistry:
             address = room_address(room.platform, primary_id)
             parent = self._room_parent(room)
             self._resources[address] = RegisteredResource(address, parent)
-        self._names = {(room.unit, fold_room_name(room.label)) for room in conversations}
+        self._names = {(room.unit, fold_room_name(room.label))
+                       for room in (*conversations, *self._given.values())}
         self._network_names = {name.casefold() for name in PLATFORM_NAMES.values()}
         self._discovery_complete = not self._spaces
         self._discovery_failures = 0
@@ -301,7 +305,8 @@ class PolicyRegistry:
     def _room_parent(self, room: Conversation) -> ResourceAddress:
         for cid in room.ids:
             guild_id, separator, _ = cid.partition("/")
-            if separator and (room.platform, guild_id) in self._spaces:
+            if separator and ((room.platform, guild_id) in self._spaces
+                              or (room.platform, guild_id) in self._given):
                 return space_address(room.platform, guild_id)
         return unit_address(room.unit)
 
@@ -430,7 +435,7 @@ class PolicyRegistry:
             platform, _, rest = (unquote(part) for part in held.address.key.partition("/"))
             entry: Conversation | None = None
             if held.address.kind is ResourceKind.SPACE:
-                entry = self._spaces.get((platform, rest))
+                entry = self._spaces.get((platform, rest)) or self._given.get((platform, rest))
             elif held.address.kind is ResourceKind.GROUP_ROOM:
                 entry = rooms.get((platform, rest))
             declared.append((held, entry))
@@ -582,8 +587,13 @@ class PolicyRegistry:
         )
 
     def space_unit(self, platform: str, guild_id: str) -> str | None:
-        space = self._spaces.get((platform, guild_id))
+        where = platform, guild_id
+        space = self._spaces.get(where) or self._given.get(where)
         return space.unit if space is not None else None
+
+    def given_spaces(self) -> frozenset[tuple[str, str]]:
+        """The servers that take no new channel, as `(platform, guild_id)`; none of `spaces`."""
+        return frozenset(self._given)
 
     def address_of(self, scope: Scope) -> ResourceAddress | None:
         """Convert `scope` to its one canonical `ResourceAddress`, or `None` when unknown.

@@ -370,6 +370,8 @@ class FileTopologySource(TopologySource):
             Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
             for platform, guild_id, _ in self._policy.registry.spaces()
         }
+        out |= {Scope(ScopeKind.SPACE, room_scope_id(*server))
+                for server in self._policy.registry.given_spaces()}
         for convo in rooms:
             out |= {
                 Scope(ScopeKind.ROOM, room_scope_id(convo.platform, cid))

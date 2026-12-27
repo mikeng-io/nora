@@ -11,6 +11,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, TypeVar
 
@@ -41,8 +42,15 @@ from nora.domain.api import (
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.resource_registry import readable_key
+from nora.people.adapters.registry_api import (
+    ServerSettingsItem,
+    ToolServerItem,
+    WaitingItem,
+    managed_fields,
+)
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reach import (
+    Reach,
     ReachedResource,
     ShownStatement,
     address_parts,
@@ -58,6 +66,7 @@ from nora.people.app.management_subjects import (
     SubjectsFilter,
     list_subjects,
 )
+from nora.people.app.registry_reads import Managed, RegistryReads
 from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import CollectionRoute, PersonRef
 
@@ -70,7 +79,9 @@ _RESOURCES_SOURCE = "people.resources"
 _STATEMENTS_SOURCE = "people.statements"
 _DISCOVERY_SOURCE = "people.discovery"
 _SUBJECTS_SOURCE = "people.subjects"
-_ActionName = Literal["speak", "view", "direct", "manage_members", "manage_grants", "delegate"]
+_ActionName = Literal[
+    "speak", "view", "direct", "manage_members", "manage_grants", "manage_rooms", "delegate",
+]
 _EffectName = Literal["allow", "deny"]
 def _storable(value: str) -> str:
     if "\x00" in value:
@@ -109,7 +120,7 @@ class ResourceItem(BaseModel):
     kind: Literal["workspace", "unit", "space", "room"]
     name: str | None = None
     parent: str | None
-    actions: list[Literal["delegate", "manage_grants", "manage_members"]]
+    actions: list[Literal["delegate", "manage_grants", "manage_members", "manage_rooms"]]
     platform: str | None = None
     origin: Literal["declared", "discovered"]
     retired: bool
@@ -118,6 +129,21 @@ class ResourceItem(BaseModel):
     #: A unit only: whether it is the primary unit, the one place `direct` is decided.
     primary: bool | None = None
     settings: RoomSettingsItem | None = None
+    #: What follows is told only to whoever may manage rooms on it, and where Nora can change it.
+    revision: str | None = Field(default=None, description=(
+        "Another one for each change of it, which every operation names back. Missing: it can't be "
+        "changed here, for the host's file holds the rooms or `manage_rooms` is not theirs there."))
+    label: str | None = Field(default=None, description=(
+        "What Nora calls it where somebody chose that, and of a unit its name."))
+    server: ServerSettingsItem | None = None
+    own: list[Literal["ambient", "location_disclosure", "tools"]] | None = Field(
+        default=None, description=(
+            "Of a room of a server: which of its `settings` are its own. The rest follow it."))
+    waiting: WaitingItem | None = None
+    removed: bool | None = Field(default=None, description=(
+        "Somebody took it away. It is `retired`, and `restore_resource` brings it back."))
+    tool_servers: list[ToolServerItem] | None = Field(default=None, description=(
+        "The tool servers there are to choose from; of the instance alone."))
 
     @model_serializer(mode="wrap")
     def _omit_missing(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -182,7 +208,7 @@ class SubjectsQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     within: _Id
-    action: list[_ActionName] = Field(default_factory=list, max_length=6)
+    action: list[_ActionName] = Field(default_factory=list, max_length=7)
     person: _Id | None = None
 
 
@@ -232,12 +258,14 @@ def _shown_name(
 
 def _project_resource(
     item: ReachedResource, room_label: RoomLabel | None = None,
-    server_label: RoomLabel | None = None, unit_label: UnitLabel = readable_key,
+    server_label: RoomLabel | None = None,
+    unit_label: UnitLabel = readable_key, told: Managed | None = None,
 ) -> ResourceItem:
     settings = item.settings
     return ResourceItem.model_validate({
         "id": item.id, "kind": item.kind, "parent": item.parent,
-        "name": _shown_name(item, room_label, server_label, unit_label),
+        "name": (told.label if told is not None and told.removed and item.kind == "unit"
+                 else _shown_name(item, room_label, server_label, unit_label)),
         "actions": sorted(action.value for action in item.actions),
         "platform": item.platform, "retired": item.retired,
         "origin": "discovered" if item.discovered else "declared",
@@ -250,6 +278,7 @@ def _project_resource(
             location_disclosure=settings.location, home_room=settings.home_room,
             proactive=settings.proactive, voice=settings.voice,
         ),
+        **managed_fields(told),
     })
 
 
@@ -339,37 +368,44 @@ def _page(
 def resources_route(
     *, topology: TopologySource, authority: AuthorityService,
     room_label: RoomLabel | None = None, server_label: RoomLabel | None = None,
-    unit_label: UnitLabel = readable_key,
+    unit_label: UnitLabel = readable_key, registry: RegistryReads | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> CollectionRoute[ResourceItem]:
-    """Declare the `management` `resources` collection and its one-item read."""
-
-    async def _reach(request: ReadRequest) -> tuple[datetime, Any]:
+    """Declare the `management` `resources` collection and its one-item read. `registry` tells
+    whoever may manage rooms how each is set, what waits and what was taken away."""
+    async def _reach(
+        request: ReadRequest,
+    ) -> tuple[datetime, Reach | None, Mapping[str, Managed]]:
         observed_at = clock()
+        told: Mapping[str, Managed] = {}
         try:
             outcome, reach = await read_reach(
                 request.caller, topology=topology, authority=authority)
+            if reach is not None and registry is not None:
+                beside, told = await registry.told(request.caller, reach)
+                reach = replace(reach, resources=tuple(sorted(
+                    (*reach.resources, *beside), key=lambda item: item.id)))
             if reach is not None and not await still_held(reach, authority=authority):
-                return observed_at, None
+                return observed_at, None, {}
         except Exception as exc:  # noqa: BLE001 — fail closed without logging resource keys
             log.error("resources read unavailable: %s", type(exc).__name__)
-            return observed_at, None
-        return observed_at, reach if outcome.status is OutcomeStatus.COMPLETE else None
+            return observed_at, None, {}
+        return observed_at, reach if outcome.status is OutcomeStatus.COMPLETE else None, told
 
     async def _list(request: ReadRequest) -> Read[Page[ResourceItem]]:
-        observed_at, reach = await _reach(request)
+        observed_at, reach, told = await _reach(request)
         if reach is None:
             return _unavailable(_RESOURCES_SOURCE, observed_at)
         if not reach.resources:
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
-        items = [_project_resource(item, room_label, server_label, unit_label)
+        items = [_project_resource(item, room_label, server_label, unit_label, told.get(item.id))
                  for item in reach.resources]
         page = _page(items, [item.id for item in items], request, "id", {},
                      partial=reach.partial)
         return _ok(_RESOURCES_SOURCE, observed_at, page, partial=reach.partial)
 
     async def _get(request: ReadRequest) -> Read[ResourceItem]:
-        observed_at, reach = await _reach(request)
+        observed_at, reach, told = await _reach(request)
         if reach is None:
             return _unavailable(_RESOURCES_SOURCE, observed_at)
         found = reach.find(request.item_id or "")
@@ -377,7 +413,7 @@ def resources_route(
             return _nothing_found(_RESOURCES_SOURCE, observed_at)
         return _ok(
             _RESOURCES_SOURCE, observed_at,
-            _project_resource(found, room_label, server_label, unit_label),
+            _project_resource(found, room_label, server_label, unit_label, told.get(found.id)),
             partial=not found.listed)
 
     return CollectionRoute(

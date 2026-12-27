@@ -203,7 +203,8 @@ ACCESS_STATEMENT = sa.Table(
         postgresql_nulls_not_distinct=True,
     ),
     sa.CheckConstraint(
-        "action IN ('speak','view','direct','manage_members','manage_grants','delegate')",
+        "action IN ('speak','view','direct','manage_members','manage_grants','manage_rooms',"
+        "'delegate')",
         name="ck_access_statement_action"),
     sa.CheckConstraint(
         "resource_kind IN ('workspace','unit','space','group_room')",

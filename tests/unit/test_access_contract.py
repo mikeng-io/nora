@@ -84,7 +84,7 @@ def test_the_vocabulary_is_closed() -> None:
     assert {k.value for k in ResourceKind} == {
         "workspace", "unit", "space", "group_room", "direct_room"}
     assert {a.value for a in Action} == {
-        "speak", "view", "direct", "manage_members", "manage_grants", "delegate"}
+        "speak", "view", "direct", "manage_members", "manage_grants", "manage_rooms", "delegate"}
     assert {e.value for e in Effect} == {"allow", "deny"}
     assert list(Anyone) == [ANYONE]
     assert {s.value for s in SourceKind} == {"authored", "derived"}

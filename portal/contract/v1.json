@@ -530,6 +530,7 @@
        "direct",
        "manage_members",
        "manage_grants",
+       "manage_rooms",
        "delegate"
       ],
       "title": "Action",
@@ -951,17 +952,24 @@
           "management.acknowledge_recognition",
           "management.add_notified_device",
           "management.add_proof",
+          "management.add_room",
+          "management.add_space",
+          "management.add_unit",
           "management.approve_link",
+          "management.change_resource",
           "management.end_session",
           "management.grant",
           "management.link",
           "management.link_code",
+          "management.move_resource",
           "management.profile",
           "management.refuse_link",
           "management.relink",
           "management.remove_notified_device",
           "management.remove_proof",
+          "management.remove_resource",
           "management.renew_notified_device",
+          "management.restore_resource",
           "management.retract",
           "management.turn_off_feature",
           "management.turn_off_recognition",
@@ -1757,6 +1765,71 @@
      "until"
     ],
     "title": "DraftItem",
+    "type": "object"
+   },
+   "EffectsItem": {
+    "description": "What a change does besides. It is told before the change is made, and again with it.",
+    "properties": {
+     "anyone_loses": {
+      "description": "What anyone at all may do there now, and no longer.",
+      "items": {
+       "enum": [
+        "speak",
+        "view"
+       ],
+       "type": "string"
+      },
+      "title": "Anyone Loses",
+      "type": "array"
+     },
+     "history_stays": {
+      "description": "Whether what was said there stays with the unit it leaves.",
+      "title": "History Stays",
+      "type": "boolean"
+     },
+     "home_room": {
+      "description": "Whether the unit it leaves has no home room afterwards.",
+      "title": "Home Room",
+      "type": "boolean"
+     },
+     "listed_people_lose": {
+      "description": "How many people lose what a member list gave them there.",
+      "title": "Listed People Lose",
+      "type": "integer"
+     },
+     "new_people": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "People who are new to the unit and come in with it. Null: nobody can tell how many.",
+      "title": "New People"
+     },
+     "reminders": {
+      "description": "Reminders that were still to be given there.",
+      "title": "Reminders",
+      "type": "integer"
+     },
+     "room_count": {
+      "description": "The rooms of the server that go with it.",
+      "title": "Room Count",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "new_people",
+     "anyone_loses",
+     "listed_people_lose",
+     "reminders",
+     "home_room",
+     "room_count",
+     "history_stays"
+    ],
+    "title": "EffectsItem",
     "type": "object"
    },
    "ExportBlobRef": {
@@ -3484,6 +3557,17 @@
       "description": "`link_code`: the code, also when the operation is sent again. None once it lapsed or was used, and none when the operation is read back.",
       "title": "Code"
      },
+     "effects": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/EffectsItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -3505,7 +3589,14 @@
        "add_proof",
        "remove_proof",
        "grant",
-       "retract"
+       "retract",
+       "add_unit",
+       "add_room",
+       "add_space",
+       "change_resource",
+       "move_resource",
+       "remove_resource",
+       "restore_resource"
       ],
       "title": "Kind",
       "type": "string"
@@ -3578,7 +3669,25 @@
          "subject_without_second_factor",
          "last_administrator",
          "own_last_management_action",
-         "subject_proofs_unconfirmed"
+         "subject_proofs_unconfirmed",
+         "at_host",
+         "unconfirmed",
+         "already_registered",
+         "no_such_place",
+         "no_such_unit",
+         "name_taken",
+         "names_a_network",
+         "no_name",
+         "not_empty",
+         "primary",
+         "other_unit",
+         "with_its_server",
+         "loses_denial",
+         "opens_history",
+         "not_a_setting",
+         "waiting",
+         "not_removed",
+         "not_possible"
         ],
         "type": "string"
        },
@@ -3641,6 +3750,7 @@
           "direct",
           "manage_members",
           "manage_grants",
+          "manage_rooms",
           "delegate"
          ],
          "type": "string"
@@ -7594,6 +7704,7 @@
        "direct",
        "manage_members",
        "manage_grants",
+       "manage_rooms",
        "delegate"
       ],
       "title": "Action",
@@ -8258,7 +8369,8 @@
        "enum": [
         "delegate",
         "manage_grants",
-        "manage_members"
+        "manage_members",
+        "manage_rooms"
        ],
        "type": "string"
       },
@@ -8278,6 +8390,19 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What Nora calls it where somebody chose that, and of a unit its name.",
+      "title": "Label"
      },
      "listing": {
       "anyOf": [
@@ -8315,6 +8440,27 @@
       "title": "Origin",
       "type": "string"
      },
+     "own": {
+      "anyOf": [
+       {
+        "items": {
+         "enum": [
+          "ambient",
+          "location_disclosure",
+          "tools"
+         ],
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a room of a server: which of its `settings` are its own. The rest follow it.",
+      "title": "Own"
+     },
      "parent": {
       "anyOf": [
        {
@@ -8350,14 +8496,78 @@
       "default": null,
       "title": "Primary"
      },
+     "removed": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Somebody took it away. It is `retired`, and `restore_resource` brings it back.",
+      "title": "Removed"
+     },
      "retired": {
       "title": "Retired",
       "type": "boolean"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Another one for each change of it, which every operation names back. Missing: it can't be changed here, for the host's file holds the rooms or `manage_rooms` is not theirs there.",
+      "title": "Revision"
+     },
+     "server": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ServerSettingsItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
      },
      "settings": {
       "anyOf": [
        {
         "$ref": "#/components/schemas/RoomSettingsItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "tool_servers": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ToolServerItem"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The tool servers there are to choose from; of the instance alone.",
+      "title": "Tool Servers"
+     },
+     "waiting": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/WaitingItem"
        },
        {
         "type": "null"
@@ -8375,6 +8585,140 @@
      "retired"
     ],
     "title": "ResourceItem",
+    "type": "object"
+   },
+   "ResourceSettings": {
+    "additionalProperties": false,
+    "description": "Only what is named is changed. Null sets a name or a purpose back to none, and a setting of a\nroom back to what its server has.",
+    "properties": {
+     "ambient": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Ambient"
+     },
+     "home_room": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The one room she acts from for its unit: the one before stops being it. Needs `manage_rooms` on what the room lies in, as `voice` does.",
+      "title": "Home Room"
+     },
+     "location_disclosure": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Needs `manage_rooms` on the instance.",
+      "title": "Location Disclosure"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What Nora calls it, its own within the unit; of a unit, its name.",
+      "title": "Name"
+     },
+     "proactive": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Proactive"
+     },
+     "purpose": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Purpose"
+     },
+     "takes_new_channels": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a server: whether a channel that appears becomes a room. Off, it keeps those it has.",
+      "title": "Takes New Channels"
+     },
+     "tools": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 64,
+         "minLength": 1,
+         "type": "string"
+        },
+        "maxItems": 100,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The tool servers it may use, of those the instance has. Needs `manage_rooms` on the instance.",
+      "title": "Tools"
+     },
+     "voice": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "The one room of its server that hears its voice channels.",
+      "title": "Voice"
+     }
+    },
+    "title": "ResourceSettings",
     "type": "object"
    },
    "RideGuessed": {
@@ -8649,6 +8993,38 @@
     "title": "SentWith",
     "type": "object"
    },
+   "ServerSettingsItem": {
+    "description": "What the rooms of a server have unless they have their own.",
+    "properties": {
+     "ambient": {
+      "title": "Ambient",
+      "type": "boolean"
+     },
+     "location_disclosure": {
+      "title": "Location Disclosure",
+      "type": "boolean"
+     },
+     "takes_new_channels": {
+      "title": "Takes New Channels",
+      "type": "boolean"
+     },
+     "tools": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     }
+    },
+    "required": [
+     "takes_new_channels",
+     "ambient",
+     "location_disclosure",
+     "tools"
+    ],
+    "title": "ServerSettingsItem",
+    "type": "object"
+   },
    "SessionItem": {
     "description": "One active session belonging to the asking person: no device detail, address or token.",
     "properties": {
@@ -8881,6 +9257,7 @@
        "direct",
        "manage_members",
        "manage_grants",
+       "manage_rooms",
        "delegate"
       ],
       "title": "Action",
@@ -10711,6 +11088,24 @@
     "title": "TimeWith",
     "type": "object"
    },
+   "ToolServerItem": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "ToolServerItem",
+    "type": "object"
+   },
    "Trip": {
     "additionalProperties": false,
     "description": "One trip between two stays, whole even where it passes the end of the window.",
@@ -10946,6 +11341,31 @@
      "voice_seconds"
     ],
     "title": "Uploads",
+    "type": "object"
+   },
+   "WaitingItem": {
+    "description": "Since when it waits for a sign from inside, and who added it.",
+    "properties": {
+     "by": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "member_list": {
+      "description": "Whether its platform's member list can give the sign, by showing an account of whoever added it. Without one, somebody who manages rooms there says so in the room.",
+      "title": "Member List",
+      "type": "boolean"
+     },
+     "since": {
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     }
+    },
+    "required": [
+     "since",
+     "by",
+     "member_list"
+    ],
+    "title": "WaitingItem",
     "type": "object"
    },
    "access_changes.list": {
@@ -14013,6 +14433,180 @@
     "title": "AddProofOperation",
     "type": "object"
    },
+   "management_operations.add_room": {
+    "additionalProperties": false,
+    "description": "Adds a room by its platform's id. It waits for a sign from inside, and until then nothing is\nrecorded or answered there; a channel of a server that is registered does not wait. One that was\ntaken away from this unit comes back with it, as `restore_resource` brings it.",
+    "properties": {
+     "confirmed": {
+      "default": false,
+      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "add_room",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What Nora calls it. Null: as its platform does.",
+      "title": "Name"
+     },
+     "native_id": {
+      "description": "The platform's own id of the group, of a Discord channel as `server/channel`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Native Id",
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "signal",
+       "discord",
+       "whatsapp",
+       "instagram",
+       "telegram"
+      ],
+      "title": "Platform",
+      "type": "string"
+     },
+     "unit": {
+      "description": "The unit it is added to, by its id.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "platform",
+     "native_id",
+     "unit",
+     "kind"
+    ],
+    "title": "AddRoomOperation",
+    "type": "object"
+   },
+   "management_operations.add_space": {
+    "additionalProperties": false,
+    "description": "Adds a server, which takes only the channels it is given until it is told otherwise; needs\n`manage_rooms` on the instance.",
+    "properties": {
+     "confirmed": {
+      "default": false,
+      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "add_space",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 100,
+        "minLength": 1,
+        "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What Nora calls it. Null: as its platform does.",
+      "title": "Name"
+     },
+     "native_id": {
+      "description": "The platform's own id of the group, of a Discord channel as `server/channel`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Native Id",
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "signal",
+       "discord",
+       "whatsapp",
+       "instagram",
+       "telegram"
+      ],
+      "title": "Platform",
+      "type": "string"
+     },
+     "unit": {
+      "description": "The unit it is added to, by its id.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "platform",
+     "native_id",
+     "unit",
+     "kind"
+    ],
+    "title": "AddSpaceOperation",
+    "type": "object"
+   },
+   "management_operations.add_unit": {
+    "additionalProperties": false,
+    "description": "Adds a group of people; needs `manage_rooms` on the instance. The first is the primary one,\nand whoever makes it may talk with Nora there and in private if they may manage grants.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "add_unit",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "name"
+    ],
+    "title": "AddUnitOperation",
+    "type": "object"
+   },
    "management_operations.approve_link": {
     "additionalProperties": false,
     "description": "Typed request body for `approve_link`: the asking person's own side.",
@@ -14047,6 +14641,48 @@
      "kind"
     ],
     "title": "ApproveLinkOperation",
+    "type": "object"
+   },
+   "management_operations.change_resource": {
+    "additionalProperties": false,
+    "description": "Changes how a group, a server or a room is set.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "change_resource",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that `resources` showed. Another one there now refuses the change as `stale_revision`, with the current one.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "set": {
+      "$ref": "#/components/schemas/ResourceSettings"
+     },
+     "subject": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "revision",
+     "kind",
+     "set"
+    ],
+    "title": "ChangeResourceOperation",
     "type": "object"
    },
    "management_operations.end_session": {
@@ -14090,11 +14726,12 @@
         "direct",
         "manage_members",
         "manage_grants",
+        "manage_rooms",
         "delegate"
        ],
        "type": "string"
       },
-      "maxItems": 3,
+      "maxItems": 4,
       "minItems": 1,
       "title": "Actions",
       "type": "array"
@@ -14233,6 +14870,57 @@
      "kind"
     ],
     "title": "LinkCodeOperation",
+    "type": "object"
+   },
+   "management_operations.move_resource": {
+    "additionalProperties": false,
+    "description": "Puts a room, or a server with its rooms, into another unit; needs `manage_rooms` on the\ninstance. What was said stays with the unit it leaves. Refused as `loses_denial` where a denial\nof it would end, and as `opens_history` where it shows somebody what they could not see.",
+    "properties": {
+     "confirmed": {
+      "default": false,
+      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "move_resource",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that `resources` showed. Another one there now refuses the change as `stale_revision`, with the current one.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "revision",
+     "kind",
+     "unit"
+    ],
+    "title": "MoveResourceOperation",
     "type": "object"
    },
    "management_operations.profile": {
@@ -14392,6 +15080,94 @@
     "title": "RemoveProofOperation",
     "type": "object"
    },
+   "management_operations.remove_resource": {
+    "additionalProperties": false,
+    "description": "Takes away a room, a server or an empty unit: nothing more is recorded or answered there, its\nhistory stays, and it comes back only when somebody asks. What anyone may do there ends;\nevery other statement stays and applies to nothing. The primary unit is never taken away.",
+    "properties": {
+     "confirmed": {
+      "default": false,
+      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "remove_resource",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that `resources` showed. Another one there now refuses the change as `stale_revision`, with the current one.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "revision",
+     "kind"
+    ],
+    "title": "RemoveResourceOperation",
+    "type": "object"
+   },
+   "management_operations.restore_resource": {
+    "additionalProperties": false,
+    "description": "Brings back what was taken away, in the unit that had it. A room or a server is closed and\nwaits for a sign from inside as if it were new; what a member list gave there ends.",
+    "properties": {
+     "confirmed": {
+      "default": false,
+      "description": "Says again that it is meant, once `unconfirmed` told its `effects`. The same `id` is sent.",
+      "title": "Confirmed",
+      "type": "boolean"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "restore_resource",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "description": "The `revision` that `resources` showed. Another one there now refuses the change as `stale_revision`, with the current one.",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "description": "A resource id, as `resources` gives it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "revision",
+     "kind"
+    ],
+    "title": "RestoreResourceOperation",
+    "type": "object"
+   },
    "management_operations.result": {
     "properties": {
      "from": {
@@ -14471,11 +15247,12 @@
         "direct",
         "manage_members",
         "manage_grants",
+        "manage_rooms",
         "delegate"
        ],
        "type": "string"
       },
-      "maxItems": 3,
+      "maxItems": 4,
       "minItems": 1,
       "title": "Actions",
       "type": "array"
@@ -18279,11 +19056,12 @@
         "direct",
         "manage_members",
         "manage_grants",
+        "manage_rooms",
         "delegate"
        ],
        "type": "string"
       },
-      "maxItems": 6,
+      "maxItems": 7,
       "title": "Action",
       "type": "array"
      },
@@ -24473,17 +25251,24 @@
           "acknowledge_recognition": "#/components/schemas/management_operations.acknowledge_recognition",
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "add_proof": "#/components/schemas/management_operations.add_proof",
+          "add_room": "#/components/schemas/management_operations.add_room",
+          "add_space": "#/components/schemas/management_operations.add_space",
+          "add_unit": "#/components/schemas/management_operations.add_unit",
           "approve_link": "#/components/schemas/management_operations.approve_link",
+          "change_resource": "#/components/schemas/management_operations.change_resource",
           "end_session": "#/components/schemas/management_operations.end_session",
           "grant": "#/components/schemas/management_operations.grant",
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
+          "move_resource": "#/components/schemas/management_operations.move_resource",
           "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
           "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
+          "remove_resource": "#/components/schemas/management_operations.remove_resource",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
+          "restore_resource": "#/components/schemas/management_operations.restore_resource",
           "retract": "#/components/schemas/management_operations.retract",
           "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
           "turn_off_recognition": "#/components/schemas/management_operations.turn_off_recognition",
@@ -24543,6 +25328,27 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.retract"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.add_unit"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.add_room"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.add_space"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.change_resource"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.move_resource"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.remove_resource"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.restore_resource"
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.add_notified_device"
@@ -24729,6 +25535,13 @@
      "remove_proof",
      "grant",
      "retract",
+     "add_unit",
+     "add_room",
+     "add_space",
+     "change_resource",
+     "move_resource",
+     "remove_resource",
+     "restore_resource",
      "add_notified_device",
      "relink",
      "turn_on_feature",
@@ -24753,6 +25566,13 @@
      "remove_proof",
      "grant",
      "retract",
+     "add_unit",
+     "add_room",
+     "add_space",
+     "change_resource",
+     "move_resource",
+     "remove_resource",
+     "restore_resource",
      "add_notified_device",
      "renew_notified_device",
      "remove_notified_device",
@@ -26262,11 +27082,12 @@
          "direct",
          "manage_members",
          "manage_grants",
+         "manage_rooms",
          "delegate"
         ],
         "type": "string"
        },
-       "maxItems": 6,
+       "maxItems": 7,
        "title": "Action",
        "type": "array"
       }

@@ -6,11 +6,15 @@ from __future__ import annotations
 from collections.abc import Collection
 from contextlib import AbstractAsyncContextManager
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Literal, Protocol
 
+from nora.domain.access_contract import ResourceAddress, Statement
 from nora.domain.managed import OperationRecord
 
-State = Literal["active", "waiting", "retired"]
+#: `retired`: its server's listing shows the channel no more, and may again. `removed`: somebody
+#: took it away, and only somebody brings it back.
+State = Literal["active", "waiting", "retired", "removed"]
 Use = Literal["room", "music", "excluded"]
 
 NOTE_LENGTH = 200
@@ -23,6 +27,14 @@ class RegistryRefusedError(Exception):
     def __init__(self, *reasons: str) -> None:
         super().__init__("\n".join(reasons))
         self.reasons = reasons
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """Since when a room or server waits for a sign from inside, and who added it."""
+
+    since: datetime
+    by: str
 
 
 @dataclass(frozen=True)
@@ -44,6 +56,7 @@ class SpaceRow:
     location: bool = False
     ambient: bool = False
     state: State = "active"
+    waiting: Waiting | None = None
 
 
 @dataclass(frozen=True)
@@ -62,6 +75,7 @@ class RoomRow:
     is_voice: bool = False
     note: str | None = None
     state: State = "active"
+    waiting: Waiting | None = None
 
 
 @dataclass(frozen=True)
@@ -125,15 +139,18 @@ def keyed(rows: RegistryRows) -> Keyed:
     tables: Keyed = {"resource": resources}
     if rows.instance is not None:
         resources["instance", rows.instance] = {
-            "kind": "instance", "key": rows.instance, "state": "active"}
+            "kind": "instance", "key": rows.instance, "state": "active",
+            "waiting_since": None, "waiting_for": None}
     kinds: tuple[tuple[str, Collection[UnitRow | SpaceRow | RoomRow]], ...] = (
         ("unit", rows.units), ("space", rows.spaces), ("room", rows.rooms))
     for kind, held in kinds:
         tables[kind] = {}
         for row in held:
             values = asdict(row)
+            waiting = values.pop("waiting", None) or {"since": None, "by": None}
             resources[kind, row.key] = {
-                "kind": kind, "key": row.key, "state": values.pop("state")}
+                "kind": kind, "key": row.key, "state": values.pop("state"),
+                "waiting_since": waiting["since"], "waiting_for": waiting["by"]}
             tables[kind][row.key,] = values
     tables["platform_address"] = {
         (address.platform, address.native_id): asdict(address) for address in rows.addresses}
@@ -168,10 +185,23 @@ class RegistryTransaction(Protocol):
 
     async def write_registry(self, wanted: RegistryRows, operation: OperationRecord) -> None: ...
 
+    async def write_statements(
+        self, *, add: Collection[Statement] = (), release: Collection[Statement] = (),
+        operation_id: str,
+    ) -> None: ...
+
+    async def block_everyone(self, operation_id: str) -> None: ...
+
+    async def announce(self, places: Collection[ResourceAddress]) -> None: ...
+
+    async def reminders_in(self, rooms: Collection[tuple[str, str]]) -> int: ...
+
 
 class RegistryRecord(Protocol):
     """Where the registry is kept. `changing` commits what was written when it ends well, or
     without `keep` takes it back."""
+
+    async def read(self) -> RegistryRows: ...
 
     def changing(
         self, *, keep: bool = True,

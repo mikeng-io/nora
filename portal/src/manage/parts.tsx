@@ -36,7 +36,7 @@ export type Plan = { place: Place; ops: ManageOp[]; wanted: readonly Action[]; r
 /** How it ended: done, or to be said again because one's own last right goes, or begun by Nora, who finishes it by herself, or what is left to do once they said what is theirs. Null is anything else. */
 type End = "done" | "last" | "finishing" | Plan | null;
 
-const ACTIONS: Record<Action, MessageKey> = { speak: "manage.choice.talk", view: "manage.choice.look", direct: "manage.privately", manage_members: "manage.keeps.members", manage_grants: "manage.keeps.grants", delegate: "manage.keeps.delegate" };
+const ACTIONS: Record<Action, MessageKey> = { speak: "manage.choice.talk", view: "manage.choice.look", direct: "manage.privately", manage_members: "manage.keeps.members", manage_grants: "manage.keeps.grants", manage_rooms: "manage.keeps.rooms", delegate: "manage.keeps.delegate" };
 /** What is given or taken in words, each by itself. */
 export const inWords = (actions: readonly Action[]) => (Object.keys(ACTIONS) as Action[]).filter((a) => actions.includes(a)).map((a) => t(ACTIONS[a]));
 

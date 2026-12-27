@@ -15,6 +15,7 @@ from nora.people import (
     AuthorityService,
     DoorPeople,
     RecognitionOperations,
+    RegistryReads,
     SessionAuthority,
     SocialChoiceOperations,
     StatementRecord,
@@ -49,6 +50,7 @@ def management_routes(
     social: SocialChoiceOperations | None,
     setup: Setup | None,
     features: SqlFeatures | None,
+    registry: RegistryReads | None = None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -63,7 +65,7 @@ def management_routes(
     if topology is not None and authority is not None:
         routes.append(resources_route(
             topology=topology, authority=authority, room_label=room_label,
-            server_label=server_label, unit_label=unit_label))
+            server_label=server_label, unit_label=unit_label, registry=registry))
     if recorded_health is not None:
         if topology is None or authority is None:
             raise ValueError("recorded_health, topology and authority go together")

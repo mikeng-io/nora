@@ -36,6 +36,13 @@ from nora.people.adapters.grants_api import (
 from nora.people.adapters.management_api import LookItem
 from nora.people.adapters.management_reach_api import _ActionName
 from nora.people.adapters.proofs_api import AppCode, Ceremony, PasskeyCreation
+from nora.people.adapters.registry_api import (
+    REGISTRY_MODELS,
+    EffectsItem,
+    RegistryOperation,
+    effects_item,
+    registry_asked,
+)
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.grant_operations import GrantOperations
 from nora.people.app.own_look import PROFILE, LookOperations
@@ -54,6 +61,7 @@ from nora.people.app.recognition import (
     TURN_ON_RECOGNITION,
     RecognitionOperations,
 )
+from nora.people.app.registry_operations import RegistryOperations
 from nora.people.app.session_operations import (
     END_SESSION,
     LINK,
@@ -227,6 +235,8 @@ ManagementKind = Literal[
     "end_session", "turn_off_recognition", "turn_on_recognition", "acknowledge_recognition",
     "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
     "approve_link", "refuse_link", "unlink", "add_proof", "remove_proof", "grant", "retract",
+    "add_unit", "add_room", "add_space", "change_resource", "move_resource", "remove_resource",
+    "restore_resource",
 ]
 
 
@@ -269,6 +279,9 @@ class ManagementOperationItem(BaseModel):
     #: With `subject_proofs_unconfirmed` alone, which is not recorded either: what the subject
     #: holds, for the caller to ask them which are theirs and send `their_proofs`.
     proofs: list[SubjectProofItem] | None = None
+    #: Of a room, a server or a unit: with `unconfirmed`, which is not recorded, for the caller to
+    #: say that it is meant; and with the change once it is made. Null in a record read back.
+    effects: EffectsItem | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -287,6 +300,7 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "revision": record.revision,
         "proofs": None if record.proofs is None else [
             {"id": p.id, "kind": p.kind, "added_at": p.added_at} for p in record.proofs],
+        "effects": effects_item(record.effects),
     })
 
 
@@ -328,8 +342,10 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (ADD_PROOF, AddProofOperation),
     (REMOVE_PROOF, RemoveProofOperation),
     *GRANT_MODELS,
+    *REGISTRY_MODELS,
 )
-_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {kind for kind, _ in GRANT_MODELS}
+_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {
+    kind for kind, _ in (*GRANT_MODELS, *REGISTRY_MODELS)}
 
 
 def management_operations_route(
@@ -345,12 +361,13 @@ def management_operations_route(
     links: PortalLinks | None = None,
     proofs: OwnProofs | None = None,
     grants: GrantOperations | None = None,
+    registry: RegistryOperations | None = None,
     issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition`, `social`, `looks`, `links`, `proofs` or `grants` their kinds answer
-    unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
+    Without `recognition`, `social`, `looks`, `links`, `proofs`, `grants` or `registry` their kinds
+    are unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
@@ -400,6 +417,9 @@ def management_operations_route(
         elif isinstance(body, (GrantOperation, RetractOperation)):
             answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
                       else await grants.submit(request.caller, statement_asked(body)))
+        elif isinstance(body, RegistryOperation):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if registry is None
+                      else await registry.submit(request.caller, registry_asked(body)))
         else:
             answer = await _own(request.caller, body)
         return _answered(answer)
@@ -408,6 +428,9 @@ def management_operations_route(
         request: OperationRequest,
     ) -> OperationAnswer[ManagementOperationItem] | None:
         body = request.payload
+        if registry is not None and isinstance(body, RegistryOperation):
+            first = await registry.refused_first(request.caller, registry_asked(body))
+            return None if first is None else _answered(first)
         if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
             return None
         refused = await grants.refused_first(request.caller, statement_asked(body))
@@ -422,6 +445,8 @@ def management_operations_route(
         if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
             # The same journal: an id is held by one kind, whichever reads it.
             read = await grants.get(request.caller, operation_id=request.item_id)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and registry is not None:
+            read = await registry.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 
