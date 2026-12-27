@@ -98,14 +98,32 @@ test("whose account it is is shown before it counts, and nothing counts when tha
   await sees(() => expect(main().querySelector(".cp-account")?.textContent).toBe("@nora.sample"));
   expect([facts().Account, main().querySelector(".cp-top")!.textContent!.includes("Connected"), button(main(), "Yes, that is hers")!.disabled]).toEqual([undefined, false, false]);
   await press(button(main(), "No, leave it"));
-  await sees(() => expect(said()).toBe("It was stopped. Nothing was changed."));
-  expect([facts().Account, field()!.value]).toEqual([undefined, ""]);
+  // The field is there again once the list was read, which is a moment later.
+  await sees(() => expect([said(), field()?.value]).toEqual(["It was stopped. Nothing was changed.", ""]));
+  expect(facts().Account).toBeUndefined();
   await give("a-token");
   await sees(() => expect(button(main(), "Yes, that is hers")).toBeDefined());
   await press(button(main(), "Yes, that is hers"));
   await sees(() => expect(said()).toBe("It works. She is @nora.sample on Threads now."));
   expect(facts().Account).toBe("@nora.sample");
 }, 20_000);
+
+test("while the list still tells of a try that has ended nothing is said to be done on her own machine", async () => {
+  let slow = false;
+  const connections = (await import("../api/panel")).panel.connections as { queryFn: unknown }, read = connections.queryFn as () => Promise<unknown>;
+  // Longer than it takes to see that the try has ended.
+  connections.queryFn = async () => { if (slow) await new Promise((go) => setTimeout(go, 4_000)); return read(); };
+  await one("threads");
+  const seen = new Set<string>(), watch = new MutationObserver(() => { if (said()) seen.add(main().textContent!.includes("on her own machine") ? "a false word" : field() ? "the field" : "not yet"); });
+  await give("a-token");
+  await sees(() => expect(button(main(), "No, leave it")).toBeDefined());
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  slow = true;
+  await press(button(main(), "No, leave it"));
+  await sees(() => expect(field()).not.toBeNull());
+  watch.disconnect();
+  expect([...seen]).toEqual(["not yet", "the field"]);
+}, 15_000);
 
 test("where somebody else changed it first what was given is gone from the field, and theirs works on", async () => {
   await one("telegram");

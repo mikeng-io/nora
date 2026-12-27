@@ -59,7 +59,7 @@ export function Connect({ way, all }: { way: Way; all: Way[] }) {
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== said?.id) setSeen(way.trying);
-  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), begins = !trying && gives && (wants || giving);
+  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), /* The list still tells of the one that has ended here, and offers nothing for as long. */ behind = !!said && way.trying === said.id, begins = !trying && gives && (wants || giving);
   const ended = (how: Connecting) => { setSaid(how); setOwn(null); setSeen(null); setGiving(how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
@@ -74,7 +74,7 @@ export function Connect({ way, all }: { way: Way; all: Way[] }) {
       {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
       {!trying && way.id === "whatsapp" && !gives && <LinkAgain out={state === "needs_you"} />}
       {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
-      {!offers.length && !trying && <p className="soft">{p(atHost ? "con.heldAtHost" : wants && gives === undefined && way.way !== "host" && kind === "chat" && !way.bound ? "con.everyAction" : "con.doneAtHost")}</p>}
+      {!offers.length && !trying && !behind && <p className="soft">{p(atHost ? "con.heldAtHost" : wants && gives === undefined && way.way !== "host" && kind === "chat" && !way.bound ? "con.everyAction" : "con.doneAtHost")}</p>}
       {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}
     </div>
   );
