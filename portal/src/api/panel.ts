@@ -1,33 +1,210 @@
-// What the control panel reads that Nora's API does not serve yet, typed as its pages use it (docs/design/web/control-panel.md). Like ./proposed.ts it is a
-// proposal, answered from the sample alone: with Nora herself asked, each says that no route serves it. When a route merges, its read here takes the generated types.
+// What the control panel reads and asks for that Nora's API does not serve yet, typed as its pages use it (docs/design/web/control-panel.md). Like ./proposed.ts it is a
+// proposal, answered from the sample alone: with Nora herself asked, each says that no route serves it. When a route merges, its read or operation here takes the
+// generated types, and where they differ from this file they are right.
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import type { Language } from "../i18n";
 import { Unavailable, Unserved } from "./client";
 import { answered, demo, sampled } from "./demo";
 import type { Person, Read, Whole } from "./proposed";
 
-/** The two management actions that stand on the instance alone, which the contract does not name yet. */
-export type InstanceAction = "manage_settings" | "manage_credentials";
+/* ───── who may ─────
+   `actions` of *management* `resources` (nora#2014 adds the first two). Each page and each control goes by them and by what an item offers, and never works a right out. */
 
-/** How one stands, as docs/design/system/connections.md names it. The last three are what *setups* tells until connections have a read of their own. */
-export type Standing = "not_set_up" | "waiting" | "connecting" | "connected" | "needs_you" | "paused" | "partly" | "not_working" | "unknown";
-/** One outside service she uses. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
-export type Connection = {
-  id: string; kind: "chat" | "provider"; name: string; account: string | null; state: Standing; since: string | null; last_written_at: string | null;
-  credential: { since: string; by: Person | null } | null;
-};
+/** Management actions that the contract of this checkout does not name yet. The first two stand on the instance alone. */
+export type InstanceAction = "manage_settings" | "manage_credentials" | "manage_rooms";
+
+/* ───── settings: GET management/settings, for manage settings ───── */
 
 /** One value of one type. */
 export type Value = string | number | boolean;
-/** What a setting is called, what it does and what its choices are called, in the words of its declaration. */
+/** What a setting is called, what it does in a sentence, what its choices are called and in what it is counted, in the words of its declaration. */
 export type Declared = { name: string; about: string; choices?: Record<string, string>; unit?: string };
-/** One declared choice of how she behaves. `runs` is what runs now, where that is another until the next start. */
+/** One declared choice of how she behaves. The form on the page is drawn from this alone, so one that is new needs nothing here. */
 export type Setting = {
-  id: string; area: "thinks" | "does" | "speaks" | "keeps"; words: Record<Language, Declared>;
-  value: Value; standard: boolean; runs: Value | null; changed: { at: string; by: Person | null } | null;
+  /** Its name in the declaration, such as `llm.reasoning_effort`. */
+  id: string;
+  /** Under which question it stands: how she thinks, what she may do, when she speaks unasked, what she keeps. */
+  area: "thinks" | "does" | "speaks" | "keeps";
+  /** In each language the portal has. */
+  words: Record<Language, Declared>;
+  kind: "text" | "number" | "flag";
+  /** Every value it takes, in the order they are offered in, or null where any that fits will do. A provider's are those the release knows; time zones are a list like any. */
+  choices: string[] | null;
+  /** Whether `choices` are only what is known to fit, such as the models a provider named, and another may be typed. */
+  open: boolean;
+  /** The least and the most a number may be, both allowed, and null where there is no bound. */
+  least: number | null; most: number | null;
+  /** Whether a number has to be a whole one. */
+  whole: boolean;
+  /** What is set, or the default where nothing is. Null: it has none and must be set. */
+  value: Value | null;
+  /** Whether nothing is set, so that the default holds. */
+  standard: boolean;
+  /** The default. Null: there is none, and it can't be set back. */
+  default: Value | null;
+  /** When a change of it counts. */
+  applies: "at_once" | "next_start";
+  /** What runs now, where that is another until the next start. */
+  runs: Value | null;
+  /** What is stored and does not hold, because this release does not allow it any more. */
+  ignored: Value | null;
+  /** What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may. The page says so before. */
+  more: "costs" | "reaches" | "keeps" | null;
+  /** Whether the host's file holds it, so that it is here to read and is changed there. */
+  at_host: boolean;
+  /** Who set what is set, and when. Null while the default holds. `by` is null where a process did. */
+  changed: { at: string; by: Person | null } | null;
 };
 /** Which version of each layer of her doctrine runs, and nothing of what it says. */
 export type Behaviour = { items: Setting[]; complete: boolean; doctrine: Record<"character" | "law" | "practice", string> };
+
+/** Sets one. `seen` is what the page showed as set, null where the default held. Another there now refuses it. */
+export type SetSetting = { kind: "set_setting"; subject: string; value: Value; seen: Value | null };
+/** Sets one back to its default. */
+export type UnsetSetting = { kind: "unset_setting"; subject: string; seen: Value };
+/** What comes back of either. `reason`: `no_such_setting`; `stale_revision`, changed since, with what is set now in `current`; `not_allowed`, a value it does not take;
+    `clash`, it does not go with the settings in `names`; `no_credential`, a start with it would lack the key of the connection in `names`; `at_host`, the host's file holds it. */
+export type SettingChanged = { reason?: string | null; names?: string[]; current?: Value | null };
+
+/* ───── connections: GET management/connections, for manage credentials ───── */
+
+/** How one stands, as docs/design/system/connections.md names it. The last three are what *setups* tells until connections have a read of their own. */
+export type Standing = "not_set_up" | "waiting" | "connecting" | "connected" | "needs_you" | "paused" | "partly" | "not_working" | "unknown";
+/** What can be done with one now. */
+export type Offer = "connect" | "replace" | "pause" | "resume" | "disconnect";
+/** What a service must still allow, which only a person at the service can: `invite`, she is in no server or group yet; `messages`, she may not read what is written; `members`, she may not see who is there. */
+export type Lack = { what: "invite" | "messages" | "members"; /** Where that is done, at the service's own address. */ url: string | null };
+/** One outside service that she uses or could use, of those the release knows. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
+export type Connection = {
+  /** The service: `telegram`, or a provider by its own word. There is one connection for each. */
+  id: string;
+  /** What she uses it for. */
+  kind: "chat" | "models" | "search" | "maps" | "positions" | "files" | "posts";
+  /** What the service is called. Of a chat platform the page has its own word. */
+  name: string;
+  /** How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host. */
+  way: "paste" | "scan" | "sign_in" | "host";
+  /** What is pasted, by the names it is kept under, such as `token` or `key`. Empty for every other way. */
+  asks: string[];
+  /** The account by the name the service gives it: a handle, or a phone by its last four digits. Null where it has none or it is not known. */
+  account: string | null;
+  /** Whether it is known which account it was, also after it was disconnected, so that only that one is taken back here. */
+  bound: boolean;
+  state: Standing;
+  /** Since when it stands so. */
+  since: string | null;
+  /** When somebody but Nora last wrote in a group there, never in private. Null for none, and for what is no chat. */
+  last_written_at: string | null;
+  /** That there is a credential, since when and by whom. Null while there is none; `by` is null where the host gave it. */
+  credential: { since: string; by: Person | null } | null;
+  /** Whether the credential stands in the host's file. It works, and is changed there. */
+  at_host: boolean;
+  lacks: Lack[];
+  /** What goes through it now and stops with it, by the jobs of *usage*. Empty for a chat platform. */
+  jobs: string[];
+  /** What the one who asks may do with it now. Nothing for what this Nora can't do yet, so no control stands without an effect. The first account of a chat platform is offered only to whoever holds every management action. */
+  offers: Offer[];
+  /** Another value for each change, which every operation names back. */
+  revision: string;
+};
+
+/** Gives what the service asks for, for the first time or in place of what is there, which works on until the new one worked. `values` are the credentials by the names in `asks`: they are in no answer, no record and no log. */
+export type GiveCredential = { kind: "give_credential"; subject: string; values: Record<string, string>; revision: string };
+/** Has the platform's code shown for a phone to scan, as `relink` does for WhatsApp, which this takes the place of. `key` is the public half of a key pair that the browser made. */
+export type LinkAccount = { kind: "link_account"; subject: string; key: string; revision: string };
+/** Begins a sign-in at the provider. The answer has the address to go to, and the provider sends the browser back to `/panel/connections/{subject}`. */
+export type SignInThere = { kind: "sign_in_there"; subject: string; revision: string };
+/** Says that `account`, as the page showed it, is meant. Only then a first account counts. `trying` is the id of the operation that brought it. */
+export type AcceptAccount = { kind: "accept_account"; subject: string; trying: string; account: string };
+/** Leaves what is under way. What was given for it is removed, and what worked before was never interrupted. */
+export type LeaveConnecting = { kind: "leave_connecting"; subject: string; trying: string };
+/** Stops one that keeps its account and its credential, or goes on with it. */
+export type PauseConnection = { kind: "pause_connection" | "resume_connection"; subject: string; revision: string };
+/** Ends one and removes what she is known by there. */
+export type Disconnect = { kind: "disconnect"; subject: string; revision: string };
+/** How making one stands: the answer to `give_credential`, `link_account` and `sign_in_there`, and what `GET management/operations/{id}` tells of it. Reading a code is what keeps it going. */
+export type Connecting = {
+  id: string; subject: string;
+  /** `pending` until it is `complete`, in use; or `rejected`, removed, and what worked before works on. */
+  outcome: "complete" | "pending" | "rejected";
+  /** While it goes on. `asked`: she is at it. `away`: somebody is to sign in at `url`. `showing`: a code to scan is in `sealed`. `joining`: it was scanned. `trying`: the service is asked. `answered`: it said whose account it is, and somebody has to say that this one is meant. */
+  state: "asked" | "away" | "showing" | "joining" | "trying" | "answered" | null;
+  /** `turned_away`: the service does not take it. `other_account`: it belongs to another account than before. `no_answer`: the service did not answer. `waiting`: another one is being tried. `lapsed`: nobody went on. `left`. `failed`. */
+  reason: "turned_away" | "other_account" | "no_answer" | "waiting" | "lapsed" | "left" | "failed" | "stale_revision" | null;
+  /** Whose it is, once the service said so. Of a provider that names nobody it stays null, and nothing is asked. */
+  account: string | null;
+  /** The code for the browser that asked alone, as `RelinkItem` has it. */
+  sealed: string | null;
+  /** Where to sign in, at the provider's own address. */
+  url: string | null;
+};
+
+/* ───── groups, servers and rooms: what *management* `resources` tells besides, and its operations, for manage rooms ───── */
+
+/** More of one resource. Every read of `resources` gives it; it is apart here because the contract does not name it yet. */
+export type Registered = {
+  /** Another value for each change of it, which every operation names back. Null: this Nora changes none. */
+  revision: string | null;
+  /** What Nora calls it, where somebody chose that; else null and she calls it as the platform does. Of a unit its name is this. */
+  label: string | null;
+  /** Of a server: whether a channel that appears becomes a room by itself, and what its rooms have unless they have their own. Null for the rest. */
+  server: { takes_new_channels: boolean; ambient: boolean; location_disclosure: boolean; tools: string[] } | null;
+  /** Of a room of a server: which of its settings are its own. The rest follow the server's. */
+  own: ("ambient" | "location_disclosure" | "tools")[];
+  /** Since when it waits for a sign from inside, and by whom it was added. `list`: whether its platform's member list can give the sign, or only somebody's word in the room. */
+  waiting: { since: string; by: Person | null; list: boolean } | null;
+  /** The tool servers it may be given, by id and name. Only of the instance. */
+  tool_servers: { id: string; name: string; about: string | null }[] | null;
+};
+/** Adds a group of people. The first one is the primary, and whoever makes it may talk with her there and in private. */
+export type AddUnit = { kind: "add_unit"; name: string };
+/** Adds a room or a server by the id its platform gives it. It waits for a sign from inside. `confirmed` answers `brings_people`. */
+export type AddRoom = { kind: "add_room" | "add_space"; platform: string; native_id: string; unit: string; confirmed: boolean };
+/** Changes how one is set: only what is named. Null sets a name back to the platform's own and a room's setting back to its server's. `home_room` makes it the one she writes in by herself, which the one before stops being. */
+export type ChangeResource = {
+  kind: "change_resource"; subject: string; revision: string;
+  set: { name?: string | null; purpose?: string | null; ambient?: boolean | null; location_disclosure?: boolean | null; tools?: string[] | null; home_room?: boolean; proactive?: boolean; voice?: boolean; takes_new_channels?: boolean };
+};
+/** Puts a room or a server into another unit. Its history stays with the unit that had it. */
+export type MoveResource = { kind: "move_resource"; subject: string; unit: string; revision: string; confirmed: boolean };
+/** Takes one away: nothing more is recorded or answered there, its history stays, and it is never found again by itself. */
+export type RemoveResource = { kind: "remove_resource"; subject: string; revision: string };
+/** Brings back one that was taken away, closed and in the unit that had it. */
+export type RestoreResource = { kind: "restore_resource"; subject: string; revision: string; confirmed: boolean };
+/** What comes back of each. `reason`: `no_such_resource`, `stale_revision`, `operation_conflict`; `already_registered`; `no_such_place`, no id of that platform; `name_taken` in this unit; `names_a_network`;
+    `not_empty`, a unit that still has rooms; `primary`, which is never removed; `other_unit`, its history belongs to another; `not_allowed`, on the instance alone; `brings_people`: `people` who are new to the unit come in with it,
+    and null where nobody can tell how many. The same with `confirmed` does it. */
+export type ResourceChanged = { reason?: string | null; resource?: string; people?: number | null };
+
+/* ───── set-up: GET management/set-up-steps, for whoever may do any of them ───── */
+
+export const STEPS = ["passkey", "model", "group", "account", "own_account", "room", "answer"] as const;
+/** One step from nothing to her first answer. It is done when what it is for is there, whoever did it and wherever. */
+export type Step = { id: (typeof STEPS)[number]; state: "done" | "open" | "aside" };
+/** Puts one aside, so that it asks for nobody any more, or takes it up again. */
+export type PutAside = { kind: "put_aside_step" | "take_up_step"; subject: Step["id"] };
+
+/** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. */
+export type AwaitAccount = { kind: "await_account" };
+/** Until when she answers strangers, and where she can be written to: her account on each platform, and a link that opens it where there is one. */
+export type Awaited = { until: string; reach: { platform: string; account: string; url: string | null }[] };
+/** Brings the code. Without `confirmed` it changes nothing and is `rejected` as `account_unconfirmed` with whose account it came from; with it the account is theirs. */
+export type ClaimAccount = { kind: "claim_account"; code: string; confirmed: boolean };
+/** `reason`: `no_such_code`, wrong, old or used; `not_waiting`, the time is over or too many were wrong; `account_taken`, it is somebody's, and joining it is a link; `account_restricted`; `account_unconfirmed`. */
+export type Claimed = { reason?: string | null; account?: { platform: string; name: string | null; digits: string | null } };
+
+/** The set-up link is `/set-up#<secret>`. The secret goes in the body of these steps alone. Each answers 401 alike for one that is wrong, used, old or not wanted any more, and 503 where that can't be read.
+    POST sign-in/set-up: whether it still opens something. Asking uses nothing up. */
+export type SetUpAsked = { secret: string };
+/** What the instance is called. */
+export type SetUpOpen = { name: string };
+/** POST sign-in/set-up-passkey: what the device needs to make a passkey for somebody called so. `options` is WebAuthn's creation options in its JSON form, as `new-proof` gives them. */
+export type SetUpPasskeyAsked = { secret: string; name: string };
+export type SetUpPasskey = { ceremony: string; options: Record<string, unknown> };
+/** POST sign-in/set-up-session: the passkey that was made. In one step it registers them, gives every management action, uses the link up and opens their session. 409 where somebody else was first. */
+export type SetUpSessionAsked = { secret: string; ceremony: string; credential: unknown };
+
+/* ───── what she did and what it took ───── */
 
 export type Outcome = "done" | "silent" | "failed" | "running" | "unknown";
 export type Tokens = { input: number | null; cached: number | null; output: number | null };
@@ -35,8 +212,20 @@ type Group = { id: string; name: string | null };
 /** One pass of *management* `passes`, as nora#2010 answers it. It tells nobody's words and nobody's name, and one of a private room has no row. */
 export type PassItem = {
   id: string; began_at: string; seconds: number; unit: string; unit_name: string; occasion: "called" | "proactive" | "wake" | "review" | null; rule: string | null; outcome: Outcome;
-  models: { name: string; calls: number; input_tokens: number | null; output_tokens: number | null }[]; tools: string[];
+  /** `name` as it was asked for, and which one answered, where the provider said so. */
+  models: { name: string; served_model: string | null; calls: number; input_tokens: number | null; output_tokens: number | null }[]; tools: string[];
   sent: "arrived" | "partly" | "not_arrived" | "uncertain" | null; trace_id: string | null;
+};
+/** PROPOSED: GET management/passes/{id}, all that the record tells of one: the same, and each thing it did in its order. Never a word, an argument or a result. */
+export type PassWhole = PassItem & {
+  /** Each call of a model: for which job, which one answered, how long, how it ended and what it took. */
+  calls: { at: string; job: string; model: string; served_model: string | null; seconds: number; outcome: "ok" | "failed" | "timeout"; input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null }[];
+  /** Each use of a tool, by its name and when. */
+  uses: { at: string; tool: string }[];
+  /** Each thing it sent: when, by which platform, and whether it arrived. */
+  sendings: { at: string; platform: string | null; verdict: "arrived" | "not_arrived" | "uncertain" }[];
+  /** What its calls cost, as `usage` tells it. */
+  costs: Cost[]; calls_without_price: number;
 };
 /** The same as the list of what she did has it. Where the record does not say what woke her, nobody says what kind it was. */
 export type Pass = { id: string; what: "pass"; at: string; kind: "answer" | "reflection" | "own" | null; group: Group; outcome: Outcome; of: PassItem };
@@ -45,12 +234,16 @@ export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of
 /** One act that stands by itself. */
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
-/** One change of a setting, a connection or a resource, or of access. `by` is null where a process made it. */
+/** PROPOSED: GET management/configuration-changes and /{id}. One change of a setting, a connection, a price or a resource, or of who looks after her. `by` is null where a process made it. The list and the one are the same. */
 export type Changed = {
   id: string; what: "change"; at: string; kind: "change"; group: Group | null; outcome: Outcome; by: Person | null; process: "release" | "roster" | "service" | null;
-  change: "setting" | "feature" | "credential_given" | "credential_replaced" | "connected" | "disconnected" | "room_added" | "room_changed" | "manager_given" | "manager_taken" | "version";
-  /** What was changed, by its name, and from what to what where that is no secret. */
-  subject: string; from: string | null; to: string | null;
+  change: "setting" | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "price" | "manager_given" | "manager_taken" | "version";
+  /** What was changed, by its id and by its name then, and from what to what where that is no secret. Null is not set, or not told. */
+  subject: string; name: string | null; from: string | null; to: string | null;
+  /** Which part of it, such as `tools` of a room. */
+  field: string | null;
+  /** Why it failed, by the operation's own word. */
+  reason: string | null;
 };
 /** The route of passes takes `unit` alone as yet. The page needs the kind, the outcome and the day of it too, for of a long list only a page is here to look through. */
 export type Narrowed = { group?: string; kind?: NonNullable<Deed["kind"]>; outcome?: Outcome; day?: string; by?: string };
@@ -61,10 +254,30 @@ export type Split = (typeof SPLITS)[number];
 /** What the calls of one day, unit, job or model took in a month, as *management* `usage` of nora#2010 answers it. Its `value` is null for the one sum of what belongs to no unit, which is told once the month is over. */
 export type UsageItem = {
   id: string; month: string; grouping: Split; value: string | null; name: string | null; calls: number; failed_calls: number; input_tokens: number; cached_tokens: number; output_tokens: number;
-  calls_without_tokens: number; calls_without_price: number; costs: { currency: string; amount: string }[];
-  /** PROPOSED: whether every price in `costs` is the maker's public list price, and none was set by whoever runs her. */
-  list_price: boolean;
+  calls_without_tokens: number; /** Those of which only the model asked for is known. */ calls_without_served_model: number; calls_without_price: number; costs: Cost[];
 };
+/** What calls cost in one currency and from one kind of price: the makers' public list prices, or what was set for this instance. */
+export type Cost = { currency: string; amount: string; list_price: boolean };
+/** PROPOSED: GET management/prices, what a million tokens of each model cost that was used or priced. Decimal numbers as text. */
+export type Price = {
+  /** The model by the name that `usage` tells it under. */
+  id: string;
+  /** What holds now, or null where it has no price. */
+  price: Rates | null;
+  /** Whether that is the maker's list price or was set here. */
+  source: "listed" | "set" | null;
+  /** The maker's list price of this release, which holds again once what was set is taken back. */
+  listed: Rates | null;
+  /** Who set it and since when it counts. Null where nothing is set. */
+  changed: { at: string; by: Person | null; valid_from: string | null } | null;
+  /** Another value for each change, which every operation names back. */
+  revision: string;
+};
+export type Rates = { currency: string; input: string; cached: string; output: string };
+/** Sets one's own price of a model, zero for a flat plan. `valid_from` null is for every call that was recorded, and else from then on. */
+export type SetPrice = { kind: "set_price"; subject: string; price: Rates; valid_from: string | null; revision: string };
+/** Takes back all that was set for it, for calls of the past as well, so that the list price holds. */
+export type UnsetPrice = { kind: "unset_price"; subject: string; revision: string };
 /** What some calls took. `untold` counts those of which the provider told no tokens, and `unpriced` those whose model has no price, so that neither is taken for nothing. */
 export type Spent = Tokens & { calls: number; failed: number; untold: number; unpriced: number; cost: { amount: number; currency: string }[]; listed: boolean };
 
@@ -89,9 +302,9 @@ export type PassCounts = {
   uncounted: number;
 };
 
-export const STEPS = ["passkey", "model", "group", "account", "own_account", "room"] as const;
-/** One step of the first set-up. */
-export type Step = { id: (typeof STEPS)[number]; state: "done" | "open" | "aside" };
+/** Every operation of the panel that the contract does not name yet, each asked for on `POST management/operations` with fresh proof. */
+export type Asked = SetSetting | UnsetSetting | GiveCredential | LinkAccount | SignInThere | AcceptAccount | LeaveConnecting | PauseConnection | Disconnect
+  | AddUnit | AddRoom | ChangeResource | MoveResource | RemoveResource | RestoreResource | PutAside | AwaitAccount | ClaimAccount | SetPrice | UnsetPrice;
 
 type Sample = typeof import("./sample/panel");
 async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
