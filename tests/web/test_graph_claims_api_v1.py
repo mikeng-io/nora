@@ -53,7 +53,6 @@ NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 EXPIRES = NOW + timedelta(hours=24)
 CANARY = "CANARY_SECRET_TOKEN_7719"
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT_MAIN = Scope(ScopeKind.UNIT, "family")
 UNIT_CLUB = Scope(ScopeKind.UNIT, "club")
 UNIT_SECRET = Scope(ScopeKind.UNIT, "secret")
@@ -188,8 +187,7 @@ async def _setup_world(
             SCOPE_OPEN.id: (UNIT_MAIN.id, False),
             SCOPE_CLUB.id: (UNIT_CLUB.id, False),
         },
-        units={UNIT_MAIN.id: WS.id, UNIT_CLUB.id: WS.id, UNIT_SECRET.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT_MAIN.id, UNIT_CLUB.id, UNIT_SECRET.id},
         primary_unit=UNIT_MAIN.id,
     )
     authority = AuthorityService(bindings, statements, grants, topology)
@@ -304,8 +302,7 @@ async def test_viewer_scopes_grants_unit_via_view_room_open_room_or_direct_in_on
             SCOPE_OPEN.id: (UNIT_MAIN.id, False),
             SCOPE_CLUB.id: (UNIT_CLUB.id, False),
         },
-        units={UNIT_MAIN.id: WS.id, UNIT_CLUB.id: WS.id, UNIT_SECRET.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT_MAIN.id, UNIT_CLUB.id, UNIT_SECRET.id},
         primary_unit=UNIT_MAIN.id,
     )
     authority = AuthorityService(bindings, statements, grants, topology)
@@ -694,8 +691,7 @@ async def test_read_timeout_returns_503_unavailable(aiohttp_client: Any) -> None
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT_MAIN.id, False)},
-        units={UNIT_MAIN.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT_MAIN.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     await _register(bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A)

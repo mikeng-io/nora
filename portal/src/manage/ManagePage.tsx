@@ -34,7 +34,7 @@ export function ManagePage({ view }: { view: View }) {
   const [chosen, setChosen] = useState<Place | null>(null);
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
-  const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
+  const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "instance"));
   const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
   // What they looked after a moment ago and do not any more is said, and not only gone.
   const lost = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;

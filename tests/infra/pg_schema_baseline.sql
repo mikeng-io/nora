@@ -1716,13 +1716,14 @@ COMMENT ON EXTENSION vector IS 'vector data type and ivfflat and hnsw access met
 CONSTRAINT account_relink_platform_check CHECK ((platform = 'whatsapp'::text)),
 CONSTRAINT account_relink_sealed_check CHECK (((sealed IS NULL) OR (state = 'showing'::text))),
 CONSTRAINT account_relink_state_check CHECK ((state = ANY (ARRAY['asked'::text, 'showing'::text, 'joining'::text, 'linked'::text, 'other_number'::text, 'no_number'::text, 'working'::text, 'failed'::text, 'closed'::text])))
-CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'delegate'::text]))),
+CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'manage_settings'::text, 'manage_credentials'::text, 'delegate'::text]))),
 CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
-CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'workspace'::text]))))),
+CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'instance'::text]))))),
 CONSTRAINT ck_access_statement_effect CHECK ((effect = ANY (ARRAY['allow'::text, 'deny'::text]))),
+CONSTRAINT ck_access_statement_instance_action CHECK (((action <> ALL (ARRAY['manage_settings'::text, 'manage_credentials'::text])) OR (resource_kind = 'instance'::text))),
 CONSTRAINT ck_access_statement_operation_id CHECK ((length(btrim(operation_id)) > 0)),
 CONSTRAINT ck_access_statement_resource_key CHECK (((length(btrim(resource_key)) > 0) AND (resource_key = btrim(resource_key)))),
-CONSTRAINT ck_access_statement_resource_kind CHECK ((resource_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'group_room'::text]))),
+CONSTRAINT ck_access_statement_resource_kind CHECK ((resource_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'group_room'::text]))),
 CONSTRAINT ck_access_statement_source CHECK ((length(btrim(source)) > 0)),
 CONSTRAINT ck_access_statement_subject_id CHECK (((subject_id IS NULL) OR ((length(btrim(subject_id)) > 0) AND (subject_id = btrim(subject_id)))))
 CONSTRAINT ck_activity_event CHECK ((event = ANY (ARRAY['session_began'::text, 'session_ended'::text, 'milestone'::text]))),
@@ -2005,12 +2006,12 @@ CONSTRAINT ck_managed_account_state CHECK ((state = ANY (ARRAY['bound'::text, 'r
 CONSTRAINT ck_managed_authority_block_operation_id CHECK ((length(btrim(operation_id)) > 0)),
 CONSTRAINT ck_managed_authority_block_subject_id CHECK (((subject_id IS NULL) OR ((length(btrim(subject_id)) > 0) AND (subject_id = btrim(subject_id)))))
 CONSTRAINT ck_managed_link_delivery_side CHECK ((side = ANY (ARRAY['initiating'::text, 'receiving'::text])))
-CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'room'::text]))),
+CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
 CONSTRAINT ck_managed_membership_state CHECK ((state = ANY (ARRAY['member'::text, 'left'::text])))
-CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'room'::text])))
+CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text])))
 CONSTRAINT ck_managed_operation_state CHECK ((state = ANY (ARRAY['pending'::text, 'incomplete'::text, 'complete'::text, 'blocked'::text])))
 CONSTRAINT ck_managed_person_lifecycle CHECK ((lifecycle = ANY (ARRAY['active'::text, 'suspended'::text])))
-CONSTRAINT ck_managed_scoped_name_scope_kind CHECK ((scope_kind = ANY (ARRAY['workspace'::text, 'unit'::text, 'space'::text, 'room'::text])))
+CONSTRAINT ck_managed_scoped_name_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text])))
 CONSTRAINT ck_media_item_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_media_item_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_media_item_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),

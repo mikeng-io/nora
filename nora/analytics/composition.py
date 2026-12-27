@@ -278,7 +278,7 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
         policy = LivePolicy(load_policy(cfg.policy_file))
         engine = start_database(
             database_url, migrate_at_start=cfg.store.migrate_at_start,
-            keep_connections=cfg.store.keep_connections)
+            keep_connections=cfg.store.keep_connections, workspaces=policy.workspaces)
     except DatabaseRefusedError as exc:
         raise AnalyticsStartupError(str(exc)) from None
     except Exception as exc:  # noqa: BLE001 — CLI startup must not echo credentials or SQL parameters
@@ -287,9 +287,8 @@ async def open_rollup(cfg: Config) -> AsyncIterator[AnalyticsDependencies]:
     boot = policy.current
 
     def validate(candidate: Policy) -> None:
-        if (candidate.units_declared, candidate._unit_workspace) != (
-                boot.units_declared, boot._unit_workspace):
-            raise RestartRequiredError("analytics policy unit workspace")
+        if candidate.declared_units != boot.declared_units:
+            raise RestartRequiredError("analytics policy units")
 
     reload = FileReload(cfg.policy_file, policy, load_policy, validate, Metrics())
     try:

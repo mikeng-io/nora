@@ -239,8 +239,8 @@ const says = (name: string, action: Action, more: Partial<StatementItem> = {}): 
 const both = (name: string, more: Partial<StatementItem> = {}) => (["view", "speak"] as const).map((action) => says(name, action, more));
 /** Nothing but these statements, by the place they stand on. */
 const only = (all: Record<string, StatementItem[]>) => (_: Statement[], at: string) => all[at] ?? [];
-const WORK: Place = { id: "place-work", kind: "workspace", name: "Home", parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null };
-const under = (all: Place[]) => [...all.map((p) => (p.kind === "unit" ? { ...p, parent: WORK.id } : p)), WORK];
+const TOP: Place = { id: "place-work", kind: "instance", name: null, parent: null, actions: ["delegate", "manage_grants"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null };
+const under = (all: Place[]) => [...all.map((p) => (p.kind === "unit" ? { ...p, parent: TOP.id } : p)), TOP];
 /** What is drawn of the line through each room, from the stretches that each path has. */
 const line = (name: string) => {
   const through: string[][] = [];
@@ -350,7 +350,7 @@ test("a name that is not found is not said to be nobody's where part of the list
 
 test("where part of the list could not be read, nobody known from elsewhere is drawn as having nothing more", async () => {
   let part = false;
-  const { client } = await real({ people: alone, places: under, statements: only({ [WORK.id]: [says("Somebody", "delegate")] }) }, (url) => (part && url.pathname === "/v1/management/subjects" && !url.searchParams.has("action") ? inPart() : null));
+  const { client } = await real({ people: alone, places: under, statements: only({ [TOP.id]: [says("Somebody", "delegate")] }) }, (url) => (part && url.pathname === "/v1/management/subjects" && !url.searchParams.has("action") ? inPart() : null));
   expect([souls(), notes()]).toEqual([["Somebody"], []]);
   part = true;
   await act(async () => client.invalidateQueries());
@@ -495,14 +495,14 @@ test("what a list holds and is denied already is said to stay, and only what wou
   expect(ops(manage)[0]).toMatchObject({ kind: "deny", actions: ["speak"] });
 });
 
-test("what stands on the workspace counts for the unit, and is not changed from here", async () => {
+test("what stands on the instance counts for the unit, and is not changed from here", async () => {
   await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants"), says("Theo", "direct", { effect: "deny" })], "place-friends": [says("Theo", "direct")] }) });
   await sees(() => expect(box.textContent).toContain("Looked after by Theo"));
   expect(row("Theo").querySelector("b .i")).not.toBeNull();
   await press(row("Theo").querySelector("button"));
   const kept = [...box.querySelectorAll(".kept")].map((k) => k.textContent!);
-  expect(kept[0]).toMatch(/^Private messages with Nora.*No in all of HomeNo$/);
-  expect(kept[2]).toMatch(/^Decide who may do what.*Yes in all of HomeYes$/);
+  expect(kept[0]).toMatch(/^Private messages with Nora.*No in all of this NoraNo$/);
+  expect(kept[2]).toMatch(/^Decide who may do what.*Yes in all of this NoraYes$/);
 });
 
 test("who looks after a server alone is said in the unit it is in, and can be taken back there", async () => {
@@ -596,7 +596,7 @@ test("the heading over the words for a room says no more than the words do", asy
 });
 
 test("another unit has its own people, and takes nothing along that was begun in the first", async () => {
-  const other: Place = { ...WORK, id: "place-other", kind: "unit", name: "Work", actions: ["delegate", "manage_grants", "manage_members"] };
+  const other: Place = { ...TOP, id: "place-other", kind: "unit", name: "Work", actions: ["delegate", "manage_grants", "manage_members"] };
   const { manage } = await open("people", { places: (all) => [...all, other], people: (all, within) => all.filter((m) => within !== "place-other" || ["Ines", "Lin"].includes(m.name!)) });
   await press(row("You").querySelector("button"));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-delegate]"));
@@ -624,8 +624,8 @@ test("whoever looks after a server alone is not told to register a room to it", 
   expect(box.textContent).not.toContain("!!!");
 });
 
-test("whoever manages a workspace that has no unit in it is told that there is nothing here", async () => {
-  await open("people", { places: () => [WORK], until: ".nothing" });
+test("whoever manages the instance while it has no unit is told that there is nothing here", async () => {
+  await open("people", { places: () => [TOP], until: ".nothing" });
   expect(box.textContent).toContain("You look after nothing here");
 });
 
@@ -711,7 +711,7 @@ test("what everybody may look at is ended there too, said of a wider place, and 
   expect(ops(manage)).toEqual([{ kind: "retract_allow", subject: "anyone", actions: ["view"], place: "room-flat" }]);
 });
 
-test("what stands on the unit itself can be taken back though the workspace gives it too, and keeps its place while that is done", async () => {
+test("what stands on the unit itself can be taken back though the instance gives it too, and keeps its place while that is done", async () => {
   const { manage } = await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants")], "place-friends": [says("Theo", "manage_grants")] }) });
   await press(row("Theo").querySelector("button"));
   const toggle = box.querySelector<HTMLButtonElement>("[role=switch][aria-labelledby^=k-manage_grants]")!;
@@ -1012,14 +1012,14 @@ test("whoever has no proof strong enough for a change is told so once and given 
 });
 
 test("rooms of the same name in two servers are told apart", async () => {
-  const other: Place = { ...WORK, id: "place-board", kind: "space", name: "Board games", parent: "place-friends", platform: "discord" };
+  const other: Place = { ...TOP, id: "place-board", kind: "space", name: "Board games", parent: "place-friends", platform: "discord" };
   await open("people", { places: (all) => [...all, other, { ...all.find((p) => p.id === "room-crag-general")!, id: "room-board", parent: other.id }], statements: only({ "room-board": both("Jonas") }) });
   expect(row("Jonas").textContent).toContain("Let in, not known if there");
   expect([...box.querySelectorAll("thead tr:last-child th[title]")].map((th) => th.getAttribute("title")).filter((name) => name!.startsWith("#general"))).toEqual(["#general in Crag club", "#general in Board games"]);
 });
 
 test("more units than fit beside each other are chosen from a list", async () => {
-  const more = ["Family", "Work"].map((name): Place => ({ ...WORK, id: `place-${name}`, kind: "unit", name }));
+  const more = ["Family", "Work"].map((name): Place => ({ ...TOP, id: `place-${name}`, kind: "unit", name }));
   await open("people", { places: (all) => [...all, ...more] });
   // The list is loaded by itself, and React draws it only between two looks.
   await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector(".top [role=combobox] [data-slot=select-value]")!.textContent).toBe("Friends"); }, 5_000);

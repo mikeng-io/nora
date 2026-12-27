@@ -530,6 +530,8 @@
        "direct",
        "manage_members",
        "manage_grants",
+       "manage_settings",
+       "manage_credentials",
        "delegate"
       ],
       "title": "Action",
@@ -3641,6 +3643,8 @@
           "direct",
           "manage_members",
           "manage_grants",
+          "manage_settings",
+          "manage_credentials",
           "delegate"
          ],
          "type": "string"
@@ -7594,6 +7598,8 @@
        "direct",
        "manage_members",
        "manage_grants",
+       "manage_settings",
+       "manage_credentials",
        "delegate"
       ],
       "title": "Action",
@@ -8257,8 +8263,10 @@
       "items": {
        "enum": [
         "delegate",
+        "manage_credentials",
         "manage_grants",
-        "manage_members"
+        "manage_members",
+        "manage_settings"
        ],
        "type": "string"
       },
@@ -8271,7 +8279,7 @@
      },
      "kind": {
       "enum": [
-       "workspace",
+       "instance",
        "unit",
        "space",
        "room"
@@ -8881,6 +8889,8 @@
        "direct",
        "manage_members",
        "manage_grants",
+       "manage_settings",
+       "manage_credentials",
        "delegate"
       ],
       "title": "Action",
@@ -14090,11 +14100,13 @@
         "direct",
         "manage_members",
         "manage_grants",
+        "manage_settings",
+        "manage_credentials",
         "delegate"
        ],
        "type": "string"
       },
-      "maxItems": 3,
+      "maxItems": 5,
       "minItems": 1,
       "title": "Actions",
       "type": "array"
@@ -14471,11 +14483,13 @@
         "direct",
         "manage_members",
         "manage_grants",
+        "manage_settings",
+        "manage_credentials",
         "delegate"
        ],
        "type": "string"
       },
-      "maxItems": 3,
+      "maxItems": 5,
       "minItems": 1,
       "title": "Actions",
       "type": "array"
@@ -18279,6 +18293,8 @@
         "direct",
         "manage_members",
         "manage_grants",
+        "manage_settings",
+        "manage_credentials",
         "delegate"
        ],
        "type": "string"
@@ -26262,6 +26278,8 @@
          "direct",
          "manage_members",
          "manage_grants",
+         "manage_settings",
+         "manage_credentials",
          "delegate"
         ],
         "type": "string"

@@ -19,6 +19,7 @@ from sqlalchemy.exc import ArgumentError
 from nora.app.sign_in_flags import add_address_flags, add_region_flag, sign_in_settings
 from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.access_contract import (
+    INSTANCE_ACTIONS,
     MANAGEMENT_ACTIONS,
     Action,
     Identity,
@@ -43,6 +44,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory import OrySignInError
 from nora.people.app.managed_ops import _effect_digest, _op_snapshot
 
@@ -69,8 +71,9 @@ def _parser() -> argparse.ArgumentParser:
         prog="managed_operator_bootstrap", add_help=False, allow_abbrev=False,
     )
     parser.add_argument("command", choices=("plan", "apply"))
-    parser.add_argument("--scope-kind", choices=("workspace", "unit"), required=True)
-    parser.add_argument("--scope-id", required=True)
+    parser.add_argument("--scope-kind", choices=("instance", "unit"), required=True)
+    # The unit. There is one instance, so it needs none.
+    parser.add_argument("--scope-id", default=INSTANCE.key)
     parser.add_argument("--delegatee", required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL", ""))
@@ -84,6 +87,8 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _delegation(scope: Scope, delegatee: str) -> Operation:
+    actions = (MANAGEMENT_ACTIONS if scope.kind is ScopeKind.INSTANCE
+               else MANAGEMENT_ACTIONS - INSTANCE_ACTIONS)
     operation = Operation(
         operation_id="bootstrap",
         kind="delegate",
@@ -91,7 +96,7 @@ def _delegation(scope: Scope, delegatee: str) -> Operation:
         # of the person receiving management authority.
         actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
         target=Target(TargetKind.SCOPE, scope=scope),
-        payload=Delegation(subject=Identity(delegatee), actions=MANAGEMENT_ACTIONS),
+        payload=Delegation(subject=Identity(delegatee), actions=actions),
         observed_revisions={"authority": "unversioned"},
     )
     return replace(operation, operation_id="bootstrap:" + _effect_digest(_op_snapshot(operation)))

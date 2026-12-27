@@ -11,6 +11,7 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.infra.ory.kratos import KratosClient
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -257,7 +258,7 @@ async def test_admission_of_server_open_room_dm_and_admin_matches_file_answers(
                     person_id="miles_old", permit=Action.SPEAK,
                 )).allowed
                 assert (await services.authority.check(
-                    scope=Scope(ScopeKind.WORKSPACE, "work"),
+                    scope=INSTANCE_SCOPE,
                     person_id="miles", permit=Action.DELEGATE,
                 )).allowed
             finally:

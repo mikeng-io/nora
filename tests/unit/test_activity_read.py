@@ -243,7 +243,6 @@ def test_unit_permits_requires_play_participants_in_shared_unit_audience():
 
 async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     unit = Scope(ScopeKind.UNIT, "u1")
-    ws = Scope(ScopeKind.WORKSPACE, "w1")
     dm_active_id = str(UUID(int=31))
     dm_suspended_id = str(UUID(int=32))
     shared_room = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
@@ -260,8 +259,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
             dm_active.id: (unit.id, False),
             dm_suspended.id: (unit.id, False),
         },
-        units={unit.id: ws.id},
-        workspaces={ws.id},
+        units={unit.id},
     )
     services = ManagedServices(
         bindings, statements, grants, topology, FakeIdentityRegistry(), FakeLinkRequests(),

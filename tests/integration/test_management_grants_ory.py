@@ -31,6 +31,7 @@ from nora.domain.authentication import PersonSession
 from nora.domain.changes import Change, management_notice
 from nora.domain.managed import AccessQuestion, OutcomeStatus, Verdict
 from nora.domain.managed_ports import SubjectsAsked
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.changes import ChangeListener
 from nora.infra.sql.engine import create_sql_engine, listen_dsn
@@ -54,7 +55,6 @@ from tests.web.test_management_reach_api import (
     FAMILY,
     GUILD,
     HALL,
-    HOME,
     NORTH,
     SOUTH,
     policy_text,
@@ -104,7 +104,7 @@ class Side:
         """The revision `person` reads there, as the refusal of another one names it."""
         refused = await self.ask(
             person, "retract", Effect.ALLOW, subject,
-            (Action.DELEGATE if place == HOME else Action.VIEW,), place, revision="unseen")
+            (Action.DELEGATE if place == INSTANCE else Action.VIEW,), place, revision="unseen")
         assert refused.reason == "stale_revision" and refused.revision is not None
         return refused.revision
 
@@ -170,7 +170,7 @@ async def sides(
             return Statement(Identity(person), action, place, Effect.ALLOW, authored())
 
         seeded = await nora.services.statements.change(add=(
-            *(allow("first", action, HOME) for action in (
+            *(allow("first", action, INSTANCE) for action in (
                 Action.DELEGATE, Action.MANAGE_GRANTS, Action.MANAGE_MEMBERS)),
             allow("other", Action.MANAGE_GRANTS, FAMILY), allow("bob", Action.VIEW, HALL),
             allow("bob", Action.VIEW, SOUTH),
@@ -255,18 +255,18 @@ async def test_the_last_delegate_survives_an_unfinished_earlier_removal(
     door, nora = sides
     other, first = Identity("other"), Identity("first")
     added = await nora.services.statements.change(add=(
-        Statement(other, Action.DELEGATE, HOME, Effect.ALLOW, authored()),
+        Statement(other, Action.DELEGATE, INSTANCE, Effect.ALLOW, authored()),
     ), operation_id=f"seed-{uuid4()}")
     assert added.status is OutcomeStatus.COMPLETE
     assert (await nora.services.authority.publish()).status is OutcomeStatus.COMPLETE
 
     async def leave(who: Identity) -> ManagementOperation:
-        return await door.ask("other", "retract", Effect.ALLOW, who, (Action.DELEGATE,), HOME,
-                              revision=await door.seen("other", who, HOME), confirmed=True)
+        return await door.ask("other", "retract", Effect.ALLOW, who, (Action.DELEGATE,), INSTANCE,
+                              revision=await door.seen("other", who, INSTANCE), confirmed=True)
 
-    seen = await door.seen("other", first, HOME)
+    seen = await door.seen("other", first, INSTANCE)
     _lose_the_next_change(door)
-    lost = await door.ask("other", "retract", Effect.ALLOW, first, (Action.DELEGATE,), HOME,
+    lost = await door.ask("other", "retract", Effect.ALLOW, first, (Action.DELEGATE,), INSTANCE,
                           revision=seen)
     assert lost.outcome is OperationOutcome.INCOMPLETE
     assert (await leave(other)).reason == "last_administrator"
@@ -347,17 +347,17 @@ async def test_the_refusals_hold_against_the_real_stores(sides: tuple[Side, Side
         return (await door.ask(*asked, **more)).reason
 
     allow = Effect.ALLOW
-    assert await why("other", "grant", allow, bob, (Action.VIEW,), HOME) == "not_allowed"
+    assert await why("other", "grant", allow, bob, (Action.VIEW,), INSTANCE) == "not_allowed"
     assert await why("other", "grant", allow, other, (Action.DELEGATE,), FAMILY) == "not_allowed"
     assert await why("first", "grant", allow, bob, (Action.DELEGATE,), FAMILY) == (
         "subject_without_second_factor")
     assert await why("other", "grant", allow, Identity("ghost"), (Action.VIEW,), NORTH) == (
         "no_such_subject")
-    seen = await door.ask("first", "retract", allow, first, (Action.DELEGATE,), HOME)
+    seen = await door.ask("first", "retract", allow, first, (Action.DELEGATE,), INSTANCE)
     assert seen.reason == "stale_revision" and seen.revision is not None
     assert await why("first", "grant", allow, first, (Action.DELEGATE,), FAMILY) == (
         "own_management")
-    assert await why("first", "retract", allow, first, (Action.DELEGATE,), HOME,
+    assert await why("first", "retract", allow, first, (Action.DELEGATE,), INSTANCE,
                      revision=seen.revision, confirmed=True) == "last_administrator"
 
 

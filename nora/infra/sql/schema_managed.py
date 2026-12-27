@@ -121,7 +121,7 @@ MANAGED_MEMBERSHIP = sa.Table(
         ["person_id"], ["managed_person.person_id"],
         name="managed_membership_person_fkey", ondelete="RESTRICT"),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','space','room')",
+        "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_membership_scope_kind"),
     sa.CheckConstraint(
         "state IN ('member','left')",
@@ -203,10 +203,11 @@ ACCESS_STATEMENT = sa.Table(
         postgresql_nulls_not_distinct=True,
     ),
     sa.CheckConstraint(
-        "action IN ('speak','view','direct','manage_members','manage_grants','delegate')",
+        "action IN ('speak','view','direct','manage_members','manage_grants',"
+        "'manage_settings','manage_credentials','delegate')",
         name="ck_access_statement_action"),
     sa.CheckConstraint(
-        "resource_kind IN ('workspace','unit','space','group_room')",
+        "resource_kind IN ('instance','unit','space','group_room')",
         name="ck_access_statement_resource_kind"),
     sa.CheckConstraint(
         "effect IN ('allow','deny')",
@@ -216,8 +217,11 @@ ACCESS_STATEMENT = sa.Table(
         name="ck_access_statement_anyone"),
     sa.CheckConstraint(
         "action <> 'direct' OR (effect = 'allow' AND resource_kind = 'unit') "
-        "OR (effect = 'deny' AND resource_kind IN ('unit','workspace'))",
+        "OR (effect = 'deny' AND resource_kind IN ('unit','instance'))",
         name="ck_access_statement_direct_resource"),
+    sa.CheckConstraint(
+        "action NOT IN ('manage_settings','manage_credentials') OR resource_kind = 'instance'",
+        name="ck_access_statement_instance_action"),
     sa.CheckConstraint(
         "subject_id IS NULL OR (length(btrim(subject_id)) > 0 AND subject_id = btrim(subject_id))",
         name="ck_access_statement_subject_id"),
@@ -314,7 +318,7 @@ MANAGED_OBSERVATION = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','space','room')",
+        "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_observation_scope_kind"),
 )
 
@@ -339,7 +343,7 @@ MANAGED_SCOPED_NAME = sa.Table(
         ["operation_id"], ["managed_operation.operation_id"],
         name="managed_scoped_name_operation_fkey", ondelete="RESTRICT"),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','space','room')",
+        "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_scoped_name_scope_kind"),
 )
 

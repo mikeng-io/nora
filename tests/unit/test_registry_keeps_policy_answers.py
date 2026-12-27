@@ -1,11 +1,13 @@
 """Characterise the installed policy's shape using synthetic rooms and people."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy, load_policy
@@ -16,6 +18,7 @@ DECLARED = "100000000000000001"
 DISCOVERED = "100000000000000002"
 MUSIC = "100000000000000003"
 PEOPLE = ("person-a", "person-b", "person-c")
+#: An older file sorts its units into workspaces. They are accepted and make no level.
 UNIT_WORKSPACES = {"first": "shared", "second": "shared", "third": "separate"}
 
 
@@ -77,9 +80,10 @@ def _declared_entry(room: Conversation) -> str:
 
 def write_policy_shape(
     path: Path, *, primary: tuple[str, ...] = ("first",), dm: bool = True,
+    workspaces: Mapping[str, str] = UNIT_WORKSPACES,
 ) -> None:
     units = ""
-    for unit, workspace in UNIT_WORKSPACES.items():
+    for unit, workspace in workspaces.items():
         units += f'[units.{unit}]\nworkspace = "{workspace}"\n'
         if unit in primary:
             units += "primary = true\n"
@@ -127,27 +131,24 @@ async def assert_policy_answers(
     assert policy.voice_room("discord", SECOND_GUILD) is None
     assert policy.music_channel_for("discord", FIRST_GUILD) == MUSIC
     assert policy.music_channel_for("discord", SECOND_GUILD) is None
-    assert policy.unit_workspaces() == UNIT_WORKSPACES
+    assert policy.units() == tuple(sorted(UNIT_WORKSPACES))
+    assert policy.workspaces == {"shared", "separate"}
     assert policy.shows_self_to_unit("first") is False
     assert policy.shows_self_to_unit("second") is True
     assert policy.shows_self_to_unit("third") is False
     assert policy.shows_self_to_unit("missing") is False
 
     topology = FileTopologySource(policy)
-    expected_topology = {
-        Scope(ScopeKind.WORKSPACE, workspace): None
-        for workspace in ("shared", "separate")
-    }
-    for unit, workspace in UNIT_WORKSPACES.items():
-        assert policy.workspace_of(unit) == workspace
-        expected_topology[Scope(ScopeKind.UNIT, unit)] = Scope(ScopeKind.WORKSPACE, workspace)
+    expected_topology: dict[Scope, Scope | None] = {INSTANCE_SCOPE: None}
+    for unit in UNIT_WORKSPACES:
+        expected_topology[Scope(ScopeKind.UNIT, unit)] = INSTANCE_SCOPE
     expected_topology[Scope(ScopeKind.SPACE, room_scope_id("discord", FIRST_GUILD))] = (
         Scope(ScopeKind.UNIT, "first")
     )
     expected_topology[Scope(ScopeKind.SPACE, room_scope_id("discord", SECOND_GUILD))] = (
         Scope(ScopeKind.UNIT, "third")
     )
-    assert policy.workspace_of("missing") is None
+    assert await topology.parent_of(Scope(ScopeKind.UNIT, "missing")) is None
     assert policy.dm_persons == ({"person-c"} if dm else set())
 
     for room in expected_rooms:

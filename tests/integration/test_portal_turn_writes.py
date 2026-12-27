@@ -107,7 +107,7 @@ async def _access(bindings: FakeBindingStore) -> tuple[IdentityAccess, FakeGrant
 
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", key): (UNIT, False) for key in (GROUP, HALL, HIDDEN, CHAT)},
-        units={UNIT: "home"}, workspaces={"home"}, primary_unit=UNIT)
+        units={UNIT}, primary_unit=UNIT)
     statements, grants = FakeStatementRecord(), FakeGrantStore()
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(operation_id="op-seed", add=(

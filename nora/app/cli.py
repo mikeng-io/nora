@@ -268,9 +268,14 @@ def add_migrate_subcommand(
 
 async def cmd_migrate(args: argparse.Namespace) -> int:
     """Run the migrations a start would run, under the same lock."""
-    url = _database_url(_config(args))
+    cfg = _config(args)
+    url = _database_url(cfg)
     try:
-        await asyncio.to_thread(run_migrations, url)
+        workspaces = load_policy(cfg.policy_file).workspaces
+    except PolicyError:
+        workspaces = None  # the one migration that needs them says so
+    try:
+        await asyncio.to_thread(run_migrations, url, workspaces=workspaces)
     except Exception as exc:  # a message, never a traceback
         raise CliError(f"migration failed: {type(exc).__name__}: {exc}") from exc
     print(f"schema at {head_revision()}")

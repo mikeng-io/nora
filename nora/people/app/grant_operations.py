@@ -517,7 +517,7 @@ class GrantOperations:
     async def _lock_out(
         self, person: str, asked: StatementAsked, change: _Change,
     ) -> _Refused | None:
-        """Refuse to leave a unit without a delegate, or the caller unasked with nothing there."""
+        """Refuse to leave a place without a delegate, or the caller unasked with nothing there."""
         delegates = [
             Identity(who) for who in sorted({
                 s.subject.id for s in change.before
@@ -525,13 +525,13 @@ class GrantOperations:
             if await self._bindings.person_lifecycle(who) is PersonLifecycle.ACTIVE
         ]
 
-        def kept(statements: frozenset[Statement], unit: ResourceAddress) -> bool:
-            return any(change.may(who, Action.DELEGATE, statements, unit) for who in delegates)
+        def kept(statements: frozenset[Statement], place: ResourceAddress) -> bool:
+            return any(change.may(who, Action.DELEGATE, statements, place) for who in delegates)
 
-        for unit in change.registry.registered():
-            if (unit.address.kind is ResourceKind.UNIT and not unit.retired
-                    and kept(change.before, unit.address)
-                    and not kept(change.after, unit.address)):
+        for held in change.registry.registered():
+            if (held.address.kind in (ResourceKind.INSTANCE, ResourceKind.UNIT)
+                    and not held.retired and kept(change.before, held.address)
+                    and not kept(change.after, held.address)):
                 return _rejected("last_administrator")
         if (asked.subject_id == person and asked.kind == RETRACT and not asked.confirmed
                 and not any(change.may(asked.subject, action, change.after, change.place)

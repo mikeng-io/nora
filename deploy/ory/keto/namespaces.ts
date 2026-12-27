@@ -5,17 +5,21 @@ import { Namespace, Context } from "@ory/keto-namespace-types"
 
 class Identity implements Namespace {}
 
-class Workspace implements Namespace {
+class Instance implements Namespace {
   related: {
     grant_speak: Identity[]
     grant_view: Identity[]
     grant_manage_members: Identity[]
     grant_manage_grants: Identity[]
+    grant_manage_settings: Identity[]
+    grant_manage_credentials: Identity[]
     grant_delegate: Identity[]
     deny_speak: Identity[]
     deny_view: Identity[]
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
+    deny_manage_settings: Identity[]
+    deny_manage_credentials: Identity[]
     deny_delegate: Identity[]
     deny_direct: Identity[]
   }
@@ -49,6 +53,20 @@ class Workspace implements Namespace {
       !this.permits.blocked_manage_grants(ctx) &&
       this.related.grant_manage_grants.includes(ctx.subject),
 
+    blocked_manage_settings: (ctx: Context) =>
+      this.related.deny_manage_settings.includes(ctx.subject),
+
+    manage_settings: (ctx: Context) =>
+      !this.permits.blocked_manage_settings(ctx) &&
+      this.related.grant_manage_settings.includes(ctx.subject),
+
+    blocked_manage_credentials: (ctx: Context) =>
+      this.related.deny_manage_credentials.includes(ctx.subject),
+
+    manage_credentials: (ctx: Context) =>
+      !this.permits.blocked_manage_credentials(ctx) &&
+      this.related.grant_manage_credentials.includes(ctx.subject),
+
     blocked_delegate: (ctx: Context) =>
       this.related.deny_delegate.includes(ctx.subject),
 
@@ -59,8 +77,23 @@ class Workspace implements Namespace {
   }
 }
 
+// The top of the tree before the instance. Its denies count until the first publish replaces its
+// entries, which Keto deletes only while the namespace is declared. Nora writes none of it: it goes,
+// with `workspace` in Unit, once no installation comes from a release before the instance.
+class Workspace implements Namespace {
+  related: {
+    deny_speak: Identity[]
+    deny_view: Identity[]
+    deny_manage_members: Identity[]
+    deny_manage_grants: Identity[]
+    deny_delegate: Identity[]
+    deny_direct: Identity[]
+  }
+}
+
 class Unit implements Namespace {
   related: {
+    instance: Instance[]
     workspace: Workspace[]
     grant_speak: Identity[]
     grant_view: Identity[]
@@ -79,51 +112,57 @@ class Unit implements Namespace {
   permits = {
     blocked_speak: (ctx: Context) =>
       this.related.deny_speak.includes(ctx.subject) ||
-      this.related.workspace.traverse((w) => w.permits.blocked_speak(ctx)),
+      this.related.instance.traverse((i) => i.permits.blocked_speak(ctx)) ||
+      this.related.workspace.traverse((w) => w.related.deny_speak.includes(ctx.subject)),
 
     speak: (ctx: Context) =>
       !this.permits.blocked_speak(ctx) &&
       (this.related.grant_speak.includes(ctx.subject) ||
-        this.related.workspace.traverse((w) => w.permits.speak(ctx))),
+        this.related.instance.traverse((i) => i.permits.speak(ctx))),
 
     blocked_view: (ctx: Context) =>
       this.related.deny_view.includes(ctx.subject) ||
-      this.related.workspace.traverse((w) => w.permits.blocked_view(ctx)),
+      this.related.instance.traverse((i) => i.permits.blocked_view(ctx)) ||
+      this.related.workspace.traverse((w) => w.related.deny_view.includes(ctx.subject)),
 
     view: (ctx: Context) =>
       !this.permits.blocked_view(ctx) &&
       (this.related.grant_view.includes(ctx.subject) ||
-        this.related.workspace.traverse((w) => w.permits.view(ctx))),
+        this.related.instance.traverse((i) => i.permits.view(ctx))),
 
     blocked_manage_members: (ctx: Context) =>
       this.related.deny_manage_members.includes(ctx.subject) ||
-      this.related.workspace.traverse((w) => w.permits.blocked_manage_members(ctx)),
+      this.related.instance.traverse((i) => i.permits.blocked_manage_members(ctx)) ||
+      this.related.workspace.traverse((w) => w.related.deny_manage_members.includes(ctx.subject)),
 
     manage_members: (ctx: Context) =>
       !this.permits.blocked_manage_members(ctx) &&
       (this.related.grant_manage_members.includes(ctx.subject) ||
-        this.related.workspace.traverse((w) => w.permits.manage_members(ctx))),
+        this.related.instance.traverse((i) => i.permits.manage_members(ctx))),
 
     blocked_manage_grants: (ctx: Context) =>
       this.related.deny_manage_grants.includes(ctx.subject) ||
-      this.related.workspace.traverse((w) => w.permits.blocked_manage_grants(ctx)),
+      this.related.instance.traverse((i) => i.permits.blocked_manage_grants(ctx)) ||
+      this.related.workspace.traverse((w) => w.related.deny_manage_grants.includes(ctx.subject)),
 
     manage_grants: (ctx: Context) =>
       !this.permits.blocked_manage_grants(ctx) &&
       (this.related.grant_manage_grants.includes(ctx.subject) ||
-        this.related.workspace.traverse((w) => w.permits.manage_grants(ctx))),
+        this.related.instance.traverse((i) => i.permits.manage_grants(ctx))),
 
     blocked_delegate: (ctx: Context) =>
       this.related.deny_delegate.includes(ctx.subject) ||
-      this.related.workspace.traverse((w) => w.permits.blocked_delegate(ctx)),
+      this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)) ||
+      this.related.workspace.traverse((w) => w.related.deny_delegate.includes(ctx.subject)),
 
     delegate: (ctx: Context) =>
       !this.permits.blocked_delegate(ctx) &&
       (this.related.grant_delegate.includes(ctx.subject) ||
-        this.related.workspace.traverse((w) => w.permits.delegate(ctx))),
+        this.related.instance.traverse((i) => i.permits.delegate(ctx))),
 
     blocked_direct: (ctx: Context) =>
       this.related.deny_direct.includes(ctx.subject) ||
+      this.related.instance.traverse((i) => i.related.deny_direct.includes(ctx.subject)) ||
       this.related.workspace.traverse((w) => w.related.deny_direct.includes(ctx.subject)),
 
     direct: (ctx: Context) =>

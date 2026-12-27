@@ -20,6 +20,7 @@ from pydantic import (
 
 from nora._file_access import check_file_direct, check_file_room
 from nora._policy_listings import (
+    DEFAULT_WORKSPACE,
     EVERYONE,
     NamedListing,
     UnitEntry,
@@ -32,9 +33,6 @@ from nora.domain.access_contract import Statement, expand
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, allowed, check_denied
 from nora.domain.ports import ChannelDirectory
-from nora.domain.resource_registry import (
-    DEFAULT_WORKSPACE as DEFAULT_WORKSPACE,
-)
 from nora.domain.resource_registry import (
     Conversation as Conversation,
 )
@@ -79,9 +77,11 @@ class Policy:
     _music_by_guild: dict[tuple[str, str], Conversation] = field(
         repr=False, default_factory=dict,
     )
-    # Without a units table the empty mapping denotes the implicit default workspace.
-    _unit_workspace: dict[str, str] = field(repr=False, default_factory=dict)
-    units_declared: bool = False
+    #: The units table's units; None without one, when a unit exists where a room names it.
+    declared_units: frozenset[str] | None = None
+    #: The workspaces an older file sorts its units into. They make no level: only the migration
+    #: of what was once written on one asks which there were.
+    workspaces: frozenset[str] = field(repr=False, default=frozenset({DEFAULT_WORKSPACE}))
     # `(platform, guild_id)` -> the whole-server `[[conversations]]` entry that
     # covers it (a `Conversation` with `guild` set, never a room).
     _by_guild: dict[tuple[str, str], Conversation] = field(
@@ -98,7 +98,7 @@ class Policy:
 
     def __post_init__(self) -> None:
         registry = PolicyRegistry(
-            self.conversations, units=self._unit_workspace, units_declared=self.units_declared,
+            self.conversations, units=self.declared_units,
             declared_ids=self._by_id, spaces=self._by_guild,
             voice_rooms=self._voice_by_guild, music_rooms=self._music_by_guild,
             channels=self._channels, discovery=self._discovery, primary=self._primary,
@@ -133,18 +133,13 @@ class Policy:
         """Require uniform location trust because unit prompts can reach every room in the unit."""
         return len(self.registry.location_flags(unit)) == 1
 
-    def workspace_of(self, unit: str) -> str | None:
-        """Without a units table use the default workspace. With one, return None for unknown units
-        rather than guessing membership."""
-        return self.registry.workspace_of(unit)
-
     def unit_name(self, unit: str) -> str:
         """What people are shown a unit as: the name the file gives it, else its key."""
         return self._unit_names.get(unit) or readable_key(unit)
 
-    def unit_workspaces(self) -> Mapping[str, str]:
-        """The workspace of each unit used by the file's rooms or spaces."""
-        return self.registry.unit_workspaces()
+    def units(self) -> tuple[str, ...]:
+        """The units used by the file's rooms or spaces."""
+        return self.registry.units()
 
     def voice_room(self, platform: str, guild_id: str) -> Conversation | None:
         """None refuses voice routing because no room explicitly accepts the guild's speech."""
@@ -317,9 +312,8 @@ class _PolicyFile(BaseModel):
     dm: NamedListing = Field(default_factory=NamedListing)
     admin: NamedListing = Field(default_factory=NamedListing)
     conversations: list[_ConversationEntry] = Field(default_factory=list)
-    # `None` — the table is ABSENT — is the back-compat case: every unit
-    # belongs to `DEFAULT_WORKSPACE`. Present, it must be complete; see
-    # `load_policy`.
+    # `None` — the table is ABSENT: a unit exists where a room names it. Present, it must be
+    # complete; see `load_policy`.
     units: dict[str, UnitEntry] | None = None
 
     @field_validator("default")
@@ -390,7 +384,7 @@ def load_policy(
     voice_by_guild, music_by_guild = _guild_destinations(conversations, by_id)
 
     _refuse_ambiguous_room_names(conversations)
-    unit_workspace = _unit_workspaces(parsed.units, conversations, path)
+    _require_declared_units(parsed.units, conversations, path)
     primary, direct_tools = primary_settings(
         parsed.units, {convo.unit for convo in conversations},
         parsed.dm.persons, parsed.admin.persons,
@@ -410,8 +404,9 @@ def load_policy(
         _by_id=by_id,
         _voice_by_guild=voice_by_guild,
         _music_by_guild=music_by_guild,
-        _unit_workspace=unit_workspace,
-        units_declared=parsed.units is not None,
+        declared_units=None if parsed.units is None else frozenset(parsed.units),
+        workspaces=frozenset(entry.workspace for entry in (parsed.units or {}).values())
+        or frozenset({DEFAULT_WORKSPACE}),
         _by_guild=by_guild,
         _channels=channels,
         _discovery=discovery,
@@ -696,21 +691,19 @@ def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
         )
 
 
-def _unit_workspaces(
+def _require_declared_units(
     units: Mapping[str, UnitEntry] | None,
     conversations: list[Conversation],
     path: Path,
-) -> dict[str, str]:
-    """Return workspace bindings and require every room's unit to be declared."""
+) -> None:
+    """With a units table, every room's unit has to be in it."""
     if units is None:
-        return {}
+        return
     used = {convo.unit for convo in conversations}
     missing = sorted(used - set(units))
     if missing:
         raise PolicyError(
             f"{path} declares [units] but not {missing}. Once the table exists "
-            "every unit a room uses must name its workspace — add "
-            f'[units.{missing[0]}] workspace = "..." — or delete [units] '
-            "entirely to put every unit in the one implicit workspace."
+            "every unit a room uses must be in it — add "
+            f"[units.{missing[0]}] — or delete [units] entirely."
         )
-    return {unit: entry.workspace for unit, entry in units.items()}

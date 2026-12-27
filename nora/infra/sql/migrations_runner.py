@@ -8,7 +8,15 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
@@ -64,12 +72,17 @@ MIGRATION_LOCK_DEADLINE_S = 600.0
 MIGRATION_LOCK_LOG_INTERVAL_S = 30.0
 
 
-def alembic_config(url: str, *, serial_index_maintenance: bool = False) -> Config:
+def alembic_config(
+    url: str, *, serial_index_maintenance: bool = False, workspaces: Collection[str] | None = None,
+) -> Config:
+    """`workspaces`: those policy.toml names, which `0225_instance` asks for; None is unread."""
     cfg = Config()
     cfg.set_main_option("script_location", str(_MIGRATIONS))
     cfg.set_main_option("sqlalchemy.url", sync_url_for(url).replace("%", "%%"))
     if serial_index_maintenance:
         cfg.attributes["serial_index_maintenance"] = True
+    if workspaces is not None:
+        cfg.attributes["workspaces"] = frozenset(workspaces)
     return cfg
 
 
@@ -186,14 +199,17 @@ def _outwaiting_autovacuum(
     return {**(session_settings or {}), "deadlock_timeout": _UPGRADE_DEADLOCK_TIMEOUT}
 
 
-def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = None) -> None:
+def run_migrations(
+    url: str, *, session_settings: Mapping[str, str] | None = None,
+    workspaces: Collection[str] | None = None,
+) -> None:
     """Serialize upgrades so a waiting process checks the head after the winner commits and can
     safely do nothing.
     """
     session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     with _migration_lock(sync_url):
-        command.upgrade(alembic_config(sync_url), "head")
+        command.upgrade(alembic_config(sync_url, workspaces=workspaces), "head")
 
 
 def refuse_schema_behind(found: Sequence[str]) -> None:
@@ -215,10 +231,13 @@ def check_schema(url: str) -> None:
     refuse_schema_behind(current_heads(url))
 
 
-def start_database(url: str, *, migrate_at_start: bool, keep_connections: bool) -> AsyncEngine:
+def start_database(
+    url: str, *, migrate_at_start: bool, keep_connections: bool,
+    workspaces: Collection[str] | None = None,
+) -> AsyncEngine:
     """Bring the schema to head, or only check it, then open a starting process's engine."""
     if migrate_at_start:
-        run_migrations(url)
+        run_migrations(url, workspaces=workspaces)
     else:
         check_schema(url)
     return create_sql_engine(url, keep_connections=keep_connections)

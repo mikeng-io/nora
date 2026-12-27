@@ -439,7 +439,7 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
     bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
     topology = FakeTopologySource(
         rooms={f"signal/{ROOM}": (UNIT, False)},
-        units={UNIT: "generated-workspace"}, workspaces={"generated-workspace"})
+        units={UNIT})
     registry = FakeIdentityRegistry()
     for pid, account in ((_PERSON_A, _ACCOUNT_A), (_PERSON_B, _ACCOUNT_B)):
         assert (await bindings.register(

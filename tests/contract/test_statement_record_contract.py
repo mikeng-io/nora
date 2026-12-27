@@ -23,6 +23,7 @@ from nora.domain.access_contract import (
     derived_from,
 )
 from nora.domain.managed import OutcomeStatus
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BLOCK
 from nora.infra.sql.statement_record import SqlStatementRecord
@@ -31,7 +32,6 @@ from nora.testing.statement_record import FakeStatementRecord
 
 ALICE = Identity("person_alice")
 BOB = Identity("person_bob")
-WS = ResourceAddress(ResourceKind.WORKSPACE, "default")
 UNIT = ResourceAddress(ResourceKind.UNIT, "unit-a")
 SPACE = ResourceAddress(ResourceKind.SPACE, "discord/g-1")
 ROOM = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/conv-1")
@@ -139,7 +139,7 @@ async def test_narrow_writes_person_and_anyone_blocks_cleared_together(
         Statement(ANYONE, Action.MANAGE_MEMBERS, UNIT, Effect.ALLOW, authored()),
         Statement(ALICE, Action.DIRECT, ROOM, Effect.ALLOW, authored()),
         Statement(ALICE, Action.DIRECT, SPACE, Effect.ALLOW, authored()),
-        Statement(ALICE, Action.DIRECT, WS, Effect.ALLOW, authored()),
+        Statement(ALICE, Action.DIRECT, INSTANCE, Effect.ALLOW, authored()),
         Statement(
             ALICE,
             Action.SPEAK,
@@ -225,10 +225,30 @@ async def test_invalid_statements_are_refused(
             "source": "authored",
             "operation_id": "op-1",
         },
-        # direct allow on workspace (only deny_direct is legal on workspace)
+        # direct allow on the instance (only its deny is legal there)
         {
             "subject_id": "person_a",
             "action": "direct",
+            "resource_kind": "instance",
+            "resource_key": "default",
+            "effect": "allow",
+            "source": "authored",
+            "operation_id": "op-1",
+        },
+        # an action of the instance alone, on a unit
+        {
+            "subject_id": "person_a",
+            "action": "manage_credentials",
+            "resource_kind": "unit",
+            "resource_key": "unit-a",
+            "effect": "deny",
+            "source": "authored",
+            "operation_id": "op-1",
+        },
+        # the level the instance replaced
+        {
+            "subject_id": "person_a",
+            "action": "speak",
             "resource_kind": "workspace",
             "resource_key": "default",
             "effect": "allow",

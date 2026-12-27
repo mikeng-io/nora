@@ -44,10 +44,10 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.domain.resource_registry import (
+    INSTANCE,
     room_address,
     space_address,
     unit_address,
-    workspace_address,
 )
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
@@ -72,7 +72,7 @@ ROSTER = "sync:" + json.dumps([SYNC_SERVICE, GUILD], separators=(",", ":"))
 SERVICES = {SYNC_SERVICE: frozenset({"discord"})}
 UNKNOWN = "unit:000000000000"
 
-HOME, FAMILY, WORK = workspace_address("home"), unit_address("family"), unit_address("work")
+FAMILY, WORK = unit_address("family"), unit_address("work")
 NORTH, SOUTH = room_address("signal", "sig-north"), room_address("signal", "sig-south")
 DESK = room_address("signal", "sig-desk")
 SPACE, SPACE_B = space_address("discord", GUILD), space_address("discord", GUILD_B)
@@ -82,8 +82,8 @@ DESK_TWO = room_address("discord", f"{GUILD_B}/{CHANNEL_B}")
 TWIN = room_address("signal", GUILD)
 
 #: How each resource is named in an answer: ids are read from answers, never computed here.
-NAMES: Mapping[ResourceAddress, tuple[str, str]] = MappingProxyType({
-    HOME: ("workspace", "home"), FAMILY: ("unit", "Family"), WORK: ("unit", "Work"),
+NAMES: Mapping[ResourceAddress, tuple[str, str | None]] = MappingProxyType({
+    INSTANCE: ("instance", None), FAMILY: ("unit", "Family"), WORK: ("unit", "Work"),
     NORTH: ("room", "North"), SOUTH: ("room", "South"), DESK: ("room", "Desk"),
     SPACE: ("space", "Family Guild"), SPACE_B: ("space", "Work Guild"),
     HALL: ("room", "hall"), SIDE: ("room", "side"), DESK_TWO: ("room", "desk-two"),
@@ -91,7 +91,7 @@ NAMES: Mapping[ResourceAddress, tuple[str, str]] = MappingProxyType({
 })
 
 ADMINS = {
-    "wsadmin": (HOME, (Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE)),
+    "wsadmin": (INSTANCE, (Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE)),
     "unitadmin": (FAMILY, (Action.MANAGE_GRANTS,)),
     "unitdelegate": (FAMILY, (Action.DELEGATE,)),
     "spaceadmin": (SPACE, (Action.MANAGE_GRANTS, Action.DELEGATE)),
@@ -139,7 +139,7 @@ def policy_text(*, other_unit: bool, second_space: bool, twin: bool = False) -> 
 
 
 async def ids_of(get: Get) -> dict[ResourceAddress, str]:
-    """Every id as the workspace administrator's own answer gives it, found by kind and name."""
+    """Every id as the instance administrator's own answer gives it, found by kind and name."""
     items: list[dict[str, Any]] = []
     path = "/v1/management/resources?limit=50"
     while True:
@@ -274,8 +274,8 @@ async def _seeded(tmp: Path, **variant: Any) -> World:
     await world.person("alice", "Alice", Identifier("signal", "phone", PHONE))
     await world.add(
         *(_allow(p, a, where) for p, (where, actions) in ADMINS.items() for a in actions),
-        _allow("wsadmin", Action.VIEW, HOME), _allow("members", Action.MANAGE_MEMBERS, FAMILY),
-        _allow("viewer", Action.SPEAK, HOME), _allow("viewer", Action.VIEW, HOME),
+        _allow("wsadmin", Action.VIEW, INSTANCE), _allow("members", Action.MANAGE_MEMBERS, FAMILY),
+        _allow("viewer", Action.SPEAK, INSTANCE), _allow("viewer", Action.VIEW, INSTANCE),
         _allow("alice", Action.DIRECT, FAMILY), _allow("bob", Action.VIEW, NORTH),
         _allow("bob", Action.VIEW, HALL),
         Statement(Identity("bob"), Action.VIEW, HALL, Effect.ALLOW, derived_from(ROSTER)),
@@ -325,7 +325,7 @@ async def test_each_administrator_sees_exactly_their_part_and_their_actions(
     get = _getter(await aiohttp_client(world.door()))
     rid = await ids_of(get)
     expected = {
-        "wsadmin": {HOME, FAMILY, WORK, NORTH, SOUTH, DESK, SPACE, HALL, SIDE},
+        "wsadmin": {INSTANCE, FAMILY, WORK, NORTH, SOUTH, DESK, SPACE, HALL, SIDE},
         "unitadmin": {FAMILY, NORTH, SOUTH, SPACE, HALL, SIDE},
         "spaceadmin": {SPACE, HALL, SIDE},
         "roomadmin": {HALL},
@@ -381,7 +381,7 @@ async def test_statements_show_each_reader_only_what_they_may_read(
     world = await _seeded(tmp_path)
     await world.add(
         _allow("carol", Action.MANAGE_MEMBERS, FAMILY),
-        Statement(Identity("carol"), Action.DIRECT, HOME, Effect.DENY, authored()),
+        Statement(Identity("carol"), Action.DIRECT, INSTANCE, Effect.DENY, authored()),
     )
     get = _getter(await aiohttp_client(world.door()))
     rid = await ids_of(get)
@@ -399,9 +399,9 @@ async def test_statements_show_each_reader_only_what_they_may_read(
     assert ("carol", "manage_members", "allow") in delegated
     assert ("carol", "speak", "deny") in delegated
     assert not any(action == "direct" for _, action, _ in delegated)
-    assert ("carol", "direct", "deny") in await read("wsadmin", HOME)
-    workspace = await get(_statements(rid[HOME]), "unitadmin")
-    assert workspace["outcome"] == "nothing_found"
+    assert ("carol", "direct", "deny") in await read("wsadmin", INSTANCE)
+    instance = await get(_statements(rid[INSTANCE]), "unitadmin")
+    assert instance["outcome"] == "nothing_found"
 
 
 async def test_direct_readers_find_nothing_where_they_hold_only_manage_members(
@@ -457,9 +457,10 @@ async def test_nothing_outside_the_reach_changes_a_byte_of_any_answer(
         await world.open_operation("grant_access", SOUTH, subject="bob", effect="allow")
 
     cases: list[tuple[str, dict[str, Any], dict[str, Any], Any]] = [
-        ("wsadmin", {}, {"other_unit": True}, None),
+        ("unitadmin", {}, {"other_unit": True}, None),
         ("roomadmin", {}, {}, lambda w: w.add(_allow("bob", Action.SPEAK, FAMILY))),
-        ("unitadmin", {}, {}, lambda w: w.add(Statement(ANYONE, Action.VIEW, HOME, Effect.ALLOW))),
+        ("unitadmin", {}, {}, lambda w: w.add(
+            Statement(ANYONE, Action.VIEW, INSTANCE, Effect.ALLOW))),
         ("roomadmin", {}, {"sibling": False}, None),
         ("roomadmin", {}, {}, lambda w: w.add(_allow("bob", Action.SPEAK, SOUTH))),
         ("roomadmin", {}, {}, merged),

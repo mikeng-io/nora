@@ -46,7 +46,7 @@ async def _services(bindings=None):
         bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(
             rooms={SCOPE.id: ('u1', False), 'signal/room-b': ('u1', False),
                    'signal/room-c': ('u1', False)},
-            units={'u1': 'default'}, workspaces={'default'}),
+            units={'u1'}),
         FakeIdentityRegistry(), FakeLinkRequests())
     account = Identifier('signal', 'phone', '+85200000001')
     assert (await bindings.register(

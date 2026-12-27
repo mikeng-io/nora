@@ -96,7 +96,7 @@ def database(
         # Share the record engine with presence. Audit shutdown owns disposal for both.
         engine = start_database(
             database_url, migrate_at_start=cfg.store.migrate_at_start,
-            keep_connections=cfg.store.keep_connections)
+            keep_connections=cfg.store.keep_connections, workspaces=allowlist.workspaces)
     except Exception as exc:
         raise StartupError(f"migration error: {exc}") from exc
     if semantic_clock is not None:

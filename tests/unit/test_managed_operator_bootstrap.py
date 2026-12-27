@@ -6,9 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from nora.domain.access_contract import MANAGEMENT_ACTIONS, Identity
+from nora.domain.access_contract import INSTANCE_ACTIONS, MANAGEMENT_ACTIONS, Identity
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.domain.management import ActorKind, Delegation, Scope, ScopeKind, TargetKind
+from nora.domain.resource_registry import INSTANCE
 from nora.people import wire
 from nora.people.app.managed import ManagedServices
 from nora.testing.grant_store import FakeGrantStore
@@ -38,7 +39,7 @@ persons = ["{PERSON}"]
     grants = FakeGrantStore()
     services = ManagedServices(
         bindings, statements, grants,
-        FakeTopologySource(units={UNIT: "default"}, workspaces={"default"}),
+        FakeTopologySource(units={UNIT}),
         FakeIdentityRegistry(), FakeLinkRequests(),
     )
     submit = AsyncMock(wraps=services.authority.apply)
@@ -56,7 +57,7 @@ persons = ["{PERSON}"]
     return arguments, submit, grants
 
 
-@pytest.mark.parametrize(("kind", "scope_id"), [("unit", UNIT), ("workspace", "default")])
+@pytest.mark.parametrize(("kind", "scope_id"), [("unit", UNIT), ("instance", INSTANCE.key)])
 async def test_apply_submits_one_installation_delegate(command, capsys, kind, scope_id):
     arguments, submit, _ = command
     assert await run(arguments("apply", kind=kind, scope_id=scope_id)) == 0
@@ -66,7 +67,9 @@ async def test_apply_submits_one_installation_delegate(command, capsys, kind, sc
     assert op.actor.kind is ActorKind.INSTALLATION
     assert op.target.kind is TargetKind.SCOPE
     assert op.target.scope == Scope(ScopeKind(kind), scope_id)
-    assert op.payload == Delegation(subject=Identity(PERSON), actions=MANAGEMENT_ACTIONS)
+    # On a unit without the two actions that stand on the instance alone.
+    assert op.payload == Delegation(subject=Identity(PERSON), actions=(
+        MANAGEMENT_ACTIONS if kind == "instance" else MANAGEMENT_ACTIONS - INSTANCE_ACTIONS))
     assert capsys.readouterr().out == "complete: complete\n"
 
 

@@ -439,7 +439,7 @@ async def _opened_to_anyone(rooms: Rooms, by: str) -> None:
         return
     scope = room_scope_id("signal", f"room-{FRIENDS}")
     topology = FakeTopologySource(
-        rooms={scope: FRIENDS}, units={FRIENDS: "home"}, workspaces={"home"})
+        rooms={scope: FRIENDS}, units={FRIENDS})
     bindings, grants = FakeBindingStore(), FakeGrantStore()
     address = await topology.address_of(Scope(ScopeKind.ROOM, scope))
     assert address is not None

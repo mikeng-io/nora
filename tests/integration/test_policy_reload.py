@@ -209,7 +209,7 @@ async def test_restart_only_policy_change_refuses_the_entire_candidate(running, 
     await reloaded(running, "policy.toml", "restart_required")
     assert await admitted(running, "g1")
     assert not await admitted(running, "g2")
-    assert not running.ingest._allowlist.units_declared
+    assert running.ingest._allowlist.declared_units is None
     assert running.metrics.get("nora_config_reloads_total", outcome="applied") == 0
 
 
@@ -314,7 +314,7 @@ async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(c
         await presence.store.aclose()
 
 
-async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, monkeypatch):
+async def test_removing_the_last_room_keeps_its_declared_unit(cfg, monkeypatch):
     monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
     declarations = (
         'default = "deny"\n[units.nora]\nworkspace = "home"\n'
@@ -329,10 +329,8 @@ async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, 
         await reloaded(deps, "policy.toml", "applied")
         assert not await admitted(deps, "g1")
         assert await admitted(deps, "g2")
-        # The DECLARATION outlives the room: `workspace_of` reads `[units]`,
-        # not the rooms, so adding a room back needs no new declaration.
-        assert deps.ingest._allowlist.workspace_of("nora") == "home"
-        assert deps.ingest._allowlist.workspace_of("work") == "work"
+        # The declaration outlives the room, so adding one back needs no new declaration.
+        assert deps.ingest._allowlist.declared_units == {"nora", "work"}
     finally:
         await deps.background.cancel_all()
         await deps.audit.aclose()
@@ -411,7 +409,7 @@ async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
         cfg.policy_file.write_text(room("g1", "First") + second)
         await reloaded(deps, "policy.toml", "applied")
         assert deps.config_reload.policy.registry.primary_unit() is None
-        assert deps.config_reload.policy.unit_workspaces() == {"nora": "default", "work": "default"}
+        assert deps.config_reload.policy.units() == ("nora", "work")
         assert await admitted(deps, "g2")
     finally:
         await deps.background.cancel_all()

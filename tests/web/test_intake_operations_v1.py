@@ -60,7 +60,6 @@ from tests.infra.test_item_registration import (
 
 NOW = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
 PORTAL_ORIGIN = "https://portal.example"
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, _UNIT)
 OTHER_UNIT = Scope(ScopeKind.UNIT, "other-unit")
 ROOM_A = ("signal", "room-a")
@@ -186,7 +185,7 @@ async def make_world(
     grants = _RevokeOnSecondAsk(statements)
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_OTHER.id: (OTHER_UNIT.id, False)},
-        units={UNIT.id: WS.id, OTHER_UNIT.id: WS.id}, workspaces={WS.id},
+        units={UNIT.id, OTHER_UNIT.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     grants.authority = authority

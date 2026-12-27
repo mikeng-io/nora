@@ -195,7 +195,7 @@ async def _room_people(env: dict[str, Any], path: str) -> list[Page]:
     bindings, sessions, statements = (
         FakeBindingStore(), FakeSessionAuthority(), FakeStatementRecord())
     topology = FakeTopologySource(rooms={room_scope_id("signal", "conv-hikers"): UNIT},
-                                  units={UNIT: "home"}, workspaces={"home"})
+                                  units={UNIT})
     authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
     await _register_signal(bindings, person_id="alice", phone="+15550103333",
                            display_name="Alice")

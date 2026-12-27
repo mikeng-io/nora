@@ -130,8 +130,7 @@ async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str],
             room_scope_id(*room_a): ("family", False),
             room_scope_id(*room_b): ("cousins", False),
         },
-        units={"family": "home", "cousins": "home"},
-        workspaces={"home"},
+        units={"family", "cousins"},
         primary_unit="family",
     )
     authority = AuthorityService(bindings, statements, grants, topology)
@@ -400,8 +399,7 @@ async def test_merge_or_suspension_during_rooms_read_is_unavailable_and_disclose
             room_scope_id(*room_a): ("family", False),
             room_scope_id(*room_b): ("family", False),
         },
-        units={"family": "home"},
-        workspaces={"home"},
+        units={"family"},
     )
     grants = _SuspendOnAsk()
     authority = AuthorityService(bindings, statements, grants, topology)
@@ -721,8 +719,7 @@ async def test_contract_document_matches_router_for_management_reads(
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={"signal/r1": ("family", False)},
-        units={"family": "home"},
-        workspaces={"home"},
+        units={"family"},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     await _register_signal(bindings, person_id="alice", phone="+15550104444", display_name="Alice")

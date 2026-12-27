@@ -48,12 +48,13 @@ from nora.domain.managed_ports import (
 from nora.domain.management import OperationError, Scope, ScopeKind
 from nora.domain.observations import object_handle
 from nora.domain.resource_registry import (
+    INSTANCE,
+    INSTANCE_SCOPE,
     Conversation,
     PolicyRegistry,
     room_address,
     space_address,
     unit_address,
-    workspace_address,
 )
 from nora.domain.rollup import room_key
 from nora.people.app.managed_authority import AuthorityService
@@ -66,7 +67,7 @@ T = TypeVar("T")
 _ASKED = tuple(sorted(MANAGEMENT_ACTIONS, key=lambda action: action.value))
 _ACCESS = frozenset({Action.SPEAK, Action.VIEW})
 _KIND_NAMES = MappingProxyType({
-    ResourceKind.WORKSPACE: "workspace", ResourceKind.UNIT: "unit",
+    ResourceKind.INSTANCE: "instance", ResourceKind.UNIT: "unit",
     ResourceKind.SPACE: "space", ResourceKind.GROUP_ROOM: "room",
 })
 _SUBJECT_OPS = frozenset({"grant_access", "revoke_access", "delegate", "revoke_delegation"})
@@ -113,9 +114,9 @@ class Reach:
 
     resources: tuple[ReachedResource, ...]
     partial: bool
-    #: Whether the caller may manage grants on the primary unit or its workspace.
+    #: Whether the caller may manage grants on the primary unit or the instance.
     direct_readable: bool
-    #: The primary unit and its workspace: the only places a `direct` statement stands.
+    #: The primary unit and the instance: the only places a `direct` statement stands.
     direct_places: frozenset[ResourceAddress]
     #: Each space and group room by its platform and the platform's own id for it.
     lists: Mapping[tuple[str, str], tuple[ResourceAddress, ...]]
@@ -179,8 +180,8 @@ def resource_id(address: ResourceAddress) -> str:
 
 def scope_of(address: ResourceAddress) -> Scope | None:
     try:
-        if address.kind is ResourceKind.WORKSPACE:
-            return Scope(ScopeKind.WORKSPACE, unquote(address.key))
+        if address.kind is ResourceKind.INSTANCE:
+            return INSTANCE_SCOPE
         if address.kind is ResourceKind.UNIT:
             return Scope(ScopeKind.UNIT, "" if address.key == "/" else unquote(address.key))
         platform, rest = address_parts(address)
@@ -201,8 +202,8 @@ def _scopes_of(address: ResourceAddress, entry: Conversation | None) -> frozense
 
 def id_named(scope: Scope) -> str:
     """The id of the resource `scope_of` made `scope` from, also once it is gone."""
-    if scope.kind is ScopeKind.WORKSPACE:
-        return resource_id(workspace_address(scope.id))
+    if scope.kind is ScopeKind.INSTANCE:
+        return resource_id(INSTANCE)
     if scope.kind is ScopeKind.UNIT:
         return resource_id(unit_address(scope.id))
     named = split_room_scope_id(scope.id)
@@ -229,8 +230,11 @@ def _describe(
 ) -> ReachedResource:
     kind = held.address.kind
     platform, _ = address_parts(held.address)
-    if kind in (ResourceKind.WORKSPACE, ResourceKind.UNIT):
-        name: str | None = None if held.address.key == "/" else unquote(held.address.key)
+    name: str | None
+    if kind is ResourceKind.INSTANCE:
+        name = None  # its key is no name
+    elif kind is ResourceKind.UNIT:
+        name = None if held.address.key == "/" else unquote(held.address.key)
     else:
         name = entry.label if entry is not None and entry.label else None
     room = kind is ResourceKind.GROUP_ROOM

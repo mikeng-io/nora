@@ -41,7 +41,7 @@ class AdmissionIdentity:
                 raise ValueError("admission requires a selected identity backend")
             access = IdentityAccess.for_files(persons, policy)
         self._access = access
-        self._units = frozenset(policy.unit_workspaces())
+        self._units = frozenset(policy.units())
         self._rooms = LiveSequence(policy.rooms)  # Re-read: a room's location can turn off.
         self._nora_accounts = frozenset(nora_accounts)
         self._file_circles = LiveSequence(

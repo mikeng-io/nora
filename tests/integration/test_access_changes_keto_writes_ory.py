@@ -71,7 +71,7 @@ async def _run(urls: tuple[str, str], *, hold: bool) -> _Run:
     clock, run = ManualClock(), _Run()
     topology = FakeTopologySource(
         rooms={room_scope_id(*room): ("family", False) for room in (ROOM_A, ROOM_B)},
-        units={"family": "home"}, workspaces={"home"},
+        units={"family"},
     )
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
     for person in ("alice", "bob"):

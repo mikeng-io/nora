@@ -195,7 +195,7 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
 
             issuer = HydraClient(http, hydra.admin_url)
             topology = FakeTopologySource(rooms={ROOM_OF_IT.id: MEMBER_OF.id},
-                                          units={MEMBER_OF.id: "home"}, workspaces={"home"})
+                                          units={MEMBER_OF.id})
             registry = KratosIdentityRegistry(KratosClient(http, kratos.admin_url))
             access = IdentityAccess(
                 bindings=bindings, topology=topology, registry=registry,
@@ -585,7 +585,7 @@ def _services(world: _World) -> ManagedServices:
     """Nora's identity operations over the door's bindings and the real Kratos."""
     return ManagedServices(
         world.bindings, FakeStatementRecord(), FakeGrantStore(),
-        FakeTopologySource(rooms={}, units={}, workspaces={"synthetic-workspace"}),
+        FakeTopologySource(rooms={}, units=()),
         world.registry, FakeLinkRequests(), proofs=FakeProofAuthority())
 
 

@@ -23,7 +23,6 @@ from nora.domain.managed import (
     unknown_scope,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.resource_registry import unit_address, workspace_address
 
 if TYPE_CHECKING:
     from nora.policy import Policy
@@ -41,9 +40,9 @@ def check_file_scope(
     if scope.kind is ScopeKind.ROOM:
         platform, conversation_id = split_room_scope_id(scope.id)
         return policy.check_room(platform, conversation_id, person_id, permit, suspended=suspended)
-    resource = (
-        unit_address(scope.id) if scope.kind is ScopeKind.UNIT else workspace_address(scope.id)
-    )
+    resource = policy.registry.address_of(scope)
+    if resource is None:
+        return unknown_scope("scope-not-in-topology")
     return _check_question(policy, resource, person_id, permit, suspended=suspended)
 
 

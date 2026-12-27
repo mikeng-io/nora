@@ -85,8 +85,8 @@ class _Rooms:
     def registry(self) -> PolicyRegistry:
         return Policy(self.rooms()).registry
 
-    def unit_workspaces(self) -> dict[str, str]:
-        return {_UNIT: _UNIT}
+    def units(self) -> tuple[str, ...]:
+        return (_UNIT,)
 
 
 def _persons(*, social: bool = True) -> Persons:

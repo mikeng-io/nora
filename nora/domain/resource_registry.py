@@ -19,13 +19,15 @@ from nora.domain.access_contract import (
     Statement,
     Verdict,
     evaluate,
+    instance_address,
 )
 from nora.domain.lineage import PORTAL
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.ports import ChannelDirectory
 from nora.domain.self_presence import PLATFORM_NAMES
 
-DEFAULT_WORKSPACE = "default"
+INSTANCE = instance_address()
+INSTANCE_SCOPE = Scope(ScopeKind.INSTANCE, INSTANCE.key)
 #: The digits of a channel's id that tell two rooms of one name apart, unless they need more.
 _ENDING = 4
 log = logging.getLogger(__name__)
@@ -178,10 +180,6 @@ def unit_address(unit: str) -> ResourceAddress:
     return ResourceAddress(ResourceKind.UNIT, quote(unit, safe="") or "/")
 
 
-def workspace_address(workspace: str) -> ResourceAddress:
-    return ResourceAddress(ResourceKind.WORKSPACE, quote(workspace, safe=""))
-
-
 def space_address(platform: str, guild_id: str) -> ResourceAddress:
     return ResourceAddress(ResourceKind.SPACE, f"{quote(platform, safe='')}/{quote(guild_id)}")
 
@@ -229,7 +227,7 @@ class PolicyRegistry:
 
     def __init__(
         self, conversations: tuple[Conversation, ...], *,
-        units: Mapping[str, str], units_declared: bool,
+        units: Iterable[str] | None,
         declared_ids: dict[tuple[str, str], Conversation],
         spaces: Mapping[tuple[str, str], Conversation],
         voice_rooms: Mapping[tuple[str, str], Conversation],
@@ -248,28 +246,16 @@ class PolicyRegistry:
         }
         self._channels = channels
         self._discovery = discovery if discovery is not None else DiscoveredRooms()
-        self._units_declared = units_declared
         self._room_units = frozenset(room.unit for room in conversations)
-        self._workspaces_by_unit = (
-            dict(units) if units_declared else dict.fromkeys(self._room_units, DEFAULT_WORKSPACE)
-        )
         self._voice = voice_rooms
         self._music = music_rooms
         self._primary = primary
         self.direct_tools = direct_tools
         self._resources: dict[ResourceAddress, RegisteredResource] = {}
-        self._workspace_addresses = frozenset(
-            workspace_address(workspace)
-            for workspace in (
-                set(self._workspaces_by_unit.values()) if units_declared else {DEFAULT_WORKSPACE}
-            )
-        )
-        for workspace in self._workspace_addresses:
-            self._resources[workspace] = RegisteredResource(workspace, None)
-        for unit, workspace_id in self._workspaces_by_unit.items():
+        self._resources[INSTANCE] = RegisteredResource(INSTANCE, None)
+        for unit in self._room_units if units is None else units:
             address = unit_address(unit)
-            parent = workspace_address(workspace_id)
-            self._resources[address] = RegisteredResource(address, parent)
+            self._resources[address] = RegisteredResource(address, INSTANCE)
         for (platform, guild_id), space in self._spaces.items():
             address = space_address(platform, guild_id)
             self._resources[address] = RegisteredResource(
@@ -317,9 +303,6 @@ class PolicyRegistry:
         if address.kind is ResourceKind.DIRECT_ROOM and self.lookup(address) is not None:
             return Identity(address.key)
         return None
-
-    def workspaces(self) -> frozenset[ResourceAddress]:
-        return self._workspace_addresses
 
     def registered(self) -> tuple[RegisteredResource, ...]:
         return (*self._resources.values(), *(held for held, _ in self._read_rooms()))
@@ -540,13 +523,9 @@ class PolicyRegistry:
             ambient=ambient, discovered=True, channel_name="" if label == name else name,
         )
 
-    def workspace_of(self, unit: str) -> str | None:
-        return self._workspaces_by_unit.get(unit) if self._units_declared else DEFAULT_WORKSPACE
-
-    def unit_workspaces(self) -> dict[str, str]:
-        return {
-            unit: self.workspace_of(unit) or DEFAULT_WORKSPACE for unit in sorted(self._room_units)
-        }
+    def units(self) -> tuple[str, ...]:
+        """The units some room or space is in; a declared unit without any is not among them."""
+        return tuple(sorted(self._room_units))
 
     def location_flags(self, unit: str) -> set[bool]:
         return {
@@ -576,9 +555,8 @@ class PolicyRegistry:
     def address_of(self, scope: Scope) -> ResourceAddress | None:
         """Convert `scope` to its one canonical `ResourceAddress`, or `None` when unknown.
         Every id a room carries maps to the room's one address."""
-        if scope.kind is ScopeKind.WORKSPACE:
-            addr = workspace_address(scope.id)
-            return addr if self.lookup(addr) is not None else None
+        if scope.kind is ScopeKind.INSTANCE:
+            return INSTANCE if scope == INSTANCE_SCOPE else None
         if scope.kind is ScopeKind.UNIT:
             addr = unit_address(scope.id)
             return addr if self.lookup(addr) is not None else None

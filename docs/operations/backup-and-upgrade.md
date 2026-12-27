@@ -350,10 +350,28 @@ A new release can migrate the database, and there is no way back from that but a
 may want to undo,** disable `nora-release-poll` before the release is published, take and prove a backup, then
 run `DeployStack`.
 
-Two upgrades need extra care before deploying:
+Three upgrades need extra care before deploying:
 
 - **Protocol changes between Nora and bridges/voice:** follow the stop/replace order in [bridge operations](bridge-operations.md#replacing-the-bridges-together-with-nora).
 - **`signal-cli` upgrades:** its store can migrate one way. Take and prove a backup first.
+- **From a release that knew workspaces:** the instance takes their place. What stood on the only workspace of
+  `policy.toml` moves to the instance. With several, a statement, a member, a nickname or an unfinished change on one
+  of them stops the migration, because moving it would widen it to every unit; it says where and how many, and changes
+  nothing. Look first; every count has to be 0 where `policy.toml` names more than one workspace:
+
+  ```bash
+  docker exec nora-db-1 psql -U nora -d nora -c "
+  SELECT 'statements' AS what, count(*) FROM access_statement WHERE resource_kind = 'workspace'
+  UNION ALL SELECT 'members', count(*) FROM managed_membership WHERE scope_kind = 'workspace' AND state = 'member'
+  UNION ALL SELECT 'nicknames', count(*) FROM managed_scoped_name WHERE scope_kind = 'workspace'
+  UNION ALL SELECT 'unfinished', count(*) FROM managed_operation WHERE state <> 'complete'
+    AND (snapshot->'target_scope'->>'kind' = 'workspace' OR snapshot->'scope'->>'kind' = 'workspace'
+      OR snapshot->'profile_scope'->>'kind' = 'workspace')"
+  ```
+
+  A `scope` of kind `workspace` in `config.toml` is `{ kind = "instance", id = "instance" }` from then on. The
+  `workspace` keys of `policy.toml` may stay and mean nothing; keep them while you may want to
+  [go back](#back-to-a-release-that-knew-workspaces).
 
 Verify every deploy by comparing `deployments`' `release.json` against
 `/etc/komodo/nora-deploy/release-deploy.json`, running container images, `/app/nora/version.json`, and
@@ -371,3 +389,37 @@ Rollback selects an older image bundle only. It does **not** roll back:
 - **Rotating OAuth state.** Keep the current rotating state so a spent token is not replayed.
 
 The installed wrapper refuses only an identical failed fingerprint; it does not enforce version order.
+
+### Back to a release that knew workspaces
+
+Restoring the backup set is the whole way back. This one keeps what was written since, and holds while no later
+migration has run. An older Keto model follows none of the newer entries, so somebody denied on the instance would be let
+in, and the older Nora could not delete them. So Keto is emptied before the older release starts: until that has published,
+everybody is refused.
+
+1. Disable `nora-release-poll`. Every unit in `policy.toml` needs its `workspace` again. Take back *manage settings* and
+   *manage credentials* from whoever holds them: the older release knows neither.
+2. Stop everything but the database and Nora. Then move the rows back; what stands on the instance goes to each workspace.
+
+   ```bash
+   docker exec -i nora /app/.venv/bin/python - <<'PY'
+   from pathlib import Path
+   from alembic import command
+   from nora.config import load
+   from nora.infra.sql.migrations_runner import alembic_config
+   from nora.policy import load_policy
+   cfg = load(Path("/app/config.toml"), require_secrets=False)
+   command.downgrade(alembic_config(cfg.credentials[cfg.store.database_url_env],
+                                    workspaces=load_policy(cfg.policy_file).workspaces), "0225_instance-1")
+   PY
+   ```
+
+3. Stop Nora at once, and only then empty Keto. The other way round she would fill it again.
+
+   ```bash
+   docker stop nora
+   docker exec nora-db-1 psql -U nora -d keto -c 'TRUNCATE keto_relation_tuples'
+   ```
+
+4. Select the older release as above and run `DeployStack`. Nora publishes when she starts; then ask for one permitted and
+   one refused message.

@@ -8,6 +8,7 @@ from nora._file_access import file_verdict
 from nora.access import IdentityAccess
 from nora.domain.access_contract import (
     ANYONE,
+    INSTANCE_ACTIONS,
     MANAGEMENT_ACTIONS,
     Action,
     Admin,
@@ -25,7 +26,7 @@ from nora.domain.access_contract import (
 from nora.domain.managed import OutcomeStatus, PersonLifecycle, room_scope_id
 from nora.domain.managed import Verdict as CheckVerdict
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.resource_registry import room_address, space_address
+from nora.domain.resource_registry import INSTANCE_SCOPE, room_address, space_address
 from nora.people.adapters.file_backend import (
     FileBindingStore,
     FileGrantStore,
@@ -194,8 +195,8 @@ async def test_one_function_answers_every_file_check(tmp_path, case):
                 platform=platform, conversation_id=cid, person_id=person_id,
             )).verdict is expected
     else:
-        scope_kind = ScopeKind.UNIT if kind is ResourceKind.UNIT else ScopeKind.WORKSPACE
-        scope = Scope(scope_kind, question.resource.key)
+        scope = (Scope(ScopeKind.UNIT, question.resource.key) if kind is ResourceKind.UNIT
+                 else INSTANCE_SCOPE)
 
     if person_id is not None:
         assert (await access.check(scope=scope, person_id=person_id, permit=permit)
@@ -227,16 +228,14 @@ persons = ["{PRIVATE.id}"]
     authority = AuthorityService(
         FileBindingStore(Persons(by_person={}, index={})), records, grants, topology,
     )
-    for workspace in ("home", "work"):
-        for kind, actions in (
-            (ScopeKind.WORKSPACE, (*MANAGEMENT_ACTIONS, Action.SPEAK, Action.VIEW)),
-            (ScopeKind.UNIT, MANAGEMENT_ACTIONS),
-        ):
-            for action in actions:
-                result = await authority.check(
-                    scope=Scope(kind, workspace), person_id=ADMIN.id, permit=action,
-                )
-                assert result.verdict is CheckVerdict.ALLOWED
+    for scope, actions in (
+        (INSTANCE_SCOPE, (*MANAGEMENT_ACTIONS, Action.SPEAK, Action.VIEW)),
+        *((Scope(ScopeKind.UNIT, unit), MANAGEMENT_ACTIONS) for unit in ("home", "work")),
+    ):
+        for action in actions:
+            result = await authority.check(scope=scope, person_id=ADMIN.id, permit=action)
+            # The instance's own two are held by nobody until somebody grants them.
+            assert result.allowed is (action not in INSTANCE_ACTIONS), (scope, action)
     assert (await authority.check(scope=PRIMARY, person_id=ADMIN.id, permit=Action.DIRECT)).allowed
     rooms = policy.rooms()
     assert any(room.discovered for room in rooms)

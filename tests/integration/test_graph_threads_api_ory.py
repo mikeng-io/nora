@@ -65,7 +65,6 @@ NOW = datetime.now(UTC)
 EXPIRES = NOW + timedelta(hours=24)
 CANARY = "CANARY_ORY_THREADS_6620"
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, "family")
 UNIT_OTHER = Scope(ScopeKind.UNIT, "other-unit")
 ROOM_GROUP = ("signal", "room-group")
@@ -199,7 +198,7 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
             topology = FakeTopologySource(
                 rooms={SCOPE_GROUP.id: (UNIT.id, False), SCOPE_OPEN.id: (UNIT.id, False),
                        SCOPE_OTHER.id: (UNIT_OTHER.id, False)},
-                units={UNIT.id: WS.id, UNIT_OTHER.id: WS.id}, workspaces={WS.id},
+                units={UNIT.id, UNIT_OTHER.id},
                 primary_unit=UNIT.id,
             )
             await _register(bindings, "alice", DM_A)
