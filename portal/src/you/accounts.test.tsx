@@ -48,7 +48,7 @@ const link = (over: object = {}, mine = false, theirs = false) => ({
 const theirsStays = { effect: { survivor: "asked", joins_access: true, joins_private_conversation: true, ends_other_sign_ins: true } };
 const done = (payload: object = {}): Reply => ({ body: { outcome: "complete", payload } });
 const refused = (reason: string): Reply => ({ body: { outcome: "rejected", payload: { reason } } });
-const sees = (is: () => void) => vi.waitFor(() => act(async () => is()), { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => button(name)!.click());
 const alert = () => box.querySelector("[role=alert].danger")?.textContent;

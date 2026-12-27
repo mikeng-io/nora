@@ -120,12 +120,12 @@ async def test_with_every_search_thread_held_a_person_and_a_file_are_still_read(
         searches = [asyncio.ensure_future(_search(world)) for _ in range(40)]
         try:
             async with asyncio.timeout(30):  # a guard against a hang, not a bar
-                refused = 0
-                while refused < 40 - public_door.SEARCH_THREADS:
+                refused = held = 0  # A thread starts its search in its own time.
+                while (refused, held) != (40 - public_door.SEARCH_THREADS,
+                                          public_door.SEARCH_THREADS):
                     await asyncio.sleep(0.05)
                     refused = sum(s.done() for s in searches)
-                for _ in range(public_door.SEARCH_THREADS):
-                    assert began.acquire(blocking=False)
+                    held += began.acquire(blocking=False)
                 assert not began.acquire(blocking=False)
 
                 status, sessions = await world.get("/v1/management/sessions",
