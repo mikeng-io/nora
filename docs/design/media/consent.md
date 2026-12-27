@@ -65,6 +65,10 @@ told once more, with the way to turn it off beside it, and is named there meanwh
 just anyone may see or speak in nobody is named, not even whoever said yes, nor in a chat
 [while a stranger is in it](#who-hears-a-name).
 
+**[The camera of a live call](../voice/live-call.md#who-is-in-the-picture) comes under the same answer**, by the
+same rule: where the operator switches it on, the question and the notice say so, and whoever had
+said yes, or was told, before that is told once more.
+
 ## Who hears a name
 
 What Nora says in a chat is heard by everybody in it, whoever asked. So a name she has from a face,
@@ -87,6 +91,8 @@ her who they are.
 - **It holds back what is said, not what is known.** The look and the sighting go on, so the names are
   there once the stranger has left. A direct chat with somebody registered, and the
   [gallery](../web/gallery.md), where one member looks alone, hear them.
+- **In a live call the caller hears them**, as in any direct chat of somebody registered. The name is
+  said aloud, so others in earshot may hear it too: they are the caller's to mind.
 
 ## What is measured of everybody else
 

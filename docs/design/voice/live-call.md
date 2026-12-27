@@ -14,6 +14,8 @@ links:
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/identity/direct-messages.md, rel: uses}
   - {to: docs/design/web/chat.md, rel: uses}
+  - {to: docs/design/media/recognition.md, rel: uses}
+  - {to: docs/design/media/consent.md, rel: uses}
 ---
 
 # The live call
@@ -62,9 +64,31 @@ behind that port.
 [Context assembly](../agent/assembly.md) builds the live pass's context once, when the call
 starts, from an occasion of its own: the doctrine, the person, the room's recent
 transcript, the clock and what is on her mind about them. It is the called pass's context
-made shorter, never a prompt written beside it. What the call needs later, it looks up.
+made shorter, never a prompt written beside it. What the call needs later, it
+looks up; only [who is in the picture](#who-is-in-the-picture) is it told as it goes.
 
 If that context cannot be built, there is no call.
+
+### Who is in the picture
+
+While the camera is on she knows whom she is looking at, without being asked. The call
+host has [recognition](../media/recognition.md) compare the camera's pictures as they
+come, one at a time and always the newest, and tells the live pass whenever who is there
+has changed. The talk never waits for it.
+
+- **It has a switch of its own**, off until the operator turns it on, and recognises only
+  whom [consent](../media/consent.md) lets it. A no counts from the next picture on.
+- **A name needs a *sure* answer that holds over several pictures**, because a name said
+  aloud cannot be taken back. Everybody else is somebody she does not know, and nothing
+  says why.
+- *Nobody is there*, *somebody she does not know* and *she could not look* are three
+  different things to be told. When the camera goes off, who was there is past.
+- **Knowing is not announcing.** She speaks as anybody does who sees a friend come in, and
+  reads out no list.
+- **A face settles nothing.** It proves neither who speaks nor whose call it is. That
+  somebody else is there may make her more careful in what she says, and never freer.
+- **Nothing of it is learned or kept**: no reference, no sighting, and what was measured
+  goes with the picture. A name she says stands in her line like any other word.
 
 ## What she can do
 
@@ -133,8 +157,10 @@ narrow:
 
 - It covers only a call its person started, and the page says so before the first one.
 - The camera is a press of its own and shows, all the while, what it sends.
-- Other people may be in earshot or in the picture. They are the caller's to tell. No
-  [recognition](../media/recognition.md) runs on a call.
+- Other people may be in earshot or in the picture. They are the caller's to tell.
+- [Who is in the picture](#who-is-in-the-picture) is worked out by Nora's own matcher. The
+  names reach the provider as words of the live pass's context. References and what was
+  measured of a face never do.
 - The provider's credential stays with the call host.
 
 ## When it fails
@@ -143,6 +169,7 @@ narrow:
 |---|---|
 | the model cannot be reached, or the line is lost | she says nothing more, the page says that the call ended, and the lines so far stay |
 | a look fails | she says that she cannot get at it now |
+| faces cannot be compared | the call goes on, and she says when asked that she cannot tell who is there |
 | a handed-over request fails | it ends as any [answer](../web/chat.md#while-she-works) that will not come |
 
 The written conversation works throughout. A call is never the only way to reach her.
