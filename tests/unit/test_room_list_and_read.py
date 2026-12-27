@@ -8,15 +8,17 @@ never «nothing»."""
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import HOT_TOOLS
-from nora.agent.room import Room
+from nora.agent.lineage import LineagePolicy
+from nora.agent.room import Room, RoomView
 from nora.agent.tools import build_tools
-from nora.domain.models import NormalizedMessage
+from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
 from nora.obs.metrics import Metrics
@@ -135,7 +137,15 @@ async def store():
     return s
 
 
+class _RoomOfAlice(Room):
+    """A room whose roster was read and names one person."""
+
+    async def scope(self) -> RoomView:
+        return RoomView(available=True, people=(PersonRef("alice", "Alice"),))
+
+
 def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
+           others: dict[str, frozenset[str] | None] | None = None,
            conversation_id="SIGNAL-FRIENDS-ID", platform="signal",
            conversation_type="group", metrics=None, profile_reader=None, media_join=None):
     if reader is ...:
@@ -151,13 +161,19 @@ def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
             },
             self_ids=NORA,
         )
-    room = Room(platform=platform, conversation_id=conversation_id,
-                roster_source=None, persons=persons)
+    room = _RoomOfAlice(platform=platform, conversation_id=conversation_id,
+                        roster_source=None, persons=persons)
+    lineage = LineagePolicy.from_policy(policy)
+    lineage = replace(lineage, _by_id={}, rooms=tuple(
+        replace(facts, persons=(others or {}).get(facts.primary_id, frozenset({"alice"})))
+        for facts in lineage.rooms))
+    lineage = replace(lineage, _by_id={
+        (facts.platform, cid): facts for facts in lineage.rooms for cid in facts.ids})
     tools = build_tools(
         store=store, conversation_id=conversation_id,
         conversation_type=conversation_type, persons=persons,
         deliverer=SinkSender(), metrics=metrics or Metrics(),
-        room=room, rooms=reader,
+        room=room, rooms=reader, lineage=lineage,
         clock=lambda: NOW,
         profile_reader=profile_reader, media_join=media_join,
     )
@@ -483,6 +499,46 @@ async def test_room_list_for_a_group_policy_cannot_name_is_unavailable(
     result = await _call(tools["room_list"])
 
     assert result["status"] == "unavailable"
+
+
+@pytest.mark.parametrize("theirs", [frozenset({"bobby"}), None], ids=["others'", "open to all"])
+async def test_a_room_not_everybody_is_in_is_never_opened(policy, persons, store, theirs):
+    tools = _tools(policy, persons, store, others={"WA-FRIENDS-ID": theirs})
+    result = await _call(tools["room_list"])
+
+    theirs, shared = (_by_room(result)[ref] for ref in ("room:266e75f4ff16", "room:6462de1aa8c1"))
+    assert (theirs["network"], theirs["connection"]) == ("WhatsApp", "up")
+    assert {theirs[key] for key in (
+        "members", "messages_last_24h", "speakers_last_24h", "last_message",
+    )} == {"not shown here"}
+    assert shared["messages_last_24h"] == 0
+    assert "266e75f4ff16" not in result["note"]
+
+    opened = await _call(tools["transcript_read"], room="Friends WA")
+    assert opened["status"] == "nothing_found" and "stays with its people" in opened["note"]
+    assert "dinner" not in json.dumps(opened)
+
+
+async def test_who_is_in_the_rooms_is_read_always_and_unread_is_never_a_refusal(
+    policy, persons, store, monkeypatch,
+):
+    """`[lineage] mode` says how rows are rendered, never whether a room may be opened."""
+    read, modes = LineagePolicy.read_room, []
+
+    async def noted(self, **asked):
+        modes.append(self.mode)
+        return await read(self, **asked)
+
+    monkeypatch.setattr(LineagePolicy, "read_room", noted)
+    tools = _tools(policy, persons, store)
+    assert (await _call(tools["transcript_read"], room="Friends WA"))["status"] == "ok"
+    assert modes == ["on"]
+
+    monkeypatch.setattr(LineagePolicy, "read_room", None)  # A read that fails.
+    opened = await _call(tools["transcript_read"], room="Friends WA")
+    assert opened["status"] == "unavailable" and "couldn't check" in opened["note"]
+    listed = _by_room(await _call(tools["room_list"]))["room:266e75f4ff16"]
+    assert {listed["members"], listed["messages_last_24h"]} == {"could not check"}
 
 
 # ---- transcript_read -------------------------------------------------------------
