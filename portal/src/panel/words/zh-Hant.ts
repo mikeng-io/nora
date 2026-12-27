@@ -894,4 +894,6 @@ export const hant: Said = {
   "rooms.noGroup": "還沒有群組。群組就是她服務的對象，每個聊天室都屬於一個群組。",
   "people.noGroup": "還沒有群組，所以還沒有人獲得任何權限。",
   "lede.rooms": "她服務的群組，以及她在每個聊天室做甚麼。",
+
+  "set.openList": "打開列表",
 };

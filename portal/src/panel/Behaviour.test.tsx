@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Setting } from "../api/panel";
 import { at, box, button, choose, gone, main, open, press, proven, sees, type } from "./inTest";
@@ -57,9 +58,15 @@ test("more is said only of what costs, reaches or keeps more, and of a name nobo
 });
 
 test("a number that its bounds do not take is not sent, and it says between which it has to lie", async () => {
-  await open("behaviour");
+  const asked: string[] = [];
+  await open("behaviour", { real: (url) => { asked.push(url.pathname); return null; } });
   await type(field("Quiet before she reflects"), "-4");
   expect([alert("Quiet before she reflects"), row("Quiet before she reflects").querySelector("button[type=submit]")!.hasAttribute("disabled"), field("Quiet before she reflects").getAttribute("aria-invalid")]).toEqual(["At least 0", true, "true"]);
+  // Nor by the Return key, which asks no button.
+  await proven();
+  await act(async () => { field("Quiet before she reflects").form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await act(async () => { await new Promise((go) => setTimeout(go, 500)); });
+  expect([asked.filter((path) => path.endsWith("/operations")), alert("Quiet before she reflects")]).toEqual([[], "At least 0"]);
   await type(field("Quiet before she reflects"), "");
   expect(alert("Quiet before she reflects")).toBe("This has to be a number. At least 0.");
 });
@@ -71,6 +78,8 @@ test("somebody else who was first is never overwritten unseen: it is said what t
   (await demo()).next.set("first");
   await save("Quiet before she reflects");
   await sees(() => expect(asks("Quiet before she reflects")).toMatch(/^Somebody else has set it to 1,260 seconds meanwhile\. From 1,260 seconds to 600 seconds\./));
+  // It is said beside the question, and not a second time as a refusal.
+  expect(row("Quiet before she reflects").querySelector(".cp-ask .danger")).toBeNull();
   const { settings } = await import("../api/sample/panel"), now = () => settings().items.find((s) => s.id === "cognition.quiet_seconds")!.value;
   expect([now(), row("Quiet before she reflects").querySelector("button[type=submit]")!.textContent]).toEqual([1260, "Save mine all the same"]);
   await save("Quiet before she reflects");
@@ -225,7 +234,11 @@ test("a setting is found by typing, and what was typed stands in the address", a
 });
 
 test("the address of one setting leads to it", async () => {
+  const came: Element[] = [];
+  Object.assign(HTMLElement.prototype, { scrollIntoView(this: Element) { came.push(this); } });
   await open("behaviour", { item: "cognition.quiet_seconds" });
+  Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  expect(came).toContain(row("Quiet before she reflects"));
   expect([...main().querySelectorAll("[data-sought]")].map((li) => li.querySelector("b")!.textContent)).toEqual(["Quiet before she reflects"]);
 });
 

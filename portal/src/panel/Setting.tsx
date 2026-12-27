@@ -2,9 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
-import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@portal/ui/combobox";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList, ComboboxTrigger } from "@portal/ui/combobox";
 import { Input } from "@portal/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@portal/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Switch } from "@portal/ui/switch";
 import type { Declared, Setting, Value } from "../api/panel";
@@ -158,9 +158,12 @@ function Sought({ items, value, says, onChoose }: { items: Item[]; value: string
   return (
     <Combobox items={some} value={at} open={out} onOpenChange={(to: boolean) => setOut(to)} isItemEqualToValue={(a: Item, b: Item) => a.value === b.value} onInputValueChange={(to: string, { reason }: { reason: string }) => setTyped(reason === "input-change" ? to : "")} onValueChange={(to: Item | null) => { if (to) onChoose(to.value); }}
       filter={(item: Item, query: string) => item.value === query.trim() || `${item.label} ${item.value}`.toLowerCase().includes(query.trim().toLowerCase())} limit={60}>
-      <ComboboxInput className="cp-seek" placeholder={p("set.finding")} {...says}
+      <ComboboxInput className="cp-seek" placeholder={p("set.finding")} {...says} showTrigger={false}
         // By itself it would empty the field, and what is set would seem to be gone.
-        onKeyDown={(e) => { if (e.key === "Escape" && !out) e.preventBaseUIHandler(); }} />
+        onKeyDown={(e) => { if (e.key === "Escape" && !out) e.preventBaseUIHandler(); }} >
+        {/* The arrows open it from the field as well, so this is for a finger alone. */}
+        <InputGroupAddon align="inline-end"><InputGroupButton size="icon-sm" variant="ghost" tabIndex={-1} aria-label={p("set.openList")} render={<ComboboxTrigger />} /></InputGroupAddon>
+      </ComboboxInput>
       <ComboboxContent align="end">
         <ComboboxEmpty>{p("set.noneSuch")}</ComboboxEmpty>
         <ComboboxList>{(item: Item) => <ComboboxItem key={item.value} value={item}>{item.label}</ComboboxItem>}</ComboboxList>

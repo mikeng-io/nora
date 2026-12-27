@@ -893,4 +893,6 @@ export const en = {
   "rooms.noGroup": "There is no group yet. A group is who she is there for, and every room belongs to one.",
   "people.noGroup": "There is no group yet, so nobody was given anything in one.",
   "lede.rooms": "The groups she is there for, and what she does in each of their rooms.",
+
+  "set.openList": "Open the list",
 };

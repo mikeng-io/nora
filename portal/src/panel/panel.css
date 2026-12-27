@@ -205,6 +205,7 @@
   .cp-one .told, .cp-all { padding-left: 76px; }
   .cp-ways[data-kind] > li { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 8px 0 12px; }
   .cp-ways[data-kind] > .cp-named { display: none; } .cp-sorts { display: block; }
+  .cp-one-way > aside .told a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; margin-block: -10px; }
   .cp-ways .cp-way > .cp-told { padding-block: 0; }
   .cp-ways .cp-who { flex: 1 1 calc(100% - 200px); } .cp-ways .cp-is { order: 1; } .cp-ways .cp-who ~ span:not(.cp-is) { order: 2; font-size: 13px; }
   .cp-way > .cp-told[data-void] { display: none; } .cp-way .cp-name { position: static; width: auto; height: auto; clip-path: none; color: var(--soft); }

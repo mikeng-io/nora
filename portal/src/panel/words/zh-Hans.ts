@@ -894,4 +894,6 @@ export const hans: Said = {
   "rooms.noGroup": "还没有群组。群组就是她服务的对象，每个聊天室都属于一个群组。",
   "people.noGroup": "还没有群组，所以还没有人获得任何权限。",
   "lede.rooms": "她服务的群组，以及她在每个聊天室做什么。",
+
+  "set.openList": "打开列表",
 };
