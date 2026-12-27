@@ -4,7 +4,7 @@ import { Fragment, useEffect, useId, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
-import type { Place } from "../api/managed";
+import { isHere, type Place } from "../api/managed";
 import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
 import { listed, t } from "../i18n";
 import { nowMs } from "../now";
@@ -54,7 +54,7 @@ export function ActivityPage({ places }: { places: Place[] }) {
         <Button variant="outline" className="cp-more" aria-expanded={more} aria-controls={rest} onClick={() => setMore(!more)}><SlidersHorizontal aria-hidden="true" />{chosen ? p("did.filtersOn", { count: chosen }) : p("did.filters")}</Button>
         <div id={rest} data-open={more || undefined}>
           {filter("kind", kind, "did.kind.all", KINDS.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
-          {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit").map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
+          {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit" && isHere(x)).map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
           {filter("outcome", outcome, "did.outcome.all", OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
           {filter("day", day, "did.day.all", Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))}
           {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom)}

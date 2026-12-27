@@ -7,8 +7,6 @@ import { Unavailable, Unserved } from "./client";
 import { answered, demo, sampled } from "./demo";
 import type { Person, Read, Whole } from "./proposed";
 
-/** The management action over groups, servers and rooms, which the contract does not name yet (docs/design/identity/access.md). */
-export const MANAGE_ROOMS = "manage_rooms";
 
 /* ───── settings: management/settings and doctrine-layers of feat/settings-operations, for manage settings ───── */
 
@@ -44,7 +42,7 @@ export type Setting = {
   /** Whether it is known what runs: not until a Nora that records it has started, and never of one that other processes read too. */
   runs_known: boolean;
   /** The processes beside her own whose work goes by it, each from its own start. */
-  read_by: ("position_collector" | "public_door")[];
+  readers: ("position_collector" | "public_door")[];
   /** What is stored and does not hold, because this release does not allow it. `value` holds instead, and a change names this one as `seen`. */
   ignored: Value | null;
   /** What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may. The page says so before. */
@@ -142,42 +140,58 @@ export type Connecting = {
   url?: string | null;
 };
 
-/* ───── groups, servers and rooms: what *management* `resources` tells besides, and its operations, for manage rooms ───── */
+/* ───── groups, servers and rooms: what *management* `resources` tells besides and its operations, of feat/registry-operations at f6dc57f082, for manage rooms ───── */
 
-/** More of one resource. Every read of `resources` gives it; it is apart here because the contract does not name it yet. */
+/** More of one resource, told only to whoever may manage rooms on it and only where Nora can change it: while the host's file holds the rooms there is none of it. What is empty is left out. It is apart here because the contract does not name it yet. */
 export type Registered = {
-  /** Another value for each change of it, which every operation names back. Null: this Nora changes none. */
-  revision: string | null;
-  /** What Nora calls it, where somebody chose that; else null and she calls it as the platform does. Of a unit its name is this. */
-  label: string | null;
-  /** Of a server: whether a channel that appears becomes a room by itself, and what its rooms have unless they have their own. Null for the rest. */
-  server: { takes_new_channels: boolean; ambient: boolean; location_disclosure: boolean; tools: string[] } | null;
+  /** Another value for each change of it, which every operation names back. Missing: it can't be changed here. The instance has none. */
+  revision?: string | null;
+  /** What Nora calls it, where somebody chose that, and of a unit its name. People are shown what the platform calls it. */
+  label?: string | null;
+  /** Of a server: whether a channel that appears becomes a room by itself, and what its rooms have unless they have their own. */
+  server?: { takes_new_channels: boolean; ambient: boolean; location_disclosure: boolean; tools: string[] } | null;
   /** Of a room of a server: which of its settings are its own. The rest follow the server's. */
-  own: ("ambient" | "location_disclosure" | "tools")[];
-  /** Since when it waits for a sign from inside, and by whom it was added. `list`: whether its platform's member list can give the sign, or only somebody's word in the room. */
-  waiting: { since: string; by: Person | null; list: boolean } | null;
-  /** The tool servers it may be given, by id and name. Only of the instance. */
-  tool_servers: { id: string; name: string; about: string | null }[] | null;
+  own?: ("ambient" | "location_disclosure" | "tools")[] | null;
+  /** Since when it waits for a sign from inside, and by whom it was added. `member_list`: whether its platform's member list can give the sign, or only somebody's word in the room. */
+  waiting?: { since: string; by: Person; member_list: boolean } | null;
+  /** Somebody took it away. It is `retired` too, and can be brought back. */
+  removed?: boolean | null;
+  /** The tool servers there are to choose from. Of the instance alone. */
+  tool_servers?: { id: string; name: string }[] | null;
 };
 /** Adds a group of people. The first one is the primary, and whoever makes it may talk with her there and in private. */
 export type AddUnit = { kind: "add_unit"; name: string };
-/** Adds a room or a server by the id its platform gives it. It waits for a sign from inside. `confirmed` answers `brings_people`. */
-export type AddRoom = { kind: "add_room" | "add_space"; platform: string; native_id: string; unit: string; confirmed: boolean };
-/** Changes how one is set: only what is named. Null sets a name back to the platform's own and a room's setting back to its server's. `home_room` makes it the one she writes in by herself, which the one before stops being. */
-export type ChangeResource = {
-  kind: "change_resource"; subject: string; revision: string;
-  set: { name?: string | null; purpose?: string | null; ambient?: boolean | null; location_disclosure?: boolean | null; tools?: string[] | null; home_room?: boolean; proactive?: boolean; voice?: boolean; takes_new_channels?: boolean };
-};
-/** Puts a room or a server into another unit. Its history stays with the unit that had it. */
-export type MoveResource = { kind: "move_resource"; subject: string; unit: string; revision: string; confirmed: boolean };
+/** Adds a room or a server by the id its platform gives it. It waits for a sign from inside; a channel of a server that is here does not. One that was taken away from this unit comes back by it. */
+export type AddRoom = { kind: "add_room" | "add_space"; platform: string; native_id: string; unit: string; name?: string; confirmed?: boolean };
+/** Changes how one is set: only what is named. Null sets a name or a purpose back to none, and a room's setting back to its server's. `home_room` makes it the one she acts from for its unit, which the one before stops being. */
+export type ResourceSettings = { name?: string | null; purpose?: string | null; ambient?: boolean | null; location_disclosure?: boolean | null; tools?: string[] | null; home_room?: boolean; proactive?: boolean; voice?: boolean; takes_new_channels?: boolean };
+export type ChangeResource = { kind: "change_resource"; subject: string; revision: string; set: ResourceSettings };
+/** Puts a room, or a server with its rooms, into another unit. What was said stays with the unit that had it. */
+export type MoveResource = { kind: "move_resource"; subject: string; unit: string; revision: string; confirmed?: boolean };
 /** Takes one away: nothing more is recorded or answered there, its history stays, and it is never found again by itself. */
-export type RemoveResource = { kind: "remove_resource"; subject: string; revision: string };
-/** Brings back one that was taken away, closed and in the unit that had it. */
-export type RestoreResource = { kind: "restore_resource"; subject: string; revision: string; confirmed: boolean };
-/** What comes back of each. `reason`: `no_such_resource`, `stale_revision`, `operation_conflict`; `already_registered`; `no_such_place`, no id of that platform; `name_taken` in this unit; `names_a_network`;
-    `not_empty`, a unit that still has rooms; `primary`, which is never removed; `other_unit`, its history belongs to another; `not_allowed`, on the instance alone; `brings_people`: `people` who are new to the unit come in with it,
-    and null where nobody can tell how many. The same with `confirmed` does it. */
-export type ResourceChanged = { reason?: string | null; resource?: string; people?: number | null };
+export type RemoveResource = { kind: "remove_resource"; subject: string; revision: string; confirmed?: boolean };
+/** Brings back one that was taken away, closed, in the unit that had it and waiting as if it were new. */
+export type RestoreResource = { kind: "restore_resource"; subject: string; revision: string; confirmed?: boolean };
+/** What a change does besides. It is told before the change is made, as `unconfirmed`, and the very same is then asked again by the same id with `confirmed`. */
+export type Effects = {
+  /** Those who are new to the unit and come in with it. Null: nobody can tell how many, which is never nobody. */
+  new_people: number | null;
+  /** What anyone at all may do there now, and no longer. */
+  anyone_loses: ("speak" | "view")[];
+  /** How many lose what a member list gave them there. */
+  listed_people_lose: number;
+  /** Those that were still to be given there. */
+  reminders: number;
+  /** Whether the unit it leaves has no room afterwards that she acts from. */
+  home_room: boolean;
+  /** The rooms of the server that go with it. */
+  room_count: number;
+  /** Whether what was said there stays with the unit it leaves. */
+  history_stays: boolean;
+};
+export const NOT_CHANGED = ["at_host", "not_allowed", "no_second_factor", "stale_revision", "operation_conflict", "already_registered", "no_such_place", "no_such_unit", "other_unit", "name_taken", "names_a_network", "no_name", "not_empty", "primary", "not_removed", "with_its_server", "loses_denial", "opens_history", "waiting", "not_a_setting", "not_possible"] as const;
+/** What comes back of each. `subject` is what was changed or made. */
+export type ResourceChanged = { outcome?: "denied"; reason?: (typeof NOT_CHANGED)[number] | "unconfirmed" | null; subject?: string; revision?: string | null; effects?: Effects | null };
 
 /* ───── set-up: GET management/set-up-steps, for whoever may do any of them ───── */
 

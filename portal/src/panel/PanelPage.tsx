@@ -11,6 +11,7 @@ import { Waiting } from "../shell/states";
 import { Vitals } from "../status/StatusPage";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { ActivityPage } from "./Activity";
+import { AddPage } from "./AddRoom";
 import { Behaviour } from "./Behaviour";
 import { useConnections } from "./connected";
 import { Connection } from "./Connection";
@@ -20,6 +21,7 @@ import type { PageName } from "./names";
 import { Overview } from "./Overview";
 import { addressOf, calledOf, usePages } from "./pages";
 import { Head } from "./parts";
+import { RoomPage } from "./Room";
 import { SetUp } from "./SetUp";
 import { UsagePage } from "./Usage";
 import { accounted } from "./vitals";
@@ -37,7 +39,7 @@ export default function PanelPage({ page, item }: { page: PageName | undefined; 
   if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : page === "set-up" && left ? <Steps read={steps} of={of} /> : <NoPage />;
   const draws: Record<PageName, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
-    people: () => <ManagePage key="people" view="people" />, rooms: () => <ManagePage key="rooms" view="rooms" />,
+    people: () => <ManagePage key="people" view="people" />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} accounts={pages.includes("connections")} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
     health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };

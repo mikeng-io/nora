@@ -2522,7 +2522,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .any + .opened .person1 { --thread: var(--p11); }
 .person1::before { content: ""; position: absolute; left: 35px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: var(--thread); }
 .person1 h3 { font-size: 17px; }
-.facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
 .person1 > div > * + section { margin-top: 32px; }
 .person1 b { font-weight: 550; }
 .person1 > :is(.sum, .unserved) { grid-column: 1 / -1; margin: 0; }
@@ -2562,27 +2561,8 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .alone b { font: 600 17px/1.15 var(--display); letter-spacing: calc(-.015em * var(--tight)); margin-bottom: 4px; }
 .kept > div { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
 
-.rooms { padding: 4px 20px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); }
-.rooms + p { margin-top: 12px; }
-.rooms > li + li { border-top: 1px solid var(--p6); }
-.rooms > .server + li { border-top: 0; }
-.rooms .server { display: flex; align-items: center; gap: 10px; padding: 24px 0 8px; }
-.rooms .server .brand { width: 18px; height: 18px; }
-.rooms .server h3 { font-size: 17px; }
-.rooms .room.inside { margin-left: 28px; }
-.room .head { display: flex; align-items: center; gap: 14px; width: calc(100% + 16px); min-height: 68px; margin: 0 -8px; padding: 8px; border-radius: 14px; }
-.room .head:hover { background: var(--p4); }
-.room .head > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
-.room .head b { font-weight: 550; }
-.room .turn { width: 18px; height: 18px; color: var(--soft); transition: rotate .24s var(--in); }
-.room[data-open] .turn { rotate: 180deg; }
-.room.inside .tile { background: none; }
-.room[data-retired] .head { color: var(--soft); }
-.facts { padding: 4px 0 24px 54px; display: grid; gap: 16px; }
-.facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 28px; }
-.facts dd { margin: 2px 0 0; }
 /* Who is in a room, and how this Nora is set up. */
-.there { display: grid; gap: 16px; } .there h4 { font: 500 13px/1.4 var(--body); color: var(--soft); } .there [data-slot=button] { justify-self: start; }
+.there { display: grid; gap: 16px; } .there [data-slot=button] { justify-self: start; }
 .names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; } .names li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .wayin { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px 0; } .wayin > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; } .wayin b { font-weight: 550; }
 .wayin:has(.again) { flex-wrap: wrap; } .again { flex: 0 0 100%; display: grid; gap: 12px; justify-items: start; padding: 0 0 8px 54px; } .again .adding { width: 100%; margin: 0; } .again .qr { width: min(100%, 264px); height: auto; padding: 0; } .wayin[data-state=off] { color: var(--soft); }
@@ -2693,9 +2673,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
   .soul td > i { width: 12px; height: 12px; box-shadow: 0 0 0 2.5px var(--hole); }
         .soul > th > * { gap: 10px; padding: 5px 4px 5px 0; }
   .told > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .facts { padding-left: 0; }
-  .rooms { padding-inline: 14px; }
-  .rooms .room.inside { margin-left: 0; }
 }
 
 /* Pictures: a wall on which each keeps its own shape. A row is as high as it needs to be full. */

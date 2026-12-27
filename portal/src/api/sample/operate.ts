@@ -3,6 +3,7 @@ import { befalls } from "../demo";
 import type { Asked } from "../panel";
 import { ok } from "./common";
 import { beginConnecting, changeConnection } from "./connections";
+import { addRoom, addUnit, changeResource, moveResource, removeResource, restoreResource } from "./registry";
 import { changeSetting } from "./settings";
 import { announce } from "./state";
 
@@ -12,6 +13,7 @@ const DOES: { [K in Asked["kind"]]?: (op: Extract<Op, { kind: K }>) => object } 
   set_setting: changeSetting, unset_setting: changeSetting,
   give_credential: beginConnecting, link_account: beginConnecting, sign_in_there: beginConnecting,
   accept_account: changeConnection, leave_connecting: changeConnection, pause_connection: changeConnection, resume_connection: changeConnection, disconnect: changeConnection,
+  add_unit: addUnit, add_room: addRoom, add_space: addRoom, change_resource: changeResource, move_resource: moveResource, remove_resource: removeResource, restore_resource: restoreResource,
 };
 export const ofPanel = (op: { kind: string }): op is Op => op.kind in DOES;
 
@@ -36,7 +38,8 @@ export async function operate(op: Op) {
 }
 async function done(op: Op) {
   const came = ended.get(op.id) ?? (DOES[op.kind] as (op: Op) => object)(op);
-  ended.set(op.id, came);
+  // One that asks back is not over: the same is asked again by the same id.
+  if ((came as { reason?: string }).reason !== "unconfirmed") ended.set(op.id, came);
   const { reason, outcome = reason ? "rejected" : "complete" } = came as { reason?: string | null; outcome?: string };
   if (outcome === "complete") announce("manage");
   return { ...ok({ ...("values" in op || "key" in op ? {} : { id: op.id }), kind: op.kind, subject: "subject" in op ? op.subject : null, recorded_at: new Date().toISOString(), reason: null, ...came, outcome }), outcome };

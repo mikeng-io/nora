@@ -35,7 +35,7 @@ export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
 export function Behaviour({ told, item, accounts }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
   const read = useQuery(panel.settings), layers = useQuery(panel.layers).data?.payload?.items ?? [], unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
-  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.read_by.length);
+  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
     const way = ways.items.find((c) => c.id === `models.${name}` || c.id === name);

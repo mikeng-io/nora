@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { KeyRound, Search, Slash, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { readable, type Place } from "../api/managed";
+import { isHere, readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { p as say } from "../panel/words";
@@ -19,7 +19,7 @@ import { chosen as kept } from "./chosen";
 import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
-import { Rooms } from "./Rooms";
+import { Rooms } from "../panel/Rooms";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
 const MANY = 12, PAGE = 50;
@@ -34,7 +34,7 @@ export function ManagePage({ view }: { view: "people" | "rooms" }) {
   const chosen = kept.use();
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
-  const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "instance"));
+  const tops = places.filter((p) => isHere(p) && (p.kind === "unit" || (p.parent === null && p.kind !== "instance")));
   const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
   // What they looked after a moment ago and do not any more is said, and not only gone.
   const [lost, setLost] = useState<Place | null>(null), gone = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
@@ -42,17 +42,19 @@ export function ManagePage({ view }: { view: "people" | "rooms" }) {
   useEffect(() => { if (gone) { setLost(gone); kept.set(top ?? null); } else if (!chosen && top) kept.set(top); }, [chosen, top, gone]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
+  // What she takes no part in yet, or any more, has nobody in it.
+  const here = useMemo(() => mine.filter(isHere), [mine]);
   return (
     <>
       <div className="top">
         <div>
           <h1>{say(`page.${view}`)}</h1>
-          {top ? <KeptBy key={top.id} unit={top} places={mine} /> : <p className="soft">{t("manage.lede")}</p>}
+          {top ? <KeptBy key={top.id} unit={top} places={here} /> : <p className="soft">{t("manage.lede")}</p>}
         </div>
         {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => kept.set(tops.find((u) => u.id === id)!)} />}
       </div>
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} />)}</Held>
       {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
     </>
   );

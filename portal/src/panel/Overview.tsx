@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check, CircleDashed, CircleQuestionMark, Timer, TriangleAlert, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { Place } from "../api/managed";
+import { isHere, type Place } from "../api/managed";
 import { DID, LENGTHS, panel, type Connection, type Counts, type Length, type PassCounts, type UsageItem } from "../api/panel";
 import { Unserved } from "../api/client";
 import { q } from "../api/queries";
@@ -33,7 +33,7 @@ type Steps = ReturnType<typeof usePages>["steps"];
 type Ways = ReturnType<typeof useConnections>;
 /** How she is, in one sentence and with whatever needs somebody; then how each connection and part stands, how busy she was, what it took, and the last changes. Each part is for whoever may open its page. */
 export function Overview({ places, told, pages, steps }: { places: Place[]; told: Told; pages: PageName[]; steps: Steps }) {
-  const { setup } = told, has = (page: PageName) => pages.includes(page), there = places.filter((x) => !x.retired), groups = pn("overview.groups", there.filter((x) => x.kind === "unit").length), rooms = pn("overview.rooms", there.filter((x) => x.kind === "room").length);
+  const { setup } = told, has = (page: PageName) => pages.includes(page), there = places.filter((x) => !x.retired && isHere(x)), groups = pn("overview.groups", there.filter((x) => x.kind === "unit").length), rooms = pn("overview.rooms", there.filter((x) => x.kind === "room").length);
   const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), changes = useChanges(has("activity")), now = useNow(), room = useRef<HTMLDivElement>(null), wide = useWide(room);
   // Until all of them have answered once nothing is said, and what lies below waits with it: it would be pushed down by what comes.
   const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || (has("activity") && !changes.isFetched) || !steps.isFetched;

@@ -54,7 +54,7 @@ type Meant = { to: Value; typed: string; seen: Value | null; back?: boolean };
 
 /** One setting as its declaration draws it: what it does, its value with where that comes from, and the control that its kind asks for. Nothing counts before it was said what follows, and saved. */
 export function SettingRow({ setting, all, sought, keyOf }: { setting: Setting; all: Setting[]; /** Whether its own address was opened. */ sought: boolean; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined }) {
-  const words = declared(setting), { read_by: readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
+  const words = declared(setting), { readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
   const [meant, setMeant] = useState<Meant | null>(null), [saved, setSaved] = useState(false);
   const called = (names: string[] = []) => listed(names.map((name) => { const one = all.find((s) => s.id === name); return one ? declared(one).name : name; }));
   const { ask, busy, noted, says, forget } = useChange(({ reason, names, rule }) => {

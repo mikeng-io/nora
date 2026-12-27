@@ -622,7 +622,7 @@ test("a suspended person is said to be, and nothing of theirs is changed meanwhi
 test("whoever looks after a server alone is not told to register a room to it", async () => {
   await open("rooms", { places: (all) => all.filter((p) => p.id === "place-crag" || p.parent === "place-crag").map((p) => (p.id === "place-crag" ? { ...p, parent: null } : p)) });
   expect(box.querySelector(".top p")!.textContent).toContain("Crag club · ");
-  expect(box.textContent).toContain("Named in the settings file");
+  expect([...box.querySelectorAll(".server, .room")].map((r) => r.querySelector("a")!.textContent)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
   expect(box.textContent).not.toContain("!!!");
 });
 
@@ -744,7 +744,7 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   await act(async () => root!.unmount());
   vi.restoreAllMocks();
   await open("rooms");
-  const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("b")?.textContent === "#summer-trip")!;
+  const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("a")?.textContent === "#summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
   expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
 });
@@ -1246,16 +1246,4 @@ test("somebody is said to be in the rooms they are in, and what they would only 
     ["Would also be let in to: Sunday hikers, Flat 12", "small soft"], ["Let in, but it isn't known whether they are there: Kyoto in March", "small soft"],
   ]);
   expect(await told("Lin")).toEqual([["Is in Flat 12, where nothing was given to them.", ""], ["Would also be let in to: #lifts in Crag club", "small soft"]]);
-});
-
-test("a room tells who is there, apart who would be let in, and where its list cannot be read that this is not known", async () => {
-  await open("rooms", { statements: only({ "place-friends": both("Jonas") }) });
-  const opened = async (name: string) => {
-    await press([...box.querySelectorAll(".room .head")].find((b) => b.querySelector("b")!.textContent === name));
-    await sees(() => expect(box.querySelector(".there section")).not.toBeNull());
-    return [...box.querySelectorAll(".there section")].map((s) => [s.querySelector("h4")!.textContent, [...s.querySelectorAll("li")].map((li) => li.textContent), s.querySelector("p")?.textContent]);
-  };
-  expect(await opened("Flat 12")).toEqual([["Who is there", ["You", "Bo", "Lin", "Theo"], undefined], ["Let in, but not there", ["Jonas"], undefined]]);
-  expect((await opened("#lifts"))[0]).toEqual(["Who is in Crag club", ["You", "Ada", "Jonas", "Mei", "Theo", "Tobias", "Somebody"], undefined]);
-  expect(await opened("Kyoto in March")).toEqual([["Who is there", [], "Nora can't tell who is there."], ["Let in, not known if there", ["Jonas"], undefined]]);
 });

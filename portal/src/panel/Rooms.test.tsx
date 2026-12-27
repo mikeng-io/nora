@@ -1,0 +1,340 @@
+import { act } from "react";
+import { expect, test, vi } from "vitest";
+import type { Place, Statement } from "../api/managed";
+import type { Effects } from "../api/panel";
+import { at, box, button, choose, controls, gone, main, open, press, proven, sees, type } from "./inTest";
+
+const one = (item: string, more: Parameters<typeof open>[1] = {}) => open("rooms", { item, until: "h1 ~ *, .cp-top, .cp-give, form", ...more });
+const row = (name: string) => [...main().querySelectorAll(".cp-line")].find((l) => l.querySelector("b")!.textContent === name)!;
+const field = (name: string) => row(name).querySelector<HTMLInputElement>("input")!;
+const flips = (name: string) => row(name).querySelector("[role=switch]");
+/** What was chosen and is not saved yet, with what follows from it. */
+const bar = () => main().querySelector(".cp-saves");
+const lines = () => [...bar()!.querySelectorAll("li")].map((l) => l.textContent);
+const refused = () => main().querySelector("[role=alert]")?.textContent;
+const asked = () => document.querySelector("[role=alertdialog]");
+const besides = () => [...asked()!.querySelectorAll(".cp-also li")].map((l) => l.textContent);
+const save = async () => { await sees(() => expect(button(main(), "Save")!.disabled).toBe(false)); await press(button(main(), "Save")); };
+const stands = () => main().querySelector(".cp-top .st")?.textContent;
+/** What was sent to Nora about groups, servers and rooms. */
+async function watched() {
+  const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
+  return () => post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: Record<string, unknown> }).body);
+}
+const NONE: Effects = { new_people: 0, anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
+/** Nora answering each change with something else. */
+async function answers(...each: object[]) {
+  const sample = await import("../api/sample/registry"), next = () => each.length > 1 ? each.shift()! : each[0]!;
+  vi.doMock("../api/sample/registry", () => ({ ...sample, changeResource: next, moveResource: next, removeResource: next, restoreResource: next, addRoom: next, addUnit: next }));
+  vi.resetModules();
+  return () => vi.doUnmock("../api/sample/registry");
+}
+
+/* the list */
+
+test("each room leads to its own page, what waits for a sign says so, and what was taken away stands apart", async () => {
+  await open("rooms", { until: ".room" });
+  const of = (name: string) => [...main().querySelectorAll(".room")].find((r) => r.querySelector("a")!.textContent === name)!;
+  expect(of("Flat 12").querySelector("a")!.getAttribute("href")).toBe("/panel/rooms/room-flat");
+  expect(of("Sunday table").textContent).toContain("Waits for a signNothing is recorded or answered there until somebody in the room says that she belongs to it.");
+  expect(of("Old flat")).toBeUndefined();
+  expect([...main().querySelectorAll(".cp-rest a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Old flat", "/panel/rooms/room-old-flat"]]);
+  expect([...main().querySelectorAll(".cp-lead a")].map((a) => a.getAttribute("href"))).toEqual(["/panel/rooms/place-friends", "/panel/rooms/new-group", "/panel/rooms/new"]);
+});
+
+test("where she takes no part yet, or any more, nobody is said to have anything, and no such room is counted", async () => {
+  await open("people", { until: ".soul" });
+  expect(main().querySelector("thead")!.textContent).not.toMatch(/Sunday table|Old flat/);
+  expect(main().querySelector(".note")).toBeNull();
+  await gone();
+  await open("overview", { until: ".cp-dash" });
+  expect(main().querySelector(".top")!.textContent).toContain("2 groups, 7 rooms");
+});
+
+test("while the host's file holds the rooms the pages are there to read, say so, and have no control", async () => {
+  const { demo } = await import("../api/demo");
+  demo.first.set(true);
+  await open("rooms", { until: ".room" });
+  expect([main().querySelectorAll(".cp-lead a").length, main().textContent!.includes("Sunday table")]).toEqual([0, false]);
+  await gone();
+  await one("room-hikers");
+  expect([controls(), main().textContent!.includes("Takes inEverything"), main().textContent!.includes("or it is done on Nora's own machine")]).toEqual([[], true, true]);
+  await gone();
+  await one("new", { until: ".soft" });
+  expect([controls(), main().querySelector("form")]).toEqual([[], null]);
+  demo.first.set(false);
+});
+
+test("whoever has the right but no registry is told that the host's file holds them", async () => {
+  // As feat/registry-operations tells it: the action is there and no revision is.
+  const sample = await import("../api/sample/registry");
+  vi.doMock("../api/sample/registry", () => ({ ...sample, registered: (all: Place[]) => all.filter((p) => !p.waiting && !p.removed).map(({ tool_servers: _, ...p }) => p) }));
+  vi.resetModules();
+  await one("room-hikers");
+  vi.doUnmock("../api/sample/registry");
+  expect([controls(), main().textContent!.includes("The file on Nora's own machine holds the groups and rooms, so they are changed there.")]).toEqual([[], true]);
+});
+
+test("an address that is nobody's or not theirs says so", async () => {
+  await one("room-nowhere", { until: ".soft" });
+  await sees(() => expect(main().textContent).toContain("There is no group or room at this address, or it isn't yours to look after."));
+});
+
+/* how one is set */
+
+test("what was changed is saved together, and only that is named; before that it is said what follows", async () => {
+  await one("room-kyoto");
+  await proven();
+  const sent = await watched();
+  await choose("Takes in", "Everything");
+  await press(flips("Writes by herself"));
+  await type(field("What it is for"), "Trains and temples");
+  expect(lines()).toEqual(["From now on she keeps everything that is said there.", "Sunday hikers is no longer the room she writes in by herself."]);
+  expect(sent()).toEqual([]);
+  await save();
+  await sees(() => expect(main().querySelector(".cp-saved")!.textContent).toBe("Saved"));
+  expect(sent()).toEqual([{ id: expect.any(String), kind: "change_resource", subject: "room-kyoto", revision: "p0", set: { ambient: true, purpose: "Trains and temples", proactive: true, home_room: true } }]);
+  await gone();
+  await one("room-hikers");
+  expect(flips("Writes by herself")!.getAttribute("aria-checked")).toBe("false");
+}, 15_000);
+
+test("what is chosen back to how it was is no change, and leaving it asks nothing of Nora", async () => {
+  await one("room-kyoto");
+  const sent = await watched();
+  await press(flips("Writes by herself"));
+  expect(bar()).not.toBeNull();
+  await press(flips("Writes by herself"));
+  expect(bar()).toBeNull();
+  await type(field("What she calls it"), "Japan");
+  await press(button(main(), "Leave it as it is"));
+  expect([field("What she calls it").value, bar(), sent()]).toEqual(["", null, []]);
+});
+
+test("a room of a server follows it until it has a setting of its own, and can follow again", async () => {
+  await one("room-crag-topos");
+  await proven();
+  const sent = await watched();
+  expect([row("Takes in").textContent, row("May use").textContent]).toEqual([expect.stringContaining("As its server: What is said to her"), expect.stringContaining("As its server: Weather, Places")]);
+  await choose("Takes in", "What is said to her");
+  await press(row("May use").querySelector("[role=checkbox]"));
+  await sees(() => expect(row("May use").querySelectorAll("label")).toHaveLength(6));
+  await press([...row("May use").querySelectorAll("label")].find((l) => l.textContent === "Music")!.querySelector("[role=checkbox]"));
+  await save();
+  await sees(() => expect(main().querySelector(".cp-saved")!.textContent).toBe("Saved"));
+  expect(sent()[0]!.set).toEqual({ ambient: false, tools: ["Music", "Places", "Weather"] });
+  await choose("Takes in", "As its server: What is said to her");
+  await save();
+  await sees(() => expect(sent()[1]?.set).toEqual({ ambient: null }));
+}, 15_000);
+
+test("a name that is another's is refused by its reason and what was typed stays, and so it does where somebody was first", async () => {
+  await one("room-kyoto");
+  await proven();
+  const sent = await watched();
+  await type(field("What she calls it"), "Flat 12");
+  await save();
+  await sees(() => expect(refused()).toBe("Something else is called that already. Choose another name."));
+  await type(field("What she calls it"), "Japan");
+  (await import("../api/demo")).demo.next.set("first");
+  await save();
+  await sees(() => expect(refused()).toBe("Somebody else changed it meanwhile. It is shown here as it is now. Look at it, then try again."));
+  expect(field("What she calls it").value).toBe("Japan");
+  // What was read is drawn a moment after it came.
+  await act(async () => { await new Promise((go) => setTimeout(go, 100)); });
+  await save();
+  await sees(() => expect([main().querySelector(".cp-saved")!.textContent, refused(), sent().map((b) => b.revision)]).toEqual(["Saved", undefined, ["p0", "p0", "p1"]]));
+}, 15_000);
+
+test("whoever looks after one group sees what takes the whole of Nora, and who may change it, without a control", async () => {
+  await one("room-hikers", { oneGroup: true });
+  expect(["Where people are", "May use"].map((name) => [row(name).querySelector("[role=combobox], [role=checkbox]"), row(name).textContent!.includes("Changed by whoever may manage every room of this Nora.")])).toEqual([[null, true], [null, true]]);
+  expect([!!flips("Writes by herself"), [...main().querySelectorAll(".cp-acts b")].map((b) => b.textContent)]).toEqual([true, ["Take it away"]]);
+});
+
+test("a change that is stored and not in force yet is said to be so, and is not asked for again", async () => {
+  const back = await answers({ outcome: "incomplete", subject: "room-kyoto" });
+  await one("room-kyoto");
+  back();
+  await proven();
+  const sent = await watched();
+  await type(field("What she calls it"), "Japan");
+  await save();
+  await sees(() => expect(main().querySelector(".cp-saved")!.textContent).toBe("SavedNora has stored it. It counts in a moment."));
+  expect([refused(), sent().length]).toEqual([undefined, 1]);
+}, 15_000);
+
+/* what follows from more than was asked for */
+
+test("what a change does besides is told by Nora before it is made, and the very same is then meant by the same id", async () => {
+  await one("place-crag");
+  await proven();
+  const sent = await watched();
+  await press(button(main(), "Take away"));
+  await sees(() => expect(asked()!.textContent).toContain("She records nothing and answers nobody in any of its rooms."));
+  await press(button(asked()!, "Take away"));
+  await sees(() => expect(besides()).toEqual(["3 rooms of the server go with it.", "That anyone there may talk with her ends."]));
+  expect(stands()).toBe("She takes part");
+  await press(button(asked()!, "Take away"));
+  await sees(() => expect(stands()).toBe("Taken away"));
+  const [first, second] = sent();
+  expect([first!.confirmed, second]).toEqual([undefined, { ...first, confirmed: true }]);
+}, 15_000);
+
+test("where nobody can tell how many are new it is said, and never that nobody is", async () => {
+  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: null } });
+  await one("room-old-flat");
+  back();
+  await proven();
+  await press(button(main(), "Bring back"));
+  await sees(() => expect(besides()).toEqual(["Nobody can tell how many of the people there are new to Friends. All of them share what this group shares."]));
+  await press(button(asked()!, "Leave it as it is"));
+  await sees(() => expect(asked()).toBeNull());
+  expect(stands()).toBe("Taken away");
+});
+
+test("each thing that follows has a sentence of its own", async () => {
+  const back = await answers({ reason: "unconfirmed", effects: { new_people: 2, anyone_loses: ["speak", "view"], listed_people_lose: 3, reminders: 1, home_room: true, room_count: 0, history_stays: false } });
+  await one("room-old-flat");
+  back();
+  await proven();
+  await press(button(main(), "Bring back"));
+  await sees(() => expect(besides()).toEqual([
+    "2 people who are new to Friends come in with it, and share what this group shares.", "That anyone there may talk with her ends.", "That anyone may look in ends.", "3 people lose what the member list gave them there.", "1 reminder that was due there is not given.", "Friends then has no room that she writes in by herself.",
+  ]));
+});
+
+test("a room goes into another group once it was read what that means, and its history stays where it was", async () => {
+  await one("room-books");
+  await proven();
+  // Nobody may look in there who could not before, and nobody was shut out of the one it leaves.
+  vi.spyOn((await import("../api/sample/manage")).standing, "among").mockReturnValue([]);
+  await choose("To which group", "Friends");
+  await press(button(main(), "Move"));
+  await sees(() => expect(besides()[0]).toBe("What was said there stays with Book circle."));
+  await press(button(asked()!, "Move"));
+  await sees(() => expect(main().querySelector("aside")!.textContent).toContain("InFriends"));
+}, 15_000);
+
+test.each([
+  ["room-flat", "Book circle", "Somebody who is shut out of this group would not be shut out of the other. Shut them out there first."],
+  ["room-books", "Friends", "Somebody of the other group could then read what was said there, which they can't now. So Nora doesn't move it."],
+])("Nora moves %s to %s for nobody whom that would let in, and says why", async (id, to, why) => {
+  await one(id);
+  await proven();
+  await choose("To which group", to);
+  await press(button(main(), "Move"));
+  await sees(() => expect(refused()).toBe(why));
+  expect(asked()).toBeNull();
+}, 15_000);
+
+test("a channel goes only with its server, and her main group is never taken away", async () => {
+  await one("room-crag-topos");
+  expect([...main().querySelectorAll(".cp-acts b")].map((b) => b.textContent)).toEqual(["Take it away"]);
+  await gone();
+  await one("place-friends");
+  expect([main().querySelector(".cp-acts"), main().textContent!.includes("it is never taken away")]).toEqual([null, true]);
+  await gone();
+  // A group with rooms in it says what is in the way, and has no button for it.
+  await one("place-books");
+  expect(main().querySelector(".cp-acts")!.textContent).toBe("Take it awayOnly a group without rooms can be taken away.");
+});
+
+/* one that is added */
+
+test("a room is added by its id, waits for a sign from inside, and takes part once that came", async () => {
+  await one("new");
+  await proven();
+  const sent = await watched();
+  await choose("Where it is", "Telegram");
+  const id = [...main().querySelectorAll("label")].find((l) => l.textContent === "Its id")!.htmlFor, native = document.getElementById(id)!;
+  await type(native, "123");
+  await press(button(main(), "Add it"));
+  expect([refused(), sent(), document.activeElement === native]).toEqual(["That is no id of a room on Telegram.", [], true]);
+  await type(native, " -1001234567890 ");
+  await press(button(main(), "Add it"));
+  await sees(() => expect(asked()?.textContent).toContain("Add this to Friends?Nobody can tell"));
+  await press(button(asked()!, "Add it"));
+  await sees(() => expect(at.went).toEqual(["/panel/rooms/room-made-1"]));
+  expect(sent().map(({ id: _, ...rest }) => rest)).toEqual([{ kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends" }, { kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends", confirmed: true }]);
+  await gone();
+  await one("room-made-1");
+  expect([stands(), box.querySelector(".cp-say")!.textContent]).toEqual(["Waits for a sign", expect.stringContaining("@nora !!! register this room to the Friends unit")]);
+  expect(main().querySelector(".cp-line")).toBeNull();
+  const { signInside } = await import("../api/sample/registry"), { announce } = await import("../api/sample/state");
+  await act(async () => { signInside("room-made-1"); announce("manage"); });
+  await sees(() => expect([stands(), !!row("Takes in")]).toEqual(["She takes part", true]));
+}, 20_000);
+
+test("a server that waits is told by its member list alone, for no word in a channel is about all of it", async () => {
+  await one("place-crag", { places: (all) => all.map((p) => (p.id === "place-crag" ? { ...p, waiting: { since: "2026-12-28T06:00:00Z", by: { id: "person-theo", name: "Theo" }, member_list: true } } : p)) });
+  expect([main().querySelector(".cp-say"), main().textContent!.includes("once the member list of Discord shows whoever added it")]).toEqual([null, true]);
+});
+
+test("where she is already, or where nobody may say that she is, the reason is told", async () => {
+  const back = await answers({ reason: "already_registered" }, { reason: "no_such_place" });
+  await one("new");
+  back();
+  await proven();
+  await choose("Where it is", "Telegram");
+  await type(main().querySelector(".cp-native"), "-1001234567890");
+  await press(button(main(), "Add it"));
+  await sees(() => expect(refused()).toBe("She has this one already, or it waits for its sign."));
+  await press(button(main(), "Add it"));
+  await sees(() => expect(refused()).toContain("Nora finds no place by this id."));
+});
+
+test("a group is added by its name, and one without a name is not asked for", async () => {
+  await one("new-group");
+  await proven();
+  const sent = await watched();
+  await press(button(main(), "Add a group"));
+  expect([refused(), sent()]).toEqual(["A group needs a name.", []]);
+  await type(main().querySelector("form input"), "Readers");
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(at.went).toEqual(["/panel/rooms/place-made-1"]));
+});
+
+test("sent again after no answer it is the same one, and not a second room", async () => {
+  await one("new-group");
+  await proven();
+  const { api } = await import("../api/client"), real = api.POST.bind(api) as (...of: unknown[]) => Promise<unknown>;
+  const post = vi.spyOn(api, "POST").mockImplementationOnce((async (...of: unknown[]) => { await real(...of); throw new TypeError("no line"); }) as never);
+  await type(main().querySelector("form input"), "Readers");
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(refused()).toBe("Nora did not answer. Try again."));
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(at.went).toEqual(["/panel/rooms/place-made-1"]));
+  const ids = post.mock.calls.map(([, init]) => (init as { body: { id: string } }).body.id);
+  expect(new Set(ids).size).toBe(1);
+  expect((await import("../api/sample/manage")).standing.places().filter((p) => p.name === "Readers")).toHaveLength(1);
+});
+
+test("where Nora says that she could not, the same is asked again by the same id", async () => {
+  const back = await answers({ outcome: "unavailable" }, { subject: "place-made-1" });
+  await one("new-group");
+  back();
+  await proven();
+  const sent = await watched();
+  await type(main().querySelector("form input"), "Readers");
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(refused()).toBe("Nora did not answer. Try again."));
+  await press(button(main(), "Add a group"));
+  await sees(() => expect(sent()).toHaveLength(2));
+  expect(sent()[0]).toEqual(sent()[1]);
+});
+
+/* who is there */
+
+test("a room tells who is there, apart who would be let in, and where its list cannot be read that this is not known", async () => {
+  const { standing } = await import("../api/sample/manage"), jonas = ["view", "speak"].map((action) => ({ subject: { id: "person-jonas", name: "Jonas" }, resource: "place-friends", action, effect: "allow", sources: [{ kind: "authored", resource: null }], since: "2026-12-01T08:00:00Z", in_force: true, revision: "r" }) as unknown as Statement);
+  standing.on = (resource) => (resource === "place-friends" ? jonas : []);
+  const opened = async (id: string) => {
+    if (box?.isConnected) await gone();
+    await one(id, { until: ".there section" });
+    return [...main().querySelectorAll(".there section")].map((s) => [s.querySelector("h2")!.textContent, [...s.querySelectorAll("li")].map((li) => li.textContent), s.querySelector("p")?.textContent]);
+  };
+  expect(await opened("room-flat")).toEqual([["Who is there", ["You", "Bo", "Lin", "Theo"], undefined], ["Let in, but not there", ["Jonas"], undefined]]);
+  expect((await opened("room-crag-lifts"))[0]).toEqual(["Who is in Crag club", ["You", "Ada", "Jonas", "Mei", "Theo", "Tobias", "Somebody"], undefined]);
+  expect(await opened("room-kyoto")).toEqual([["Who is there", [], "Nora can't tell who is there."], ["Let in, not known if there", ["Jonas"], undefined]]);
+}, 20_000);

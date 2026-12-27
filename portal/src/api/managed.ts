@@ -1,8 +1,13 @@
 // What whoever looks after something reads there (docs/design/web/manage.md): the places, and what was given to whom in them. Statements, never a verdict.
 import { api, every, read, type Schemas } from "./client";
+import type { Registered } from "./panel";
 
 /** One place that the one who asks manages, with the management actions they hold there. One whose parent is not theirs has none, so there may be several tops. */
-export type Place = Schemas["ResourceItem"];
+export type Place = Schemas["ResourceItem"] & Registered;
+/** The management action over groups, servers and rooms, which the contract does not name yet. */
+/** Whether she takes part there: one that waits for its sign or was taken away is told only to whoever may manage it, and nobody has anything there. */
+export const isHere = (place: Place) => !place.waiting && !place.removed;
+export const managesRooms = (place: Place | undefined) => !!place && (place.actions as string[]).includes("manage_rooms");
 export type RoomSettings = Schemas["RoomSettingsItem"];
 /** One statement with the place it stands on. It stands while any of its sources holds it; one that is not in force is written and has no effect yet, or none any more. */
 export type Statement = Schemas["PlacedStatementItem"] & { subject: Holder["subject"] };

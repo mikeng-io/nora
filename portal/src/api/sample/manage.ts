@@ -3,6 +3,7 @@ import type { Schemas } from "../client";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
+import { registered } from "./registry";
 import { announce, sampleState } from "./state";
 
 const { you, theo, mei, ravi } = people;
@@ -11,19 +12,24 @@ const someone = (name: string): Person => ({ id: `person-${name.toLowerCase()}`,
 const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].map(someone) as [Person, Person, Person, Person, Person];
 
 const INSTANCE = "instance", BOOKS = "place-books", UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
+/** Over groups, servers and rooms; the contract does not name it yet. */
+const ROOMS = "manage_rooms" as Place["actions"][number];
 const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =>
-  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, ...p });
+  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members", ROOMS], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, ...p });
 const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings => ({ ambient: true, tools, purpose: null, location_disclosure: false, home_room: false, proactive: false, voice: false, ...more });
 const channel = (name: string, more: Partial<Place> = {}): Place =>
   place({ id: `room-crag-${name}`, kind: "room", name: `#${name}`, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
 const places: Place[] = [
-  place({ id: INSTANCE, kind: "instance", name: "Nora", parent: null, actions: ["delegate", "manage_grants", "manage_members", "manage_settings", "manage_credentials"] }),
+  place({ id: INSTANCE, kind: "instance", name: "Nora", parent: null, actions: ["delegate", "manage_grants", "manage_members", "manage_settings", "manage_credentials", ROOMS], tool_servers: ["Documents", "Music", "Places", "Transport", "Weather"].map((name) => ({ id: name, name })) }),
   place({ id: UNIT, kind: "unit", name: "Friends", parent: INSTANCE, primary: true }),
   place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: does(["Weather", "Places", "Transport", "Music"], { purpose: "Walks, weather and who brings what.", location_disclosure: true, home_room: true, proactive: true }) }),
   place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: does(["Places", "Transport"], { location_disclosure: true }) }),
   place({ id: CRAG, kind: "space", name: "Crag club", platform: "discord", listing: "complete" }),
   channel("general"), channel("topos"), channel("lifts"), channel("summer-trip", { retired: true }),
   place({ id: KYOTO, kind: "room", name: "Kyoto in March", platform: "telegram", settings: does(["Places"], { ambient: false }) }),
+  // One that somebody added by its id and that nobody said anything in yet, and one that was taken away.
+  place({ id: "room-sunday", kind: "room", name: "Sunday table", platform: "telegram", actions: [ROOMS], waiting: { since: ago(20), by: theo, member_list: false } }),
+  place({ id: "room-old-flat", kind: "room", name: "Old flat", platform: "whatsapp", actions: [ROOMS], retired: true, removed: true }),
   place({ id: BOOKS, kind: "unit", name: "Book circle", parent: INSTANCE, primary: false }),
   place({ id: "room-books", kind: "room", name: "Next chapter", parent: BOOKS, platform: "telegram", settings: does(["Documents"], { home_room: true, proactive: true }) }),
 ];
@@ -93,6 +99,12 @@ function allowed(among: Statement[], who: string, action: Action, at: string): b
 
 /** What stands and who is there, whoever asks. */
 export const standing = {
+  /** Everything there is, for whatever changes it (./registry.ts). */
+  all: places,
+  /** Every statement that stands on some places. */
+  among: (...at: string[]) => statements.filter((s) => at.includes(s.resource)),
+  /** Ends what anyone, or with `listed` what a member list, lets people do on some places. */
+  ends: (at: string[], listed: boolean) => { const gone = statements.filter((s) => at.includes(s.resource) && s.effect === "allow" && (s.subject === "anyone" || (listed && s.sources.every((from) => from.kind === "member_list")))); statements = statements.filter((s) => !gone.includes(s)); return gone; },
   people: (within: string) => (within === BOOKS ? known.filter((p) => [you, mei, lin].some((m) => m.id === p.id)) : known),
   /** Somebody who looks after one group alone finds nothing of what is around it. */
   places: () => (demo.oneGroup.get() ? places.filter((p) => p.id !== INSTANCE && p.id !== BOOKS && p.parent !== BOOKS).map((p) => (p.id === UNIT ? { ...p, parent: null, primary: null } : p)) : places),
@@ -141,7 +153,8 @@ export function setupList() {
 }
 
 export function resourceList() {
-  const all = demo.manages.get() ? standing.places() : [];
+  // While the host's file holds the rooms nothing of what changes them is told, and nobody has the action for it.
+  const all = !demo.manages.get() ? [] : demo.first.get() ? standing.places().filter((p) => !p.waiting && !p.removed).map(({ tool_servers: _, ...p }) => ({ ...p, actions: p.actions.filter((a) => a !== ROOMS) })) : registered(standing.places());
   return all.length ? ok(page(all, "id")) : nothing();
 }
 /** What stands on a place, which may be nothing; of one that is not theirs to read, nothing is found. */

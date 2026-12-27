@@ -11,7 +11,7 @@ const save = (name: string) => press(row(name).querySelector("button[type=submit
 const demo = async () => (await import("../api/demo")).demo;
 /** The sample with one more setting, or with another in place of its own. */
 async function declares(...some: (Partial<Setting> & Pick<Setting, "id">)[]) {
-  const sample = await import("../api/sample/panel"), { settings } = sample, plain: Setting = { ...settings().items[0]!, kind: "text", choices: null, value: "a", standard: true, default: "a", applies: "at_once", runs: null, runs_known: true, read_by: [], more: null, at_host: false, changed_at: null, changed_by: null };
+  const sample = await import("../api/sample/panel"), { settings } = sample, plain: Setting = { ...settings().items[0]!, kind: "text", choices: null, value: "a", standard: true, default: "a", applies: "at_once", runs: null, runs_known: true, readers: [], more: null, at_host: false, changed_at: null, changed_by: null };
   const named = (name: string) => { const words = { name, about: `About ${name}`, choices: {}, unit: null }; return { en: words, "zh-Hant-HK": words, "zh-Hans": words }; };
   vi.doMock("../api/sample/panel", () => ({ ...sample, settings: () => ({ ...settings(), items: some.map((s) => ({ ...plain, words: named(s.id), ...s })) }) }));
 }

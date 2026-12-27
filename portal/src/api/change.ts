@@ -1,22 +1,27 @@
 // Asks for what the control panel changes and no contract names yet (./panel.ts). Once one does, its operation goes by the generated types and leaves here.
 import { acted, api, read, SignedOut } from "./client";
-import type { Asked, Connecting, GiveCredential, LinkAccount, SignInThere } from "./panel";
+import type { AddRoom, AddUnit, Asked, ChangeResource, Connecting, Effects, GiveCredential, LinkAccount, MoveResource, RemoveResource, RestoreResource, SignInThere } from "./panel";
 import type { Act } from "./proposed";
 import { settled, submit } from "./submit";
 
 /** What begins to make a connection. The answer to each comes by its id, a while later. */
 export type Begins = GiveCredential | LinkAccount | SignInThere;
 /** Whatever came back of an operation, by the names that ./panel.ts gives them. */
-export type Told = { id?: string; outcome?: Act["outcome"] | "pending"; reason?: string | null; current?: unknown; names?: string[]; rule?: Partial<Record<string, string>> | null; people?: number | null; resource?: string; [more: string]: unknown };
+export type Told = { id?: string; outcome?: Act["outcome"] | "pending"; reason?: string | null; subject?: string | null; effects?: Effects | null; current?: unknown; names?: string[]; rule?: Partial<Record<string, string>> | null; people?: number | null; resource?: string; [more: string]: unknown };
 export type Came = Act & { payload?: Told };
+/** Those that Nora may ask back about before she does them. */
+export type Registry = AddUnit | AddRoom | ChangeResource | MoveResource | RemoveResource | RestoreResource;
 
 const DOOR = "/v1/management/operations", LOOK_MS = 1_500;
 /** For how long the end of one is waited for that Nora has taken note of. She drops one herself that she did not take in half a minute. */
 const WAITS_MS = 60_000;
+/** Sends one by an id of the page's own: what she asked back about is told by the same id that it is meant, and sent again after no answer it is the same one. */
+const once = (person: string, id: string, asked: Registry) => acted<Told>((api.POST as unknown as (door: string, init: object) => Parameters<typeof acted<Told>>[0])(DOOR, { params: { header: { "Nora-Person": person } }, body: { ...asked, id } }));
+
 /** Does it in this person's name. The very same asked again after no answer is the same operation (./submit.ts), for which that remembers all that was asked. So nothing with a credential in it comes this way.
-    One that Nora has only taken note of is asked after until it has ended, for which `follow` is told; it ends that by `signal`. */
-export async function change(person: string, asked: Exclude<Asked, Begins>, follow?: { noted: () => void; signal: AbortSignal }): Promise<Came> {
-  const came = (await submit(DOOR, person, asked as never)) as Came, id = came.payload?.outcome === "pending" ? came.payload.id : undefined;
+    One that Nora has only taken note of is asked after until it has ended, for which `follow` is told; it ends that by `signal`. `by` is the id of one that the page keeps itself. */
+export async function change(person: string, asked: Exclude<Asked, Begins>, follow?: { noted: () => void; signal: AbortSignal }, by?: string): Promise<Came> {
+  const came = (await (by ? once(person, by, asked as Registry) : submit(DOOR, person, asked as never))) as Came, id = came.payload?.outcome === "pending" ? came.payload.id : undefined;
   if (!id || !follow) return came;
   follow.noted();
   for (const until = Date.now() + WAITS_MS; Date.now() < until && !follow.signal.aborted; ) {
