@@ -156,16 +156,19 @@ def build_audit(
 class RuntimeStoresWiring:
     compute_jobs: Any
     tool_call_log_store: Any
+    #: None where the clock is not the wall clock: a replay spends for nobody's bill.
     usage: Any
 
 
-def runtime_stores(engine: Any, metrics: Any, spawn: Any) -> RuntimeStoresWiring:
+def runtime_stores(
+    engine: Any, metrics: Any, spawn: Any, *, keep_usage: bool,
+) -> RuntimeStoresWiring:
 
     # Build the outbox unconditionally because boot recovery always needs the store.
     compute_jobs: ComputeJobStore = SqlComputeJobStore(engine)
     tool_call_log_store: ToolCallLogStore = SqlToolCallLogStore(engine)
     return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store,
-                               usage=start_usage(engine, metrics, spawn))
+                               usage=start_usage(engine, metrics, spawn) if keep_usage else None)
 
 
 @dataclass(frozen=True)

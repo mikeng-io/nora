@@ -318,7 +318,7 @@ class App:
         if self.cfg.identity.backend == "managed" and not self.driven:
             deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
                 interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
-        if not self.driven:
+        if deps.usage is not None and not self.driven:
             deps.background.spawn(add_list_prices(deps.usage, deps.metrics))
             deps.background.spawn(runtime.prune_loop(
                 deps.usage, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
