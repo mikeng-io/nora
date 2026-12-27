@@ -10,11 +10,13 @@ __main__.py: deps.oauth_keepalive.start if deps.oauth_keepalive is not None
 __main__.py: deps.onboarding.run if deps.onboarding is not None
 __main__.py: deps.otp.send_forever if deps.otp is not None and (not self.driven)
 __main__.py: deps.owed_readings.run if deps.owed_readings is not None and (not self.driven)
-__main__.py: deps.proactive_poller.run if self.cfg.heartbeat.enabled and (not self.driven)
+__main__.py: deps.proactive_poller.run if live is not None and live.changes and (not self.driven)
+__main__.py: deps.proactive_poller.run unless live is not None and live.changes and (not self.driven) if self.cfg.heartbeat.enabled and (not self.driven)
 __main__.py: deps.social_poller.run if deps.social_poller is not None and (not self.driven)
 __main__.py: deps.story_expiry.run if deps.story_expiry is not None and (not self.driven)
 __main__.py: deps.wake_poller.run if deps.wake_poller is not None and (not self.driven)
 __main__.py: heartbeat
+__main__.py: live.loop().run if live is not None and live.changes and (not self.driven)
 __main__.py: loop.run for each of () if self.driven else deps.area_loops
 __main__.py: notice_sender().send_forever if self.cfg.identity.backend == 'managed' and (not self.driven)
 __main__.py: record_messages_forever unless bridge is None if deps.health_recorder is not None

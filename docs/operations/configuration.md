@@ -76,14 +76,21 @@ To move an installation:
 3. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
    some do, and 1 when it could not compare. Go on only at 0: that also finds a value stored
    earlier which the file no longer names. One that this release does not declare is reported too:
-   nothing reads it.
+   nothing reads it, and the operation `unset_setting` takes it away once the database holds the
+   settings.
 4. Set `source = "database"`, take the declared settings out of the file and start again. One left
    there with the stored value does no harm. With another value the start is refused, and the
    message names the keys.
 
 To go back, put the settings into the file again and set `source = "file"`.
 
-A process reads them once, at its start. A value that the running release no longer allows is
+Whoever may manage settings then changes them through the API, with the `management` operations
+`set_setting` and `unset_setting`. The public door has no credentials, so it records what is asked
+and the running Nora checks it, stores it and answers. While she is stopped nothing is changed: a
+request that she does not take within 30 seconds is never carried out.
+
+A process reads them once, at its start. Nora herself looks again every second, and takes up at
+once what its declaration says so of: whether she speaks up by herself. A value that the running release no longer allows is
 logged by its name and the default holds, or, for a setting that guards something, the value that
 keeps it shut. A database that cannot be read stops the start.
 

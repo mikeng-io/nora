@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import tomllib
 from pathlib import Path
+from typing import get_args
 
 import pytest
 import tomlkit
@@ -11,6 +12,7 @@ import tomlkit
 from nora import config_settings
 from nora.config import ConfigError, load
 from nora.config_settings import SETTINGS, Setting, build, in_two_places, read_file
+from nora.config_settings_words import WORDS, Language
 
 
 def _held_in_database(path: Path, *taken_out: str) -> None:
@@ -51,7 +53,27 @@ def test_every_declaration_takes_its_type_and_default_from_the_config_model():
     assert SETTINGS["search.provider"].choices == ("tavily", "exa")
     assert "high" in SETTINGS["llm.reasoning_effort"].choices
     assert SETTINGS["cognition.quiet_seconds"].bounds == {"ge": 0}
-    assert all(one.says and one.area for one in SETTINGS.values())
+
+
+def test_every_setting_and_each_of_its_choices_has_its_words_in_every_language():
+    """A choice that is a name, as a provider or a time zone is, is shown as it is."""
+    assert set(WORDS) == set(SETTINGS)
+    for one in SETTINGS.values():
+        assert set(one.words) == set(get_args(Language)), one.name
+        for said in one.words.values():
+            assert said.name and said.about
+            assert set(said.choices) in (set(), set(one.choices)), one.name
+            assert bool(said.unit) is (one.kind == "number")
+        assert len({bool(said.choices) for said in one.words.values()}) == 1
+
+
+@pytest.mark.parametrize(("name", "value", "allowed"), [
+    ("cognition.quiet_seconds", 0, True), ("cognition.quiet_seconds", -1, False),
+    ("cognition.timezone", "Asia/Tokyo", True), ("cognition.timezone", "Nowhere/Else", False),
+    ("search.enabled", True, True), ("search.enabled", 1, False), ("llm.model", " ", False),
+])
+def test_a_value_is_held_to_its_kind_its_choices_and_its_bounds(name, value, allowed):
+    assert SETTINGS[name].allows(value) is allowed
 
 
 def test_no_setting_is_an_address_a_credential_or_a_guard_on_trust():

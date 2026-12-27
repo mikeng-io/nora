@@ -43,12 +43,17 @@ _WORDS: MappingProxyType[Why, str] = MappingProxyType({
 
 
 class SettingRefusedError(ValueError):
-    """Nothing was stored. `why` is what is wrong with the settings `names`; `detail` is the broken
-    rule's own words, which may name what stands in the file."""
+    """Nothing was stored. `why` says what is wrong with the settings `names`, `current` what is
+    set now of those that moved. `detail` is the broken rule's own words, which may quote the file;
+    `rule` is ours, for whoever can't read it, or None."""
 
-    def __init__(self, why: Why, names: Sequence[str], detail: str = "") -> None:
+    def __init__(
+        self, why: Why, names: Sequence[str], detail: str = "", *, rule: str | None = None,
+        current: Stored = MappingProxyType({}),
+    ) -> None:
         super().__init__(f"{', '.join(names)}: {_WORDS[why]}")
         self.why, self.names, self.detail = why, tuple(names), detail
+        self.rule, self.current = rule, current
 
 
 @dataclass(frozen=True)
@@ -88,7 +93,8 @@ async def change_settings(
             return
         stored = await stored_settings(conn)
         if stale := [one.name for one in changes if not same(stored.get(one.name), one.seen)]:
-            raise SettingRefusedError("changed_since", stale)
+            raise SettingRefusedError("changed_since", stale, current={
+                name: stored[name] for name in stale if name in stored})
         after = {**stored, **{one.name: one.value for one in changes if one.value is not None}}
         for one in changes:
             if one.value is None:
@@ -96,6 +102,37 @@ async def change_settings(
         await asyncio.to_thread(_check, config_path, after, asked)
         for one in changes:
             await put_setting(conn, one.name, one.value, operation_id=operation_id)
+
+
+#: What each rule that a change can break is told as, by words the rule itself uses. Those words may
+#: quote the file, so they are never told: a rule that is not here is one that nobody names.
+_RULES: tuple[tuple[str, str], ...] = (
+    ("unknown default model provider", "The host's file has no provider of this name."),
+    ("llm requires provider or base_url", "She needs a model provider."),
+    ("llm.model\n  Field required", "She needs a main model."),
+    ("a changed provider requires an explicit model",
+     "The host's file sends one of her jobs to a provider without saying which model."),
+    ("a media provider requires an explicit model",
+     "Looking at pictures is switched on and needs a model."),
+    ("enabled image describer requires", "Looking at pictures is switched on and needs a model."),
+    ("does not accept", "The provider does not take the pictures, sound or videos it would get."),
+    ("cannot run on a bedrock-converse provider",
+     "Something that is switched on does not run at this kind of provider."),
+    ("enabled needs [social] enabled",
+     "The host's file switches on a network that needs reading social networks."),
+    ("other than the one writing lessons", "A model may not check what it wrote itself."),
+    ("is not a Bedrock model", "The provider has no model of this name."),
+    ("is called through an inference profile", "The provider knows this model by a longer name."),
+    ("cannot be called from the Region", "The provider does not offer this model in its Region."),
+    ("does not run at reasoning_effort", "The model does not think this much or this little."),
+    ("does not document a required tool", "The model cannot think this much and use her tools."),
+    ("takes max_tokens from", "The model does not take answers as long as the host's file allows."),
+    ("takes a temperature from", "The model does not take the temperature in the host's file."),
+)
+
+
+def _told(words: str) -> str | None:
+    return next((told for mark, told in _RULES if mark in words), None)
 
 
 def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
@@ -106,7 +143,8 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
     try:
         built = build(data, config_path.parent, after)
     except ConfigError as exc:
-        raise SettingRefusedError("clash", list(asked), str(exc)) from None
+        raise SettingRefusedError(
+            "clash", list(asked), str(exc), rule=_told(str(exc))) from None
     if wrong := sorted(built.refused & {name for name in asked if name in after}):
         raise SettingRefusedError("not_allowed", wrong)
     try:
@@ -116,7 +154,8 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
     try:
         check_models(cfg)
     except (ModelChoiceError, StartupError) as exc:
-        raise SettingRefusedError("clash", list(asked), str(exc)) from None
+        raise SettingRefusedError(
+            "clash", list(asked), str(exc), rule=_told(str(exc))) from None
     try:
         check_sign_in(cfg)
     except ModelChoiceError as exc:

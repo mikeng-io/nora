@@ -60,6 +60,10 @@ in the chat. Her site accounts belong to a sandbox the operator runs and looks a
 - **It is an [operation](../api/conventions.md#operations)** of the [one management
   boundary](../identity/access.md#one-management-boundary), with fresh proof, whether it is asked for on the page
   or on the command line.
+- **The running Nora carries it out**, for only her process has what a check needs: a change after which the next
+  start would lack a credential is refused. The [public door](../api/callers.md#two-doors-one-api) holds none, so it
+  records who asks for what, and she asks again whether they may. What she does not take within a moment is never
+  carried out, so no change comes as a surprise later.
 - **It names the value it saw**, so two people do not undo each other unknowingly.
 - **What changed, from what to what, when and by whom is kept.** Undoing it is another change.
 - **What needs a start says so**, and what runs and what is set are shown apart until then.

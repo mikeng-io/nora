@@ -14,7 +14,7 @@ import socket
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.revisions import SqlRevisionStore
@@ -87,7 +87,7 @@ class RevisionRecorder:
         self, *, store: SqlRevisionStore, doctrine: _Doctrine, dreamer: _Corpus,
         config_files: Sequence[tuple[str, Path]], metrics: Metrics,
         manifest_path: Path = DEFAULT_MANIFEST_PATH, hostname: str | None = None,
-        environ: Mapping[str, str] | None = None,
+        environ: Mapping[str, str] | None = None, settings: Mapping[str, Any] | None = None,
     ) -> None:
         self._store = store
         self._doctrine = doctrine
@@ -95,6 +95,7 @@ class RevisionRecorder:
         self._config_files = tuple(config_files)
         self._metrics = metrics
         self._manifest_path = manifest_path
+        self._settings = settings
         self._hostname = hostname if hostname is not None else socket.gethostname()
         self._environ = os.environ if environ is None else environ
         self._recorded: dict[str, int] = {}
@@ -166,7 +167,7 @@ class RevisionRecorder:
                     manifest_status=str(ident["manifest_status"]),
                     version=ident["version"], git_sha=ident["git_sha"],
                     built_at=ident["built_at"], image_id=ident["image_id"],
-                    hostname=self._hostname,
+                    hostname=self._hostname, settings=self._settings,
                 )
                 self._deploy_pending = False
             except Exception:  # noqa: BLE001 — never load-bearing: counted, logged, retried next tick
