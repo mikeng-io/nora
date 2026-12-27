@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection
+from itertools import combinations
 
 from nora.domain.managed import OperationRecord
 from nora.domain.registry_rows import (
@@ -41,14 +42,18 @@ async def change_registry(
         wanted = make(held.standing)
         if wanted == held.standing:
             return False
-        if reasons := refusals(wanted, held.named):
+        if reasons := refusals(wanted, held.named, standing=held.standing):
             raise RegistryRefusedError(*reasons)
         await held.write_registry(wanted, operation)
         return True
 
 
-def refusals(rows: RegistryRows, named: Collection[NamedResource] = ()) -> list[str]:
-    """Why the registry may not be so: what a constraint of one table cannot see."""
+def refusals(
+    rows: RegistryRows, named: Collection[NamedResource] = (), *,
+    standing: RegistryRows | None = None,
+) -> list[str]:
+    """Why the registry may not be so: what a constraint of one table cannot see. A name that is
+    unclear in `standing` already refuses nothing: a platform may call a channel as it likes."""
     reasons = []
     if rows.instance is None and rows.units:
         reasons.append("there are units and no instance they belong to")
@@ -60,7 +65,9 @@ def refusals(rows: RegistryRows, named: Collection[NamedResource] = ()) -> list[
     reasons += [f"room {room.key}: its note has {len(room.note)} characters, "
                 f"and {NOTE_LENGTH} is the most"
                 for room in rows.rooms if room.note is not None and len(room.note) > NOTE_LENGTH]
-    reasons += _misplaced(rows) + _unclear_names(rows) + _unregistered(rows, named)
+    unclear, before = _unclear_names(rows), _unclear_names(standing or RegistryRows())
+    reasons += [reason for clash, reason in unclear.items() if clash not in before]
+    reasons += _misplaced(rows) + _unregistered(rows, named)
     return sorted(reasons)
 
 
@@ -72,8 +79,10 @@ def _misplaced(rows: RegistryRows) -> list[str]:
     by_key = {space.key: space for space in rows.spaces}
 
     def lies_in(address: AddressRow) -> str | None:
-        server, inside, _ = address.native_id.partition("/")
-        return spaces.get((address.platform, server)) if inside else None
+        server, inside, channel = address.native_id.partition("/")
+        space = spaces.get((address.platform, server)) if inside else None
+        # An id of the server without a channel's own lies in no server and is no room beside one.
+        return "" if space is not None and (not channel or channel != channel.strip()) else space
 
     ids = defaultdict(list)
     for address in rows.addresses:
@@ -96,8 +105,9 @@ def _misplaced(rows: RegistryRows) -> list[str]:
     return reasons
 
 
-def _unclear_names(rows: RegistryRows) -> list[str]:
-    """Two of a unit called the same but for case and spaces, or one called as a network is."""
+def _unclear_names(rows: RegistryRows) -> dict[tuple[str, ...], str]:
+    """Two of a unit with one name, one called as a network is, a room without: why, by whose."""
+    # Case and spaces tell no two apart. What waits or is retired holds no name.
     ids = defaultdict(list)
     for address in rows.addresses:
         ids[address.room_key].append(address)
@@ -105,11 +115,15 @@ def _unclear_names(rows: RegistryRows) -> list[str]:
     named: dict[tuple[str, str], list[tuple[str, SpaceRow | RoomRow]]] = defaultdict(list)
     on_network: Counter[tuple[str, str]] = Counter()
     for space in rows.spaces:
+        if space.state != "active":
+            continue
         # One nobody named, held only for the channels given, stands for no room of the unit.
         if space.label or space.takes_new_channels:
             on_network[space.unit_key, space.platform] += 1
             named[space.unit_key, fold_room_name(space.label or "")].append(("space", space))
     for room in rows.rooms:
+        if room.state != "active":
+            continue
         on_network[room.unit_key, room.platform] += 1
         its_space = spaces.get(room.space_key or "")
         if its_space is not None and as_discovered(
@@ -117,16 +131,20 @@ def _unclear_names(rows: RegistryRows) -> list[str]:
             continue  # the registry tells these apart
         seen = next((address.name for address in ids[room.key] if address.is_main), None)
         named[room.unit_key, fold_room_name(room.label or seen or "")].append(("room", room))
-    reasons = []
+    reasons: dict[tuple[str, ...], str] = {}
     for (unit, name), held in named.items():
-        called = sorted(f"{kind} {row.key}" for kind, row in held)
-        if name and len(called) > 1:
-            reasons.append(f"{' and '.join(called)}: one name in unit {unit}")
+        called = {f"{kind} {row.key}": row for kind, row in held}
+        if not name:
+            reasons |= {("", where): f"{where}: it has no name"
+                        for where in called if where.startswith("room ")}
+            continue
+        reasons |= {(name, one, other): f"{one} and {other}: one name in unit {unit}"
+                    for one, other in combinations(sorted(called), 2)}
         network = _NETWORKS.get(name)
         # A network's own name is for its one room of the unit.
-        if network is not None and any(
-                row.platform != network or on_network[unit, network] > 1 for _, row in held):
-            reasons.append(f"{' and '.join(called)}: it is called as a network is")
+        reasons |= {(name, where): f"{where}: it is called as a network is"
+                    for where, row in called.items() if network is not None
+                    and (row.platform != network or on_network[unit, network] > 1)}
     return reasons
 
 
@@ -145,5 +163,12 @@ def _unregistered(rows: RegistryRows, named: Collection[NamedResource]) -> list[
             return space_address(platform, server).key
         return (unit_address if one.kind == "unit" else workspace_address)(one.key).key
 
+    # The `Policy` keeps no such server (`policy_from_rows`): a statement on it would count for the
+    # rooms by the tree and not by what is answered from.
+    closed = {space.key for space in rows.spaces if not space.takes_new_channels}
     return [f"a {one.source} names {one.kind} {one.key}, which is not registered"
-            for one in named if (one.kind, key(one)) not in held]
+            for one in named if (one.kind, key(one)) not in held] + [
+        f"a statement names space {one.key}, which takes no new channels: "
+        "it would not count for the rooms in it"
+        for one in named if one.source == "statement" and one.kind == "space"
+        and one.key in closed]

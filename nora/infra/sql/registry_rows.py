@@ -82,7 +82,10 @@ class SqlRegistryRecord:
 
     @asynccontextmanager
     async def changing(self, *, keep: bool = True) -> AsyncIterator[SqlRegistryTransaction]:
-        """One change at a time, and none of a statement or a membership meanwhile."""
+        """One change at a time, and none meanwhile of what else is written under this lock."""
+        # Operations on people and access hold it (`BindingStore.mutation`) on a connection apart,
+        # so their stores cannot take it too: they would wait for their caller. A store called
+        # without it can still name what a change takes away, until foreign keys refuse that.
         try:
             async with self._engine.connect() as conn, conn.begin() as change:
                 await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(

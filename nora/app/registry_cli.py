@@ -63,6 +63,8 @@ async def _sources(
     try:
         policy = load_policy(cfg.policy_file, channels=directory, discovery=discovery)
     except PolicyError as exc:
+        if not cfg.policy_file.expanduser().exists():
+            raise RegistryRefusedError("there is no policy.toml at `policy_file`") from exc
         # The reason itself names rooms and people.
         raise RegistryRefusedError("policy.toml is not valid, so Nora would refuse it too") from exc
     return policy, observed, directory

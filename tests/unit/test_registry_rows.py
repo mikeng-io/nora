@@ -6,7 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from nora.domain.access_contract import Action, Identity, Question, ResourceKind, evaluate
+from nora.domain.access_contract import (
+    Action,
+    Effect,
+    Identity,
+    Question,
+    ResourceKind,
+    evaluate,
+)
 from nora.domain.admitted_senders import AdmittedSenders
 from nora.domain.registry_rows import (
     AddressRow,
@@ -332,6 +339,14 @@ SMALL = RegistryRows(
         AddressRow("discord", "9/3", "room", room_key="discord/1/2")}), "not the one its id lies"),
     (replace(SMALL, addresses=SMALL.addresses | {
         AddressRow("discord", "9/3", "excluded", space_key="discord/1")}), "not a channel of its"),
+    (replace(SMALL, addresses=SMALL.addresses | {
+        AddressRow("discord", "1/", "excluded", space_key="discord/1")}), "not a channel of its"),
+    (replace(SMALL, addresses=SMALL.addresses | {
+        AddressRow("discord", "1/ 3", "music", space_key="discord/1")}), "not a channel of its"),
+    (RegistryRows("home", frozenset({UNIT}), frozenset({SERVER}), frozenset({
+        RoomRow("discord/1/", "u", "discord", label="Talk", location=False, ambient=False)}),
+        frozenset({AddressRow("discord", "1/", "room", room_key="discord/1/", is_main=True)})),
+     "not the one its id lies"),
     (replace(SMALL, spaces=frozenset({replace(SERVER, native_id="7")})), "key is not of its id"),
 ])
 def test_a_change_is_refused_for_what_no_constraint_sees(rows, reason):
@@ -356,6 +371,79 @@ def test_two_channels_of_one_name_need_a_label_once_something_is_set_on_them():
     assert of(replace(first, location=True), replace(twin, proactive=True)) == [
         "room discord/1/2 and room discord/1/3: one name in unit u"]
     assert of(replace(first, location=True), replace(twin, proactive=True, label="Old")) == []
+
+
+def test_a_name_refuses_only_the_change_that_brings_it_twice():
+    def called(name):
+        return replace(CHANNEL_ID, native_id="1/3", room_key="discord/1/3", name=name)
+
+    desk = RoomRow("discord/1/3", "u", "discord", "discord/1", location=True)
+    before = replace(
+        SMALL, rooms=SMALL.rooms | {desk}, addresses=SMALL.addresses | {called("Desk")})
+    # The platform calls it otherwise now, as the room beside it is called.
+    renamed = replace(before, addresses=SMALL.addresses | {called("talk")})
+    double = "room discord/1/2 and room discord/1/3: one name in unit u"
+    assert refusals(before) == [] and refusals(renamed, standing=before) == [double]
+
+    other = replace(renamed, units=frozenset({replace(UNIT, name="Us")}))
+    assert refusals(other, standing=renamed) == []
+    third = replace(
+        other, rooms=other.rooms | {RoomRow(
+            "signal/a", "u", "signal", label="TALK", location=False, ambient=False)},
+        addresses=other.addresses | {AddressRow(
+            "signal", "a", "room", room_key="signal/a", is_main=True)})
+    assert refusals(third, standing=renamed) == [
+        "room discord/1/2 and room signal/a: one name in unit u",
+        "room discord/1/3 and room signal/a: one name in unit u"]
+
+
+@pytest.mark.parametrize("name", ["talk", "signal", None])
+def test_a_room_that_waits_holds_no_name(name):
+    waiting = RoomRow("discord/1/3", "u", "discord", "discord/1", location=True, state="waiting")
+    rows = replace(
+        SMALL, rooms=SMALL.rooms | {waiting}, addresses=SMALL.addresses | {replace(
+            CHANNEL_ID, native_id="1/3", room_key="discord/1/3", name=name)})
+
+    assert refusals(rows) == []
+    registered = replace(rows, rooms=SMALL.rooms | {replace(waiting, state="active")})
+    assert len(refusals(registered, standing=rows)) == 1
+
+
+def test_a_room_that_nobody_and_nothing_named_is_refused():
+    assert refusals(replace(SMALL, rooms=frozenset({replace(
+        CHANNEL, label=None, location=True)}))) == ["room discord/1/2: it has no name"]
+    # One that its server's listing gives is named by it.
+    assert refusals(replace(SMALL, rooms=frozenset({replace(CHANNEL, label=None)}))) == []
+
+
+def test_no_statement_stands_on_a_server_that_takes_no_new_channels():
+    closed = replace(SMALL, spaces=frozenset({replace(SERVER, takes_new_channels=False)}))
+    known = [NamedResource("membership", "space", "discord/1", raw=True),
+             NamedResource("statement", "room", "discord/1/2")]
+    on_it = NamedResource("statement", "space", "discord/1")
+
+    assert refusals(SMALL, [*known, on_it]) == refusals(closed, known) == []
+    assert refusals(closed, [*known, on_it]) == [
+        "a statement names space discord/1, which takes no new channels: "
+        "it would not count for the rooms in it"]
+
+
+def test_nobody_who_is_denied_private_chat_is_listed_for_it(file, rows):
+    [allowed] = [one for one in file.statements
+                 if one.action is Action.DIRECT and one.subject == Identity("bo")]
+    [instance] = file.registry.workspaces()
+    assert "bo" in built(rows, file).dm_persons
+    for where in (allowed.resource, instance):
+        denied = replace(allowed, resource=where, effect=Effect.DENY)
+        policy = policy_from_rows(rows, file.statements | {denied})
+        assert "bo" not in policy.dm_persons and not policy.may_direct("bo", suspended=False)
+
+
+def test_the_comparison_counts_private_rooms_and_names_nobody(file, rows):
+    found = compared(file, edited(rows, "units", "friends", is_primary=False))
+
+    assert "direct rooms: differs" in found
+    assert not any("direct_room" in line for line in found)
 
 
 def test_what_names_a_resource_keeps_it_registered():

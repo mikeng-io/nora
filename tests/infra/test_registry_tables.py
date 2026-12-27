@@ -294,6 +294,46 @@ async def test_the_commands_check_write_and_compare(engine, clean_pg_url, tmp_pa
     assert "Voice desk" not in capsys.readouterr().out
 
 
+async def test_a_channel_called_as_another_room_blocks_no_other_change(engine, tmp_path):
+    record = SqlRegistryRecord(engine)
+    await bring(engine, file_policy(tmp_path))
+    topic = f"{CLUB}/100000000000001003"
+    await change_registry(record, asked("set"), lambda rows: _with(
+        rows, "rooms", of={f"discord/{topic}": {"location": False}}))
+    # What the platform calls it is written as it is seen, and asks nobody.
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "UPDATE platform_address SET name = 'help desk' WHERE native_id = :id"), {"id": topic})
+
+    assert await change_registry(record, asked("other"), lambda rows: _with(
+        rows, "units", of={"club": {"name": "Klub"}}))
+    with pytest.raises(RegistryRefusedError, match="one name in unit club"):
+        await change_registry(record, asked("twice"), lambda rows: _with(
+            rows, "rooms", of={VOICE_KEY: {"label": "HELP DESK"}}))
+
+
+async def test_a_statement_on_a_server_of_given_channels_refuses_the_import(engine, tmp_path):
+    parts = POLICY.split("[[conversations]]")
+    text = "[[conversations]]".join(part for part in parts if f'guild = "{CLUB}"' not in part)
+    file = file_policy(tmp_path, text)
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MANAGED_PERSON).values(person_id="ada"))
+        await conn.execute(sa.insert(ACCESS_STATEMENT).values(
+            subject_id="ada", action="view", resource_kind="space", resource_key=f"discord/{CLUB}",
+            effect="deny", source="authored", operation_id="o"))
+    with pytest.raises(RegistryRefusedError, match="which takes no new channels"):
+        await bring(engine, file)
+
+
+async def test_a_file_that_is_not_there_is_not_called_invalid(engine, clean_pg_url, tmp_path,
+                                                              capsys):
+    cfg = SimpleNamespace(policy_file=tmp_path / "policy.toml")
+    for command in (run_import(cfg, clean_pg_url, apply=False), run_compare(cfg, clean_pg_url)):
+        assert await command == 1
+        said = capsys.readouterr().out
+        assert "no policy.toml" in said and "not valid" not in said
+
+
 BASE = """
 INSERT INTO managed_operation (operation_id, kind, state) VALUES ('o', 'generated', 'complete');
 INSERT INTO resource (kind, key, operation_id) VALUES ('instance', 'home', 'o'),
@@ -325,6 +365,7 @@ RESOURCE = "INSERT INTO resource VALUES "
     (RESOURCE + "('unit', ' x', 'active', 'o')", "ck_resource_key"),
     (RESOURCE + "('unit', 'x', 'gone', 'o')", "ck_resource_state"),
     (RESOURCE + "('unit', 'x', 'waiting', 'o')", "ck_resource_waiting"),
+    ("UPDATE resource SET state = 'retired' WHERE kind = 'instance'", "ck_resource_instance"),
     (RESOURCE + "('unit', 'x', 'active', 'nobody')", "resource_operation_fkey"),
     ("INSERT INTO unit (key) VALUES ('signal/b')", "unit_resource_fkey"),
     ("UPDATE unit SET is_primary = true WHERE key = 'v'", "unit_one_primary"),
@@ -334,6 +375,10 @@ RESOURCE = "INSERT INTO resource VALUES "
      "VALUES ('discord/2', 'u', 'discord', '1')", "space_native_id_key"),
     ("INSERT INTO space (key, unit_key, platform, native_id) "
      "VALUES ('discord/2', 'u', 'matrix', '2')", "chat_platform_check"),
+    ("INSERT INTO space (key, unit_key, platform, native_id) "
+     "VALUES ('discord/2', 'u', 'discord', '')", "ck_space_native_id"),
+    ("INSERT INTO space (key, unit_key, platform, native_id) "
+     "VALUES ('discord/2', 'u', 'discord', ' 2')", "ck_space_native_id"),
     (ROOM + "('signal/b', 'u', NULL, 'signal', 'A', false, false, false, false, NULL)",
      "room_unit_label_key"),
     (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, true, false, NULL)",
@@ -352,6 +397,9 @@ RESOURCE = "INSERT INTO resource VALUES "
      "room_one_voice"),
     (ADDRESS + "('signal', 'a', 'room', 'signal/a', false, NULL)", "platform_address_pkey"),
     (ADDRESS + "('signal', 'c', 'room', 'signal/a', true, NULL)", "address_one_main"),
+    (ADDRESS + "('signal', '', 'room', 'signal/a', false, NULL)", "ck_platform_address_native_id"),
+    (ADDRESS + "('signal', 'c ', 'room', 'signal/a', false, NULL)",
+     "ck_platform_address_native_id"),
     (ADDRESS + "('telegram', 'c', 'room', 'signal/a', false, NULL)", "platform_address_room_fkey"),
     (ADDRESS + "('signal', 'c', 'room', NULL, false, NULL)", "ck_platform_address_"),
     (ADDRESS + "('discord', '1/8', 'excluded', NULL, false, NULL)", "ck_platform_address_space"),

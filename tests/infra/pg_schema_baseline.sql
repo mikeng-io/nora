@@ -2213,6 +2213,7 @@ CONSTRAINT ck_place_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_place_operation_kind CHECK ((kind = ANY (ARRAY['save_place'::text, 'rename_place'::text, 'remove_place'::text]))),
 CONSTRAINT ck_place_operation_outcome CHECK ((((outcome = 'complete'::text) AND (reason IS NULL) AND (subject IS NOT NULL)) OR ((outcome = ANY (ARRAY['denied'::text, 'rejected'::text])) AND (reason IS NOT NULL) AND (reason = ANY (ARRAY['no_such_unit'::text, 'no_such_place'::text, 'name_taken'::text, 'not_yours'::text, 'stale_revision'::text])))))
 CONSTRAINT ck_platform_address_main CHECK (((use = 'room'::text) OR (NOT is_main))),
+CONSTRAINT ck_platform_address_native_id CHECK (((native_id <> ''::text) AND (native_id = btrim(native_id)))),
 CONSTRAINT ck_platform_address_room CHECK (((use = 'room'::text) = (room_key IS NOT NULL))),
 CONSTRAINT ck_platform_address_space CHECK (((use = 'room'::text) <> (space_key IS NOT NULL))),
 CONSTRAINT ck_platform_address_use CHECK ((use = ANY (ARRAY['room'::text, 'music'::text, 'excluded'::text])))
@@ -2340,6 +2341,7 @@ CONSTRAINT ck_reminders_recurrence CHECK ((((recurrence = 'none'::text) AND (rec
 CONSTRAINT ck_reminders_recurrence_interval CHECK ((recurrence_interval >= 1)),
 CONSTRAINT ck_reminders_recurrence_kind CHECK ((recurrence = ANY (ARRAY['none'::text, 'minutely'::text, 'hourly'::text, 'daily'::text, 'weekly'::text, 'monthly'::text, 'yearly'::text]))),
 CONSTRAINT ck_reminders_state CHECK ((state = ANY (ARRAY['pending'::text, 'firing'::text, 'done'::text, 'cancelled'::text, 'failed'::text])))
+CONSTRAINT ck_resource_instance CHECK (((kind <> 'instance'::text) OR (state = 'active'::text))),
 CONSTRAINT ck_resource_key CHECK (((key <> ''::text) AND (key = btrim(key)))),
 CONSTRAINT ck_resource_kind CHECK ((kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
 CONSTRAINT ck_resource_state CHECK ((state = ANY (ARRAY['active'::text, 'waiting'::text, 'retired'::text]))),
@@ -2451,7 +2453,8 @@ CONSTRAINT ck_social_poll_graph_state CHECK ((state = ANY (ARRAY['live'::text, '
 CONSTRAINT ck_social_poll_outcome CHECK ((outcome = ANY (ARRAY['unchanged'::text, 'story_due'::text, 'items_due'::text, 'partial'::text, 'count_fell'::text, 'read_ok'::text, 'halted'::text, 'backed_off'::text, 'error'::text, 'abandoned'::text, 'unavailable'::text]))),
 CONSTRAINT ck_social_poll_stage CHECK ((stage = ANY (ARRAY['probe'::text, 'story'::text, 'items'::text, 'item'::text, 'backfill'::text, 'relist'::text, 'recount'::text])))
 CONSTRAINT ck_source_health_event CHECK ((event = ANY (ARRAY['poll'::text, 'transition'::text])))
-CONSTRAINT ck_space_label CHECK ((btrim(label) <> ''::text))
+CONSTRAINT ck_space_label CHECK ((btrim(label) <> ''::text)),
+CONSTRAINT ck_space_native_id CHECK (((native_id <> ''::text) AND (native_id = btrim(native_id))))
 CONSTRAINT ck_stimulus_due_tick CHECK ((NOT (due_tick IS DISTINCT FROM
 CONSTRAINT ck_stimulus_kind CHECK ((kind = ANY (ARRAY['message'::text, 'social'::text, 'play'::text, 'rollup'::text, 'time'::text, 'self'::text, 'observation'::text])))
 CONSTRAINT ck_tool_call_log_graph_basis CHECK ((basis = 'observed'::text)),

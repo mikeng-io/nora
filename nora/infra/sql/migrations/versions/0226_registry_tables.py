@@ -25,7 +25,8 @@ CREATE TABLE resource (
     CONSTRAINT ck_resource_kind CHECK (kind IN ('instance', 'unit', 'space', 'room')),
     CONSTRAINT ck_resource_key CHECK (key <> '' AND key = btrim(key)),
     CONSTRAINT ck_resource_state CHECK (state IN ('active', 'waiting', 'retired')),
-    CONSTRAINT ck_resource_waiting CHECK (state <> 'waiting' OR kind IN ('space', 'room'))
+    CONSTRAINT ck_resource_waiting CHECK (state <> 'waiting' OR kind IN ('space', 'room')),
+    CONSTRAINT ck_resource_instance CHECK (kind <> 'instance' OR state = 'active')
 );
 CREATE UNIQUE INDEX resource_one_instance ON resource (kind) WHERE kind = 'instance';
 
@@ -43,7 +44,8 @@ CREATE TABLE space (
     kind      text NOT NULL GENERATED ALWAYS AS ('space'::text) STORED,
     unit_key  text NOT NULL CONSTRAINT space_unit_fkey REFERENCES unit (key),
     platform  chat_platform NOT NULL,
-    native_id text NOT NULL,
+    native_id text NOT NULL
+        CONSTRAINT ck_space_native_id CHECK (native_id <> '' AND native_id = btrim(native_id)),
     label     text CONSTRAINT ck_space_label CHECK (btrim(label) <> ''),
     name      text,
     takes_new_channels boolean NOT NULL DEFAULT false,
@@ -83,7 +85,8 @@ CREATE UNIQUE INDEX room_one_voice ON room (space_key) WHERE is_voice;
 
 CREATE TABLE platform_address (
     platform  chat_platform NOT NULL,
-    native_id text NOT NULL,
+    native_id text NOT NULL CONSTRAINT ck_platform_address_native_id
+        CHECK (native_id <> '' AND native_id = btrim(native_id)),
     use       text NOT NULL,
     room_key  text,
     is_main   boolean NOT NULL DEFAULT false,

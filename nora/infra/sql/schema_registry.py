@@ -43,6 +43,8 @@ RESOURCE = sa.Table(
     sa.CheckConstraint("state IN ('active', 'waiting', 'retired')", name="ck_resource_state"),
     sa.CheckConstraint("state <> 'waiting' OR kind IN ('space', 'room')",
                        name="ck_resource_waiting"),
+    # The rows are read as having an instance or none, so no other state of it would be seen.
+    sa.CheckConstraint("kind <> 'instance' OR state = 'active'", name="ck_resource_instance"),
     sa.Index("resource_one_instance", "kind", unique=True,
              postgresql_where=sa.text("kind = 'instance'")),
 )
@@ -81,6 +83,8 @@ SPACE = sa.Table(
     sa.UniqueConstraint("key", "unit_key", "platform", name="space_key_unit_platform_key"),
     sa.UniqueConstraint("key", "platform", name="space_key_platform_key"),
     sa.CheckConstraint("btrim(label) <> ''", name="ck_space_label"),
+    sa.CheckConstraint("native_id <> '' AND native_id = btrim(native_id)",
+                       name="ck_space_native_id"),
 )
 
 ROOM = sa.Table(
@@ -133,6 +137,8 @@ PLATFORM_ADDRESS = sa.Table(
                             name="platform_address_room_fkey"),
     sa.ForeignKeyConstraint(["space_key", "platform"], ["space.key", "space.platform"],
                             name="platform_address_space_fkey"),
+    sa.CheckConstraint("native_id <> '' AND native_id = btrim(native_id)",
+                       name="ck_platform_address_native_id"),
     sa.CheckConstraint("use IN ('room', 'music', 'excluded')", name="ck_platform_address_use"),
     sa.CheckConstraint("(use = 'room') = (room_key IS NOT NULL)", name="ck_platform_address_room"),
     sa.CheckConstraint("(use = 'room') <> (space_key IS NOT NULL)",

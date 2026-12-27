@@ -1,5 +1,5 @@
 """Where `policy.toml` and the registry's rows differ. Every line names keys and ids alone, never
-what a room, a server or a person is called."""
+what a room or a server is called, and nothing of a person."""
 
 from __future__ import annotations
 
@@ -48,8 +48,14 @@ def _answer_differences(
 
 def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, object]:
     registry = policy.registry
-    answers: dict[str, object] = {}
-    for held, room in registry.described():
+    # A direct room's key is a person's id, a name where people come from a file. All of them are
+    # one answer.
+    described = registry.described()
+    answers: dict[str, object] = {"direct rooms": frozenset(
+        held for held, _ in described if held.address.kind is ResourceKind.DIRECT_ROOM)}
+    for held, room in described:
+        if held.address.kind is ResourceKind.DIRECT_ROOM:
+            continue
         where = _called(held.address)
         answers[f"{where} parent"] = held.parent
         answers[f"{where} retired"] = held.retired

@@ -165,3 +165,31 @@ Refused before any write — the whole plan fails, naming the limit:
 
 Additional out-of-band administrative delegation can still be granted with
 `scripts/managed_operator_bootstrap.py`.
+
+## Bring the registry in
+
+`nora registry import` writes the groups, servers and rooms of `policy.toml` into the
+tables of the [resource registry](../design/identity/resources.md). Run it after the
+handoff, which asks for a database no other operation has touched, and right before
+Nora is switched to read the tables: nothing keeps the two alike in between.
+
+```bash
+nora registry import            # checks everything, writes nothing
+nora registry import --apply
+nora registry compare           # every difference, by id; exit 1 if there is one
+```
+
+The import is one operation and writes nothing where the tables would answer otherwise
+than the file. Running it again changes nothing.
+
+What it brings along, and what is not the same afterwards:
+
+- **Channels under `ignore` and `ambient` become ids**, those of the channels Nora last
+  saw. A channel that is called so later is not among them.
+- **A server the file does not name, but whose channels it lists, takes only the channels it is
+  given.** No access statement may stand on such a server: it would count for the rooms
+  by the tree and not in what Nora answers from. Put it on the rooms or on the unit.
+- **Rooms come in another order**: by unit and label, not as the file lists them. So the room
+  lines of her prompt change their order, and the prompts before and after the switch
+  are not byte for byte equal. A server's member list may also be read through another
+  of its channels. What is answered is the same, and `compare` does not report the order.
