@@ -44,23 +44,23 @@ people's responses to her acts, never only her own earlier words. Her three
 
 ## Scope
 
+Who may know what is decided by the [golden principles](../principles.md), with their
+[one check](../principles.md#one-check). This section holds what they mean for the graph.
+
 - The **unit** is the read boundary. Two rooms that must not share what is
   said belong to different units.
-- The **origin room** binds where an act about a row lands, and where the row
-  may render. A named room that does not resolve is refused, and so is a
-  delivery without one; neither is redirected.
-- **Nora keeps nothing from the members of the unit she serves.** Within a
-  unit she is transparent: her rooms' limits and a DM's seal are the only
-  boundaries between its members. Something that must be kept from a member
-  does not belong with her.
-- **A row shows where all of its evidence may show.** What was said in a room may
-  show in that room, and in another of its unit whose people were all party to
-  it. A row drawn from rooms that share no such place shows in none: reflection
-  still reads it. A row with no origin room belongs to the unit: it shows in
-  every room of the unit its limits allow, and in all of them when it has none.
-  A source whose limits are not known is marked so, and shows only in its own room.
-  The one thing that crosses by choice is a [document](../documents/lifecycle.md#owner-and-audience)
-  someone in its room shared with the unit.
+- The **origin room** binds where an act about a row lands. A named room that does not
+  resolve is refused, and so is a delivery without one; neither is redirected.
+- **Nora keeps nothing from those who may know it.** The people of a room share all that comes
+  from it; beyond the exposure below, no rule hides a row from one of them. Something that must be kept from a member
+  does not belong with her in that room.
+- **A row shows where all of its evidence may show.** A row drawn from rooms that share no
+  such place shows in none, though a pass over the unit still reads it. A row with no origin
+  room belongs to the unit and says so by the sources it names: it shows in every room of the
+  unit those allow. A row with an origin room and no stated source has that room for its
+  source. The one thing that crosses by choice is a
+  [document](../documents/lifecycle.md#owner-and-audience) someone in its room shared with
+  the unit.
 - **Exposure**: external rows may reach a room through the guards. Location rows
   may reach rooms with location enabled and stay internal elsewhere. Nora reads
   internal rows without sharing them, but for the account of a
@@ -76,19 +76,14 @@ people's responses to her acts, never only her own earlier words. Her three
   outside the reader's scope reads exactly as one that does not exist.
 - **A DM is a [direct room](../identity/direct-messages.md) of the primary
   unit**, sealed to everyone but its identity. It reads that unit's understanding
-  through the ordinary disclosure rules and reads no affiliate unit. Its raw items
-  are never shown outside the DM. A claim citing DM items carries the DM as its
-  origin: it may be shown to the model in the unit's other rooms, marked with
-  that origin and marked not to be shared regardless of its exposure. In its
-  holder's own direct rooms, its [portal room](../identity/direct-messages.md#the-portal-room)
-  included, its origin adds no mark, and its exposure still may, except for a fact, trait
-  or guess about the portal's owner alone, which is theirs to hear there and
-  goes to no outside service; on the portal, a claim
-  from a direct room is shown only to that direct room's owner, and a claim resting on
-  presence only when the presence is that owner's alone. Doctrine governs whether
-  anything drawn from it is said in another room; that rule is doctrine, not a
-  code guarantee, because code bounds what the model is shown, never a
-  paraphrase.
+  through the one check and reads no affiliate unit. Neither its raw items nor a row
+  citing them, a claim or what became of a job among them, is put before a model or shown
+  anywhere but in its holder's own direct rooms, the [portal
+  room](../identity/direct-messages.md#the-portal-room) included. There its origin adds no
+  mark, and its exposure still may, except for a fact, trait or guess about the holder
+  alone, which is theirs to hear there and goes to no outside service. On the portal a claim
+  resting on presence is shown only when the presence is its owner's alone. A pass over a
+  direct room changes no row that shows outside it.
 - **A room's own matter changed on request stays in its room.** When a person who may
   speak in a room asks Nora in their portal room to revise, drop or close an intention
   of that room, the change keeps the room, the audience and the exposure the intention
