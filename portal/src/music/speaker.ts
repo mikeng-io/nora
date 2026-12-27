@@ -134,6 +134,12 @@ function make(): HTMLAudioElement {
   on("pause", () => { if (here.get() && playing && a.paused && !a.ended && !still) tellPaused(true); });
   on("play", () => { if (here.get() && playing && !a.paused && still) tellPaused(false); });
   on("error", () => void failed());
+  // Should a phone start the other one by itself, two songs sound at once. It is stopped, and whoever runs Nora is told.
+  a.addEventListener("play", () => {
+    if (a === audio || a.paused || a.src === NOTHING) return;
+    a.pause();
+    reportError(new Error("A song started before its turn"));
+  });
   return a;
 }
 
