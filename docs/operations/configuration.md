@@ -250,15 +250,46 @@ one to be used. Nora's own passwords and the other processes' keys stay at the h
    key cannot be read or the two do not belong together.
 3. **The door's own database login**, [below](#a-database-login-for-each-process). Until then the door has every
    right on the database, and only the seal keeps it from reading a credential.
-4. **Restart `nora` and `public-door` together.**
+4. **Recreate `nora` and `public-door` together** with `docker compose up -d --force-recreate nora public-door`, or
+   through the [release wrapper](../../deploy/komodo/README.md) on a release host. `docker restart` does not read `.env` or
+   `secret.toml` again.
 
-For Telegram's token also register the bridge as `[api.services.telegram-bridge]`, as in the example. Give the
-bridge the credential `nora auth service` prints as `TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL`, and Nora's private door as
-`TELEGRAM_BRIDGE_CONNECTION_URL`, and leave `TELEGRAM_BOT_TOKEN` empty.
+**Telegram's token** is asked for by its bridge, on Nora's private door:
+
+1. Run `nora auth service`. Put the credential into `.env` as `TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL`, and the recogniser
+   into `secret.toml` as `NORA_SERVICE_TELEGRAM_BRIDGE`.
+2. In `.env` set `TELEGRAM_BRIDGE_CONNECTION_URL=http://nora:9110` and leave `TELEGRAM_BOT_TOKEN` empty.
+3. In `config.toml`:
+
+   ```toml
+   [api]
+   private_host = "0.0.0.0"
+
+   [api.services.telegram-bridge]
+   contracts = ["system"]
+   collections = ["system.own-credentials"]
+   connection = "telegram"
+   recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
+   ```
+
+4. Recreate `nora`, `public-door` and `telegram-bridge`.
+
+Without `private_host` the bridge cannot reach Nora. It then waits, looks healthy, and warns in its log that Nora does not
+say how the connection stands. **`private_host` opens the door for more than the bridge:** every container on a network of
+`nora`'s can then reach port 9110, which are those of the networks `nora`, `embedder`, `face-recogniser` and
+`firecrawl-front`. It stays closed to the host and the internet, and every path asks for the operator's bearer or a
+registered service's credential ([exposure](exposure.md)).
+
+**The way back.** What was given stays sealed in the database and is not copied to the host.
+
+1. Put each key back into `secret.toml`, and Telegram's token into `.env`. From the next start the host's is used.
+2. Take `[custody]` and all of `[api.services.telegram-bridge]` out of `config.toml`. Do this before going back to an earlier
+   release: it refuses both and does not start.
+3. Recreate `nora`, `public-door` and `telegram-bridge`. The bridge goes on with the given token until it is recreated.
 
 **Another master key.** Write it beside the present one, name it as `master_key_file` with its `public_key`, name
-the present one as `former_key_file`, and restart both. Nora locks every credential anew as she starts and logs how
-many. Then take `former_key_file` out, restart, and delete the old file.
+the present one as `former_key_file`, and recreate both. Nora locks every credential anew as she starts and logs how
+many. Then take `former_key_file` out, recreate both, and delete the old file.
 
 ## A database login for each process
 
@@ -270,7 +301,7 @@ docker exec nora uv run --no-sync python -m nora auth database-logins
 ```
 
 It prints an address for each process once: put the lines under `[credentials]` in `secret.toml`, or in `.env`. A
-process whose line is there uses it from its next start; the others stay as they are. Going back is taking the line out.
+process whose line is there uses it once it is recreated; the others stay as they are. Going back is taking the line out.
 `--renew` makes new passwords for all of them. Both need the owner's address: once `nora` has a login of its own, add
 `-e DATABASE_URL=<the owner's address>` after `exec`.
 

@@ -267,12 +267,10 @@ class ConnectionDesk(_Asked):
                 _O.operation_id == attempt.id, _O.state == "pending",
             ).values(steps=steps, updated_at=sa.func.now()))
 
-    async def refuse_attempt(
-        self, attempt: Attempt, reason: ConnectionRefusal, *, name: str | None = None,
-    ) -> None:
-        """End it without an effect, and with it the candidate it gave under `name`."""
+    async def refuse_attempt(self, attempt: Attempt, reason: ConnectionRefusal) -> None:
+        """End it without an effect, and with it the candidate it gave."""
         async with self._engine.begin() as conn:
-            await self._drop(conn, attempt, reason, name=name)
+            await self._drop(conn, attempt, reason)
 
     async def put_in_use(
         self, attempt: Attempt, name: str, account: OutsideAccount | None, *,
@@ -306,10 +304,10 @@ class ConnectionDesk(_Asked):
                 await _end(conn, ended, "complete")
         return None
 
-    async def leave_attempt(self, asked: Attempt, target: Attempt, name: str) -> None:
+    async def leave_attempt(self, asked: Attempt, target: Attempt) -> None:
         """End `target` for whoever asked that, and remove what was given for it."""
         async with self._engine.begin() as conn:
-            await self._drop(conn, target, "left", name=name)
+            await self._drop(conn, target, "left")
             await _end(conn, asked, "complete")
 
     async def set_paused(self, asked: Attempt, *, paused: bool) -> ConnectionRefusal | None:
@@ -332,7 +330,7 @@ class ConnectionDesk(_Asked):
             for trying in map(_attempt, (await conn.execute(sa.select(*_READ).where(
                     _open(), _O.kind == GIVE, _O.snapshot["subject"].astext == asked.service,
             ))).all()):
-                await self._drop(conn, trying, "left", name=name)
+                await self._drop(conn, trying, "left")
             version = await conn.scalar(_active(asked.service, name))
             custody = self._keys()
             await custody.remove_credential(
@@ -348,18 +346,17 @@ class ConnectionDesk(_Asked):
         return self._custody
 
     async def _drop(
-        self, conn: AsyncConnection, attempt: Attempt, reason: ConnectionRefusal, *,
-        name: str | None,
+        self, conn: AsyncConnection, attempt: Attempt, reason: ConnectionRefusal,
     ) -> None:
         if not await _still_open(conn, attempt):
             return
-        if name is not None:
-            custody = self._keys()
-            # None is there where another one waited.
-            with contextlib.suppress(NoCredentialError):
-                await custody.remove_credential(
-                    attempt.service, name, version=attempt.id, by=_MAIN,
-                    turned_away=reason == "turned_away", within=conn)
+        # By its version alone: this process may not know the service. None is there where another
+        # one waited.
+        for service, name in (await conn.execute(sa.select(_C.service, _C.name).where(
+                _C.operation_id == attempt.id, _C.state == "candidate"))).all():
+            await self._keys().remove_credential(
+                service, name, version=attempt.id, by=_MAIN,
+                turned_away=reason == "turned_away", within=conn)
         await _end(conn, attempt, "rejected", reason)
 
 

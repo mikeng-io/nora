@@ -40,6 +40,9 @@ _RIGHTS = """
     REVOKE ALL ON connection, credential, credential_event, host_connection FROM nora_process;
     -- A trigger writes the first with its owner's rights, a migration the second.
     REVOKE INSERT, UPDATE, DELETE ON row_history, alembic_version FROM nora_process;
+    -- Only these two carry out what somebody asked for, and nobody deletes it.
+    REVOKE INSERT, UPDATE, DELETE ON managed_operation FROM nora_process;
+    GRANT INSERT, UPDATE ON managed_operation TO nora_credential_door, nora_credential_opener;
 """
 
 #: The server quotes the names and gets no password, only what it checks one with. The right to

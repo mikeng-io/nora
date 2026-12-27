@@ -42,7 +42,7 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   takes the right to connect from everybody and gives it to that instance's logins.
 - **The door asks and records no end.** It keeps the operations on people itself, so it may write in that journal. One on a
   connection it can only add as asked, by a function with that one right, and the database refuses it every other change
-  there. The main process takes from the row what is wanted, and whose account it is from the service alone.
+  there. No other process may write in the journal at all. The main process takes from the row what is wanted, and whose account it is from the service alone.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
 - **That a chat platform keeps its account** is too: it compares what the platform answered before it puts a candidate in use.
   The door can add a candidate for any service.

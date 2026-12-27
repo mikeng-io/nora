@@ -58,8 +58,14 @@ class _RedactingFormatter(structlog.stdlib.ProcessorFormatter):
         self.redactor = redactor
 
 
+#: A shorter value would take ordinary words and letters out of every line.
+LEAST_SECRET_CHARS = 8
+
+
 def never_log(secret: str) -> None:
     """Redact `secret` in this process's log from now on, beside what the start configured."""
+    if len(secret) < LEAST_SECRET_CHARS:
+        return
     for handler in logging.getLogger().handlers:
         if isinstance(handler.formatter, _RedactingFormatter):
             handler.formatter.redactor.include([secret])

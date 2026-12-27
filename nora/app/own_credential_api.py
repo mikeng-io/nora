@@ -21,7 +21,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
-from nora.domain.credentials import CredentialActor, CredentialError
+from nora.domain.credentials import CredentialActor, CredentialError, NoCredentialError
 from nora.infra.sql.connections import ConnectionDesk
 from nora.infra.sql.credentials import CredentialCustody
 from nora.obs.logging import never_log
@@ -63,8 +63,13 @@ class OwnCredentials:
         #: By connection: whether its process runs with the host's.
         self.at_host: dict[str, bool] = {}
         self.taken: Callable[[str], Awaitable[None]] | None = None
+        #: By connection: the version that does not open, which is not tried again.
+        self._broken: dict[str, str] = {}
 
-    async def hand(self, connection: str, held: str | None, *, process: str) -> OwnCredentialItem:
+    async def hand(
+        self, connection: str, held: str | None, *, process: str,
+    ) -> OwnCredentialItem | None:
+        """Its own, or None where there is one that does not open."""
         self.at_host[connection] = held == AT_HOST
         now = (await self._desk.in_use()).get(connection)
         if now is None or held == AT_HOST:
@@ -73,8 +78,17 @@ class OwnCredentials:
             return OwnCredentialItem(id=connection, state="paused")
         if now.version == held:
             return OwnCredentialItem(id=connection, state="given", version=held)
-        opened = await self._custody.open_credential(
-            connection, now.name, by=CredentialActor(process=process))
+        if self._broken.get(connection) == now.version:
+            return None
+        try:
+            opened = await self._custody.open_credential(
+                connection, now.name, by=CredentialActor(process=process))
+        except NoCredentialError:  # removed at this moment
+            return OwnCredentialItem(id=connection, state="waiting")
+        except CredentialError as exc:
+            log.error("the credential of %s does not open (%s)", connection, type(exc).__name__)
+            self._broken[connection] = now.version
+            return None
         never_log(opened.value.reveal())
         if self.taken is not None:
             await self.taken(connection)
@@ -95,11 +109,8 @@ def own_credentials_route(
             return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=now,
                         source=_SOURCE, scope=scope)
         held = query.version if isinstance(query, OwnCredentialQuery) else None
-        try:
-            item = await credentials.hand(service.connection, held, process=service.name)
-        except CredentialError as exc:
-            log.error("the credential of %s does not open (%s)", service.connection,
-                      type(exc).__name__)
+        item = await credentials.hand(service.connection, held, process=service.name)
+        if item is None:
             return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=now,
                         source=_SOURCE, scope=scope, failed_sources=(_SOURCE,), complete=False)
         return Read(outcome=ReadOutcome.OK, payload=Page(items=(item,), order="id"),

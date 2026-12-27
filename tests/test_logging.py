@@ -70,6 +70,14 @@ def test_what_is_given_while_she_runs_is_redacted_from_then_on(tmp_path):
     assert "***REDACTED***" in _last_line(path)["message"]
 
 
+def test_a_word_too_short_to_be_a_key_takes_nothing_out_of_the_log(tmp_path):
+    path = _configure(tmp_path)
+    for given in ("e", "started"):
+        never_log(given)
+    logging.getLogger("nora.test").info("she started")
+    assert _last_line(path)["message"] == "she started"
+
+
 def test_formatter_emits_one_json_object_per_line(tmp_path):
     path = _configure(tmp_path)
     logging.getLogger("nora.test").info("hello")

@@ -10,6 +10,7 @@ import json
 import logging
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,12 +23,14 @@ from nora.app.connecting import kept_at_host, up_unless_set_aside
 from nora.app.connection_trials import Tried, _telegram
 from nora.app.own_credential_api import OwnCredentials, own_credentials_route
 from nora.domain.api import ContractName, ServiceRegistration
+from nora.domain.connections import KnownService
 from nora.domain.credentials import SecretValue
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.own_credential import (
     CREDENTIAL_ENV,
     URL_ENV,
+    NoraAwayError,
     PrivateDoor,
     say_at_host,
     serve_with_own,
@@ -43,6 +46,7 @@ from tests.infra.test_connection_operations_door import (
     nora,  # noqa: F401 — the fixture
 )
 
+TOKEN = "7001:made-up-token"  # noqa: S105 — nobody's
 PATH, OPERATOR = "/v1/system/own-credentials", "operator-token-of-this-test"
 BRIDGE = ServiceRegistration("telegram-bridge", frozenset({ContractName.SYSTEM}),
                              connection="telegram")
@@ -229,6 +233,65 @@ async def test_a_bridge_with_the_hosts_token_says_so_and_nothing_is_given_beside
     assert await nora.done(given) == ("rejected", "at_host")
     shown = await nora.shown("telegram")
     assert (shown["at_host"], shown["offers"], shown["bound"], len(turns)) == (True, [], True, 1)
+
+
+@pytest.mark.parametrize(("state", "used", "said", "kept"), [
+    ("live", False, None, True), ("degraded", False, None, False), ("degraded", False, True, True),
+    ("live", False, False, False), ("not_set_up", False, None, False),
+    ("live", True, True, False), ("live", True, None, False)])
+def test_where_one_could_be_given_here_it_is_the_hosts_by_word_or_while_it_is_live(
+    state: str, used: bool, said: bool | None, kept: bool,
+) -> None:
+    service = KnownService("telegram", "chat", "Telegram", "paste", ("token",), enabled=True,
+                           connects=True)
+    registry = SimpleNamespace(states={"telegram": state}, identities={})
+    found = kept_at_host([service], {}, registry, {} if said is None else {"telegram": said},
+                         ["telegram"] if used else [])
+    assert ("telegram" in found) is kept
+
+
+async def test_a_bridge_cannot_take_the_one_in_use_out_of_reach(
+    nora: Nora, private: Private,  # noqa: F811
+) -> None:
+    await nora.connect_telegram()
+    [telegram] = [s for s in nora.connections.services if s.id == "telegram"]
+    registry = SimpleNamespace(states={"telegram": "live"}, identities={})
+    nora.main._at_host = lambda used: kept_at_host(
+        [replace(telegram, enabled=True)], {}, registry, private.own.at_host, used)
+    assert (await private.door().ask("host")).value is None
+    await nora.main.once()
+    shown = await nora.shown("telegram")
+    assert (shown["at_host"], shown["offers"]) == (False, ["replace", "pause", "disconnect"])
+    assert await nora.done(await nora.ask("pause_connection", "telegram")) == ("complete", None)
+
+
+async def test_a_token_that_does_not_open_is_tried_once_however_often_its_bridge_asks(
+    nora: Nora, private: Private,  # noqa: F811
+) -> None:
+    await nora.connect_telegram()
+    await nora.sql("UPDATE credential SET sealed_data_key = sealed_data_key || '\\x00'::bytea")
+    for _ in range(3):
+        with pytest.raises(NoraAwayError):
+            await private.door().ask(None)
+    assert len(await nora.sql("SELECT 1 FROM credential_event WHERE act = 'open' "
+                              "AND failure IS NOT NULL")) == 1
+
+
+async def test_a_token_goes_to_no_other_address_than_telegrams(
+    aiohttp_server: Callable[..., Any],
+) -> None:
+    asked: list[str] = []
+
+    async def answer(request: web.Request) -> web.Response:
+        asked.append(request.path)
+        return web.Response(status=307, headers={"Location": "/elsewhere"})
+
+    app = web.Application()
+    app.router.add_route("*", "/{rest:.*}", answer)
+    server = await aiohttp_server(app)
+    tried = await _telegram(SecretValue(TOKEN),
+                            base_url=str(server.make_url("")).rstrip("/"))
+    assert (tried.account, asked) == (None, [f"/bot{TOKEN}/getMe"])
 
 
 async def test_after_a_start_a_paused_platform_is_no_lost_account(

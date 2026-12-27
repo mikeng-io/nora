@@ -34,7 +34,7 @@ log = logging.getLogger("nora.app.connecting")
 #: in seconds.
 _HOST_SECONDS, _ASKED_SECONDS = 60.0, 2.0
 #: What a bridge says that waits for a credential of its own.
-_NOT_SET_UP = "not_set_up"
+_NOT_SET_UP, _LIVE = "not_set_up", "live"
 #: A number as Signal and as WhatsApp write one.
 _PHONE = re.compile(r"(\+\d{8,15}|\d{8,15}@s\.whatsapp\.net)")
 
@@ -51,34 +51,40 @@ def kept_at_host(
     services: Sequence[KnownService], held: Mapping[str, str], registry: Any,
     said: Mapping[str, bool] = MappingProxyType({}), used: Collection[str] = (),
 ) -> dict[str, str | None]:
-    """Which of `services` the host's files hold the credential of, with its account's name. A
-    platform that is on has its own at its bridge, unless that waits for one. A bridge that can be
-    given one here says itself which it is in `said`; until it did, it is one of `used` or not."""
+    """Which of `services` the host's files hold the credential of, with its account's name. What is
+    in use here (`used`) is not. `said` is a bridge's own word."""
     kept: dict[str, str | None] = {}
     for service in services:
         if service.host_keys:
             if any(held.get(name) for name in service.host_keys):
                 kept[service.id] = None
-        elif not service.enabled or registry.states.get(service.id) == _NOT_SET_UP:
             continue
-        elif not service.connects or said.get(service.id, service.id not in used):
+        state = registry.states.get(service.id)
+        # One that can be given here is only the host's by its bridge's word, or while it is live
+        # and nobody said otherwise: a bridge out of reach may have none.
+        at_host = state != _NOT_SET_UP if not service.connects else (
+            service.id not in used and said.get(service.id, state == _LIVE))
+        if service.enabled and at_host:
             kept[service.id] = account_label(registry.identities.get(service.id))
     return kept
 
 
 class SetAside:
-    """Closes a platform that somebody paused or ended, and opens it once its bridge took what
-    it connects with."""
+    """Closes a platform that somebody paused or ended, and opens it once somebody goes on with it
+    or its bridge took what it connects with."""
 
     def __init__(self, registry: Any) -> None:
         self._registry = registry
         self._opening: dict[str, asyncio.Task[None] | None] = {}
 
     def close(self, platform: str) -> None:
-        # One that is not live is looked after since the start.
-        if platform in self._registry.adapters and self._registry.is_live(platform):
-            self._registry.set_aside(platform)
-            self._opening[platform] = None
+        opening = self._opening.get(platform)
+        if opening is not None:
+            opening.cancel()  # it was paused again before it was open
+        elif platform not in self._registry.adapters or not self._registry.is_live(platform):
+            return  # looked after since the start
+        self._registry.set_aside(platform)
+        self._opening[platform] = None
 
     async def open(self, platform: str) -> None:
         if platform in self._opening and self._opening[platform] is None:
@@ -131,13 +137,12 @@ class Connecting:
     async def _carry_out(self, asked: Attempt, custody: CredentialCustody) -> None:
         service = self._services.get(asked.service)
         name = None if service is None or not service.asks else service.asks[0]
-        given = name if asked.kind == GIVE else None
         if asked.service in (self._said or {}):
-            await self._desk.refuse_attempt(asked, "at_host", name=given)
+            await self._desk.refuse_attempt(asked, "at_host")
         elif service is None or not service.connects or name is None:
-            await self._desk.refuse_attempt(asked, "not_offered", name=given)
+            await self._desk.refuse_attempt(asked, "not_offered")
         elif asked.lapsed:
-            await self._desk.refuse_attempt(asked, "lapsed", name=given)
+            await self._desk.refuse_attempt(asked, "lapsed")
         elif asked.kind == GIVE:
             if asked.state != "answered":  # then somebody has to say that it is meant
                 await self._try(asked, service, name, custody)
@@ -147,8 +152,12 @@ class Connecting:
             refused = (await self._desk.end_connection(asked, name) if asked.kind == END else
                        await self._desk.set_paused(asked, paused=asked.kind == PAUSE))
             await self._told(asked, refused)
-            if refused is None and asked.kind in (PAUSE, END) and self._platforms is not None:
+            if refused is not None or self._platforms is None:
+                return
+            if asked.kind in (PAUSE, END):
                 self._platforms.close(service.id)
+            else:  # its bridge may never have heard of the pause, and then takes nothing anew
+                await self._platforms.open(service.id)
 
     async def _try(
         self, asked: Attempt, service: KnownService, name: str, custody: CredentialCustody,
@@ -157,10 +166,10 @@ class Connecting:
         await self._desk.come_to(asked, "trying")
         tried = await self._tried(asked, service, name, custody)
         if isinstance(tried, str):
-            return await self._told(asked, tried, name)
+            return await self._told(asked, tried)
         if tried.account is not None and await self._desk.account_on_record(service.id) is None:
             return await self._desk.come_to(asked, "answered", tried.account)
-        await self._told(asked, await self._desk.put_in_use(asked, name, tried.account), name)
+        await self._told(asked, await self._desk.put_in_use(asked, name, tried.account))
 
     async def _tried(
         self, asked: Attempt, service: KnownService, name: str, custody: CredentialCustody,
@@ -194,7 +203,7 @@ class Connecting:
                 or target.service != service.id):
             return await self._told(asked, "no_such_attempt")
         if asked.kind == LEAVE:
-            await self._desk.leave_attempt(asked, target, name)
+            await self._desk.leave_attempt(asked, target)
             return await self._told(asked, None)
         if asked.asked.get("everything") is not True:
             return await self._told(asked, "not_allowed")
@@ -202,20 +211,18 @@ class Connecting:
         # stands in is no safer than the rights on that table.
         tried = await self._tried(target, service, name, custody)
         if isinstance(tried, str):
-            await self._told(target, tried, name)
+            await self._told(target, tried)
             return await self._told(asked, tried)
         if tried.account is None or tried.account.name != asked.asked.get("account"):
             return await self._told(asked, "no_such_attempt")
         refused = await self._desk.put_in_use(target, name, tried.account, accepted=asked)
         if refused is not None:
-            await self._told(target, refused, name)
+            await self._told(target, refused)
         await self._told(asked, refused)
 
-    async def _told(
-        self, asked: Attempt, refused: ConnectionRefusal | None, name: str | None = None,
-    ) -> None:
+    async def _told(self, asked: Attempt, refused: ConnectionRefusal | None) -> None:
         if refused is not None:
-            await self._desk.refuse_attempt(asked, refused, name=name)
+            await self._desk.refuse_attempt(asked, refused)
         log.info("%s of %s: %s", asked.kind, asked.service, refused or "done")
 
 

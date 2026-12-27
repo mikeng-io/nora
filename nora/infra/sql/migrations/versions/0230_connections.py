@@ -31,15 +31,17 @@ _KINDS = ("'give_credential', 'accept_account', 'leave_connecting', "
           "'pause_connection', 'resume_connection', 'disconnect'")
 
 #: The door writes the operations on people itself, so its right on the table is not enough to
-#: tell. The function below runs as the table's owner.
+#: tell. The function below runs as the table's owner. The catalog is named in full: a login's own
+#: temporary table of that name would come first.
 _MAIN_ALONE = """
-CREATE FUNCTION nora_connection_operation_is_mains() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION nora_connection_operation_is_mains() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     IF ((TG_OP <> 'DELETE' AND NEW.kind IN (of_a_connection))
         OR (TG_OP <> 'INSERT' AND OLD.kind IN (of_a_connection)))
-        AND NOT pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
-        AND NOT pg_has_role(current_user,
-                            (SELECT relowner FROM pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
+        AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
+        AND NOT pg_catalog.pg_has_role(current_user, (
+            SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
         RAISE EXCEPTION 'the main process alone records what became of a connection'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
@@ -85,11 +87,15 @@ def upgrade() -> None:
         "CREATE TRIGGER connection_operation_is_mains BEFORE INSERT OR UPDATE OR DELETE "
         "ON managed_operation FOR EACH ROW EXECUTE FUNCTION nora_connection_operation_is_mains()",
         "ALTER FUNCTION nora_row_history() SECURITY DEFINER",
+        # Else a login hangs it on a table of its own, named like a real one, and writes history.
+        # A trigger that is there fires without this right.
+        "REVOKE EXECUTE ON FUNCTION nora_row_history() FROM PUBLIC",
     ):
         op.execute(statement)
 
 
 def downgrade() -> None:
+    op.execute("GRANT EXECUTE ON FUNCTION nora_row_history() TO PUBLIC")
     op.execute("ALTER FUNCTION nora_row_history() SECURITY INVOKER")
     op.execute("DROP TRIGGER connection_operation_is_mains ON managed_operation")
     op.execute("DROP FUNCTION nora_connection_operation_is_mains()")

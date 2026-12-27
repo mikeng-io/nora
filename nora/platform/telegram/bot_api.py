@@ -72,7 +72,8 @@ class BotApi:
         failure: BotApiError | None = None
         body: Any = None
         try:
-            async with session.post(url, json=params or {}, timeout=budget) as resp:
+            async with session.post(  # the token is in the address, and goes to no other
+                    url, json=params or {}, timeout=budget, allow_redirects=False) as resp:
                 body = await resp.json(content_type=None)
         except (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError):
             failure = BotApiUnreachableError(method)

@@ -16,6 +16,7 @@ from nora.domain.credentials import (
     CredentialActor,
     CredentialError,
     MasterKeyError,
+    NoCredentialError,
     SecretValue,
 )
 from nora.infra.credentials import FileMasterKey
@@ -35,8 +36,10 @@ _MAIN = CredentialActor(process="main")
 
 @dataclass(frozen=True)
 class _Held:
+    """`value` is None for a version that does not open, which is not tried again."""
+
     version: str
-    value: SecretValue
+    value: SecretValue | None
 
 
 class GivenKeyring:
@@ -53,7 +56,7 @@ class GivenKeyring:
     def _asker(self, service: str) -> OutsideKey:
         async def _ask() -> str:
             held = self._held.get(service)
-            if held is None:
+            if held is None or held.value is None:
                 raise NoOutsideKeyError(f"{service} has no key: none was given, or it is paused")
             return held.value.reveal()
 
@@ -78,8 +81,11 @@ class GivenKeyring:
             self._held.pop(service, None)
             try:
                 opened = await self._custody.open_credential(service, now.name, by=_MAIN)
+            except NoCredentialError:
+                continue  # removed at this moment
             except CredentialError as exc:
                 log.error("the key of %s does not open (%s)", service, type(exc).__name__)
+                self._held[service] = _Held(now.version, None)
                 continue
             never_log(opened.value.reveal())
             self._held[service] = _Held(opened.version, opened.value)

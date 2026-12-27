@@ -56,10 +56,12 @@ def test_a_process_works_with_every_row_but_the_history_and_the_custody(process,
               FROM pg_tables, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) right_
              WHERE schemaname = 'public'"""):
         rights.setdefault(table, set()).update({right} if has else ())
-    narrow = {table: rights.pop(table) for table in (*WITHHELD, *READ_ONLY)}
+    narrow = {table: rights.pop(table) for table in (*WITHHELD, *READ_ONLY, "managed_operation")}
     assert len(rights) > 50
     assert {table for table, held in rights.items() if held != set(ROWS)} == set()
     assert [narrow[table] for table in READ_ONLY] == [{"SELECT"}, {"SELECT"}]
+    assert narrow["managed_operation"] == (
+        {"SELECT", "INSERT", "UPDATE"} if process in ("main", "door") else {"SELECT"})
     of_custody = {
         "main": {"connection": {"SELECT"}, "credential": {"SELECT", "DELETE"},
                  "credential_event": {"SELECT"}, "host_connection": set(ROWS)},

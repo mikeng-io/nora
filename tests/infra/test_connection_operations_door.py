@@ -3,6 +3,7 @@ process's loop, each with a database login of its own, against stand-ins for the
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import json
 import logging
@@ -14,10 +15,11 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 from nora.app.api import build_public_door
-from nora.app.connecting import Connecting
+from nora.app.connecting import Connecting, SetAside
 from nora.app.connection_operations import connection_operations_route
 from nora.app.connection_trials import Tried
 from nora.app.connections_api import Connections, WhoConnects, connections_route
@@ -330,6 +332,75 @@ async def test_a_paused_one_is_handed_to_nobody_and_keeps_what_it_has(nora: Nora
     assert (await nora.key(), (await nora.shown("tavily"))["credential"]) == (None, None)
 
 
+class Platforms:
+    """The registry as `SetAside` uses it: one live platform, opened when its bridge answers."""
+
+    def __init__(self) -> None:
+        self.adapters, self.live = {"telegram": object()}, True
+        self.answers = asyncio.Event()
+
+    def is_live(self, _platform: str) -> bool:
+        return self.live
+
+    def set_aside(self, _platform: str) -> None:
+        self.live = False
+
+    async def recover(self, _platform: str) -> None:
+        await self.answers.wait()
+        self.live = True
+
+
+async def test_one_that_is_gone_on_with_before_its_bridge_asked_is_open_again(nora: Nora) -> None:
+    await nora.connect_telegram()
+    platforms = Platforms()
+    nora.main._platforms = SetAside(platforms)
+
+    async def settled(kind: str) -> bool:
+        assert await nora.done(await nora.ask(kind, "telegram")) == ("complete", None)
+        for _ in range(3):
+            await asyncio.sleep(0)
+        return platforms.live
+
+    platforms.answers.set()  # its bridge runs on: it never heard of the pause
+    assert [await settled("pause_connection"), await settled("resume_connection")] == [False, True]
+
+    # Paused again before it was open, it stays closed when the bridge answers after all.
+    platforms.answers.clear()
+    for kind in ("pause_connection", "resume_connection", "pause_connection"):
+        assert await settled(kind) is False
+    platforms.answers.set()
+    await asyncio.sleep(0.01)
+    assert platforms.live is False
+
+
+async def test_what_was_given_for_a_service_she_does_not_know_blocks_no_later_one(
+    nora: Nora,
+) -> None:
+    known = nora.main._services.pop("tavily")
+    assert await nora.done(await nora.give("tavily", VALUE)) == ("rejected", "not_offered")
+    assert not await nora.sql("SELECT 1 FROM credential")
+    nora.main._services["tavily"] = known
+    nora.answers[OTHER] = Tried("works")
+    assert await nora.done(await nora.give("tavily", OTHER)) == ("complete", None)
+
+
+async def test_a_key_that_does_not_open_is_tried_once_until_another_takes_its_place(
+    nora: Nora, caplog: pytest.LogCaptureFixture,
+) -> None:
+    nora.answers.update({VALUE: Tried("works"), OTHER: Tried("works")})
+    assert await nora.done(await nora.give("tavily", VALUE)) == ("complete", None)
+    nora.keyring._held.clear()  # as after a start
+    await nora.sql("UPDATE credential SET sealed_data_key = sealed_data_key || '\\x00'::bytea")
+    for _ in range(3):
+        await nora.main.once()
+    assert await nora.key() is None
+    failed = "SELECT 1 FROM credential_event WHERE act = 'open' AND failure IS NOT NULL"
+    assert len(await nora.sql(failed)) == 1
+    assert caplog.text.count("does not open") == 1
+    assert await nora.done(await nora.give("tavily", OTHER)) == ("complete", None)
+    assert await nora.key() == OTHER
+
+
 async def test_a_change_of_what_somebody_no_longer_sees_is_refused(nora: Nora) -> None:
     nora.answers.update({VALUE: Tried("works"), OTHER: Tried("works")})
     await nora.done(await nora.give("tavily", VALUE))
@@ -415,6 +486,64 @@ async def test_the_door_can_ask_and_can_neither_settle_nor_ask_anything_else(nor
     assert (await nora.told(asked["id"]))["outcome"] == "pending"
 
 
+@pytest.mark.parametrize("process", ["door", "analytics"])
+async def test_a_login_that_puts_itself_in_the_catalog_settles_no_connection(
+    nora: Nora, logins: dict[str, str], process: str,
+) -> None:
+    """A temporary table comes before the server's own of that name where a search does not say."""
+    asked = await nora.give("tavily", VALUE)
+    # So that the rule alone holds it, and not that its login lacks the right.
+    login = make_url(logins[process]).username
+    await nora.sql(f"GRANT INSERT, UPDATE, DELETE ON managed_operation TO {login}")
+    engine = create_sql_engine(logins[process])
+    try:
+        for statement in (
+            "INSERT INTO managed_operation (operation_id, kind, state) VALUES "
+            "('forged', 'pause_connection', 'pending')",
+            "UPDATE managed_operation SET state = 'complete' WHERE kind = 'give_credential'",
+            "DELETE FROM managed_operation WHERE kind = 'give_credential'",
+        ):
+            with pytest.raises(DBAPIError) as refused:
+                async with engine.begin() as conn:
+                    await conn.execute(sa.text(
+                        "CREATE TEMP TABLE pg_class (oid oid, relowner oid) ON COMMIT DROP"))
+                    await conn.execute(sa.text(
+                        "INSERT INTO pg_temp.pg_class SELECT 'public.managed_operation'::regclass, "
+                        "oid FROM pg_catalog.pg_roles WHERE rolname = current_user"))
+                    await conn.execute(sa.text(statement))
+            assert "the main process alone" in str(refused.value.orig), statement
+    finally:
+        await engine.dispose()
+    assert (await nora.told(asked["id"]))["outcome"] == "pending"
+
+
+@pytest.mark.parametrize("process", ["door", "main", "presence"])
+async def test_a_login_writes_no_history_through_a_table_of_its_own(
+    nora: Nora, logins: dict[str, str], process: str,
+) -> None:
+    engine = create_sql_engine(logins[process])
+    try:
+        with pytest.raises(DBAPIError) as refused:
+            async with engine.begin() as conn:
+                await conn.execute(sa.text(
+                    "CREATE TEMP TABLE managed_person (person_id text) ON COMMIT DROP"))
+                await conn.execute(sa.text(
+                    "CREATE TRIGGER forged AFTER INSERT ON pg_temp.managed_person FOR EACH ROW "
+                    "EXECUTE FUNCTION public.nora_row_history('person_id')"))
+                await conn.execute(sa.text(
+                    "INSERT INTO pg_temp.managed_person VALUES ('nobody-real')"))
+        assert "permission denied for function" in str(refused.value.orig)
+        async with engine.begin() as conn:
+            await conn.execute(sa.text(
+                "INSERT INTO managed_person (person_id) VALUES ('somebody')"))
+    finally:
+        await engine.dispose()
+    # A real table keeps its history whoever writes there, and the forged one left none.
+    kept = await nora.sql("SELECT row_key ->> 'person_id' FROM row_history "
+                          "WHERE table_name = 'managed_person'")
+    assert [row[0] for row in kept] == ["somebody"]
+
+
 async def test_asked_again_after_a_lost_reply_it_is_told_and_nothing_is_given_twice(
     nora: Nora,
 ) -> None:
@@ -440,7 +569,7 @@ async def test_only_whoever_may_with_fresh_proof_and_a_value_that_can_be_one(nor
     status, body = await nora.post("give_credential", "tavily", **fits)
     assert (status, body["error"]) == (403, "fresh_proof_required")
     nora.fresh["is"] = True
-    for value in ("", "two words", "a\r\nX-Evil: 1", "x" * 3001, "pass wörd"):
+    for value in ("", "seven-c", "two words", "a\r\nX-Evil: 1", "x" * 3001, "pass wörd"):
         status, body = await nora.post("give_credential", "tavily",
                                        values={"key": value}, revision="none")
         assert (status, body) == (400, {"error": "bad_request"}), len(value)

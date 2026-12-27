@@ -39,6 +39,7 @@ from nora.domain.connections import (
 )
 from nora.domain.credentials import SecretValue
 from nora.infra.sql.connections import Attempt, ConnectionFacts
+from nora.obs.logging import LEAST_SECRET_CHARS
 from nora.web.v1 import OperationKindSpec, OperationRoute
 from nora.web.v1.operations import FreshProofCheck
 
@@ -64,7 +65,9 @@ class GiveCredential(_Asked):
 
     kind: Literal["give_credential"]
     values: dict[str, SecretStr] = Field(
-        min_length=1, max_length=4, description="By the names in `asks` of the connection.")
+        min_length=1, max_length=4,
+        description="By the names in `asks` of the connection, each one word of "
+        f"{LEAST_SECRET_CHARS} to {_LONGEST_VALUE} characters.")
     revision: _Revision
 
     @field_validator("values")
@@ -73,8 +76,9 @@ class GiveCredential(_Asked):
         for value in values.values():
             text = value.get_secret_value()
             # It travels in a header or a path, where a space or a line's end would say more.
-            if not 0 < len(text) <= _LONGEST_VALUE or not all("!" <= c <= "~" for c in text):
-                raise ValueError("a value is empty, too long or more than one word")
+            if not LEAST_SECRET_CHARS <= len(text) <= _LONGEST_VALUE or not all(
+                    "!" <= c <= "~" for c in text):
+                raise ValueError("a value is too short, too long or more than one word")
         return values
 
 
