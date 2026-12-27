@@ -6,8 +6,6 @@ on:
   schedule:
     - cron: '30 21 * * *' # 05:30 in Hong Kong, after Complete's own nightly run.
   workflow_dispatch:
-  push: # Trial of this branch; goes before the merge.
-    branches: [ci/night-under-load]
 
 permissions:
   contents: read
@@ -105,6 +103,9 @@ jobs:
           path: backend-reports
       - name: Say which tests were red
         env:
-          NEEDS: ${{ toJSON(needs) }}
+          NEEDS: >-
+            {"plan": {"result": "${{ needs.plan.result }}"},
+            "backend": {"result": "${{ needs.backend.result }}"},
+            "web": {"result": "${{ needs.web.result }}"}}
           WEBHOOK: ${{ github.event_name == 'schedule' && secrets.DISCORD_RELEASE_WEBHOOK || '' }}
         run: python3 -m scripts.ci_night report

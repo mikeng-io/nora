@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -84,3 +85,11 @@ def test_no_release_waits_for_it():
     for other in ("release-please", "release-alert"):
         on = yaml.safe_load((path.parent / f"{other}.yml").read_text())[True]
         assert name not in on["workflow_run"]["workflows"]
+
+
+def test_the_report_is_told_how_every_job_ended():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/night.yml").read_text())["jobs"]
+    told = json.loads(re.sub(
+        r"\$\{\{ needs\.(\w+)\.result \}\}", r"\1", jobs["report"]["steps"][-1]["env"]["NEEDS"]))
+    assert told == {job: {"result": job} for job in jobs["report"]["needs"]}
+    assert set(told) == set(jobs) - {"report"} == set(GREEN)
