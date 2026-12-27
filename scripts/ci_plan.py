@@ -40,7 +40,7 @@ JOBS = (
 
 _PYTHON_DEPS = {"pyproject.toml", "uv.lock"}
 # What each real-service job runs, beyond its own tests. A pull request starts the job
-# only for these; every master push runs all of them.
+# only for these; every master push starts them all, but for `ory-journey`.
 _ORY_PATHS = (
     "deploy/ory/", "nora/infra/ory/", "nora/people/", "nora/domain/", "nora/web/",
     "nora/infra/sql/otp.py", "nora/persons.py", "nora/platform/signal/consent.py",
@@ -363,7 +363,7 @@ def _release_verdict(repo: Path, source: str) -> int:
         if sha == source:
             newest_ci = runs.get(ci_ledger.CI_WORKFLOW, {})
         elif newest_ci and runs.get(ci_ledger.CI_WORKFLOW, {}).get("conclusion") == "cancelled":
-            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It ran every job on this code and more.
+            runs[ci_ledger.CI_WORKFLOW] = newest_ci  # It ran every job on this code and more, or its parent did.
         complete = runs.get(ci_ledger.COMPLETE_WORKFLOW, {})
         state = complete.get("state", "undecided")
         verdict = base_run_verdict(runs) if state == "executed" else {

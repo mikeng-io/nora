@@ -22,23 +22,29 @@ _CLOCKS = {"monotonic", "perf_counter", "process_time", "time", "monotonic_ns", 
 # hold the time still (`tests.fakes.HeldLoopTime`), or wait for the event itself.
 _TIMED: dict[str, int] = {
     "tests/architecture/test_ci_release_eligibility.py": 1,
+    "tests/infra/computer/test_computerd.py": 3,
     "tests/infra/test_graph_query_cutover.py": 1,
     "tests/infra/test_graph_query_cutover_order.py": 1,
     "tests/infra/test_graph_read_tools.py": 1,
     "tests/infra/test_migration_lock.py": 1,
+    "tests/infra/test_people_in_reach.py": 1,
     "tests/infra/test_register_stored_rows.py": 1,
     "tests/infra/test_small_copies.py": 2,
+    "tests/infra/test_wake_unreadable.py": 3,
+    "tests/infra/test_work_queue.py": 1,
     "tests/integration/subject/test_eval_journey_graph.py": 1,
     "tests/integration/subject/test_eval_saved_database.py": 1,
     "tests/integration/test_access_changes_ory.py": 2,
     "tests/integration/test_bridges_stop_when_asked.py": 1,
     "tests/integration/test_public_door_process_ory.py": 1,
     "tests/integration/test_public_door_traces_ory.py": 1,
+    "tests/integration/test_traces_from_a_function.py": 2,
     "tests/test_tag_debounce.py": 1,
     "tests/test_vision.py": 1,
     "tests/unit/test_bridge_identity_startup_wait.py": 1,
     "tests/unit/test_canonical_judge.py": 1,
     "tests/unit/test_computer_block.py": 1,
+    "tests/unit/test_computer_leases.py": 1,
     "tests/unit/test_document_checker.py": 1,
     "tests/unit/test_document_schema.py": 2,
     "tests/unit/test_engagement_pipeline.py": 1,
@@ -55,10 +61,21 @@ _TIMED: dict[str, int] = {
 }
 
 
+_PASSED = re.compile(r"(?:^|_)(?:elapsed|took|waited|duration)(?:_m?s|_seconds)?$")
+
+
 def _calls(node: ast.AST, names: set[str]) -> bool:
     return any(isinstance(n, ast.Call) and (
         getattr(n.func, "attr", None) or getattr(n.func, "id", "")).lstrip("_") in names
         for n in ast.walk(node))
+
+
+def _time_passed(side: ast.AST, passed: set[str]) -> bool:
+    return any(
+        (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and _calls(n, _CLOCKS))
+        or (isinstance(n, ast.Name) and (n.id in passed or bool(_PASSED.search(n.id))))
+        or (isinstance(n, ast.Attribute) and bool(_PASSED.search(n.attr)))
+        for n in ast.walk(side))
 
 
 def timed_limits(source: str) -> int:
@@ -76,13 +93,13 @@ def timed_limits(source: str) -> int:
             if not isinstance(node, ast.Assert):
                 continue
             for test in ast.walk(node.test):
-                if isinstance(test, ast.Compare) and any(
-                    isinstance(op, ast.Lt | ast.LtE) for op in test.ops
-                ) and any(
-                    (isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub) and _calls(n, _CLOCKS))
-                    or (isinstance(n, ast.Name) and n.id in passed) for n in ast.walk(test)
-                ):
-                    found += 1
+                if not isinstance(test, ast.Compare):
+                    continue
+                sides = [test.left, *test.comparators]
+                found += any(
+                    (isinstance(op, ast.Lt | ast.LtE) and _time_passed(sides[at], passed))
+                    or (isinstance(op, ast.Gt | ast.GtE) and _time_passed(sides[at + 1], passed))
+                    for at, op in enumerate(test.ops))
     return found
 
 
@@ -106,6 +123,12 @@ def ports_given_away(source: str) -> Iterator[int]:
                 yield block.lineno
 
 
+def borrows_a_port(source: str) -> bool:
+    """aiohttp's helper closes the port that it found as well. So do the two fixtures of
+    pytest-asyncio, which the root conftest replaces."""
+    return bool(re.search(r"\bunused_port\b", source))
+
+
 def checks_inside_act(source: str) -> int:
     """React drops the work it has queued when what runs inside `act` throws, so a check that
     fails there once can leave the page waiting for ever."""
@@ -121,6 +144,8 @@ def test_no_test_measures_the_machine() -> None:
     assert timed_limits(
         "def test_a():\n    began = time.monotonic()\n    took = time.monotonic() - began\n"
         "    assert took < 5\n    assert loop.time() - began < 5\n") == 2
+    assert timed_limits("def test_a():\n    assert 5 > done.waited_ms and 1 <= took < 3\n") == 2
+    assert timed_limits("def test_a():\n    assert took >= 1\n") == 0
     assert timed_limits(  # A bound that only ends a hang names a deadline.
         "def test_a():\n    while waiting():\n        assert time.monotonic() < deadline\n") == 0
     now = {path: n for path, source in _python_tests() if (n := timed_limits(source))}
@@ -134,6 +159,9 @@ def test_no_test_gives_away_the_port_it_found() -> None:
     assert not list(ports_given_away(probe + "    s.listen()\n"))
     given = [f"{path}:{line}" for path, source in _python_tests()
              for line in ports_given_away(source)]
+    assert borrows_a_port("from aiohttp.test_utils import unused_port")
+    given += [path for path, source in _python_tests()
+              if path != Path(__file__).relative_to(ROOT).as_posix() and borrows_a_port(source)]
     assert not given, f"use tests.ports.lease_port: {given}"
 
 

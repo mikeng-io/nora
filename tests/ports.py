@@ -26,9 +26,11 @@ def lease_port() -> int:
         lock = (folder / str(port)).open("w")
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with socket.socket() as probe:
-                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                probe.bind(("0.0.0.0", port))
+            # Each by itself: macOS lets one stand beside a listener on the other.
+            for address in ("127.0.0.1", "0.0.0.0"):
+                with socket.socket() as probe:
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    probe.bind((address, port))
         except OSError:  # Another process holds it, or a program outside the tests uses it.
             lock.close()
             continue
