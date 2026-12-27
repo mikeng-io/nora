@@ -205,7 +205,6 @@ def _image_gen_wiring(
                 oauth=codex_lane,
                 base_url=codex_cfg.base_url,
                 model=codex_cfg.model,
-                responses_model=codex_cfg.responses_model,
                 standard_quality=codex_cfg.standard_quality,
                 high_quality=codex_cfg.high_quality,
                 timeout_seconds=codex_cfg.timeout_seconds,

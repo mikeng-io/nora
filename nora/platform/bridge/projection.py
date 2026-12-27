@@ -178,17 +178,6 @@ def _semantic(
     aliases = set(self_aliases)
     if account := getattr(platform_cfg, "account", None):
         aliases.add(account)
-    # Music channels are outbound destinations only and confer no additional inbound grant.
-    music_channels: dict[str, str] = {}
-    if platform == "discord":
-        for convo in policy.conversations:
-            if convo.platform != "discord" or not convo.music_channel:
-                continue
-            guild_id, _, _ = convo.primary_id.partition("/")
-            if guild_id and (
-                dest := policy.music_channel_for("discord", guild_id)
-            ):
-                music_channels[guild_id] = dest
     return {
         "enabled": bool(platform_cfg.enabled),
         "account_key": account_key,
@@ -200,7 +189,8 @@ def _semantic(
         ),
         "receipt_emoji": ack_emoji if cfg.engagement.reactions.enabled else None,
         "room_receipt_senders": room_receipt_senders,
-        "music_channels": music_channels,
+        # Outbound destinations only: they confer no inbound grant.
+        "music_channels": dict(policy.music_channels(platform)) if platform == "discord" else {},
     }
 
 

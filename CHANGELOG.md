@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.0.47](https://github.com/mikeng-io/nora/compare/v8.0.46...v8.0.47) (2026-12-27)
+
+
+### Features
+
+* **connections:** keep outside credentials sealed in the database ([68bb11c](https://github.com/mikeng-io/nora/commit/68bb11cc7fc91cdad71233b4d7e93a1de490c3c1))
+
+
+### Bug Fixes
+
+* **connections:** let a deliberate reset empty the record of credentials ([9f05115](https://github.com/mikeng-io/nora/commit/9f05115bba03b54ce6c5cf681e1e250f87caa216))
+* **connections:** name the credential tables where trials and acts list them ([73309af](https://github.com/mikeng-io/nora/commit/73309afafef2ce4563ff24633f1f174f5b4b48fc))
+* **connections:** turning a candidate away never removes the credential in use ([8e0e364](https://github.com/mikeng-io/nora/commit/8e0e364862763516b8a65970adf788a278235a32))
+
+## [8.0.46](https://github.com/mikeng-io/nora/compare/v8.0.45...v8.0.46) (2026-12-27)
+
+
+### Maintenance
+
+* **design:** give who may know what one page, the golden principles ([6c0de45](https://github.com/mikeng-io/nora/commit/6c0de45d1d8297a1c0acdc29524a23e40e47e7fb))
+* Merge pull request #2001 from mikeng-io/docs/golden-principles ([01b7a5d](https://github.com/mikeng-io/nora/commit/01b7a5de50de5a00140ec731f665ad1a34c3fbd4))
+
 ## [8.0.45](https://github.com/mikeng-io/nora/compare/v8.0.44...v8.0.45) (2026-12-27)
 
 

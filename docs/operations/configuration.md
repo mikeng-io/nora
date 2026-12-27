@@ -22,6 +22,13 @@ Doctrine, dreamer content, runtime skills and every other application file come 
 the deploy refuses a bind mount of doctrine or dreamer content. OAuth refresh state and platform
 registrations are persistent data and survive image replacement.
 
+## Retired keys
+
+A key that no code reads any more may stay in a `config.toml`. Nora starts, ignores
+it and each load writes one warning to stderr that names it, never its value. Delete it during ordinary
+configuration maintenance. The list is `REMOVED_KEYS` in
+[`nora/config.py`](../../nora/config.py). Any other unknown key is refused at start.
+
 ## Public agent identity
 
 The identity Markdown at `<doctrine.dir>/core/identity.md` owns `display_name` and
@@ -30,8 +37,7 @@ transcripts. Change it with a restart: a live rename retains the last good
 prompt until the runtime labels can change together. Machine `[agent].name`,
 transport accounts, memory peers and wake triggers are separate identities and
 do not change with a public rename. The former `[doctrine].display_name` setting
-is accepted for private-file compatibility but ignored and omitted from config
-serialization; it can be removed during ordinary configuration maintenance.
+is one of the [retired keys](#retired-keys).
 Public provenance does not reveal private instructions or prove which build runs.
 
 ## Source and schema
