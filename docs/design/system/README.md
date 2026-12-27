@@ -96,27 +96,34 @@ or several side by side. Everything else on this page describes one instance.
 | each instance has its own | the instances of an installation share |
 |---|---|
 | name, address and [character](../agent/doctrine.md#placement-by-source-of-truth-not-topic) | the release they run |
-| main process, public door, bridges and queue | the PostgreSQL server |
-| database and object store, which only its own processes can open | the helpers that keep nothing between calls: embedder, face recogniser, speech to text, web reader |
+| main process, public door, bridges, and the queue between them | the PostgreSQL server and the object store's server |
+| database and bucket, which only its own processes can open | the helpers that keep nothing between calls: embedder, face recogniser, speech to text, web reader, outbound gateway |
 | [connections](connections.md) with their credentials, and [settings](settings.md) | law and practice, which no instance may loosen |
-| people, sign-in, access, groups and memory | |
+| people, access, groups and memory, and the identity services that keep them | |
+| [optional parts](#required-and-optional) that hold an account or keep something, where it has them | |
 
-- **What one holds, no other can read.** Each database is opened by its own database user and
+- **What one holds, no other can read.** Each database and each bucket opens for its own users and
   refuses every other. So no row says whose it is, and no query can return another agent's memory.
 - **A person is known to each by itself**, signs in to each and is let in by each. Suspending somebody,
   or linking two of their accounts, at one agent says nothing to another.
 - **Two agents may be in one server, and in one channel.** Each has its own account there, and its own
-  room for the channel with its own access, settings and memory. Neither wakes the other: to each, the
-  other is [a bot](../identity/access.md#evaluation).
+  room for the channel with its own access, settings and memory. What an agent says
+  [wakes no other](../identity/access.md#evaluation).
+- **No instance's process reaches another's.** Each has a network of its own, its identity services on it. What is
+  shared is met on that network and opens no connection into it. A shared helper that is taken over sees and can falsify what every
+  instance hands it, so an instance may have its own.
 - **An account belongs to one instance.** Nothing looks across two databases, so an account given to two is
   noticed only where the platform tells its bridge of a second reader.
 - **A name chooses the instance**, as a named profile does in other command lines. Every command takes one,
   at the host and [from elsewhere](../api/callers.md#the-command-line); without one it means the default instance.
 - **Each has an address of its own, on a host name of its own.** A port is not enough, because a browser gives
-  a cookie to every port of a host. A session or a token of one is nobody at another.
-- **One is added at the host, by one command**, which makes its database, its inside secrets and its
-  processes and prints its [set-up link](connections.md#set-up-from-nothing). No door can do it: whoever starts
-  processes controls the host.
+  a cookie to every port of a host. A session or a token of one is nobody at another: its cookies
+  name the host alone, and a passkey is made for that host and not for the domain above it.
+- **What one needs is the same everywhere**: a database, a bucket, a queue, identity services, an address and its
+  inside secrets. How they are made is the deployment's: containers on one host, a stack of a cloud.
+- **So one is added where Nora is deployed, by one command of that deployment**, which prints its [set-up
+  link](connections.md#set-up-from-nothing). No door can do it, for whoever starts processes controls the host, and a page would
+  have to know every deployment.
 - **All run one release**, and each brings its own database up to it.
 - **Taking one away stops it.** Deleting what it holds is a second act, which names it.
 
@@ -177,7 +184,7 @@ known, looked up, guarded and recorded.
   only be a public one.
 - **One door faces the internet.** People come in through the public door, behind the file
   server that sends them the pages. The private
-  door, the stores and the helpers are reachable only inside the installation's own networks
+  door, the stores and the helpers are reachable only inside the instance's own network
   ([exposure](../../operations/exposure.md)).
 
 ## Required and optional

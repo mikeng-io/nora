@@ -27,7 +27,8 @@ Three facts of the present design decide what can be shared:
 
 - A rebuild of the grant store deletes every grant its own record does not have. Two agents on one Keto would
   each withdraw the other's access.
-- Kratos holds one record for each person under an id that Nora makes, and is bound to one web origin. Nora
+- Kratos in its open-source form [keeps no tenants apart](https://github.com/ory/kratos/discussions/3056); that comes with
+  its [paid licence](https://www.ory.com/docs/self-hosted/oel). It holds one record for each person under an id that Nora makes. Nora
   suspends it, and merges two when accounts are linked. On one Kratos, either act at one agent would change
   the person at the other, whose bindings are in another database.
 - The issuer is each Nora's own already, and a token names the one Nora it is for.
@@ -35,13 +36,14 @@ Three facts of the present design decide what can be shared:
 ## Decision
 
 1. **An instance is one agent, whole**, and replaces the workspace as the top of the resource tree.
-2. **Each has its own database and database user in the shared PostgreSQL server**, and its own main process,
-   public door, bridges, queue, Kratos, Keto and Hydra. No table names the instance.
+2. **Each has its own database, with database users of its own, in the shared PostgreSQL server**, its own bucket and
+   key in the shared object store, and its own main process, public door, bridges, queue, Kratos, Keto and
+   Hydra. No table names the instance.
 3. **Each has its own address on its own host name**, and people sign in to each.
-4. **Shared are** the PostgreSQL server, the release, and the helpers that keep nothing between calls.
+4. **Shared are** the servers of PostgreSQL and the object store, the release, and the helpers that keep nothing between calls.
 5. **A name chooses the instance** in every command, with a default.
-6. **One is added at the host by one command**, never through a door.
-7. **What a bot says wakes nobody**, unless somebody registered that bot and allowed it.
+6. **One is added by one command of the deployment**, never through a door.
+7. **What a bot or another agent says wakes nobody.**
 
 ## Consequences
 
@@ -68,6 +70,9 @@ Three facts of the present design decide what can be shared:
   agent's memory in one process and every agent's load on the others.
 - **One sign-in for all.** It needs a directory of people and accounts that every agent reads and writes, and
   settles by it who may suspend whom.
+- **One Redis with a numbered database for each.** Redis calls the numbers a [namespace and advises against sharing one
+  server between applications](https://redis.io/docs/latest/commands/select/): its users are not held to a number, and all
+  share one memory and one file. An idle Redis takes a few megabytes.
 - **A PostgreSQL server for each.** It costs more memory and isolates little that the database user does not.
 - **Adding one from the web app.** The app would have to start containers, which is control of the host.
 

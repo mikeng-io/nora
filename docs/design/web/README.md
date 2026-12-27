@@ -97,7 +97,7 @@ the same presentations.
 - **The menu** names every place the person may go to, and which of their groups is shown. A group
   chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
   are here. The control panel is left out only once Nora has answered that they look after nothing, and an app is there
-  only once she has named it.
+  only once she has named it. Her name at the top leads to the [other agents](../system/README.md#instances) of the host, for whoever administers her, or for all where that is set.
 - **Go to** finds a page, a person, a thread, a place, a room or a document by its name, and of people
   only those whom this person sees elsewhere too, each once. It sends nothing: words that match
   nothing can be put into the message to Nora, which its writer sends.

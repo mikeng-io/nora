@@ -38,8 +38,13 @@ connected to nothing. Each is made, paused and ended while she runs, from the
   [liveness](../platform/liveness.md) says how it comes back.
 - **Pausing keeps the session or the token. Disconnecting removes it**, and asks first, because making it anew can
   need the phone it came from. Neither touches what Nora remembers, her rooms or anybody's access.
-- **One account for each service.** Another account of the same service takes its place only when somebody
-  disconnects the first.
+- **One account for each service, and a chat platform's stays the one it was.** People's [sign-in
+  codes](../web/sign-in.md#a-sign-in-code) and private messages go out through it, so whoever holds that account can read them. Nora keeps which
+  one it was, also after it was disconnected, and brings back only that one. Another takes its place at the host alone.
+- **The first account on a chat platform is connected by somebody who holds every management action** on the instance, because
+  they choose whose phone or bot that is. Whoever may manage credentials can bring it back, renew its token and pause it.
+- **Everybody who may manage credentials is told of a change**, by the main process and on their chat account where they
+  have one, so that a door somebody took over cannot hide it.
 
 ## How each is made
 
@@ -59,8 +64,8 @@ connected to nothing. Each is made, paused and ended while she runs, from the
 
 ## Credentials
 
-A credential goes in and never comes out: no read, page, command, log or export returns it or a part of it. What is
-told is that there is one, since when and by whom.
+A credential goes in and never comes out: no read, page, command, log or export returns it or a part of it. The one
+exception is the process that uses it, which is handed its own. What is told is that there is one, since when and by whom.
 
 ```
 page or command line ─► public door ─► seals it at once ─► database, sealed
@@ -70,10 +75,10 @@ service ◄── the process that uses it ◄── main process opens it ◄�
 
 - **Each has a key of its own**, and the **master key** locks those keys, so changing the master key enters no
   credential anew. The parts are a maintained library's; Nora invents no cryptography.
-- **A sealed value is bound to its place**: to the service, the name and the version it was given for. Moved
-  elsewhere it does not open.
-- **The door seals and cannot open.** It holds only the public half of a key, and its database user may add
-  a credential and not read one.
+- **A sealed value is bound to its place**: to the instance, the service, the name and the version it was given for. Moved
+  elsewhere it does not open. Each instance has a master key of its own.
+- **The door seals and cannot open.** It holds only the public half of a key, and it has a database user of its own that may add
+  a credential and not read one. The main process and each bridge have theirs.
 - **The main process alone opens one**, for the process that uses it and for no other. A bridge is handed
   its own platform's over the private network, keeps it in memory and asks again when it starts.
 - **A platform's session is the bridge's.** What Signal, WhatsApp and Instagram leave behind after
@@ -83,16 +88,21 @@ service ◄── the process that uses it ◄── main process opens it ◄�
   host has one. It is made at install and [backed up apart](README.md#stores). A copy of the database alone opens
   nothing. Losing the key means giving the credentials again, and nothing else is lost.
 - **Giving, replacing, removing, refusing and opening are each recorded**: which, who or which process,
-  when and how it ended. The record can be added to and not changed by any of her own database users.
+  when and how it ended. The record belongs to a database user that no running process
+  uses, and the others can add to it and change nothing.
 - **Who may** is [manage credentials](../identity/access.md#the-access-model) on the instance, with [fresh
   proof](../web/sign-in.md#fresh-proof) by a passkey or a second factor. It is apart from managing settings, so
   whoever chooses a model cannot replace a bot.
 - **On the command line it is read from standard input**, never from an argument, which others on the host
   could see. Any password manager can feed it, and Nora knows none.
 
-What this does not hold off is somebody who has the whole host or the main process, which has to use the values,
-or who has taken over the door at the moment one is typed. The first is an [accepted
-risk](../security/README.md#accepted-risk).
+What this does not hold off:
+
+- **Somebody who has the whole host or the main process**, which has to use the values. That is an [accepted
+  risk](../security/README.md#accepted-risk).
+- **Somebody who has taken over the door.** They read what is typed while they are there. They cannot read what
+  was given before, but they can put a provider's key of their own in its place, and what Nora then asks that provider is in their
+  account. They cannot change whose chat account she has. Everybody who manages credentials is told of the change.
 
 ## Set-up from nothing
 
@@ -108,7 +118,13 @@ answer without a shell.
 5. **A chat account**, if they want one, and the rooms it is in.
 
 - **The link works once, for a short time, and only while nobody holds a management action.** The host prints
-  another, which ends the one before. It is a secret of whoever installed her: whoever opens it first looks after her.
+  another, which ends the one before. It is a secret of whoever installed her: whoever uses it first looks after her.
+- **It is used up in the one step that gives the actions**, after the passkey is made, never by opening it. Of two people
+  at once one succeeds, and the other changed nothing.
+- **Its secret is long and random and stays in the browser's part of the address**, which no server or proxy is sent. Nora keeps only
+  its digest and takes few tries.
+- **That nobody looks after her is read from her own record**, never from the grant store. Where that cannot be read, or anybody ever held
+  a management action, the link opens nothing and the way is [the host](../web/host-proofs.md).
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model
   she says in the web app that she cannot answer yet.
 - **The command line does the same steps**, each the same operation. At the host it uses the operator's credential;

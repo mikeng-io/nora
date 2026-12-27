@@ -34,7 +34,8 @@ An **identity** is the stable registered subject Nora recognises across every
 platform, room and unit of an instance. Humans, agents and bots share one
 model: registration, resolution and authority never classify the subject or how
 its accounts are operated. A platform's bot flag describes an account; it neither
-makes a second kind of identity nor decides permissions.
+makes a second kind of identity nor decides permissions. It decides one thing: such an account
+[wakes nobody](access.md#evaluation).
 
 | term | meaning |
 |---|---|

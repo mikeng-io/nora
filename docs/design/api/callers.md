@@ -84,9 +84,9 @@ collector, the wake gate, an audio controller, the [call host](../voice/live-cal
 theirs. It is part of the instance and never an identity. It holds no session, client sign-in
 or grant, and [access](../identity/access.md) is never asked about it.
 
-- **The instance registers it.** The instance's settings name each service with
+- **The instance registers it.** Its [host facts](../system/settings.md) name each service with
   the contracts, collections, kinds, sources and platform account it may use. Nothing a service sends
-  widens that, and a process the settings do not name is an unknown caller.
+  widens that, and a process they do not name is an unknown caller.
 - **One credential for each server it calls, issued at the host.** The operator issues them
   with `nora auth`, a [host command](#the-command-line), when the service is set up. They are
   kept among the instance's [secrets](../../operations/configuration.md). The
@@ -188,7 +188,7 @@ only, to sign somebody in where [Discord shows it](../web/sign-in.md#inside-disc
   none is found and one could not be read, the answer is unavailable, never a yes.
 - **A guest of an app is nobody to Nora.** An app may let somebody in without a sign-in. They have no
   identity, number or name from her, and the app answers for them.
-- **The instance names it**, in its settings: its id at the issuer, its name, the address of its page, the one
+- **The instance names it**, in a [host fact](../system/settings.md): its id at the issuer, its name, the address of its page, the one
   address people are sent back to, how long it lets them stay and, where Discord shows it, as which application.
 - **It is told two things.** A number made for this app out of the person's id, so that it is never
   that id and two apps cannot compare whom they know; and the name on their

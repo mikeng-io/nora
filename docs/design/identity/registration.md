@@ -39,7 +39,7 @@ by the kind and size of the collection, never by which platform it is on:
   sent as a channel or by an anonymous administrator, registers nobody. Neither does a
   private message by itself.
 - **A bot is never registered by itself**, neither from a list nor by speaking. An administrator may
-  name one, and only then can it [be allowed to be answered](access.md#evaluation).
+  name one, which says who it is and not that it [is answered](access.md#evaluation).
 - It says who spoke, never who else is present. A member who is not registered still counts
   in a room's audience as somebody unknown.
 - **Where the list is not used, no statement is derived from it.** A large server is opened

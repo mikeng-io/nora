@@ -27,7 +27,7 @@ has as well. So neither can do what the other cannot.
 
 ## The area
 
-- **It takes the whole width.** Its tables and its people against rooms need room, so it has a menu of its own in place of
+- **It takes the whole width.** Its tables and its people against rooms need it, so it has a menu of its own in place of
   the portal's, and the conversation is closed on arrival and opens over it when asked for.
 - **It is about one instance**, whose name stands at its top. Where the host names others, that name leads to
   their addresses, for whoever holds a management action on this one. It shows nothing of them, for each has [its own
@@ -93,9 +93,9 @@ day.
 - **Never what was said**, looked up, believed or sent, nor who said it.
 - **Of a change** it tells what was changed, by whom or by which process, and how it ended. A credential's is told
   without the credential.
-- **A pass in a private room has no row.** It counts in the totals of Usage, with all the others and never by itself, so
-  the page does not show who talks with her privately. Where so few remain that a total would tell, the total says only that it
-  includes them.
+- **What happens in private rooms has no row**, neither a pass nor an act there. Its usage is one sum a month for all of them
+  together, in no group's figure and in no day's, so the page does not show who talks with her privately or when.
+- **What is a person's own to choose has no row**: recognition, social reading, a link, a proof, a device.
 - Where a trace viewer is named, a pass leads to it. Whoever follows needs their own way in there.
 
 **Usage** adds up the [usage records](../obs/README.md#her-record-and-her-telemetry). What a provider did not tell is counted as

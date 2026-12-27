@@ -15,7 +15,8 @@ links:
 # Security model
 
 Nora is a self-hosted, single-operator social agent. This is the model of one
-[instance](../system/README.md#instances); another on the same host is a neighbour that holds nothing of hers. People reach her through
+[instance](../system/README.md#instances); another on the same host is a neighbour that cannot reach
+her; the helpers they share are the one place where both are seen. People reach her through
 chat platforms and a portal; she reads untrusted text and web content, calls
 tools with side effects, and holds what people have said and where they have
 been. This file is the threat model: who the attackers are, what they want, and

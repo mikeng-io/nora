@@ -45,7 +45,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 | **direct** | have a [direct room](direct-messages.md) and talk with Nora in it | the primary unit only | the primary unit or the instance |
 | **manage members** | register an observed account as a new identity, never onto an existing one ([linking](linking.md)), and keep the resource's rosters | any resource | any resource |
 | **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
-| **manage rooms** | add units, servers and group rooms below it, remove them, change their [settings](resources.md#settings), and change a room on its platform | any resource | any resource |
+| **manage rooms** | add units, servers and group rooms below it, remove them, change their [settings](resources.md#settings), and change a room on its platform. Tools and location disclosure need it on the instance | any resource | any resource |
 | **manage settings** | read and change the instance's [settings](../system/settings.md), and read what she did and used | the instance only | the instance only |
 | **manage credentials** | make, pause and end [connections](../system/connections.md), and give or replace their credentials | the instance only | the instance only |
 | **delegate** | write and retract statements of the management actions | any resource | any resource |
@@ -67,9 +67,11 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 - ***Anyone* is bounded.** It is a reserved subject no identity can hold. It may
   only be allowed speak or view, never denied, and never given `direct` or a
   management action. An identity's own deny overrides an *anyone* allow; an
-  unresolved sender matches *anyone* statements and nothing else. It covers people, not
-  bots: what a bot says is recorded and wakes nobody, unless that bot is an
-  identity somebody named and allowed, so two agents in one room cannot answer each other for ever.
+  unresolved sender matches *anyone* statements and nothing else. 
+- **What a bot or an agent says wakes nobody.** It is recorded like any message. Where the
+  platform does not mark such an account, as on Signal and WhatsApp, an administrator says that it
+  is one. Until then a guard ends an exchange with one account that runs on faster and longer than
+  people write, so two agents never answer each other for ever.
 - **Suspension stands in front of the contract.** A suspended identity is refused
   before any statement is read, and never falls back to *anyone*
   ([identity](identity.md#lifecycle)).

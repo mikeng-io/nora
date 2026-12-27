@@ -172,5 +172,6 @@ only the member list also gives [view](#registering-a-room) of that room.
   reached by something said, quoted or read there, and because a pass that reads nothing
   cannot be steered by what it reads.
 - **Registration from inside the room**, because it proves together that Nora is there and
-  that an administrator wants her there. Placing her in a unit when somebody adds her would
+  that an administrator wants her there. A room added on a page [waits for the same
+  proof](resources.md#added-and-discovered). Placing her in a unit when somebody adds her would
   share that unit's memory with whoever is in the group.

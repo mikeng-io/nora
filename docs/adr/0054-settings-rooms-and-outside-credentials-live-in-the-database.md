@@ -56,8 +56,9 @@ unsealing key on that host.
 
 **Worse**
 
-- **The web app becomes a way to her accounts.** Whoever takes over a session with a strong proof, or the door
-  while a credential is typed, can take or replace one. In files that took the host.
+- **The web app becomes a way to her credentials.** Whoever takes over a session with a strong proof can replace a
+  provider's key, and whoever takes over the door can also read what is typed. In files that took the host. Whose chat
+  account she has cannot be changed there.
 - **Losing the master key loses every credential**, so it needs a backup of its own.
 - **Settings are no longer in a file somebody can read and compare.** Writing them out gives a copy.
 - **An empty Nora runs.** That she refuses to start when nobody is allowed no longer catches a lost configuration;

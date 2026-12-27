@@ -20,7 +20,7 @@ guess which of two places wins.
 
 | kind | is | held in | changed by |
 |---|---|---|---|
-| **host fact** | addresses, ports, the database, the sign-in's origin, where telemetry goes, the outbound rules | a file at the host | the operator, with a restart |
+| **host fact** | addresses, ports, the database, the sign-in's origin, where telemetry goes, the outbound rules, the [services](../api/callers.md#her-services) and [apps](../api/callers.md#apps) she answers | a file at the host | the operator, with a restart |
 | **inside secret** | what her processes prove themselves to each other with | a file at the host | the install, which makes it |
 | **[credential](connections.md#credentials)** | what an outside service knows her by | her database, sealed | whoever may manage credentials |
 | **setting** | which model does which job, how much it may think, limits, tools, features, when she speaks unasked, how long something is kept | her database | whoever may manage settings |
@@ -56,13 +56,16 @@ The code, her law and her practice are the release's, and her character is a fil
 - **It names the value it saw**, so two people do not undo each other unknowingly.
 - **What changed, from what to what, when and by whom is kept.** Undoing it is another change.
 - **What needs a start says so**, and what runs and what is set are shown apart until then.
+- **No setting shortens the record of changes.** What was changed, who gave access and what happened to a
+  credential are kept for a time that the release fixes.
 - **A chat never changes one** ([what a chat may change](../identity/administration.md#what-it-may-change)).
 
 ## Files and back
 
 All settings and resources can be written out as one file, and read in again at the host or by whoever may
-manage each. A file read in is checked whole and applied whole, or not at all. It holds no credential and says
-which are missing. It is a copy, for a backup, for a second instance that begins like the first and for people who
+manage each. A file read in is checked whole and applied whole, or not at all. It is
+as if whoever reads it in had made each change by hand, with their own actions and one fresh proof. It changes what it
+names and removes nothing. It holds no credential and says which are missing. It is a copy, for a backup, for a second instance that begins like the first and for people who
 like files; nothing reads it by itself.
 
 ## Why this shape
