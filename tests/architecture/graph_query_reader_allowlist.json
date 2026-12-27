@@ -348,7 +348,7 @@
   {
     "module": "nora.app.lessons_cli",
     "symbol": "retire_lesson",
-    "fingerprint": "cf76352b15e80371157f",
+    "fingerprint": "b36d2f0fa7a863989944",
     "replaces": "4e53d15e1bde40f435c7",
     "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
     "count": 1,

@@ -1,5 +1,5 @@
-"""An install from before the instance has an entry in Keto that names a namespace nothing
-writes any more. The first publish replaces it, though Keto deletes only what names a declared one."""
+"""An install from before the instance has an entry in Keto that names a namespace nothing writes
+any more. The first publish replaces it, though Keto deletes only what names a declared one."""
 
 from __future__ import annotations
 
