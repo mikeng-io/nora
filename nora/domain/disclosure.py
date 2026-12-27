@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nora.domain.lineage import (
@@ -81,6 +81,8 @@ class Audience:
     rooms: frozenset[str]
     #: The unit, where each of them is known and in it.
     unit: str | None = None
+    #: Former id -> the one in use, for whom a record says something about.
+    aliases: Mapping[str, str] = field(default_factory=dict)
 
     def may_know(
         self,
@@ -88,14 +90,14 @@ class Audience:
         *,
         allowed: Callable[[str, str], bool] = _not_asked,
     ) -> bool:
-        """`allowed` answers for what the record says about somebody. Whoever does not ask the
-        rule that decides on it is refused."""
+        """`allowed` answers for what the record says about somebody, by the id in use. Whoever
+        does not ask the rule that decides on it is refused."""
         return (
             record.known
             and record.rooms <= self.rooms
             and record.kept_to <= self.home
             and record.units <= {self.unit}
-            and all(allowed(kind, person) for kind, person in record.about)
+            and all(allowed(kind, self.aliases.get(who, who)) for kind, who in record.about)
         )
 
 
@@ -144,18 +146,21 @@ def audience(
     direct: frozenset[str],
     own: Iterable[RoomFacts] = (),
 ) -> Audience:
-    """Who is present in `target`. `direct` holds every reference of a private chat, and `own` the
-    private chats of whoever holds this one, each naming its holder alone: a policy's rooms leave
-    out those on Nora's own surface."""
+    """Who is present in `target`, which holds the rooms of every unit, so that a reference that
+    names two is known to. `direct` holds every reference of a private chat, and `own` the private
+    chats of whoever holds this one, each naming its holder alone."""
     here = target.room
     if here is None:
         return Audience(frozenset(), frozenset())
-    every = tuple({(r.platform, r.ids): r for r in (*target.rooms, *own, here)}.values())
+    own = tuple(own)
+    direct = direct.union(*(room.references for room in own))
+    every = _distinct((here, *target.rooms, *own))
+    here = every[0]
     private = bool(here.references & direct)
     present = _present(target)
     if present is None or (private and len(present) != 1):
         home = _naming([here], every)
-        return Audience(home, home)
+        return Audience(home, home, aliases=target.aliases)
     among = [
         room
         for room in every
@@ -170,17 +175,33 @@ def audience(
     people = {
         target.canonical(p) for room in every if room.unit == here.unit for p in room.persons or ()
     }
-    return Audience(home, home | _naming(shared, every), here.unit if present <= people else None)
+    unit = here.unit if present <= people else None
+    return Audience(home, home | _naming(shared, every), unit, target.aliases)
 
 
-def nobody_present(rooms: Iterable[RoomFacts], unit: str, *, direct: frozenset[str]) -> Audience:
+def nobody_present(
+    rooms: Iterable[RoomFacts], unit: str, *, direct: frozenset[str], aliases: Mapping[str, str]
+) -> Audience:
     """A pass over a unit's rooms together, and over no private chat. One over a private chat is
     read as its holder, present in it alone."""
-    every = tuple(rooms)
+    every = _distinct(rooms)
     read = _naming(
         [room for room in every if room.unit == unit and not room.references & direct], every
     )
-    return Audience(read, read, unit)
+    return Audience(read, read, unit, aliases)
+
+
+def _distinct(rooms: Iterable[RoomFacts]) -> tuple[RoomFacts, ...]:
+    """Each room once, with every id it has: two reads of one may know different former ids."""
+    found: list[RoomFacts] = []
+    for room in rooms:
+        for at, seen in enumerate(found):
+            if (seen.platform, seen.unit) == (room.platform, room.unit) and seen.ids & room.ids:
+                found[at] = replace(seen, ids=seen.ids | room.ids)
+                break
+        else:
+            found.append(room)
+    return tuple(found)
 
 
 def _present(target: RenderRoom) -> frozenset[str] | None:

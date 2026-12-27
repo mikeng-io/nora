@@ -169,7 +169,7 @@ def test_nothing_crosses_units() -> None:
     assert not there.may_know(sources(F, {})) and not there.may_know(Sources.given(UNIT))
     assert _open_to(sources("signal:elsewhere", {})) == _open_to(Sources.given("other")) == []
     assert _open_to(Sources.given(UNIT) | Sources.given("other")) == []
-    thinking = nobody_present(ROOMS, "other", direct=DIRECT)
+    thinking = nobody_present(ROOMS, "other", direct=DIRECT, aliases={})
     assert not thinking.may_know(Sources.given(UNIT)) and not thinking.may_know(sources(F, {}))
 
 
@@ -222,6 +222,47 @@ def test_a_private_chat_that_names_somebody_else_too_is_nobodys_own() -> None:
     assert here.may_know(sources(A, {})) and not here.may_know(sources(WEB, {}))
 
 
+def test_a_private_chat_read_twice_is_one_room_under_all_its_ids() -> None:
+    before = replace(ANNAS_WEB, ids=frozenset({ANNA, "anna-before"}))
+    here = audience(
+        RenderRoom(ANNAS_WEB, ROOMS, live=LiveRoom(person_ids=frozenset({ANNA}))),
+        direct=DIRECT,
+        own=(ANNAS, before),
+    )
+    for room in (WEB, "portal:anna-before", A):
+        assert here.may_know(sources(room, {}))
+
+
+def test_the_room_itself_goes_by_every_id_it_has() -> None:
+    before = replace(GAMES, ids=frozenset({"games", "games-before"}))
+    here = audience(
+        RenderRoom(
+            GAMES, (before,), live=LiveRoom(person_ids=GAMES.persons or frozenset(), unnamed=1)
+        ),
+        direct=DIRECT,
+    )
+    assert here.may_know(sources("discord:games-before", {}))
+
+
+def test_a_private_chat_handed_over_is_private_without_being_named_so() -> None:
+    alone = _room("signal", "alone", ANNA)
+    here = audience(
+        RenderRoom(alone, ROOMS, live=LiveRoom(person_ids=frozenset({ANNA}))),
+        direct=frozenset(),
+        own=(ANNAS_WEB,),
+    )
+    assert not here.may_know(sources(WEB, {}))
+
+
+def test_a_limit_is_asked_about_the_id_in_use() -> None:
+    post = sources(None, [["social", "carl-before", None]], given_to=UNIT)
+    refusing = _in(FRIENDS, aliases={"carl-before": CARL})
+    assert not refusing.may_know(post, allowed=lambda _, who: who != CARL)
+    assert refusing.may_know(post, allowed=lambda _, who: who == CARL)
+    thinking = nobody_present(ROOMS, UNIT, direct=DIRECT, aliases={"carl-before": CARL})
+    assert not thinking.may_know(post, allowed=lambda _, who: who != CARL)
+
+
 def test_a_limit_about_somebody_needs_the_rule_that_decides_on_it() -> None:
     post = sources(None, [["social", CARL, None]], given_to=UNIT)
     assert _open_to(post) == []
@@ -234,7 +275,7 @@ def test_a_limit_about_somebody_needs_the_rule_that_decides_on_it() -> None:
 
 
 def test_nobody_present_reads_the_rooms_of_one_unit_and_no_private_chat() -> None:
-    thinking = nobody_present(ROOMS, UNIT, direct=DIRECT)
+    thinking = nobody_present(ROOMS, UNIT, direct=DIRECT, aliases={})
     for record in (
         sources(None, _from(F, G)),
         Sources.given(UNIT),
