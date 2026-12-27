@@ -170,6 +170,9 @@ class RegistryTransaction(Protocol):
 
 
 class RegistryRecord(Protocol):
-    """Where the registry is kept. `changing` commits what was stored when it ends well."""
+    """Where the registry is kept. `changing` commits what was written when it ends well, or
+    without `keep` takes it back."""
 
-    def changing(self) -> AbstractAsyncContextManager[RegistryTransaction]: ...
+    def changing(
+        self, *, keep: bool = True,
+    ) -> AbstractAsyncContextManager[RegistryTransaction]: ...

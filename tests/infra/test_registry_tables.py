@@ -30,7 +30,10 @@ from tests.unit.registry_shape import (
     CLUB,
     DESK,
     LAB,
+    MUSIC,
     OBSERVED,
+    POLICY,
+    VOICE,
     compared,
     directory,
     file_policy,
@@ -161,6 +164,95 @@ async def test_a_change_names_its_operation_and_the_home_can_move(engine, tmp_pa
     assert await record.read() == rows
 
 
+def _with(rows, table, **changes):
+    """The rows with some of a table's changed: `{native id or key: its new values}`."""
+    held = getattr(rows, table)
+    by = {getattr(row, "native_id", None) if table == "addresses" else row.key: row
+          for row in held}
+    named = changes["of"]
+    return replace(rows, **{table: held - {by[key] for key in named} | {
+        replace(by[key], **values) for key, values in named.items()}})
+
+
+BOARD, MATCH = "telegram/-1001000000002", "whatsapp/120360000000000001%40g.us"
+VOICE_KEY = f"discord/{CLUB}/{VOICE}"
+MOVES = {
+    "primary": lambda rows: _with(
+        rows, "units", of={"friends": {"is_primary": False}, "club": {"is_primary": True}}),
+    "home": lambda rows: _with(
+        rows, "rooms", of={BOARD: {"is_home": False}, MATCH: {"is_home": True}}),
+    "home for voice": lambda rows: _with(rows, "rooms", of={
+        BOARD: {"is_home": False}, VOICE_KEY: {"is_home": True, "is_voice": False},
+        DESK_KEY: {"is_voice": True}}),
+    "label": lambda rows: _with(
+        rows, "rooms", of={BOARD: {"label": "Match day"}, MATCH: {"label": "Board"}}),
+    "music": lambda rows: _with(rows, "addresses", of={
+        f"{CLUB}/{MUSIC}": {"use": "excluded"}, f"{CLUB}/{BOTS}": {"use": "music"}}),
+    "main id": lambda rows: _with(rows, "addresses", of={
+        "-1001000000001": {"is_main": False}, "-4000001": {"is_main": True}}),
+}
+
+
+@pytest.mark.parametrize("back", [False, True])
+@pytest.mark.parametrize("move", MOVES)
+async def test_what_only_one_can_be_moves_in_one_change(engine, tmp_path, move, back):
+    """Both ways, so that no order of the writes is the lucky one."""
+    record = SqlRegistryRecord(engine)
+    await bring(engine, file_policy(tmp_path))
+    before = await record.read()
+    after = MOVES[move](before)
+    async with record.changing() as held:
+        await held.write_registry(after, asked("there"))
+    assert await record.read() == after
+    if back:
+        async with record.changing() as held:
+            await held.write_registry(before, asked("back"))
+        assert await record.read() == before
+
+
+async def test_a_server_moves_to_another_unit_with_its_rooms(engine, tmp_path):
+    record = SqlRegistryRecord(engine)
+    await bring(engine, file_policy(tmp_path))
+
+    def move(rows, *, voice_is_home=False):
+        rooms = frozenset(
+            replace(room, unit_key="lab-9") if room.space_key == f"discord/{CLUB}" else room
+            for room in rows.rooms)
+        moved = replace(rows, rooms=rooms)
+        return _with(moved, "spaces", of={f"discord/{CLUB}": {"unit_key": "lab-9"}})
+
+    # One of its rooms is called as a room there is, so it takes another name on the way.
+    await change_registry(record, asked("called"), lambda rows: _with(
+        rows, "rooms", of={DESK_KEY: {"label": "Bench talk", "unit_key": "club"}}))
+    assert await change_registry(record, asked("moved"), lambda rows: _with(
+        move(rows), "rooms", of={DESK_KEY: {"label": "Help"}}))
+    rows = await record.read()
+    assert {room.unit_key for room in rows.rooms if room.space_key == f"discord/{CLUB}"} == {
+        "lab-9"}
+
+    def alone(rows):
+        return _with(rows, "spaces", of={f"discord/{CLUB}": {"unit_key": "friends"}})
+
+    with pytest.raises(RegistryRefusedError, match="its server is in another unit"):
+        await change_registry(record, asked("alone"), alone)
+    assert await record.read() == rows
+
+
+@pytest.mark.parametrize(("old", "new", "rule"), [
+    ('tools = ["weather"]', 'tools = [" "]', "ck_tool_permit_tool_server"),
+    ('label = "Club server"', 'label = " "', "ck_space_label"),
+])
+async def test_a_dry_run_refuses_what_writing_would(engine, clean_pg_url, tmp_path, capsys,
+                                                    old, new, rule):
+    file_policy(tmp_path, POLICY.replace(old, new))
+    cfg = SimpleNamespace(policy_file=tmp_path / "policy.toml")
+    for apply in (False, True):
+        assert await run_import(cfg, clean_pg_url, apply=apply) == 1
+        assert rule in capsys.readouterr().out
+    async with engine.connect() as conn:
+        assert await conn.scalar(HISTORY) == 0
+
+
 async def test_the_databases_own_refusal_names_the_rule(engine, tmp_path):
     record = SqlRegistryRecord(engine)
     await bring(engine, file_policy(tmp_path))
@@ -179,6 +271,9 @@ async def test_the_commands_check_write_and_compare(engine, clean_pg_url, tmp_pa
     record = SqlRegistryRecord(engine)
 
     assert await run_import(cfg, clean_pg_url, apply=False) == 0
+    assert "keep the ids of today's channels" in capsys.readouterr().out
+    async with engine.connect() as conn:
+        assert await conn.scalar(HISTORY) == 0
     assert (await record.read()).instance is None
     assert await run_compare(cfg, clean_pg_url) == 1
     assert await run_import(cfg, clean_pg_url, apply=True) == 0
@@ -192,6 +287,11 @@ async def test_the_commands_check_write_and_compare(engine, clean_pg_url, tmp_pa
     assert capsys.readouterr().out == (
         f"room {DESK_KEY}: label differs\ngroup_room {DESK_KEY} label: differs\n2 differences\n")
     assert await run_import(cfg, clean_pg_url, apply=True) == 1
+
+    capsys.readouterr()
+    await asyncio.to_thread(cfg.policy_file.write_text, text.replace("Help desk", "Voice desk"))
+    assert await run_import(cfg, clean_pg_url, apply=True) == 1
+    assert "Voice desk" not in capsys.readouterr().out
 
 
 BASE = """

@@ -46,15 +46,14 @@ def policy_from_rows(
     for room in rows.rooms:
         space = spaces.get(room.space_key or "")
         channels_of = {address.native_id.partition("/")[2] for address in ids[room.key]}
-        if room.state == "waiting":
-            # Its server may already report the channel, which must not register it.
-            kept_out[room.space_key or ""] |= channels_of
-        elif space is not None and _as_discovered(room, space, ids[room.key], rows.permits):
+        if space is not None and as_discovered(room, space, ids[room.key], rows.permits):
             if room.ambient:
                 ambient[space.key] |= channels_of
-        elif room.state == "active" and room.unit_key in units and (
-            room.space_key is None or space is not None
-        ):
+        elif room.state != "active":
+            # Waiting, or taken away. Its server may still report the channel, which must not
+            # register it with what the server has.
+            kept_out[room.space_key or ""] |= channels_of
+        elif room.unit_key in units and (room.space_key is None or space is not None):
             own = tools["room", room.key, "group"]
             offered = {**tools["space", space.key, "group"], **own} if space is not None else own
             declared.append(_room(room, space, ids[room.key], _allowed(offered), listed))
@@ -75,8 +74,8 @@ def policy_from_rows(
                 space.platform, frozenset(), listed.at(ResourceKind.SPACE, space.key),
                 label=space.label or "", tools=_allowed(tools["space", space.key, "group"]),
                 location=space.location, unit=space.unit_key, ambient=space.ambient,
-                guild=space.native_id, ignore=frozenset(kept_out[space.key]),
-                ambient_channels=frozenset(ambient[space.key]))
+                guild=space.native_id, ignored_ids=frozenset(kept_out[space.key]),
+                ambient_ids=frozenset(ambient[space.key]))
     primary = next((key for key, unit in units.items() if unit.is_primary), None)
     conversations = sorted(
         (*servers.values(), *declared), key=lambda one: (one.unit, one.label, one.primary_id))
@@ -110,14 +109,15 @@ def _allowed(tools: Mapping[str, bool]) -> frozenset[str]:
     return frozenset(server for server, allowed in tools.items() if allowed)
 
 
-def _as_discovered(
+def as_discovered(
     room: RoomRow, space: SpaceRow, ids: Collection[AddressRow], permits: Collection[PermitRow],
 ) -> bool:
-    # Nobody set anything on it but that it is ambient. Its server's listing then gives it, there
-    # or gone, with a label that is told apart from the others'.
+    """Whether nobody set anything on it but that it is ambient. Its server's listing then gives
+    it, there or gone, with a label that is told apart from the others'."""
     untouched = RoomRow(room.key, room.unit_key, room.platform, room.space_key)
     return (
-        space.takes_new_channels and len(ids) == 1 and room.ambient is not False
+        room.state != "waiting" and room.ambient is not False
+        and space.takes_new_channels and len(ids) == 1
         and replace(room, ambient=None, state="active") == untouched
         and not any((one.resource_kind, one.resource_key) == ("room", room.key) for one in permits)
     )

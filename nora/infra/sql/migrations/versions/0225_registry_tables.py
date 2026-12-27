@@ -71,7 +71,7 @@ CREATE TABLE room (
     note      text CONSTRAINT ck_room_note CHECK (btrim(note) <> '' AND length(note) <= 200),
     CONSTRAINT room_resource_fkey FOREIGN KEY (kind, key) REFERENCES resource (kind, key),
     CONSTRAINT room_space_fkey FOREIGN KEY (space_key, unit_key, platform)
-        REFERENCES space (key, unit_key, platform),
+        REFERENCES space (key, unit_key, platform) ON UPDATE CASCADE,
     CONSTRAINT room_key_platform_key UNIQUE (key, platform),
     CONSTRAINT room_unit_label_key UNIQUE (unit_key, label),
     CONSTRAINT ck_room_switches

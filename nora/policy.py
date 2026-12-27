@@ -156,8 +156,12 @@ class Policy:
 
     def music_channel_for(self, platform: str, guild_id: str) -> str | None:
         """None uses the session's starting channel for music. For voice_room it refuses speech."""
-        convo = self.registry.music_room(platform, guild_id)
-        return convo.music_channel if convo is not None else None
+        return self.music_channels(platform).get(guild_id)
+
+    def music_channels(self, platform: str) -> Mapping[str, str]:
+        """Every server's channel for music announcements: the one place to ask, for which room
+        of the server named it is told only by a file."""
+        return self.registry.music_channels(platform)
 
     def home_rooms(self) -> dict[str, Conversation]:
         """Omit units without a declared home because guessing would choose an unauthorized
@@ -393,7 +397,7 @@ def load_policy(
 
     voice_by_guild, music_by_guild = _guild_destinations(conversations, by_id)
 
-    refuse_ambiguous_room_names(conversations)
+    _refuse_ambiguous_room_names(conversations)
     unit_workspace = _unit_workspaces(parsed.units, conversations, path)
     primary, direct_tools = primary_settings(
         parsed.units, {convo.unit for convo in conversations},
@@ -662,7 +666,7 @@ def _check_space_units(
                 )
 
 
-def refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
+def _refuse_ambiguous_room_names(conversations: list[Conversation]) -> None:
     """Room labels and network addresses must name one thing within a unit."""
     seen: dict[tuple[str, str], Conversation] = {}
     networks = {name.casefold(): key for key, name in PLATFORM_NAMES.items()}

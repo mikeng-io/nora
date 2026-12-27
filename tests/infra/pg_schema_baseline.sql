@@ -842,7 +842,7 @@ ADD CONSTRAINT room_pkey PRIMARY KEY (key);
 ADD CONSTRAINT room_portrait_pkey PRIMARY KEY (scope_id);
 ADD CONSTRAINT room_resource_fkey FOREIGN KEY (kind, key) REFERENCES public.resource(kind, key);
 ADD CONSTRAINT room_roster_pkey PRIMARY KEY (id);
-ADD CONSTRAINT room_space_fkey FOREIGN KEY (space_key, unit_key, platform) REFERENCES public.space(key, unit_key, platform);
+ADD CONSTRAINT room_space_fkey FOREIGN KEY (space_key, unit_key, platform) REFERENCES public.space(key, unit_key, platform) ON UPDATE CASCADE;
 ADD CONSTRAINT room_unit_fkey FOREIGN KEY (unit_key) REFERENCES public.unit(key);
 ADD CONSTRAINT room_unit_label_key UNIQUE (unit_key, label);
 ADD CONSTRAINT row_history_pkey PRIMARY KEY (id);

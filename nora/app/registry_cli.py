@@ -63,7 +63,8 @@ async def _sources(
     try:
         policy = load_policy(cfg.policy_file, channels=directory, discovery=discovery)
     except PolicyError as exc:
-        raise RegistryRefusedError(f"policy error: {exc}") from exc
+        # The reason itself names rooms and people.
+        raise RegistryRefusedError("policy.toml is not valid, so Nora would refuse it too") from exc
     return policy, observed, directory
 
 
@@ -80,6 +81,9 @@ async def run_import(cfg: Config, url: str, *, apply: bool) -> int:
         return 1
     finally:
         await engine.dispose()
+    if any(entry.ignore or entry.ambient_channels for entry in policy.conversations):
+        print("the names under `ignore` and `ambient` keep the ids of today's channels: "
+              "one that is called so later is not among them")
     if not written:
         print("the database holds the file's registry already; nothing written")
     else:

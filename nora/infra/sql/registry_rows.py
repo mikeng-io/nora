@@ -45,6 +45,15 @@ from nora.infra.sql.schema_registry import (
 _TABLES = (RESOURCE, UNIT, SPACE, ROOM, PLATFORM_ADDRESS, TOOL_PERMIT)
 #: What a change may take away; everything else is retired.
 _REMOVED = (PLATFORM_ADDRESS, TOOL_PERMIT)
+#: Of what a unique index allows one: the column, what it holds then (None: anything), what it holds
+#: once given up, and the columns that say among which rows.
+_ONLY_ONE: dict[str, tuple[tuple[str, object, object, tuple[str, ...]], ...]] = {
+    "unit": (("is_primary", True, False, ()),),
+    "room": (("is_home", True, False, ("unit_key",)), ("is_voice", True, False, ("space_key",)),
+             ("label", None, None, ("unit_key",))),
+    "platform_address": (("is_main", True, False, ("room_key",)),
+                         ("use", "music", "excluded", ("space_key",))),
+}
 #: The kinds that statements, memberships and nicknames still call otherwise.
 _KINDS = {"workspace": "instance", "group_room": "room"}
 
@@ -72,13 +81,15 @@ class SqlRegistryRecord:
             yield conn
 
     @asynccontextmanager
-    async def changing(self) -> AsyncIterator[SqlRegistryTransaction]:
+    async def changing(self, *, keep: bool = True) -> AsyncIterator[SqlRegistryTransaction]:
         """One change at a time, and none of a statement or a membership meanwhile."""
         try:
-            async with self._engine.begin() as conn:
+            async with self._engine.connect() as conn, conn.begin() as change:
                 await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
                     sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0))))
                 yield SqlRegistryTransaction(conn, await _rows(conn), await _named(conn))
+                if not keep:
+                    await change.rollback()
         except IntegrityError as exc:
             rule = getattr(getattr(exc.orig, "__cause__", None), "constraint_name", None)
             raise RegistryRefusedError(
@@ -98,6 +109,11 @@ class SqlRegistryTransaction:
             operation_id=operation.operation_id, kind=operation.kind, state=operation.state.value,
             steps=dict(operation.steps), snapshot=dict(operation.snapshot),
             outcome=operation.outcome, detail=operation.detail, actor=operation.actor))
+        for table in _TABLES:
+            old, new = before[table.name], after[table.name]
+            for key in old.keys() & new.keys():
+                if given := _given_up(table.name, old[key], new[key]):
+                    await self._conn.execute(sa.update(table).where(*_is(table, key)).values(given))
         touched: set[tuple[str, str]] = set()
         for table in _TABLES:
             old, new = before[table.name], after[table.name]
@@ -111,11 +127,9 @@ class SqlRegistryTransaction:
             for key in gone:
                 await self._conn.execute(sa.delete(table).where(*_is(table, key)))
             marked = {"operation_id": operation.operation_id} if "operation_id" in table.c else {}
-            # What gives up being the home, voice or main one goes before what becomes it.
-            for key in sorted(changed, key=lambda one: _marks(new.get(one, {}))):
-                if key in old and key in new:
-                    await self._conn.execute(sa.update(table).where(*_is(table, key)).values(
-                        **new[key], **marked))
+            for key in old.keys() & new.keys() & set(changed):
+                await self._conn.execute(sa.update(table).where(*_is(table, key)).values(
+                    **new[key], **marked))
             if added := [{**new[key], **marked} for key in sorted(new.keys() - old.keys())]:
                 await self._conn.execute(sa.insert(table), added)
         await self._conn.execute(
@@ -129,8 +143,12 @@ def _is(table: sa.Table, key: tuple[str, ...]) -> list[sa.ColumnElement[bool]]:
     return [column == value for column, value in zip(table.primary_key, key, strict=True)]
 
 
-def _marks(row: dict[str, object]) -> int:
-    return sum(row.get(mark) is True for mark in ("is_home", "is_voice", "is_main"))
+def _given_up(table: str, old: dict[str, object], new: dict[str, object]) -> dict[str, object]:
+    # Also what it takes along to where another may have it. All of it is laid down before anything
+    # is written, so no order of the writes can refuse a move.
+    return {column: empty for column, held, empty, scope in _ONLY_ONE.get(table, ())
+            if old[column] is not None and held in (None, old[column])
+            and any(old[name] != new[name] for name in (column, *scope))}
 
 
 def _owner(table: str, row: dict[str, object]) -> tuple[str, str]:

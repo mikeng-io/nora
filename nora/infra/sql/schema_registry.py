@@ -100,9 +100,10 @@ ROOM = sa.Table(
     sa.Column("is_voice", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Column("note", sa.Text),
     _is_resource("room"),
+    # A server takes its rooms with it into another unit.
     sa.ForeignKeyConstraint(
         ["space_key", "unit_key", "platform"], ["space.key", "space.unit_key", "space.platform"],
-        name="room_space_fkey"),
+        name="room_space_fkey", onupdate="CASCADE"),
     sa.UniqueConstraint("key", "platform", name="room_key_platform_key"),
     sa.UniqueConstraint("unit_key", "label", name="room_unit_label_key"),
     sa.CheckConstraint("btrim(label) <> ''", name="ck_room_label"),

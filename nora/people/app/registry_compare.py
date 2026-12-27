@@ -50,13 +50,11 @@ def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, obje
     registry = policy.registry
     answers: dict[str, object] = {}
     for held, room in registry.described():
-        if held.address.kind is ResourceKind.DIRECT_ROOM:
-            continue  # made of statements, which no row holds
         where = _called(held.address)
         answers[f"{where} parent"] = held.parent
         answers[f"{where} retired"] = held.retired
         if room is not None:
-            answers |= {f"{where} {setting}": getattr(room, setting) for setting in _SETTINGS}
+            answers |= {f"{where} {setting}": getattr(room, setting) for setting in SETTINGS}
     units = {address.key for held in registry.registered()
              if (address := held.address).kind is ResourceKind.UNIT}
     servers = {(platform, guild) for platform, guild, _ in registry.spaces()}
@@ -83,15 +81,17 @@ def _answers(policy: Policy, ids: Collection[tuple[str, str]]) -> dict[str, obje
         answers[f"id {platform} {cid} shows herself"] = policy.shows_self_in(platform, cid)
     return answers | {
         "primary unit": registry.primary_unit(), "direct tools": registry.direct_tools,
+        "servers": registry.spaces(), "unlisted servers": registry.unlisted_spaces,
         "units of rooms": registry.unit_workspaces(), "instance": registry.workspaces(),
     }
 
 
-#: What a room or a server carries but whom the file lists, which statements say; a music channel,
-#: which is its server's; and the channels a server selects, whose effect every channel shows.
-_SETTINGS = (
-    "platform", "ids", "primary_id", "unit", "label", "tools", "location", "ambient", "absorbed",
-    "home_room", "proactive", "description", "voice", "guild", "discovered", "channel_name",
+#: Everything of a room or a server that is read outside the registry (a test holds it to that).
+#: Whom it lists comes from the same statements on both sides, so it says that they arrive.
+SETTINGS = (
+    "platform", "ids", "primary_id", "persons", "unit", "label", "tools", "location", "ambient",
+    "absorbed", "home_room", "proactive", "description", "voice", "guild", "discovered",
+    "channel_name",
 )
 
 

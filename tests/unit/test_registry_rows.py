@@ -1,10 +1,13 @@
 """The registry's rows say what the file says, and what they cannot say is refused."""
 
-from dataclasses import replace
+import re
+from dataclasses import fields, replace
+from pathlib import Path
 
 import pytest
 
 from nora.domain.access_contract import Action, Identity, Question, ResourceKind, evaluate
+from nora.domain.admitted_senders import AdmittedSenders
 from nora.domain.registry_rows import (
     AddressRow,
     NamedResource,
@@ -15,15 +18,19 @@ from nora.domain.registry_rows import (
     SpaceRow,
     UnitRow,
 )
+from nora.domain.resource_registry import Conversation
 from nora.people.app.registry_change import refusals
+from nora.people.app.registry_compare import SETTINGS
 from nora.people.app.registry_from_file import rows_from_policy
 from nora.people.app.registry_policy import policy_from_rows
+from nora.platform.bridge.projection import _semantic
 from tests.unit.registry_shape import (
     BENCH,
     BOTS,
     CLUB,
     DESK,
     LAB,
+    MUSIC,
     OBSERVED,
     PEOPLE,
     POLICY,
@@ -49,6 +56,46 @@ def rows(file):
     return rows_from_policy(file, OBSERVED)
 
 
+#: What a `Conversation` holds only for the registry to answer from: a room of the file names its
+#: server's music channel, and a server's choices are names in the file and ids in the rows.
+FOR_THE_REGISTRY = {
+    "music_channel": None, "ignore": frozenset(), "ambient_channels": frozenset(),
+    "ignored_ids": frozenset(), "ambient_ids": frozenset(),
+}
+
+
+def answered(room):
+    return replace(room, **FOR_THE_REGISTRY)
+
+
+def test_the_comparison_looks_at_every_field_that_anybody_reads():
+    known = {field.name for field in fields(Conversation)}
+    assert known - set(SETTINGS) == set(FOR_THE_REGISTRY)
+    nora = Path(__file__).resolve().parents[2] / "nora"
+    own = {"policy.py", "domain/resource_registry.py", "people/app/registry_from_file.py",
+           "app/registry_cli.py"}
+    reads = re.compile(rf"\b\w+\.({'|'.join(FOR_THE_REGISTRY)})\b(?!\()")
+    assert [
+        (path.relative_to(nora).as_posix(), found.group())
+        for path in nora.rglob("*.py") if path.relative_to(nora).as_posix() not in own
+        for found in reads.finditer(path.read_text())] == []
+
+
+@pytest.mark.parametrize("platform", ["signal", "discord", "telegram", "whatsapp"])
+def test_a_bridge_is_told_the_same_from_the_rows(file, rows, example_config, platform):
+    def told(policy):
+        senders = AdmittedSenders(
+            rooms={room.primary_id: tuple(sorted(room.persons or ("*",)))
+                   for room in policy.rooms()}, direct=("ada",))
+        return _semantic(
+            cfg=example_config, policy=policy, senders=senders, platform=platform,
+            account_key="own", self_aliases=frozenset(), ack_emoji="")
+
+    assert told(built(rows, file)) == told(file)
+    assert told(file)["music_channels"] == ({CLUB: MUSIC} if platform == "discord" else {})
+    assert told(file)["rooms"]
+
+
 def edited(rows, table, key, **changes):
     """The rows with one of a table's changed."""
     def named(row):
@@ -62,12 +109,10 @@ def test_the_policy_built_from_the_rows_answers_as_the_file(file, rows):
     policy = built(rows, file)
 
     def rooms(source):
-        # Which room of a server names its music channel is no fact of the rows, and a server's
-        # own selections are names in the one and ids in the other.
-        return {(room.platform, room.primary_id): replace(room, music_channel=None)
-                for room in source.rooms()}
+        return {(room.platform, room.primary_id or room.guild): answered(room)
+                for room in (*source.rooms(), *source.conversations)}
 
-    assert len(rooms(file)) == 10 + 29
+    assert len(rooms(file)) == 2 + 10 + 29
     assert rooms(policy) == rooms(file)
     assert set(policy.registry.registered()) == set(file.registry.registered())
     assert policy.statements == file.statements
@@ -238,6 +283,26 @@ def test_an_excluded_channel_stays_out_when_it_is_renamed(file, rows):
     assert policy.conversation("discord", f"{CLUB}/{TOPIC}") is not None
 
 
+def test_a_removed_room_does_not_come_back_with_what_its_server_has(file, rows):
+    desk, topic = ("discord", f"{CLUB}/{DESK}"), ("discord", f"{CLUB}/{TOPIC}")
+    assert built(rows, file).conversation(*desk) is not None
+
+    policy = built(edited(rows, "rooms", DESK_KEY, state="retired"), file)
+    assert policy.conversation(*desk) is None
+    assert not policy.is_allowed(platform="discord", conversation_id=desk[1], person_id="ada")
+    # A channel nobody set anything on goes and comes with its server's listing.
+    policy = built(edited(rows, "rooms", f"{CLUB_KEY}/{TOPIC}", state="retired"), file)
+    assert policy.conversation(*topic) is not None
+
+
+def test_the_file_goes_on_choosing_channels_by_name_alone(tmp_path):
+    file = file_policy(tmp_path, POLICY.replace('"Topic 3"', f'"{TOPIC}"').replace(
+        '"log"]', f'"log", "{DESK}", "100000000000001004"]'))
+
+    assert not file.conversation("discord", f"{CLUB}/{TOPIC}").ambient
+    assert file.conversation("discord", f"{CLUB}/100000000000001004") is not None
+
+
 def test_no_rows_admit_nobody(file):
     policy = policy_from_rows(RegistryRows(), file.statements)
     assert policy.rooms() == () and policy.registry.primary_unit() is None
@@ -254,8 +319,12 @@ SMALL = RegistryRows(
 
 @pytest.mark.parametrize(("rows", "reason"), [
     (replace(SMALL, instance=None), "no instance"),
-    (replace(SMALL, rooms=frozenset({replace(CHANNEL, label=" server ")})), "duplicate room names"),
-    (replace(SMALL, rooms=frozenset({replace(CHANNEL, label="signal")})), "reserved network name"),
+    (replace(SMALL, rooms=frozenset({replace(CHANNEL, label=" server ")})),
+     "room discord/1/2 and space discord/1: one name in unit u"),
+    (replace(SMALL, rooms=frozenset({replace(CHANNEL, label="signal")})),
+     "room discord/1/2: it is called as a network is"),
+    (replace(SMALL, rooms=frozenset({replace(CHANNEL, unit_key="v")}),
+             units=frozenset({UNIT, UnitRow("v")})), "its server is in another unit"),
     (replace(SMALL, addresses=frozenset()), "one main id and has 0"),
     (replace(SMALL, addresses=frozenset({replace(CHANNEL_ID, native_id="1/3")})),
      "its key is not of its main id"),
@@ -267,7 +336,26 @@ SMALL = RegistryRows(
 ])
 def test_a_change_is_refused_for_what_no_constraint_sees(rows, reason):
     assert refusals(SMALL) == []
-    assert any(reason in line for line in refusals(rows))
+    found = refusals(rows)
+    assert any(reason in line for line in found)
+    assert not any(name in line for line in found for name in ("Server", "Talk"))
+
+
+def test_two_channels_of_one_name_need_a_label_once_something_is_set_on_them():
+    twin = RoomRow("discord/1/3", "u", "discord", "discord/1")
+    first = replace(twin, key="discord/1/2")
+    ids = frozenset({
+        replace(CHANNEL_ID, name="Plans"),
+        AddressRow("discord", "1/3", "room", room_key="discord/1/3", is_main=True, name=" plans")})
+
+    def of(*rooms):
+        return refusals(replace(SMALL, rooms=frozenset(rooms), addresses=ids))
+
+    # Untouched ones are told apart by the registry, and so is one beside a room that is set.
+    assert of(first, twin) == [] and of(replace(first, location=True), twin) == []
+    assert of(replace(first, location=True), replace(twin, proactive=True)) == [
+        "room discord/1/2 and room discord/1/3: one name in unit u"]
+    assert of(replace(first, location=True), replace(twin, proactive=True, label="Old")) == []
 
 
 def test_what_names_a_resource_keeps_it_registered():
