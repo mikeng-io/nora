@@ -583,7 +583,8 @@ class SkippedTime:
     def __enter__(self) -> SkippedTime:
         self._loop: Any = asyncio.get_running_loop()
         self._selector: Any = self._loop._selector
-        self.start = self.t = float(int(self._loop.time()) + 1)
+        # From zero: beside the machine's uptime, 0.05 s can round to a little less.
+        self.t = 0.0
         self._loop.time, self._loop._selector = lambda: self.t, self
         return self
 
@@ -593,7 +594,7 @@ class SkippedTime:
 
     @property
     def passed(self) -> float:
-        return round(self.t - self.start, 6)
+        return round(self.t, 6)
 
     def select(self, timeout: float | None = None) -> Any:
         events = self._selector.select(60 if timeout is None else 0)
@@ -601,7 +602,7 @@ class SkippedTime:
         if not events and timeout:
             outside = self._selector.get_map().keys() - {self._loop._ssock.fileno()}
             assert not outside, "time cannot be skipped while a socket is open"
-            self.t += timeout
+            self.t += timeout + 1e-9  # a timer is never early
         return events
 
     def __getattr__(self, name: str) -> Any:
