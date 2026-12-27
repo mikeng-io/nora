@@ -222,14 +222,12 @@ const reference = createRoute({ getParentRoute: () => frame, path: "/api", stati
 /** The control panel: its first page, and each other one below that. */
 const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
 const panel = createRoute({ ...ofPanel, path: "/panel", component: () => <PanelPage page="overview" /> });
-const panelPage = createRoute({
-  ...ofPanel,
-  path: "/panel/$page",
-  component: function Panel() {
-    const { page } = panelPage.useParams();
-    return <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} />;
-  },
-});
+/** What of a page is shown stands in its address as words, whatever they look like. */
+const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(Object.entries(s).filter(([k]) => k !== "talk").map(([k, v]) => [k, v === undefined || v === "" || typeof v === "object" ? undefined : String(v)])) } as const;
+const PageOfPanel = ({ page, item }: { page: string; item?: string }) => <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} item={item} />;
+const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", component: () => <PageOfPanel {...panelPage.useParams()} /> });
+/** One thing of a page, such as a connection or something she did. */
+const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", component: () => <PageOfPanel {...panelItem.useParams()} /> });
 const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
@@ -246,7 +244,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, status, other]),
 ]);
 
 export const router = createRouter({

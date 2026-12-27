@@ -1,62 +1,69 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search } from "lucide-react";
+import { useDeferredValue } from "react";
+import { Button } from "@portal/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
 import { Switch } from "@portal/ui/switch";
 import { Unserved, type Schemas } from "../api/client";
-import { panel, type Declared, type Setting, type Value } from "../api/panel";
+import { panel, type Setting } from "../api/panel";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
-import { language, parts, t } from "../i18n";
+import { parts, t } from "../i18n";
 import { withProof } from "../shell/proof";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
-import { counted, Facts, Head } from "./parts";
+import { Facts, Head } from "./parts";
 import type { useSetup } from "./pages";
-import { p } from "./words";
+import { declared, SettingRow } from "./Setting";
+import { useView } from "./view";
+import { p, pn } from "./words";
 
 type Setup = Schemas["SetupItem"];
-const AREAS = ["thinks", "does", "speaks", "keeps"] as const;
-export const declared = (setting: Setting): Declared => setting.words[language.get()];
-/** A value as its declaration calls it. */
-export function valued(value: Value, { choices, unit }: Declared): string {
-  if (typeof value === "boolean") return p(value ? "set.on" : "set.off");
-  if (typeof value === "number") return unit ? `${counted(value)} ${unit}` : counted(value);
-  return choices?.[value] ?? value;
+/** Whether a setting is meant by some words: by what it is called, what it does, what may be chosen there, or its name in the declaration. */
+export function meant(setting: Setting, words: string): boolean {
+  const { name, about, choices = {} } = declared(setting), all = [name, about, setting.id, p(`area.${setting.area}`), ...Object.values(choices)].join(" ").toLowerCase();
+  return words.toLowerCase().split(/\s+/).every((word) => all.includes(word));
 }
 
-/** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares, and the feature that is switched here. */
-export function Behaviour({ told: { setup, error } }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error"> }) {
-  const read = useQuery(panel.settings), unserved = read.error instanceof Unserved;
+/** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. */
+export function Behaviour({ told: { setup, error }, item }: { told: Pick<ReturnType<typeof useSetup>, "setup" | "error">; item?: string | undefined }) {
+  const read = useQuery(panel.settings), unserved = read.error instanceof Unserved, [{ find = "" }, show] = useView<"find">(), sought = useDeferredValue(find.trim());
+  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length;
+  const area = (of: Setting["area"]) => {
+    const some = found.filter((s) => s.area === of);
+    return some.length > 0 && <section><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={s.id === item} />)}</ul></section>;
+  };
   return (
     <>
       <Head title={p("page.behaviour")} lede={p("lede.behaviour")} />
-      <div className="cp-halves">
-        {(!setup || setup.features.length > 0) && <section><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>}
-        {unserved && setup && setup.models.length > 0 && <section><h2>{t("manage.nora.models")}</h2><Facts all={setup.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name])} /></section>}
-        {!read.error && !read.data && <Held read={read} what={p("read.settings")} many={6}>{() => null}</Held>}
-        {read.data?.payload && AREAS.map((area) => {
-          const all = read.data.payload!.items.filter((s) => s.area === area);
-          return all.length > 0 && <section key={area}><h2>{p(`area.${area}`)}</h2><ul className="cp-sets">{all.map((s) => <Told key={s.id} setting={s} />)}</ul></section>;
-        })}
-        {read.data?.payload && <section><h2>{p("area.doctrine")}</h2><Facts all={(["character", "law", "practice"] as const).map((layer) => [p(`doctrine.${layer}`), p("doctrine.version", { version: read.data.payload!.doctrine[layer] })])} /></section>}
+      {all.length > 0 && (
+        <div className="cp-find">
+          <InputGroup>
+            <InputGroupAddon><Search className="i" aria-hidden="true" /></InputGroupAddon>
+            <InputGroupInput type="search" aria-label={p("find.setting")} placeholder={p("find.setting")} maxLength={64} value={find} onChange={(e) => show({ find: e.target.value || undefined })} />
+          </InputGroup>
+          <span className="small soft" role="status">{sought && pn("find.found", found.length)}</span>
+        </div>
+      )}
+      {waits > 0 && !sought && <p className="note" role="status"><span><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</span></p>}
+      {all.length > 0 && !found.length && <div className="cp-empty"><p>{p("find.none")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
+      {/* Each part keeps its side, for what is asked in one would else push the next to the other. */}
+      <div className="cp-sides">
+        <div>
+          {!sought && (!setup || setup.features.length > 0) && <section><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>}
+          {unserved && setup && setup.models.length > 0 && <section><h2>{t("manage.nora.models")}</h2><Facts all={setup.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name])} /></section>}
+          {!read.error && !read.data && <Held read={read} what={p("read.settings")} many={6}>{() => null}</Held>}
+          {area("thinks")}{area("does")}
+        </div>
+        <div>
+          {area("speaks")}{area("keeps")}
+          {!sought && read.data?.payload && <section><h2>{p("area.doctrine")}</h2><Facts all={(["character", "law", "practice"] as const).map((layer) => [p(`doctrine.${layer}`), p("doctrine.version", { version: read.data.payload!.doctrine[layer] })])} /></section>}
+        </div>
       </div>
       {!setup && <ReadNotice error={error} what={t("read.setup")} />}
       <ReadNotice error={read.error} what={p("read.settings")} shownAt={read.data && read.dataUpdatedAt} />
-      <p className="infile small soft">{p("set.toRead")}</p>
     </>
-  );
-}
-
-function Told({ setting }: { setting: Setting }) {
-  const words = declared(setting), { value, standard, runs, changed } = setting;
-  return (
-    <li>
-      <span><b>{words.name}</b><span className="small soft">{words.about}</span></span>
-      <span>
-        <strong>{valued(value, words)}</strong>
-        <span className="small soft">{standard || !changed ? p("set.default") : changed.by ? p("set.by", { when: clock(changed.at), name: changed.by.name }) : p("set.at", { when: clock(changed.at) })}</span>
-      </span>
-      {runs !== null && <span className="small cp-later">{p("set.runs", { now: valued(runs, words), next: valued(value, words) })}</span>}
-    </li>
   );
 }
 

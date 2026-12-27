@@ -93,12 +93,24 @@
 /* behaviour, and what else is read in two halves */
 .cp-halves { columns: 2 400px; column-gap: 64px; }
 .cp-halves > section { break-inside: avoid; padding-bottom: 40px; }
-.cp-halves .kept { margin-top: 6px; padding: 12px 0; border-block: 1px solid var(--p6); }
+.cp-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 64px; } .cp-sides section { padding-bottom: 40px; }
+:is(.cp-halves, .cp-sides) .kept { margin-top: 6px; padding: 12px 0; border-block: 1px solid var(--p6); }
 .cp-sets { margin-top: 6px; border-top: 1px solid var(--p6); }
-.cp-sets li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; padding: 12px 0; border-bottom: 1px solid var(--p6); }
-.cp-sets li > span { display: grid; align-content: start; line-height: 1.45; } .cp-sets b { font-weight: 550; } .cp-sets strong { font-weight: 550; }
-.cp-sets li > span:nth-child(2) { text-align: right; max-width: 220px; font-variant-numeric: tabular-nums; }
-.cp-sets .cp-later { grid-column: 1 / -1; justify-self: start; padding: 4px 12px; border-radius: 10px; background: var(--p4); }
+.cp-sets > li { border-bottom: 1px solid var(--p6); scroll-margin: 96px; } .cp-sets > li[data-sought] { box-shadow: -14px 0 0 -11px var(--copper); }
+.cp-sets form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 24px; padding: 14px 0; }
+.cp-sets b, .cp-sets strong { font-weight: 550; }
+.cp-does { display: grid; align-content: start; line-height: 1.45; }
+.cp-holds { display: grid; justify-items: end; align-content: start; gap: 4px; max-width: 280px; text-align: right; font-variant-numeric: tabular-nums; }
+.cp-holds > [data-slot=button] { height: auto; padding: 0; } .cp-holds > [role=status]:empty { position: absolute; }
+.cp-later { grid-column: 1 / -1; justify-self: start; padding: 5px 12px; border-radius: 10px; background: var(--p4); }
+.cp-count { width: auto; } .cp-count input { flex: 0 1 auto; width: auto; text-align: right; font-variant-numeric: tabular-nums; }
+.cp-text, .cp-seek { width: 240px; }
+/* What was chosen and does not count yet, with what follows from it. */
+.cp-ask { grid-column: 1 / -1; display: grid; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--copper-w); font-size: 14px; }
+.cp-ask > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.cp-ask .cp-go { font-size: inherit; }
+.cp-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; } .cp-find > [data-slot=input-group] { width: min(100%, 360px); }
+.cp-empty { display: grid; justify-items: start; gap: 12px; padding: 24px 0 40px; }
 
 /* activity */
 .cp-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
@@ -149,6 +161,7 @@
   .cp-dash > [data-size-of="3"] { grid-column: span 6; } .cp-dash > :is([data-size-of="4"], [data-size-of="8"]) { grid-column: 1 / -1; }
   .cp-dash > [data-size-of="4"]:not(:last-child) { grid-column: span 6; } .cp-used > [data-size-of="4"]:nth-child(-n + 3) { grid-column: span 4; } .cp-used > [data-size-of="4"]:nth-child(5) { grid-column: 1 / -1; }
 }
+@container (max-width: 860px) { .cp-sides { grid-template-columns: minmax(0, 1fr); } }
 @container (max-width: 620px) {
   .cp-dash > :is([data-size-of="3"], [data-size-of="4"], [data-size-of="8"]):nth-child(n) { grid-column: 1 / -1; } .cp-dash { gap: 14px; }
   .cp-sheet :is([data-slot=table], [data-slot=table-body]) { display: block; } .cp-sheet [data-slot=table-header] { display: none; }
@@ -157,7 +170,7 @@
   .cp-sheet [data-slot=table-body] [data-slot=table-head] { padding-bottom: 2px; }
   .cp-sheet [data-slot=table-cell]:empty { display: none; } .cp-sheet [data-name]::before { content: attr(data-name); font-size: 13px; color: var(--soft); }
   .cp-one .told { padding-left: 0; }
-  .cp-sets li { grid-template-columns: minmax(0, 1fr); } .cp-sets li > span:nth-child(2) { text-align: left; max-width: none; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+  .cp-sets form { grid-template-columns: minmax(0, 1fr); } .cp-holds { justify-items: start; max-width: none; text-align: left; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
   .cp-needs li { flex-wrap: wrap; } .cp-needs li > span { flex: 1 1 calc(100% - 60px); }
   .cp-filters > * { flex: 1 1 calc(50% - 8px); }
 }

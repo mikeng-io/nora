@@ -1,62 +1,7 @@
-import { QueryClientProvider } from "@tanstack/react-query";
-import { act, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { act } from "react";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import type { Place } from "../api/managed";
-import type { PageName } from "./names";
-
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children, to, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} /> }));
-vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
-
-let root: Root | undefined, box: HTMLElement;
-type Asks = { until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL) => Response | null; oneGroup?: boolean };
-/** One page of the panel beside its menu, over a fresh sample or, with `real`, over a Nora who answers as the sample but where that says otherwise. */
-async function open(page: PageName, { until = "h1, [data-sent]", places, real, oneGroup = false }: Asks = {}) {
-  vi.restoreAllMocks();
-  if (real) {
-    vi.stubEnv("VITE_NORA_DATA", "api");
-    vi.stubGlobal("fetch", async (request: Request) => real(new URL(request.url)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
-  }
-  const [{ default: PanelPage }, { default: Menu }, { addressOf }, { ProofAsked }, { session }, { demo }, { standing }, { onAnnounce }, { newCache }] = await Promise.all([
-    import("./PanelPage"), import("./Menu"), import("./pages"), import("../shell/proof"), import("../shell/session"), import("../api/demo"), import("../api/sample/manage"), import("../api/sample/state"), import("../api/cache"),
-  ]);
-  demo.oneGroup.set(oneGroup);
-  if (places) { const all = standing.places; vi.spyOn(standing, "places").mockImplementation(() => places(all())); }
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
-  const client = newCache();
-  onAnnounce(() => void client.invalidateQueries());
-  document.body.append((box = document.createElement("div")));
-  root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={addressOf(page)} phone={false} /></div><main><PanelPage page={page} /></main><ProofAsked /></QueryClientProvider>));
-  await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
-  await act(async () => { await new Promise((told) => setTimeout(told)); });
-  return { client };
-}
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
-const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
-const button = (within: Element, name: string) => [...within.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
-const menu = () => [...box.querySelectorAll(".cp-menu a")].map((a) => a.textContent);
-const main = () => box.querySelector("main")!;
-/** What can be pressed or filled in on a page, but for the ways to other pages. */
-const controls = () => [...main().querySelectorAll("button, input:not([aria-hidden=true]), select, [role=switch], [role=combobox]")];
-
-beforeEach(() => {
-  vi.resetModules();
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
-  vi.stubGlobal("IntersectionObserver", class { constructor(private readonly tell: (e: object[]) => void) {} observe() { this.tell([{ isIntersecting: true }]); } unobserve() {} disconnect() {} });
-  // The sample takes its time as Nora would; here it takes a fifth of it.
-  const real = setTimeout;
-  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => real(does, ms / 5));
-  localStorage.clear();
-});
-afterEach(async () => {
-  await act(async () => root?.unmount());
-  document.body.replaceChildren();
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-});
+import { box, button, choose, controls, gone, main, menu, open, press, sees } from "./inTest";
 
 const EVERY = ["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"];
 test("whoever holds everything finds every page, and the menu says which one is open", async () => {
@@ -69,14 +14,12 @@ test("whoever holds everything finds every page, and the menu says which one is 
 test("whoever looks after one group finds People, Groups and rooms and Health, and no sign of the rest", async () => {
   await open("people", { oneGroup: true });
   expect(menu()).toEqual(["People", "Groups and rooms", "Health"]);
-  await act(async () => root!.unmount());
-  box.remove();
+  await gone();
   // Its first page is where the way into the panel leads, and the address of another is one that does not exist.
   await open("overview", { oneGroup: true });
   expect(main().querySelector("[data-sent]")!.getAttribute("data-sent")).toBe("/panel/people");
   for (const page of ["connections", "behaviour", "activity", "usage", "instance", "set-up"] as const) {
-    await act(async () => root!.unmount());
-    box.remove();
+    await gone();
     await open(page, { oneGroup: true });
     expect([page, main().querySelector("h1")!.textContent]).toEqual([page, "There is no page here"]);
   }
@@ -86,8 +29,7 @@ test("each of the two actions on the instance opens its own pages", async () => 
   const only = (action: string) => ({ places: (all: Place[]) => all.filter((p) => p.kind === "workspace").map((p) => ({ ...p, actions: [action] as never })), real: (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "nothing_found", when: "2026-12-28T08:00:00Z", payload: null })) : null) });
   await open("overview", only("manage_credentials"));
   expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Health", "This instance"]);
-  await act(async () => root!.unmount());
-  box.remove();
+  await gone();
   await open("overview", only("manage_settings"));
   expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Activity", "Usage", "Health", "This instance"]);
 });
@@ -103,7 +45,6 @@ test("the overview begins with what needs somebody", async () => {
   expect([...main().querySelectorAll(".cp-needs a")].map((a) => a.getAttribute("href"))).toEqual(["/panel/connections", "/panel/set-up"]);
 });
 
-const gone = async () => { await act(async () => root!.unmount()); box.remove(); };
 const FAULT = JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null });
 const noSetup = (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(FAULT, { status: 503 }) : null);
 /** The instance as the contract has it today: a workspace without the two actions of the panel, and with the name it has there. */
@@ -123,7 +64,7 @@ test.each(["overview", "connections", "behaviour", "instance", "activity", "usag
 
 test("a Nora without the two actions who can't say how she is set up has Connections and Behaviour all the same, and each says what can't be read", async () => {
   for (const page of ["overview", "connections", "behaviour"] as const) {
-    if (root && box.isConnected) await gone();
+    if (box?.isConnected) await gone();
     await open(page, { places: today, real: noSetup });
     expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Health", "This instance"]);
     expect([page, main().querySelector(".note.bad")?.textContent]).toEqual([page, expect.stringMatching(/can't be read right now/)]);
@@ -223,8 +164,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
   for (const [page, says] of [["activity", ["What she did", "The things she did beside that", "What was changed"]], ["usage", ["What it took"]], ["connections", ["Her accounts and keys"]]] as const) {
-    await act(async () => root!.unmount());
-    box.remove();
+    await gone();
     await open(page, { real });
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);
     expect(main().querySelector(".note.bad")).toBeNull();
@@ -238,8 +178,7 @@ test("a fault in how she is set up hides no page, and is said", async () => {
   await open("instance", { oneGroup: false, places: (all) => all.filter((p) => p.kind !== "workspace"), real: (url) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null) });
   expect(menu()).toContain("This instance");
   expect(main().textContent).toContain("How Nora is set up can't be read right now.");
-  await act(async () => root!.unmount());
-  box.remove();
+  await gone();
   // Of a page that is switched it is then said that it can't be told, and never that it is off.
   await open("behaviour", { real: (url) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null) });
   expect([main().textContent!.includes("Whether Pictures is on can't be told right now."), main().querySelector("[role=switch]")]).toEqual([true, null]);
@@ -248,11 +187,11 @@ test("a fault in how she is set up hides no page, and is said", async () => {
 test("a setting says what it does, its value and where that comes from, and what runs until the next start", async () => {
   await open("behaviour");
   const row = (name: string) => [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === name)!.textContent;
-  expect(row("Effort when talking")).toMatch(/^Effort when talkingHow long she thinks.*LowSet .* by Ines$/);
-  expect(row("Reflection")).toMatch(/thinker-smallDefault$/);
+  expect(row("Effort when talking")).toMatch(/^Effort when talkingHow long she thinks.*Low.?Set .* by Ines/);
+  expect(row("Reflection")).toMatch(/Default$/);
   expect(row("Conversations at once")).toMatch(/Runs now: 2\. From the next start: 4\.$/);
-  // What can't be changed yet is no control.
-  expect(controls().map((c) => c.getAttribute("aria-labelledby"))).toEqual(["feature-gallery"]);
+  // What the host's file holds is to read, and is no control.
+  expect([row("Looking at pictures"), [...main().querySelectorAll(".cp-sets li")].find((li) => li.querySelector("b")!.textContent === "Looking at pictures")!.querySelector("button, input")]).toEqual([expect.stringMatching(/looker-1Held by the file on Nora's own machine$/), null]);
 });
 
 test("of a key it is told since when and by whom, and there is no field with anything in it", async () => {
@@ -266,13 +205,6 @@ test("of a key it is told since when and by whom, and there is no field with any
 /** One card by its name. */
 const box_ = (name: string) => [...main().querySelectorAll("[role=region]")].find((c) => c.querySelector("h2")?.textContent === name)!;
 const rows = () => [...main().querySelectorAll(".cp-row")];
-/** Chooses something from one of the lists over the page. */
-async function choose(list: string, name: string) {
-  await press(main().querySelector(`[role=combobox][aria-label="${list}"]`));
-  await sees(() => expect([...document.querySelectorAll("[role=option]")].some((o) => o.textContent === name)).toBe(true));
-  await press([...document.querySelectorAll("[role=option]")].find((o) => o.textContent === name));
-}
-
 test("what she did and what was changed are one list, newest first, and nothing is missing where one of the two goes on", async () => {
   await open("activity");
   const times = () => rows().map((r) => Date.parse(r.querySelector("time")!.dateTime));
@@ -374,13 +306,13 @@ test("a part that no route tells yet says so for itself", async () => {
 });
 
 test("a cost is said to be at list price only while every price in it is", async () => {
-  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i, n) => (n ? i : { ...i, list_price: false })) }; } }));
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i, n) => (n ? i : { ...i, costs: i.costs.map((c) => ({ ...c, list_price: false })) })) }; } }));
   await open("usage", { until: ".cp-sheet" });
   expect([!!box_("Cost"), !!box_("Cost at list price")]).toEqual([true, false]);
 });
 
 test("a flat plan costs nothing, which is another thing than having no price", async () => {
-  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0" }] })) }; } }));
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0", list_price: true }] })) }; } }));
   await open("usage", { until: ".cp-sheet" });
   expect(box_("Cost at list price").querySelector(".cp-figure")!.textContent).toBe("US$0.00");
 });

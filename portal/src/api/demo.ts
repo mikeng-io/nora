@@ -19,6 +19,8 @@ export const demo = {
   /** Whether that is one group alone and nothing of Nora herself. */
   oneGroup: store(false),
   copies: store(true),
+  /** Whether somebody else is first the next time that something is changed in the control panel. */
+  meanwhile: store(false),
   answers,
 };
 

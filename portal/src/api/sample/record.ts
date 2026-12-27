@@ -1,0 +1,24 @@
+// What people and processes changed on the sample's Nora, as her own record tells it. What is changed while the page is open is written here too.
+import type { Changed } from "../panel";
+import { ago, people } from "./common";
+
+const { you, theo } = people;
+export const GROUPS = { friends: { id: "place-friends", name: "Friends" }, books: { id: "place-books", name: "Book circle" } };
+
+const change = (id: string, hours: number, what: Changed["change"], subject: string, more: Partial<Changed> = {}): Changed =>
+  ({ id, what: "change", at: ago(hours), kind: "change", group: null, outcome: "done", by: you, process: null, change: what, subject, name: null, from: null, to: null, field: null, reason: null, ...more });
+let changes: Changed[] = [
+  change("c1", 4, "setting", "talking.effort", { from: "medium", to: "low" }),
+  change("c2", 26, "setting", "work.at_once", { from: "2", to: "4" }),
+  change("c3", 27, "manager_given", "person-theo", { name: "Theo", group: GROUPS.books }),
+  change("c4", 31, "version", "nora", { by: null, process: "release", from: "8.0.31", to: "8.1.0" }),
+  change("c5", 48, "feature", "gallery", { by: theo, from: "off", to: "on" }),
+  change("c6", 73, "room_added", "room-crag-lifts", { name: "#lifts", by: null, process: "roster", group: GROUPS.friends }),
+  change("c7", 24 * 9 + 1, "credential_replaced", "maps", { by: theo }),
+  change("c8", 24 * 9 + 2, "credential_replaced", "maps", { by: theo, outcome: "failed", reason: "turned_away" }),
+];
+export const changesMade = () => changes;
+
+let next = 0;
+/** Writes down what was just changed. */
+export const record = (what: Changed["change"], subject: string, more: Partial<Changed> = {}) => { changes = [change(`now-${++next}`, 0, what, subject, more), ...changes]; };

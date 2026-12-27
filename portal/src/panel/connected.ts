@@ -6,7 +6,7 @@ import type { useSetup } from "./pages";
 
 /** What how she is set up tells of a connection. Accounts and keys are not in it. */
 const fromSetup = ({ id, state, since, last_message_at }: Schemas["ConnectionItem"]): Connection =>
-  ({ id, kind: id === "life360" ? "provider" : "chat", name: id, account: null, state: state === "off" ? "not_set_up" : state, since, last_written_at: last_message_at, credential: null });
+  ({ id, kind: id === "life360" ? "positions" : "chat", name: id === "life360" ? "Life360" : id, way: "host", asks: [], account: null, bound: false, state: state === "off" ? "not_set_up" : state, since, last_written_at: last_message_at, credential: null, at_host: false, lacks: [], jobs: [], offers: [], revision: "" });
 
 /** Every connection by its own read, and until Nora has one those that how she is set up names, with `unserved` saying that the rest is missing. `may`: whether they are theirs to see. */
 export function useConnections({ setup, error: fault }: Pick<ReturnType<typeof useSetup>, "setup" | "error">, may = true) {

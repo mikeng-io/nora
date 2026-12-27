@@ -24,7 +24,7 @@ import { p } from "./words";
 import "./panel.css";
 
 /** One page of the control panel (docs/design/web/control-panel.md). `page` is undefined for an address that has none. One that is not for whoever asks is told no other way. */
-export default function PanelPage({ page }: { page: PageName | undefined }) {
+export default function PanelPage({ page, item }: { page: PageName | undefined; item?: string | undefined }) {
   const { managed, places, told, setup, steps, left, pages } = usePages(), of = calledOf(places);
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
@@ -35,7 +35,7 @@ export default function PanelPage({ page }: { page: PageName | undefined }) {
   const draws: Record<PageName, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" />, rooms: () => <ManagePage key="rooms" view="rooms" />,
-    connections: () => <Connections told={told} />, behaviour: () => <Behaviour told={told} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
+    connections: () => <Connections told={told} />, behaviour: () => <Behaviour told={told} item={item} />, activity: () => <ActivityPage places={places} />, usage: () => <UsagePage />,
     health: () => <Vitals title={p("page.health")} />, instance: () => (setup ? <Instance setup={setup} /> : <><Head title={p("page.instance")} lede={p("lede.instance")} /><Held read={told} what={t("read.setup")} many={4}>{() => null}</Held></>), "set-up": () => <SetUp steps={steps.data!.payload!.items} />,
   };
   return <Area name={page} of={of}>{draws[page]()}</Area>;

@@ -11,7 +11,7 @@ import { nameOf } from "../shell/people";
 import { Nothing, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
-import { declared, valued } from "./Behaviour";
+import { declared, valued } from "./Setting";
 import { nameOfWay } from "./Connections";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { p, pn } from "./words";
@@ -82,11 +82,11 @@ function called(row: Deed) {
 export const whoOf = ({ by, process }: Changed) => (by ? nameOf(by) : p(process ? `did.process.${process}` : "did.somebody"));
 
 /** A change by what was changed, called as its own page calls it. */
-export function ChangeLine({ of: { change, subject, group }, called: name = "Nora" }: { of: Changed; called?: string }) {
+export function ChangeLine({ of: { change, subject, group, name: said }, called: name = "Nora" }: { of: Changed; called?: string }) {
   const settings = useQuery({ ...panel.settings, enabled: change === "setting" }), one = settings.data?.payload?.items.find((s) => s.id === subject);
   if (change === "version") return <>{p("change.version")}</>;
   const way = change === "connected" || change === "disconnected" || change.startsWith("credential");
-  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfWay({ id: subject, kind: "chat" }) : subject;
+  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfWay({ id: subject, kind: "chat" }) : (said ?? subject);
   return <>{p(`change.${change}`, { what: what || name, where: group?.name ?? name })}</>;
 }
 /** From what to what, in the words of what was changed. */

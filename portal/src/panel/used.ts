@@ -10,7 +10,7 @@ export function spent(items: UsageItem[]): Spent {
   for (const { currency, amount } of items.flatMap((i) => i.costs)) cost.set(currency, (cost.get(currency) ?? 0) + Number(amount));
   return {
     calls, failed: sum("failed_calls"), untold, unpriced: sum("calls_without_price"), cost: [...cost].map(([currency, amount]) => ({ currency, amount })),
-    input: known ? sum("input_tokens") : null, cached: known ? sum("cached_tokens") : null, output: known ? sum("output_tokens") : null, listed: items.every((i) => i.list_price),
+    input: known ? sum("input_tokens") : null, cached: known ? sum("cached_tokens") : null, output: known ? sum("output_tokens") : null, listed: items.every((i) => i.costs.every((c) => c.list_price)),
   };
 }
 export const monthOf = (day: number) => dateOfDay(day).slice(0, 7);

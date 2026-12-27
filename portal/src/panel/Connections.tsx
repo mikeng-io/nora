@@ -15,7 +15,7 @@ const FOR: Record<string, [Word, LucideIcon]> = { models: ["ways.models", BrainC
 export const nameOfWay = ({ id, kind }: Pick<Connection, "id" | "kind">) => (FOR[id] ? p(FOR[id][0]) : kind === "chat" ? platformName(id) : id);
 
 /** Its own mark, or what stands for what it is for. */
-export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = FOR[id]?.[1] ?? Cable; return FOR[id] || kind === "provider" ? <Icon className="i" aria-hidden="true" /> : <Brand of={id} />; }
+export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = FOR[id]?.[1] ?? Cable; return FOR[id] || kind !== "chat" ? <Icon className="i" aria-hidden="true" /> : <Brand of={id} />; }
 
 /** Every account and provider she uses, and how each stands. One that was signed out is linked again here; the rest is to read. */
 export function Connections({ told }: { told: Parameters<typeof useConnections>[0] }) {
@@ -24,7 +24,7 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
     <>
       <Head title={p("page.connections")} lede={p("lede.connections")} />
       <Held read={read} what={p("read.connections")} many={6}>{({ items }) => (["chat", "provider"] as const).map((kind) => {
-        const all = items.filter((c) => c.kind === kind);
+        const all = items.filter((c) => (c.kind === "chat") === (kind === "chat"));
         return all.length > 0 && (
           <section className="blk" key={kind}>
             <h2>{p(`ways.${kind}`)}</h2>
@@ -47,7 +47,7 @@ function Way({ way, short }: { way: Connection; short: boolean }) {
   return (
     <li className="cp-way" data-state={state}>
       <span className="cp-who"><span className="tile"><MarkOf id={id} kind={kind} /></span><b>{nameOfWay(way)}</b></span>
-      {!short && <Told name={p("ways.account")}>{account ?? (kind === "provider" && !off ? (id === "life360" ? "Life360" : name) : null)}</Told>}
+      {!short && <Told name={p("ways.account")}>{account ?? (kind !== "chat" && !off ? (id === "life360" ? "Life360" : name) : null)}</Told>}
       {!short && <Told soft name={p("ways.key")}>{key ? (key.by ? p("ways.keyed", { when: clock(key.since), name: key.by.name }) : p("ways.keyedOnly", { when: clock(key.since) })) : off ? null : p("ways.byPhone")}</Told>}
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>
       {kind === "chat" && <Told soft name={p("ways.wrote")}>{last && age(last)}</Told>}
