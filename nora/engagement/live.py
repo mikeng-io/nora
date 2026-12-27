@@ -389,7 +389,10 @@ class LivePasses:
         lately = await looks.make("lately", "graph_search", {
             "person": call.person_id, "since": (now - timedelta(days=1)).date().isoformat(),
         }) if "graph_search" in looks.names else unmade()
-        about = ("What you found when you looked at their yesterday and today:\n"
-                 f"{lately.said[:_LATELY_CHARS]}")
+        found = lately.said
+        if len(found) > _LATELY_CHARS:
+            found = (f"{found[:_LATELY_CHARS]}\n(Cut here. There is more, which a search finds.)\n"
+                     "</graph_search>")
+        about = f"What you found when you looked at their yesterday and today:\n{found}"
         return Opening(call=call.pass_id, looks=tuple(looks.declared()),
                        instructions="\n\n".join((doctrine.text, about, context, last)))

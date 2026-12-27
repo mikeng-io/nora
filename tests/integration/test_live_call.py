@@ -83,7 +83,8 @@ async def test_a_call_opens_with_what_is_remembered_of_its_person_since_yesterda
     call, opening = await calls.open()
     _, _, lately = opening.instructions.partition(
         "What you found when you looked at their yesterday and today:")
-    assert SUPPER in lately
+    looked, closed, _ = lately.partition("</graph_search>")
+    assert closed and SUPPER in looked
     await calls.passes.end(call)
 
 
