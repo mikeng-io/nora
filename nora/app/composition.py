@@ -52,7 +52,7 @@ from nora.app.composition_platforms import (
     signal_link_delivery,
 )
 from nora.app.composition_proactive import build_proactive
-from nora.app.composition_recognition import room_picture_names, with_member_lists
+from nora.app.composition_recognition import close_lines, room_picture_names, with_member_lists
 from nora.app.composition_runtime import build_slots, tasks
 from nora.app.composition_social import expiry, inbox, poller, summons
 from nora.app.composition_stores import (
@@ -504,12 +504,12 @@ async def _compose_dependencies(
     tier = _models_lane.tier
     _models_source = source(client=client, route_model=route_model, tier=tier)
     models = _models_source.models
-    _browse_wiring = _computer_wire.browse(
+    browser = _computer_wire.browse(
         browser_manager=browser_manager, cfg=cfg, computer=computer,
         model_client_for=model_client_for, route_model=route_model,
-    )
-    browser = _browse_wiring.browser
-    lineage = _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage
+    ).browser
+    lineage = close_lines((quote_window, document_service), access, rosters, registry,
+        _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage)
     _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
                                   learned=_memory_wire.learned_skills(engine, access, lineage),
                                   answers=_runtime_tasks.model_answers)

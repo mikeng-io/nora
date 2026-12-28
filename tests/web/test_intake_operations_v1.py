@@ -52,6 +52,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import nobody_is_linked
 from tests.infra.test_item_registration import (
     _UNIT,
     _registration,
@@ -103,10 +104,16 @@ class _RevokeOnSecondAsk(FakeGrantStore):
 
 
 class _DirectRooms:
-    """The identity view's answer to who holds a direct room, and nothing else."""
+    """The identity view's answer to who holds a direct room, where each person has the one id and
+    nobody is linked."""
+
+    acquaintance_links = staticmethod(nobody_is_linked)
 
     async def direct_holder(self, platform: str, address: str) -> str | None:
         return DIRECT_ROOMS.get((platform, address))
+
+    async def identity_ids(self, person: str) -> tuple[str, ...]:
+        return (person,)
 
 
 class Interleave:

@@ -6,9 +6,11 @@ from __future__ import annotations
 import functools
 import importlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from nora.agent.clearance import closed_lines
 from nora.agent.face_names import tells_faces
 from nora.agent.room import Room
 from nora.domain.live import LiveSet
@@ -71,10 +73,25 @@ def names_in_rooms(cfg: Any, services: Any) -> Any:
 
 def with_member_lists(access: Any, rosters: Any, registry: Any) -> Any:
     """`rosters`, by which `access` now knows whether a chat may be told a name from a face."""
-    access.tells_faces = tells_faces(access, lambda platform, chat: Room(
-        platform=platform, conversation_id=chat, roster_source=rosters.get(platform),
-        access=access, self_ids=registry.self_aliases()))
+    access.tells_faces = tells_faces(access, _who_is_there(access, rosters, registry))
     return rosters
+
+
+def close_lines(
+    readers: Any, access: Any, rosters: Any, registry: Any, lineage: Any,
+) -> Any:
+    """`lineage`, by which `readers` of a room's recent lines now leave out what is closed to
+    somebody there."""
+    closed = closed_lines(access, lineage, _who_is_there(access, rosters, registry))
+    for reader in readers:
+        reader.closed = closed
+    return lineage
+
+
+def _who_is_there(access: Any, rosters: Any, registry: Any) -> Callable[[str, str], Room]:
+    return lambda platform, chat: Room(
+        platform=platform, conversation_id=chat, roster_source=rosters.get(platform),
+        access=access, self_ids=registry.self_aliases())
 
 
 def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:

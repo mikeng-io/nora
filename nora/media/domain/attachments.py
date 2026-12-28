@@ -150,6 +150,8 @@ class FileScope:
     rooms: frozenset[Room]
     direct_units: frozenset[str]
     owners: frozenset[str]
+    #: Messages of `rooms` that are closed to them, by graph id: said of them before they joined.
+    closed: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

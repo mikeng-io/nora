@@ -3,12 +3,14 @@ ingest writes through, and each member's own direct room. Every picture is gener
 
 from __future__ import annotations
 
+import functools
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 import sqlalchemy as sa
 
+from nora.agent.lineage import records_closed_to
 from nora.app.blobs_api import _files_blobs
 from nora.conversation import LineFileReads, line_files_blob_route
 from nora.domain.managed import CheckResult, Verdict, check_denied
@@ -44,6 +46,7 @@ def _policy(policy: Policy) -> Policy:
 class RoomsWorld(GalleryWorld):
     def __init__(self, world: Any) -> None:
         super().__init__(world)
+        wire.tell_acquaintances(self.engine, self.access)
         holders = {room: person for person, room in DIRECT.items()}
 
         async def owner(platform: str, address: str) -> str | None:
@@ -61,6 +64,7 @@ class RoomsWorld(GalleryWorld):
             screen=lambda text: "refused" if "unsayable" in text else None, blobs=self.blobs)
         self.rooms = media_wire.room_authority(
             rooms=self.ask, ids=self.access.identity_ids, line_keys=self.lines.keys,
+            closed=functools.partial(records_closed_to, self.access),
             people=ReleaseGuard(source="files.media", bindings=self.bindings,
                                 screen=lambda text: None).active_people,
             primary_room=lambda platform, room: room,

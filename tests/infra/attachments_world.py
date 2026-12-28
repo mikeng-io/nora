@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.lineage import records_closed_to
 from nora.app.api import build_public_door
 from nora.app.blobs_api import _files_blobs
 from nora.app.documents_service import primary_room, room_label
@@ -37,6 +38,7 @@ from nora.media import (
 )
 from nora.media import wire as media_wire
 from nora.memory import ReleaseGuard
+from nora.memory.wire import tell_acquaintances
 from nora.obs.metrics import Metrics
 from nora.people import ViewerScopes
 from nora.testing import FakeBlobStore
@@ -101,6 +103,7 @@ def scopes(*rooms: tuple[str, str], direct: tuple[str, ...] = ("u1",)) -> Viewer
 class World:
     engine: Any
     records: Any
+    access: Any
     bindings: Any
     rooms: Callable[[str, str], str]
     unowned: Any = None
@@ -215,9 +218,10 @@ async def world(clean_pg_url: str, tmp_path: Path, aiohttp_client: Any) -> Async
     engine = create_sql_engine(clean_pg_url)
     policy, access = file_world(tmp_path, POLICY, IDENTITY)
     bindings, managed = managed_member_access(access.persons_view())
+    tell_acquaintances(engine, managed)
     for person, name in (("p1", "Ada"), ("p2", "Ben")):
         bindings.people[person] = replace(bindings.people[person], display_name=name)
-    found = World(engine, record_store(engine, (policy, access)), bindings,
+    found = World(engine, record_store(engine, (policy, access)), managed, bindings,
                   lambda *room: NamedRoom.of(room, None, partial(primary_room, policy)).id)
     found.unowned = record_store(engine, (policy, access), owned=False)
     found.scopes = {person: scopes(SIGNAL, TELEGRAM, MOVED, MOVED_NOW) for person in ("p1", "p2")}
@@ -230,6 +234,7 @@ async def world(clean_pg_url: str, tmp_path: Path, aiohttp_client: Any) -> Async
         rows=SqlTranscriptHistory(engine), screen=screen, blobs=found.blobs)
     reads = media_wire.attachments(
         engine, line_keys=lines.keys, rooms=found.ask, ids=managed.identity_ids, blobs=found.blobs,
+        closed=partial(records_closed_to, managed),
         people=ReleaseGuard(source="files.attachments", bindings=bindings,
                             screen=lambda text: None).active_people,
         primary_room=partial(primary_room, policy), room_label=partial(room_label, policy),

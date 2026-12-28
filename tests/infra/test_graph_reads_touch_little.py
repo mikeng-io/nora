@@ -129,7 +129,7 @@ async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:
         async def open_rows(self, ids: tuple[str, ...], *, projection: str) -> Any:
             assert projection == "shape"
             opened.append(len(ids))
-            return Row(status="ok", rows_withheld=False, values=[
+            return Row(status="ok", cause=None, rows_withheld=False, values=[
                 Row(graph_id=key, unavailable=None, shown=int(key) >= hidden) for key in ids])
 
     async def _next(after: int | None, cap: int) -> list[int]:

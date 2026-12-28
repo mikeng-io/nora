@@ -495,8 +495,8 @@ class ProactiveFire:
         if target.conversation_type != "dm":
             view = await room.scope()
             # A platform's empty member list is a failed read: somebody is there to deliver to.
-            return LiveRoom(frozenset(person.person_id for person in view.people),
-                            view.unnamed, view.available and bool(view.people), view.degraded)
+            live = view.live()
+            return replace(live, available=live.available and bool(view.people))
         person = await self._room.access.direct_holder(target.platform, target.conversation_id)
         if person is None:
             return LiveRoom(frozenset(), available=False)

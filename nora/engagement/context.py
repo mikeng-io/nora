@@ -514,6 +514,8 @@ class TranscriptInjection:
             wanted = {r.target_message_id for r in rows}
             wanted.update(r.target_message_id for r in head_rows)
             wanted.discard(None)
+            if self._quote_window is not None:
+                wanted -= await self._quote_window.closed(msg.platform, msg.conversation_id)
             if not wanted:
                 return {}
             found, gone = await traced_read(

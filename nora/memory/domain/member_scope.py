@@ -11,8 +11,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from nora.domain.acquaintances import Before
 from nora.domain.identity import room_handle
-from nora.domain.lineage import MESSAGE, UNRESOLVED, Lineage, RoomFacts, room_key
+from nora.domain.lineage import ACQUAINTANCE, MESSAGE, UNRESOLVED, Lineage, RoomFacts, room_key
 
 #: Claim parts that are about someone: shown only when every identity is the viewer.
 _PERSONAL_PARTS = frozenset({"fact", "trait", "guess", "grade"})
@@ -42,6 +43,8 @@ class MemberScope:
     #: Room keys of the unit's direct rooms, and of those the viewer holds.
     direct_rooms: frozenset[str] = frozenset()
     own_rooms: frozenset[str] = frozenset()
+    #: What was held of the viewer before they joined, which is closed to them.
+    before: Before = field(default_factory=Before)
 
 
 def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | None:
@@ -53,6 +56,8 @@ def evidence_rooms(origin: str | None, raw_lineage: Any) -> frozenset[str] | Non
     if origin is None and any(not entries for _, entries in lineage.sections):
         return None
     for entry in lineage.entries():
+        if entry.kind == ACQUAINTANCE:
+            continue  # It says of whom the row tells, and nothing of where that was said.
         if entry.kind not in _EVIDENCE_KINDS or entry.origin is None:
             return None
         rooms.add(entry.origin)
@@ -187,6 +192,10 @@ def skill_account_permits(
 def _in_view(
     scope: MemberScope, image: Mapping[str, Any], places: Mapping[str, Place], *, exposure: Any,
 ) -> bool:
+    lineage = Lineage.from_json(image.get("lineage"))
+    if not scope.before.permits(
+            e.subject for e in lineage.entries() if e.kind == ACQUAINTANCE):
+        return False
     refs = evidence_rooms(image.get("origin_room"), image.get("lineage"))
     if refs is None or any(ref not in places for ref in refs):
         return False

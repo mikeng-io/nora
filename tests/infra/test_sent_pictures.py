@@ -54,6 +54,9 @@ class World:
         async def nobody(_people: Any) -> dict[str, Any]:
             return {}
 
+        async def nothing_closed(_viewer: str, _units: Any) -> frozenset[str]:
+            return frozenset()
+
         async def lines(viewer: str, rows: Any) -> dict[int, tuple[str, ...]]:
             """A is shown each line of their own direct room but one that says "gone"."""
             async with self.scenario.engine.connect() as conn:
@@ -67,6 +70,7 @@ class World:
             social_off=None, names_person=None, references=None, finder=None, told=None,
             rooms=media_wire.room_authority(
                 rooms=self.graph.ask, ids=ids, people=nobody, line_keys=lines,
+                closed=nothing_closed,
                 primary_room=lambda platform, room: room, room_label=_label)).reads
 
         async def pictures(viewer: str, asked: Any) -> Any:

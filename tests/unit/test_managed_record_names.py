@@ -31,7 +31,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
-from tests.fakes import SinkSender
+from tests.fakes import SinkSender, nobody_is_linked
 from tests.unit.record_query_support import NOW, ROOM, _stream
 from tests.unit.record_query_support import policy as policy
 
@@ -62,6 +62,7 @@ async def _services(bindings=None):
 
 async def _tools(policy, *, on_rows=None, services=None):
     services = services or await _services()
+    services.access.acquaintance_links = nobody_is_linked
     room = Room(platform='signal', conversation_id=ROOM,
                 roster_source=FakeRosterSource(groups={ROOM: (frozenset({'+85200000001'}),)}),
                 access=services.access)

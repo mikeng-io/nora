@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.75](https://github.com/mikeng-io/nora/compare/v8.0.74...v8.0.75) (2026-12-28)
+
+
+### Bug Fixes
+
+* **access:** let Nora herself say who may link WhatsApp again ([f43050f](https://github.com/mikeng-io/nora/commit/f43050fc8cca0d3d19e43ae963019f20c3bd9b43))
+* **access:** let only who manages credentials link WhatsApp again ([2e97c70](https://github.com/mikeng-io/nora/commit/2e97c70f3ab78ae27fa0bfd869bfb6a5549db127))
+* **access:** tell of linking again beside what else is offered ([4c473d6](https://github.com/mikeng-io/nora/commit/4c473d6877d7389f073c61b97682b75b511880a8))
+* **engagement:** limit the tries of a turn that loses its room each time ([405a766](https://github.com/mikeng-io/nora/commit/405a766651def04c93a50a1bd041654fca1ef9f4))
+* **engagement:** send a reply once after her hold ran out before the send ([bd55107](https://github.com/mikeng-io/nora/commit/bd551072e8deb9f01d8e0d3410f059ec85e1fe40))
+* **memory:** begin only a failed act again that never left ([d43b9ed](https://github.com/mikeng-io/nora/commit/d43b9ed342fb2c6016f20fd58061d6669dfef9b4))
+* **portal:** ask how WhatsApp stands once it is linked again ([c8ed979](https://github.com/mikeng-io/nora/commit/c8ed9796cfc4f53c87beb6582fcb1926eaee71a8))
+* **portal:** offer to link WhatsApp again only to who may ([be86481](https://github.com/mikeng-io/nora/commit/be86481a0743018227a3a2c5062118c3ed0f5c9a))
+
 ## [8.0.74](https://github.com/mikeng-io/nora/compare/v8.0.73...v8.0.74) (2026-12-28)
 
 

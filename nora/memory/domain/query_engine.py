@@ -100,8 +100,11 @@ class GraphStop:
 _Row = TypeVar("_Row")
 
 
-#: Causes that omit only their own row's payload: the read's other rows still hold.
-ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked")
+#: A row was left out because nobody could look which acquaintance is whom.
+LINKS_UNREAD = "acquaintance_links_unread"
+
+#: Causes that omit only their own row or its payload: the read's other rows still hold.
+ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked", LINKS_UNREAD)
 
 
 @dataclass(frozen=True, slots=True)
