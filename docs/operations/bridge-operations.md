@@ -33,7 +33,7 @@ bridge may hold the only copy of a file that Nora could not store:
 2. Count the files that only a bridge holds. No name is shown and nothing is changed:
 
    ```bash
-   docker exec nora uv run --no-sync python -m nora.app.bridge_only_copies
+   docker exec nora uv run --no-sync python -m nora bridges only-copies
    ```
 
    `only its bridge holds` are those a clearing takes for good. `neither it nor Nora holds` were lost before; Signal's may

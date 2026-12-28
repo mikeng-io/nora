@@ -16,6 +16,7 @@ from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
 from nora.app.assess_run import run_nightly as assess_run_nightly
+from nora.app.bridges_cli import add_bridges_subcommand
 from nora.app.passkeys_cli import add_passkeys_subcommand
 from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import add_persons_subcommand
@@ -84,8 +85,8 @@ def add_subcommands(
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
-    add_registry_subcommand(subparsers, parent, _config, _database_url)
-    add_set_up_subcommand(subparsers, parent, _config, _database_url)
+    for add in (add_bridges_subcommand, add_registry_subcommand, add_set_up_subcommand):
+        add(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(

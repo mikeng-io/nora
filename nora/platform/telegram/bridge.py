@@ -340,7 +340,7 @@ class TelegramBridge:
         await self._own_journal()
         await self._publisher.run()
 
-    async def clear(self) -> None:
+    async def keep_clearing(self) -> None:
         await self._own_journal()
         await self.clearing.run()
 

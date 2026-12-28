@@ -1,17 +1,15 @@
-"""`python -m nora.app.bridge_only_copies`: before a bridge clears for the first time, count the
-files that people sent and only the bridge still holds. It names none and changes nothing."""
+"""`nora bridges only-copies`: before a bridge clears for the first time, count the files that
+people sent and only the bridge still holds. It names none and changes nothing."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from nora.app.bridge_endpoints import bridge_endpoint
-from nora.config import load
+from nora.config import Config
 from nora.domain.media import placeholders_in
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_readonly_sql_engine
@@ -60,12 +58,7 @@ async def count(store: SqlBridgeStore, holds: Holds) -> dict[str, Copies]:
     return found
 
 
-async def run(config: Path) -> int:
-    cfg = load(config, require_secrets=False)
-    url = cfg.credentials.get(cfg.store.database_url_env, "")
-    if not url:
-        print(f"{cfg.store.database_url_env} is not set")
-        return 1
+async def tell(cfg: Config, url: str) -> int:
     engine = create_readonly_sql_engine(url)
     async with AsyncExitStack() as open_calls:
         open_calls.push_async_callback(engine.dispose)
@@ -89,11 +82,20 @@ async def run(config: Path) -> int:
     return 1 if any(copies.unknown for copies in found.values()) else 0
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(prog="python -m nora.app.bridge_only_copies")
-    parser.add_argument("--config", type=Path, default=Path("config.toml"))
-    raise SystemExit(asyncio.run(run(parser.parse_args().config)))
+def add_bridges_subcommand(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+    parent: argparse.ArgumentParser,
+    config: Callable[[argparse.Namespace], Config], database_url: Callable[[Config], str],
+) -> None:
+    async def run(args: argparse.Namespace) -> int:
+        cfg = config(args)
+        return await tell(cfg, database_url(cfg))
 
-
-if __name__ == "__main__":
-    main()
+    verbs = commands.add_parser(
+        "bridges", help="what the platforms' bridges hold (operator only)",
+    ).add_subparsers(dest="bridges_command", required=True)
+    verbs.add_parser(
+        "only-copies", parents=[parent],
+        help="count the files that Nora could not store and only a bridge still holds, before "
+             "you allow its first clearing",
+    ).set_defaults(func=run)

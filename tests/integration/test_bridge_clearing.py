@@ -17,7 +17,8 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from nora.app import bridge_only_copies
+from nora.__main__ import build_parser
+from nora.app import bridges_cli
 from nora.domain.media import (
     HANDLE_CHARS,
     MediaRef,
@@ -184,18 +185,23 @@ async def test_only_files_that_nora_could_not_store_and_the_bridge_holds_are_cou
         asked.append(key)
         return None if platform == "discord" else key != "f"
 
-    found = await bridge_only_copies.count(store, holds)
+    found = await bridges_cli.count(store, holds)
     signal, discord = found["signal"], found["discord"]
     assert (len(signal.only_bridge), signal.nobody, signal.unknown) == (3, 1, 0)
     assert (len(discord.only_bridge), discord.nobody, discord.unknown) == (0, 0, 1)
     assert "a" not in asked, "a file Nora has is asked for nowhere"
 
 
+async def _command(*words: str) -> int:
+    args = build_parser().parse_args(words)
+    return int(await args.func(args))
+
+
 async def test_the_command_counts_and_fails_where_no_bridge_answers(
         store, clean_pg_url, example_config_path, monkeypatch, capsys) -> None:
     await _arrival(store, "lost", ["b", "c"], [False, True])
     monkeypatch.setenv("DATABASE_URL", clean_pg_url)
-    assert await bridge_only_copies.run(example_config_path) == 1
+    assert await _command("bridges", "only-copies", "--config", str(example_config_path)) == 1
     assert capsys.readouterr().out == (
         "signal: 0 files that only its bridge holds, 0 that neither it nor Nora holds, 1 it did not"
         " say\n")
