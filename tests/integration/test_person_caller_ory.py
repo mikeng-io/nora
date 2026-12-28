@@ -67,7 +67,6 @@ def _write_test_kratos_config(cfg_dir: Path) -> None:
     }
     (cfg_dir / "identity.schema.json").write_text(json.dumps(schema), encoding="utf-8")
     (cfg_dir / "kratos.dev.yaml").write_text(
-        "dsn: sqlite:///home/ory/data/kratos.db?_fk=true\n"
         "serve:\n"
         "  public:\n"
         "    host: 0.0.0.0\n"
