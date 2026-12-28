@@ -6,13 +6,16 @@ from collections.abc import Awaitable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 from nora.domain.clearance import Clearance
 from nora.domain.lineage import LiveRoom, RenderRoom
 from nora.memory.domain.events import EventPlace, PartOfDay
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
+
+if TYPE_CHECKING:
+    from nora.memory.domain.query_engine import GraphRow
 
 OccurrenceDelivery = tuple[datetime, Literal["sent", "not sent"]]
 RetrievalStatus = Literal["ok", "partial", "nothing_found", "unavailable"]
@@ -124,10 +127,8 @@ class RetrievalAnchors:
     graph_ids: tuple[str, ...] = ()
     handles: tuple[str, ...] = ()
     query: str = ""
-    #: What came in and asks memory, each row for itself, with the vector it already has.
-    questions: tuple[str, ...] = ()
-    #: What came in, and the talks it stands in: no answer to a question of theirs.
-    asked_by: frozenset[str] = frozenset()
+    #: The messages, pictures and posts that came in, which ask memory for what is like them.
+    came_in: tuple[GraphRow, ...] = ()
     exact_terms: tuple[str, ...] = ()
     kind: SearchKind | None = None
     person_ids: tuple[str, ...] = ()
@@ -285,6 +286,16 @@ class Candidates:
 
 
 @dataclass(frozen=True, slots=True)
+class WakeQuestions:
+    #: Each of these rows asks for itself, with the vector it already has.
+    asking: tuple[str, ...]
+    #: What came in, and the talks it stands in: no answer to any of them.
+    own: frozenset[str]
+    #: Why something that came in does not ask.
+    cause: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FreshCandidates:
     links: tuple[tuple[str, str], ...] = ()
     outside_window: bool = False
@@ -335,7 +346,15 @@ class ScopedGraph(Protocol):
 
     async def vector(self, vector: list[float]) -> Candidates: ...
 
+    async def questions(self, came_in: tuple[GraphRow, ...]) -> WakeQuestions: ...
+
     async def alike(self, graph_id: str) -> Candidates: ...
+
+    def until(self, part: float) -> float:
+        """The event-loop time at which `part` of what is left for the read will have passed."""
+
+    def aside(self, until: float) -> AbstractAsyncContextManager[None]:
+        """A part that ends by `until` and that the rest of the read goes on without."""
 
     async def walk_frontier(
         self, frontier: tuple[str, ...], seen: frozenset[str],

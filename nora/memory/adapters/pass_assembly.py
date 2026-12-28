@@ -231,10 +231,6 @@ class PassAssembler:
                 if seeds.cause is not None:
                     failure = RetrievalResult("unavailable", bounds, cause=seeds.cause)
                     return seeds, failure, failure, failure
-                if seeds.anchors.questions:
-                    # No vector is waited for: they may take half of what the anchors left.
-                    now_at = asyncio.get_running_loop().time()
-                    asked = replace(asked, deadline=now_at + (deadline - now_at) / 2)
                 ids = tuple(dict.fromkeys(
                     key for key in (
                         *(subject.graph_id for subject in (*seeds.collective, *seeds.people)

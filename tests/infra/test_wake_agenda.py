@@ -247,8 +247,7 @@ async def test_a_full_batch_with_more_links_than_one_read_holds_still_finds_its_
 
     seeds = await reader(scenario).build(
         declaration("wake"), WakeInput(tuple(stimuli)), SCOPE, now)
-    # Nothing but the talk that these messages are in, which was never folded.
-    assert (seeds.cause, seeds.partial) == (None, "question_unread")
+    assert (seeds.cause, seeds.partial) == (None, None)
     assert "answers-the-last" in seeds.wake_anchors
 
     model = WakeModel([])
@@ -283,8 +282,7 @@ async def test_a_batch_of_unfinished_passes_with_more_rows_than_one_read_holds_i
         ))
     data = WakeInput(tuple(stimuli))
     seeds = await reader(scenario).build(declaration("wake"), data, SCOPE, now)
-    # Nothing but the talk that these messages are in, which was never folded.
-    assert (seeds.cause, seeds.partial) == (None, "question_unread")
+    assert (seeds.cause, seeds.partial) == (None, None)
     assembled = await _assembler(scenario).assemble("wake", data, (), SCOPE, now)
     assert assembled.agenda_stimuli == tuple(stimuli)
 

@@ -154,8 +154,9 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   a [gathering](reflection.md#gather). Its area is searched by the meaning of what came in; what has none, such as an
   arrival, by its people, place and time. Each talk, picture and post is a question of its own, because one
   vector of four things means none of them. It asks with the vector the index already holds of it as it stood at the clock, so a
-  wake waits for no embedding; one that has none yet asks nothing, and the read says so. What came in is no answer to it, and what
-  is found leaves half the free places to the walk. [Looking around](reflection.md#looking-around) starts from a view of how
+  wake waits for no embedding; one that has none yet asks nothing, and the read says so. What came in is no answer to it. The
+  questions come after all that a wake has without them, in half the free places and with a time of their own, so a slow or failed
+  one costs the wake nothing; nothing walks on from what they find. [Looking around](reflection.md#looking-around) starts from a view of how
   things stand and not from a search, and what is taken up from it is an anchor like any other.
 - **what is in mind** in each of these: every open intention, and everything others owe, that names somebody, something, a place or a day
   that is here now is brought whatever else is; no promise waits for a lucky walk.

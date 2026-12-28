@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
 from time import monotonic
@@ -17,6 +17,7 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
+    _admitted,
     claim_seeds,
     exact_matches,
     exchange_rows,
@@ -27,6 +28,8 @@ from nora.memory.adapters.query_engine_ranges import deed_candidates, settled_ca
 from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_search import stored_vector
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.read_aside import aside
+from nora.memory.adapters.wake_questions import wake_questions
 from nora.memory.domain.presentations import DEED_LIMIT, SETTLED_LIMIT
 from nora.memory.domain.query_engine import (
     GraphReadBudget,
@@ -48,6 +51,7 @@ from nora.memory.domain.retrieval import (
     RetrievedRow,
     ScopedGraph,
     SearchMatches,
+    WakeQuestions,
 )
 from nora.memory.domain.sightings import SIGHTING_PART
 from nora.memory.domain.skill_admission import SKILL_PART
@@ -299,20 +303,26 @@ class _EngineRetrieval:
             return Candidates()
         return await self._ranked(await self._read.vector(vector, self._model))
 
+    async def questions(self, came_in: tuple[GraphRow, ...]) -> WakeQuestions:
+        return await wake_questions(self._read, came_in)
+
     async def alike(self, graph_id: str) -> Candidates:
-        """What lies near a row the readers may see, by the vector its text has at the clock."""
-        read, scope = self._read, self._read._audience
-        if self._model is None or scope is None:
-            raise RetrievalUnavailableError("question_without_vector")
-        try:
-            async with asyncio.timeout_at(read._deadline):
-                vector = await stored_vector(
-                    read._conn, read.unit, read._time, scope.scope, self._model, graph_id)
-        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
-            raise RetrievalUnavailableError("question_unread") from exc
-        if vector is None:
-            raise RetrievalUnavailableError("question_without_vector")
+        """What lies near a row the readers may see as it stands at the clock, by its vector."""
+        read = self._read
+        admitted, _ = await _admitted(read, (graph_id,))
+        if not admitted:
+            raise RetrievalUnavailableError("question_unread")
+        vector = self._model and await stored_vector(read._conn, read.unit, self._model, graph_id)
+        if not vector:
+            return Candidates(cause="question_without_vector")
         return await self.vector(vector)
+
+    def until(self, part: float) -> float:
+        now = asyncio.get_running_loop().time()
+        return now + max(0.0, self._read._deadline - now) * part
+
+    def aside(self, until: float) -> AbstractAsyncContextManager[None]:
+        return aside(self._read._conn, until)
 
     async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
         cause = _cause(result)

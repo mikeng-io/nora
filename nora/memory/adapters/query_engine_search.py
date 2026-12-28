@@ -349,15 +349,12 @@ def _window_result(row: list[Any] | tuple[Any, ...]) -> WindowCandidates:
 
 
 async def stored_vector(
-    conn: AsyncConnection, unit: str, time: GraphReadTime, audience: RetrievalScope | None,
-    model: str, graph_id: str,
+    conn: AsyncConnection, unit: str, model: str, graph_id: str,
 ) -> list[float] | None:
-    """The vector `model` made of a row in scope, none where its text at the clock was another."""
+    """The vector `model` made of an admitted row; a new text of the row takes it away."""
     s = GRAPH_SEARCH.c
-    stands = () if time.event_ceiling is None else (clock_search(unit, time.event_ceiling).stands,)
     return await conn.scalar(sa.select(s.embedding).where(
-        s.graph_id == graph_id, s.embedding_model == model, s.embedding.is_not(None),
-        *_search_scope(unit, time, audience), *stands))
+        s.unit == unit, s.graph_id == graph_id, s.embedding_model == model))
 
 
 async def vector_ids(
