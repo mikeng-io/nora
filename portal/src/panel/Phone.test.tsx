@@ -26,7 +26,7 @@ test("the foot says which page of which Nora is open, and holds the search and t
 test("on one thing of a page the foot has its name, and all of that is the way back to the page", async () => {
   await open("connections", { ...phone, item: "whatsapp" });
   const back = foot().querySelector("a")!;
-  expect([main().querySelector("h1")!.textContent, back.querySelector("b")!.textContent, back.querySelector("small")!.textContent, back.getAttribute("href"), back.getAttribute("aria-label")]).toEqual(["WhatsApp", "WhatsApp", "Connections", "/panel/connections", "Back to Connections"]);
+  expect([main().querySelector("h1")!.textContent, back.querySelector("b")!.textContent, back.querySelector("small")!.textContent, back.getAttribute("href"), back.querySelector(".sr")!.textContent]).toEqual(["WhatsApp", "WhatsApp", "Connections", "/panel/connections", "Back"]);
 });
 
 test("nothing of a page ends under the foot, and none of it is as low as a finger can't hit", () => {
@@ -54,7 +54,7 @@ test("a line of the Overview unfolds to all that its card has, reads only then, 
   await open("overview", { ...phone, until: ".cp-fold" });
   expect(asked).not.toContain("job");
   await press(fold("What it went to").querySelector("h2 button"));
-  await sees(() => expect(fold("What it went to").textContent).toContain("Reflecting"));
+  await sees(() => expect(fold("What it went to").textContent).toContain("Reflection"));
   expect(asked).toContain("job");
   expect(fold("What it went to").querySelector(".cp-go")!.getAttribute("href")).toBe("/panel/usage");
   await gone();
