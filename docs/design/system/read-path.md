@@ -25,13 +25,14 @@ what makes going around it impossible.
 ```mermaid
 flowchart TB
     accTitle: The read path
-    accDescr: Chat, call, page, tool, job and outgoing message ask one question with their readers. The rules turn the readers into a reach. The query engine searches only within the reach. Each store answers through its one adapter. Writing keeps the sources that the rules need.
+    accDescr: Chat, call, page, tool, job and outgoing message ask one question with their readers. The rules turn the readers into a reach. The query engine searches only within the reach. Each store answers through its one adapter. Before an answer is given, the rules confirm every record in it. Writing keeps the sources that the rules need.
 
     Ask["reply · call · page · tool · job · outgoing message"] -->|"who is here, what is asked"| Rules
     Rules["<b>Rules</b><br>the golden principles<br>know no database"] -->|"reach"| Engine
     Engine["<b>Query engine</b><br>words · meaning · time · links · id<br>knows no rule"] -->|"question + reach"| Stores
     Stores[("<b>Stores</b><br>graph · conversations · documents and files<br>location · play · posts · pictures · jobs")]
-    Stores -->|"rows"| Engine -->|"answer: what was found, and how far it looked"| Ask
+    Stores -->|"records"| Engine -->|"what was found"| Confirm["<b>Rules, again</b><br>confirm each record"]
+    Confirm -->|"answer, and how far it looked"| Ask
     Write["what Nora records"] -->|"with its sources"| Stores
 ```
 
@@ -40,7 +41,7 @@ flowchart TB
 | part | does | never does |
 |---|---|---|
 | **who asks** | names its readers and what it wants to know | choose what they may see, or leave something out by itself afterwards |
-| **rules** | turn the readers into a **reach** | read a record, or know what was asked |
+| **rules** | turn the readers into a **reach**, and confirm each record of an answer against it | open a store, or know what was asked |
 | **query engine** | plans the search, asks the stores, orders and bounds what comes back ([query engine](../cognition/query-engine.md)) | know a rule, or answer without a reach |
 | **store** | answers within a reach, through the one adapter that opens its tables or its provider | decide who may know, or be opened by anybody else |
 
@@ -74,8 +75,21 @@ A reach is made of what the principles speak of and of nothing else:
 | **location** | of whom the readers may be told where they are |
 | **stricter limits** | what was forgotten, opted out of or kept for the operator, each stated in the principles with its reason |
 
-A record is within a reach when **each of its sources** is. That sentence exists twice, as a condition for a search
-and as a check of one record, and a test holds the two to each other.
+A record is within a reach when **each of its sources** is.
+
+## Asked three times
+
+The same rules are asked at three moments, each against what the one before it cannot see:
+
+| when | what for |
+|---|---|
+| **before** the search, as a condition | what may not be shown takes no place and is not counted |
+| **after** it, record by record, on what the store really holds | an index that is behind, a provider's live answer, a mistake in a condition |
+| **before it leaves**, where something is sent or shown later | somebody has joined or left, or it goes to another place than it was asked in |
+
+**The second is a guard and no filter: it should never find anything.** When it does, the condition was wrong. The
+record is kept back, the fault is reported, and the answer is *could not look*, never *nothing*. So the
+condition and the guard are written apart, and a test gives both the same records and wants the same verdict.
 
 ## Asking
 

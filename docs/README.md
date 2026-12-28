@@ -172,6 +172,7 @@
 | adr | [adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md](adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md) | Nora's own site accounts live in one sandbox of their own, read by OpenCLI first and by a free public reader second |
 | adr | [adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md](adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md) | An agent is an instance with a database, a sign-in and processes of its own; one host may hold several |
 | adr | [adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md](adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md) | Settings, rooms and outside credentials live in Nora's database and are changed while she runs |
+| adr | [adr/0055-everything-is-read-on-one-path-with-the-rules-in-front.md](adr/0055-everything-is-read-on-one-path-with-the-rules-in-front.md) | Everything Nora holds is read on one path, with the rules in front of the search and asked again after it |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
 | guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |
