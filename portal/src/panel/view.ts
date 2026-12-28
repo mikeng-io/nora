@@ -1,4 +1,4 @@
-import { useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import type { VIEWS } from "./names";
 
 type Shown = Partial<Record<Exclude<(typeof VIEWS)[number], "page">, string> & { page: string | number }>;
@@ -12,11 +12,11 @@ export function useView(): [Shown, (part: { [K in keyof Shown]: Shown[K] | undef
 type From = { path: string; view: Shown };
 /** What a link to one thing takes along. How its list was chosen is not in the address of the thing, which is the same from everywhere, but beside it in the browser's step, for the way back. */
 export function useOnward() {
-  const [{ over: _, ...view }] = useView(), from: From = { path: location.pathname, view };
+  const [{ over: _, ...view }] = useView(), from: From = { path: useLocation({ select: ({ pathname }) => pathname }), view };
   return { search: {} as never, state: { from } as never };
 }
 /** How the list of that address was when it led here, or as it is by itself. */
 export function useCameFrom(path: string): Shown {
-  const { from } = useRouter().history.location.state as { from?: From };
+  const from = useLocation({ select: ({ state }) => (state as { from?: From } | undefined)?.from });
   return from?.path === path ? from.view : {};
 }

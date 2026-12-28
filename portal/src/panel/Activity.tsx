@@ -23,7 +23,7 @@ import { whoseChanges } from "./pages";
 import { declared, valued } from "./Setting";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { inShort } from "./Price";
-import { useView } from "./view";
+import { useOnward, useView } from "./view";
 import { p, pn, type Word } from "./words";
 
 const KINDS = ["answer", "reflection", "own", "act", "change"] as const, OUTCOMES = ["done", "silent", "failed"] as const;
@@ -56,7 +56,7 @@ export function ActivityPage({ places }: { places: Place[] }) {
   const answered = reads.every((r) => r.data || r.error instanceof Unserved), noActs = useInfiniteQuery({ ...panel.acts({}), enabled: hers }).error instanceof Unserved, kinds = KINDS.filter((k) => k !== "act" || !noActs || kind === "act");
   const all = (word: string, items: { value: string; label: string }[]) => [{ value: ALL, label: word }, ...items];
   const filter = (of: Filter, value: string | undefined, word: Word, items: { value: string; label: string }[], onOpen?: () => void) => <Choice named {...(onOpen && { onOpen })} label={p(`did.${of}`)} value={value ?? ALL} onChoose={(to) => show({ [of]: to === ALL ? undefined : to })} items={all(p(word), items)} />;
-  const any = () => show({ kind: undefined, group: undefined, outcome: undefined, day: undefined, by: undefined }), clear = <Button variant="ghost" onClick={any}>{p("did.clear")}</Button>, phone = onPhone.use();
+  const any = () => show({ kind: undefined, group: undefined, outcome: undefined, day: undefined, by: undefined }), clear = <Button variant="ghost" onClick={any}>{p("table.clearFilters")}</Button>, phone = onPhone.use();
   const filters = <>
     {hers && filter("kind", kind, "did.kind.all", kinds.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
     {hers && filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit" && isHere(x)).map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
@@ -72,7 +72,7 @@ export function ActivityPage({ places }: { places: Place[] }) {
         <Toggle variant="outline" pressed={outcome === "failed"} onPressedChange={(on) => show({ outcome: on ? "failed" : undefined })}><TriangleAlert aria-hidden="true" />{p("did.failedOnly")}</Toggle>
         {phone ? <Narrow chosen={chosen} onClear={any}>{filters}</Narrow> : <>
         {/* Seen where there is no room for all of them. */}
-        <Button variant="outline" className="cp-more" aria-expanded={more} aria-controls={rest} onClick={() => setMore(!more)}><SlidersHorizontal aria-hidden="true" />{chosen ? p("did.filtersOn", { count: chosen }) : p("did.filters")}</Button>
+        <Button variant="outline" className="cp-more" aria-expanded={more} aria-controls={rest} onClick={() => setMore(!more)}><SlidersHorizontal aria-hidden="true" />{chosen ? p("table.on", { name: p("table.filters"), count: chosen }) : p("table.filters")}</Button>
         <div id={rest} data-open={more || undefined}>
           {filters}
           {narrowed && clear}
@@ -83,7 +83,7 @@ export function ActivityPage({ places }: { places: Place[] }) {
       {passing && <ReadNotice error={passes.error} what={p("read.deeds")} shownAt={passes.data && passes.dataUpdatedAt} />}
       {acting && <ReadNotice error={acts.error} what={p("read.acts")} shownAt={acts.data && acts.dataUpdatedAt} />}
       {changes && <ReadNotice error={changed.error} what={p("read.changed")} shownAt={changed.data && changed.dataUpdatedAt} />}
-      {waits && !rows.length ? <Waiting what={p(hers ? "read.deeds" : "read.changed")} many={6} /> : !rows.length && answered && (narrowed ? <div className="cp-empty"><p>{p("did.none")}</p>{clear}</div> : <NotYet>{p(hers ? "did.nothing" : "did.noChange")}</NotYet>)}
+      {waits && !rows.length ? <Waiting what={p(hers ? "read.deeds" : "read.changed")} many={6} /> : !rows.length && answered && (narrowed ? <div className="cp-empty"><p>{p("table.none")}</p>{clear}</div> : <NotYet>{p(hers ? "did.nothing" : "did.noChange")}</NotYet>)}
       {phone ? <div className="cp-days" aria-busy={refetching}>{days.map(({ on, of }) => <Lines key={on} title={dayHeading(onDay(on))}>{of.map((row) => <li key={`${row.what} ${row.id}`}><OneLine row={row} /></li>)}</Lines>)}</div> : <div className="cp-did" data-short={!hers || undefined} aria-busy={refetching}>
         {rows.length > 0 && <div className="cp-row cp-heads" aria-hidden="true"><span>{p("did.when")}</span><span /><span>{p("did.what")}</span><span>{hers && p("did.group")}</span><span>{p("did.byHead")}</span><span className="cp-num">{hers && p("did.took")}</span><span className="cp-num">{hers && p("use.tokens")}</span><span>{p("did.outcome")}</span><span /></div>}
         {days.map(({ on, of }) => <Fragment key={on}><h2>{dayHeading(onDay(on))}</h2>{of.map((row) => <Row key={`${row.what} ${row.id}`} row={row} />)}</Fragment>)}
@@ -151,14 +151,14 @@ function OneLine({ row }: { row: Deed | Changed }) {
   );
 }
 function Row({ row }: { row: Deed | Changed }) {
-  const pass = row.what === "pass" ? row : null, Icon = markOf(row);
+  const pass = row.what === "pass" ? row : null, Icon = markOf(row), onward = useOnward();
   // What some calls did not tell is not in the number, so where nobody told anything there is none.
   const each = pass?.of.models.map(({ input_tokens: input, output_tokens: output }) => tokensOf({ input, output })) ?? [], tokens = each.every((n) => n === null) ? null : each.reduce<number>((a, b) => a + (b ?? 0), 0);
   const line = (
     <>
       <time dateTime={row.at}>{hourMinute(Date.parse(row.at))}</time>
       <Icon className="i" aria-hidden="true" />
-      <span className="cp-what">{row.what === "change" ? <Link to={addressOfDeed(row) as never} search={true as never} className="cp-over"><ChangeLine of={row} /></Link> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
+      <span className="cp-what">{row.what === "change" ? <Link to={addressOfDeed(row) as never} {...onward} className="cp-over"><ChangeLine of={row} /></Link> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
       <span className="soft">{row.group && (row.group.name ?? t("room.unnamed"))}</span>
       <span className="soft">{row.what === "change" && (row.by ? p("did.byWho", { name: whoOf(row) }) : whoOf(row))}</span>
       <span className="cp-num soft">{pass && took(pass.of.seconds)}</span>
@@ -185,6 +185,7 @@ function MovedToo({ of }: { of: Changed }) { const says = useFromTo(of); return 
 
 /** All that is told of one pass, and never what was said in it. */
 function Whole({ pass }: { pass: PassItem }) {
+  const onward = useOnward();
   return (
     <><Facts all={[
       [p("did.woken"), p(`did.woken.${pass.occasion ?? "unknown"}`)],
@@ -194,6 +195,6 @@ function Whole({ pass }: { pass: PassItem }) {
       ))],
       [p("did.tools"), pass.tools.length ? listed(pass.tools) : p("did.noTools")],
       [p("did.messages"), pass.sent && p(`did.sent.${pass.sent}`)],
-    ]} /><p className="cp-all"><Link to={addressOfDeed({ what: "pass", id: pass.id }) as never} search={true as never} className="cp-go">{p("deed.open")}<ArrowRight className="i" aria-hidden="true" /></Link></p></>
+    ]} /><p className="cp-all"><Link to={addressOfDeed({ what: "pass", id: pass.id }) as never} {...onward} className="cp-go">{p("deed.open")}<ArrowRight className="i" aria-hidden="true" /></Link></p></>
   );
 }

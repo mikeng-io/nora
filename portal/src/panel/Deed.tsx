@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, AudioLines, BrainCircuit, CircleQuestionMark, FileText, Monitor, Music, Plug, Send, Share2, Users, Vote, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowRight, AudioLines, BrainCircuit, CircleQuestionMark, FileText, Monitor, Music, Plug, Send, Share2, Users, Vote, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Place } from "../api/managed";
 import { panel, toPass, type Changed, type Pass, type PassItem, type PassWhole, type Whose } from "../api/panel";
@@ -18,12 +18,12 @@ import { Cost, Facts, few, Head, Is, jobName, took } from "./parts";
 import { addressOfPrice } from "./Price";
 import { addressOfPlace } from "./registry";
 import { spentOn } from "./used";
-import { useCameFrom } from "./view";
+import { WayBack } from "./WayBack";
 import { p, pn, type Word } from "./words";
 
 /** The day and the minute, however long ago it is. */
 const when = (at: string) => [dayHeading(onDay(calendarDay(Date.parse(at)))), hourMinute(Date.parse(at))];
-const Back = () => <Link to={"/panel/activity" as never} search={useCameFrom("/panel/activity") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.activity")}</Link>;
+const Back = () => <WayBack to="activity" />;
 
 /** One thing of the list, with all that may be told of it. */
 export function DeedPage({ item, places, pages }: { item: string; places: Place[]; pages: PageName[] }) {
