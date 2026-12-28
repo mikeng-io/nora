@@ -18,11 +18,12 @@ import { Cost, Facts, few, Head, Is, jobName, took } from "./parts";
 import { addressOfPrice } from "./Price";
 import { addressOfPlace } from "./registry";
 import { spentOn } from "./used";
+import { useCameFrom } from "./view";
 import { p, pn, type Word } from "./words";
 
 /** The day and the minute, however long ago it is. */
 const when = (at: string) => [dayHeading(onDay(calendarDay(Date.parse(at)))), hourMinute(Date.parse(at))];
-const Back = () => <Link to={"/panel/activity" as never} search={true as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.activity")}</Link>;
+const Back = () => <Link to={"/panel/activity" as never} search={useCameFrom("/panel/activity") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.activity")}</Link>;
 
 /** One thing of the list, with all that may be told of it. */
 export function DeedPage({ item, places, pages }: { item: string; places: Place[]; pages: PageName[] }) {

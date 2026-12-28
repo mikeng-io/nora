@@ -54,8 +54,10 @@ export function Choice<T extends string>({ label, value, items, onChoose, onOpen
   );
 }
 
+/** Whether there is anything to show. A zero is something. */
+export const has = (it: ReactNode) => it !== null && it !== undefined && it !== false && it !== "";
 /** What is known, by its name; what is not is left out. */
-export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => has(value) && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 
 const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
 const MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l)), purse = (currency: string, digits?: number) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, ...(digits !== undefined && { minimumFractionDigits: digits, maximumFractionDigits: digits }) }), digitsOf = (currency: string) => purse(currency).resolvedOptions().maximumFractionDigits ?? 2;

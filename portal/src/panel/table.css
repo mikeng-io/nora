@@ -1,5 +1,5 @@
 /* The one table of the panel (DataTable.tsx). On a phone it is a list, which shared.css lays out. */
-.dt { scroll-margin-top: 16px; }
+.dt { scroll-margin-top: 16px; } .dt-rows { transition: opacity .2s; } .dt-rows[aria-busy=true] { opacity: .5; transition-delay: .3s; }
 /* The set puts a box that scrolls sideways around a table, and in that no heading would stay in sight. */
 .dt [data-slot=table-container] { overflow: clip; overflow-clip-margin: 12px; }
 .dt [data-slot=table] { font-size: 15px; font-variant-numeric: tabular-nums; }
