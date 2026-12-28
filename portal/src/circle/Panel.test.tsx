@@ -1,10 +1,10 @@
-import { focusManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest";
 import { people } from "../api/sample/common";
-import { onceDone } from "../testWait";
+import { onceDone, positionsIn, unread } from "../testWait";
 
 // The clock of the sample runs twenty times as fast as ours, so on a slow machine it would be another hour for the later tests. Here it runs as ours,
 // and what goes by its pace does not slow down once its first minutes are over.
@@ -39,9 +39,7 @@ const button = (name: string) => [...box.querySelectorAll<HTMLButtonElement>(":i
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const type = (field: string, text: string) => act(async () => { const el = box.querySelector<HTMLInputElement>(field)!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, text); el.dispatchEvent(new Event("input", { bubbles: true })); });
 const settled = () => vi.waitFor(() => onceDone(() => expect(client.isFetching()).toBe(0)));
-type Positions = { from: { failed?: string[] }; payload: { complete: boolean; items: { person: { id: string; name: string | null }; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null; place: object | null; since: string | null }[] } };
-/** What was read of where people are, changed as if Nora had answered so. The page reads it anew every 1.5 s while it is looked at, so from then on nobody looks. */
-const positions = (to: (read: Positions["payload"], all: Positions) => void) => act(async () => { focusManager.setFocused(false); await client.cancelQueries({ queryKey: ["positions"] }); client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload, now); return now; }); });
+const positions = (to: Parameters<typeof positionsIn>[1]) => positionsIn(client, to);
 /** Takes somebody out of what was read of a day. */
 const nothingOf = (id: string, date: string) => act(async () => { for (const what of ["stays", "trips"]) client.setQueryData(["map", "days", date, what], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== id) } })); });
 /** Somebody is at a point, or at a place as Nora says, in no stay that she has made out yet. */
@@ -80,7 +78,6 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
-  focusManager.setFocused(undefined);
   const { demo } = await import("../api/demo"), { view, startView } = await import("./moment");
   demo.answers.set("now");
   view.set(startView);
@@ -130,11 +127,11 @@ test("an event at a place that Nora found has its flag there, and its card says 
   await says("The park pitches");
   const flags = () => [...box.querySelectorAll<HTMLElement>(".flag[aria-pressed=true]")].map((f) => f.dataset.at), ways = () => box.querySelectorAll(".panel a[target=_blank]").length;
   await vi.waitFor(() => onceDone(() => expect([flags().length, ways(), words().includes("CSDI Portal")]).toEqual([1, 0, false])));
-  const at = (places: object[]) => act(async () => void client.setQueriesData({ queryKey: ["map", "events"] }, (was: { payload: { items: { id: string; event: object }[] } } | undefined) => {
+  const at = (places: object[]) => act(async () => { await unread(client, ["map", "events"]); client.setQueriesData({ queryKey: ["map", "events"] }, (was: { payload: { items: { id: string; event: object }[] } } | undefined) => {
     const now = structuredClone(was!), it = now.payload.items.find((th) => th.id === "thread-football")!;
     it.event = { ...it.event, places };
     return now;
-  }));
+  }); });
   const hall = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall" };
   await at([hall]);
   await says("Cedar Hall");
