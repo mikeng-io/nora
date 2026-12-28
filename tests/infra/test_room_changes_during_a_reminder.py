@@ -20,7 +20,14 @@ from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
-from tests.infra.test_proactive_pass import _SEND, NOW, ScriptedRunner, _group_with_roster, setup
+from tests.infra.test_proactive_pass import (
+    _SEND,
+    ABSENT,
+    NOW,
+    ScriptedRunner,
+    _group_with_roster,
+    setup,
+)
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import refuse_count
@@ -29,8 +36,6 @@ from tests.unit.test_cognition_observability import traced_spans as traced_spans
 
 STRANGER = "generated-stranger"
 JOINED = (OTHER, STRANGER)
-#: Is not in the room, and shares their location with OTHER and nobody else.
-ABSENT = "generated-absent"
 #: What only OTHER may be shown in this room.
 HIDDEN = {"other-room": message(f"signal:{OTHER_ROOM}"),
           "place": LineageEntry(PRESENCE, ABSENT, None)}

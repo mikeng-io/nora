@@ -11,7 +11,7 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.domain.clearance import for_room
+from nora.domain.clearance import for_oneself, for_room
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import (
     PORTAL,
@@ -20,6 +20,7 @@ from nora.domain.lineage import (
     LineageEntry,
     LiveRoom,
     RenderRoom,
+    RoomFacts,
     message,
     own_room_lineage,
     unresolved,
@@ -241,10 +242,11 @@ async def test_an_evening_is_told_where_location_is_on_and_in_the_private_chats_
 
 
 @pytest.mark.parametrize("live", [
-    WITH_STRANGER, LiveRoom(frozenset({ANNA, DORA})), LiveRoom(frozenset({ANNA}), unnamed=3),
+    WITH_STRANGER, LiveRoom(frozenset({ANNA, BEN, DORA})),
+    LiveRoom(frozenset({ANNA, BEN}), unnamed=9),
 ], ids=["one unknown", "in no room of the unit", "mostly unknown"])
 async def test_a_stranger_closes_no_location_of_who_shares_it_in_the_room(live) -> None:
-    """Nobody need be registered for it: the room's switch says that it may be told there."""
+    """It counts as something they said there, and nobody need be registered to have heard it."""
     circles = (frozenset({ANNA, BEN, "erin"}),)
     on = {"live": live, "circles": circles, "on": {FRIENDS}}
     assert await _asks(FRIENDS, lineage=_whereabouts(*EVENING), **on)
@@ -283,21 +285,56 @@ async def test_a_room_open_to_anyone_is_told_by_its_switch() -> None:
             _whereabouts(ANNA).to_json(), origin=None, source="claim") is told
 
 
-async def test_only_who_shares_it_there_is_located() -> None:
+async def test_only_who_shares_it_and_is_there_is_located() -> None:
+    """Whom somebody shares with elsewhere says nothing of who may hear it here."""
     on = {"on": {FRIENDS}, "circles": SHARING}
     assert await _open_to(lineage=_whereabouts(ANNA, CARL), **on) == {"carl"}, (
         "Carl shares with nobody, and may hear of himself and Anna")
     assert await _open_to(lineage=_whereabouts(DORA), on={FRIENDS},
                           circles=(frozenset({DORA, ANNA}),)) == set(), "not with those there"
-    assert await _asks(GAMES, lineage=_whereabouts(DORA), on={GAMES},
-                       circles=(frozenset({ANNA, BEN, DORA}),)), "with every one of them"
+    everyone = {"circles": (frozenset({ANNA, BEN, CARL, DORA}),), "on": {FRIENDS, GAMES}}
+    assert await _open_to(lineage=_whereabouts(DORA), **everyone) == set(), "she is in no room"
+    assert await _open_to(lineage=_whereabouts(CARL), **everyone) == ALL, (
+        "both in Games were in Friends, where he shares it")
+    left = LiveRoom(frozenset({ANNA, BEN}))
+    assert not await _asks(FRIENDS, live=left, lineage=_whereabouts(CARL), **everyone), "he left"
 
 
-async def test_a_private_chat_tells_of_who_shares_it_with_a_whole_group_unless_a_stranger_is_there(
-) -> None:
-    on = {"on": {GAMES}, "circles": (frozenset({ANNA, BEN, DORA}),), "lineage": _whereabouts(DORA)}
-    assert await _asks(ANNA, **on)
-    assert not await _asks(ANNA, unnamed={GAMES}, **on)
+@pytest.mark.parametrize(("on", "people", "told"), [
+    ({FRIENDS, GAMES}, PEOPLE, True),
+    ({GAMES}, PEOPLE, False),
+    ({FRIENDS}, PEOPLE, False),
+    ({FRIENDS, GAMES}, {**PEOPLE, FRIENDS: {ANNA, CARL}}, False),
+], ids=["on in both", "off where he is", "off here", "somebody here was not there"])
+async def test_location_told_in_one_room_comes_up_in_another_as_words_do(on, people, told) -> None:
+    where = {"on": on, "people": people, "circles": (frozenset({CARL}),)}
+    assert await _asks(GAMES, lineage=_whereabouts(CARL), **where) is told
+    if {FRIENDS, GAMES} <= on:
+        assert await _asks(GAMES, origin=F, people=people) is told
+        stranger = LiveRoom(frozenset({ANNA, BEN}), unnamed=1)
+        assert not await _asks(GAMES, live=stranger, lineage=_whereabouts(CARL), **where)
+
+
+@pytest.mark.parametrize("unnamed", [0, 1])
+async def test_who_may_look_at_a_room_without_being_in_it_says_nothing_there(unnamed) -> None:
+    """Dora may view it, as an administrator may. The room and its people hear of Anna alone."""
+    here = RoomFacts("signal", frozenset({FRIENDS}), UNIT, frozenset({ANNA, BEN, DORA}),
+                     location=True, primary_id=FRIENDS, present=frozenset({ANNA, BEN}))
+    target = RenderRoom(here, rooms=(here,), circles=(frozenset({ANNA, BEN, DORA}),),
+                        live=LiveRoom(frozenset({ANNA, BEN}), unnamed))
+    for clearance in (for_room(target), for_oneself(target, BEN, frozenset())):
+        assert clearance.locates({ANNA}) and not clearance.locates({DORA})
+
+
+async def test_a_saved_place_is_named_to_a_stranger_only_where_somebody_there_shares() -> None:
+    for circles, told in ((SHARING, True), ((frozenset({DORA}),), False), ((), False)):
+        assert await _asks(FRIENDS, live=WITH_STRANGER, source="presence_places", on={FRIENDS},
+                           circles=circles) is told
+
+
+async def test_a_position_that_names_nobody_is_told_to_nobody() -> None:
+    raw = [["presence", "", None]]
+    assert await _open_to(lineage=raw, on={FRIENDS}, circles=SHARING) == set()
 
 
 async def test_what_is_about_two_people_needs_one_group_that_may_hear_of_both() -> None:

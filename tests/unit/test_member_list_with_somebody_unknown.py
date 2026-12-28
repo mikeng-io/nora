@@ -291,6 +291,22 @@ async def test_a_new_identifier_on_a_suspended_account_gives_nobody_the_room(wor
     assert not await world.known()
 
 
+async def test_the_people_of_a_channel_are_those_of_its_server_who_may_view_it(world):
+    """The one list is of the whole server; who may view a channel without being on it is not in."""
+    assert await world.listed("anna", "ben", scope=SERVER, collection="guild") is (
+        OutcomeStatus.COMPLETE)
+    anna, ben = await world.id("anna", "discord"), await world.id("ben", "discord")
+    dora = await world.id("carl")
+    address = await world.topology.address_of(_scope(LOUNGE))
+    await world.statements.change(operation_id="views", add=tuple(
+        Statement(Identity(who), Action.VIEW, address, Effect.ALLOW, authored())
+        for who in (anna, dora)))
+    assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
+    seen, room = await world.snapshot(LOUNGE), _scope(LOUNGE).id
+    assert seen.members[room] >= {anna, dora} and dora not in seen.present[room]
+    assert seen.present[room] == seen.members[room] & {anna, ben}
+
+
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
     await world.bindings.set_lifecycle(
         person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
@@ -623,13 +639,14 @@ async def test_the_words_of_the_room_stay_there_and_no_others_come_in(unknown):
     assert await _asks(unknown, GAMES, origin="signal:games")
 
 
-async def test_posts_and_play_are_not_used_in_front_of_somebody_unknown_and_places_are(unknown):
+async def test_posts_play_and_saved_places_are_not_used_in_front_of_somebody_unknown(unknown):
+    """Nobody shares location here, which would open the places."""
     ben = await unknown.id("ben")
     for room, shown in ((FRIENDS, False), (GAMES, True)):
         for kind in ("social", "play"):
             about = Lineage.of({ROW: [LineageEntry(kind, ben)]}).to_json()
             assert await _asks(unknown, room, lineage=about) is shown, (room, kind)
-        assert await _asks(unknown, room, source="presence_places"), "location is on in both"
+        assert await _asks(unknown, room, source="presence_places") is shown
 
 
 @pytest.mark.parametrize("opened", ["survivor", "former"])

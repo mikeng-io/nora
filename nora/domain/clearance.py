@@ -41,7 +41,7 @@ class Clearance:
     rooms: frozenset[str]
     #: Whether what was given to the whole unit is open: everybody is known and in the unit.
     unit: bool
-    #: Whose whereabouts may be told, each set in one place: what is about two people needs one
+    #: Whose whereabouts may be told, a set for each open room: what is about two people needs one
     #: that holds both. Empty is where location is off; None is anybody's, when nobody is shown it.
     located: tuple[frozenset[str], ...] | None = ()
     #: References of every group of the unit: whom or what a record from one only names is no secret
@@ -80,15 +80,15 @@ class Clearance:
         rooms = {room for room in (origin, *(e.origin for e in entries)) if room is not None}
         if not rooms <= self.rooms:
             return False
-        located = {e.subject for e in entries if e.kind == PRESENCE}
-        if None in located or (located and not self.locates(p for p in located if p)):
+        located = [e.subject or "" for e in entries if e.kind == PRESENCE]
+        if not all(located) or not self.locates(located):
             return False
         if not rooms and not entries:
             # A link is read with both its ends.
             return source == "edge" or (self.unit and (
                 (self.located is None and source not in ("messages", "graph_exchange"))
                 or source in _GIVEN_TO_THE_UNIT)) or (
-                    source == "presence_places" and bool(self.located))
+                    source == "presence_places" and any(self.located or ()))
         return all(self._entry(entry, origin) for entry in entries)
 
     def _entry(self, entry: LineageEntry, origin: str | None) -> bool:
@@ -123,13 +123,14 @@ def _references(rooms: Iterable[RoomFacts]) -> frozenset[str]:
     return frozenset(reference for room in rooms for reference in room.references)
 
 
-def _located(target: RenderRoom, people: frozenset[str], *, strangers: bool) -> frozenset[str]:
-    """Who of a group's `people` shares it and, with no strangers there, who shares it with all."""
-    told: frozenset[str] = frozenset()
-    for circle in target.circles:
-        sharing = frozenset(target.canonical(person) for person in circle)
-        told |= sharing if people <= sharing and not strangers else sharing & people
-    return told
+def _told(target: RenderRoom, rooms: Iterable[RoomFacts]) -> tuple[frozenset[str], ...]:
+    """Who says in each of `rooms` where they are: all in it who share it, if location is on."""
+    sharing = frozenset(target.canonical(person) for circle in target.circles for person in circle)
+    here, live = target.room, target.live
+    now = live.person_ids if live is not None else ()
+    return tuple(
+        sharing & frozenset(map(target.canonical, now if room is here else room.in_room))
+        for room in rooms if room.location)
 
 
 def _counted(target: RenderRoom, here: RoomFacts) -> bool:
@@ -142,33 +143,32 @@ def _counted(target: RenderRoom, here: RoomFacts) -> bool:
 
 def for_room(target: RenderRoom) -> Clearance:
     """For everybody who may look at one room or is in it now. Somebody unknown closes the other
-    rooms and what is the unit's, and never location, which is the room's own switch."""
+    rooms and what is the unit's, and nothing that is from the room itself."""
     here, live = target.room, target.live
     if here is None:
         return Clearance(frozenset(), frozenset(), unit=False)
     groups = _groups(target, here.unit)
-    readers, rooms, unit = _known(here, target), here.references, False
-    if live is not None:
-        readers |= frozenset(map(target.canonical, live.person_ids))
+    readers, unit = _known(here, target), False
+    open_: tuple[RoomFacts, ...] = (here,)
     if here.persons is not None and live is not None and live.everybody_known:
+        readers |= frozenset(map(target.canonical, live.person_ids))
         held = [(room, _known(room, target)) for room in groups]
-        rooms = rooms | _references(room for room, people in held if readers <= people)
+        open_ += tuple(room for room, people in held
+                       if readers <= people and not room.references & here.references)
         unit = readers <= frozenset[str]().union(*(people for _, people in held))
-    located = ((_located(target, readers, strangers=not unit),)
-               if here.location and readers and _counted(target, here) else ())
-    return Clearance(here.references, rooms, unit=unit, located=located,
-                     groups=_references(groups), aliases=target.aliases)
+    return Clearance(
+        here.references, _references(open_), unit=unit, groups=_references(groups),
+        located=_told(target, open_) if here.location and _counted(target, here) else (),
+        aliases=target.aliases)
 
 
 def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clearance:
     """For one identity alone: its private chats `own` and the groups it is in. Somebody unknown in
     one of them closes nothing here."""
     groups = _groups(target, target.room.unit if target.room is not None else "")
-    mine = [(room, people) for room in groups if identity in (people := _known(room, target))]
-    told = tuple(_located(target, people, strangers=room.unnamed)
-                 for room, people in mine if room.location)
-    return Clearance(own, own | _references(room for room, _ in mine), unit=bool(mine),
-                     located=told, groups=_references(groups if mine else ()), oneself=identity,
+    mine = tuple(room for room in groups if identity in _known(room, target))
+    return Clearance(own, own | _references(mine), unit=bool(mine), located=_told(target, mine),
+                     groups=_references(groups if mine else ()), oneself=identity,
                      aliases=target.aliases)
 
 

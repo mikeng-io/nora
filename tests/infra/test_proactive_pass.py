@@ -412,9 +412,15 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
 _SEND = ("message_send", {"text": "Generated reminder"})
 
 
+#: Is in the other room alone, where location is on too.
+ABSENT = "generated-absent"
+
+
 def _group_with_roster(scenario, members, *, listed=frozenset({PERSON})):
-    rooms = tuple(replace(room, persons=listed, location=True) if room.primary_id == ROOM
-                  else room for room in scenario.policy.rooms())
+    rooms = tuple(
+        replace(room, persons=listed, location=True) if room.primary_id == ROOM
+        else replace(room, persons=(room.persons or frozenset()) | {ABSENT}, location=True)
+        if room.primary_id == OTHER_ROOM else room for room in scenario.policy.rooms())
     people = replace(scenario.persons, index={
         **scenario.persons.index,
         ("signal", PERSON): PERSON,
@@ -434,17 +440,17 @@ async def _assert_delivery(scenario, worker, sender, runner, target, *, delivers
 
 @pytest.mark.parametrize("basis", [
     pytest.param(message(f"signal:{OTHER_ROOM}"), id="other-room-speech"),
-    pytest.param(LineageEntry(PRESENCE, "generated-absent", None), id="place"),
+    pytest.param(LineageEntry(PRESENCE, ABSENT, None), id="place"),
 ])
 @pytest.mark.parametrize("delivers", [True, False], ids=["allowed", "withheld"])
 async def test_a_delivery_follows_the_live_room(scenario, basis, delivers):
-    # Both rooms list OTHER, who alone shares location with somebody absent. An unlisted PERSON in
+    # Both rooms list OTHER, who alone heard there where somebody absent was. An unlisted PERSON in
     # the destination changes the verdict.
     members = (OTHER,) if delivers else (OTHER, PERSON)
     scenario, roster = _group_with_roster(scenario, members, listed=frozenset({OTHER}))
     await seed_due(scenario, lineage=Lineage.of({ROW: (basis,)}).to_json())
     runner = ScriptedRunner((_SEND,))
-    circle = Circle("fixture-circle", frozenset({OTHER, "generated-absent"}))
+    circle = Circle("fixture-circle", frozenset({OTHER, ABSENT}))
     worker, sender, _ = setup(scenario, runner, roster=roster, circles=(circle,))
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget("signal", ROOM, "group"), delivers=delivers)

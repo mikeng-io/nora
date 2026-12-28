@@ -774,7 +774,11 @@ class IdentityAccess:
         standings = await self._bindings.standings_of([i.person_id for i in identities])
         aliases = {former: standing.identity_ids[0]
                    for standing in standings.values() for former in standing.identity_ids[1:]}
-        rosters = await self._bindings.rosters_of(asked)
+        # The people of a server's channel are on the server's list, and may view the channel.
+        lists = {scope: (scope, Scope(ScopeKind.SPACE, scope.id.rpartition("/")[0]))
+                 for scope in asked}
+        rosters = await self._bindings.rosters_of(
+            {held for both in lists.values() for held in both})
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
@@ -793,7 +797,7 @@ class IdentityAccess:
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             present[scope.id] = (members[scope.id] or frozenset()) & {
                 aliases.get(row.person_id, row.person_id)
-                for row in rosters[scope]}
+                for held in lists[scope] for row in rosters[held]}
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,
