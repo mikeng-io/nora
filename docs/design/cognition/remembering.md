@@ -104,6 +104,8 @@ to one person, and what else hangs on that person. What belongs to the present i
 | **indirect** | nothing names it, and several hints together point to it | a Friday, Ben, four people, a table booked: an evening like the last two | the draft is out, the client is quiet, it is the last week: a release like the one before | code, where the hints meet |
 | **related** | it is linked to what was found directly or indirectly | after those evenings the photo was missing | after those releases the notes were asked for | code for the first steps, then Nora |
 
+- **None of this is a mechanism of its own; it is what a graph is.** Direct is one link away, indirect is where
+  several links meet, related lies further along them.
 - **One hint alone says next to nothing.** It is Friday every week. The fewer other things the same hints fit
   together, the more they say.
 - **Indirect is a likeness and never a certainty**, and it is shown with its hints, so that Nora can see that one of them is wrong.
@@ -161,7 +163,9 @@ is looking for is where the two sides meet:
 
 ## Where the ways come from
 
-A walk goes no further than the links. [Reflection](reflection.md) makes them, in two ways:
+A walk goes no further than the links. Where every link ends at a person or a room, the graph is a star: everything is
+close to everybody, and nothing leads from one matter to the next. So the links that count are those between
+happenings, things, places and matters. [Reflection](reflection.md) makes them, in two ways:
 
 | | what she does | among friends | at work |
 |---|---|---|---|
