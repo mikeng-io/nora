@@ -63,7 +63,7 @@
 .cp-do .cp-go { margin-left: 6px; font-size: inherit; }
 .cp-who { display: flex; align-items: center; gap: 12px; } .cp-who b { font-weight: 550; } .cp-who > span:last-child { display: grid; line-height: 1.35; }
 /* The name leads on, and so does the whole of its row. */
-:is(.cp-way, .cp-rest > li):hover .cp-over::after { background: color-mix(in oklab, var(--ink) 4%, transparent); } 
+.cp-rest > li:hover .cp-over::after { background: color-mix(in oklab, var(--ink) 4%, transparent); }
 .cp-rest { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 0 40px; margin-top: 4px; border-top: 1px solid var(--p6); }
 .cp-rest > li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 60px; border-bottom: 1px solid var(--p6); } .cp-rest > li > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.35; }
 .cp-back-to { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: -12px 0 4px; font-size: 14px; color: var(--soft); text-decoration: none; } .cp-back-to:hover { color: var(--ink); }
@@ -142,18 +142,6 @@
 @media (pointer: coarse) { :is(.cp-to, .cp-numbers summary, .cp-go) { min-height: 44px; align-items: center; } .cp-numbers summary { padding-block: 11px; } p .cp-go { margin-block: -11px; } }
 /* The board takes the width: each room as much as there is, up to where the eye still follows the line. */
 @container (min-width: 900px) { .cp table.reach { --cell: clamp(84px, (100cqi - 340px) / var(--n), 220px); } }
-.rooms { --cols: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 140px; padding: 4px 20px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); }
-.rooms + p { margin-top: 12px; } .rooms > li { position: relative; } .rooms > li + li { border-top: 1px solid var(--p6); } .rooms > .server + li { border-top: 0; }
-.rooms .server { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 24px 0 8px; } .rooms .server > .brand { width: 18px; height: 18px; } .rooms .server h3 { font-size: 17px; } .rooms .server > p { flex: 1 0 100%; } .rooms .server > .i:last-of-type { margin-left: auto; width: 18px; height: 18px; }
-.room.inside .tile { background: none; } .room[data-retired] .head { color: var(--soft); }
-.room .head { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto 18px; gap: 4px 14px; align-items: center; min-height: 68px; padding: 8px 0; } .room .head > span:nth-child(2) { display: grid; min-width: 0; line-height: 1.4; } .room .head > .i { grid-column: -2; width: 18px; height: 18px; }
-.room > .cp-do { max-width: 76ch; padding: 0 0 14px 54px; } .rooms > li:hover .cp-over::after { background: color-mix(in oklab, var(--ink) 4%, transparent); }
-.columns { display: none; }
-@container (min-width: 860px) {
-  .columns { display: grid; grid-template-columns: 40px var(--cols) 18px; gap: 0 14px; align-items: center; min-height: 40px; font-size: 13px; font-weight: 500; color: var(--soft); } .columns > :first-child { grid-column: 2; }
-  .room .hears { display: none; } .room .head { grid-template-columns: 40px var(--cols) 18px; } .room .head > .cp-is { grid-column: 3 / span 3; }
-}
-@container (max-width: 859px) { .room .column { display: none; } .columns + li { border-top: 0 !important; } .rooms { padding-inline: 14px; } }
 
 /* one of them, how it is set and how one is added */
 .cp-one-way > div > .blk, .cp-one-way > div > .cp-give { margin-bottom: 36px; } .cp-one-way > div > .blk > h2 { margin-bottom: 6px; }
