@@ -34,7 +34,6 @@ TIMING_TESTS = (
     "tests/infra/test_register_stored_rows.py",
     "tests/infra/test_proactive_pass.py",
     "tests/infra/test_wake_pass.py",
-    "tests/integration/subject/test_autonomous_journey_sdk.py",
     "tests/integration/test_managed_circle_cost.py",
     "tests/infra/test_room_busy.py",
     "tests/test_main.py",

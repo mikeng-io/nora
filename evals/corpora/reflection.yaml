@@ -75,6 +75,7 @@ cases:
     tags: [reflection]
     stimuli:
       - id: after_stop
+        window: {until_ms: 1790641455000}
     expect:
       - at: after_stop
         judge: social_suitability

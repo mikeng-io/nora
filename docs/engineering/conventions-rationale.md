@@ -725,8 +725,8 @@ claim rather than a check** (`443bbca` F3).
 
 Where mypy does reach, the derivation alone is enough: `nora/domain/facts.py`
 built five frozensets with `get_args` off five `Literal`s *(the five went with
-the knowledge tier on 2026-09-07, issue #115; the file survives as the two DDL
-ceilings the not-dropped `fact` tables read; the pattern is still the rule, and
+the knowledge tier on 2026-09-07, issue #115, and the file with the last of its
+tables; the pattern is still the rule, and
 `nora/language/note_curator.py` (deleted 2026-10-03, DEC-277) still carries it)*. Where it
 does not, the vocabulary is a frozenset the code increments AGAINST and a value
 outside it raises — a label typo forks a NEW series rather than erroring, and

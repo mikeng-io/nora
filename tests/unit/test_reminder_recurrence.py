@@ -1,18 +1,7 @@
-"""The recurrence calendar (DEC-85) — `occurrence_at` / `plan_successor`.
+"""The calendar of a recurrence: every case is a date the naive arithmetic gets wrong.
 
-WHY THIS IS A SEPARATE FILE FROM THE CONTRACT SUITE
----------------------------------------------------
-`tests/contract/test_reminder_store_contract.py` holds both stores to the same
-chain; this holds the ARITHMETIC they both call to the calendar. The split
-matters because the interesting inputs here — a spring-forward gap, 29 February,
-the 31st of a short month, a three-day outage — are properties of dates rather
-than of storage, and expressing each one as a stored row would be four extra
-Postgres round trips to assert something neither store is responsible for.
-
-Every case below is a date the naive implementation gets wrong:
-`due_at + timedelta(days=1)` walks an hour at every DST boundary, and stepping
-from the previous occurrence instead of from the series anchor turns a monthly
-reminder set on the 31st into one that fires on the 28th forever.
+Adding a day walks an hour at every change of the clock, and stepping from the last
+occurrence turns a monthly reminder of the 31st into one of the 28th for ever.
 """
 
 from __future__ import annotations

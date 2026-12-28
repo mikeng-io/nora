@@ -7,14 +7,11 @@ from importlib.util import resolve_name
 from tests.architecture.graph_sql_literal_bindings import dotted_name
 
 _LOADERS = {"__import__", "builtins.__import__", "importlib.import_module"}
-_SPIKE = "scripts.memory_graph_spike"
 
 
 def _requires_static_access(name: str) -> bool:
     parent, _, member = name.rpartition(".")
-    return name == _SPIKE or (
-        parent == "nora.infra.sql" and (member == "schema" or member.endswith("_schema"))
-    )
+    return parent == "nora.infra.sql" and (member == "schema" or member.endswith("_schema"))
 
 
 def _qualified(node: ast.AST, aliases: dict[str, set[str]]) -> set[str]:

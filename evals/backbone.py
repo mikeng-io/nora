@@ -967,11 +967,6 @@ def _read_deployment(name: str) -> str:
         ) from exc
 
 
-#: A staged candidate whose body reached the notebook (`nora.domain.notes.
-#: CANDIDATE_CREATED`: a new note or a revision appended to one).
-_WRITTEN = "created"
-
-
 @contextlib.asynccontextmanager
 async def _sandbox_for(spec: Spec, now: datetime) -> AsyncIterator[str]:
     """The case's own database: empty and migrated (`sandbox_database`, the

@@ -1,10 +1,7 @@
-"""Shared contract for `nora.domain.memory_index.QueryEmbedder`:
-`nora.infra.embedder.LlamaEmbedder` over the fake llama-server, and
-`nora.testing.memory_index.FakeQueryEmbedder`, which the search's tests use.
-What the search relies on: one question is one vector of the production width
-and unit length, the same question gives the same vector, two questions do not,
-and a down embedder RAISES (the search then falls back), never answers with
-something empty.
+"""Both query embedders keep what the search relies on.
+
+One question is one vector of the production width and unit length, the same each time, and a
+down embedder raises, so that the search falls back.
 """
 
 from __future__ import annotations

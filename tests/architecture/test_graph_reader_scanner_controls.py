@@ -34,9 +34,9 @@ _ROOT = Path(__file__).resolve().parents[2]
 
 def test_reader_scope_includes_imported_script_packages_and_their_dependencies():
     sources = {
-        "evals.entry": "from scripts.cognition_loop import state",
-        "scripts.cognition_loop.state": "from .. import tool",
-        "scripts.cognition_loop.extra": "",
+        "evals.entry": "from scripts.package import state",
+        "scripts.package.state": "from .. import tool",
+        "scripts.package.extra": "",
         "scripts.tool": "",
         "scripts.unused": "",
     }

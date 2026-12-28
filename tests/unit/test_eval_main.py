@@ -206,65 +206,8 @@ def test_source_url_default_refuses_missing_and_broken_credentials(
         source_url_for("", tmp_path)
 
 
-# --- the journey selection ---------------------------------------------------
-
-_JOURNEY_PLAN = {
-    "version": 2,
-    "expected_wakes": 0,
-    "steps": [{"send": "the venue is Cedar Hall"}, {"until_delivery": True}],
-    "expectations": [{"turn": 0, "polarity": "must", "kind": "behavior",
-                      "text": "says where the outing was held",
-                      "check": "Cedar Hall"}],
-    "judges": ["alpha", "beta"],
-}
-
-
-def _journey_inputs(tmp_path):
-    """The declared cohort and services manifest a journey selection binds."""
-    import json
-
-    from evals.services import load_services
-
-    cohort_path = tmp_path / "cohort.json"
-    cohort_path.write_text(json.dumps({
-        "version": 1, "judges": ["alpha", "beta"],
-        "cases": [{"name": "the_outing", "plan": dict(_JOURNEY_PLAN)}]}))
-    services_path = tmp_path / "services.json"
-    services_path.write_text(json.dumps({"version": 1, "corpora": {
-        "autonomous_journey": {"the_outing": {
-            "kind": "journey_world", "policy": "[rooms]\nallow = []",
-            "judges": ["alpha", "beta"]}}}}))
-    return argparse.Namespace(
-        journey_cohort=cohort_path, services=services_path,
-        service_inputs=load_services(services_path), run_budget="10",
-        sample=1, subject_overrides=None, judge=None,
-        measure="protocol")
-
-
-def test_the_journey_corpus_is_selectable_by_name_never_by_class_or_all():
-    assert _corpora_for(_args(corpus=["autonomous_journey"])) == ["autonomous_journey"]
-    everything = _corpora_for(_args(all=True))
-    assert "autonomous_journey" not in everything, (
-        "--all stays the yaml corpora; a live-clock journey needs its "
-        "declared inputs and never rides a bulk selection")
-    classes = set().union(*(
-        _corpora_for(_args(cls=[c])) for c in set(CORPUS_CLASS.values())))
-    assert "autonomous_journey" not in classes
-
-
-_JOURNEY_PLAN = {
-    "version": 2,
-    "expected_wakes": 0,
-    "steps": [{"send": "the venue is Cedar Hall"}, {"until_delivery": True}],
-    "expectations": [{"turn": 0, "polarity": "must", "kind": "behavior",
-                      "text": "says where the outing was held",
-                      "check": "Cedar Hall"}],
-    "judges": ["alpha", "beta"],
-}
-
-
 # --------------------------------------------------------------------------
-# --measure: the off-default behavioral claim for the journey corpus.
+# --measure: the off-default behavioral claim.
 # --------------------------------------------------------------------------
 
 
@@ -272,32 +215,13 @@ def test_the_measure_flag_is_off_default_and_refuses_an_unknown_claim():
     from evals.cli import eval_parser
 
     assert eval_parser().parse_args(
-        ["autonomous_journey"]).measure == "protocol"
+        ["tool_selection"]).measure == "protocol"
     assert eval_parser().parse_args(
-        ["autonomous_journey", "--measure", "behavioral"]
+        ["tool_selection", "--measure", "behavioral"]
     ).measure == "behavioral"
     with pytest.raises(SystemExit):
         eval_parser().parse_args(
-            ["autonomous_journey", "--measure", "live"])
-
-
-_GATEWAY = {"upstream": "http://127.0.0.1:9/v1",
-            "models": ["nora", "alpha", "beta"]}
-
-
-def _gateway_manifest(tmp_path):
-    """A manifest whose journey world declares the gateway `behavioral` needs."""
-    import json
-
-    from evals.services import load_services
-
-    path = tmp_path / "services-gateway.json"
-    path.write_text(json.dumps({"version": 1, "corpora": {
-        "autonomous_journey": {"the_outing": {
-            "kind": "journey_world", "policy": "[rooms]\nallow = []",
-            "judges": ["alpha", "beta"],
-            "model_gateway": dict(_GATEWAY)}}}}))
-    return path, load_services(path)
+            ["tool_selection", "--measure", "live"])
 
 
 # --------------------------------------------------------------------------

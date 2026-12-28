@@ -27,13 +27,7 @@ from tests.architecture.graph_reader_composed_guards import (
     node_fingerprint,
     room_kinds_split,
 )
-from tests.architecture.graph_reader_off_e6 import (
-    SPIKE_SCOPE_REVIEW,
-    is_off_e6,
-    off_path_trace,
-    prove_spike_scope_discovery,
-    reachable_from_e6,
-)
+from tests.architecture.graph_reader_off_e6 import is_off_e6, off_path_trace, reachable_from_e6
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
@@ -62,7 +56,7 @@ from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
     require_blob_custody_boundary,
 )
-from tests.architecture.test_graph_reader_narrowing import only_leaves_rows_out
+from tests.architecture.test_graph_reader_narrowing import only_leaves_rows_out, reads_fewer_tables
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
@@ -336,11 +330,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     def load(module: str) -> str | None:
         return _module_at(ref, module)
 
-    spike = Counter({site: row["count"] for site, row in rows.items()
-                     if row.get("scanner_discovery") == SPIKE_SCOPE_REVIEW and site not in old})
-    if spike:
-        prove_spike_scope_discovery(spike, load)
-    scope = spike | snapshot_launch_discoveries(rows, old, load)
+    scope = snapshot_launch_discoveries(rows, old, load)
     scope |= trial_cut_discoveries(rows, old, _current_module)
     scope |= backfill.reviewed_discoveries(rows, old, _current_module)
     scope |= computed_registration_writes(rows, old, _current_module)
@@ -510,6 +500,10 @@ def _guarded_replacements(
             assert not reachable_from_e6(before[old]) and not reachable_from_e6(after[new])
             reason = after[new].get("replacement_reason")
             assert isinstance(reason, str) and reason.strip() and "\n" not in reason
+            replaced[new] = count
+            removed[old] -= count
+            continue
+        if reads_fewer_tables(old, new, (old_tables, new_tables), (before[old], after[new])):
             replaced[new] = count
             removed[old] -= count
             continue

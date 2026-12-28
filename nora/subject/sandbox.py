@@ -1,7 +1,8 @@
-"""Read a frozen clone through a server-enforced read-only connection, never production. Disposable
-case databases retain real room IDs and policy. Freeze time to preserve displayed ages. Four-tier
-extraction flattens quotes and omits media because synthetic digests would disagree with
-handles. Use full restores for all restorable rows and IDs."""
+"""Read a frozen clone through a server-enforced read-only connection, never production.
+
+A case's own database keeps the real room ids and policy, and time stands still so that ages
+stay as shown. A seeded transcript flattens quotes and shows a picture as its bare handle,
+such as `[image a3f2c1]`; a full restore keeps every restorable row and id."""
 
 from __future__ import annotations
 

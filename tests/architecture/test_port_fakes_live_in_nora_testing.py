@@ -132,12 +132,11 @@ def _is_protocol(cls: ast.ClassDef) -> bool:
 
 
 def port_methods() -> dict[str, dict[str, _Method]]:
-    """Port name -> its public methods, read from `nora/domain/ports.py`,
-    `memory_graph.py` and `managed_ports.py`."""
+    """Port name -> its public methods, read from `nora/domain/ports.py`
+    and the files beside it."""
     tree = ast.parse("".join(
         p.read_text(encoding="utf-8") + "\n" for p in (
             PORTS,
-            ROOT / "nora/domain/memory_graph.py",
             ROOT / "nora/domain/managed_ports.py",
             ROOT / "nora/domain/social_actions.py",
         )
@@ -249,12 +248,3 @@ def test_a_port_stand_in_outside_nora_testing_is_pinned_with_a_reason() -> None:
         "pinned in _ALLOWED but no longer standing in for any port — drop the "
         f"pin (a stale exemption is a claim): {stale}"
     )
-
-
-def test_memory_graph_fake_is_bound_to_the_port_and_contract() -> None:
-    path = ROOT / "nora/testing/memory_graph.py"
-    seen = {(h.key.split("::")[1], h.port) for h in stand_ins(path, port_methods())}
-    assert ("FakeMemoryGraph", "MemoryGraph") in seen
-    contract = (ROOT / "tests/contract/test_memory_graph_contract.py").read_text()
-    assert "yield FakeMemoryGraph()" in contract
-    assert "yield SqlMemoryGraph(engine)" in contract

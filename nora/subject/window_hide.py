@@ -204,6 +204,18 @@ async def replace_called_exchange(
         await engine.dispose()
 
 
+async def _find_recorded_deliveries(
+    conn: AsyncConnection, message_ids: Collection[int],
+) -> list[dict[str, Any]]:
+    m = MESSAGES.c
+    rows = (await conn.execute(sa.select(
+        m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts,
+    ).where(m.id.in_(message_ids), m.is_nora == 1).order_by(m.id))).mappings().all()
+    if len(rows) != len(set(message_ids)):
+        raise EvidenceError("a recorded delivery of the window is no message of Nora's")
+    return [dict(row) for row in rows]
+
+
 async def hide_clone_recorded_deliveries(database_url: str, message_ids: Collection[int]) -> None:
     """Delete recorded messages of Nora's, with all that refers to them, from a disposable clone."""
     if not is_disposable_clone(make_url(database_url).database or ""):
@@ -211,14 +223,8 @@ async def hide_clone_recorded_deliveries(database_url: str, message_ids: Collect
     if not message_ids:
         return
     engine = harness_engine(database_url)
-    m = MESSAGES.c
     try:
         async with engine.begin() as conn:
-            rows = (await conn.execute(sa.select(
-                m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts,
-            ).where(m.id.in_(message_ids), m.is_nora == 1).order_by(m.id))).mappings().all()
-            if len(rows) != len(set(message_ids)):
-                raise EvidenceError("a recorded delivery of the window is no message of Nora's")
-            await _delete_deliveries_in(conn, [dict(row) for row in rows])
+            await _delete_deliveries_in(conn, await _find_recorded_deliveries(conn, message_ids))
     finally:
         await engine.dispose()

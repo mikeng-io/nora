@@ -236,14 +236,6 @@ OPERATIONAL_HISTORY_OWNERS = {
 WRITE_SQL_OWNERS = {
     # Locks the inferred links of a row and copies them to the revision that replaces it.
     ("nora.memory.adapters.admission_store", "_carry_inferred"),
-    # The cutover settle's own transaction inputs on the offline result: claim, intention and
-    # edge keys it then recounts or revises. Nothing reaches a model.
-    *(("nora.memory.adapters.cutover_settle", name)
-      for name in ("_revise", "_silence", "_units", "recount_claims")),
-    # The settle's search vectors: what each vector stands for on both offline copies, compared
-    # in code, with withdrawn rows named so that they take none. Nothing reaches a model.
-    *(("nora.memory.adapters.cutover_vectors", name)
-      for name in ("_finished_rows", "_input", "_unembedded")),
     # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
     ("nora.app.recognition_check", "_chats"),
     # The operator's exposure repair: the ids, links and scopes it decides from, and the links it

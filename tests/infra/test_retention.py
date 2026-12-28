@@ -85,7 +85,6 @@ def test_retention_rejects_a_source_without_a_configurable_horizon(example_confi
 
 
 async def test_protected_item_sources_match_postgres_delete_guards(engine):
-    # The named message trigger updates extraction state and returns OLD on delete.
     async with engine.connect() as conn:
         trigger_tables = set(await conn.scalars(sa.text("""
             SELECT c.relname
@@ -95,8 +94,6 @@ async def test_protected_item_sources_match_postgres_delete_guards(engine):
              WHERE ns.nspname = current_schema()
                AND NOT t.tgisinternal AND t.tgenabled <> 'D'
                AND (t.tgtype & 2) <> 0 AND (t.tgtype & 8) <> 0
-               AND NOT (c.relname = 'messages' AND t.tgname = 'extraction_changed'
-                        AND t.tgfoid = 'extraction_source_changed()'::regprocedure)
         """)))
         item_references = (await conn.execute(sa.text("""
             SELECT parent.relname, child.relname

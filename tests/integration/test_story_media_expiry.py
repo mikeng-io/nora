@@ -150,7 +150,7 @@ async def world(_db: str) -> AsyncIterator[World]:
             await conn.execute(sa.text(
                 "truncate social_item, social_perception, blob_tombstone, media_objects, "
                 "messages, sticker_index, computer_events, computer_exports, "
-                "document_revision, compute_jobs, reminders cascade",
+                "document_revision, compute_jobs cascade",
             ))
             await conn.execute(sa.delete(GRAPH_SEARCH))
             await conn.execute(sa.delete(REGISTRY))

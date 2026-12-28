@@ -195,7 +195,6 @@ async def test_crossing_references_the_registered_aggregate_without_an_intention
     )
     async with engine.connect() as conn:
         assert await conn.scalar(sa.text("SELECT count(*) FROM intention")) == 0
-        assert await conn.scalar(sa.text("SELECT count(*) FROM cognition_session")) == 0
 
 
 @pytest.mark.parametrize("forgotten", [PRESENCE_STAYS, PRESENCE_TRIPS], ids=["stay", "held-build"])

@@ -15,7 +15,7 @@ SQL = ROOT / "nora" / "infra" / "sql"
 
 Shape = Literal[
     "read_back_affordance", "deferred_consumer", "defect", "operator_script",
-    "scheduled_removal", "operator_recovery",
+    "scheduled_removal",
 ]
 SHAPES: frozenset[str] = frozenset(get_args(Shape))
 
@@ -25,10 +25,6 @@ class _Pin(NamedTuple):
     why: str
 
 
-_PROFILE_SESSION_READ = (
-    "The Profile sessions were its only callers and left in 6c-2b-ii. The method leaves "
-    "with `SqlProfileStore` in 6c-2c."
-)
 # Public store methods with NO production caller, by (module, method).
 #
 # Every row carries the shape and the reason, because a bare list is exactly
@@ -41,21 +37,8 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The removed legacy session was its only production caller. Remove it with the store.",
         )
         for module, name in (
-            ("notes.py", "merged_successor_by_title"),
-            ("notes.py", "standing"),
             ("transcript_history.py", "by_refs"), ("transcript_history.py", "query"),
             ("tag_traces.py", "by_tag"),
-            ("reminders.py", "count_pending"),
-            ("reminders.py", "create_many"),
-            ("stimuli.py", "existing_id"),
-            ("notes.py", "merge_into"),
-            ("stimuli.py", "open_wakes"),
-            ("stimuli.py", "record_outcome"),
-            ("stimuli.py", "record_wake"),
-            ("stimuli.py", "retract"),
-            ("stimuli.py", "retract_self"),
-            ("notes.py", "supersede"),
-            ("stimuli.py", "view"),
         )
     },
     **{
@@ -65,47 +48,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "instead. Tests read the store through it: move them, then remove it.",
         )
         for key in (("computer_exports.py", "list_shared"), ("documents.py", "list_visible"))
-    },
-    ("memory_graph.py", "topic_activity"): _Pin(
-        "scheduled_removal",
-        "The Cognition Profile shadow response was its only production caller. "
-        "Remove the unused read and its contract with the Profile cleanup in 6c-2c-ii.",
-    ),
-    **{
-        ("graph_read.py", name): _Pin(
-            "scheduled_removal",
-            "The retired agent retrieval is the last production caller. Preserve the SQL "
-            "read surface with the legacy tables until the Legacy-Table-Drop Migration Wave.",
-        )
-        for name in ("about", "dense", "exact", "index_state", "media", "neighbours")
-    },
-    **{
-        ("memory_graph.py", name): _Pin(
-            "scheduled_removal",
-            "The retired graph projector and subject fake were the last production callers. "
-            "Keep these SQL methods until the Legacy-Table-Drop Migration Wave.",
-        )
-        for name in ("stage_and_admit", "upsert_entity")
-    },
-    ("profile.py", "record_dispute"): _Pin(
-        "scheduled_removal",
-        "`graph_dispute` writes the graph's dispute verb instead. The method leaves "
-        "with `SqlProfileStore` in 6c-2c, together with the store tests that still call it.",
-    ),
-    ("profile.py", "open_disputes"): _Pin(
-        "scheduled_removal", "The portal reads graph disputes. Remove with the legacy store.",
-    ),
-    **{
-        ("profile.py", name): _Pin(
-            "operator_recovery",
-            "The operator retains direct Profile recovery until graph re-derivation is measured.",
-        )
-        for name in ("account_heads", "account_state", "profile_write")
-    },
-    **{
-        ("profile.py", name): _Pin("scheduled_removal", _PROFILE_SESSION_READ)
-        for name in ("room_context", "pending_told", "pending_disputes",
-                     "due_guesses", "record_verdict")
     },
     ("cognitive_graph_store.py", "revise"): _Pin(
         "deferred_consumer",
@@ -122,12 +64,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "Replays one scope's retained observations for the head equivalence "
         "check. Production ingestion updates the heads in the write transaction.",
     ),
-    ("memory_graph.py", "requeue_failed"): _Pin(
-        "deferred_consumer",
-        "Phase 1 implements the fixed graph port; Phase 2 owns the Cognition consumer. "
-        "Code projection uses connection-scoped helpers in the source transaction. "
-        "No prompt reads the graph in this PR.",
-    ),
     # `assess.py`'s `recent` needs no pin: `recent` is already ambiguous
     # (audit.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
     # so `_ambiguous` skips it before the pin table is ever consulted.
@@ -137,10 +73,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "`started` rows with no `finished` row, a call interrupted by a crash "
         "or a restart. The operator's query, pinned by the contract suite; no "
         "daemon consumer is designed (a reaper or an alert is S2b-2's).",
-    ),
-    ("notes.py", "revision_by_id"): _Pin(
-        "read_back_affordance",
-        "Revision-by-id read-back; no consumer designed.",
     ),
     ("audit.py", "since_including_nora"): _Pin(
         "read_back_affordance",
@@ -164,10 +96,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "(docs/design/cognition/loop.md). The poller writes "
         "states; nothing reads social items yet.",
     ),
-    ("standing.py", "read_head"): _Pin(
-        "operator_script",
-        "The offline cognitive-loop state census reads the retained legacy head.",
-    ),
     ("graph_revocations.py", "revokes_native"): _Pin(
         "operator_script", "Eval replay checks the message and quote against current forgets.",
     ),
@@ -186,40 +114,6 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "ObservationStore.current/heads/history and unresolved_targets»). No "
         "lane reads it this stage: the context and grounding reads take "
         "recent/heads/by_ids/head_for_handle only.",
-    ),
-    **{
-        (module, name): _Pin(
-            "scheduled_removal",
-            "The legacy agenda runtime reader is retired. The SQL methods remain with "
-            "the legacy tables until their removal.",
-        )
-        for module, name in (
-            ("reminders.py", "all_pending"),
-            ("reminders.py", "delivered_subject"),
-            ("reminders.py", "due"),
-            ("reminders.py", "pending_for"),
-            ("reminders.py", "pending_of"),
-            ("reminders.py", "recent_in"),
-        )
-    },
-    **{
-        ("notes.py", name): _Pin(
-            "scheduled_removal",
-            "The retired reminder screen was the last caller. Keep the methods with the store.",
-        )
-        for name in ("append_revision", "revision_chain", "successor")
-    },
-    ("lessons.py", "lessons"): _Pin(
-        "operator_script",
-        "The unit state dump `scripts/cognition_loop/state.py` reads the "
-        "lesson ledger; the operator script is outside `_call_sites`' scan.",
-    ),
-    ("reminders.py", "in_rooms"): _Pin(
-        "operator_script",
-        "Every reminder row in the unit's rooms, every state — the ledger "
-        "half of the unit state dump `scripts/cognition_loop/state.py` "
-        "builds, which is the operator's tool outside `nora/` and outside "
-        "`_call_sites`' scan.",
     ),
 }
 
@@ -262,7 +156,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "update_operation",
         # A first account's part of the binding store, called through its port by the claims.
         "accounts_naming", "arrivals_of", "claim_account", "claims", "known_otherwise", "waits",
-        "aclose", "append", "claim", "create", "delete", "fail",
+        "aclose", "append", "claim", "create", "delete",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",
         "describe", "enqueue", "get", "history", "lookup", "mark", "put", "read",
@@ -270,12 +164,12 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
         "recent", "recent_before", "record", "resolve", "save", "search",
         "begin", "make", "opens",  # The set-up link, its three steps and other areas' own.
-        "sweep_firing", "apply", "places",  # `places`: also `_AnchorQueries.places`.
+        "apply",
         "release",  # compute job leases; `asyncio.Lock`-shaped holders share the verb.
         # Room holds share these verbs with `RoomHold`, `ConversationSlots` and the job leases.
         "held", "renew", "take",
         # A group's music's list change and its store share these with other stores.
-        "remember", "write",
+        "remember",
         # The change listener opens and closes with the door, like every other lifecycle.
         "start", "close",
         # Computer session selection and audit reads both use the bound unit scope.
@@ -288,16 +182,12 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # The same pair each answer "which scopes hold open rows" — the
         # queue's and the tab sweep's breadth reads — checked by contract.
         "open_scopes",
-        # Profile source reads share register/settle names with other owners.
-        "register", "settle",
+        "register",
         # `SqlDocumentStore.set_state` (DEC-255) shares the name with another store's.
         "set_state",
-        # `SubagentBackend.cancel` is a `ComputeBackend` method, not a store's, and
-        # shares its name with a store's.
-        "cancel",
         # The portal's record store answers a room's files by owner, and the cleaning of unsent
         # files shares its sweep and its question with the message record's and the stories'.
-        "external_file_rows", "media_rows", "held_elsewhere", "revisions",
+        "external_file_rows", "media_rows", "held_elsewhere",
         # The graph embedding tick shares its name with other workers.
         "run_once",
         # The stored channel directory answers the port the Discord directories answer.
@@ -352,27 +242,25 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
         "assess.py", "audit.py", "bridge_store.py",
-        "lessons.py", "tension.py",
+        "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
         "changes.py", "connections.py", "credentials.py", "decision_log.py", "documents.py",
         "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",
         "media_descriptions.py", "media_objects.py", "memory_embed.py",
-        "graph_read.py", "graph_search_embed.py", "mobility.py",
-        "memory_graph.py",
-        "music_queue.py", "music_session.py", "notes.py", "observations.py",
+        "graph_search_embed.py", "mobility.py",
+        "music_queue.py", "music_session.py", "observations.py",
         "otp.py", "prices.py",
-        "profile.py", "presence.py",
+        "presence.py",
         "graph_exchanges.py", "reasoning_strip.py", "transcript_history.py",
         "registry_rows.py",
-        "reminders.py", "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
+        "resource_registry.py", "revisions.py", "rollups.py", "room_holds.py",
         "features.py", "relinks.py", "room_names.py", "room_roster.py", "setup_reads.py",
         "setting_reads.py", "setting_requests.py", "set_up_links.py", "set_up_steps.py",
         "snapshot_at.py", "social_choice_store.py", "social_stream.py", "spoken_lines.py",
-        "stimuli.py",
         "activity.py", "health_history.py", "source_health.py", "tag_debounce.py",
-        "standing.py", "summons.py", "tag_traces.py", "tool_call_log.py",
+        "summons.py", "tag_traces.py", "tool_call_log.py",
         "usage.py", "video_readings.py",
     }
 )
@@ -658,22 +546,6 @@ def _scripts_call_sites() -> dict[str, list[_Site]]:
             ):
                 calls[node.func.attr].append(_Site(path, node.lineno))
     return calls
-
-
-def test_the_operator_recovery_pin_shape_cannot_grow_in_silence() -> None:
-    """`operator_recovery` is the retained direct Profile recovery path, not a
-    general reason to keep dead store methods. Its population is exact, so a
-    new unpinned callerless method cannot borrow the shape unnoticed."""
-    expected = {
-        ("profile.py", "account_heads"),
-        ("profile.py", "account_state"),
-        ("profile.py", "profile_write"),
-    }
-    actual = {
-        (mod, name) for (mod, name), pin in _NO_PRODUCTION_CALLER.items()
-        if pin.shape == "operator_recovery"
-    }
-    assert actual == expected
 
 
 def test_every_operator_script_pin_has_an_offline_caller() -> None:

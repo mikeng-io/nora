@@ -403,7 +403,7 @@ A new release can migrate the database, and there is no way back from that but a
 may want to undo,** disable `nora-release-poll` before the release is published, take and prove a backup, then
 run `DeployStack`.
 
-Four upgrades need extra care before deploying:
+Five upgrades need extra care before deploying:
 
 - **A Redis from before its `default` user could load its file:** without [these steps](bridge-operations.md#before-redis-first-starts-with-its-loading-rights)
   the first `docker compose up -d` can have Nora answer messages that are days old.
@@ -433,6 +433,24 @@ Four upgrades need extra care before deploying:
   stops Nora: write `kind = "unit"` with the key of each unit it held, or `{ kind = "instance", id = "instance" }` for
   every unit.
 
+- **From a release that still has the memory of before version 8:** the next one drops its 71 tables for good, with the
+  words in them and in their history. It does not start while a table holds rows that no proven backup counted. So run
+  this first, from the installation directory, while Nora goes on:
+
+  ```bash
+  scripts/back_up_old_tables.sh --out "$HOME/backups/nora-before-the-graph-$(date -u +%Y%m%d).dump"
+  ```
+
+  It copies the whole database, restores the copy in a throwaway server and writes into the database what it counted
+  there. Go on only after `PROVED`. It needs free disk for the copy and for the restored database; one of 350 MB took
+  11 seconds. Do the same with `--database nora_NAME` for each [added agent](instances.md), and for a saved database of
+  the [evals](eval-sop.md) before it is migrated. A new installation has nothing to back up.
+
+  The drop itself takes about a second and gives the space of the tables back to the disk; the space of their history is
+  used again after the next `VACUUM`. Only that file can bring the old memory back, with the release that made it
+  ([restore](#restore)). It holds people's words, also what they ask Nora to forget from now on: keep it encrypted, and
+  delete it when nobody needs it.
+
 Verify every deploy by comparing `deployments`' `release.json` against
 `/etc/komodo/nora-deploy/release-deploy.json`, running container images, `/app/nora/version.json`, and
 `/health` ([nora-deploy step 2](../../.agents/skills/nora-deploy/SKILL.md#2-read-back-the-selected-release)).
@@ -449,59 +467,3 @@ Rollback selects an older image bundle only. It does **not** roll back:
 - **Rotating OAuth state.** Keep the current rotating state so a spent token is not replayed.
 
 The installed wrapper refuses only an identical failed fingerprint; it does not enforce version order.
-
-### Back to a release with workspaces
-
-Restoring the backup set is the whole way back. This one keeps what was written since, and goes to 8.0.49 or a later
-release. Every migration since that release is taken back, and what only those hold goes with them. What was allowed on
-the instance goes too, so somebody may have to be let in again.
-
-1. With the newer release, look for a deny on the instance. Deny the same on the units, then take it back on the
-   instance. A deny of *manage settings* or *manage credentials* has no place on a unit: only take it back.
-2. Every unit in `policy.toml` needs `workspace = "default"`, by that name, and a `scope` of kind `instance` in
-   `config.toml` the units in its place. The older release refuses both files otherwise.
-3. Do steps 1 to 4 of [Take a backup](#take-a-backup) and stay in that shell. Only the database runs now.
-4. Take the database back to the last migration of the older release, with the newer image in a container of its own.
-   `OLDER` is the image of `nora` in the `release.json` you go back to, and names that migration itself:
-   `0227_setting` for 8.0.49, `0229_setting_request` for 8.0.50, `0230_model_usage` for 8.0.51 and 8.0.52,
-   `0231_instance` for 8.0.53, `0233_price_operation` for 8.0.54, `0234_first_account` for the first later
-   one where a first account can be claimed, `0235_registry_operations` for the first where a statement can name
-   *manage rooms*, and `0236_unnamed_on_lists` for the first that counts who on a member list is unknown.
-
-   ```bash
-   OLDER="ghcr.io/mikeng-io/nora-nora@sha256:..."
-   BACK_TO="$(docker run --rm --network none --entrypoint /app/.venv/bin/python "$OLDER" -c \
-     'from nora.infra.sql.migrations_runner import head_revision; print(head_revision())')"
-   [ -n "$BACK_TO" ] && export BACK_TO || echo "STOP: \$OLDER did not name its last migration"
-   export DATABASE_URL="$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' nora | sed -n 's/^DATABASE_URL=//p')"
-   docker run --rm -i --network container:nora-db-1 -e DATABASE_URL -e BACK_TO \
-     --entrypoint /app/.venv/bin/python "$(docker inspect -f '{{.Image}}' nora)" - <<'PY'
-   import os
-   from alembic import command
-   from nora.infra.sql.migrations_runner import alembic_config
-   command.downgrade(alembic_config(os.environ["DATABASE_URL"]), os.environ["BACK_TO"])
-   print("BACK at", os.environ["BACK_TO"])
-   PY
-   unset DATABASE_URL
-   ```
-
-   A refusal names what still stands on the instance and ends this shell, with everything stopped and nothing changed.
-   Start the newer release again as in step 5 of the backup, in a new shell with `BACKUP` set to the printed path. Do
-   step 1 here once more, then go on from step 3.
-5. Only after `BACK`, empty Keto, whose newer entries the older release can neither read nor delete. Everybody is refused
-   until Nora publishes again.
-
-   ```bash
-   docker exec nora-db-1 psql -U nora -d keto -c 'TRUNCATE keto_relation_tuples'
-   ```
-
-6. Start what no release builds, such as Redis and the file store: a deploy leaves those stopped, and Nora answers nobody
-   without her queue. Do not start the others yourself: they are the newer release, and would migrate again.
-
-   ```bash
-   awk '$2 != "db" {print $1}' "$BACKUP/running.txt" | xargs docker inspect -f '{{.Id}} {{.Config.Image}}' |
-     awk '$2 !~ /\/nora-/ {print $1}' | xargs -r docker start
-   ```
-
-7. Select the older release as above, free the lock with `exec 9>&-` and run `DeployStack`. Then ask for one permitted and
-   one refused message.

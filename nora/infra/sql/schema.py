@@ -954,13 +954,6 @@ VIDEO_READINGS = sa.Table(
 )
 
 
-# Track exchange evidence separately while sharing the consolidation cursor mechanism.
-_EXCHANGE_ACTS = (
-    "insult_trade", "banter", "tease", "callback_joke",
-    "agreement_ritual", "disagreement_ritual", "compliment_exchange",
-)
-
-
 # Match the lag query's conversation equality followed by the row ID range.
 IDX_MESSAGES_DREAM_LAG = sa.Index(
     "idx_messages_dream_lag",

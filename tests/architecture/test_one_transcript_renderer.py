@@ -30,12 +30,7 @@ CONVERTED = {
 #: happening. Inverted, a new caller appears in the discovered set and has to be
 #: classified — converted, or exempted here with a sentence.
 _NOT_A_TRANSCRIPT = {
-    # The NOTE INDEX, not a transcript — one element per standing note, through the same
-    # `render_elements` the transcripts use. It appears in this discovery because "calls
-    # an element renderer" is the net; it is exempt from the transcript rule because it
-    # renders no message. Its unification is gated by `test_one_block_injector`.
     "nora/language/documents_render.py": "renders the room document index",
-    "nora/language/note_render.py": "renders the note index, not a transcript",
     # The `<lessons>` block: one element per active lesson, her own practice.
     # The doctrine check's law list: one element per law rule, doctrine text.
     "nora/language/doctrine_check.py": "renders law rules for the doctrine check, not a transcript",
