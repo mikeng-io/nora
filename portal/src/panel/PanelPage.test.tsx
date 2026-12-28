@@ -73,7 +73,7 @@ test.each(["overview", "connections", "behaviour", "instance", "activity", "usag
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect(menu()).toEqual(["People", "Groups and rooms", "Health"]));
   await sees(() => expect(kept()).toEqual([]));
-  expect(main().querySelector(".cp-way, .cp-sets, .cp-needs, .cp-sheet, .cp-row, .cp-steps, [role=switch], dl.told")).toBeNull();
+  expect(main().querySelector(".dt, .cp-sets, .cp-needs, .cp-sheet, .cp-row, .cp-steps, [role=switch], dl.told")).toBeNull();
 });
 
 test("a Nora without the two actions who can't say how she is set up has Connections and Behaviour all the same, and each says what can't be read", async () => {
@@ -125,9 +125,9 @@ test("the instance is called Nora where nobody named it, and the page says so wh
 });
 
 test("every value of a row carries its name for whoever hears it", async () => {
-  await open("rooms", { until: ".room" });
-  expect(main().querySelector(".room .head")!.textContent).toMatch(/Takes in: .+Where people are: .+Writes by herself: /);
-  expect(main().querySelector(".room .column[aria-hidden]")).toBeNull();
+  await open("rooms", { until: "tbody" });
+  expect([main().querySelector("caption")!.textContent, [...main().querySelectorAll("thead th[scope=col]")].map((th) => th.textContent)]).toEqual(["Rooms", ["Room", "State", "Takes in", "Where people are", "Writes by herself"]]);
+  expect(main().querySelector("thead [aria-hidden] th, th[aria-hidden]")).toBeNull();
 });
 
 /** A Nora from before any of these routes. */
@@ -146,7 +146,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
     expect(main().querySelector(".note.bad")).toBeNull();
   }
   // Those that how she is set up names are there all the same.
-  expect(main().querySelectorAll(".cp-way, .cp-rest li")).toHaveLength(6);
+  expect(main().querySelectorAll("tbody tr:not([data-group])")).toHaveLength(6);
 });
 
 test("a fault in how she is set up hides no page, and is said", async () => {

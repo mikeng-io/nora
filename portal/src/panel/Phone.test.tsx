@@ -35,7 +35,7 @@ test("nothing of a page ends under the foot, and none of it is as low as a finge
   expect(px(/\.frame\.solo \.main > \.in\.cp, \.in\.cp \{[^}]*calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)/)).toBeGreaterThan(high);
   // What the keyboard comes to is scrolled clear of it too.
   expect(px(/scroll-padding-block: 16px calc\((\d+)px/)).toBeGreaterThan(high);
-  for (const of of [/\.cp-entry:is\(\[data-slot\]\) \{[^}]*min-height: (\d+)px/, /\[data-slot=collapsible-trigger\] \{[^}]*min-height: (\d+)px/, /\.cp-bar > \.ib \{[^}]*height: (\d+)px/, /\.cp-any \.cp-way-of, \.cp-turn \{[^}]*min-height: (\d+)px/, /\.cp-inside \.cp-entry \{[^}]*min-height: (\d+)px/, /\.cp-doing > div:not\(\.cp-another\)\) > \[data-slot=button\] \{[^}]*height: (\d+)px/, /:not\(\[data-open\]\) \.cp-step \{[^}]*min-height: (\d+)px/]) expect(px(of)).toBeGreaterThanOrEqual(44);
+  for (const of of [/\.cp-entry:is\(\[data-slot\]\) \{[^}]*min-height: (\d+)px/, /\[data-slot=collapsible-trigger\] \{[^}]*min-height: (\d+)px/, /\.cp-bar > \.ib \{[^}]*height: (\d+)px/, /\.cp-any \.cp-way-of, \.cp-turn \{[^}]*min-height: (\d+)px/, /\.cp-server-mark\) ~ li \.cp-entry \{[^}]*min-height: (\d+)px/, /\.cp-doing > div:not\(\.cp-another\)\) > \[data-slot=button\] \{[^}]*height: (\d+)px/, /:not\(\[data-open\]\) \.cp-step \{[^}]*min-height: (\d+)px/]) expect(px(of)).toBeGreaterThanOrEqual(44);
 });
 
 test("the Overview says how she is, what needs somebody and three numbers, and has one line for each of the rest", async () => {
@@ -248,8 +248,9 @@ test("a list is narrowed from below, and its button says by how many", async () 
 
 test("a few rooms have no filters, and can be put in order all the same", async () => {
   await open("rooms", { ...phone, until: ".cp-lines", places: (all) => all.filter((x) => x.kind !== "room" || ["room-hikers", "room-flat", "room-kyoto"].includes(x.id)) });
-  expect([button(main(), "Filters"), main().querySelector("input[type=search]"), main().querySelectorAll("[role=combobox]").length]).toEqual([undefined, null, 1]);
-  await choose("Order", "Room");
+  expect([main().querySelector("input[type=search]"), main().querySelectorAll("[role=combobox]").length]).toEqual([null, 0]);
+  await press(button(main(), "Filters")!);
+  await choose("Order", "Room", below()!);
   const rooms = names(main().querySelector(".cp-lines")!);
   expect([rooms.length > 1, rooms]).toEqual([true, rooms.toSorted((a, b) => a!.localeCompare(b!))]);
 });
@@ -295,8 +296,10 @@ test("connections begin with those that need somebody, each with why, and none o
   expect(lines(all["Where people reach her"]!)).toContainEqual(["Discord", expect.stringMatching(/^Last message: .* ago$/), "Connected"]);
   // Its account and its key stand at its own page.
   expect(main().textContent).not.toMatch(/nora_sample_bot|Given/);
-  await choose("Order", "Service");
-  await vi.waitFor(() => expect(Object.keys(lists())).toEqual(["Where people reach her", "What she works with", "Not connected"]));
+  await press(button(main(), "Filters")!);
+  await choose("Order", "Service", below()!);
+  // Put in another order they are one list.
+  await vi.waitFor(() => expect([main().querySelectorAll(".cp-lines").length, names(main())]).toEqual([1, names(main()).toSorted((a, b) => a!.localeCompare(b!))]));
 });
 
 test("activity is a list for each day that leads to the page of each thing, and says of what was done only if it wasn't", async () => {

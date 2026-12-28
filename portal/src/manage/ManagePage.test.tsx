@@ -17,7 +17,7 @@ type StatementItem = Omit<Statement, "resource">;
 type Known = Schemas["PersonItem"];
 type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Known[], within: string) => Known[] | null };
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
-async function open(view: "people" | "rooms" = "people", { proven = true, until = ".soul, .room", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
+async function open(view: "people" | "rooms" = "people", { proven = true, until = ".soul, .cp-rooms tbody tr", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
@@ -629,7 +629,7 @@ test("a suspended person is said to be, and nothing of theirs is changed meanwhi
 test("whoever looks after a server alone is not told to register a room to it", async () => {
   await open("rooms", { places: (all) => all.filter((p) => p.id === "place-crag" || p.parent === "place-crag").map((p) => (p.id === "place-crag" ? { ...p, parent: null } : p)) });
   expect(box.querySelector(".top p")!.textContent).toContain("Crag club · ");
-  expect([...box.querySelectorAll(".server, .room")].map((r) => r.querySelector("a")!.textContent)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
+  expect([...box.querySelectorAll(".cp-server-head a, tbody th[scope=row] a")].map((a) => a.textContent)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
   expect(box.textContent).not.toContain("!!!");
 });
 
@@ -751,9 +751,9 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   await act(async () => root!.unmount());
   vi.restoreAllMocks();
   await open("rooms");
-  const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("a")?.textContent === "#summer-trip")!;
+  const gone = [...box.querySelectorAll("tbody tr")].find((r) => r.querySelector("a")?.textContent === "#summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
-  expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
+  expect([...box.querySelector("tbody tr:not([data-group])")!.querySelectorAll("th, td")].map((c) => c.textContent)).toEqual([expect.stringContaining("Signal"), expect.any(String), "Everything", expect.any(String), expect.any(String)]);
 });
 
 test("the row that was pressed stays where it was, though another above it closes", async () => {

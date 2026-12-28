@@ -1765,7 +1765,7 @@ export const en = {
   "manage.nora.feature.gallery.note": "A page with the pictures from posts and chats, for everybody. Each person sees only those they may see.",
   "manage.nora.feature.on": "On since {when}",
   "manage.nora.feature.off": "Off since {when}",
-  "manage.link.go": "Link again",
+  "manage.link.go": "Connect again",
   "manage.link.anew": "Try again",
   "manage.link.stop": "Stop",
   "manage.link.picture": "Code to scan with WhatsApp",

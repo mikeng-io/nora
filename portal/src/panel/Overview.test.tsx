@@ -141,7 +141,7 @@ test("after a start in a quiet house nothing is said to be wrong, and nothing to
   await standing({ "models.openrouter": "unknown" }, { parts: { model: ["unknown", "not_asked"] } });
   await open("overview");
   expect([how(), needs()]).toEqual([[FRESH, "soft"], []]);
-  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("openrouter"))!;
+  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("OpenRouter"))!;
   expect([way.querySelector(".st")!.textContent, way.querySelector(".st")!.className]).toEqual(["Not known yet", "st soft"]);
   // It is said there, and not once more beside it.
   expect(card("Health").textContent).not.toContain("AI model");
@@ -180,7 +180,7 @@ test("a key of her model's provider that is turned away is why she can't answer,
   await standing({ "models.openrouter": "needs_you" }, { parts: { model: ["unavailable", "refused"] } });
   await open("overview");
   expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, main().querySelector(".cp-needs a")!.getAttribute("href")]).toEqual([
-    ["Nora can't answer anybody right now.", "bad"], ["openrouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/models.openrouter",
+    ["Nora can't answer anybody right now.", "bad"], ["OpenRouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/models.openrouter",
   ]);
   expect(card("Health").textContent).not.toContain("AI model");
 });
@@ -196,11 +196,11 @@ test("a model without a key, or whose key is paused, is one row that leads to wh
     await open("overview");
   };
   await as("not_set_up");
-  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter has no key.", CANT, at]]]);
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["OpenRouter has no key.", CANT, at]]]);
   expect(card("Health").textContent).not.toContain("AI model");
   await gone();
   await as("paused");
-  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["OpenRouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
   expect(card("Health").textContent).not.toContain("AI model");
 });
 

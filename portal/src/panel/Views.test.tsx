@@ -4,54 +4,56 @@ import { expect, test } from "vitest";
 import { at, button, choose, gone, main, open, press, proven, sees, type } from "./inTest";
 
 const over = (name: string, within: Element = main()) => [...within.querySelectorAll(".cp-by")].find((b) => b.firstChild!.textContent === name);
-const names = (of: string) => [...main().querySelectorAll(`${of} .cp-over`)].map((a) => a.textContent);
 const search = () => main().querySelector<HTMLInputElement>("input[type=search]")!;
 const column = (label: string, i: number) => [...main().querySelectorAll(`table[aria-label="${label}"] tbody tr`)].map((r) => r.children[i]!.textContent);
-const TREE = ["Sunday hikers", "Flat 12", "Crag club", "#general", "#topos", "#lifts", "#summer-trip", "Kyoto in March", "Sunday table"];
+/** The names of the rows of a table, in their order: what stands over some of them is no row. */
+const listed = () => [...main().querySelectorAll("tbody tr:not([data-group]) th a")].map((a) => a.textContent);
+// What is in no server first, and then what is in each.
+const TREE = ["Sunday hikers", "Flat 12", "Kyoto in March", "Sunday table", "#general", "#topos", "#lifts", "#summer-trip"];
 
 test("rooms stand by any column, the other way round, and then as they lie again, and that is in the address", async () => {
   await open("rooms");
-  expect(names(".rooms")).toEqual(TREE);
+  expect(listed()).toEqual(TREE);
   await press(over("Room"));
-  expect([names(".rooms"), at.search]).toEqual([["#general", "#lifts", "#summer-trip", "#topos", "Flat 12", "Kyoto in March", "Sunday hikers", "Sunday table"], { sort: "name" }]);
+  expect([listed(), at.search]).toEqual([["#general", "#lifts", "#summer-trip", "#topos", "Flat 12", "Kyoto in March", "Sunday hikers", "Sunday table"], { sort: "name" }]);
   // By itself a room says which server it is on, for that does not stand above it any more.
-  expect([...main().querySelectorAll(".room")][0]!.textContent).toContain("Discord, Crag club");
+  expect(main().querySelector("tbody tr")!.textContent).toContain("Discord, Crag club");
   await press(over("Room"));
-  expect([names(".rooms")[0], at.search, over("Room")!.textContent]).toEqual(["Sunday table", { sort: "-name" }, "Room in falling order"]);
+  expect([listed()[0], at.search, over("Room")!.closest("th")!.getAttribute("aria-sort")]).toEqual(["Sunday table", { sort: "-name" }, "descending"]);
   await press(over("Room"));
-  expect([names(".rooms"), at.search]).toEqual([TREE, {}]);
+  expect([listed(), at.search]).toEqual([TREE, {}]);
   await press(over("Writes by herself"));
   // What has no such thing stands last, whichever way round.
-  expect([names(".rooms")[0], names(".rooms").slice(-2)]).toEqual(["Sunday hikers", ["#summer-trip", "Sunday table"]]);
+  expect([listed()[0], listed().slice(-2)]).toEqual(["Sunday hikers", ["#summer-trip", "Sunday table"]]);
   await press(over("Writes by herself"));
-  expect(names(".rooms").slice(-2)).toEqual(["#summer-trip", "Sunday table"]);
+  expect(listed().slice(-2)).toEqual(["#summer-trip", "Sunday table"]);
 });
 
 test("rooms are narrowed by what is typed, which no address holds, and by where they are, which it does", async () => {
   await open("rooms");
   await type(search(), "crag");
-  expect([names(".rooms"), main().querySelector(".cp-find [role=status]")!.textContent, at.search]).toEqual([["#general", "#topos", "#lifts", "#summer-trip"], "4 rooms", {}]);
+  expect([listed(), main().querySelector(".cp-find [role=status]")!.textContent, at.search]).toEqual([["#general", "#topos", "#lifts", "#summer-trip"], "4 rooms", {}]);
   await type(search(), "nobody's");
-  expect(main().querySelector(".cp-empty")!.textContent).toContain("No room of this group fits that.");
-  await press(button(main(), "Show all of them"));
-  expect([names(".rooms"), search().value]).toEqual([TREE, ""]);
+  expect(main().querySelector(".cp-empty")!.textContent).toContain("Nothing matches these filters.");
+  await type(search(), "");
+  expect([listed(), search().value]).toEqual([TREE, ""]);
   await choose("Service", "Telegram");
-  expect([names(".rooms"), at.search]).toEqual([["Kyoto in March", "Sunday table"], { platform: "telegram" }]);
+  expect([listed(), at.search]).toEqual([["Kyoto in March", "Sunday table"], { platform: "telegram" }]);
   await gone();
   await open("rooms", { search: { sort: "nonsense", platform: "elsewhere" } });
-  expect(names(".rooms")).toEqual(TREE);
+  expect(listed()).toEqual(TREE);
 });
 
 test("connections stand by since when they are, the newest first, and are found by name and by what for", async () => {
+  // In an order of the reader's own they stand one after the other: what is under each heading is under none.
   await open("connections", { search: { sort: "-since" } });
-  const since = [...main().querySelectorAll(".cp-ways[data-kind=chat] .cp-way")].map((w) => w.querySelector(".cp-over")!.textContent);
-  expect(since).toEqual(["WhatsApp", "Discord", "Instagram", "Signal", "Telegram"]);
+  const since = listed();
+  expect(since.filter((name) => ["WhatsApp", "Discord", "Instagram", "Signal", "Telegram"].includes(name!))).toEqual(["WhatsApp", "Discord", "Instagram", "Signal", "Telegram"]);
   await press(over("Since"));
-  expect(names(".cp-ways[data-kind=chat]")).toEqual([...since].reverse());
-  // The one of which it is not known stands last there too.
-  expect(names(".cp-ways[data-kind=provider]").at(-1)).toBe("Tavily");
+  // The ones of which it is not known stand last both ways.
+  expect([listed().indexOf("Telegram") < listed().indexOf("WhatsApp"), listed().at(-1)]).toEqual([true, since.at(-1)]);
   await type(search(), "models");
-  expect([names(".cp-ways"), at.search.find, main().querySelector(".cp-find [role=status]")!.textContent]).toEqual([["openrouter"], "models", "2 connections"]);
+  expect([listed(), at.search.find, main().querySelector(".cp-find [role=status]")!.textContent]).toEqual([["OpenRouter", "Anthropic"], "models", "2 connections"]);
 });
 
 test("a table says by which column it stands, begins with the most, and what is not known is last", async () => {
