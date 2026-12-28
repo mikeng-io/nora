@@ -256,7 +256,9 @@ class Postgres:
 
     def opens(self, login: str, password: str, database: str) -> bool:
         """Whether a login gets into a database. Anything but a plain refusal is no answer."""
-        answer = self._tried(login, password, database)
+        return self._let_in(self._tried(login, password, database))
+
+    def _let_in(self, answer: str) -> bool:
         if answer == "1":
             return True
         if "permission denied for database" in answer:
@@ -265,8 +267,8 @@ class Postgres:
 
     def takes(self, login: str, password: str, database: str) -> bool:
         """The same of a login that may be gone, or have another password by now."""
-        return ("password authentication failed" not in self._tried(login, password, database)
-                and self.opens(login, password, database))
+        answer = self._tried(login, password, database)
+        return "password authentication failed" not in answer and self._let_in(answer)
 
     def sizes(self, agent: Agent) -> dict[str, str]:
         rows = self.run("SELECT datname || '|' || pg_size_pretty(pg_database_size(oid)) "

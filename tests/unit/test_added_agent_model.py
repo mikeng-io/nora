@@ -18,6 +18,7 @@ import pytest
 from nora.app.instances_api import _others
 from nora.config import load
 from scripts.instance import cli, files, model, neighbours, prepare
+from scripts.instance import postgres as postgres_module
 from scripts.instance import release as release_module
 from scripts.instance.docker import StepError
 from scripts.instance.record import (
@@ -246,6 +247,34 @@ def test_the_doors_read_the_file_though_the_folder_above_is_the_operators_alone(
     there = home.neighbours
     assert there.stat().st_mode & 0o777 == 0o755
     assert (there / "agents.json").stat().st_mode & 0o777 == 0o644
+
+
+def test_a_link_in_the_place_of_that_folder_opens_nothing_else_to_everybody(home, tmp_path):
+    _host(home)
+    private = tmp_path / "private"
+    private.mkdir(mode=0o700)
+    home.neighbours.parent.mkdir(exist_ok=True)
+    home.neighbours.symlink_to(private)
+    with pytest.raises(RefusedError, match="not a folder of its own"):
+        neighbours.tell_all(home)
+    assert private.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.parametrize(("answer", "taken"), [
+    ("1", True), ("FATAL:  permission denied for database", False),
+    ("FATAL:  password authentication failed for user", False), ("could not connect", None)])
+def test_a_login_is_tried_once_and_its_one_answer_decides(home, monkeypatch, answer, taken):
+    asked: list[str] = []
+    monkeypatch.setattr(postgres_module, "docker",
+                        lambda *_, step, **__: asked.append(step) or answer)
+    postgres = object.__new__(postgres_module.Postgres)
+    postgres.container = "db"
+    if taken is None:
+        with pytest.raises(StepError):
+            postgres.takes("nora_main", "word", "nora")
+    else:
+        assert postgres.takes("nora_main", "word", "nora") is taken
+    assert asked == ["try a login"]
 
 
 @DOCKER_CLI

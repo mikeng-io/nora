@@ -4,6 +4,7 @@ and an address of each. No agent's settings are written for it, and no door star
 from __future__ import annotations
 
 import json
+import os
 
 from . import files
 from .docker import inspect, server
@@ -26,7 +27,19 @@ def tell_all(home: Installation) -> None:
     if first.get("enabled") is True and "portal_origin" in first:
         here["nora"] = {"name": "Nora", "url": first["portal_origin"]}
     write_private(home.neighbours / "agents.json", json.dumps(here, ensure_ascii=False), mode=0o644)
-    home.neighbours.chmod(0o755)  # the doors' user is another than the operator
+    _let_the_doors_in(home)
+
+
+def _let_the_doors_in(home: Installation) -> None:
+    """Their user is another than the operator. Root does it here, so it follows no link."""
+    try:
+        folder = os.open(home.neighbours, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        raise RefusedError(f"{home.neighbours} is not a folder of its own") from None
+    try:
+        os.fchmod(folder, 0o755)
+    finally:
+        os.close(folder)
 
 
 def read_by_the_first(home: Installation) -> bool:
