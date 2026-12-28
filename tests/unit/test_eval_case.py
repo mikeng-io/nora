@@ -505,7 +505,9 @@ def test_checkpoint_fields_are_validated(tmp_path):
 def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_called_turn():
     cases = _repo_corpus("reflection").cases + _repo_corpus("engagement").cases
     refuted = next(c for c in cases if c.id == "reflection_expectation_refuted")
-    assert 7719 not in (refuted.stimuli[0].window.recorded_deliveries or ())
+    windows = [s.window for c in cases for s in c.stimuli if s.window is not None]
+    assert all(w.recorded_deliveries is not None for w in windows)
+    assert 7719 not in refuted.stimuli[0].window.recorded_deliveries
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
     assert carry.version == 8
     prefix, turn = carry.stimuli
