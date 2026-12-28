@@ -149,7 +149,10 @@ class LiveAgentRunner:
     ) -> tuple[str | None, str, TagTrace]:
         """Allow one continuation only after end_turn. Reuse the agent, trace, guard and remaining
         limits to prevent regranting budgets. Return the final stop reason and trace."""
-        recording, watch = TurnRecording(), ModelWatch(self._answers)
+        asked = ctx.message  # the same when its turn is tried again
+        recording, watch = TurnRecording(), ModelWatch(self._answers, (
+            asked.platform, asked.conversation_id, asked.sender_id, asked.timestamp,
+            asked.message_id))
         started_at = int(time.time() * 1000)
         skills = None
         if self._skills is not None:

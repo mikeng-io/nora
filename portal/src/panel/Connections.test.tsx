@@ -471,7 +471,7 @@ test("a key that is turned away says why, and what she can't do without it where
     { ...plain, ...HELD, id: "life360", kind: "positions", name: "Life360", way: "sign_in", state: "needs_you", reason: "refused", health_part: "positions" },
   ];
   await open("connections", { real: serves([], items) });
-  const why = "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, or the account has run out of credit.";
+  const why = "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.";
   expect(stands()).toEqual({ openrouter: ["Needs you", `${why} Give a new key`], Life360: ["Needs you", "The service no longer takes her key, so she can't use it. It is connected again on her own machine."] });
   await gone();
   await one("models.openrouter", { real: serves([], items) });

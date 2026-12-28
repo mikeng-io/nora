@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Hashable
 from typing import Any, Literal
 
 from strands.hooks import AfterModelCallEvent, BeforeModelCallEvent, HookProvider, HookRegistry
@@ -24,20 +25,22 @@ _ABOUT_THE_ACCOUNT = frozenset({
     "organization_usage_limit_exceeded", "enforced_spend_limit_reached"})
 #: A 403 is about the key, unless it names the one model, as OpenAI and Alibaba do, or what was
 #: written: OpenRouter then has one of these fields. A country that is not served, and what others
-#: turn down for its words, have no name, so a 403 is believed only when it lasts.
+#: turn down for its words, have no name, so a 403 is believed only of two messages.
 _ABOUT_THE_MODEL = frozenset({
     "model_not_found", "Model.AccessDenied", "AccessDenied", "access_denied"})
 _ABOUT_THE_WORDS = frozenset({"flagged_input", "patterns"})
 
 
 class ModelWatch(HookProvider):
-    """One turn's calls. Registered after the guard, whose veto is no call."""
+    """The calls of one turn, for `message`. Registered after the guard, whose veto is no call."""
 
-    def __init__(self, answers: ModelAnswers) -> None:
-        self._answers = answers
+    def __init__(self, answers: ModelAnswers, message: Hashable = None) -> None:
+        self._answers, self._message = answers, message
         self._waiting = False
+        self._sent_at = 0.0
         self._ever_answered = False
-        self._failed_at: float | None = None
+        #: When the first of the calls that failed was sent, and when it failed.
+        self._failure: tuple[float, float] | None = None
         self._refusal: Refusal | None = None
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
@@ -46,23 +49,25 @@ class ModelWatch(HookProvider):
 
     def _before(self, event: BeforeModelCallEvent) -> None:
         self._waiting = not event.cancel
+        if self._waiting:
+            self._sent_at = self._answers.asks()
 
     def _after(self, event: AfterModelCallEvent) -> None:
         if not self._waiting:
             return
         self._waiting = False
         if event.stop_response is not None:
-            self._ever_answered, self._failed_at = True, None
+            self._ever_answered, self._failure = True, None
             self._answers.answered()
             return
-        self._answers.went_wrong()
+        self._answers.went_wrong(self._sent_at)
         said = _turned_down(event.exception)
         if said == "request":
-            self._failed_at = None
+            self._failure = None
             return
         self._refusal = said
-        if self._failed_at is None:
-            self._failed_at = self._answers.clock()
+        if self._failure is None:
+            self._failure = self._sent_at, self._answers.clock()
 
     def unanswered(self, error: BaseException) -> None:
         """The turn ended with `error` and the person has no answer: note it if the model is why."""
@@ -70,9 +75,10 @@ class ModelWatch(HookProvider):
             if seconds_left() != 0:  # stopped from outside, not out of time
                 return
             if self._waiting and not self._ever_answered:
-                self._failed_at, self._refusal = self._answers.clock(), None
-        if self._failed_at is not None:
-            self._answers.failed(self._failed_at, self._refusal)
+                self._failure, self._refusal = (self._sent_at, self._answers.clock()), None
+        if self._failure is not None:
+            sent, at = self._failure
+            self._answers.failed(at, self._refusal, sent=sent, message=self._message)
 
 
 def _turned_down(error: BaseException | None) -> Refusal | Literal["request"] | None:

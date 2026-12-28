@@ -1540,7 +1540,7 @@ export const en = {
   "status.reason.behind": "It is catching up with what has piled up.",
   "status.reason.refused": "It no longer accepts her key, so whoever runs Nora has to renew it.",
   "status.reason.no_model": "Nobody has chosen a model for her.",
-  "status.reason.turnedAway": "The provider turns her key away: the key is no longer valid, or the account has run out of credit.",
+  "status.reason.turnedAway": "The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.",
   "status.why.signed_out": "its account was signed out",
   "status.why.reconnecting": "it was reconnecting",
   "status.why.not_answering": "it did not answer",

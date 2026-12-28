@@ -143,7 +143,9 @@ the model.
   mend it. It goes by the last thing the provider said, and ends with the first answer or with another key, of which nothing is
   known until she asks with it. A provider can forbid a call for more than the key: for one model, for what was written, for the
   country. Where it names one of the first two by a code, that is not taken for the key. Else it is believed only when it
-  lasts as long as any other failure.
+  lasts as long as any other failure and has met a second message too, for one alone may be turned down for its words, however
+  often it is tried. Until then she is down without a reason. A call that was sent before the last answer, or with the key
+  before this one, says nothing.
 - **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
   was. Only after a start nothing is known until she asks for the first time, however long that takes. That
   nothing was asked yet is a reason of its own, recorded from the start on. It is no fault and has no mark: it is said that the next

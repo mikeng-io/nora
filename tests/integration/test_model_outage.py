@@ -22,7 +22,7 @@ from nora.app.source_health import AdapterHealthRecorder, record_model
 from nora.domain.model_answers import PATIENCE_SECONDS, ModelAnswers
 from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import SOURCE_HEALTH
+from nora.infra.sql.schema import BRIDGE_WORK, SOURCE_HEALTH
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
 from tests.fakes import FakeClock
@@ -301,6 +301,21 @@ async def test_a_key_that_is_turned_away_is_told_to_managers_until_there_is_anot
     nora.answering = True
     assert await nora.tries(owed) == "done"
     assert await nora.model() == dict.fromkeys(refused, ("ok", None))
+
+
+async def test_a_bare_403_is_the_key_only_when_a_second_message_meets_it_too(nora, world):
+    nora.answering, nora.refusal = False, 403
+    owed = await nora.writes()
+    for _ in range(3):  # it is one message, however often it is tried
+        assert await nora.tries(owed) == "retryable_failure"
+    await nora.records(int(PATIENCE_SECONDS))
+    down = ("unavailable", None)
+    assert await nora.model() == {"member": down, "manager": down}
+    async with world.engine.begin() as conn:  # the first waits while the second is tried
+        await conn.execute(sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == owed).values(
+            due_at=sa.func.now() + sa.text("interval '1 hour'")))
+    assert await nora.tries(await nora.writes(OTHER)) == "retryable_failure"
+    assert await nora.model() == {"member": down, "manager": ("unavailable", "refused")}
 
 
 async def test_without_a_key_everybody_is_told_that_she_is_down_and_nobody_need_write(nora):

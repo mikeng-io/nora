@@ -180,7 +180,7 @@ test("a key of her model's provider that is turned away is why she can't answer,
   await standing({ "models.openrouter": "needs_you" }, { parts: { model: ["unavailable", "refused"] } });
   await open("overview");
   expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, main().querySelector(".cp-needs a")!.getAttribute("href")]).toEqual([
-    ["Nora can't answer anybody right now.", "bad"], ["openrouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, or the account has run out of credit.", "/panel/connections/models.openrouter",
+    ["Nora can't answer anybody right now.", "bad"], ["openrouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/models.openrouter",
   ]);
   expect(card("Health").textContent).not.toContain("AI model");
 });

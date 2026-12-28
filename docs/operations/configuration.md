@@ -650,7 +650,7 @@ that hangs is known to fail only when `[llm] timeout_seconds` is over, and one w
 400 to everything is not told of. A key that is turned away (401) and an account without money (402) are told
 within a minute, to managers with the reason `refused`; so are a 400 with Google's `API_KEY_INVALID` or Alibaba's
 `Arrearage`, and a 429 with a code of OpenAI's or Anthropic's for money that is used up. A 403 has that reason after the
-three minutes, unless its code names the model. A wrong key at xAI and a limit one set oneself at Anthropic come
+three minutes, once a second message met one too, unless its code names the model. A wrong key at xAI and a limit one set oneself at Anthropic come
 as a 400 like any other, so they are not told of. Without a key, or while it is paused, it is `unavailable`
 from the start on. From a start on it is `unknown` with the reason `not_asked` until the first call ends, and
 while no model is chosen `unavailable` with `no_model`.

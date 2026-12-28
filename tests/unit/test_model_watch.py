@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterable
+from dataclasses import replace
 from typing import Any
 
 import openai
@@ -43,6 +44,7 @@ class _Model(_ScriptedModel):
 
     entered: asyncio.Event
     clock: FakeClock | None = None  # moved 70 s by each call that fails
+    meanwhile: Any = None  # called while a call that fails is under way
 
     async def stream(self, messages: Any, *args: Any, **kwargs: Any) -> AsyncIterable[Any]:
         kind, value = self._script[0] if self._script else SAY
@@ -51,6 +53,8 @@ class _Model(_ScriptedModel):
             self.seen.append([])
             if self.clock is not None:
                 self.clock.advance(70)
+            if self.meanwhile is not None:
+                self.meanwhile()
             raise value
         if kind == "hangs":
             self.entered.set()
@@ -65,8 +69,8 @@ class _Turn:
     """One turn after another against the same `ModelAnswers`."""
 
     def __init__(self) -> None:
-        self.clock = FakeClock(1_790_000_000.0)
-        self.answers = ModelAnswers(self.clock)
+        self.clock, self.key = FakeClock(1_790_000_000.0), "first"
+        self.answers = ModelAnswers(self.clock, key=lambda: self.key)
 
     def said(self) -> Any:
         """What is known once a failure is old enough to tell."""
@@ -75,9 +79,10 @@ class _Turn:
         return {"down": FAILS, "refused": REFUSED}.get(known[0], known) if known else known
 
     async def run(self, *script: tuple[str, Any], tool_fails: bool = False,
-                  model: Any = None) -> Any:
+                  model: Any = None, message: int = 1) -> Any:
         model = model or _Model(list(script))
         model.entered = asyncio.Event()
+        ctx = _ctx()
 
         async def send(text: str) -> str:
             if tool_fails:
@@ -93,7 +98,8 @@ class _Turn:
                                   budget=2))],
             guard=ReplyGuard(conversation_id="summons:1", budgets={"message_send": 2},
                              terminal=frozenset({"message_send"}), metrics=Metrics()),
-            ctx=_ctx(), trace_attributes={})
+            ctx=replace(ctx, message=replace(ctx.message, timestamp=message)),
+            trace_attributes={})
         return model
 
 
@@ -183,10 +189,39 @@ async def test_what_a_refusal_is_about_is_told_by_its_status_and_code_and_never_
     async with client:
         model = create_model_provider(
             model="generated", max_tokens=100, temperature=0, client=client)
-        with pytest.raises((openai.APIStatusError, ModelThrottledException)):
-            await turn.run(model=model)
-    assert ((turn.answers.known() or ("",))[0] == "refused") is at_once
+        for message in (1, 2):  # what is about more than one shows with the second
+            with pytest.raises((openai.APIStatusError, ModelThrottledException)):
+                await turn.run(model=model, message=message)
+            assert ((turn.answers.known() or ("",))[0] == "refused") is at_once
     assert turn.said() == said
+
+
+async def test_one_message_that_is_turned_down_again_and_again_is_not_the_key(turn):
+    for _ in range(6):
+        with pytest.raises(_Status):
+            await turn.run(("error", _Status(403)), message=1)
+    assert turn.said() == FAILS
+    with pytest.raises(_Status):
+        await turn.run(("error", _Status(403)), message=2)
+    assert turn.said() == REFUSED
+
+
+async def test_a_call_under_way_when_another_key_is_given_says_nothing_of_it(turn):
+    def renewed() -> None:
+        turn.key = "second"
+        assert turn.answers.known() == NOT_ASKED
+
+    model = _Model([("error", _Status(401))])
+    model.clock, model.meanwhile = turn.clock, renewed
+    with pytest.raises(_Status):
+        await turn.run(model=model)
+    assert turn.said() == NOT_ASKED
+    turn.key = "third"  # noticed by the call itself
+    model = _Model([("error", _Status(401))])
+    model.clock = turn.clock
+    with pytest.raises(_Status):
+        await turn.run(model=model)
+    assert turn.said() == REFUSED
 
 
 async def test_the_first_call_that_goes_wrong_ends_that_nothing_was_asked(turn):

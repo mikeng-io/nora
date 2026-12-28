@@ -87,7 +87,7 @@ test("until the first message after a start it is no fault that nothing is known
 test("why she has no answer from her model is said to whoever is told it", async () => {
   const why = async (reason: HealthPart["reason"]) => { await show([part("model", { state: "unavailable", reason }), part("messages")]); return head().slice(0, 2); }, CANT = "Whatever she hears, she can't answer.";
   expect(await why("no_model")).toEqual(["Her AI model is down.", `${CANT} Nobody has chosen a model for her.`]);
-  expect(await why("refused")).toEqual(["Her AI model is down.", `${CANT} The provider turns her key away: the key is no longer valid, or the account has run out of credit.`]);
+  expect(await why("refused")).toEqual(["Her AI model is down.", `${CANT} The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.`]);
   expect(await why(null)).toEqual(["Her AI model is down.", CANT]);
 });
 

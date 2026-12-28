@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from typing import Literal
 
 #: How long an answer may be missing after a failure; she tries again meanwhile. Shorter than the
@@ -39,6 +39,8 @@ class ModelAnswers:
         self._answered_at: float | None = None
         self._failed_at: float | None = None
         self._refusal: Refusal | None = None
+        self._turned_down: Hashable = None
+        self._turned_down_two = False
 
     def _has_key(self) -> bool:
         """Whether she has one now. Only another one ends what was known of the last."""
@@ -51,24 +53,40 @@ class ModelAnswers:
         self._asks_with = key
         return True
 
+    def asks(self) -> float:
+        """A call is sent now, with the key she has now: when, for what becomes of it."""
+        self._has_key()
+        return self.clock()
+
     def answered(self) -> None:
         self._has_key()
+        self._forget()
         self._answered_at = self._counts_from = self.clock()
-        self._failed_at = self._refusal = None
 
-    def went_wrong(self) -> None:
+    def _counts(self, sent: float) -> bool:
+        """Whether a call sent then says anything of now: not with an answer or a new key since."""
+        return self._has_key() and sent >= self._counts_from
+
+    def went_wrong(self, sent: float) -> None:
         """A call ended without an answer. Alone it is no outage, but something was asked."""
-        if self._has_key():
+        if self._counts(sent):
             self._went_wrong = True
 
-    def failed(self, at: float, refusal: Refusal | None = None) -> None:
-        """A turn ended without an answer, its model failing first at `at`. Turns run side by side,
-        so another may have been answered since. Without `refusal` nothing came back at all, and
-        what the provider said last still stands."""
-        if not self._has_key() or at < self._counts_from:
+    def failed(
+        self, at: float, refusal: Refusal | None = None, *, sent: float | None = None,
+        message: Hashable = None,
+    ) -> None:
+        """The turn of `message` ended without an answer, its model failing first at `at`, in a
+        call that was `sent` then. Turns run side by side. Without `refusal` nothing came back at
+        all, and what the provider said last still stands."""
+        if not self._counts(at if sent is None else sent):
             return
         self._failed_at = at if self._failed_at is None else min(at, self._failed_at)
         self._refusal = refusal or self._refusal
+        if refusal == "perhaps_key":
+            # One message, however often it is tried, may be turned down for its words.
+            self._turned_down_two |= self._turned_down not in (None, message)
+            self._turned_down = message
 
     def known(self) -> tuple[ModelState, float | None] | None:
         """How it is, and if it is down since when. None while what was last known still stands:
@@ -80,7 +98,8 @@ class ModelAnswers:
             return "down", None
         if self._failed_at is not None:
             lasting = self.clock() - self._failed_at >= PATIENCE_SECONDS
-            if self._refusal == "key" or (lasting and self._refusal == "perhaps_key"):
+            if self._refusal == "key" or (
+                    lasting and self._refusal == "perhaps_key" and self._turned_down_two):
                 return "refused", self._failed_at
             if lasting:
                 return "down", self._failed_at

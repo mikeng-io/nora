@@ -29,7 +29,7 @@ def answers(clock: FakeClock) -> ModelAnswers:
 def test_before_the_first_call_ends_it_is_known_that_none_did(answers, clock):
     clock.advance(86_400)
     assert answers.known() == ("not_asked", None)
-    answers.went_wrong()
+    answers.went_wrong(clock())
     assert answers.known() == ("unknown", None)
     answers.answered()
     assert answers.known() == ("up", None)
@@ -119,14 +119,69 @@ def test_what_the_provider_says_last_is_why(answers, clock):
     assert answers.known() == ("down", first)
 
 
-def test_a_refusal_that_may_be_of_something_else_is_believed_when_it_lasts(answers, clock):
+def test_a_refusal_that_may_be_of_something_else_is_believed_of_two_messages_when_it_lasts(
+    answers, clock,
+):
     answers.answered()
     first = clock()
-    answers.failed(first, "perhaps_key")
+    for _ in range(6):  # one message is tried so often
+        answers.failed(clock(), "perhaps_key", message="one")
     clock.advance(PATIENCE_SECONDS - 1)
     assert answers.known() is None
     clock.advance(1)
+    assert answers.known() == ("down", first), "it may be turned down for its words"
+    answers.failed(clock(), "perhaps_key", message="another")
     assert answers.known() == ("refused", first)
+    answers.failed(clock(), "perhaps_key", message="another")
+    assert answers.known() == ("refused", first)
+
+
+def test_two_messages_with_an_answer_between_them_were_each_turned_down_alone(answers, clock):
+    answers.failed(clock(), "perhaps_key", message="one")
+    clock.advance(1)
+    answers.answered()
+    clock.advance(1)
+    second = clock()
+    answers.failed(second, "perhaps_key", message="another")
+    clock.advance(PATIENCE_SECONDS)
+    assert answers.known() == ("down", second)
+
+
+def test_two_messages_are_not_believed_before_it_lasts(answers, clock):
+    answers.answered()
+    for message in ("one", "another"):
+        answers.failed(clock(), "perhaps_key", message=message)
+    assert answers.known() is None
+
+
+@pytest.mark.parametrize("since", ["an answer", "another key"])
+def test_a_call_that_was_sent_before_says_nothing_of_what_came_since(clock, since):
+    key = _Key("first")
+    answers = ModelAnswers(clock, key=key)
+    sent = answers.asks()
+    clock.advance(5)
+    if since == "an answer":
+        answers.answered()
+    else:
+        key.name = "second"
+        assert answers.known() == ("not_asked", None)
+    was = answers.known()
+    clock.advance(5)
+    answers.went_wrong(sent)
+    answers.failed(clock(), "key", sent=sent)
+    clock.advance(PATIENCE_SECONDS)
+    assert answers.known() == was
+
+
+def test_a_call_with_a_new_key_counts_though_nobody_had_noticed_it_before(clock):
+    key = _Key("first")
+    answers = ModelAnswers(clock, key=key)
+    answers.asks()
+    key.name = "second"
+    sent = answers.asks()
+    clock.advance(5)
+    answers.failed(clock(), "key", sent=sent)
+    assert answers.known() == ("refused", clock())
 
 
 class _Key:
@@ -162,7 +217,7 @@ def test_without_a_key_she_is_down_before_anybody_writes_and_nothing_is_held_aga
     key = _Key(None)
     answers = ModelAnswers(clock, key=key)
     assert answers.known() == ("down", None)
-    answers.went_wrong()
+    answers.went_wrong(clock())
     answers.failed(clock())
     key.name = "first"
     assert answers.known() == ("not_asked", None)

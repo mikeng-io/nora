@@ -1511,7 +1511,7 @@ export const hans: Catalogue = {
   "status.reason.behind": "它正在处理积压的内容。",
   "status.reason.refused": "它不再接受她的密钥，需要由管理 Nora 的人更新。",
   "status.reason.no_model": "还没有人为她选择模型。",
-  "status.reason.turnedAway": "供应商不接受她的密钥：密钥已失效，或账户余额不足。",
+  "status.reason.turnedAway": "供应商不接受她的密钥：密钥已失效、不能用于这一用途，或账户余额不足。",
   "status.why.signed_out": "账号被登出",
   "status.why.reconnecting": "重新连接中",
   "status.why.not_answering": "没有回应",
