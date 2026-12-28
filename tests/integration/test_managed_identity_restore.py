@@ -155,6 +155,7 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
     with _pg_database(pg_admin, None) as target_url, ory_stack(archive) as restored:
         assert target_url != source_url
         assert restored.containers != ory.containers
+        assert not set(restored.databases) & set(ory.databases)
         assert restored.kratos_admin != ory.kratos_admin
         pg_tool("restore", target_url, dump)
         engine = create_sql_engine(target_url)

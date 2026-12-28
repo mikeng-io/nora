@@ -140,7 +140,7 @@ def borrows_a_port(source: str) -> bool:
 def writes_one_at_a_time(source: str) -> bool:
     """An Ory service on SQLite, which is what `memory` is too: of two who write at once it may
     refuse one, or spend their passkey and keep nothing."""
-    return bool(re.search(r"\bdsn\b\W{1,5}(?:sqlite|memory)\b", source, re.IGNORECASE))
+    return bool(re.search(r"\bdsn\b\W{1,8}(?:sqlite3?|memory)\b", source, re.IGNORECASE))
 
 
 def checks_inside_act(source: str) -> int:
@@ -207,6 +207,7 @@ def test_no_test_gives_away_the_port_it_found() -> None:
 def test_no_tests_ory_writes_one_at_a_time() -> None:
     assert writes_one_at_a_time('run("-e", "DSN=memory")')
     assert writes_one_at_a_time('{"DSN": "sqlite:///data/kratos.db"}')
+    assert writes_one_at_a_time('environment["DSN"] = "sqlite3:///data/kratos.db"')
     assert not writes_one_at_a_time('run("-e", f"DSN=postgres://{user}@{server}")')
     found = [path for path, source in _python_tests() if writes_one_at_a_time(source)
              and path != Path(__file__).relative_to(ROOT).as_posix()]

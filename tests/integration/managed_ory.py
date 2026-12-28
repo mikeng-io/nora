@@ -101,7 +101,13 @@ class _Running:
     database: str = field(repr=False)
 
     def url(self, port: int) -> str:
-        out = _docker("port", self.container, f"{port}/tcp").stdout.strip()
+        try:
+            out = _docker("port", self.container, f"{port}/tcp").stdout.strip()
+        except subprocess.CalledProcessError as error:
+            state = _docker("inspect", "-f", "{{json .State}}", self.container).stdout
+            said = _docker("logs", "--tail", "20", self.container)
+            pytest.fail(f"{self.container} has no port {port}: {error.stderr} {state} "
+                        f"{(said.stdout + said.stderr)[-1500:]}")
         return f"http://127.0.0.1:{out.rsplit(':', 1)[-1]}"
 
 
