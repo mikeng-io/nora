@@ -29,6 +29,7 @@ from nora.app.bridge_queue import (
     stream_name,
 )
 from nora.domain.models import NormalizedMessage
+from nora.engagement import slots as slots_module
 from nora.engagement.slots import ConversationSlots, RoomHold
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.room_holds import SqlRoomHolds
@@ -417,7 +418,7 @@ async def test_lanes_ingest_progresses_while_turn_suspended(
 
 
 async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
-        bridge, redis_client, harness_factory, caplog, exported_spans):
+        bridge, redis_client, harness_factory, caplog, exported_spans, monkeypatch):
     """The room's hold, for real: its row expires and a peer process takes the room mid-phase,
     the holder's next renewal finds it gone, its turn unwinds before any effect, and only lease
     expiry and reclaim (never the stale attempt) lets a later generation proceed."""
@@ -427,7 +428,8 @@ async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
         final_text="must not send")])
     store, _, stream = bridge
     slots = ConversationSlots(maxlen=4, spawn=asyncio.ensure_future,
-                              holds=SqlRoomHolds(store._engine, seconds=1.0))
+                              holds=SqlRoomHolds(store._engine, seconds=60.0))
+    monkeypatch.setattr(slots_module, "_RENEWALS", 240)  # each 0.25 s; a short lease runs out alone
     h._engagement._slots = slots
     peer = ConversationSlots(maxlen=4, spawn=asyncio.ensure_future,
                              holds=SqlRoomHolds(store._engine))
@@ -449,7 +451,7 @@ async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
             held_until=sa.func.now() - sa.text("interval '1 second'")))
     assert await peer.try_acquire((PLATFORM, CONV)) is not None
 
-    # The holder renews every quarter of its 1 s hold — the phase unwinds on its own.
+    # The holder's next renewal finds it gone — the phase unwinds on its own.
     await asyncio.wait_for(phase, timeout=8)
     assert h.sink.texts == []              # cancelled before any effect
     row = await _work_row(store, turn.id)

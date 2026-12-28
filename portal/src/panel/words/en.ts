@@ -1056,4 +1056,8 @@ export const en = {
   "give.talk": "Nora answers there. Its threads, pictures and documents can be seen too.",
   "give.anyone": "Nora answers everybody there, also people nobody has added. Looking isn't part of it.",
   "give.shut": "Nora doesn't answer there and shows nothing of it, whatever was given elsewhere.",
+
+  "own.taking": "Nora is asked to take this account as yours. That can take a moment.",
+
+  "own.reading": "Nora is asked whose account that code came from. That can take a moment.",
 };

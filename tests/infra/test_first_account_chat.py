@@ -307,7 +307,8 @@ async def test_her_codes_and_the_claimers_own_words_are_no_obstacle(world):
     assert (await world.claim(ada, again))["outcome"] == "complete"
 
 
-async def test_the_running_nora_answers_each_wait_once_with_where_she_is(world, caplog):
+async def test_the_running_nora_answers_each_wait_once_with_where_she_is(
+        world, caplog, monkeypatch):
     class Bridge:
         answering, asked = None, 0
 
@@ -337,6 +338,13 @@ async def test_the_running_nora_answers_each_wait_once_with_where_she_is(world, 
         True, [{"platform": "signal", "account": "+15550199999"}])
     assert bridge.asked == 1
     assert "+15550199999" not in caplog.text
+
+    async def loaded(*_: Any) -> Any:
+        raise AssertionError("an answered wait or another operation was looked at")
+
+    monkeypatch.setattr(world.bindings, "incomplete_operations", loaded)
+    monkeypatch.setattr(world.bindings, "person", loaded)
+    await say_where(deps)
 
 
 class _Delivery:

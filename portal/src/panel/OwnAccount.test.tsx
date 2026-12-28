@@ -15,10 +15,10 @@ const CODES: Record<string, [Schemas["ClaimedAccountItem"], string?]> = {
   OTHER: [account("discord", "mei", null)],
   TAKEN: [account("whatsapp", "Ines", "0932"), "account_taken"], SHUT: [account("signal", "Ines", "4127"), "account_restricted"], TWICE: [account("signal", "Ines", "4127"), "account_unproven"], NEVER: [account("instagram", "ines.k", null), "account_unproven"],
 };
-/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it, `away` whether nothing reaches her, `ends` how she ends the next claim without doing it, `hold` what an answer waits for, `silent` whether she who runs doesn't say where she is written to: she says it once for each wait. */
-let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; away: boolean; ends: "unavailable" | "uncertain" | null; hold: Promise<void> | null; looked: string[]; refuses: string | null; lasts: number; ahead: number; reach: NonNullable<Item["reach"]>; silent: boolean; wait: { id: string; until: number; wrong: number; told?: Item["reach"] } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Partial<Item>>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
+/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it, `away` whether nothing reaches her, `ends` how she ends the next claim without doing it, `hold` what an answer waits for, `blind` whether only what became of one can't be read, `silent` whether she who runs doesn't say where she is written to: she says it once for each wait. */
+let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; away: boolean; blind: boolean; ends: "unavailable" | "uncertain" | null; hold: Promise<void> | null; looked: string[]; refuses: string | null; lasts: number; ahead: number; reach: NonNullable<Item["reach"]>; silent: boolean; wait: { id: string; until: number; wrong: number; told?: Item["reach"] } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Partial<Item>>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
 beforeEach(() => {
-  her = { sent: [], proof: true, mute: null, away: false, ends: null, hold: null, looked: [], refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true, silent: false,
+  her = { sent: [], proof: true, mute: null, away: false, blind: false, ends: null, hold: null, looked: [], refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true, silent: false,
     reach: [{ platform: "signal", account: "+15550199999" }, { platform: "telegram", account: "nora_bot" }, { platform: "discord", account: "Nora" }, { platform: "whatsapp", account: null }] };
 });
 const clock = () => Date.now() + her.ahead, iso = (ms: number) => new Date(ms).toISOString();
@@ -56,6 +56,7 @@ async function answer(url: URL, request: Request): Promise<Response | null> {
   if (request.method === "GET") {
     const id = url.pathname.split("/").at(-1)!, is = her.done.get(id);
     her.looked.push(id);
+    if (her.blind) throw new TypeError("no way to Nora");
     // Whose it was is told with the answer alone.
     return json({ outcome: is ? "ok" : "nothing_found", when: iso(clock()), payload: is ? { id, kind: "claim_account", outcome: is.reason ? "rejected" : "complete", reason: null, ...is, account: null } : null });
   }
@@ -183,14 +184,16 @@ test("while she is asked where to write to her the button shows it and takes no 
   const again = held();
   await press(button("Ask again"));
   await press(button("Ask again"));
-  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning") !== null, button("Go on")!.querySelector(".turning"), field()!.readOnly]).toEqual([true, true, null, true]);
+  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning") !== null, button("Go on")!.querySelector(".turning"), field()!.closest("li")!.querySelector(":scope > .sr[role=status]")!.textContent, field()!.readOnly]).toEqual([true, true, null, "", true]);
   await again();
   await sees(() => expect(button("Ask again")!.disabled).toBe(false));
   expect([asked("await_account").length, button("Ask again")!.querySelector(".turning")]).toEqual([2, null]);
   // What is on its way with a code is not where to write to her.
   const code = held();
   await brings(CODE);
-  expect([button("Ask again")!.disabled, box()!.querySelector(".turning"), told()]).toEqual([true, null, ""]);
+  const reads = () => field()!.closest("li")!.querySelector(":scope > .sr[role=status]")!.textContent;
+  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning"), told()]).toEqual([true, null, ""]);
+  expect([button("Go on")!.disabled, button("Go on")!.querySelector(".turning") !== null, reads()]).toEqual([true, true, "Nora is asked whose account that code came from. That can take a moment."]);
   await code();
   await sees(() => expect(button("It's mine")).toBeDefined());
 });
@@ -313,6 +316,8 @@ test("what is confirmed is the code that was shown, whatever stands in the field
   await type(field(), "other");
   await answers();
   await sees(() => expect(whose().Where).toBe("Signal"));
+  // The field is empty by now, and the question is still not lost to a newer version.
+  expect([field(), await losing()]).toEqual([null, true]);
   await press(button("It's mine"));
   await sees(() => expect(her.claimed?.platform).toBe("signal"));
   const [first, sure, ...more] = asked("claim_account");
@@ -385,6 +390,75 @@ test("where the step reads as done before her answer is there, how it is undone 
   await sees(() => expect([main().querySelector(".cp-left")!.textContent, box(), note().textContent]).toEqual(["Done: Your own chat account. Everything is set up.", null, ""]));
   await answers();
   await sees(() => expect(note().textContent).toMatch(/^She knows you on Signal.*!!!unlink/));
+});
+
+test("whose account it was is in what is said against it, though what she wrote down doesn't tell", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  her.refuses = "account_taken";
+  her.mute = "after";
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toContain("Nora knows this Signal account as somebody's already"));
+  expect(her.looked).toEqual([asked("claim_account").at(-1)!.id]);
+  // On Telegram no number is ever shown, so nobody is told to show theirs.
+  her.refuses = null;
+  await shown("name");
+  her.refuses = "account_unproven";
+  her.mute = "after";
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toContain("a chat on Telegram never shows her both"));
+  expect(why()).not.toContain("your number");
+});
+
+test.each([["at once", false], ["before her answer was lost", true]])("where the step reads as done %s and nobody knows what became of it, that is said where the question was no more", async (_, before) => {
+  await open();
+  await waits();
+  await shown(CODE);
+  her.mute = "after";
+  her.blind = true;
+  const answers = before ? held() : null;
+  await press(button("It's mine"));
+  if (answers) {
+    await sees(() => expect([box(), note().textContent]).toEqual([null, ""]));
+    await answers();
+  }
+  await sees(() => expect([box(), main().querySelector(".cp-left")!.textContent, note().textContent]).toEqual([null, "Done: Your own chat account. Everything is set up.", expect.stringMatching(/it isn't known whether that account counts as yours now\..*!!!unlink/)]));
+  expect(document.activeElement).toBe(note());
+  await gone();
+  await open();
+  expect(note().textContent).toBe("");
+});
+
+test("that it isn't known is said once, by the card while that is there and above the steps while it isn't", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  her.mute = "before";
+  her.blind = true;
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  await press(button("It isn't mine"));
+  const said = () => [main().textContent!.split("it isn't known").length - 1, note().textContent !== ""];
+  expect(said()).toEqual([1, false]);
+  await press(button("Put it aside"));
+  await sees(() => expect(said()).toEqual([1, true]));
+  await press([...main().querySelectorAll(".cp-over")].find((a) => a.textContent === "Your own chat account"));
+  await press(button("Take it up again"));
+  await sees(() => expect([box() !== null, ...said()]).toEqual([true, 1, false]));
+});
+
+test("while she is asked to take it as theirs the button shows that, and neither can be pressed", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  const says = () => box()!.querySelector(".cp-ask > .sr[role=status]")!.textContent;
+  expect([button("It's mine")!.querySelector(".turning"), says()]).toEqual([null, ""]);
+  const answers = held();
+  await press(button("It's mine"));
+  expect([button("It's mine")!.disabled, button("It's mine")!.querySelector(".turning") !== null, button("It isn't mine")!.disabled, says()]).toEqual([true, true, true, "Nora is asked to take this account as yours. That can take a moment."]);
+  await answers();
+  await sees(() => expect(note().textContent).toContain("She knows you on Signal"));
 });
 
 test("where nobody knows what became of it, \"It isn't mine\" doesn't say that nothing was changed, and says how it is undone", async () => {

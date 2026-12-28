@@ -1057,4 +1057,8 @@ export const hant: Said = {
   "give.talk": "Nora 會在那裏回覆，也可以查看那裏的事情、圖片和文件。",
   "give.anyone": "Nora 會在那裏回覆所有人，包括沒有人加入過的人，但不包括查看內容。",
   "give.shut": "Nora 不會在那裏回覆，也不會顯示任何內容，即使在其他地方另有權限。",
+
+  "own.taking": "正在請 Nora 把這個帳戶當成是你的，可能要等一會。",
+
+  "own.reading": "正在問 Nora 這個代碼來自誰的帳戶，可能要等一會。",
 };

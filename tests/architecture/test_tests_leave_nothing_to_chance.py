@@ -1,7 +1,7 @@
 """A test's result depends on the code, not on how busy the machine is, who else runs on it or
 what the time is.
 
-Four ways tests here went red on code that was right. Each is refused in a new test.
+Five ways tests here went red on code that was right. Each is refused in a new test.
 """
 
 from __future__ import annotations
@@ -143,6 +143,11 @@ def checks_inside_act(source: str) -> int:
     return len(re.findall(r"waitFor\(\s*(?:async\s*)?\(\)\s*=>\s*act\(", source))
 
 
+def leaves_a_page_up(source: str) -> bool:
+    """A page nobody takes down goes on asking, and draws the answer when its window is gone."""
+    return "createRoot(" in source and "unmount()" not in source
+
+
 def _python_tests() -> Iterator[tuple[str, str]]:
     for path in sorted((ROOT / "tests").rglob("*.py")):
         yield path.relative_to(ROOT).as_posix(), path.read_text(encoding="utf-8")
@@ -200,6 +205,14 @@ def test_no_web_test_checks_inside_act() -> None:
               for path in (ROOT / "portal/src").rglob("*.test.ts*")
               if checks_inside_act(path.read_text(encoding="utf-8"))]
     assert not inside, f"`await act(async () => {{}})` first, then check: {inside}"
+
+
+def test_no_web_test_leaves_its_page_up() -> None:
+    assert leaves_a_page_up("createRoot(box).render(page)")
+    assert not leaves_a_page_up("root = createRoot(box); root.unmount()")
+    up = [path.relative_to(ROOT).as_posix() for path in (ROOT / "portal/src").rglob("*est*.ts*")
+          if leaves_a_page_up(path.read_text(encoding="utf-8"))]
+    assert not up, f"unmount the root when the test is over: {up}"
 
 
 def test_a_leased_port_is_nobody_elses() -> None:

@@ -16,7 +16,7 @@ import { session } from "../shell/session";
 import { hourMinute } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange, type Refused } from "./change";
-import { brought, endOf, keepWait, lasting, lastsOf, useWait, type Lasts } from "./waits";
+import { asks, brought, endOf, keepWait, lasting, lastsOf, useWait, type Lasts } from "./waits";
 import { p, type Word } from "./words";
 import { en } from "./words/en";
 
@@ -60,18 +60,21 @@ const From = ({ of: { platform, name, digits } }: { of: CameFrom }) => (
   </dl>
 );
 
+/** That nobody knows whether one that was confirmed counts, and how it is undone if it does. */
+const Doubt = () => <><p>{p("own.unsure")}</p><div className="cp-say"><Words>!!!unlink</Words></div></>;
+
 /** One's first chat account, which needs no sign-in at the platform: whoever holds the passkey says that they are about to write to her, and types what she answered in their own chat. The code stands in the field, and once it was sent beside whose it is, so that what is confirmed is what was shown.
     That they wait is hers to know, and this device's (./waits.ts). On another device the code is typed without that, for to begin anew would end the one before. `may`: whether her connections are theirs to see. */
 export function OwnAccount({ may }: { may: boolean }) {
-  const { person } = session.use(), client = useQueryClient(), done = brought.use() !== null, wait = useWait(person), { data: at, isFetched } = useQuery(lasting(person, wait?.id));
+  const { person } = session.use(), client = useQueryClient(), is = brought.use(), unsure = is === "unknown", wait = useWait(person), { data: at, isFetched } = useQuery(lasting(person, wait?.id));
   const [over, setOver] = useState(false), [has, setHas] = useState(false), [code, setCode] = useState(""), [from, setFrom] = useState<{ account: CameFrom; code: string; id: string } | null>(null), [theirs, setTheirs] = useState(false), [nowhere, setNowhere] = useState(false);
-  /** Whether one was confirmed of which nobody knows what became. */
-  const [unsure, setUnsure] = useState(false);
   /** Whether it is where to write to her that is asked for, and not a code: what is said of it stands there. And whether she still couldn't say it when asked again. */
   const [seeks, setSeeks] = useState(false), [still, setStill] = useState(false);
   const id = useId(), box = useRef<HTMLDivElement>(null), view = from ? "whose" : wait ? "waits" : has ? "code" : "begin", seen = useRef(view);
-  const { ask, busy, says, forget } = useChange(whyNot), round = useRef(0);
+  // What she wrote down of one doesn't tell whose it was, so that comes from what was shown.
+  const { ask, busy, says, forget } = useChange((r) => whyNot({ ...r, account: r.account ?? from?.account })), round = useRef(0);
   useOnlyHere(!!code || !!from);
+  useLayoutEffect(() => { asks.set(true); return () => asks.set(false); }, []);
   const end = (how: { over: boolean }) => { round.current++; keepWait(null); setFrom(null); setHas(false); setOver(how.over); };
   // She answers strangers for some minutes alone, and it may have ended before that: by wrong codes, or by another one begun elsewhere.
   const ended = at?.until === null;
@@ -124,7 +127,7 @@ export function OwnAccount({ may }: { may: boolean }) {
   const claim = async (sure: typeof from) => {
     setSeeks(false);
     const sent = sure?.code ?? code.normalize("NFKC").trim(), by = sure?.id ?? crypto.randomUUID(), asked = round.current;
-    const came = await ask({ kind: "claim_account", code: sent, confirmed: !!sure }, by), { reason, account } = (came?.payload ?? {}) as Partial<OfFirst>, is = came?.payload?.outcome;
+    const came = await ask({ kind: "claim_account", code: sent, confirmed: !!sure }, by), { reason, account } = (came?.payload ?? {}) as Partial<OfFirst>, wrote = came?.payload?.outcome;
     // Somebody else may be here by now.
     if (session.get().person !== person) return;
     if (came?.outcome === "complete" || reason === "account_held") holds();
@@ -133,13 +136,13 @@ export function OwnAccount({ may }: { may: boolean }) {
       return end({ over: false });
     }
     if (sure && came?.outcome === "unavailable") {
-      if (is !== "unavailable") setUnsure(true);
+      if (wrote !== "unavailable") brought.set("unknown");
       // By this id she would say the same for ever. One of which nothing is known goes on by it, for it may have come.
-      if (is) setFrom((now) => now && { ...now, id: crypto.randomUUID() });
+      if (wrote) setFrom((now) => now && { ...now, id: crypto.randomUUID() });
       return;
     }
     // She tells one code from another only for whoever still waits, so none was taken.
-    if (reason && WAITING.includes(reason)) setUnsure(false);
+    if (reason && WAITING.includes(reason)) brought.set(null);
     // It ended before she answered, so nothing is asked about what was typed for it.
     if (!sure && asked !== round.current) return forget();
     if (reason === "account_unconfirmed" && account) { setFrom({ account, code: sent, id: by }); setCode(""); }
@@ -148,21 +151,23 @@ export function OwnAccount({ may }: { may: boolean }) {
     else if (reason) { setFrom(null); if (SPENT.includes(reason)) setCode(""); }
   };
   const bring = (e: FormEvent) => { e.preventDefault(); setTheirs(false); if (code.trim()) void claim(null); };
-  const doubt = unsure && <div className="note" role="status"><p>{p("own.unsure")}</p><div className="cp-say"><Words>!!!unlink</Words></div></div>;
+  const doubt = unsure && <div className="note" role="status"><Doubt /></div>;
+  const turning = <LoaderCircle className="turning" aria-hidden="true" />, reads = busy && !seeks;
   const only = <b id={`${id}-only`}>{p("own.3.only")}</b>, type = (
     <>
       {doubt || (theirs && <p className="note" role="status">{p("own.left")}</p>)}
       <form onSubmit={bring}>
         <label htmlFor={id} className="sr">{p("own.code")}</label>
         <Input id={id} aria-describedby={`${id}-only`} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={64} readOnly={busy} placeholder={p("own.code")} value={code} onChange={(e) => { setCode(e.target.value); forget(); }} />
-        <Button type="submit" disabled={busy || !code.trim()}>{p("own.bring")}</Button>
+        <Button type="submit" disabled={busy || !code.trim()}>{reads && turning}{p("own.bring")}</Button>
       </form>
+      <span className="sr" role="status">{reads && p("own.reading")}</span>
       {!seeks && says}
     </>
   );
-  const turns = busy && seeks && <LoaderCircle className="turning" aria-hidden="true" />, asking = <span className="sr" role="status">{busy && seeks && p("own.asking")}</span>;
+  const turns = busy && seeks && turning, asking = <span className="sr" role="status">{busy && seeks && p("own.asking")}</span>;
   // It is done, and the page has only yet to read so.
-  if (done) return null;
+  if (is && !unsure) return null;
   return (
     <div ref={box} tabIndex={-1} className="cp-own" {...(from && { role: "group", "aria-labelledby": `${id}-whose` })}>
       {from ? (
@@ -172,7 +177,8 @@ export function OwnAccount({ may }: { may: boolean }) {
           <p>{p(from.account.digits === null ? "own.nameAlone" : "own.anyName")}</p>
           <p><b>{p("own.sureNote")}</b></p>
           {says}
-          <div><Button disabled={busy} onClick={() => void claim(from)}>{p("own.mine")}</Button><Button variant="ghost" disabled={busy} onClick={() => { setFrom(null); setTheirs(true); forget(); }}>{p("own.notMine")}</Button></div>
+          <span className="sr" role="status">{busy && p("own.taking")}</span>
+          <div><Button disabled={busy} onClick={() => void claim(from)}>{busy && turning}{p("own.mine")}</Button><Button variant="ghost" disabled={busy} onClick={() => { setFrom(null); setTheirs(true); forget(); }}>{p("own.notMine")}</Button></div>
         </div>
       ) : wait ? (
         <ol className="cp-how-to">
@@ -207,13 +213,14 @@ export function OwnAccount({ may }: { may: boolean }) {
   );
 }
 
-/** That it is done, and how it is undone from there, for as long as the page is open on which it was. `keys`: whether nothing else there has the keyboard next. */
+/** That it is done, or that this isn't known, and how it is undone from there, for as long as the page is open on which it was. `keys`: whether nothing else there has the keyboard next. */
 export function Brought({ keys }: { keys: boolean }) {
-  const done = brought.use(), note = useRef<HTMLDivElement>(null);
+  const is = brought.use(), asked = asks.use(), unsure = is === "unknown" && !asked, done = is === "unknown" ? null : is, says = unsure || !!done, note = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => brought.set(null), []);
-  useEffect(() => { if (done && keys) settle(note.current); }, [done, keys]);
+  useEffect(() => { if (says && keys) settle(note.current); }, [says, keys]);
   return (
     <div role="status" ref={note} tabIndex={-1} className="cp-brought">
+      {unsure && <div><Doubt /></div>}
       {done && <div><p><CircleCheck className="i" aria-hidden="true" /><b>{p("own.done", { platform: platformName(done.platform) })}</b></p><p>{p("own.undo")}</p><div className="cp-say"><Words>!!!unlink</Words></div></div>}
     </div>
   );

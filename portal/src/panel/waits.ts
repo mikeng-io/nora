@@ -36,5 +36,7 @@ export const lasting = (person: string | null, id: string | undefined) => queryO
   queryFn: async ({ client, queryKey }): Promise<Lasts | null> => lastsOf(await change(person!, { kind: "await_account" }, undefined, id)) ?? client.getQueryData<Lasts>(queryKey) ?? null,
 });
 
-/** The first account that was brought, for the page that is open to say how it is undone. Each visit begins without one, so nobody reads there what was told before they came. */
-export const brought = store<CameFrom | null>(null);
+/** The first account that was brought, for the page that is open to say how it is undone, or `"unknown"` where one was confirmed and nobody knows what became of it. It outlives the card that asked, for that goes as soon as the step reads as done. Each visit begins without one, so nobody reads there what was told before they came. */
+export const brought = store<CameFrom | "unknown" | null>(null);
+/** Whether that card is on the page, which says itself what isn't known. */
+export const asks = store(false);

@@ -261,7 +261,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "rosters_of", "set_scoped_name", "standings_of", "tell_in_force", "that_brought",
         "update_operation",
         # A first account's part of the binding store, called through its port by the claims.
-        "accounts_naming", "arrivals_of", "claim_account", "claims", "known_otherwise",
+        "accounts_naming", "arrivals_of", "claim_account", "claims", "known_otherwise", "waits",
         "aclose", "append", "claim", "create", "delete", "fail",
         # Message targets and observation grounding have distinct by-id stores.
         "by_ids",

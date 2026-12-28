@@ -10,11 +10,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import management_notice
-from nora.domain.first_account import CLAIM_FIRST_ACCOUNT
+from nora.domain.first_account import CLAIM_FIRST_ACCOUNT, FIRST_ACCOUNT_WAIT, where_id
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
+    OperationJournalState,
     OperationRecord,
     Outcome,
     PersonLifecycle,
@@ -86,6 +87,17 @@ class SqlFirstAccounts:
                             said.snapshot["binding"]["person_id"].astext == person_id)))
                 .order_by(said.created_at, said.operation_id))).all()
         return tuple(_operation_from(row) for row in rows)
+
+    async def waits(self, *, untold: bool = False) -> tuple[OperationRecord, ...]:
+        said, told = MANAGED_OPERATION.c, MANAGED_OPERATION.alias("told").c
+        query = sa.select(MANAGED_OPERATION).where(
+            said.kind == FIRST_ACCOUNT_WAIT, said.state == OperationJournalState.PENDING.value,
+        ).order_by(said.created_at, said.operation_id)
+        if untold:
+            query = query.where(~sa.exists().where(
+                told.operation_id == sa.func.concat(said.operation_id, where_id(""))))
+        async with self._reads.connect() as conn:
+            return tuple(_operation_from(row) for row in (await conn.execute(query)).all())
 
     async def claims(self) -> tuple[OperationRecord, ...]:
         said = MANAGED_OPERATION.c

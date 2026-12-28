@@ -126,6 +126,9 @@ class FileBindingStore(BindingStore):
     async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
         return ()
 
+    async def waits(self, *, untold: bool = False) -> tuple[OperationRecord, ...]:
+        return ()
+
     async def claims(self) -> tuple[OperationRecord, ...]:
         return ()
 

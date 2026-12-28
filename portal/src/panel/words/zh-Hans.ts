@@ -1057,4 +1057,8 @@ export const hans: Said = {
   "give.talk": "Nora 会在那里回复，也可以查看那里的事情、图片和文档。",
   "give.anyone": "Nora 会在那里回复所有人，包括没有人添加过的人，但不包括查看内容。",
   "give.shut": "Nora 不会在那里回复，也不会显示任何内容，即使在其他地方另有权限。",
+
+  "own.taking": "正在请 Nora 把这个账户当成是你的，可能要等一会。",
+
+  "own.reading": "正在问 Nora 这个代码来自谁的账户，可能要等一会。",
 };

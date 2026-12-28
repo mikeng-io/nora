@@ -504,7 +504,7 @@ class PortalLinks:
                 actor, command.code, operation_id=f"{record_id}:claim", confirmed=True)
             return replace(found, account=again.account)
         wait = await first.wait(actor, asked_by=record_id)
-        if not isinstance(wait, Wait) or wait.over(self._clock()):
+        if not isinstance(wait, Wait) or not await first.answers(wait):
             return found
         return await self._with_where(replace(found, until=wait.until), record_id)
 
@@ -549,11 +549,11 @@ class PortalLinks:
         self, standing: _Standing, record_id: str, command: LinkCommand,
     ) -> _Ended:
         """Wait for the caller's first account, or take the code its chat was given."""
+        if not standing.manages:
+            return _rejected("not_allowed")
         first = self._service.first
         if first is None:
             return _rejected("linking_not_set_up")
-        if not standing.manages:
-            return _rejected("not_allowed")
         try:  # who manages has given the door a strong proof
             if command.kind == AWAIT_ACCOUNT:
                 wait = await first.wait(standing.person_id, asked_by=record_id)

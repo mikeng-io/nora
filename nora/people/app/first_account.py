@@ -21,6 +21,7 @@ from nora.domain.first_account import (
     FIRST_ACCOUNT_WAIT,
     PrivateChat,
     holds_chat,
+    where_id,
 )
 from nora.domain.managed import (
     AccountState,
@@ -113,10 +114,6 @@ def _wait_id(asked_by: str) -> str:
     return f"{asked_by}:wait"
 
 
-def _where_id(wait_id: str) -> str:
-    return f"{wait_id}:where"
-
-
 def _chat_of(snapshot: Mapping[str, Any]) -> PrivateChat:
     return PrivateChat(
         snapshot["platform"], snapshot["conversation"],
@@ -171,27 +168,34 @@ class FirstAccounts:
 
     async def waiting(self) -> tuple[Wait, ...]:
         """The waits a message is answered for now, the oldest first."""
-        return tuple([wait for wait in await self._live()
-                      if await self._may_not_wait(wait.person_id) is None])
+        return await self._eligible(await self._live())
+
+    async def answers(self, wait: Wait) -> bool:
+        """Whether that wait is one a message is answered for now."""
+        return not wait.over(self._clock()) and bool(await self._eligible((wait,)))
+
+    async def _eligible(self, waits: tuple[Wait, ...]) -> tuple[Wait, ...]:
+        return tuple([wait for wait in waits if await self._may_not_wait(wait.person_id) is None])
 
     async def say_where(self, ask: Callable[[], Awaitable[Where]]) -> None:
         """Answer each wait once with where Nora can be written to now. For the process that
         holds the platforms: that it answers also says that somebody there gives codes."""
-        untold = [wait for wait in await self.waiting()
-                  if await self._bindings.operation(_where_id(wait.record.operation_id)) is None]
+        untold = await self._eligible(await self._live(untold=True))
         if not untold:
             return
-        told = [{"platform": name, "account": account} for name, account in (await ask()).items()]
+        # Cleaned or cut it would be another's name, so one that is not plain is not known.
+        told = [{"platform": name, "account": account if plain_name(account) == account else None}
+                for name, account in (await ask()).items()]
         for wait in untold:
             with suppress(OperationConflictError):  # another process of hers was first
                 await self._written(self._bindings.record_operation(OperationRecord(
-                    _where_id(wait.record.operation_id), _WHERE, OperationJournalState.COMPLETE,
+                    where_id(wait.record.operation_id), _WHERE, OperationJournalState.COMPLETE,
                     MappingProxyType({}), outcome="told",
                     snapshot=MappingProxyType({"reach": told}))))
 
     async def where(self, *, asked_by: str) -> Where | None:
         """What the wait of that operation was answered, None while it was not."""
-        said = await self._bindings.operation(_where_id(_wait_id(asked_by)))
+        said = await self._bindings.operation(where_id(_wait_id(asked_by)))
         return None if said is None else {
             one["platform"]: one["account"] for one in said.snapshot["reach"]}
 
@@ -281,13 +285,12 @@ class FirstAccounts:
                 if wait.until <= self._clock():
                     await self._close(wait, "lapsed")
 
-    async def _open(self) -> tuple[Wait, ...]:
-        return tuple(Wait(record) for record in await self._bindings.incomplete_operations()
-                     if record.kind == FIRST_ACCOUNT_WAIT)
+    async def _open(self, *, untold: bool = False) -> tuple[Wait, ...]:
+        return tuple(Wait(record) for record in await self._bindings.waits(untold=untold))
 
-    async def _live(self) -> tuple[Wait, ...]:
+    async def _live(self, *, untold: bool = False) -> tuple[Wait, ...]:
         now = self._clock()
-        return tuple(wait for wait in await self._open() if wait.until > now)
+        return tuple(wait for wait in await self._open(untold=untold) if wait.until > now)
 
     async def _may_not_wait(self, person_id: str) -> str | None:
         """Why this person may not wait for a first account, or None when they may."""
