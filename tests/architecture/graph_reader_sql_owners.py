@@ -263,7 +263,7 @@ WRITE_SQL_OWNERS = {
         "SqlUnitErasure._read", "SqlUnitErasure._versions", "SqlUnitErasure._work_off",
         "SqlUnitErasure._drop", "SqlUnitErasure.quicken", "SqlUnitErasure._counts",
         "SqlUnitErasure._echoes", "SqlUnitErasure._hashes_of", "SqlUnitErasure.files_alone",
-        "SqlUnitErasure.files_held",
+        "SqlUnitErasure.files_held", "SqlUnitErasure.count", "SqlUnitErasure.finish",
         "SqlUnitErasure.cited_elsewhere", "SqlUnitErasure.names_of")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),

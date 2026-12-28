@@ -160,9 +160,6 @@ class Loosened:
     # Of those rows the ones that name nobody else. They go whole.
     alone: str = "false"
 
-    def sets(self) -> frozenset[str]:
-        return frozenset(re.findall(r"(?:^|, )(\w+) = ", self.change))
-
 
 def _time(column: str) -> str:
     return f"(extract(epoch FROM (t.{column})::timestamptz) * 1000)"

@@ -76,8 +76,9 @@ async def test_a_row_that_is_only_loosened_says_of_every_column_what_becomes_of_
     columns = await _columns(rows)
     for table, ways in LOOSENED.items():
         for one in ways:
-            assert one.sets() | one.keeps == columns[table], table
-            assert one.sets() and not one.sets() & one.keeps, table
+            changed = set(re.findall(r"(?:^|, )(\w+) = ", one.change))
+            assert changed | one.keeps == columns[table], table
+            assert changed and not changed & one.keeps, table
 
 
 async def test_what_points_at_a_row_goes_before_it(rows) -> None:
