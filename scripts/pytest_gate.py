@@ -146,6 +146,8 @@ def phases(targets: Sequence[str], workers: int) -> list[list[str]]:
     if parallel or not targets:
         commands.append([
             sys.executable, "-m", "pytest", "-q", "-n", str(workers), "--dist", "loadfile",
+            # A replacement is given the test that ended the first, and can wait for ever.
+            "--max-worker-restart=0",
             *(f"--ignore={PROJECT_ROOT / path}" for path in TIMING_TESTS),
             *(parallel or [str(PROJECT_ROOT / "tests")]),
         ])
