@@ -4,12 +4,12 @@ nothing of the first agent in it. Compose reads the real file; no server is aske
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -440,16 +440,18 @@ def test_the_deploys_lock_is_only_read_for_it_may_be_somebody_elses(program, mon
     lock.write_text("")
     lock.chmod(0o444)
     monkeypatch.setattr(cli, "_LOCKS", ("/nowhere/lock", str(lock)))
-    asked = []
-    sys.addaudithook(lambda event, given: asked.append(given[2]) if watching and event == "open"
-                     and str(given[0]) == str(lock) else None)
-    watching = [1]
+    asked, real = [], io.open
+
+    def opened(file, mode="r", *rest, **more):
+        if str(file) == str(lock):
+            asked.append(mode)
+        return real(file, mode, *rest, **more)
+
+    monkeypatch.setattr("io.open", opened)
     home = cli.installation(None, None, None)
     with cli.held(home), pytest.raises(RefusedError, match="a deployment"), cli.held(home):
         pass
-    watching.clear()
-    assert asked and not any(
-        flags & (os.O_CREAT | os.O_WRONLY | os.O_RDWR | os.O_APPEND) for flags in asked)
+    assert asked == ["r", "r"]
     assert not (program / "instances" / ".lock").exists()
 
 
