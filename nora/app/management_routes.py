@@ -10,13 +10,18 @@ from nora.app.connections_api import (
     Connections,
     WhoConnects,
     connections_route,
-    manages_credentials,
-    manages_everything,
+    held_of,
 )
 from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.instances_api import instances_route
+from nora.app.prices_api import DoorPrices, prices_route
 from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
-from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
+from nora.app.settings_api import (
+    DoorSettings,
+    manages_settings,
+    settings_routes,
+    told_changes,
+)
 from nora.app.setup_api import Setup, setups_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.app.usage_api import UsageReads, usage_routes
@@ -42,10 +47,9 @@ from nora.web.v1 import CollectionRoute
 
 
 def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
-    """Who may manage credentials here, and who may choose a first account."""
-    asked = functools.partial(read_by_management, topology=topology, authority=authority)
-    return WhoConnects(credentials=functools.partial(asked, manages=manages_credentials),
-                       everything=functools.partial(asked, manages=manages_everything))
+    """What somebody may do with connections here."""
+    return functools.partial(
+        read_by_management, topology=topology, authority=authority, manages=held_of)
 
 
 def management_routes(
@@ -70,6 +74,7 @@ def management_routes(
     connections: Connections | None,
     settings: DoorSettings | None,
     usage: UsageReads | None,
+    prices: DoorPrices | None,
     steps: SetUpSteps | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
@@ -112,15 +117,22 @@ def management_routes(
     if settings is not None:
         if topology is None or authority is None:
             raise ValueError("settings, topology and authority go together")
-        routes += settings_routes(settings, by_management=functools.partial(
-            read_by_management, topology=topology, authority=authority,
-            manages=manages_settings))
+        asked = functools.partial(read_by_management, topology=topology, authority=authority)
+        routes += settings_routes(
+            settings, by_management=functools.partial(asked, manages=manages_settings),
+            by_changes=functools.partial(asked, manages=told_changes))
     if usage is not None:
         if topology is None or authority is None:
             raise ValueError("usage, topology and authority go together")
         routes += usage_routes(usage, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
             manages=manages_settings))
+    if prices is not None:
+        if topology is None or authority is None:
+            raise ValueError("prices, topology and authority go together")
+        routes.append(prices_route(prices, by_management=functools.partial(
+            read_by_management, topology=topology, authority=authority,
+            manages=manages_settings)))
     if installation is not None:
         routes.append(installations_route(installation, features=features))
     if statement_reads is not None or statements is not None:

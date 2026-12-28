@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -27,6 +28,7 @@ from nora.infra.list_prices import Price
 from nora.infra.sql import usage as usage_store
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.prices import SqlPrices
 from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
 from nora.infra.sql.usage import KEPT, CallRow, SqlUsage
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
@@ -108,7 +110,9 @@ def costing(model: str, amount: int) -> Price:
 
 
 async def price(door: Door, model: str, amount: int, since: datetime) -> None:
-    await door.record.set_price(costing(model, amount), valid_from=since)
+    await SqlPrices(door.engine).change_price(
+        model, costing(model, amount), since=since, operation_id=f"generated:{uuid4()}",
+        actor=None, exactly=True)
 
 
 def usd(amount: str, *, listed: bool) -> dict[str, Any]:
@@ -188,7 +192,9 @@ async def test_a_new_list_price_leaves_past_costs_and_what_is_set_wins_over_it(d
             MODEL_PRICE.c.input_per_million == 10).values(valid_from=CALL.at - timedelta(hours=1)))
     await price(door, "m", 0, CALL.at - timedelta(days=1))
     assert await costs() == [usd("0", listed=False)]  # nothing is a price, not the lack of one
-    assert await door.record.unset_price("m") == 1
+    done = await SqlPrices(door.engine).change_price(
+        "m", None, operation_id="generated:back", actor=None)
+    assert done.refused is None
     assert await costs() == [usd("6.9", listed=True)]
     await price(door, "m", 0, CALL.at + timedelta(hours=1))  # it did not hold yet
     assert await costs() == [usd("6.9", listed=True)]
@@ -202,7 +208,7 @@ async def test_what_is_set_from_a_time_prices_nothing_before_it(door):
     [item] = await door.items(USAGE)
     assert (item["costs"], item["calls_without_price"]) == ([usd("6.9", listed=False)], 1)
     for name, met in (("m", True), ("maker/m", False), ("m-2026-01-01", True), ("n", False)):
-        assert await door.record.meets_a_call(name) is met, name
+        assert await SqlPrices(door.engine).meets_a_call(name) is met, name
 
 
 async def test_a_day_begins_where_nora_is(door):

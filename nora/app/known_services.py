@@ -4,7 +4,6 @@ public door and the main process name them alike."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 from nora.agent import no_model
 from nora.config_models import BEDROCK, ModelRoute
@@ -73,8 +72,9 @@ def _models(cfg: Config) -> tuple[KnownService, ...]:
         if not (name or url):
             continue  # no provider was chosen yet, and the file names no address
         found.append(KnownService(
-            model_service(name), "models", name or urlsplit(url).hostname or "models", "paste",
-            (KEY,), part="model" if name == cfg.llm.provider else None, host_keys=(env,),
+            # The plain one has no name, and the host of its address can be one inside.
+            model_service(name), "models", name or "models", "paste", (KEY,),
+            part="model" if name == cfg.llm.provider else None, host_keys=(env,),
             enabled=name in used, connects=cfg.custody.on and bool(url)))
     return tuple(found)
 

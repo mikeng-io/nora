@@ -63,6 +63,7 @@ from nora.people.domain.statement_record import StatementRecord
 log = logging.getLogger("nora.people.management_reach")
 
 T = TypeVar("T")
+Held = TypeVar("Held")
 
 _ASKED = tuple(sorted(MANAGEMENT_ACTIONS, key=lambda action: action.value))
 _ACCESS = frozenset({Action.SPEAK, Action.VIEW})
@@ -352,11 +353,12 @@ def looks_after_instance(reach: Reach) -> bool:
 
 
 async def read_by_management(
-    caller: Caller, read: Callable[[bool], Awaitable[T]], *, topology: TopologySource,
-    authority: AuthorityService, manages: Callable[[Reach], bool] = lambda r: bool(r.resources),
+    caller: Caller, read: Callable[[Held], Awaitable[T]], *, topology: TopologySource,
+    authority: AuthorityService,
+    manages: Callable[[Reach], Held] = lambda r: bool(r.resources),  # type: ignore[assignment,return-value]
 ) -> tuple[Outcome, T | None]:
-    """What `read` finds, told whether the caller manages: by default, whether they hold a
-    management action anywhere. What it finds for one who does is released only if they still
+    """What `read` finds, told whether the caller manages, or what: by default, whether they hold
+    a management action anywhere. What it finds for one who does is released only if they still
     hold it; when nobody can tell, nothing is read."""
     outcome, reach = await read_reach(caller, topology=topology, authority=authority)
     if reach is None:

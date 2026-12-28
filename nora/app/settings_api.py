@@ -1,12 +1,13 @@
 """Route declarations for `management` `settings`, `doctrine-layers` and `configuration-changes`:
 how she is set, which version of her doctrine runs and what was changed, for whoever may manage
-settings (docs/design/web/control-panel.md «Behaviour»)."""
+settings, and of the changes those of connections for whoever may manage credentials
+(docs/design/web/control-panel.md «Behaviour», «What she did and used»)."""
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from nora.app.status_api import ByManagement
+from nora.app.connections_api import manages_credentials
+from nora.app.known_services import known_services
+from nora.app.status_api import ByManagement, managed_read, read_of_held
 from nora.config_settings import SETTINGS, Reader, Setting, same
 from nora.domain.access_contract import Action
 from nora.domain.api import (
@@ -24,15 +27,23 @@ from nora.domain.api import (
     InvalidCursorError,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
-    Scope,
-    ScopeKind,
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.managed import OutcomeStatus
-from nora.infra.sql.setting_reads import Layer, Set, SettingChange, SqlSettingReads
+from nora.domain.connections import ConnectionRefusal
+from nora.domain.managed import Outcome
+from nora.infra.sql.setting_reads import (
+    CHANGES_OF_CONNECTIONS,
+    CHANGES_OF_SETTINGS,
+    ChangeOf,
+    ChangeOutcome,
+    ConfigurationChange,
+    Layer,
+    Set,
+    SqlSettingReads,
+    change_id,
+)
 from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.people import Reach
 from nora.web.v1 import CollectionRoute, PersonRef
@@ -43,6 +54,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("nora.app.settings_api")
 
+#: As `change_id` makes them.
+_CHANGE_ID = re.compile(r"[0-9a-f]{32}")
 SettingValue = bool | int | float | str
 _MODEL = ("llm.provider", "llm.model")
 #: The names people go by, for those who have one.
@@ -53,6 +66,18 @@ def manages_settings(reach: Reach) -> bool:
     """Whether they may manage the settings of this instance, which are held at the top alone."""
     return any(item.kind == "instance" and Action.MANAGE_SETTINGS in item.actions
                for item in reach.resources)
+
+
+#: Who is told of the changes that each kind of operation makes: whoever may make them. Those of
+#: resources come here, with who may manage rooms on each.
+_TOLD: tuple[tuple[Callable[[Reach], bool], frozenset[str]], ...] = (
+    (manages_settings, frozenset(CHANGES_OF_SETTINGS)),
+    (manages_credentials, frozenset(CHANGES_OF_CONNECTIONS)))
+
+
+def told_changes(reach: Reach) -> frozenset[str]:
+    """The kinds of operation whose changes they may read."""
+    return frozenset[str]().union(*(kinds for may, kinds in _TOLD if may(reach)))
 
 
 class SettingWords(BaseModel):
@@ -115,18 +140,42 @@ class DoctrineLayerItem(BaseModel):
     since: datetime = Field(description="When she loaded her doctrine last.")
 
 
+class SetRates(BaseModel):
+    """What was set as the price of a model: what a million tokens cost, as decimal numbers."""
+
+    currency: str
+    input: str
+    cached: str
+    output: str
+    since: datetime | None = Field(
+        description="From when it counts. Null: for every recorded call.")
+
+
 class ConfigurationChangeItem(BaseModel):
     """One change of how this Nora is set up."""
 
     model_config = ConfigDict(populate_by_name=True)
 
     id: str
-    change: Literal["setting"]
-    subject: str = Field(description="What was changed, by its id. It may be there no more.")
-    before: SettingValue | None = Field(description="Null: nothing was set.")
-    after: SettingValue | None = Field(description="Null: it was set back.")
-    at: datetime
+    change: ChangeOf = Field(
+        description="All but `setting` and `price` are of a connection. `connected`: somebody said "
+        "that the account a credential belongs to is meant.")
+    subject: str = Field(
+        description="What was changed, by its id, such as a connection's. It may be there no more.")
+    name: str | None = Field(
+        description="What an outside service is called. Null for all else, and where none is "
+        "known.")
+    before: SettingValue | SetRates | None = Field(
+        description="Null: nothing was set, or it is of a connection, where none is told.")
+    after: SettingValue | SetRates | None = Field(
+        description="Null: it was set back, or it is of a connection, where none is told.")
+    at: datetime = Field(description="When it was asked for.")
     by: PersonRef | None = Field(description="Null where it was done at the host.")
+    outcome: ChangeOutcome = Field(
+        description="`running` and `failed` are of a connection alone, which is tried after it was "
+        "asked for. One that failed changed nothing.")
+    reason: ConnectionRefusal | None = Field(
+        description="Why it failed, as the operation itself tells it.")
 
 
 def _now_utc() -> datetime:
@@ -202,17 +251,39 @@ class DoorSettings:
             id=one.name, version=one.version, since=one.since) for one in found),
             order="authority", complete=bool(found))
 
-    async def changes(self, cursor: str | None, limit: int) -> Page[ConfigurationChangeItem]:
-        found = await self.record.setting_changes(limit=limit + 1, before=_before(cursor))
+    async def changes(
+        self, kinds: frozenset[str], cursor: str | None, limit: int,
+    ) -> Page[ConfigurationChangeItem]:
+        """Those made by operations of `kinds`, as if there were no others."""
+        found = await self.record.configuration_changes(
+            kinds=kinds, limit=limit + 1, before=_before(cursor))
         more, found = len(found) > limit, found[:limit]
         people = await self._people(one.by for one in found)
         return Page(
-            items=tuple(ConfigurationChangeItem(
-                id=_id_of(one), change="setting", subject=one.name, before=one.before,
-                after=one.after, at=one.at, by=people.get(one.by)) for one in found),
+            items=tuple(self._change(one, people) for one in found),
+            # Only what the item tells: the operation's own id opens more than this list does.
             order="at desc", next_cursor=encode_cursor({
-                "v": 1, "at": found[-1].at.astimezone(UTC).isoformat(),
-                "o": found[-1].operation_id, "n": found[-1].name}) if more else None)
+                "v": 2, "at": found[-1].at.astimezone(UTC).isoformat(),
+                "id": change_id(found[-1])}) if more else None)
+
+    async def change(self, kinds: frozenset[str], id_: str) -> ConfigurationChangeItem | None:
+        # The search goes through every change, so nothing else is looked for.
+        if _CHANGE_ID.fullmatch(id_) is None:
+            return None
+        found = await self.record.configuration_changes(kinds=kinds, limit=1, only=id_)
+        people = await self._people(one.by for one in found)
+        return next((self._change(one, people) for one in found), None)
+
+    def _change(
+        self, one: ConfigurationChange, people: Mapping[str | None, PersonRef],
+    ) -> ConfigurationChangeItem:
+        name = None
+        if one.of not in ("setting", "price"):
+            name = next((s.name for s in known_services(self.cfg) if s.id == one.name), None)
+        return ConfigurationChangeItem.model_validate({
+            "id": change_id(one), "change": one.of, "subject": one.name, "name": name,
+            "before": one.before, "after": one.after, "at": one.at, "by": people.get(one.by),
+            "outcome": one.outcome, "reason": one.reason})
 
     async def _people(self, ids: Any) -> dict[str | None, PersonRef]:
         asked = frozenset(one for one in ids if one is not None)
@@ -220,19 +291,13 @@ class DoorSettings:
         return {one: PersonRef(id=one, name=names.get(one)) for one in asked}
 
 
-def _id_of(one: SettingChange) -> str:
-    """The operation's own id names who asked for it."""
-    return hashlib.sha256(f"{one.operation_id}\n{one.name}".encode()).hexdigest()[:32]
-
-
-def _before(cursor: str | None) -> tuple[datetime, str, str] | None:
+def _before(cursor: str | None) -> tuple[datetime, str] | None:
     if cursor is None:
         return None
     data = decode_cursor(cursor)
-    at, operation, name = data.get("at"), data.get("o"), data.get("n")
-    if (set(data) != {"v", "at", "o", "n"} or data["v"] != 1 or not isinstance(at, str)
-            or not isinstance(operation, str) or not isinstance(name, str)
-            or "\0" in operation + name):
+    at, id_ = data.get("at"), data.get("id")
+    if (set(data) != {"v", "at", "id"} or data["v"] != 2 or not isinstance(at, str)
+            or not isinstance(id_, str) or _CHANGE_ID.fullmatch(id_) is None):
         raise InvalidCursorError("invalid configuration changes cursor")
     try:
         when = datetime.fromisoformat(at)
@@ -240,38 +305,20 @@ def _before(cursor: str | None) -> tuple[datetime, str, str] | None:
         raise InvalidCursorError("invalid configuration changes cursor") from exc
     if when.utcoffset() != timedelta(0):
         raise InvalidCursorError("invalid configuration changes cursor")
-    return when, operation, name
+    return when, id_
 
 
 def settings_routes(
     reads: DoorSettings, *, by_management: ByManagement,
+    by_changes: Callable[..., Awaitable[tuple[Outcome, Any | None]]],
 ) -> tuple[CollectionRoute[Any], ...]:
-    """Declare the three reads. `by_management` says who may manage settings; anybody else is
-    answered as if there were none."""
+    """Declare the three reads. `by_management` says who may manage settings, and `by_changes`
+    whose changes somebody is told, by `told_changes`; anybody else is answered as if there were
+    none."""
 
     async def _told(request: ReadRequest, source: str, page: Callable[[], Any]) -> Read[Any]:
-        observed_at, scope = reads.clock(), Scope(kind=ScopeKind.SELF)
-
-        async def _read(theirs: bool) -> Any:
-            return await page() if theirs else None
-
-        def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
-            told = outcome is not ReadOutcome.UNAVAILABLE
-            return Read(outcome=outcome, payload=payload, observed_at=observed_at, source=source,
-                        scope=scope, complete=told, failed_sources=() if told else (source,))
-
-        try:
-            outcome, found = await by_management(request.caller, _read)
-        except InvalidCursorError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
-            log.error("%s read unavailable: %s", source, type(exc).__name__)
-            return answer(ReadOutcome.UNAVAILABLE)
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return answer(ReadOutcome.UNAVAILABLE)
-        if found is None:
-            return answer(ReadOutcome.NOTHING_FOUND)
-        return answer(ReadOutcome.OK, found)
+        return await managed_read(request, source, page, by_management=by_management,
+                                  clock=reads.clock, log=log)
 
     async def _settings(request: ReadRequest) -> Read[Page[SettingItem]]:
         return await _told(request, "management.settings", reads.settings)
@@ -279,9 +326,18 @@ def settings_routes(
     async def _layers(request: ReadRequest) -> Read[Page[DoctrineLayerItem]]:
         return await _told(request, "management.doctrine-layers", reads.layers)
 
+    async def _of_changes(
+        request: ReadRequest, read: Callable[[frozenset[str]], Awaitable[Any]],
+    ) -> Read[Any]:
+        return await read_of_held(request, "management.configuration-changes", read,
+                                  by_management=by_changes, clock=reads.clock, log=log)
+
     async def _changes(request: ReadRequest) -> Read[Page[ConfigurationChangeItem]]:
-        return await _told(request, "management.configuration-changes", lambda: reads.changes(
-            request.cursor, request.limit or DEFAULT_PAGE_LIMIT))
+        return await _of_changes(request, lambda kinds: reads.changes(
+            kinds, request.cursor, request.limit or DEFAULT_PAGE_LIMIT))
+
+    async def _one_change(request: ReadRequest) -> Read[ConfigurationChangeItem]:
+        return await _of_changes(request, lambda kinds: reads.change(kinds, request.item_id or ""))
 
     people = frozenset({CallerKind.PERSON})
     return (
@@ -307,8 +363,11 @@ def settings_routes(
             stable_name="configuration_changes", item_name="configuration change",
             summary="List what was changed of how Nora is set up.",
             item_type=ConfigurationChangeItem, callers=people, list_handler=_changes, paged=True,
-            description="Each setting that was changed, from what to what, when and by whom, the "
-            "latest first; for whoever may manage settings, and nothing found for anybody else. "
-            "What was refused changed nothing and is not here.",
+            item_handler=_one_change,
+            description="What was changed, when, by whom and how it ended, the latest first: "
+            "settings and prices, from what to what, for whoever may manage settings, and "
+            "connections, without a credential or an account, for whoever may manage credentials. "
+            "Nothing tells that there are changes the caller may not read, and to who may read "
+            "none it is nothing found. What was refused at once is not here.",
         ),
     )

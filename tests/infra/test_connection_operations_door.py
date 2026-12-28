@@ -4,12 +4,14 @@ process's loop, each with a database login of its own, against stand-ins for the
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -25,28 +27,43 @@ from nora.app.connections_api import Connections, connections_route
 from nora.app.given_keys import GivenKeyring
 from nora.app.known_services import known_services
 from nora.app.management_routes import who_connects
+from nora.app.prices_api import DoorPrices, price_operations_route, prices_route
+from nora.app.settings_api import (
+    DoorSettings,
+    manages_settings,
+    settings_routes,
+    told_changes,
+)
 from nora.app.status_api import RecordedHealth
+from nora.app.usage_api import UsageReads, usage_routes
 from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.connections import NoOutsideKeyError, OutsideAccount, key_now
 from nora.domain.credentials import SecretValue
 from nora.domain.resource_registry import INSTANCE
+from nora.domain.usage import measured
 from nora.infra.credentials import FileMasterKey, make_master_key
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
+from nora.infra.sql.prices import SqlPrices
+from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.infra.sql.setup_reads import SqlSetupReads
+from nora.infra.sql.usage import SqlUsage
 from nora.music.wire import person_names
 from nora.obs.tracing import root_span
+from nora.people import read_by_management
+from tests.infra.test_usage_record import Kept
 from tests.process_logins import own_logins
 from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 CONNECTIONS, OPERATIONS = "/v1/management/connections", "/v1/management/operations"
 VALUE, OTHER = "planted-credential-5b1e77", "planted-credential-9c40d2"
 HERS, ANOTHER = OutsideAccount("7001", "@her_bot"), OutsideAccount("7002", "@other_bot")
-#: Who may only manage credentials, and who holds every action.
-MANAGER, EVERYTHING = "members", "wsadmin"
+#: Who may only manage credentials, who holds every action, and who manages settings but no
+#: credentials.
+MANAGER, EVERYTHING, SETTER = "members", "wsadmin", "unitadmin"
 
 
 @dataclass
@@ -62,6 +79,9 @@ class Nora:
     answers: dict[str, Tried] = field(default_factory=dict)
     tried: list[str] = field(default_factory=list)
     fresh: dict[str, bool] = field(default_factory=lambda: {"is": True})
+    world: Any = None
+    #: What happens between a read of the changes, connections or an attempt and its release.
+    meanwhile: Callable[[], Awaitable[Any]] = lambda: asyncio.sleep(0)
 
     async def sql(self, statement: str, **values: Any) -> list[Any]:
         async with self.owner.begin() as conn:
@@ -92,15 +112,26 @@ class Nora:
         name = "token" if service == "telegram" else "key"
         return await self.ask("give_credential", service, values={name: value}, **more)
 
+    async def read(self, path: str, person: str = EVERYTHING) -> dict[str, Any]:
+        return dict(await (await self.client.get(
+            f"/v1/management/{path}", headers=_h(person))).json())
+
+    async def items(self, collection: str, person: str = EVERYTHING) -> list[dict[str, Any]]:
+        body = await self.read(collection, person)
+        assert body["outcome"] == "ok", body
+        return list(body["payload"]["items"])
+
     async def told(self, id_: str, person: str = EVERYTHING) -> dict[str, Any]:
         body = await (await self.client.get(f"{OPERATIONS}/{id_}", headers=_h(person))).json()
         return dict(body["payload"])
 
-    async def done(self, asked: dict[str, Any]) -> tuple[str, str | None]:
+    async def done(
+        self, asked: dict[str, Any], person: str = EVERYTHING,
+    ) -> tuple[str, str | None]:
         """What became of it once the main process has had its turn."""
         assert asked["outcome"] == "pending", asked
         await self.main.once()
-        told = await self.told(asked["id"])
+        told = await self.told(asked["id"], person)
         return told["outcome"], told["reason"]
 
     async def connect_telegram(self) -> None:
@@ -150,6 +181,7 @@ async def nora(
             engines["door"], instance="nora", key=public)),
         person_names(world.bindings.person))
     made = Nora(None, owner, None, keyring, connections)  # type: ignore[arg-type]
+    made.world = world
 
     async def _trial(value: SecretValue) -> Tried:
         made.tried.append(value.reveal())
@@ -164,11 +196,44 @@ async def nora(
 
     await world.add(*(_allow(person, action, INSTANCE) for person, action in (
         (MANAGER, Action.MANAGE_CREDENTIALS), (EVERYTHING, Action.MANAGE_CREDENTIALS),
-        (EVERYTHING, Action.MANAGE_SETTINGS))))
-    who = who_connects(world.topology, world.authority)
+        (EVERYTHING, Action.MANAGE_SETTINGS), (SETTER, Action.MANAGE_SETTINGS))))
+    of_connections = who_connects(world.topology, world.authority)
+
+    async def who(caller: Any, read: Callable[[Any], Awaitable[Any]]) -> Any:
+        async def _then(held: Any) -> Any:
+            found = await read(held)
+            await made.meanwhile()
+            return found
+        return await of_connections(caller, _then)
+
+    of_settings = functools.partial(read_by_management, topology=world.topology,
+                                    authority=world.authority, manages=manages_settings)
+    of_changes = functools.partial(read_by_management, topology=world.topology,
+                                   authority=world.authority, manages=told_changes)
+
+    async def _changes(caller: Any, read: Callable[[Any], Awaitable[Any]]) -> Any:
+        async def _then(kinds: Any) -> Any:
+            found = await read(kinds)
+            await made.meanwhile()
+            return found
+        return await of_changes(caller, _then)
+
+    names, unused = person_names(world.bindings.person), cast("Any", None)
+    prices = DoorPrices(SqlPrices(engines["door"]), names)
+    # Two months on, when the sum of what belongs to no unit is told.
+    usage = UsageReads(SqlUsage(engines["door"]), "UTC", str,
+                       clock=lambda: datetime.now(UTC) + timedelta(days=62))
     made.client = await aiohttp_client(build_public_door(
-        routes=(connections_route(connections, who=who),),
-        operations=(connection_operations_route(connections, who=who, fresh_proof=_missing),),
+        routes=(
+            connections_route(connections, who=who),
+            prices_route(prices, by_management=of_settings),
+            *usage_routes(usage, by_management=of_settings),
+            *settings_routes(
+                DoorSettings(example_config, SqlSettingReads(engines["door"]), unused, names),
+                by_management=of_settings, by_changes=_changes)),
+        operations=(
+            connection_operations_route(connections, who=who, fresh_proof=_missing),
+            price_operations_route(prices, by_management=of_settings, fresh_proof=_missing)),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     try:
         yield made
@@ -197,7 +262,8 @@ async def test_a_key_is_given_tried_put_in_use_and_used(nora: Nora) -> None:
     assert (after["state"], after["offers"], after["account"]) == (
         "connected", ["replace", "pause", "disconnect"], None)
     assert after["credential"]["by"] == {"id": EVERYTHING, "name": "Wsadmin"}
-    assert after["credential"]["since"] and after["revision"] == given["id"]
+    assert after["credential"]["since"]
+    assert after["revision"] not in (before["revision"], given["id"])
 
 
 @pytest.mark.parametrize(("answer", "reason"), [
@@ -264,7 +330,9 @@ async def test_a_door_that_lies_about_the_right_still_connects_no_first_account(
             "jsonb_build_object('subject', 'telegram', 'trying', cast(:id AS text), "
             "'account', '@her_bot'))"), {"id": given["id"], "forged": forged})
     await nora.main.once()
-    assert (await nora.told(forged))["reason"] == "not_allowed"
+    assert [row[0] for row in await nora.sql(
+        "SELECT detail FROM managed_operation WHERE operation_id = :id", id=forged)] == [
+            "not_allowed"]
     assert (await nora.shown("telegram"))["state"] == "waiting"
 
 
@@ -305,7 +373,7 @@ async def test_another_account_is_refused_also_after_a_disconnect(nora: Nora) ->
     # The same one comes back by whoever may manage credentials, and nothing is asked again.
     assert (await nora.shown("telegram", MANAGER))["offers"] == ["connect"]
     back = await nora.give("telegram", VALUE, person=MANAGER)
-    assert await nora.done(back) == ("complete", None)
+    assert await nora.done(back, MANAGER) == ("complete", None)
 
 
 async def test_a_paused_one_is_handed_to_nobody_and_keeps_what_it_has(nora: Nora) -> None:
@@ -645,3 +713,55 @@ async def test_a_value_is_in_no_answer_log_span_error_or_row(
         assert sign in place, name
         for value in (VALUE, OTHER, VALUE.encode().hex()):
             assert value not in place, name
+
+
+RATES = {"currency": "USD", "input": "1", "cached": "1", "output": "1"}
+
+
+async def test_connections_and_prices_share_the_journal_and_an_id_of_one_is_not_the_others(
+    nora: Nora,
+) -> None:
+    nora.answers[VALUE] = Tried("works")
+    given = await nora.give("tavily", VALUE)
+    assert await nora.done(given) == ("complete", None)
+    of_a_price: dict[str, Any] = {"price": RATES, "applies": "every_call", "revision": "0" * 32}
+    # The id of the one is refused for the other, whichever was first.
+    _, taken = await nora.post("set_price", "m", id_=given["id"], **of_a_price)
+    assert (taken["outcome"], taken["payload"]) == ("rejected", None)
+    assert await nora.items("prices") == []
+
+    _, stale = await nora.post("set_price", "m", **of_a_price)
+    assert stale["payload"]["reason"] == "stale_revision"
+    status, priced = await nora.post(
+        "set_price", "m", **{**of_a_price, "revision": stale["payload"]["revision"]})
+    assert (status, priced["outcome"]) == (200, "complete")
+    id_ = priced["payload"]["id"]
+    _, taken = await nora.post("pause_connection", "tavily", id_=id_, revision=given["id"])
+    assert (taken["outcome"], taken["payload"]) == ("rejected", None)
+    assert (await nora.shown("tavily"))["state"] == "connected"
+
+    assert [(await nora.told(one))["kind"] for one in (given["id"], id_)] == [
+        "give_credential", "set_price"]
+    assert [(one["change"], one["subject"]) for one in await nora.items(
+        "configuration-changes")] == [("price", "m"), ("credential_given", "tavily")]
+
+
+async def test_the_trial_of_a_models_key_is_in_no_units_usage_and_brings_no_price(
+    nora: Nora, clean_pg_url: str,
+) -> None:
+    async def _asks_a_model(_value: SecretValue) -> Tried:
+        with measured("other", "tried-model") as call:
+            call.tell(input=9, output=2)
+        return Tried("works")
+
+    nora.main._trials = {"tavily": _asks_a_model}
+    kept = Kept(nora.owner)
+    assert await nora.done(await nora.give("tavily", VALUE)) == ("complete", None)
+    [row] = await kept.rows()
+    assert (row.job, row.model, row.unit_key, row.pass_id) == ("other", "tried-model", None, None)
+
+    assert await nora.items("usage?days=14&grouping=model") == []
+    [alone] = await nora.items(f"usage?month={row.at:%Y-%m}&grouping=model")
+    assert (alone["value"], alone["calls"], alone["input_tokens"], alone["output_tokens"]) == (
+        None, 1, 9, 2)
+    assert await nora.items("prices") == []
