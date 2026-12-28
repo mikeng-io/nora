@@ -33,6 +33,8 @@ RELEASE = type("Release", (), {"image": "image", "model": {"services": {
 class KilledError(BaseException):
     """No more of the program after this one."""
 
+NO_RIGHTS_TO_LOAD = ["/bin/sh", "-c", "printf '%s' 'user default off' \"user nq-producer on\""]
+
 
 class Host:
     def __init__(self, root: Path, monkeypatch: pytest.MonkeyPatch, *, releases: bool = False,
@@ -477,11 +479,24 @@ def test_one_that_is_not_well_beforehand_is_named_and_nothing_is_changed(host, i
 
 
 def test_a_redis_that_starting_anew_would_give_old_messages_is_left_alone(host):
-    host.redis_start = ["/bin/sh", "-c", "printf '%s' 'user default off' \"user nq-producer on\""]
+    host.redis_start = NO_RIGHTS_TO_LOAD
     before = host.env.read_text()
     with pytest.raises(RefusedError, match="no rights to load its own file"):
         _command(host)
     assert host.calls == [] and host.env.read_text() == before
+
+
+@pytest.mark.parametrize("status", ["running", "exited"])
+def test_going_on_after_a_run_was_cut_short_leaves_such_a_redis_alone_as_well(host, status):
+    _ready(host)
+    host.again()
+    host.keeper, host.redis_start = False, NO_RIGHTS_TO_LOAD
+    host.boxes["redis"]["status"] = status
+    assert prepare.begun(host.home)
+    with pytest.raises(RefusedError, match="no rights to load its own file"):
+        _command(host)
+    assert not [call for call in host.calls if "redis" in call or "keeper" in call]
+    assert host.boxes["redis"]["status"] == status
 
 
 def test_a_process_that_would_keep_a_servers_password_is_named_before_anything_changes(host):

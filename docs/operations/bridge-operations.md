@@ -38,11 +38,26 @@ docker inspect nora-redis | grep -c "default off resetpass" || true
 
 They make the present state the whole file first. No release makes `redis` again, so nothing happens until they are
 done; a `docker compose up -d` without them does make it again. Bridges and Nora may keep running: for the seconds that
-Redis is away the bridges keep what arrives in their journals. Have the new `docker-compose.yml` in the runtime root, then
-open a shell of its own, which a failing command closes:
+Redis is away the bridges keep what arrives in their journals.
+
+No release writes the `docker-compose.yml` of the runtime root, not even one that Komodo deploys: Komodo keeps the release's
+own file elsewhere, and leaves Redis alone. So fetch it there first, from the release that
+runs or a later one (`git show vX.Y.Z:docker-compose.yml`), and keep what you changed in yours. Then open a shell of its own, which a failing command closes:
 
 ```bash
 bash
+```
+
+Compose reads only `.env`. Where credentials stand in `secret.toml` alone, open that shell like this instead. It hands over
+both files as a deployment does, by the [installed helper](configuration.md#host-migration-and-installed-files), and
+prints none:
+
+```bash
+cd "$HOME/workspace/nora"
+python3 -c 'import os, pathlib, sys
+sys.path.insert(0, "scripts")
+from secret_delivery import source
+os.execvpe("bash", ["bash"], source(pathlib.Path.cwd()))'
 ```
 
 ```bash
@@ -69,8 +84,18 @@ exec 9>&-
 
 `DB saved on disk` is there only when Redis has written all it held to `dump.rdb`. Without it nothing has changed: find the
 reason in the log and `docker start nora-redis`, which loses what waits, as each start did before. Should only the
-last `docker compose up` fail, repeat that one alone. Redis takes `appendonly.aof` over as its file. Read back that it did,
-and that nothing was refused:
+last `docker compose up` fail, repeat that one alone, or go back as below.
+
+**The way back** is there only right before the new start, once both `mv` are done: put both files back, then start the old Redis, which
+again loses what waits. Once the new one has started, the first `mv` fails and nothing changes: go forward then.
+
+```bash
+docker run --rm --network none --volumes-from nora-redis --user redis --entrypoint sh \
+  "$(docker inspect -f '{{.Image}}' nora-redis)" -c \
+  'cd /data && mv appendonly.aof dump.rdb && mv before-loading-rights appendonlydir' && docker start nora-redis
+```
+
+Redis takes `appendonly.aof` over as its file. Read back that it did, and that nothing was refused:
 
 ```bash
 docker logs nora-redis 2>&1 | grep -E "migrated an old-style AOF|keys loaded|NOPERM|Ready to accept"
