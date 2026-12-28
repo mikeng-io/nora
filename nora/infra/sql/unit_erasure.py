@@ -18,6 +18,7 @@ from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.managed import OperationJournalState, OperationRecord
+from nora.domain.registry_rows import FILE_KINDS
 from nora.infra.sql.blob_refs import BLOB_KEY_COLUMNS, NAMES_A_KEY_WHERE
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES
 from nora.infra.sql.managed_operations import record_once
@@ -445,10 +446,12 @@ class SqlUnitErasure:
                     "erased": erasing.unit, "rows": row.erased,
                     "begun_at": row.begun_at.isoformat(), "stays": dict(stays or {})})))
             # So does every change of the registry, and each process of hers reads it again by that.
+            # Where the rows still follow policy.toml they would do so no longer after this.
             await conn.execute(sa.text(
                 "UPDATE resource SET operation_id = (SELECT id FROM managed_operation "
-                "WHERE operation_id = :id) WHERE kind = 'instance'"),
-                {"id": operation_id})
+                "WHERE operation_id = :id) WHERE kind = 'instance' AND operation_id NOT IN ("
+                "SELECT id FROM managed_operation WHERE kind = ANY(:file))").bindparams(
+                    _texts("file")), {"id": operation_id, "file": list(FILE_KINDS)})
             return int(row.erased)
 
     async def erased_before(self, unit: str) -> dict[str, int]:

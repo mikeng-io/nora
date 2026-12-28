@@ -1,5 +1,5 @@
-"""Once `nora registry import` has run, a group is taken away in the web app and nowhere else: the
-refusal says so, and doing it there is enough."""
+"""A group is taken away where the groups are: in `policy.toml`, or once `nora registry import` has
+run in the web app and nowhere else. The refusal says so, and doing it there is enough."""
 
 from __future__ import annotations
 
@@ -12,8 +12,13 @@ import pytest
 from nora.app.units_cli import run_erase
 from nora.config import load
 from nora.domain.resource_registry import room_address, space_address, unit_address
+from nora.people import RegistryFollower
 from tests.infra.registry_desk import Desk, open_desk, said
+from tests.infra.test_registry_follow import Installed, nora, without
 from tests.infra.unit_rows import keep_files_in
+from tests.unit.registry_shape import LAB, POLICY, discovery, file_policy
+
+__all__ = ["nora"]
 
 pytestmark = pytest.mark.asyncio
 
@@ -62,3 +67,41 @@ async def test_a_group_of_the_database_is_erased_once_the_web_app_took_it_away(
         assert await desk.shown("top", unit_address("club")) is None
         assert await desk.shown("top", unit_address("friends")) is not None
         assert "nothing is held of club" in (await erase())[1]
+
+
+async def test_a_group_that_left_the_file_is_erased_and_the_rows_go_on_following_it(
+    nora: Installed, clean_pg_url: str, tmp_path: Path, example_config_path: Path, capsys, caplog,
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
+    monkeypatch.delenv("NORA_REDIS_URL", raising=False)
+    keep_files_in(tmp_path / "data", example_config_path)
+    cfg = load(example_config_path, require_secrets=False)
+
+    async def erase() -> tuple[int, str]:
+        cfg.policy_file.write_text(text)
+        code = await run_erase(cfg, clean_pg_url, example_config_path, "lab-9", yes=True,
+                               asked=lambda _: "lab-9")
+        return code, capsys.readouterr().out
+
+    async def start_again() -> None:
+        policy = file_policy(nora.folder, text)
+        await RegistryFollower(nora.record, lambda: policy, discovery())()
+
+    await nora.reload.follow()
+    text = POLICY.replace('[units.lab-9]\nname = "Lab"\n', "")
+    for native in (LAB, f"{LAB}/100000000000000904", "120360000000000002@g.us",
+                   "17800000000000001"):
+        text = without(native, text)
+    code, told = await erase()
+    assert code == 1 and "still in it in the database" in told and "start Nora again" in told
+
+    await start_again()
+    code, told = await erase()
+    assert code == 0, told
+    assert {row.unit for row in (await nora.rooms()).values()} == {"friends", "club"}
+
+    text = without("-1001000000002", text)
+    await start_again()
+    assert (await nora.rooms())["-1001000000002"].state == "removed"
+    assert not caplog.records

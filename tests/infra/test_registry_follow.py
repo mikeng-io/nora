@@ -314,6 +314,8 @@ def test_no_module_takes_the_rows_for_an_answer():
     assert found == {
         "infra/sql/registry_rows.py", "infra/sql/schema.py",
         "infra/sql/audit_log.py", "infra/sql/audit_log_reads.py",  # what an entry points at
+        # A unit that is erased goes from them, and their history tells which rooms it had.
+        "infra/sql/unit_places.py", "infra/sql/unit_tables.py", "infra/sql/unit_erasure.py",
         "infra/sql/managed_publication.py",  # for whom one waits, when two people become one
         "app/registry_cli.py", "app/composition_runtime.py",  # the import, and what follows
         "infra/sql/schema_registry.py", "domain/registry_rows.py",  # what the tables and rows are

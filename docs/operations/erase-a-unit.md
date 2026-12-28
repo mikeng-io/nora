@@ -23,7 +23,8 @@ that belongs to their other units. Only the host can do it; no page, tool or cha
    Take the unit itself out of `policy.toml`, `identity.toml` and `config.toml` too. Leave the chat with Nora's account as
    well: somebody may give her a room back that she is still in, and what is sent from it later is kept again in the
    tables of the bridges.
-2. **Start Nora again**, so that nothing she still holds in memory writes for the unit.
+2. **Start Nora again**, so that nothing she still holds in memory writes for the unit, and the database learns what left
+   `policy.toml`.
 3. **[Make a backup](backup-and-upgrade.md#take-a-backup).** It is the only way back, and a restore brings back
    everything of that moment, not this unit alone.
 4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. No release creates Redis

@@ -275,10 +275,11 @@ async def _refusals(
             f"this login may not delete arrivals from the queue. Set {ERASER_ENV}, create "
             "Redis anew and give the password to this command; the operations guide says how")
     if places := await erasure.places_in(erasing.unit):
-        # The registry goes on having a room that only the file has lost.
-        reasons.append(f"{places} rooms or servers are still in it in the database, whatever "
-                       "policy.toml says. Remove them in the web app: Manage, the group, each "
-                       "room and server")
+        # Imported once, the registry goes on having a room that only the file has lost.
+        reasons.append(f"{places} rooms or servers are still in it in the database. Where "
+                       "policy.toml has the groups, start Nora again after taking them out "
+                       "there. After an import remove them in the web app: Manage, the group, "
+                       "each room and server")
     if erasing.taken:
         reasons.append("since a run began, another unit was given a room or server of it")
     if erasing.in_force:
