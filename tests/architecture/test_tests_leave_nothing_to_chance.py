@@ -1,7 +1,7 @@
 """A test's result depends on the code, not on how busy the machine is, who else runs on it or
 what the time is.
 
-Five ways tests here went red on code that was right. Each is refused in a new test.
+Six ways tests here went red on code that was right. Each is refused in a new test.
 """
 
 from __future__ import annotations
@@ -137,6 +137,12 @@ def borrows_a_port(source: str) -> bool:
     return bool(re.search(r"\bunused_port\b", source))
 
 
+def writes_one_at_a_time(source: str) -> bool:
+    """An Ory service on SQLite, which is what `memory` is too: of two who write at once it may
+    refuse one, or spend their passkey and keep nothing."""
+    return bool(re.search(r"\bdsn\b\W{1,5}(?:sqlite|memory)\b", source, re.IGNORECASE))
+
+
 def checks_inside_act(source: str) -> int:
     """React drops the work it has queued when what runs inside `act` throws, so a check that
     fails there once can leave the page waiting for ever."""
@@ -196,6 +202,15 @@ def test_no_test_gives_away_the_port_it_found() -> None:
     given += [path for path, source in _python_tests()
               if path != Path(__file__).relative_to(ROOT).as_posix() and borrows_a_port(source)]
     assert not given, f"use tests.ports.lease_port: {given}"
+
+
+def test_no_tests_ory_writes_one_at_a_time() -> None:
+    assert writes_one_at_a_time('run("-e", "DSN=memory")')
+    assert writes_one_at_a_time('{"DSN": "sqlite:///data/kratos.db"}')
+    assert not writes_one_at_a_time('run("-e", f"DSN=postgres://{user}@{server}")')
+    found = [path for path, source in _python_tests() if writes_one_at_a_time(source)
+             and path != Path(__file__).relative_to(ROOT).as_posix()]
+    assert not found, f"start it with tests/integration/managed_ory.py, on PostgreSQL: {found}"
 
 
 def test_no_web_test_checks_inside_act() -> None:

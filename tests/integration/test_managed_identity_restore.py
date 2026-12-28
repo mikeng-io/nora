@@ -1,7 +1,7 @@
 """Coordinated generated SQL/Ory backup restored onto independent storage.
 
 The original writers stop before capture; the original Ory services remain
-stopped while the same composition reads a new database and new Ory volumes.
+stopped while the same composition reads new databases of hers and of Ory's.
 Sign-ins remain generated evidence, not provider callbacks.
 """
 
@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from pathlib import Path
 
 import aiohttp
 import sqlalchemy as sa
-from sqlalchemy.engine import make_url
 
 from nora.config_identity import ManagedOryConfig
 from nora.domain.managed import CheckResult, OutcomeStatus, Verdict
@@ -26,6 +24,7 @@ from tests.integration.managed_ory import (
     KETO_IMAGE,
     KRATOS_IMAGE,
     ory_stack,
+    pg_tool,
     snapshot_ory,
 )
 from tests.integration.managed_ory import (
@@ -77,20 +76,6 @@ async def _durable_rows(engine):
             result[table] = sorted(
                 json.dumps(dict(row), default=str, sort_keys=True) for row in rows)
         return result
-
-
-def _pg_tool(command, url, archive, postgres):
-    parsed = make_url(str(url))
-    container = postgres.get_wrapped_container().id
-    args = ["docker", "exec", "--interactive", "--env", f"PGPASSWORD={parsed.password}",
-            container, "pg_dump" if command == "dump" else "pg_restore",
-            "--username", parsed.username, "--dbname", parsed.database, "--no-owner"]
-    args += (["--format=custom"] if command == "dump" else ["--no-acl", "--exit-on-error"])
-    with archive.open("wb" if command == "dump" else "rb") as stream:
-        return subprocess.run(  # noqa: S603 -- exact owned container and generated database
-            args, stdin=subprocess.DEVNULL if command == "dump" else stream,
-            stdout=stream if command == "dump" else subprocess.PIPE,
-            stderr=subprocess.PIPE, check=True, timeout=60)
 
 
 def _manifest(directory):
@@ -146,7 +131,7 @@ async def _restored_readback(world, services, ids):
 
 
 async def test_coordinated_backup_restores_linked_identity_and_revocation(
-        world, ory, pg_admin, _pg_container, tmp_path):
+        world, ory, pg_admin, tmp_path):
     ids = await _seed_completed_journey(world)
     held = await world.services.bindings.hold_identity(
         person_id=ids[-1], operation_id="generated-restore-foreign-hold")
@@ -162,7 +147,7 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
     snapshot_ory(ory, archive)
     dump = archive / "nora.dump"
     dump.touch(mode=0o600)
-    _pg_tool("dump", source_url, dump, _pg_container)
+    pg_tool("dump", source_url, dump)
     manifest = _manifest(archive)
     assert manifest["files"]["nora.dump"]
     policy_path = tmp_path / "restored-policy.toml"
@@ -171,7 +156,7 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
         assert target_url != source_url
         assert restored.containers != ory.containers
         assert restored.kratos_admin != ory.kratos_admin
-        _pg_tool("restore", target_url, dump, _pg_container)
+        pg_tool("restore", target_url, dump)
         engine = create_sql_engine(target_url)
         try:
             assert await _durable_rows(engine) == expected
@@ -192,7 +177,7 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
 def _write_readback(rows, manifest):
     folder = Path("/tmp/nora-managed-intake/restore-proof")  # noqa: S108 -- generated evidence
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    value = {"independent_database_and_volumes": True,
+    value = {"independent_databases": True,
              "original_ory_remained_stopped": True,
              "public_tables": {name: {"rows": len(values),
                  "sha256": hashlib.sha256(json.dumps(values).encode()).hexdigest()}
