@@ -2,7 +2,6 @@
 
 import re
 from datetime import datetime
-from math import ceil
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -49,17 +48,8 @@ _VALUES: dict[str, dict[str, object]] = {
 # Tables with domain contracts the generic fixture cannot construct.
 OMITTED = {
     # These stores require meaningful evidence references, anchors or digests.
-    "lesson_revision": "requires cited source evidence",
-    "memo_revision": "requires cited source evidence",
-    "note": "requires a typed anchor",
-    "note_candidate": "requires a coherent miss disposition",
-    "note_merge_decision": "requires two anchored note parents",
-    "note_revision": "requires an anchored note parent",
-    "notebook_entry_revision": "requires a typed initial revision",
     "otp_challenge": "requires a valid code hash",
     "otp_claim": "requires a valid code hash",
-    "profile_line": "requires typed citations",
-    "legacy_relation_evidence": "requires an admissible legacy evidence target",
     # These graph families require multiple typed registry identities per cohort.
     "claim": "requires a claim registry entry and typed evidence basis",
     "claim_support": "requires claim and aggregate registry entries",
@@ -139,8 +129,6 @@ def _values(table: sa.Table, parents: dict[str, dict], serial: int, at: datetime
     values.update(_VALUES.get(table.name, {}))
     if table.name == "managed_authority_block":
         values["subject_id"] = str(serial)
-    if table.name == "reminders":
-        values["due_tick"] = ceil(at.timestamp() / 60)
     for fk in table.foreign_key_constraints:
         if any(e.parent.nullable and values.get(e.parent.name) is None for e in fk.elements):
             continue

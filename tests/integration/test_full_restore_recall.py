@@ -1,20 +1,8 @@
 """A full-restore recall case end to end against Postgres.
 
-`sandbox_as_of` fills a sandbox with every store as of an instant; then
-`nora.subject.restored_room` hands the drive its row map and transcript, and
-`evals.recall.recall_facts` renders the case's evidence for the judge. Three
-claims, each its own assertion, and none follows from another:
-
-1. the row map is the IDENTITY, and that is checked against the source rather
-   than assumed: a sandbox that lost a row refuses the case;
-2. the transcript is joined through the restored `media_json` and
-   `media_objects`, so an image row carries its stored reading, not a bare
-   handle (what the snapshot path cannot do);
-3. the facts are the records AS THEY STOOD AT THE INSTANT: a note revision the
-   turn writes into the sandbox afterwards is not evidence, a record the
-   sandbox did not hold or one outside the case's room or unit raises, and no
-   person id or coordinate reaches the judge.
-"""
+The row map is the identity, checked against the source; an image row carries its stored reading;
+and the facts are the records as they stood at the instant: a later edit is no evidence, a record
+not held or out of scope raises, and no person id or coordinate reaches the judge."""
 
 from __future__ import annotations
 
@@ -31,12 +19,10 @@ import sqlalchemy as sa
 from evals.recall import recall_facts
 from nora.domain.media_join import HANDLE_CHARS
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.notes import SqlNoteStore
 from nora.infra.sql.schema import ROLLUP_OUTING
 from nora.subject import (
     Knowledge,
     Message,
-    NoteSeed,
     SubjectSpec,
     restored_room,
     sandbox_as_of,
@@ -59,7 +45,6 @@ IDENTITY = (
     '[[persons.miles_novak.signal]]\nphone = "+852111"\n'
 )
 READING = "a red bicycle against a wall"
-PLAN = "friday at seven, by the pier"
 LATER = "moved to saturday"
 PLACE = "the pier"
 LAT = 22.2833117
@@ -84,9 +69,7 @@ async def _seed(
     clean_pg_url: str, pg_template: str, engine: Any, tmp_path: Any,
     extra: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """A room with a described photo, a dated note, and two outings of the
-    unit (one inside a week, one outside) plus one of another unit; then the
-    instant, read off the database's own clock."""
+    """A room with a described photo and three outings, then the instant off the database's clock."""
     seeded_until = int(time.time() * 1000) - 5 * MINUTE
     await seed_source(
         clean_pg_url, tmp_path, Knowledge(
@@ -98,10 +81,6 @@ async def _seed(
                 ),
                 Message(body="looks good", at_ms=seeded_until - 10 * MINUTE),
             ),
-            notes=(NoteSeed(
-                title="Friday ride", description="when and where", body=PLAN,
-                anchor_date=20260701,
-            ),),
         ),
         template=pg_template, before_ms=seeded_until, policy=POLICY, identity=IDENTITY,
     )
@@ -131,14 +110,13 @@ async def _seed(
             "SELECT id FROM messages WHERE conversation_id = 'g1' ORDER BY ts"
         ))).scalars()]
         more = await extra(conn, {"build": build, "seeded_until": seeded_until}) if extra else {}
-    [note] = await SqlNoteStore(engine).standing(unit="nora")
     await asyncio.sleep(0.05)
     async with engine.connect() as conn:
         clock = (await conn.execute(sa.text("SELECT clock_timestamp()"))).scalar_one()
     at_ms = int(clock.timestamp() * 1000)
     await asyncio.sleep(0.05)
     return {
-        "at_ms": at_ms, "ids": ids, "photo": ids[1], "note": str(note.id)[:8],
+        "at_ms": at_ms, "ids": ids, "photo": ids[1],
         "inside": inside, "outside": outside, "foreign": foreign, **more,
     }
 
@@ -188,31 +166,27 @@ async def test_a_full_restore_hands_the_drive_an_identity_map_and_the_evidence_a
         shown = "\n".join(seeded.transcript)
         assert READING in shown, "the image row carries its restored reading"
 
-        # THE TURN WRITES: a revision recorded now, long after the instant.
+        # THE TURN WRITES: an edit recorded now, long after the instant.
         sandbox = create_sql_engine(url)
         try:
-            notes = SqlNoteStore(sandbox)
-            [note] = await notes.standing(unit=subject.unit)
-            await notes.append_revision(
-                unit=subject.unit, note_id=note.id, body=LATER,
-                parent_revision_id=note.head_revision_id, established_by="turn",
-                now_ms=at_ms,
-            )
+            async with sandbox.begin() as conn:
+                await conn.execute(sa.text(
+                    "UPDATE messages SET body = :body WHERE id = :id"),
+                    {"body": LATER, "id": seed["photo"]})
         finally:
             await sandbox.dispose()
 
         md = {"criteria": ["recall_grounded"], "evidence": {
             "messages": [seed["photo"]],
             "media": [_photo_sha(1)],
-            "notes": [seed["note"]],
             "rollup_outings": [seed["inside"]],
             "rollup_window_days": 7,
         }}
         facts = await recall_facts(subject, md, now_ms=at_ms)
         assert facts is not None
         assert READING in facts
-        assert "(current) written" in facts and PLAN in facts
-        assert LATER not in facts, "a revision the turn wrote is not evidence"
+        assert "this one?" in facts
+        assert LATER not in facts, "an edit the turn made is not evidence"
         assert "Miles" in facts and "miles_novak" not in facts
         assert "someone outside this group's roster" in facts
         assert PLACE in facts and str(LAT) not in facts, "no coordinate reaches the judge"
@@ -227,7 +201,6 @@ async def test_a_full_restore_hands_the_drive_an_identity_map_and_the_evidence_a
         # one outside the case's unit.
         for evidence in (
             {"messages": [late]},
-            {"notes": ["00000000"]},
             {"rollup_outings": [seed["foreign"]]},
         ):
             with pytest.raises(EvidenceUnavailableError):
