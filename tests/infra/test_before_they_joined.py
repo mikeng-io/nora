@@ -12,13 +12,14 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import SAME_PERSON, AcquaintanceLink
+from nora.domain.api import ReadOutcome
 from nora.domain.lineage import ACQUAINTANCE, PORTAL, ROW, Lineage, LineageEntry, LiveRoom
 from nora.domain.lineage import message as said_in
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
 from nora.memory.adapters.query_engine_search import lexical_ids
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.adapters.subject_claims import SqlSubjectClaims
-from nora.memory.app.holdings import HOLDING_BUDGET
+from nora.memory.app.holdings import HOLDING_BUDGET, HoldingReads
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.query_engine import LINKS_UNREAD, GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import (
@@ -34,7 +35,7 @@ from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_graph_holdings import ago, claim, edge, intention
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import media, message, row, touch
-from tests.infra.test_graph_threads import DM_B, A, B, _Graph
+from tests.infra.test_graph_threads import DM_B, A, B, _Bindings, _Graph, _label, _screen
 from tests.infra.test_retrieval_scope import ROOM, UNIT
 
 KNOWN, IS_B, LINK = "entity:known", "entity:is-b", "claim:link"
@@ -275,6 +276,14 @@ async def test_a_page_that_could_not_look_shows_the_rest_and_says_so(world) -> N
     assert page.rows_withheld and page.cause == LINKS_UNREAD
     assert "claim:plan" in {found.graph_id for found in page.values}
     assert not CLOSED & {found.graph_id for found in page.values}
+    graph = _Graph(world, access)
+    reads = HoldingReads(graph=graph.engine, bindings=_Bindings(), viewer_access=graph.ask,
+                         screen=_screen(), room_label=_label)
+    alone = await reads.get_holding(B, holding_id="claim:note")
+    assert alone.outcome is ReadOutcome.UNAVAILABLE, "which is not that there is none"
+    both = await reads.list_words(B, unit=UNIT, ids=("claim:note", "claim:plan"))
+    assert both.payload is not None and not both.payload.complete
+    assert [shown.id for shown in both.payload.items] == ["claim:plan"]
 
 
 async def _on_the_claims_page(scenario: Any, viewer: str, access: IdentityAccess) -> dict[str, Any]:
