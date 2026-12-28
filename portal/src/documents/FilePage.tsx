@@ -4,7 +4,7 @@ import { ChevronLeft, Download, ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "cn";
 import { buttonVariants } from "@portal/ui/button";
-import { SignedOut, Unavailable } from "../api/client";
+import { SignedOut, Unavailable, Unserved } from "../api/client";
 import { blobUrl } from "../api/pictures";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -18,31 +18,42 @@ import { dotted, isShown, KIND, kindOf, NOBODY, opensAlone, size } from "./files
 /** What the page needs to know of a file, whoever it is from. `name` is null when it has none that may be shown. */
 type Held = { key: string; name: string | null; type: string; size: number; about: string };
 
-/** One file: one that Nora made, at the address she gave for it, or one that somebody `sent` in a room. */
-export default function FilePage({ id, sent = false }: { id: string; sent?: boolean }) {
-  return sent ? <Sent id={id} /> : <Made id={id} />;
+/** One file at `/files/$id`: either sent in a room or made by Nora. */
+export default function FilePage({ id }: { id: string }) {
+  const sent = useQuery(q.attachment(id));
+  const made = useQuery(q.file(id));
+  const names = useNames(), roomName = useRoomName();
+  const a = sent.data?.payload, f = made.data?.payload;
+  if (a) {
+    const room = a.source.kind === "room" ? a.source.room : null;
+    const by = { name: names([a.sent_by ?? NOBODY], true), when: age(a.sent_at) };
+    return <One file={sent} room={room?.id} again={() => void sent.refetch()} held={{ key: a.blob.key, name: a.name, type: a.blob.media_type, size: a.blob.size, about: room ? t("file.sentIn", { ...by, room: roomName(room, true) }) : t("file.sent", by) }} />;
+  }
+  if (f) {
+    const when = age(f.created_at);
+    return <One file={made} held={{ key: f.blob.key, name: f.title, type: f.media_type, size: f.size, about: (f.room?.name ? t("file.madeFor", { room: roomName(f.room), when }) : t("file.made", { when })) + (f.revised ? t("join.sentences") + t("file.revised") : "") }} />;
+  }
+  const unserved = (e: unknown) => e instanceof Unserved;
+  const pending = sent.isPending || made.isPending;
+  const error = pending ? null : (sent.error && !unserved(sent.error) ? sent.error : null) ?? (made.error && !unserved(made.error) ? made.error : null) ?? (sent.error && made.error ? made.error : null);
+  const gone = !pending && !error && (sent.data?.outcome === "nothing_found" || unserved(sent.error)) && (made.data?.outcome === "nothing_found" || unserved(made.error));
+  return (
+    <div className="in wide read">
+      <Link to="/documents" search={{ tab: "files" }} className="back" viewTransition><ChevronLeft className="i" aria-hidden="true" />{t("files.tab")}</Link>
+      {error && <h1>{t("read.file")}</h1>}
+      <ReadNotice error={error} what={t("read.file")} />
+      {pending && !error && <Waiting what={t("read.file")} like="page" many={1} />}
+      {gone && <NotThere title={t("file.notThere")} />}
+    </div>
+  );
 }
 
-function Made({ id }: { id: string }) {
-  const file = useQuery(q.file(id)), f = file.data?.payload, roomName = useRoomName(), when = f && age(f.created_at);
-  return <One file={file} held={f && { key: f.blob.key, name: f.title, type: f.media_type, size: f.size, about: (f.room?.name ? t("file.madeFor", { room: roomName(f.room), when: when! }) : t("file.made", { when: when! })) + (f.revised ? t("join.sentences") + t("file.revised") : "") }} />;
-}
-
-function Sent({ id }: { id: string }) {
-  const file = useQuery(q.attachment(id)), f = file.data?.payload, names = useNames(), roomName = useRoomName();
-  const room = f?.source.kind === "room" ? f.source.room : null;
-  const by = f && { name: names([f.sent_by ?? NOBODY], true), when: age(f.sent_at) };
-  return <One file={file} room={room?.id} again={() => void file.refetch()} held={f && { key: f.blob.key, name: f.name, type: f.blob.media_type, size: f.blob.size, about: room ? t("file.sentIn", { ...by!, room: roomName(room, true) }) : t("file.sent", by!) }} />;
-}
-
-function One({ file, held, room, again }: { file: Pick<UseQueryResult<{ outcome: string }>, "data" | "error" | "isPending" | "dataUpdatedAt">; held: Held | null | undefined; room?: string | undefined; again?: () => void }) {
+function One({ file, held, room, again }: { file: Pick<UseQueryResult<{ outcome: string }>, "data" | "error" | "isPending" | "dataUpdatedAt">; held: Held; room?: string | undefined; again?: () => void }) {
   return (
     <div className="in wide read">
       <Link to="/documents" search={{ tab: "files", ...(room && { room }) }} className="back" viewTransition><ChevronLeft className="i" aria-hidden="true" />{t("files.tab")}</Link>
       <ReadNotice error={file.error} what={t("read.file")} shownAt={file.data ? file.dataUpdatedAt : undefined} />
-      {file.isPending && <Waiting what={t("read.file")} like="page" many={1} />}
-      {file.data?.outcome === "nothing_found" && <NotThere>{t("file.notThere")}</NotThere>}
-      {held && <Opened key={held.key} file={held} again={again} />}
+      <Opened key={held.key} file={held} again={again} />
     </div>
   );
 }

@@ -177,26 +177,15 @@ const documents = createRoute({
     return <DocumentsPage tab={tab} room={room} />;
   },
 });
-/** The address that Nora gives for a file in a chat. */
+/** One file: made by Nora or sent in a room. Old `/artifacts/$id` links lead here through `moved.ts`. */
 const file = createRoute({
   getParentRoute: () => frame,
-  path: "/artifacts/$id",
+  path: "/files/$id",
   staticData: { called: "files.tab" },
   loader: ({ params }) => { toFile(params.id); return FilePage.preload?.(); },
   component: function File() {
     const { id } = file.useParams();
     return <FilePage key={id} id={id} />;
-  },
-});
-/** A file that somebody sent in a room. */
-const sent = createRoute({
-  getParentRoute: () => frame,
-  path: "/files/$id",
-  staticData: { called: "files.tab" },
-  loader: ({ params }) => { toFile(params.id, true); return FilePage.preload?.(); },
-  component: function Sent() {
-    const { id } = sent.useParams();
-    return <FilePage key={id} id={id} sent />;
   },
 });
 const document_ = createRoute({
@@ -259,7 +248,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, setUp, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, health, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, you, settings, reference, panel, panelPage, panelItem, health, other]),
 ]);
 
 export const router = createRouter({

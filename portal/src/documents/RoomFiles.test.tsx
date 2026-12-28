@@ -23,9 +23,8 @@ async function open(address: string) {
   const top = createRootRoute({ staticData: { called: "lost.title" }, component: Outlet }), at = { getParentRoute: () => top, staticData: { called: "files.tab" as const } };
   const list = createRoute({ ...at, path: "/documents", component: () => { const { tab, room } = list.useSearch() as { tab?: "files"; room?: string }; return <DocumentsPage tab={tab ?? "documents"} room={room} />; } });
   const few = createRoute({ ...at, path: "/few", component: () => <RoomFiles unit={rooms.hikers.unit} room={HIKERS} few={5} /> });
-  const sent = createRoute({ ...at, path: "/files/$id", component: () => <FilePage id={(sent.useParams() as { id: string }).id} sent /> });
-  const made = createRoute({ ...at, path: "/artifacts/$id", component: () => "made" });
-  const router = createRouter({ routeTree: top.addChildren([list, few, sent, made]), history: createMemoryHistory({ initialEntries: [address] }) });
+  const sent = createRoute({ ...at, path: "/files/$id", component: () => <FilePage id={(sent.useParams() as { id: string }).id} /> });
+  const router = createRouter({ routeTree: top.addChildren([list, few, sent]), history: createMemoryHistory({ initialEntries: [address] }) });
   client = newCache();
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
   return router;
@@ -117,7 +116,7 @@ test("a sent file whose bytes are kept back is not said to be gone while it is s
   // It was taken back after the page had read it.
   const item = vi.spyOn(sample, "attachmentItem").mockReturnValueOnce(ok(file("came-0", 5))).mockReturnValue(nothing());
   await open("/files/came-0");
-  await shows(() => expect([box.querySelector(".nothing")?.textContent, box.querySelector("h1")]).toEqual([t("file.notThere"), null]));
+  await shows(() => expect([box.querySelector(".nothing")?.textContent, box.querySelector("h1")?.textContent]).toEqual([t("file.notThere"), t("file.notThere")]));
   expect(item).toHaveBeenCalledTimes(2);
 });
 
@@ -157,7 +156,7 @@ test("a file's name is text and nothing else, and stands in no address", async (
   await open(LIST);
   await shows(() => expect(names()).toEqual(expect.arrayContaining(["<img src=x onerror=alert(1)>.html", "دليل المسار إلى القمة.pdf", t("file.unnamed")])));
   expect(box.querySelector(".list img")).toBeNull();
-  expect([...box.querySelectorAll(".list a")].map((a) => a.getAttribute("href")!).filter((to) => !/^\/(files\/came-\d+|artifacts\/file-\w+)$/.test(to))).toEqual([]);
+  expect([...box.querySelectorAll(".list a")].map((a) => a.getAttribute("href")!).filter((to) => !/^\/files\/(came-\d+|file-\w+)$/.test(to))).toEqual([]);
   expect([...box.querySelectorAll(".filename")].every((b) => b.getAttribute("dir") === "auto")).toBe(true);
 });
 

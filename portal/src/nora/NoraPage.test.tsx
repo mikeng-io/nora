@@ -141,6 +141,17 @@ test("what she can do and her skills fail each for itself, and can be asked for 
   expect([tools.length, skills.length - before]).toEqual([1, 0]);
 });
 
+test("when what she can do is empty or unreadable, it says which instead of 'nothing here yet'", async () => {
+  can([]);
+  await show();
+  expect(said(".blk:first-of-type .nothing")).toEqual(["Nora has no tools turned on here. Whoever runs Nora can turn them on."]);
+  await act(async () => root.unmount());
+  client = newCache();
+  serves("tools", () => nothing());
+  await show();
+  expect(said(".blk:first-of-type .nothing")).toEqual(["What she can do can't be read here."]);
+});
+
 const MORE = "There is more than could be shown here.";
 test("where only some could be told it is said so, and never that there is nothing", async () => {
   inRooms(["a", "Hikers"]);
