@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.77](https://github.com/mikeng-io/nora/compare/v8.0.76...v8.0.77) (2026-12-28)
+
+
+### Features
+
+* **obs:** write what she did into one audit log ([6549b23](https://github.com/mikeng-io/nora/commit/6549b237f08ca0e824e676d9dedfef96f1d72a3c))
+* **registry:** have the rows of groups and rooms follow policy.toml ([bec6291](https://github.com/mikeng-io/nora/commit/bec62911e59bc8fcdc8a396e6cca4f9f10bb31ab))
+
+
+### Bug Fixes
+
+* **obs:** give a stop one deadline, and let a login end only what it wrote ([8815f65](https://github.com/mikeng-io/nora/commit/8815f65e5cc273b50d9e96c5abd6db527d7e7086))
+* **obs:** let a login add only to what it wrote, whatever tables it makes ([f426b1d](https://github.com/mikeng-io/nora/commit/f426b1d52dc83cbe8b5b3ae6e2309408d4f1fe7b))
+* **obs:** tell an unsent reminder's limit, and prove who sees an entry ([38bd6b1](https://github.com/mikeng-io/nora/commit/38bd6b1eca00ad9026ccbfbc8ee3350515e906e3))
+* **registry:** let a home or voice room that left the file make room for the next ([8129264](https://github.com/mikeng-io/nora/commit/812926473bac2cd912d2a5423fc427f587b1c006))
+
 ## [8.0.76](https://github.com/mikeng-io/nora/compare/v8.0.75...v8.0.76) (2026-12-28)
 
 

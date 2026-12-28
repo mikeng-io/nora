@@ -616,6 +616,12 @@ def _invalid_field(field: str, raw: dict) -> str:
 
 
 def _field_note(field: str, raw: dict) -> str:
+    if field == "what":
+        return ("Say what the entry is for: person for somebody who is no member, place, game, or "
+                "subject for anything else.")
+    if field == "attribute":
+        return ("same_person links two: put in about one entry of a person who is no member and "
+                "one member, and nothing else. Make one such fact for each entry.")
     trigger = raw.get("trigger")
     trigger = trigger if isinstance(trigger, dict) else {}
     if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"))) is not None:
@@ -745,6 +751,9 @@ def _repair(
     if outcome.reason == "scope_widening" and outcome.field == "base":
         return ("This cannot be changed from here. If somebody asked, tell them to ask in the "
                 "chat where it began, or in a group if it belongs to no room.")
+    if outcome.reason == "scope_widening" and outcome.field == "source":
+        return (f"{_REFUSALS['scope_widening']} When the target tells of a person who is no "
+                "member, revise the source first so that it is about them too.")
     if asked and outcome.reason == "missing_evidence":
         return f"Cite the message that asks for this: {graph_handles({asked})[asked]}."
     if (asked and outcome.reason == "scope_widening" and isinstance(raw, dict)
