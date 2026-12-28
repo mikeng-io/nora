@@ -48,7 +48,7 @@ const link = (over: object = {}, mine = false, theirs = false) => ({
 const theirsStays = { effect: { survivor: "asked", joins_access: true, joins_private_conversation: true, ends_other_sign_ins: true } };
 const done = (payload: object = {}): Reply => ({ body: { outcome: "complete", payload } });
 const refused = (reason: string): Reply => ({ body: { outcome: "rejected", payload: { reason } } });
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => button(name)!.click());
 const alert = () => box.querySelector("[role=alert].danger")?.textContent;
@@ -63,13 +63,15 @@ const give = async (code: string) => {
 const kept = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.title]);
 
 test("a code is shown until it lapses, is there again after a walk through other pages, and is kept nowhere", async () => {
-  replies = [done({ code: CODE, until: later(1_500) })];
+  const until = later(600_000), { clock } = await import("../time");
+  replies = [done({ code: CODE, until })];
   await draw();
   await press("Link another");
   button("Show a code")!.focus();
   await press("Show a code");
   await sees(() => expect(box.querySelector(".linkcode")?.textContent).toBe(CODE));
   await sees(() => expect(document.activeElement?.className).toContain("linkcode"));
+  expect(box.textContent).toContain(clock(until));
   expect(kept()).not.toContain(CODE);
   // Whoever shows one need not enter one, though they may choose to.
   expect([box.querySelector("form"), !!button("Enter one from there instead")]).toEqual([null, true]);
@@ -78,8 +80,10 @@ test("a code is shown until it lapses, is there again after a walk through other
   await draw();
   await press("Link another");
   expect(box.querySelector(".linkcode")?.textContent).toBe(CODE);
-  // A timer draws it, so nothing of the test's own may hold the drawing back.
-  await vi.waitFor(() => expect(box.textContent).toContain("That code is over."), { timeout: 4_000 });
+  // Only now is its end near. A timer draws that, so nothing of the test's own may hold the drawing back.
+  const { showCode } = await import("./linkcode");
+  await act(async () => showCode({ person: "person-you", account: "a-1", platform: "signal", code: CODE, until: later(300), beside: [] }));
+  await vi.waitFor(() => expect(box.textContent).toContain("That code is over."));
   expect([box.innerHTML.includes(CODE), !!button("Show a new code")]).toEqual([false, true]);
 });
 

@@ -105,8 +105,13 @@ def _make_routine_read(deps):
             detail: "answer" (default), or "evidence" when they ask how sure
                 you are or why: what their past weeks actually were.
         """
-        from nora.location.adapters.tools.presence import _make__been_iso, _make__presence_audience
+        from nora.location.adapters.tools.presence import (
+            _make__been_iso,
+            _make__presence_audience,
+            telling_places,
+        )
 
+        here = await telling_places(deps)
         c = SimpleNamespace(
             date=date,
             from_hour=from_hour,
@@ -122,12 +127,12 @@ def _make_routine_read(deps):
             presence_circles=await reader_for(deps).read(),
             _been_iso=_make__been_iso(deps),
             _been_tz_name=deps._been_tz_name,
-            _movement_person=_make__movement_person(deps),
+            _movement_person=_make__movement_person(here),
             _presence_audience=_make__presence_audience(deps),
             _routine_live=_make__routine_live(deps),
             _routine_person=_make__routine_person(deps),
-            _routine_shares=_make__routine_shares(deps),
-            _routine_today=_make__routine_today(deps),
+            _routine_shares=_make__routine_shares(here),
+            _routine_today=_make__routine_today(here),
         )
         k_, _, v_ = await _routine_read__wired(c)
         if k_:

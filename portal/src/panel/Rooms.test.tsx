@@ -21,7 +21,7 @@ async function watched() {
   const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
   return () => post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: Record<string, unknown> }).body);
 }
-const NONE: Effects = { digest: "nothing", new_people: 0, others_can_join: false, gained: [], lost: [], anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
+const NONE: Effects = { digest: "nothing", new_people: 0, others_can_join: false, gained: [], lost: [], anyone_loses: [], listed_people_lose: 0, home_room: false, room_count: 0, history_stays: false };
 /** Nora answering each change with something else. */
 async function answers(...each: object[]) {
   const sample = await import("../api/sample/registry"), next = () => each.length > 1 ? each.shift()! : each[0]!;
@@ -143,7 +143,7 @@ test("what was changed is saved together, and only that is named; before that it
   await gone();
   await one("room-hikers");
   expect(flips("Writes by herself")!.getAttribute("aria-checked")).toBe("false");
-}, 15_000);
+});
 
 test("what is chosen back to how it was is no change, and leaving it asks nothing of Nora", async () => {
   await one("room-kyoto");
@@ -172,7 +172,7 @@ test("a room of a server follows it until it has a setting of its own, and can f
   await choose("Takes in", "As its server: What is said to her");
   await save();
   await sees(() => expect(sent()[1]?.set).toEqual({ ambient: null }));
-}, 15_000);
+});
 
 test("a name that is another's is refused by its reason and what was typed stays, and so it does where somebody was first", async () => {
   await one("room-kyoto");
@@ -189,7 +189,7 @@ test("a name that is another's is refused by its reason and what was typed stays
   await sees(() => expect([field("What she calls it").value, bar()!.querySelector("[role=status]")!.textContent]).toEqual(["Japan", "Somebody else changed this meanwhile.“What she calls it” is “What Theo wrote” now."]));
   await overThem();
   await sees(() => expect([main().querySelector(".cp-saved")!.textContent, refused(), sent().map((b) => b.revision)]).toEqual(["Saved", undefined, ["p0", "p0", "p1"]]));
-}, 15_000);
+});
 
 const overThem = () => press(button(main(), "Save mine all the same"));
 /** What somebody else changes in a room while this page is open on it. */
@@ -215,7 +215,7 @@ test("what somebody else changed after one had begun is told before anything is 
   await overThem();
   await sees(() => expect(main().querySelector(".cp-saved")!.textContent).toBe("Saved"));
   expect(sent().map(({ revision, set }) => [revision, set])).toEqual([["p1", { purpose: "Trains and temples", ambient: true }]]);
-}, 15_000);
+});
 
 test("where somebody else changed another thing of it that is said too, and where it was the very same nothing is left to save", async () => {
   await one("room-kyoto");
@@ -224,7 +224,7 @@ test("where somebody else changed another thing of it that is said too, and wher
   await sees(() => expect(bar()!.querySelector("[role=status]")!.textContent).toBe("Somebody else changed something else here meanwhile. It is shown as it is now."));
   await meanwhile("room-kyoto", { purpose: "Trains" });
   await sees(() => expect([bar(), field("What it is for").value]).toEqual([null, "Trains"]));
-}, 15_000);
+});
 
 test("what a room takes from its server again is told as what it opens", async () => {
   await meanwhile("place-crag", { location_disclosure: true, ambient: true });
@@ -234,7 +234,7 @@ test("what a room takes from its server again is told as what it opens", async (
   expect(lines()).toEqual(["She may then say there where its people are."]);
   await choose("Takes in", "As its server: Everything");
   expect(lines()).toEqual(["From now on she keeps everything that is said there.", "She may then say there where its people are."]);
-}, 15_000);
+});
 
 test("while a change is on its way nothing can be typed over it", async () => {
   await one("room-kyoto");
@@ -242,10 +242,10 @@ test("while a change is on its way nothing can be typed over it", async () => {
   (await import("../api/demo")).demo.next.set("slow");
   await type(field("What it is for"), "Trains");
   await press(button(main(), "Save"));
-  await vi.waitFor(() => expect(bar()?.querySelector(".cp-noted")).toBeTruthy(), { timeout: 4_000, interval: 10 });
+  await vi.waitFor(() => expect(bar()?.querySelector(".cp-noted")).toBeTruthy(), { interval: 10 });
   expect([field("What it is for").readOnly, flips("Writes by herself")!.getAttribute("aria-readonly"), bar()!.querySelectorAll("button").length]).toEqual([true, "true", 0]);
   await sees(() => expect([main().querySelector(".cp-saved")!.textContent, field("What it is for").readOnly]).toEqual(["Saved", false]));
-}, 15_000);
+});
 
 test("whoever looks after one group sees what takes the whole of Nora, and who may change it, without a control", async () => {
   await one("room-hikers", { oneGroup: true });
@@ -263,7 +263,7 @@ test("a change that is stored and not in force yet is said to be so, and is not 
   await save();
   await sees(() => expect(main().querySelector(".cp-saved")!.textContent).toBe("SavedNora has stored it. It counts in a moment."));
   expect([refused(), sent().length]).toEqual([undefined, 1]);
-}, 15_000);
+});
 
 /* what follows from more than was asked for */
 
@@ -272,7 +272,7 @@ test("what a change does besides is told by Nora before it is made, and the very
   await proven();
   const sent = await watched();
   await press(button(main(), "Remove"));
-  await sees(() => expect(asked()!.textContent).toContain("She records nothing and answers nobody in any of its rooms."));
+  await sees(() => expect(asked()!.textContent).toContain("She records nothing, answers nobody and sends nothing in any of its rooms any more, reminders included."));
   await press(button(asked()!, "Remove"));
   await sees(() => expect(besides()).toEqual(["3 rooms of the server go with it.", "That anyone there may talk with her ends."]));
   expect(stands()).toBe("She takes part");
@@ -280,22 +280,22 @@ test("what a change does besides is told by Nora before it is made, and the very
   await sees(() => expect(stands()).toBe("Removed"));
   const [first, second] = sent();
   expect([first!.confirmed, second]).toEqual([undefined, { ...first, confirmed: expect.stringMatching(/^[0-9a-f]+$/) }]);
-}, 15_000);
+});
 
 test("a yes is for just what was told: where that became something else meanwhile it is told anew, and only the last is confirmed", async () => {
-  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, digest: "one", reminders: 1 } }, { reason: "unconfirmed", effects: { ...NONE, digest: "two", reminders: 2 } }, { subject: "room-old-flat", revision: "p1" });
+  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, digest: "one", listed_people_lose: 1 } }, { reason: "unconfirmed", effects: { ...NONE, digest: "two", listed_people_lose: 2 } }, { subject: "room-old-flat", revision: "p1" });
   await one("room-old-flat");
   back();
   await proven();
   const sent = await watched();
   await press(button(main(), "Bring back"));
-  await sees(() => expect([asked()!.querySelector("[role=status]"), besides()]).toEqual([null, ["1 reminder that was due there is not given."]]));
+  await sees(() => expect([asked()!.querySelector("[role=status]"), besides()]).toEqual([null, ["1 person loses what the member list gave them there."]]));
   await press(button(asked()!, "Bring back"));
-  await sees(() => expect([asked()!.querySelector("[role=status]")?.textContent, besides()]).toEqual(["This has changed since you were asked. Look at it once more.", ["2 reminders that were due there are not given."]]));
+  await sees(() => expect([asked()!.querySelector("[role=status]")?.textContent, besides()]).toEqual(["This has changed since you were asked. Look at it once more.", ["2 people lose what the member list gave them there."]]));
   await press(button(asked()!, "Bring back"));
   await sees(() => expect(asked()).toBeNull());
   expect([sent().map((s) => s.confirmed), new Set(sent().map((s) => s.id)).size]).toEqual([[undefined, "one", "two"], 1]);
-}, 15_000);
+});
 
 test("where nobody can tell how many are new it is said, and never that nobody is", async () => {
   const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: null, others_can_join: null } });
@@ -310,13 +310,13 @@ test("where nobody can tell how many are new it is said, and never that nobody i
 });
 
 test("each thing that follows has a sentence of its own", async () => {
-  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: 2, others_can_join: true, gained: ["view", "manage_rooms"], lost: ["speak"], anyone_loses: ["speak", "view"], listed_people_lose: 3, reminders: 1, home_room: true } });
+  const back = await answers({ reason: "unconfirmed", effects: { ...NONE, new_people: 2, others_can_join: true, gained: ["view", "manage_rooms"], lost: ["speak"], anyone_loses: ["speak", "view"], listed_people_lose: 3, home_room: true } });
   await one("room-old-flat");
   back();
   await proven();
   await press(button(main(), "Bring back"));
   await sees(() => expect(besides()).toEqual([
-    "2 people who are new to Friends come in with it, and share what this group shares.", "Others can join it without anybody letting them in.", "What was given for all of Friends then holds here too: Look, Look after groups and rooms.", "What was given for all of Friends no longer holds here: Talk.", "That anyone there may talk with her ends.", "That anyone may look in ends.", "3 people lose what the member list gave them there.", "1 reminder that was due there is not given.", "Friends then has no room that she writes in by herself.",
+    "2 people who are new to Friends come in with it, and share what this group shares.", "Others can join it without anybody letting them in.", "What was given for all of Friends then holds here too: Look, Look after groups and rooms.", "What was given for all of Friends no longer holds here: Talk.", "That anyone there may talk with her ends.", "That anyone may look in ends.", "3 people lose what the member list gave them there.", "Friends then has no room that she writes in by herself.",
   ]));
 });
 
@@ -330,7 +330,7 @@ test("a room goes into another group once it was read what that means, and its h
   await sees(() => expect(besides()[0]).toBe("What was said there stays with Book circle."));
   await press(button(asked()!, "Move"));
   await sees(() => expect(main().querySelector("aside")!.textContent).toContain("InFriends"));
-}, 15_000);
+});
 
 test.each([
   ["room-flat", "Book circle", "Somebody who is shut out of this group would not be shut out of the other. Shut them out there first."],
@@ -342,7 +342,7 @@ test.each([
   await press(button(main(), "Move"));
   await sees(() => expect(refused()).toBe(why));
   expect(asked()).toBeNull();
-}, 15_000);
+});
 
 test("a channel goes only with its server, and her main group is never taken away", async () => {
   await one("room-crag-topos");
@@ -380,7 +380,7 @@ test("a room is added by its id, waits for a sign from inside, and takes part on
   const { signInside } = await import("../api/sample/registry"), { announce } = await import("../api/sample/state");
   await act(async () => { signInside("room-made-1"); announce("manage"); });
   await sees(() => expect([stands(), !!row("Takes in")]).toEqual(["She takes part", true]));
-}, 20_000);
+});
 
 test("a server that waits is told by its member list alone, for no word in a channel is about all of it", async () => {
   await one("place-crag", { places: (all) => all.map((p) => (p.id === "place-crag" ? { ...p, waiting: { since: "2026-12-28T06:00:00Z", by: { id: "person-theo", name: "Theo" }, member_list: true } } : p)) });
@@ -494,4 +494,4 @@ test("a room tells who is there, apart who would be let in, and where its list c
   expect(await opened("room-flat")).toEqual([["Who is there", ["You", "Bo", "Lin", "Theo"], undefined], ["Let in, but not there", ["Jonas"], undefined]]);
   expect((await opened("room-crag-lifts"))[0]).toEqual(["Who is in Crag club", ["You", "Ada", "Jonas", "Mei", "Theo", "Tobias", "Somebody"], undefined]);
   expect(await opened("room-kyoto")).toEqual([["Who is there", [], "Nora can't tell who is there."], ["Let in, not known if there", ["Jonas"], undefined]]);
-}, 20_000);
+});

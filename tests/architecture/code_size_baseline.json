@@ -76,7 +76,7 @@
   "comment_blocks": 6
  },
  "evals/recall.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "evals/situation.py": {
@@ -108,7 +108,7 @@
  },
  "nora/agent/whereis.py": {
   "functions": {
-   "Whereis.locate": 182
+   "Whereis.locate": 132
   }
  },
  "nora/app/bridge_queue.py": {
@@ -123,9 +123,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1005,
+  "file_lines": 1003,
   "functions": {
-   "_compose_dependencies": 712
+   "_compose_dependencies": 710
   }
  },
  "nora/app/computer_queue.py": {
@@ -242,7 +242,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1506
+  "file_lines": 1477
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1377,
@@ -261,11 +261,6 @@
  "nora/platform/signal/parser.py": {
   "functions": {
    "parse_observations": 224
-  }
- },
- "nora/subject/evidence.py": {
-  "functions": {
-   "evidence_at": 138
   }
  },
  "nora/testing/fakes.py": {
@@ -537,9 +532,6 @@
   "file_lines": 1051,
   "internal_docstrings": 1
  },
- "tests/contract/test_roster_source_contract.py": {
-  "internal_docstrings": 1
- },
  "tests/contract/test_search_provider_contract.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1
@@ -662,11 +654,8 @@
  "tests/integration/test_eval_official_entry_scoped.py": {
   "internal_docstrings": 1
  },
- "tests/integration/test_full_restore_recall.py": {
-  "internal_docstrings": 3
- },
  "tests/integration/test_latency.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
@@ -688,9 +677,6 @@
  "tests/integration/test_platform_observation_ingest.py": {
   "comment_blocks": 1,
   "internal_docstrings": 5
- },
- "tests/integration/test_redis_acl_roles.py": {
-  "comment_blocks": 1
  },
  "tests/integration/test_rollup_builds.py": {
   "comment_blocks": 2,
@@ -848,7 +834,7 @@
  },
  "tests/test_location_query.py": {
   "comment_blocks": 2,
-  "file_lines": 916,
+  "file_lines": 915,
   "internal_docstrings": 1
  },
  "tests/test_logging.py": {
@@ -955,7 +941,7 @@
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1236
+  "file_lines": 1041
  },
  "tests/tool_helpers.py": {
   "comment_blocks": 3,
@@ -1051,7 +1037,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 976
+  "file_lines": 910
  },
  "tests/unit/test_eval_main_shared_db_guard.py": {
   "internal_docstrings": 1

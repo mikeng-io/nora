@@ -12,11 +12,9 @@ from tests.architecture.graph_reader_scan import Site, _fingerprint, _scoped_nod
 MODULE = "nora.infra.sql.graph_revocations"
 CAPTURE_SITES = frozenset({
     Site(MODULE, "_graph_keys", "cc9c8181af7dbe437c36"),
-    Site(MODULE, "_legacy_message_keys", "04d8921d8a3a4d197aa6"),
 })
 _CAPTURE_PATHS = {
     (MODULE, "read_revocations_in", "_graph_keys"): 1,
-    (MODULE, "read_revocations_in", "_legacy_message_keys"): 1,
     (MODULE, "capture_restore_revocations", "read_revocations_in"): 1,
     ("nora.infra.sql.snapshot_at", "seed", "read_revocations_in"): 1,
     ("evals.replay_stimulus", "read_replay", "acquire_replay_revocations"): 1,
@@ -51,10 +49,6 @@ _FINAL_COLUMNS = {
         ("r.unit", "h.table_name", "h.image->>'id'"),
         ("unit", "'media_objects'", "attachment->>'sha256'"),
     ),
-    "_legacy_message_keys": (
-        ("'messages' AS kind", "id::text AS key"),
-        ("'media_objects'", "attachment->>'sha256'"),
-    ),
 }
 
 
@@ -68,10 +62,7 @@ def _capture_query(node: ast.Call, owner: str) -> None:
         assert isinstance(literal, ast.Constant) and isinstance(literal.value, str)
         sql = literal.value
     # The final SELECTs follow the closed input CTE and contain no subqueries.
-    start = (
-        "SELECT unit, 'graph' AS key_kind" if owner == "_graph_keys"
-        else "SELECT 'messages' AS kind"
-    )
+    start = "SELECT unit, 'graph' AS key_kind"
     projections = tuple(tuple(term.strip() for term in selected.split(",")) for selected in
                         re.findall(r"\bSELECT ([^;]*?)\s+FROM\b", sql[sql.index(start):], re.S))
     assert projections == _FINAL_COLUMNS[owner], (owner, projections)

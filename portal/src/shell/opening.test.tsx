@@ -49,7 +49,7 @@ async function open(...held: string[]) {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   return { cache: () => begun.mock.contexts.at(-1) as InstanceType<typeof QueryClient>, all: asked, asked: (what: string) => asked.filter((a) => a === what || a.split("?")[0] === what).length, letGo: (path: string) => act(async () => gates.get(path)!.go()) };
 }
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 
 test("where people are, beside the page, is asked for once the page has what it shows, and who is asking only once", async () => {
   const { asked, letGo } = await open(THREADS);
@@ -101,12 +101,12 @@ test.each([
   const { letGo } = await open(ME.split("?")[0]!), waking = "she may need a few seconds to wake up, seldom more than ten";
   const lines = () => [...box.querySelectorAll("[role=status]")].filter((line) => line.textContent?.includes(waking));
   expect(lines()).toHaveLength(0);
-  await vi.waitFor(async () => { await act(async () => {}); expect(lines()).toHaveLength(1); }, { timeout: 1_500 });
+  await vi.waitFor(async () => { await act(async () => {}); expect(lines()).toHaveLength(1); });
   // Over the shape of a page only what is laid over it can be seen.
   expect([lines()[0]!.className, "opening" in document.documentElement.dataset]).toEqual(shape ? ["waking small", true] : ["small soft", false]);
   await letGo(ME.split("?")[0]!);
   // A page whose code comes by itself is not drawn while the test keeps the drawing to itself.
-  await vi.waitFor(() => expect(box.querySelector(drawn)).not.toBeNull(), { timeout: 4_000 });
+  await vi.waitFor(() => expect(box.querySelector(drawn)).not.toBeNull());
   await sees(() => expect([lines().length, location.pathname, box.querySelector(drawn) !== null]).toEqual([0, leads, true]));
 });
 

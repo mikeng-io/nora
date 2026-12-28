@@ -11,8 +11,10 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 
+from nora.agent.clearance import Readers
 from nora.agent.room import Room
 from nora.agent.whereis import Circle, resolvable_places
+from nora.domain.lineage import LiveRoom
 from nora.persons import load_persons
 from nora.testing import (
     EVAL_CIRCLE_ID,
@@ -21,6 +23,7 @@ from nora.testing import (
     CannedSearchProvider,
     FakeRosterSource,
 )
+from tests.builders import room_lineage
 
 _IDENTITY = '[persons.miles]\nname = "Miles"\n[[persons.miles.signal]]\nphone = "+852111"\n'
 
@@ -64,5 +67,9 @@ async def test_presence_subset_gate_discloses_the_saved_place():
     assert view.available and not view.degraded and view.unnamed == 0
 
     circle = Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({"miles"}))
-    places = await resolvable_places(room=room, circles=(circle,), presence=CannedPresenceReader())
+    lineage = room_lineage(persons, "g1", circles=(circle,))
+    live = LiveRoom(frozenset(p.person_id for p in view.people))
+    _, clearance = await Readers(lineage._access, lineage).clearance_for("signal", "g1", live)
+    places = await resolvable_places(
+        clearance=clearance, circles=(circle,), presence=CannedPresenceReader())
     assert [p.name for p in places] == ["返工"]

@@ -1,22 +1,8 @@
 """Every column a migration gave existing rows is one the restore knows.
 
-Two shapes, both found by scanning the migrations:
-
-- a NOT NULL column added with a `server_default` the migration then
-  dropped (`alter_column(..., server_default=None)`), leaving the target
-  column with nothing to fill a missing key from (e.g. `compute_jobs.kind`,
-  added by 0094); and
-- a column added with no default at all whose value a backfill wrote for
-  every existing row (`add_column` + `UPDATE`, e.g. `due_tick`, 0150) —
-  the same hole: a `row_history` image recorded before the migration has
-  no key for it, so the as-of restore
-  (`nora.infra.sql.snapshot_at._insert_sql`) must coalesce it from the
-  image's own fields or the row restores NULL — refused for a NOT NULL
-  column, silently wrong for a deadline.
-
-History began at 0068 (`0068_system_time_history`); a column dropped earlier
-is in every image, so only later migrations matter.
-"""
+A `row_history` image recorded before such a migration has no key for the column, so the as-of
+restore (`snapshot_at._insert_sql`) must take it from the image's own fields. History began at
+0068: a column dropped earlier is in every image."""
 
 from __future__ import annotations
 
@@ -28,10 +14,9 @@ from nora.infra.sql.snapshot_at import BACKFILLED, copied_tables
 ROOT = Path(__file__).resolve().parents[2]
 VERSIONS = ROOT / "nora" / "infra" / "sql" / "migrations" / "versions"
 HISTORY_BEGAN = 68
-#: The scan's findings in 0069 to 0163 (0094 and 0150) before they became the baseline.
+#: The scan's findings in 0069 to 0163 (0094), before they became the baseline.
 SQUASHED = frozenset({
     ("compute_jobs", "kind"), ("compute_jobs", "payload"),
-    ("reminders", "due_tick"), ("stimulus", "due_tick"),
 })
 
 #: An `alter_column(` call whose arguments drop the default, wherever

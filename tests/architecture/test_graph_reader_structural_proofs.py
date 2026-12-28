@@ -402,7 +402,7 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
         return
     if site == _EMPTY_RESTORE:
         require_trusted_restore_copy_boundary()
-        assert node_fingerprint(site.module, "copied_tables", load) == "411af0c46ab8a52fc857"
+        assert node_fingerprint(site.module, "copied_tables", load) == "05fa54d3c176eec81c35"
         return
     if site == _EFFECT_BOUNDARY:
         bindings = {"_numeric": "2bb7072fe501e41fb5b9", "SOURCES": "1cf1d86fd30283aa7e9a"}

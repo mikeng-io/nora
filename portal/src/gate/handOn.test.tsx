@@ -48,7 +48,7 @@ async function load(to: string, spoken: Language = "en") {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   return left;
 }
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 6_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const said = () => box.querySelector(".box .note")?.textContent;
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => button(name)!.click());

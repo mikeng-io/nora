@@ -45,7 +45,7 @@ export function registered(places: Place[]): Place[] {
 
 const D = "\\d{17,20}", GROUPS: Record<string, RegExp> = { discord: RegExp(`^${D}/${D}$`), signal: /^[A-Za-z0-9+/]{43}=$/, telegram: /^-\d{5,20}$/, whatsapp: /^\d[\d-]{4,40}@g\.us$/, instagram: /^\d{5,30}$/ }, SERVERS: Record<string, RegExp> = { discord: RegExp(`^${D}$`) };
 type Follows = Omit<Effects, "digest">;
-const NONE: Follows = { new_people: 0, others_can_join: false, gained: [], lost: [], anyone_loses: [], listed_people_lose: 0, reminders: 0, home_room: false, room_count: 0, history_stays: false };
+const NONE: Follows = { new_people: 0, others_can_join: false, gained: [], lost: [], anyone_loses: [], listed_people_lose: 0, home_room: false, room_count: 0, history_stays: false };
 const refuse = (reason: ResourceChanged["reason"]): ResourceChanged => (reason === "not_allowed" ? { reason, outcome: "denied" } : { reason });
 const may = (p: Place | undefined) => managesRooms(standing.places().find((x) => x.id === p?.id)), mayAll = () => may(one("instance"));
 const PLATFORMS = ["signal", "discord", "whatsapp", "instagram", "telegram"];
@@ -143,8 +143,8 @@ export function changeResource({ subject, revision, set }: ChangeResource): Reso
 }
 
 const all = (at: Place) => [at.id, ...inside(at.id).map((p) => p.id)];
-/** Of what goes along: its rooms that are there, and what was still to be told in one of them. */
-const goes = (at: Place): Pick<Follows, "home_room" | "room_count" | "reminders"> => { const rooms = isServer(at) ? inside(at.id).filter((p) => !p.retired) : [at]; return { home_room: rooms.some((p) => p.settings?.home_room), room_count: isServer(at) ? rooms.length : 0, reminders: rooms.some((p) => p.settings?.home_room && p.settings.proactive) ? 2 : 0 }; };
+/** Of what goes along: its rooms that are there. */
+const goes = (at: Place): Pick<Follows, "home_room" | "room_count"> => { const rooms = isServer(at) ? inside(at.id).filter((p) => !p.retired) : [at]; return { home_room: rooms.some((p) => p.settings?.home_room), room_count: isServer(at) ? rooms.length : 0 }; };
 
 export function moveResource({ subject, revision, unit: to, confirmed }: MoveResource): ResourceChanged {
   const at = first(subject, revision), unit = one(to);

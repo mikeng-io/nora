@@ -56,7 +56,7 @@ async function open(looks?: () => Promise<Answer>, reply: () => Promise<"complet
   await act(async () => root.render(<QueryClientProvider client={client}><Frame /></QueryClientProvider>));
   return { sent, ids, q, asked };
 }
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const sees = (is: () => void) => act(async () => { await vi.waitFor(is); });
 const button = (name: string) => box.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
 const picks = () => [...box.querySelectorAll<HTMLButtonElement>(".pick button")];
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -110,6 +111,13 @@ def test_whatever_was_stopped_goes_on_and_a_run_that_spared_a_part_is_not_green(
     assert ci_night.with_stops([sys.executable, "-c", waits, str(enough)]) == told
     assert len(sent) >= 4 and [name for name, _ in sent] == ["STOP", "CONT"] * (len(sent) // 2)
     assert all(stop[1] == go[1] for stop, go in zip(sent[::2], sent[1::2], strict=True))
+
+
+@pytest.mark.parametrize(("command", "told"), [("stops-alone", 0), ("stops", 1)])
+def test_only_tests_without_a_service_may_stand_still_alone(monkeypatch, command, told):
+    monkeypatch.setattr(ci_night, "_stand_still", lambda *_: Counter({"the tests": 3}))
+    monkeypatch.setattr(sys, "argv", ["ci_night", command, sys.executable, "-c", ""])
+    assert ci_night.main() == told
 
 
 def test_the_processes_below_one_are_found_at_any_depth(monkeypatch):

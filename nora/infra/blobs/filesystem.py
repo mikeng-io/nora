@@ -83,6 +83,10 @@ class FilesystemBlobStore:
         finally:
             tmp.unlink(missing_ok=True)
 
+    async def has(self, *, key: str) -> bool:
+        """Whether there is a file under `key`; nothing is recovered first, so nothing changes."""
+        return await asyncio.to_thread(self._path_for(key).exists)
+
     async def get(self, *, key: str) -> bytes | None:
         """Return None only for absent bytes. Propagate disk and permission failures so callers
         cannot mistake an outage for absence.

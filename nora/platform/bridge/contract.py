@@ -131,6 +131,10 @@ class PlatformMemberItem(BaseModel):
     bot: bool | None = Field(
         default=None,
         description="Whether it is an application, null when the platform does not say.")
+    in_room: bool | None = Field(
+        default=None,
+        description="Whether they may read the `room` asked of, told only where the list holds "
+                    "others too, as the list of a Discord server does.")
 
 
 class PlatformActivityItem(BaseModel):

@@ -16,6 +16,7 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.mobility import DerivedPlace, Stay
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from tests.builders import room_lineage
 from tests.test_location_query import (
     GRANT,
     HK,
@@ -96,14 +97,16 @@ class _FakeMobility:
 
 
 def _tool(persons, mobility, *, members=(MILES, GRANT), fail=False, tagger=None,
-          location_trusted=False, metrics=None, with_pat=False):
+          metrics=None, with_pat=False, location=True):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         presence_circles=(_circle(persons, with_pat=with_pat),),
-        location_trusted=location_trusted, mobility=mobility,
+        lineage=room_lineage(persons, "g", circles=(_circle(persons, with_pat=with_pat),),
+                             location=location),
+        mobility=mobility,
         clock=lambda: NOW.astimezone(UTC),
     )
     return next(s for s in specs if s.name == "routine_read").call
@@ -191,27 +194,23 @@ async def test_a_store_failure_is_unavailable(persons):
 # ---- the guard is location_query's: same matrix, no read before it passes -------
 
 
-async def test_a_stranger_in_the_room_is_refused_before_any_read(persons):
+async def test_a_room_with_location_off_is_refused_before_any_read(persons):
     mobility = _FakeMobility(stays=_history(6))
     metrics = Metrics()
-    out = await _tool(persons, mobility, members=(MILES, GRANT, STRANGER),
-                      metrics=metrics)(WEDNESDAY, 22, 6, name="Chi")
+    out = await _tool(persons, mobility, location=False, metrics=metrics)(
+        WEDNESDAY, 22, 6, name="Chi")
     assert out["status"] == "refused" and out["note"]
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "not_subset")
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "off")
 
 
-async def test_an_unnamed_account_is_refused_unless_the_room_is_trusted(persons):
+@pytest.mark.parametrize("somebody", [STRANGER, UNNAMED], ids=["outside the circle", "unknown"])
+async def test_a_stranger_closes_no_routine_of_who_is_in_the_room(persons, somebody):
     mobility = _FakeMobility(stays=_history(6))
-    out = await _tool(persons, mobility, members=(MILES, UNNAMED))(
+    alone = await _tool(persons, mobility)(WEDNESDAY, 22, 6, name="Chi")
+    out = await _tool(persons, mobility, members=(MILES, GRANT, somebody))(
         WEDNESDAY, 22, 6, name="Chi")
-    assert out["status"] == "refused" and mobility.calls == []
-    metrics = Metrics()
-    trusted = await _tool(persons, mobility, members=(MILES, UNNAMED),
-                          location_trusted=True, metrics=metrics)(
-        WEDNESDAY, 22, 6, name="Chi")
-    assert trusted["status"] == "ok"
-    assert _labelled(metrics, "nora_presence_disclosure_waived_total", "reason", "unnamed")
+    assert out == alone and out["status"] == "ok"
 
 
 async def test_a_degraded_room_is_unavailable_not_refused(persons):
@@ -251,7 +250,9 @@ async def test_a_person_known_only_to_a_later_circle_is_still_answered(persons):
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=circles, location_trusted=False,
+        presence_circles=circles,
+        lineage=room_lineage(persons, "g", circles=circles,
+                             elsewhere=("grant_carver", "miles_novak", "pat_ho")),
         mobility=_FakeMobility(stays=_history(6)),
         clock=lambda: NOW.astimezone(UTC),
     )
@@ -371,7 +372,8 @@ def _tool_live(persons, mobility, fixes):
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),), location_trusted=False,
+        presence_circles=(_circle(persons),),
+        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
         mobility=mobility, clock=lambda: NOW.astimezone(UTC), presence_source=fixes,
     )
     return next(s for s in specs if s.name == "routine_read").call
@@ -695,7 +697,8 @@ async def test_every_answer_calls_an_unsaved_place_by_the_same_words(persons):
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),), location_trusted=False,
+        presence_circles=(_circle(persons),),
+        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
         mobility=_FakeMobility(stays=stays, places=places),
         clock=lambda: NOW.astimezone(UTC),
     )

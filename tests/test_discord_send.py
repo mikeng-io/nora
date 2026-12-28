@@ -156,8 +156,8 @@ async def rest_server_with_members(aiohttp_server):
         calls.append(body)
         return web.json_response({"id": "999999999999999999"}, status=200)
 
-    def member_rows(guild_id: str) -> list[dict] | None:
-        member_calls.append(guild_id)
+    def reader_rows(room: str) -> list[dict] | None:
+        member_calls.append(room)
         return state["members"] if state["available"] else None
 
     app = web.Application()
@@ -167,7 +167,7 @@ async def rest_server_with_members(aiohttp_server):
     server.member_calls = member_calls
     server.state = state
     server.sender = lambda: DiscordSender(
-        "tok", base_url=str(server.make_url("")).rstrip("/"), member_rows=member_rows)
+        "tok", base_url=str(server.make_url("")).rstrip("/"), reader_rows=reader_rows)
     return server
 
 
@@ -186,13 +186,13 @@ async def test_a_known_name_is_spliced_into_a_real_mention_before_sending(rest_s
     }
 
 
-async def test_the_guild_half_of_the_conversation_id_is_what_is_queried(rest_server_with_members):
-    """The member lookup takes the guild half of `<guild_id>/<channel_id>`."""
+async def test_a_name_is_looked_up_among_who_reads_the_room(rest_server_with_members):
+    """A server's list would mention somebody in a channel they cannot open."""
     sender = rest_server_with_members.sender()
 
     await sender.send(TARGET, "@Miles Novak hi")
 
-    assert rest_server_with_members.member_calls == ["1"]
+    assert rest_server_with_members.member_calls == [TARGET.conversation_id]
 
 
 async def test_a_sender_without_a_member_source_leaves_a_name_unresolved(rest_server):
@@ -326,7 +326,7 @@ async def test_a_composed_mention_leaves_a_genuinely_unmapped_handle_untouched(
     body = rest_server_with_members.calls[0]
     assert body["content"] == f"<@{TYLER_SNOWFLAKE}> and @Someone Unmapped"
     assert body["allowed_mentions"] == {"parse": [], "users": [TYLER_SNOWFLAKE]}
-    assert rest_server_with_members.member_calls == ["1"], (
+    assert rest_server_with_members.member_calls == [TARGET.conversation_id], (
         "a real '@' survives outside the chip, so the fallback DOES look up "
         "the room this time — contrast with the no-op case above"
     )

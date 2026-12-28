@@ -57,7 +57,7 @@ async function load(to = `/set-up#${SECRET}`, twice = false) {
   await act(async () => (root = createRoot(box)).render(twice ? <StrictMode>{app}</StrictMode> : app));
   return at;
 }
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 6_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => button(name)!.click());
 const says = () => box.querySelector(".box")!.textContent;

@@ -101,8 +101,6 @@ export type Effects = {
   anyone_loses: ("speak" | "view")[];
   /** How many lose what a member list gave them there. */
   listed_people_lose: number;
-  /** Those that were still to be given there. */
-  reminders: number;
   /** Whether the unit it leaves has no room afterwards that she acts from. */
   home_room: boolean;
   /** The rooms of the server that go with it. */

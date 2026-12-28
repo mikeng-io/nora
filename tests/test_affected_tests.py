@@ -91,14 +91,14 @@ def test_a_non_collectible_helper_alone_selects_all():
 
 def test_a_shared_test_helper_selects_its_importers(tmp_path):
     selected = select(["tests/builders.py"], builders_repo(tmp_path))
-    assert selected != ALL and "tests/test_whereis.py" not in selected
+    assert selected != ALL and "tests/test_room_tools.py" not in selected
     assert {"tests/test_config.py", "tests/test_fixture_consumer.py"} <= set(selected)
 
 
 def test_a_real_test_file_mixed_with_a_helper_selects_the_union(tmp_path):
-    selected = select(["tests/test_whereis.py", "tests/builders.py"], builders_repo(tmp_path))
+    selected = select(["tests/test_room_tools.py", "tests/builders.py"], builders_repo(tmp_path))
     assert selected == ["tests/test_config.py", "tests/test_fixture_consumer.py",
-                        "tests/test_whereis.py"]
+                        "tests/test_room_tools.py"]
 
 
 def test_a_real_test_file_alone_still_selects_narrowly():

@@ -37,19 +37,19 @@ DEFAULT_API_BASE = "https://discord.com/api/v10"
 _SPLICED_MENTION_RE = re.compile(r"(<@\d+>)")
 
 
-def _no_members(_guild_id: str) -> None:
+def _no_members(_room: str) -> None:
     return None
 
 
 class DiscordSender:
     def __init__(
         self, token: str, *, base_url: str = DEFAULT_API_BASE, timeout: float = 10.0,
-        member_rows: Callable[[str], Sequence[object] | None] = _no_members,
+        reader_rows: Callable[[str], Sequence[object] | None] = _no_members,
     ) -> None:
         self._token = token
         self._base_url = base_url.rstrip("/")
         self._timeout = aiohttp.ClientTimeout(total=timeout)
-        self._member_rows = member_rows
+        self._reader_rows = reader_rows  # only who may read the room is mentioned in it
 
     async def send(
         self,
@@ -68,7 +68,7 @@ class DiscordSender:
                       target.conversation_type)
             return SendResult(ok=False)
         # REST uses only the channel component of the policy's guild and channel key.
-        guild_id, _, channel_id = target.conversation_id.partition("/")
+        _guild, _, channel_id = target.conversation_id.partition("/")
         if not channel_id:
             # Reject missing separators before constructing an empty-channel URL.
             log.error(
@@ -89,7 +89,7 @@ class DiscordSender:
         # nicknames corrupting an inserted ID.
         segments = _SPLICED_MENTION_RE.split(resolved_text)
         if any("@" in segment for segment in segments[0::2]):
-            named_members = named_member_ids(self._member_rows(guild_id) or ())
+            named_members = named_member_ids(self._reader_rows(target.conversation_id) or ())
             fallback_users: list[str] = []
             for i in range(0, len(segments), 2):
                 segments[i], ids = resolve_outbound_mentions(segments[i], named_members)

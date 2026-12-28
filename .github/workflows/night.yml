@@ -1,23 +1,29 @@
 # The whole suite on machines that are busy and stand still at times, to find the tests whose
 # result depends on the machine. No release and no pull request waits for it, and it takes at most
-# nine machines at once.
+# twelve machines at once.
 name: Night
 
 on:
   schedule:
     - cron: '30 21 * * *' # 05:30 in Hong Kong, after Complete's own nightly run.
   workflow_dispatch:
+    inputs:
+      part:
+        description: What to run
+        type: choice
+        options: [all, web]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: night-${{ github.ref }}
+  group: night-${{ inputs.part || 'all' }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   plan:
-    if: github.repository == 'mikeng-io/nora'
+    if: github.repository == 'mikeng-io/nora' && inputs.part != 'web'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -79,7 +85,11 @@ jobs:
   web:
     if: github.repository == 'mikeng-io/nora'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60 # one file draws every page, which takes about twenty minutes here
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,11 +98,13 @@ jobs:
         with:
           node-version: '24.22.1'
       - run: npm ci --prefix portal
-      - run: python3 -m scripts.ci_night load npm run check --prefix portal
+      - run: >-
+          python3 -m scripts.ci_night load python3 -m scripts.ci_night stops-alone
+          npm run check --prefix portal -- --shard=${{ matrix.part }}/4 --reporter=verbose
 
   report:
     needs: [plan, backend, web]
-    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' }}
+    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' && inputs.part != 'web' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

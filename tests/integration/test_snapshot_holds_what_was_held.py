@@ -32,8 +32,9 @@ from nora.infra.sql.migrations_runner import (
     prepare_graph_query_schema,
     run_migrations,
 )
-from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES
-from nora.infra.sql.snapshot_at import copied_tables
+from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES, ROW_HISTORY
+from nora.infra.sql.snapshot_at import SnapshotRefusedError, copied_tables, plan
+from nora.memory import BEFORE_THE_GRAPH
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.subject import sandbox_as_of
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
@@ -162,11 +163,17 @@ async def _seed_watch(conn: Any, edge_id: str, n: int) -> None:
         await conn.execute(sa.insert(_table(table)).values(row))
 
 
+def _kept_tables() -> list[str]:
+    """Every table whose past is kept, parents first."""
+    from nora.infra.sql.schema import METADATA
+    return [t.name for t in METADATA.sorted_tables if t.name in {*HISTORY_TABLES, *APPEND_ONLY}]
+
+
 async def _held(engine: Any) -> dict[str, list[str]]:
-    """Every restorable table's rows, as canonical JSON, sorted."""
+    """The rows of every table whose past is kept, as canonical JSON, sorted."""
     out: dict[str, list[str]] = {}
     async with engine.connect() as conn:
-        for table in copied_tables():
+        for table in _kept_tables():
             images = (await conn.execute(
                 sa.text(f'SELECT to_jsonb(t)::text FROM "{table}" t')  # noqa: S608 — module constant
             )).scalars().all()
@@ -184,7 +191,7 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
     clean_pg_url: str, pg_template: str,
 ) -> None:
     engine = create_sql_engine(clean_pg_url)
-    tables = [t for t in copied_tables() if t in HISTORY_TABLES]
+    tables = [t for t in _kept_tables() if t in HISTORY_TABLES]
     try:
         async with engine.begin() as conn:  # before t1
             # `culture.head_revision_id` is a foreign key: its revisions first.
@@ -267,8 +274,11 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
             finally:
                 await restored_engine.dispose()
         assert report.orphaned == {}
-        for table in copied_tables():
-            assert restored[table] == held[table], f"{table} at {at.isoformat()}"
+        for table in _kept_tables():
+            # The memory before the graph is held there and left out here.
+            wanted = held[table] if table in copied_tables() else []
+            assert restored[table] == wanted, f"{table} at {at.isoformat()}"
+        assert BEFORE_THE_GRAPH.isdisjoint(copied_tables())
 
 
 @pytest.mark.asyncio
@@ -516,3 +526,36 @@ async def test_a_restore_holds_one_item_per_visual_attachment_visible_at_the_cut
         item["graph_id"]: "bytes" for item in items
     }
     assert inputs == {item["graph_id"]: "bytes" for item in items}
+
+
+async def test_a_copy_leaves_out_the_history_of_the_tables_from_before_the_graph(
+    pg_url: str, pg_template: str,
+) -> None:
+    engine = create_sql_engine(pg_url)
+    try:
+        async with engine.begin() as conn:
+            for table in ("note", "messages"):
+                await conn.execute(sa.insert(ROW_HISTORY).values(
+                    table_name=table, row_key={"id": 1}, op="delete", image={"id": 1},
+                    recorded_at=sa.func.statement_timestamp()))
+        cut = await _clock(engine)
+        assert (await plan(engine, cut)).history_rows == 1
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("ALTER TABLE forget_request RENAME TO generated_absent"))
+        with pytest.raises(SnapshotRefusedError, match="from before the graph"):
+            await plan(engine, cut)
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("ALTER TABLE generated_absent RENAME TO forget_request"))
+    finally:
+        await engine.dispose()
+    async with sandbox_as_of(
+        pg_url, cut, revocation_authority_url=pg_url, template=pg_template
+    ) as (url, report):
+        restored = create_sql_engine(url)
+        try:
+            async with restored.connect() as conn:
+                assert (await conn.scalars(sa.select(ROW_HISTORY.c.table_name))).all() == [
+                    "messages"]
+        finally:
+            await restored.dispose()
+    assert report.history_rows == 1

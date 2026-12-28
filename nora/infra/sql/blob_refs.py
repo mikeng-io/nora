@@ -143,6 +143,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("forget_request", "blocked"): "graph ids and names of referencing tables",
     ("room_roster", "members"): "platform member ids of one room, never blob custody",
     ("room_roster", "member_names"): "the names a room's members are listed under, never blobs",
+    ("room_roster", "outside"): "platform member ids of one server, never blob custody",
     ("intention", "done_when"): "condition form and operands, never blob custody",
     ("intention", "event"): "when and where it takes place, never blob custody",
     ("intention", "drop_when"): "condition form and operands, never blob custody",

@@ -26,7 +26,7 @@ async function show(what: () => ReactNode) {
   const router = createRouter({ routeTree: top.addChildren([at]), history: createMemoryHistory() });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router as never} /></QueryClientProvider>); });
 }
-const sees = (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); }, 5_000);
+const sees = (check: () => void) => vi.waitFor(async () => { await act(async () => {}); check(); });
 /** Nora's answers to these paths for one test, before those of the sample. */
 let own = 0;
 const answers = (path: RegExp, give: (url: URL) => object) => { own++; routes.unshift(["GET", path, (_m, _r, url) => new Response(JSON.stringify(give(url)))]); };

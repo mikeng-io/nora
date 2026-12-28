@@ -63,7 +63,7 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
     bridge = StandInBridge("discord", Said(
         OwnAccountItem(id="generated-self", name=None, accounts=["generated-self"]),
         members_there={f"{GUILD}/{CHANNEL}": [
-            PlatformMemberItem(id=who, name=None, names=[], accounts=[who])
+            PlatformMemberItem(id=who, name=None, names=[], accounts=[who], in_room=True)
             for who in ("generated-user-a", "generated-user-b")]})).app()
     apps = {"platforms.discord.base_url": bridge, "platforms.signal.base_url": bridge,
             "llm.base_url": _model_app(requests)}

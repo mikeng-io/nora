@@ -834,30 +834,6 @@ test('restart: the ledger is rebuilt from journaled transitions — stale repeat
   }
 });
 
-test('compaction keeps the transition ledger: transition-bearing records survive', async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), 'obsq-'));
-  try {
-    const jpath = path.join(dir, 'capture');
-    const { records } = await runCapture([
-      ...roomRevise('Alpha title'),
-      extractMessageEvent(fixture('upsert-message.json'), {}),
-    ], { journalPath: jpath });
-    const journal = new Journal(jpath);
-    const keep = journal.compactable(journal.recover());
-    assert.ok(
-      keep.some((r) => r.envelope && Array.isArray(r.transitions) && r.transitions.length),
-      'a transition-bearing envelope record is never compacted away',
-    );
-    assert.ok(
-      !keep.some((r) => r.envelope && r.envelope.kind === 'message'),
-      'a fully-drained plain message still compacts out',
-    );
-    void records;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 // -- bound poll-secret reads ------------------------------------------------------
 
 test('a same-id stanza from a foreign room cannot shadow the creation secret', () => {

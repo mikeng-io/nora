@@ -118,6 +118,8 @@ type Sink struct {
 	receiptHd  int
 	wakeRcpt   chan struct{}
 	receiptsMu sync.Mutex
+
+	clearing *clearing // nil where the queue cannot tell what Nora has finished with
 }
 
 // transitionState is one transition key's committed history.
@@ -520,6 +522,9 @@ func (s *Sink) SetReceipt(fn func(ctx context.Context, room, messageID, emoji st
 // and pending receipts → drain. It must complete successfully before
 // upstream receive starts, and may be tried again when it did not.
 func (s *Sink) Start(ctx context.Context) error {
+	if follower, ok := s.queue.(follower); ok && s.clearing == nil && s.custody != nil {
+		s.clearing = newClearing(s.journal, follower, s.custody)
+	}
 	if err := s.journal.Probe(); err != nil {
 		s.healthy.Store(false)
 		return err
@@ -611,6 +616,9 @@ func (s *Sink) Start(ctx context.Context) error {
 	lanes.Go(func() { s.drain(ctx) })
 	lanes.Go(func() { s.drainReceipts(ctx) })
 	lanes.Go(func() { s.mend(ctx) })
+	if s.clearing != nil {
+		lanes.Go(func() { s.clearing.run(ctx) })
+	}
 	s.started.Store(true)
 	go func() {
 		lanes.Wait()

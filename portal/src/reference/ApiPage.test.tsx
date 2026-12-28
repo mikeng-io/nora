@@ -22,7 +22,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 /** Drawing the whole document takes a busy machine longer than what is waited by itself. */
-const soon = (done: () => void) => vi.waitFor(() => onceDone(done), { timeout: 8_000 });
+const soon = (done: () => void) => vi.waitFor(() => onceDone(done));
 const open = () => act(async () => root.render(<QueryClientProvider client={newCache()}><ApiPage /></QueryClientProvider>));
 const press = async (what: string) => { await soon(() => expect(box.querySelector(what)).not.toBeNull()); await act(async () => box.querySelector<HTMLElement>(what)!.click()); };
 
@@ -52,7 +52,7 @@ test("a read is tried on the page and answered by Nora, and a change is only des
   const tags = [...box.querySelectorAll(".opblock-tag a span")].map((el) => el.textContent);
   expect(tags).toEqual(expect.arrayContaining(["Graph", "Actions and messages", "Contract and live updates"]));
   expect(tags.some((name) => name === "door" || name === "intake")).toBe(false);
-}, 60_000);
+});
 
 test("the reader is dark when the page is, and leaves nothing of it behind", async () => {
   const dark = () => document.documentElement.classList.contains("dark-mode");

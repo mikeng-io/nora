@@ -638,6 +638,19 @@
       "title": "Id",
       "type": "string"
      },
+     "in_room": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whether they may read the `room` asked of, told only where the list holds others too, as the list of a Discord server does.",
+      "title": "In Room"
+     },
      "name": {
       "anyOf": [
        {

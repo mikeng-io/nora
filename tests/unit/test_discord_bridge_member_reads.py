@@ -14,6 +14,7 @@ from nora.domain.activity import SourceAnswer, round_outcome
 from nora.domain.models import ConversationTarget
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint
 from nora.platform.bridge.client import BridgeRoster
+from nora.platform.bridge.contract import PlatformMemberItem
 from nora.platform.bridge.serving import bridge_services
 from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_app import DiscordBridge
@@ -26,13 +27,19 @@ from nora.platform.discord.discord_presence import DiscordActivity, DiscordPrese
 from nora.platform.discord.voice_presence import DiscordVoicePresence
 from nora.subject.platform_bridge import StandInBridge
 from nora.web.v1.services import issue_service_credential
-from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
+from tests.fakes import (
+    FakeDiscordChannel,
+    FakeDiscordClient,
+    FakeDiscordGuild,
+    FakeDiscordMember,
+)
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 CREDENTIAL, RECOGNISER = issue_service_credential()
 GUILD = "100000000000000001"
 CHANNEL = "100000000000000002"
 MEMBER = "100000000000000004"
+OTHER = "100000000000000005"
 CONV = f"{GUILD}/{CHANNEL}"
 
 
@@ -54,6 +61,7 @@ async def world(aiohttp_server):
     rest_server = await aiohttp_server(app)
 
     guild = FakeDiscordGuild(int(GUILD))
+    guild.channels.append(FakeDiscordChannel(int(CHANNEL), "general", guild, 0))
     guild.add_member(FakeDiscordMember(int(MEMBER))).nick = "Alice"
     client = FakeDiscordClient([guild])
     bridge = DiscordBridge(
@@ -78,8 +86,42 @@ async def test_a_loaded_guild_answers_its_members_with_no_rest_read(world):
     assert roster.members == (frozenset({MEMBER}),)
     assert roster.member_names == {MEMBER: ("Alice", f"m{MEMBER}")}
     assert rows.items == ({"id": MEMBER, "name": "Alice", "names": ["Alice", f"m{MEMBER}"],
-                           "accounts": [MEMBER], "bot": False},)
+                           "accounts": [MEMBER], "bot": False, "in_room": None},)
     assert world["rest"]["member_reads"] == []
+
+
+async def test_whoever_may_not_read_a_channel_is_told_as_outside_it(world):
+    world["guild"].add_member(FakeDiscordMember(int(OTHER)))
+    world["guild"].channels[0].closed_to.add(int(OTHER))
+    roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
+
+    assert roster.members == (frozenset({MEMBER}), frozenset({OTHER}))
+    assert roster.outside == {OTHER}
+
+
+async def test_a_channel_that_is_not_held_has_no_list(world):
+    world["guild"].channels.clear()
+    roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
+
+    assert await world["calls"].all_of("members", room=CONV) is None
+    assert roster.available is False
+
+
+@pytest.mark.parametrize("told", [
+    pytest.param([None], id="a bridge from before it said so"),
+    pytest.param(["false"], id="not yes or no"), pytest.param([True, None], id="said of some"),
+    pytest.param([], id="nobody, not even her")])
+async def test_a_bridge_that_does_not_say_who_is_in_the_channel_has_no_list(
+    world, monkeypatch, told,
+):
+    async def servers_list(_query):
+        return [PlatformMemberItem.model_construct(
+            id=str(n), name=None, accounts=[str(n)], in_room=said) for n, said in enumerate(told)]
+
+    monkeypatch.setattr(world["bridge"].reads, "members", servers_list)
+    roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)
+
+    assert roster.available is False
 
 
 async def test_a_mention_resolves_from_the_held_members(world):
@@ -93,6 +135,22 @@ async def test_a_mention_resolves_from_the_held_members(world):
         "content": f"<@{MEMBER}> hi",
         "allowed_mentions": {"parse": [], "users": [MEMBER]}}]
     assert world["rest"]["member_reads"] == []
+
+
+@pytest.mark.parametrize("mode", ["direct", "bridge"])
+async def test_whoever_may_not_read_a_channel_is_not_mentioned_in_it(world, mode):
+    world["guild"].channels[0].closed_to.add(int(MEMBER))
+    sender = world["bridge"]._sender
+    if mode == "direct":
+        adapter = DiscordAdapter("tok", base_url=sender._base_url)
+        adapter._current_client, adapter._listener = world["client"], world["bridge"]._listener
+        sender = adapter._sender
+
+    await sender.send(ConversationTarget(
+        platform="discord", conversation_id=CONV, conversation_type="group"), "@Alice hi")
+
+    assert world["rest"]["posts"] == [{
+        "content": "@Alice hi", "allowed_mentions": {"parse": [], "users": []}}]
 
 
 @pytest.mark.parametrize("break_it", [

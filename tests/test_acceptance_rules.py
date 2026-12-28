@@ -186,7 +186,7 @@ RULE_TESTS = {
     "R-33": "test_a_stored_image_is_read_only_within_scope_and_screened_on_serve",
     # Saved-place resolution is subset-scoped and falls through, never refuses: a room outside the
     # verified circle resolves no household place name, so even the name's existence stays private.
-    "R-35": "test_a_non_subset_room_resolves_no_saved_place",
+    "R-35": "test_the_circles_places_are_named_where_its_people_may_be_located",
     # The heartbeat makes a reminder eligible at its due tick.
     "R-36": "test_the_graph_clock_does_not_publish_a_future_delivery",
     # R-37: a row fires ONCE, ever. Taking a row is a compare-and-set on

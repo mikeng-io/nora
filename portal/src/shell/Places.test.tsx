@@ -23,7 +23,7 @@ const lift = (on: Element) => { const e = new Event("touchend", { bubbles: true,
 /** What React does with it is done before the next frame, as after a real tap. */
 const choose = (name: string) => act(() => row(name).click());
 const card = () => at.querySelector("[role=menu]");
-const arrived = (times: number) => vi.waitFor(() => onceDone(() => expect(went).toHaveBeenCalledTimes(times)), { timeout: 5_000 });
+const arrived = (times: number) => vi.waitFor(() => onceDone(() => expect(went).toHaveBeenCalledTimes(times)));
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -103,7 +103,7 @@ test("whoever goes back before the menu has closed is not sent on", async () => 
   await act(async () => button().click());
   choose("Circle");
   history.location = { href: "/before", state: { __TSR_index: 0 } };
-  await vi.waitFor(() => onceDone(() => expect(card()).toBeNull()), { timeout: 5_000 });
+  await vi.waitFor(() => onceDone(() => expect(card()).toBeNull()));
   await act(() => new Promise<void>((next) => requestAnimationFrame(() => requestAnimationFrame(() => next()))));
   expect(went).not.toHaveBeenCalled();
 });
