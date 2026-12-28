@@ -53,7 +53,7 @@ TRUSTED_COPY_SITES = frozenset({
     Site(_HISTORY, "as_of", "e868e59758541bc1a232"),
     Site(_HISTORY, "_history_as_of", "61ad2f32b3719afac4cb"),
     Site(_HISTORY, "append_only_as_of", "3bec9617efc3826fa849"),
-    Site(_COPY, "_copy_history", "d8f195561825779efe26"),
+    Site(_COPY, "_copy_history", "ee9c01ec8c5ffb001eb3"),
 })
 IDENTITY_SITE = Site(_HISTORY, "message_ids_as_of", "e5b8b185f174866c6f78")
 HISTORY_SPLIT_SOURCE = Site(_HISTORY, "as_of", "e868e59758541bc1a232")
@@ -115,11 +115,11 @@ _COPY_BODIES = {
     _AS_OF: "04e4cf33f9945aea1ded",
     _APPEND_ONLY: "b8c9489274fe981f2964",
     _BUILDER: "55b7635e8c9ed562012b",
-    _COPY_HISTORY: "fa011e621c18bc6faf73",
+    _COPY_HISTORY: "2bfda08cbcb5c0ec7944",
     _SEED: "27b8100901e211582bf5",
-    f"{_COPY}._refuse_a_target_that_holds_rows": "e8b7e3055090459c9345",
+    f"{_COPY}._refuse_a_target_that_holds_rows": "6be197e48a8a8de9bfa0",
     "nora.app.cli.cmd_snapshot": "d4ccb7d76a2cfbc0f559",
-    "nora.subject.sandbox_restore.sandbox_as_of": "f125baf955859ebad335",
+    "nora.subject.sandbox_restore.sandbox_as_of": "5af174219884454173b5",
 }
 
 

@@ -33,7 +33,6 @@ from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     FETCHED_PAGES,
-    MEMORY_NODE,
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGE_REACTION,
@@ -44,6 +43,7 @@ from nora.infra.sql.schema import (
     SOCIAL_ITEM,
     SOURCE_HEALTH,
 )
+from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch
 from nora.memory.domain.acts import ActAuthority
@@ -51,7 +51,6 @@ from nora.memory.domain.conditions import decode_condition
 from nora.memory.domain.registration import ITEM_SOURCES, PROTECTED_ITEM_SOURCES
 from nora.memory.wire import condition_matcher
 from nora.obs.metrics import Metrics
-from tests.fixtures.legacy_projection import ProjectingRecordStore, ProjectingSocialStreamStore
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.infra.test_absence import _END, _SIX_HOURS, _START, _silent_span
 from tests.infra.test_act_envelope import PASS
@@ -132,7 +131,7 @@ async def _registry(engine, graph_id, unit=_UNIT):
 
 async def test_configured_horizon_tombstones_only_old_rows_and_keeps_citation(engine):
     await _health(engine, "signal", "up")
-    store = ProjectingRecordStore(
+    store = SqlRecordStore(
         engine, registration=_registration(), max_per_conversation=None, horizons={"messages": 1},
     )
     writer = _Writer(engine, _registration())
@@ -168,11 +167,6 @@ async def test_configured_horizon_tombstones_only_old_rows_and_keeps_citation(en
         b'"media_json":null,"raw_json":"{\\"tags_everyone\\": false}"}'
     )
     assert tombstone["content_hash"] == hashlib.sha256(content).hexdigest()
-    async with engine.connect() as conn:
-        nodes = (await conn.scalars(sa.select(MEMORY_NODE.c.source_id).where(
-            MEMORY_NODE.c.kind == "message",
-        ))).all()
-        assert nodes == [str(fresh)]
 
 
 async def test_prune_skips_a_referenced_message_and_finishes_both_sweeps(engine, caplog):
@@ -383,8 +377,8 @@ async def test_expiry_covers_both_people_on_an_observation(engine):
     assert {r["identity"] for r in coverage} == {_PERSON, other}
 
 
-async def test_social_retention_removes_the_source_and_its_legacy_node(engine):
-    store = ProjectingSocialStreamStore(engine, registration=_registration())
+async def test_social_retention_removes_the_source(engine):
+    store = SqlSocialStreamStore(engine, registration=_registration())
     item = SocialItem(
         network="instagram", item_id="generated-post", account="generated-account", kind="post",
         taken_at=_AT, expires_at=None, caption="Generated caption", alt_text=None, media=(),
@@ -392,48 +386,38 @@ async def test_social_retention_removes_the_source_and_its_legacy_node(engine):
     )
     assert await store.insert_item(item, person=_PERSON, origin="poll", seen_at=_AT)
     (row,) = (await _rows(engine, SOCIAL_ITEM)).values()
-    source_id = f"{item.network}:{item.item_id}"
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.exists().where(
-            MEMORY_NODE.c.kind == "social", MEMORY_NODE.c.source_id == source_id,
-        )))
     async with engine.begin() as conn:
         assert await tombstone_items(conn, SOCIAL_ITEM)
-    async with engine.connect() as conn:
-        assert not await conn.scalar(sa.select(sa.exists().where(
-            MEMORY_NODE.c.kind == "social", MEMORY_NODE.c.source_id == source_id,
-        )))
     assert not await _rows(engine, SOCIAL_ITEM)
     assert (await _registry(engine, row["graph_id"]))["state"] == "tombstoned"
 
 
-async def test_retention_rolls_back_if_the_memory_index_cannot_drop_a_message(engine):
+async def test_retention_rolls_back_if_a_message_cannot_be_removed(engine):
     writer = _Writer(engine, _registration())
-    store = ProjectingRecordStore(engine, registration=writer.registration, max_per_conversation=0)
+    store = SqlRecordStore(engine, registration=writer.registration, max_per_conversation=0)
     message_id = await store.append(message=writer._message(), person_id=_PERSON)
     row = (await _rows(engine, MESSAGES))[message_id]
     async with engine.begin() as conn:
         await conn.execute(sa.text("""
             CREATE FUNCTION reject_generated_drop() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                RAISE EXCEPTION 'generated index refusal';
+                RAISE EXCEPTION 'generated refusal';
             END $$;
         """))
         await conn.execute(sa.text("""
-            CREATE TRIGGER reject_generated_drop BEFORE DELETE ON memory_node
+            CREATE TRIGGER reject_generated_drop BEFORE DELETE ON messages
             FOR EACH ROW EXECUTE FUNCTION reject_generated_drop()
         """))
     try:
-        with pytest.raises(sa.exc.DBAPIError, match="generated index refusal"):
+        with pytest.raises(sa.exc.DBAPIError, match="generated refusal"):
             await store.prune_all()
         assert set(await _rows(engine, MESSAGES)) == {message_id}
         assert (await _registry(engine, row["graph_id"]))["state"] == "live"
         assert not await _rows(engine, EXPIRED_COVERAGE)
     finally:
         async with engine.begin() as conn:
-            await conn.execute(sa.text("DROP TRIGGER reject_generated_drop ON memory_node"))
+            await conn.execute(sa.text("DROP TRIGGER reject_generated_drop ON messages"))
             await conn.execute(sa.text("DROP FUNCTION reject_generated_drop()"))
-
 
 
 async def test_concurrent_first_observations_register_each_pass_output_once(engine):

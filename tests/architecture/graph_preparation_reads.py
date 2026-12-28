@@ -30,7 +30,7 @@ _CLAIM_PAGE = Site("nora.infra.sql.claim_revocation_prepare", "_page", "77f4cabf
 _ROOM_FILL = Site("nora.infra.sql.migrations_runner", "prepare_graph_query_schema.check_room_fill",
                   "3fc6369eeb1e56a283c1")
 _HIDDEN_PRESENCE = Site(_REVOCATIONS, "_hidden_presence_keys", "8dde36f9bd2f151b66c6")
-_ROLLUP_INPUTS = Site(_REVOCATIONS, "_rollup_inputs", "b574a582618ee596e01f")
+_ROLLUP_INPUTS = Site(_REVOCATIONS, "_rollup_inputs", "1c4f2f7aa21fee35d4b8")
 _RECEIPT_SITES = frozenset(
     Site(_REPLAY, "receipt_batch", digest) for digest in
     ("05827cec4ce40ccff5f0", "a3cfc3e2a5b48d69c0ef", "b2df31da98fe4d081c67")
@@ -41,9 +41,6 @@ _MARKS = {
         "count(*), max(revoked_at)", "coalesce(h.recorded_at, f.asserted_at) AS revoked_at",
         "coalesce(h.recorded_at, c.asserted_at)", _HIDE_TIME,
         "coalesce(h.recorded_at, m.asserted_at)",
-    ),
-    Site(_REVOCATIONS, "read_revocations_in", "62d5b5a2dc42d2e945e3"): (
-        f"count(*), max({_HIDE_TIME})",
     ),
 }
 _STAGED_HISTORY = Site(_ROUTING, "_stage", "14315b536522e185b0c5")
@@ -240,15 +237,13 @@ def _restored_inputs(site: Site, source: str, body: list[ast.AST]) -> None:
                           "presence_places")
         )
     else:
-        legacy = ("NULL::text AS unit, NULL::text AS graph_id, m.id AS native_id, "
-                  "to_timestamp(m.hidden_at / 1000.0) AS revoked_at",)
-        modern = (
-            *legacy,
+        assert _projection(folded) == (
+            "NULL::text AS unit, NULL::text AS graph_id, m.id AS native_id, "
+            "to_timestamp(m.hidden_at / 1000.0) AS revoked_at",
             "f.unit, target.id, coalesce(m.id, (native.image->>'id')::bigint), "
             "coalesce(recorded.recorded_at, f.asserted_at)",
             "image", "m.unit, m.graph_id, m.id, coalesce(h.recorded_at, m.asserted_at)",
         )
-        assert {_projection(option) for option in sql} == {legacy, modern}
         assert set(re.findall(r"image->>\s*'([^']+)'", folded)) == {"id", "unit", "graph_id"}
         assert re.findall(r"native\.(\w+)", folded) == ["image"]
 

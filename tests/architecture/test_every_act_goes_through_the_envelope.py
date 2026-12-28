@@ -442,6 +442,9 @@ KNOWN_CALLS = {
  'infra/sql/music_session.py': {'SqlMusicSessionStore.delete sa.delete MUSIC_SESSION': 1},
  'infra/sql/managed_client_sign_ins.py': {'SqlClientSignIns.announce_client_sign_ins publish': 1},
  'infra/sql/observation_heads.py': {'SqlObservationHeadWriter._retire sa.delete ST': 1},
+ 'infra/sql/old_index.py': {'_drop sa.delete MEMORY_EDGE': 1,
+                              '_drop sa.delete MEMORY_NODE': 1,
+                              '_drop_unnamed sa.delete MEMORY_NODE': 1},
  'infra/sql/presence.py': {'PresenceStore._write_place_heads sa.delete table': 1,
                                'PresenceStore.prune sa.delete PRESENCE_FIXES': 1,
                                # A place's change notice is queued on the change's transaction.

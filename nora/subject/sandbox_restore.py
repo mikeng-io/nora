@@ -115,7 +115,7 @@ async def require_renumberable_cut(authority: str, unit: str) -> RestoreRevocati
 
 
 async def _fresh_overlay(authority: str, previous: RestoreRevocations) -> RestoreRevocations:
-    overlay = await capture_restore_revocations(authority, previous)
+    overlay = await capture_restore_revocations(authority)
     if overlay != previous:
         raise RevocationsUnavailableError("source revocations changed while acquiring the restore")
     return overlay
@@ -135,7 +135,6 @@ async def bind_renumbered_cut(
 
 async def verify_restored_cut(
     revocation_authority_url: str | None, database_url: str, *, acquisition: str,
-    previous: RestoreRevocations | None = None,
 ) -> None:
     """Refuse a copied artifact when its installed source proof is no longer current."""
     authority = require_revocation_authority(revocation_authority_url)
@@ -145,7 +144,7 @@ async def verify_restored_cut(
             installed = await restore_mark_in(conn)
     finally:
         await target.dispose()
-    overlay = await capture_restore_revocations(authority, previous)
+    overlay = await capture_restore_revocations(authority)
     if overlay.digest != installed:
         raise RevocationsUnavailableError("source revocations changed while acquiring the restore")
     if (evidence := current()) is not None:
@@ -183,7 +182,7 @@ async def sandbox_as_of(
     migrated_source: str | None = None,
 ) -> AsyncGenerator[tuple[str, SeedReport]]:
     """Seed an empty sandbox before composition and preserve IDs including sender IDs. Return its
-    URL and receipt. Exclude memory, Rollup before migration 0071 and events before 0074."""
+    URL and receipt. Exclude the memory before the graph, and Rollup before migration 0071."""
     from nora.subject.sandbox import sandbox_database
 
     authority = require_revocation_authority(revocation_authority_url)
@@ -207,5 +206,5 @@ async def sandbox_as_of(
             finally:
                 await source.dispose()
                 await target.dispose()
-        await verify_restored_cut(authority, url, acquisition="sandbox_copy", previous=overlay)
+        await verify_restored_cut(authority, url, acquisition="sandbox_copy")
         yield url, report
