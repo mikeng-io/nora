@@ -54,11 +54,19 @@ ENGINE_SQL_OWNERS = (
        ("nora.infra.sql.one_pass", "verdict_of"),
        ("nora.infra.sql.one_pass", "tool_of"),
        ("nora.infra.sql.one_pass", "pass_steps"),
+       # What its entry in the audit log counts of it, by the kind of thing alone.
+       ("nora.infra.sql.one_pass", "woke_by"),
+       ("nora.infra.sql.one_pass", "looked_at"),
+       ("nora.infra.sql.one_pass", "came_of"),
        # How many claims and intentions it left: the number alone.
        ("nora.infra.sql.one_pass", "kept")}
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a
     # message, and only messages that reads may see are counted.
     | {("nora.infra.sql.written_language", "SqlWrittenLanguage.__call__")}
+    # Which acquaintance is whom and the ids of what tells of them: Clearance is made of these, so
+    # they are read before there is one. No word leaves the read, and nobody is shown an id.
+    | {("nora.memory.adapters.acquaintance_links", "_ends"),
+       ("nora.memory.adapters.acquaintance_links", "_records")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),
@@ -236,14 +244,6 @@ OPERATIONAL_HISTORY_OWNERS = {
 WRITE_SQL_OWNERS = {
     # Locks the inferred links of a row and copies them to the revision that replaces it.
     ("nora.memory.adapters.admission_store", "_carry_inferred"),
-    # The cutover settle's own transaction inputs on the offline result: claim, intention and
-    # edge keys it then recounts or revises. Nothing reaches a model.
-    *(("nora.memory.adapters.cutover_settle", name)
-      for name in ("_revise", "_silence", "_units", "recount_claims")),
-    # The settle's search vectors: what each vector stands for on both offline copies, compared
-    # in code, with withdrawn rows named so that they take none. Nothing reaches a model.
-    *(("nora.memory.adapters.cutover_vectors", name)
-      for name in ("_finished_rows", "_input", "_unembedded")),
     # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
     ("nora.app.recognition_check", "_chats"),
     # The operator's exposure repair: the ids, links and scopes it decides from, and the links it
@@ -258,7 +258,7 @@ WRITE_SQL_OWNERS = {
     # of their sources. Its items themselves are opened through the engine; no row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._expired_since"),
     ("nora.memory.adapters.condition_sources", "ConditionSources.items"),
-    ("nora.infra.sql.audit", "_latest_edit"),
+    ("nora.infra.sql.record_store", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
     ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
@@ -284,6 +284,8 @@ WRITE_SQL_OWNERS = {
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    # Which acquaintances a held row is about, for the row that revises it: their ids alone.
+    ("nora.memory.adapters.admission_rows", "_about_lineages"),
     # Children of an ended parent wait for reconsideration: the proactive gate and the
     # verify sweep read which are held; ids and one request stimulus leave SQL.
     ("nora.memory.adapters.ended_parents", "held_children"),
@@ -491,8 +493,8 @@ UNCHANGED_SIBLING_SITES = frozenset({
     ("nora.subject.effects", "_history_scope", "8728000815f056217d70"),
     ("nora.subject.effects", "_history_scope", "f32e1d8754900139bebc"),
     # Reading the tag-everyone flag beside the text leaves the edit timestamp reads intact.
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
     # The memory before the graph is no longer copied; the emptiness probe is intact.
     ("nora.infra.sql.snapshot_at", "_refuse_a_target_that_holds_rows", "798207f21d08cd0ccbdf"),
 })

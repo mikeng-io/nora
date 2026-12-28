@@ -553,7 +553,8 @@ async def mark_window(
     engine: AsyncEngine, subject: Subject, *, since: datetime, until: datetime,
 ) -> MarkedWindow:
     """Mark every recorded input for `subject`'s unit in `(since, until]`."""
-    registration = subject.deps.audit._engine.get_execution_options().get("item_registration")
+    registration = subject.deps.record_store._engine.get_execution_options().get(
+        "item_registration")
     if registration is None:
         raise EvidenceError("subject engine carries no item_registration")
     unit_rooms, people = _subject_analytics_scope(subject)

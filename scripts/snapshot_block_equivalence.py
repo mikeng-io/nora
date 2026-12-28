@@ -12,9 +12,8 @@ truncated evidence cannot establish equivalence. See --help for capture steps.
 # subject and render touch into a recorded-services document (`nora.subject.recorded_services`,
 # `bindings` and `services`: every resolved `base_url` bound to a finite sequence of responses).
 
-# Pass the live `config.toml` flags for the three tiers a tag reads (`notes`, `standing`,
-# `culture`): `uv run python scripts/snapshot_block_equivalence.py --source "$EVAL_SOURCE_URL" --at
-# <ISO time> --message-id N --prefill FILE --services FILE --workdir DIR --set notes.enabled=true`
+# `uv run python scripts/snapshot_block_equivalence.py --source "$EVAL_SOURCE_URL" --at
+# <ISO time> --message-id N --prefill FILE --services FILE --workdir DIR`
 
 # `--at` is the turn's SYSTEM time, which is what the snapshot is taken at; the subject's clock
 # is the tagging row's own `ts`. Config, policy and identity load as recorded at `--at`: an
@@ -66,16 +65,13 @@ _CAPTURE = """1. Pick a tag turn in Langfuse (nora-readback has the authenticate
    object with `bindings` and `services` — every `base_url` the recorded
    config resolves bound to a finite sequence of responses. Pass it as
    `--services`.
-4. Run, with the flags the live `config.toml` had for the three tiers a tag
-   reads from the stores (`notes`, `standing`, `culture` — the recorded
-   `config.toml` under `--workdir` says what they were):
+4. Run:
 
        uv run python scripts/snapshot_block_equivalence.py \
          --source "$EVAL_SOURCE_URL" --at YYYY-MM-DDTHH:MM:SS+08:00 \\
          --message-id 123456 --prefill /tmp/turn-prefill.txt \\
          --services /tmp/turn-services.json \\
-         --workdir /tmp/snap-turn --set notes.enabled=true \\
-         --set standing.enabled=true --set culture.enabled=true
+         --workdir /tmp/snap-turn
 
    `--at` is the turn's SYSTEM time (when it ran), which is what the
    snapshot is taken at; the subject's clock is the tagging row's own `ts`."""

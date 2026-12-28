@@ -22,7 +22,6 @@ from nora.agent.room import Room as AgentRoom
 from nora.agent.tools import build_tools
 from nora.app.cognition_agent_runner import CognitionRunResult
 from nora.domain.models import EditTarget, NormalizedMessage, PersonRef, Touch
-from nora.domain.notes import SourceRef
 from nora.domain.observations import (
     ArtifactPayload,
     Coverage,
@@ -49,7 +48,6 @@ from nora.platform.bridge.rehydrate import (
 )
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore
-from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from tests.fakes import SinkSender
 
@@ -120,9 +118,9 @@ async def _seed(store: FakeObservationStore) -> dict[str, int]:
     return ids
 
 
-def _assembler(audit: FakeRecordStore, observations: Any) -> TranscriptInjection:
+def _assembler(record_store: FakeRecordStore, observations: Any) -> TranscriptInjection:
     return TranscriptInjection(
-        audit=audit, persons=PERSONS,
+        record_store=record_store, persons=PERSONS,
         context_window=40, metrics=Metrics(), observations=observations)
 
 
@@ -136,9 +134,9 @@ def _request() -> EngagementRequest:
         tag_id="tag-1")
 
 
-async def _say(audit: FakeRecordStore, n: int) -> None:
+async def _say(record_store: FakeRecordStore, n: int) -> None:
     for i in range(n):
-        await audit.append(message=NormalizedMessage(
+        await record_store.append(message=NormalizedMessage(
             platform="signal", conversation_id=CID, conversation_type="group",
             sender_id="+852111", sender_name="Ada",
             timestamp=NOW_MS - (n - i) * MIN, body=f"message {i}", raw={}))
@@ -152,10 +150,10 @@ def _prompt(ctx: Any, *, display_name: str = "Nora") -> str:
     return next(block.render() for block in blocks if block.name == "transcript")
 
 
-def _tools(audit: FakeRecordStore, store: Any, cid: str = CID,
+def _tools(record_store: FakeRecordStore, store: Any, cid: str = CID,
            platform: str = "signal") -> dict[str, Any]:
     tools = build_tools(
-        store=audit, conversation_id=cid, conversation_type="group",
+        store=record_store, conversation_id=cid, conversation_type="group",
         persons=PERSONS, deliverer=SinkSender(),
         metrics=Metrics(),
         room=AgentRoom(platform=platform, conversation_id=cid,
@@ -175,11 +173,11 @@ async def _call(tools: dict[str, Any], name: str, **args: Any) -> dict:
 async def test_old_poll_pushed_beyond_40_messages_still_surfaces():
     """The acceptance case: a poll created 41+ messages ago leaves the
     message window, but its typed source event still reaches the transcript."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
-    await _say(audit, 41)
+    await _say(record_store, 41)
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     assert len(ctx.transcript) >= 40
     kinds = [e.kind for e in ctx.source_events]
@@ -196,11 +194,11 @@ async def test_old_poll_pushed_beyond_40_messages_still_surfaces():
 
 
 async def test_vote_and_close_with_no_new_human_message_still_render():
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
-    await _say(audit, 3)
+    await _say(record_store, 3)
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     assert len(ctx.transcript) == 3
     ops = [(e.kind, e.operation) for e in ctx.source_events]
@@ -214,9 +212,9 @@ async def test_vote_and_close_with_no_new_human_message_still_render():
 
 
 async def test_engagement_floor_resolves_the_poll_option_label():
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     prompt = _prompt(ctx)
     assert "poll vote add: a member on ramen" in prompt
@@ -234,9 +232,9 @@ async def test_a_failed_source_read_is_unavailable_not_empty():
         async def heads(self, **kw: Any) -> Any:
             raise RuntimeError("read blew up")
 
-    audit = FakeRecordStore()
-    await _say(audit, 2)
-    ctx = await _assembler(audit, _Dead()).assemble(request=_request())
+    record_store = FakeRecordStore()
+    await _say(record_store, 2)
+    ctx = await _assembler(record_store, _Dead()).assemble(request=_request())
 
     assert ctx.source_reads_failed is True
     assert '<source_reads status="unavailable"/>' in _prompt(ctx)
@@ -361,16 +359,16 @@ async def test_the_artifact_delta_reads_the_same_in_every_surface():
 async def test_transcript_read_interleaves_the_same_source_events():
     """Tool parity: `transcript_read` hands back what the prompt renders —
     the same typed events at their own time, with the same handles."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
     # Messages spanning the events' whole window, so the window's source
     # read (bounded by the oldest shown row) covers all four.
     for i, ago in enumerate((125, 65, 5)):
-        await audit.append(message=NormalizedMessage(
+        await record_store.append(message=NormalizedMessage(
             platform="signal", conversation_id=CID, conversation_type="group",
             sender_id="+852111", sender_name="Ada",
             timestamp=NOW_MS - ago * MIN, body=f"message {i}", raw={}))
-    tools = _tools(audit, store)
+    tools = _tools(record_store, store)
 
     out = await _call(tools, "transcript_read", limit=40)
 
@@ -417,8 +415,8 @@ async def test_the_wire_contract_refuses_a_wrong_scope_and_a_malformed_row():
 
 async def test_high_cardinality_reads_mark_their_overflow():
     """The sentinel counts an omitted event when the transcript window fills."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
-    await _say(audit, 3)
+    record_store, store = FakeRecordStore(), FakeObservationStore()
+    await _say(record_store, 3)
     for i in range(50):  # one pin SET, fifty pin events
         await store.append(
             observation=_obs(
@@ -426,7 +424,7 @@ async def test_high_cardinality_reads_mark_their_overflow():
                 payload=PinPayload(message=EditTarget(message_id=f"m-{i}")),
                 ago=200 - i, actor="+852111", actor_status="known"),
             event_id=f"cap-{i}", source_digest=f"cap-{i}")
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     assert len(ctx.source_events) == 40 and ctx.source_events_more == 1
     prompt = _prompt(ctx)
@@ -435,7 +433,7 @@ async def test_high_cardinality_reads_mark_their_overflow():
 
 async def test_revision_and_event_ref_agree_across_prompt_and_tools():
     """The transcript event and tool detail name the same applied revision."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     ids = await _seed(store)
     for i in range(3):
         await store.append(
@@ -444,8 +442,8 @@ async def test_revision_and_event_ref_agree_across_prompt_and_tools():
                 payload=PinPayload(message=EditTarget(message_id=f"x-{i}")),
                 ago=3 - i, position=10 + i, rev_scope="discord-sess-9f8c"),
             event_id=f"rv-{i}", source_digest=f"rv-{i}")
-    tools = _tools(audit, store)
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    tools = _tools(record_store, store)
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     close = next(e for e in ctx.source_events
                  if e.kind == "poll" and e.operation == "revise")
@@ -466,16 +464,16 @@ async def test_revision_and_event_ref_agree_across_prompt_and_tools():
 async def test_unknown_source_time_never_dresses_up_as_upstream():
     """A bridge row with no source clock keeps `time="unknown"` and its
     receipt stamps, on every surface; nothing fabricates `at`/`observed`."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
-    await _say(audit, 2)
+    record_store, store = FakeRecordStore(), FakeObservationStore()
+    await _say(record_store, 2)
     await store.append(
         observation=_obs(
             kind="pin", ref="pins", op="add",
             payload=PinPayload(message=EditTarget(message_id="m-1")),
             ago=8, unknown=True),
         event_id="unk-1", source_digest="unk-1")
-    tools = _tools(audit, store)
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    tools = _tools(record_store, store)
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     (event,) = [e for e in ctx.source_events if e.kind == "pin"]
     assert event.time_quality == "unknown"
@@ -502,7 +500,7 @@ async def test_unknown_source_time_never_dresses_up_as_upstream():
 
 
 async def test_clockless_update_does_not_inherit_the_previous_source_clock():
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
     await store.append(
         observation=_obs(
@@ -511,7 +509,7 @@ async def test_clockless_update_does_not_inherit_the_previous_source_clock():
             ago=1, unknown=True),
         event_id="clockless-remove", source_digest="clockless-remove")
     handle = object_handle("pin", "pins", account_key=SCOPE.account_key)
-    detail = await _call(_tools(audit, store), "observation_query", object=handle)
+    detail = await _call(_tools(record_store, store), "observation_query", object=handle)
     assert detail["status"] == "ok"
     assert "observed_ms" not in detail["detail"]
     assert detail["detail"]["time_quality"] == "unknown"
@@ -522,7 +520,7 @@ async def test_mixed_share_member_pin_poll_journey_all_surfaces():
     """The journey case: an artifact share, a member join and a pin land
     between the poll's vote and close. Every surface folds them into the
     right kinds; the session runner's agenda wake carries them typed."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
     await store.append(
         observation=_obs(
@@ -539,8 +537,8 @@ async def test_mixed_share_member_pin_poll_journey_all_surfaces():
             subject="+999000", position=6,
             coverage=Coverage(covered="channel")),
         event_id="mem-1", source_digest="mem-1")
-    await _say(audit, 5)
-    tools = _tools(audit, store)
+    await _say(record_store, 5)
+    tools = _tools(record_store, store)
 
     state = await _call(tools, "observation_query")
     assert state["status"] == "ok", state
@@ -549,7 +547,7 @@ async def test_mixed_share_member_pin_poll_journey_all_surfaces():
     assert member_detail["member_count"] == 1
     assert "+999000" not in json.dumps(state)
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     seen = {(e.kind, e.operation) for e in ctx.source_events}
     assert {("artifact", "create"), ("membership", "add"),
             ("pin", "add"), ("poll", "revise")} <= seen
@@ -572,7 +570,7 @@ async def test_mixed_share_member_pin_poll_journey_all_surfaces():
 async def test_named_and_anonymous_voters_stay_distinct_everywhere():
     """Named voters resolve; anonymous and unmapped voters count unnamed —
     never invented, never leaking their refs."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await store.append(
         observation=_obs(
             kind="poll", ref="p1", op="create",
@@ -598,7 +596,7 @@ async def test_named_and_anonymous_voters_stay_distinct_everywhere():
             payload=PollPayload(voter_ref="v-9", option_ref="sushi"),
             ago=50, actor="999", actor_status="known", position=4),
         event_id="e4", source_digest="e4")
-    tools = _tools(audit, store)
+    tools = _tools(record_store, store)
 
     listed = await _call(tools, "poll_list")
     detail = await _call(tools, "poll_read",
@@ -608,7 +606,7 @@ async def test_named_and_anonymous_voters_stay_distinct_everywhere():
     dumped = json.dumps(detail)
     assert "anon-77" not in dumped and "v-9" not in dumped and '"999"' not in dumped
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     prompt = _prompt(ctx)
     anon = next(e for e in ctx.source_events if e.actor_status == "anonymous")
     assert anon.actor is None and "anon-77" not in prompt
@@ -619,8 +617,8 @@ async def test_source_event_links_to_its_shown_transcript_row():
     `on="<n>"` matching that row's `#n`; a target outside the window, and
     an unresolved target, carry no `on`. `resolve_targets` re-links the
     durable row and the next assemble shows the link."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
-    rid = await audit.append(message=NormalizedMessage(
+    record_store, store = FakeRecordStore(), FakeObservationStore()
+    rid = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="+852111", sender_name="Ada",
         timestamp=NOW_MS - 10 * MIN, body="the pinned words", raw={}))
@@ -637,7 +635,7 @@ async def test_source_event_links_to_its_shown_transcript_row():
             ago=4, target=EditTarget(message_id="m-2")),
         event_id="pin-2", source_digest="pin-2")
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     prompt = _prompt(ctx)
     pin_events = [e for e in ctx.source_events if e.kind == "pin"]
     assert len(pin_events) == 2
@@ -651,7 +649,7 @@ async def test_source_event_links_to_its_shown_transcript_row():
     linked = await store.resolve_targets(
         scope=SCOPE, target_key="id:m-1", message_id=rid)
     assert linked == 1
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     prompt = _prompt(ctx)
     index_of = {row.id: i for i, row in enumerate(ctx.transcript, 1)}
     want = index_of[rid]
@@ -663,7 +661,7 @@ async def test_source_event_links_to_its_shown_transcript_row():
     assert any(e.target_message_id is None for e in ctx.source_events
                if e.kind == "pin")
 
-    tools = _tools(audit, store)
+    tools = _tools(record_store, store)
     out = await _call(tools, "transcript_read", limit=40)
     pins = [m["source_event"] for m in out["messages"]
             if m.get("source_event", {}).get("kind") == "pin"]
@@ -673,7 +671,7 @@ async def test_source_event_links_to_its_shown_transcript_row():
 async def test_model_facing_surfaces_carry_no_platform_ids():
     """One sweep: raw refs, actor numbers, account keys, room ids, revision
     scopes and message ids appear on NONE of the model-facing surfaces."""
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     await _seed(store)
     await store.append(
         observation=_obs(
@@ -682,8 +680,8 @@ async def test_model_facing_surfaces_carry_no_platform_ids():
             ago=40, subject="+999000",
             coverage=Coverage(covered="guild:123456789")),
         event_id="mg-1", source_digest="mg-1")
-    tools = _tools(audit, store)
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    tools = _tools(record_store, store)
+    ctx = await _assembler(record_store, store).assemble(request=_request())
 
     surfaces = [_prompt(ctx)]
     for name, kw in (
@@ -728,16 +726,16 @@ async def test_unsupported_platform_kind_is_unavailable_never_empty():
 
 @pytest.mark.parametrize("outside_window", [False, True])
 async def test_old_target_reaction_reaches_the_transcript_and_tools(outside_window):
-    audit = FakeRecordStore()
-    store = FakeObservationStore(records=audit)
-    audit.observations = store
-    mid = await audit.append(message=NormalizedMessage(
+    record_store = FakeRecordStore()
+    store = FakeObservationStore(records=record_store)
+    record_store.observations = store
+    mid = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="+852111", sender_name="Ada", timestamp=NOW_MS - 180 * MIN,
         body="an old target", raw={}, message_id="old-target"))
 
     async def react(sender: str, ago: int) -> None:
-        await audit.append_reaction(
+        await record_store.append_reaction(
             message_id=mid, person_id=None,
             message=NormalizedMessage(
                 platform="signal", conversation_id=CID, conversation_type="group",
@@ -760,8 +758,8 @@ async def test_old_target_reaction_reaches_the_transcript_and_tools(outside_wind
             event_id=f"later-{i}", source_digest=f"later-{i}")
     await react("second-actor", 1)
     if outside_window:
-        await _say(audit, 41)
-    ctx = await _assembler(audit, store).assemble(request=_request())
+        await _say(record_store, 41)
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     assert (mid not in {row.id for row in ctx.transcript}) == outside_window
     prompt = _prompt(ctx)
     ev = next(line for line in prompt.splitlines()
@@ -777,7 +775,7 @@ async def test_old_target_reaction_reaches_the_transcript_and_tools(outside_wind
         assert "target_author" not in ev
         assert prompt.count("an old target") == 1
     handle = object_handle("reaction", "msg:old-target", account_key=SCOPE.account_key)
-    tools = _tools(audit, store)
+    tools = _tools(record_store, store)
     detail = await _call(tools, "observation_query", object=handle)
     assert detail["status"] == "ok" and detail["detail"]["counts"] == {"👍": 1}
     # The SAME affected message through the detail read — its current
@@ -813,27 +811,27 @@ async def test_target_context_names_the_author_never_the_actor():
     `target_*` context carries the ROW's own author and words, labelled —
     while the event keeps its own actor. And every unresolvable target
     says `target_unresolved`, never a guessed quote."""
-    audit = FakeRecordStore()
-    store = FakeObservationStore(records=audit)
-    audit.observations = store
-    said = await audit.append(message=NormalizedMessage(
+    record_store = FakeRecordStore()
+    store = FakeObservationStore(records=record_store)
+    record_store.observations = store
+    said = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="author-1", sender_name="Author Name",
         timestamp=NOW_MS - 200 * MIN, body="the reacted words", raw={}))
-    foreign = await audit.append(message=NormalizedMessage(
+    foreign = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id="room-b", conversation_type="group",
         sender_id="author-2", sender_name="Elsewhere",
         timestamp=NOW_MS - 190 * MIN, body="not this room", raw={}))
-    hidden = await audit.append(message=NormalizedMessage(
+    hidden = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="author-1", sender_name="Author Name",
         timestamp=NOW_MS - 185 * MIN, body="taken back silently", raw={}))
-    assert await audit.hide_message(message_id=hidden, now_ms=NOW_MS) is True
-    gone = await audit.append(message=NormalizedMessage(
+    assert await record_store.hide_message(message_id=hidden, now_ms=NOW_MS) is True
+    gone = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="author-1", sender_name="Author Name",
         timestamp=NOW_MS - 180 * MIN, body="deleted words", raw={}))
-    await audit.append_delete(
+    await record_store.append_delete(
         message_id=gone, person_id=None,
         message=NormalizedMessage(
             platform="signal", conversation_id=CID,
@@ -842,7 +840,7 @@ async def test_target_context_names_the_author_never_the_actor():
             body="", raw={}, touch=Touch(
                 kind="delete",
                 target=EditTarget(message_id="gone"))))
-    await _say(audit, 41)
+    await _say(record_store, 41)
     # The SAME reactor on five different targets — a resolved one, and the
     # four ways a named target cannot be shown.
     for name, mid in (("said", said), ("foreign", foreign),
@@ -856,7 +854,7 @@ async def test_target_context_names_the_author_never_the_actor():
             event_id=f"r-{name}", source_digest=f"r-{name}",
             target_message_id=mid)
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     prompt = _prompt(ctx)
     lines = [ln for ln in prompt.splitlines()
              if ln.startswith("<source_event")]
@@ -877,7 +875,7 @@ async def test_target_context_names_the_author_never_the_actor():
 
     # The real tools carry the same projection: `target` resolves or is
     # `target_unresolved`, and a detail read names the author, not the actor.
-    tools = _tools(audit, store)
+    tools = _tools(record_store, store)
     out = await _call(tools, "transcript_read", limit=40)
     events = [m["source_event"] for m in out["messages"] if "source_event" in m]
     said_ev = next(e for e in events if e.get("target", {}).get("body"))
@@ -899,21 +897,21 @@ async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
     """Several events on ONE affected message resolve it once and carry the
     same context; more distinct targets than the bound leaves the rest
     `target_unresolved` — a counted bound, never an unbounded scan."""
-    audit = FakeRecordStore()
-    store = FakeObservationStore(records=audit)
-    audit.observations = store
-    shared = await audit.append(message=NormalizedMessage(
+    record_store = FakeRecordStore()
+    store = FakeObservationStore(records=record_store)
+    record_store.observations = store
+    shared = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="+852111", sender_name="Ada",
         timestamp=NOW_MS - 220 * MIN, body="shared target", raw={}))
     extras = []
     for i in range(_OBSERVATION_TARGET_MAX + 1):
-        extras.append(await audit.append(message=NormalizedMessage(
+        extras.append(await record_store.append(message=NormalizedMessage(
             platform="signal", conversation_id=CID,
             conversation_type="group", sender_id="author-1",
             sender_name="Author Name",
             timestamp=NOW_MS - (200 - i) * MIN, body=f"extra {i}", raw={})))
-    await _say(audit, 41)
+    await _say(record_store, 41)
     for i in range(3):
         await store.append(
             observation=_obs(kind="reaction", ref="msg:shared", op="add",
@@ -929,7 +927,7 @@ async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
             event_id=f"p-{i}", source_digest=f"p-{i}",
             target_message_id=mid)
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     lines = [ln for ln in _prompt(ctx).splitlines()
              if ln.startswith("<source_event")]
     # The one shared target's words ride all three reaction events — the
@@ -939,7 +937,7 @@ async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
     # the rest, and the cut says so on each.
     assert sum('target_unresolved' in ln for ln in lines) == 2
 
-    tools = _tools(audit, store)
+    tools = _tools(record_store, store)
     hist = await _call(
         tools, "observation_query",
         object=object_handle("reaction", "msg:shared", account_key="acct"),
@@ -949,16 +947,16 @@ async def test_repeated_and_over_bound_targets_stay_bounded_and_explicit():
 
 
 async def test_head_target_budget_preserves_store_recency_order():
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     message = _request().message
-    older = await audit.append(message=dataclasses.replace(
+    older = await record_store.append(message=dataclasses.replace(
         message, timestamp=NOW_MS - 240 * MIN, body="head-only target"))
     targets = [
-        await audit.append(message=dataclasses.replace(
+        await record_store.append(message=dataclasses.replace(
             message, timestamp=NOW_MS - (200 - i) * MIN, body=f"event target {i}"))
         for i in range(_OBSERVATION_TARGET_MAX)
     ]
-    await _say(audit, 41)
+    await _say(record_store, 41)
 
     # The store last wrote this head first. Its receipt clock sorts it first
     # only if assembly reorders the bounded head page by source clocks.
@@ -978,7 +976,7 @@ async def test_head_target_budget_preserves_store_recency_order():
             target_message_id=targets[i % len(targets)],
         )
 
-    ctx = await _assembler(audit, store).assemble(request=_request())
+    ctx = await _assembler(record_store, store).assemble(request=_request())
     prompt = _prompt(ctx)
     assert f'target_text="event target {len(targets) - 1}"' in prompt
     assert 'target_unresolved="yes"' not in prompt
@@ -999,54 +997,15 @@ def _policy(unit: str = "u1") -> Policy:
     return Policy(conversations=(convo,), _by_id={("signal", CID): convo})
 
 
-async def _note_with_ref(
-    notes: InMemoryNoteStore, handle: str, *, room: str = CID,
-) -> Any:
-    return await notes.create(
-        unit="u1", title="Dinner venue still open",
-        description="the poll is not settled",
-        uncertainty="which venue wins", closing_condition="poll closes",
-        established_in=room,
-        body="## Decided\n- nothing\n## Open\n- venue",
-        established_by="test", now_ms=NOW_MS, anchor_date=20261003,
-        object_refs=(SourceRef(
-            platform="signal", conversation_id=room, handle=handle),))
-
-
-async def test_note_revision_replaces_object_refs_atomically():
-    """`append_revision` with a supplied `object_refs` replaces the pointer
-    set under the same CAS as the body; `None` keeps the existing set —
-    the semantics `note_revise` relies on."""
-    notes = InMemoryNoteStore()
-    note = await _note_with_ref(notes, _POLL_HANDLE)
-    other = object_handle("pin", "pins", account_key="acct", thread="")
-
-    rev = await notes.append_revision(
-        unit="u1", note_id=note.id, body="## Decided\n- x\n## Open\n- y",
-        parent_revision_id=note.head_revision_id,
-        established_by="test", now_ms=NOW_MS,
-        object_refs=(SourceRef(platform="signal", conversation_id=CID,
-                               handle=other),))
-    found = await notes.read(unit="u1", note_id=note.id)
-    assert [r.handle for r in found[0].object_refs] == [other]
-
-    await notes.append_revision(
-        unit="u1", note_id=note.id, body="## Decided\n- x\n## Open\n- y2",
-        parent_revision_id=rev.id,
-        established_by="test", now_ms=NOW_MS)
-    found = await notes.read(unit="u1", note_id=note.id)
-    assert [r.handle for r in found[0].object_refs] == [other]
-
-
 async def test_forwarded_metadata_detail_projects_its_source_reference():
-    audit, store = FakeRecordStore(), FakeObservationStore()
+    record_store, store = FakeRecordStore(), FakeObservationStore()
     origin = "discord:generated-guild/generated-channel/generated-message"
     await store.append(
         observation=_obs(kind="message_metadata", ref="forwarded", op="create", ago=1,
                          platform="discord", payload=MessageMetadataPayload(
                              forward_origin=origin, expires_in_ms=30_000)),
         event_id="forwarded", source_digest="forwarded")
-    out = await _call(_tools(audit, store, platform="discord"), "observation_query",
+    out = await _call(_tools(record_store, store, platform="discord"), "observation_query",
                       object=object_handle("message_metadata", "forwarded", account_key="acct"))
     assert out["status"] == "ok"
     assert out["detail"]["fields"]["expires_in_ms"] == 30_000
@@ -1066,15 +1025,15 @@ async def test_off_window_target_uses_self_id_only_for_own_messages(example_conf
     identity.write_text(
         identity.read_text().replace("display_name: Nora", "display_name: AgentAlpha"))
     cfg = load(example_config_path, require_secrets=False)
-    audit = FakeRecordStore()
-    observations = FakeObservationStore(records=audit)
-    audit.observations = observations
-    mid = await audit.append(message=NormalizedMessage(
+    record_store = FakeRecordStore()
+    observations = FakeObservationStore(records=record_store)
+    record_store.observations = observations
+    mid = await record_store.append(message=NormalizedMessage(
         platform="signal", conversation_id=CID, conversation_type="group",
         sender_id="generated-account", sender_name="PreviousLabel",
         timestamp=NOW_MS - 180 * MIN, body="an older message", raw={},
         message_id="older-target"), is_nora=own)
-    await _say(audit, 41)
+    await _say(record_store, 41)
     await observations.append(
         observation=_obs(kind="reaction", ref="msg:older-target", op="clear",
                          payload=ReactionPayload(), ago=1, actor="+852111",
@@ -1082,7 +1041,7 @@ async def test_off_window_target_uses_self_id_only_for_own_messages(example_conf
                          target=EditTarget(message_id="older-target")),
         event_id="generated-reaction", source_digest="generated-digest", target_message_id=mid)
     ctx = await build_assembler(
-        cfg, audit=audit, persons=PERSONS,
+        cfg, record_store=record_store, persons=PERSONS,
         metrics=Metrics(), policy=_policy(), observations=observations,
         clock=lambda: NOW,
     ).assemble(request=_request())

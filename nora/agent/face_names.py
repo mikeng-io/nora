@@ -8,7 +8,6 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from ..domain.lineage import LiveRoom
 from .room import Room
 
 log = logging.getLogger("nora.agent.face_names")
@@ -35,7 +34,6 @@ def tells_faces(
         except Exception as exc:  # noqa: BLE001 - its text may name a person
             log.warning("who is in a chat was not read: %s", type(exc).__name__)
             return False
-        return LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                        view.available, view.degraded).everybody_known
+        return view.live().everybody_known
 
     return told

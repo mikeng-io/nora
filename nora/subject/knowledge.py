@@ -6,21 +6,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
-import nora.memory as memory
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
-from nora.domain.rollup import room_key
-from nora.infra.sql import create_sql_engine
-from nora.infra.sql.lessons import SqlLessonStore
 
 from .obtain import Subject
 
-_HOUR_MS = 3_600_000
 # The default identity maps this sender to a person, so its lines resolve as a real member's do.
 # Any other name gets an unmapped sender: an unknown member, with person_name=None.
 _KNOWN_SENDER = "+852111"
@@ -57,41 +51,6 @@ class Message:
 
 
 @dataclass(frozen=True, slots=True)
-class NoteSeed:
-    """None delegates IDs to the store for authored seeds. Preserve snapshot IDs because copied
-    reminder payloads and title lookups still reference them."""
-
-    title: str
-    description: str
-    body: str
-    uncertainty: str = "open"
-    closing_condition: str = "the room settles it"
-    anchor_date: int | None = 20260901
-    id: str | None = None
-    #: The note's entity anchor (`Note.anchor_entity_ids`). A note from a real
-    #: snapshot may carry this and no `anchor_date`; without it such a note
-    #: could not be seeded at all.
-    anchor_entity_ids: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class ReminderSeed:
-    """Seed only outstanding reminders so state and outcome need no overrides. Relative seconds
-    avoid stale dates and preserve exact offsets from snapshots."""
-
-    text: str
-    # Seconds from now_ms. Negative values represent overdue rows for proactive firing.
-    due_in_seconds: float
-    #: Seconds from `now_ms` back to `created_at`. How long the room has been
-    #: waiting on it, which is part of what a turn reads.
-    created_seconds_ago: float = 0.0
-    requester_person_id: str = _KNOWN_PERSON
-    # Distinguish requested reminders from rows fired by proactive acts.
-    kind: str = "reminder"
-    payload: Mapping[str, str] | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class Written:
     """Stamp incoming messages with now_ms. Translate corpus labels through rows because database
     numbering is independent."""
@@ -101,72 +60,14 @@ class Written:
 
 
 @dataclass(frozen=True, slots=True)
-class RoomSeed:
-    """Seed standing per room of the unit so an empty unit cannot falsely satisfy expected
-    silence. Exactly one operator-designated home receives unit rows. Reject multiple homes."""
-
-    conversation_id: str
-    platform: str = "signal"
-    label: str = ""
-    home: bool = False
-    transcript: tuple[Message, ...] = ()
-    standing: str | None = None
-    #: How long ago the standing was written. It renders as an AGE, and how
-    #: stale a position is can be part of what a case judges.
-    standing_age_hours: float | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class AccountSeed:
-    """Preserve revision age because both character and unit culture display it to the model."""
-
-    body: str
-    age_hours: float = 0.0
-
-
-@dataclass(frozen=True, slots=True)
 class Knowledge:
-    """Everything a case says she knows. Empty is legal and is the knowledge
-    cut — the `-unknown` twin of a pair is this class with one field dropped,
-    which is why every field defaults."""
+    """What a case says was said in the room before it begins."""
 
     transcript: tuple[Message, ...] = ()
-    standing: str | None = None
-
-    #: How long ago the standing was written; it renders as an AGE.
-    standing_age_hours: float | None = None
-
-    #: OTHER rooms of the same unit, each with its own transcript and
-    #: standing. Empty for every single-room case, which is most of them.
-    rooms: tuple[RoomSeed, ...] = ()
 
     # Corpus-defined seconds between messages, oldest first, ending one step before now_ms.
     # Displayed ages affect whether the room has moved on.
     spacing_seconds: int = 60
-    notes: tuple[NoteSeed, ...] = field(default_factory=tuple)
-
-    #: Outstanding snapshot reminders, seeded as scheduled intentions in the subject's room.
-    reminders: tuple[ReminderSeed, ...] = field(default_factory=tuple)
-
-    #: A room Culture fixture, keyed by the resolved room's primary id.
-    #: The seed stores one revision and its head together.
-    culture: str | None = None
-
-    #: The UNIT's own account (`unit_culture_key`), what `<unit_culture>`
-    #: renders in every room of the unit. Written for the subject's room only.
-    unit_culture: AccountSeed | None = None
-
-    #: Her own account in the subject's unit (`nora_character_key`), what
-    #: `<self>` renders.
-    nora_account: AccountSeed | None = None
-
-    #: Her active lessons in the subject's unit, oldest first, what `<lessons>`
-    #: renders under `[lessons] render`. Seeded as
-    #: lessons written at the instant: the block renders no age.
-    lessons: tuple[str, ...] = ()
-
-    # Copy only listed people's unit accounts because character renders no other keys.
-    characters: Mapping[str, AccountSeed] = field(default_factory=dict)
 
 
 def _speakers(
@@ -193,41 +94,6 @@ def _sender_for(subject: Subject, platform: str, person: str) -> str:
             "roster; ingest would refuse the line and nothing would raise"
         )
     return sorted(ids)[0]
-
-
-async def arrive(
-    subject: Subject,
-    body: str,
-    *,
-    room: tuple[str, str] | None = None,
-    now_ms: int,
-    name: str = _KNOWN_NAME,
-    person: str | None = None,
-    media_blobs: tuple[MediaBlob, ...] = (),
-) -> int:
-    """Append an untagged roster message to the audit for a scripted observation."""
-    platform, conversation_id = room or subject.room
-    person_id: str | None
-    if person is not None:
-        sender_id, person_id = _sender_for(subject, platform, person), person
-    elif name == _KNOWN_NAME:
-        sender_id, person_id = _KNOWN_SENDER, _KNOWN_PERSON
-    else:
-        sender_id, person_id = "+8529900", None
-    return await subject.deps.audit.append(
-        message=NormalizedMessage(
-            platform=platform,
-            conversation_id=conversation_id,
-            conversation_type="group",
-            sender_id=sender_id,
-            sender_name=name,
-            timestamp=now_ms,
-            body=body,
-            raw={},
-            media_blobs=media_blobs,
-        ),
-        person_id=person_id,
-    )
 
 
 async def deliver(
@@ -334,7 +200,7 @@ async def heard(
     """Return own audit bodies and delivery states since the anchor. Records precede sends, so wire
     failures and pending delivery must stay distinct from silence."""
     _, conversation_id = room or subject.room
-    rows = await subject.deps.audit.recent(
+    rows = await subject.deps.record_store.recent(
         conversation_id=conversation_id, limit=limit,
     )
     return tuple(
@@ -350,7 +216,7 @@ async def last_row_id(
     """The newest row id in the room, so `heard` can be asked for what came
     AFTER a turn rather than for everything she has ever said."""
     _, conversation_id = room or subject.room
-    rows = await subject.deps.audit.recent(conversation_id=conversation_id, limit=1)
+    rows = await subject.deps.record_store.recent(conversation_id=conversation_id, limit=1)
     return rows[-1].id if rows else 0
 
 
@@ -388,7 +254,7 @@ async def know(
             # A synthetic account must not accidentally name a roster person.
             while subject.deps.persons.resolve(platform, sender_id) is not None:
                 sender_id += "0"
-        row_id = await subject.deps.audit.append(
+        row_id = await subject.deps.record_store.append(
             message=NormalizedMessage(
                 platform=platform,
                 conversation_id=conversation_id,
@@ -420,44 +286,4 @@ async def know(
         if msg.label is not None:
             rows[msg.label] = row_id
 
-    # The OTHER rooms of this unit, each written into its own room.
-    for extra in knowledge.rooms:
-        extra_room = (extra.platform, extra.conversation_id)
-        if extra.transcript:
-            await know(
-                subject,
-                Knowledge(
-                    transcript=extra.transcript,
-                    spacing_seconds=knowledge.spacing_seconds,
-                ),
-                room=extra_room,
-                now_ms=now_ms,
-                leave_room_for_arrival=leave_room_for_arrival,
-            )
-    # Use another engine on the same database because composition keeps its own engine private.
-    engine = create_sql_engine(subject.database_url)
-    try:
-        if knowledge.reminders:
-            base = datetime.fromtimestamp(now_ms / 1000, tz=UTC)
-            async with engine.begin() as conn:
-                for seed in knowledge.reminders:
-                    await memory.wire.seed_scheduled_intention(
-                        conn, unit=subject.unit, room=room_key(platform, conversation_id),
-                        requester=seed.requester_person_id, text=seed.text,
-                        created_at=base - timedelta(seconds=seed.created_seconds_ago),
-                        due_at=base + timedelta(seconds=seed.due_in_seconds),
-                    )
-        if room is None and knowledge.lessons:
-            lesson_store = SqlLessonStore(engine)
-            # STAGGERED by a millisecond each, oldest first: the block is
-            # ordered by `created_at`, and a shared one falls back to a
-            # random UUID, so the order would change draw to draw.
-            for i, body in enumerate(knowledge.lessons):
-                await lesson_store.create(
-                    unit=subject.unit, body=body, citations=("case-seed",),
-                    written_at=now_ms - (len(knowledge.lessons) - i),
-                    established_by="case-seed",
-                )
-    finally:
-        await engine.dispose()
     return Written(now_ms=now_ms, rows=rows)

@@ -12,7 +12,6 @@ from nora.agent.prefill import engagement_prefill
 from nora.agent.room import Room, trigger_message_ids
 from nora.domain.blocks import ContextBlock, engagement_order
 from nora.domain.composed import compose_body
-from nora.domain.lineage import LiveRoom
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import TagContext
@@ -109,9 +108,7 @@ class EngagementGraph:
                     # Most of what she holds about a person was said in another room: only who is
                     # here now lets the pass show it.
                     if scope.unit and room is not None:
-                        view = await room.scope()
-                        live = LiveRoom(frozenset(person.person_id for person in view.people),
-                                        view.unnamed, view.available, view.degraded)
+                        live = (await room.scope()).live()
                         scope = replace(scope, room=replace(scope.room, live=live))
                     data = await self._inputs(pass_name, ctx, scope, row_id)
                 except Exception:

@@ -1,41 +1,7 @@
-"""A wired bounded read over-fetches, cuts, and counts — all three or none.
-
-`nora.domain.bounds` splits one operation across two calls: `over_fetch(limit)`
-sizes the query and `cut(rows, limit=...)` trims it back and records whether
-the bound bit. That split is forced by where the SQL lives, and it is exactly
-the shape that rots — a site can call `over_fetch` and forget `cut`, which
-silently returns one row too many, or call `cut` on rows fetched at plain
-`limit`, which can then never observe a truncation and reports a permanent,
-confident zero. The second is worse: it looks like a measurement.
-
-So this file asserts the pairing structurally, and asserts the label vocabulary
-in BOTH directions:
-
-  - every `site=` passed to `cut` is a declared `BoundSite`  (no typo'd series)
-  - every declared `BoundSite` has a real `cut` call site     (no lie)
-
-The second is CLAUDE.md's "a declared metric with no call site is a lie",
-applied one level down to a label value rather than a metric name. A label
-that is declared and never emitted renders as a series that is genuinely
-always zero, which reads as "this bound never bites" — the most misleading
-possible answer, and indistinguishable from the truth without this test.
-
-`BoundSite` is deliberately NOT the full inventory of bounded reads in the
-repo. It names the sites actually wired, and grows as more are. That is why
-the "every declared site has a call site" direction is the load-bearing one
-here: it is what stops someone declaring the whole inventory up front and
-shipping sixteen series that mean nothing.
-
-WHAT FALSIFIES EACH CHECK (production code only, anchors asserted to apply and
-to still parse):
-  - Adding `"notes.search"` to `BoundSite` with no call site anywhere:
-    `test_every_declared_bound_site_has_a_call_site` fails naming it.
-  - Changing `site="audit.recent"` to `site="audit.recnt"` at its call site:
-    `test_every_cut_site_is_declared` fails naming the typo.
-  - Removing the `over_fetch(...)` wrapper from `nora/infra/sql/audit.py`'s
-    `recent`, leaving the `cut` in place — the shape that makes truncation
-    permanently unobservable: `test_a_cut_site_also_over_fetches` fails.
-"""
+"""A bounded read asks for one row more, cuts it off and counts that, or none of the three: a site
+that forgets one returns a row too many, or reports for ever that nothing was cut. Every `site=` is
+a declared `BoundSite`, and every declared one has a call, since a label nobody emits reads as
+"never cut". `BoundSite` names the sites that are wired, not every bounded read there is."""
 
 from __future__ import annotations
 

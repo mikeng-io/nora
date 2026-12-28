@@ -49,7 +49,6 @@ from nora.testing.fakes import (
 )
 from nora.testing.graph_query_engine import FakeGraphQueryEngine, FakeGraphVersion
 from nora.testing.memory_operations import FakeClaim, FakeMemoryOperations
-from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from nora.testing.online import (
     FakeDiscordPresenceSource,
@@ -72,7 +71,6 @@ from nora.testing.social_actions import (
     InMemoryActStore,
 )
 from nora.testing.social_stream import FakeSocialSource
-from nora.testing.standing_store import InMemoryStandingStore
 from nora.testing.summons_ledger import InMemorySummonsLedger
 
 __all__ = [
@@ -130,8 +128,6 @@ __all__ = [
     "FakeVoicePresenceSource",
     "InMemoryActStore",
     "InMemoryDecisionLogStore",
-    "InMemoryNoteStore",
-    "InMemoryStandingStore",
     "InMemorySummonsLedger",
     "ScriptedModel",
     "ScriptedTurn",

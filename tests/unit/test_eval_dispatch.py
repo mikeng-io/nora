@@ -154,15 +154,6 @@ def test_a_world_gap_in_a_replay_window_leaves_its_validity_measured():
     assert trial_axes(Trial(PASS, (projection,))) == (PASS, UNKNOWN)
     assert trial_axes(Trial(PASS, (projection,), window=True)) == (PASS, PASS)
 
-def _standing_revision(citation: str, platform: str, conv: str, body: str, at_ms: int):
-    payload = {
-        "ref": f"standing:standing_revision:{citation}",
-        "kind": "standing",
-        "source": "standing_revision",
-        "row": {"platform": platform, "conversation_id": conv, "body": body},
-    }
-    return EvidenceItem(citation, json.dumps(payload), (("type", "standing"),), at_ms=at_ms)
-
 
 def _window_projection_fixture() -> Projection:
     retained = EvidenceItem(
@@ -209,13 +200,9 @@ def _window_projection_fixture() -> Projection:
         _tool("graph_commit"),
     )
     happened = (
-        _standing_revision("db:st-a1", "signal", "conv-a", "old A", NOW + 1),
-        _standing_revision("db:st-b1", "discord", "conv-b", "old B", NOW + 2),
         EvidenceItem("db:deliv-1", '{"kind":"delivery"}', (("type", "delivery"),), at_ms=NOW + 3),
         EvidenceItem("db:rec-1", '{"kind":"record"}', (("type", "record"),), at_ms=NOW + 4),
         EvidenceItem("db:note-1", '{"kind":"note"}', (("type", "note"),), at_ms=NOW + 5),
-        _standing_revision("db:st-a2", "signal", "conv-a", "latest A", NOW + 6),
-        _standing_revision("db:st-b2", "discord", "conv-b", "latest B", NOW + 7),
     )
     outcome = EvidenceItem(
         "bnd:win:out",
@@ -269,7 +256,7 @@ async def test_window_judge_drops_internal_spans_and_reads_while_keeping_writes_
     assert "text_encoding" not in dict(trimmed.did[0].fields)
     assert "generated-write" in trimmed.did[0].text
     assert [item.citation for item in trimmed.happened] == [
-        "db:deliv-1", "db:rec-1", "db:note-1", "db:st-a2", "db:st-b2",
+        "db:deliv-1", "db:rec-1", "db:note-1",
     ]
     assert [item.citation for item in trimmed.facts] == ["db:message:101"]
     assert trimmed.outcome is not None and trimmed.outcome.citation == "bnd:win:out"

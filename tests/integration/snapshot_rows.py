@@ -9,7 +9,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from nora.domain.ticks import due_tick_of_at
 from tests.integration import managed_snapshot_rows as managed_rows
 
 T0 = datetime(2026, 9, 1, tzinfo=UTC)
@@ -33,23 +32,6 @@ def _UNIT_ROLLUP(i: int) -> dict[str, Any]:
         "build_id": 1, "unit": "u", "build_lineage": [["presence", "a", None]],
         "valid_from_ms": MS0 + i, "valid_to_ms": MS0 + 1000 + i, "as_of_ms": MS0 + i,
     }
-
-
-def _ledger_row(kind: str, i: int) -> dict[str, Any]:
-    row: dict[str, Any] = {
-        "id": f"{kind}-{i}", "revision": 1, "parent_revision": None,
-        "unit": "u", "scope": "unit", "platform": "signal", "conversation_id": "g1",
-        "status": "open", "last_revised_at": MS0 + i,
-        "made_at" if kind == "commitment" else "opened_at": MS0 + i,
-        "topic" if kind == "thread" else "subject": f"Generated work {i}",
-    }
-    if kind == "thread":
-        row.update(note_ids=[], decision_ids=[], message_ids=[], spans=[], last_moved_at=MS0 + i)
-    else:
-        row["body"] = f"Generated evidence {i}"
-    if kind == "commitment":
-        row["owed_to"] = ["room"]
-    return row
 
 
 #: A valid row per in-place table, for key `i`.
@@ -139,25 +121,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "id": 90000 + i, "unit": "u", "source": "messages",
         "identity": "generated-person", "from": T0, "to": T0 + timedelta(hours=1),
     },
-    "legacy_graph_arrival": lambda i: {
-        "unit": "u", "message_id": 1000+i, "revision": f"generated-{i}", "room": "signal:g1",
-    },
-    "legacy_entity": lambda i: {
-        "id": f"graph-entity-{i}", "kind": "event", "unit": "u", "name": f"Generated event {i}",
-    },
-    "legacy_relation": lambda i: {
-        "id": f"graph-relation-{i}", "src_kind": "person", "src_id": "generated-person",
-        "rel": "attended", "dst_kind": "event", "dst_id": "graph-entity-0",
-        "layer": "notebook", "unit": "u", "asserted_at": T0, "written_by": "generated",
-    },
-    "legacy_relation_evidence": lambda i: {
-        "id": 85000 + i, "relation_id": "graph-relation-0", "source_kind": "message",
-        "source_id": "1000", "role": "supports", "span": f"Generated span {i}",
-    },
-    "legacy_memory_work_item": lambda i: {
-        "id": f"graph-work-{i}", "source_kind": "message", "source_id": f"generated-{i}",
-        "unit": "u", "input_hash": f"generated-hash-{i}", "as_of": T0,
-    },
     # The Cognitive Graph's tables (0155): `registry` rows are spare identities
     # nothing references; the kind tables' registry parents are seeded by
     # `_write` — the same registry+row write the store makes.
@@ -188,25 +151,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "exposure": "internal", "writer": "generated", "state": "live",
         "type": "about", "src_id": f"cg-anchor-src-{i}", "dst_id": f"cg-anchor-dst-{i}",
     },
-    "standing_decision": lambda i: _ledger_row("decision", i),
-    "standing_commitment": lambda i: _ledger_row("commitment", i),
-    "standing_thread": lambda i: _ledger_row("thread", i),
-    "extraction": lambda i: {
-        "id": 81000 + i, "unit": "u", "platform": "signal", "origin_room": "g1",
-        "source_ids": [], "context_ids": [], "snapshot": {}, "version": 1, "model": "m",
-    },
-    "extraction_queue": lambda i: {
-        "id": 84000 + i,
-        "message_id": 1000 + i, "unit": "u", "platform": "signal", "origin_room": "g1",
-        "source_key": f"s{i}", "extraction_id": 81000,
-    },
-    "extraction_claim": lambda i: {
-        "id": 82000 + i, "extraction_id": 81000, "ordinal": i, "unit": "u",
-        "platform": "signal", "origin_room": "g1", "source_ids": [], "content": {},
-    },
-    "extraction_attempt": lambda i: {
-        "id": 83000 + i, "extraction_id": 81000, "attempt": i, "model": "m",
-    },
     "messages": lambda i: {
         "id": 1000 + i, "platform": "signal", "conversation_id": "g1",
         "conversation_type": "group", "sender_id": f"s{i}", "sender_name": f"n{i}",
@@ -227,28 +171,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     "media_item": lambda i: {
         "message_id": 1000, "sha256": f"{i:064x}", "media_type": "image/png",
     },
-    "note_candidate": lambda i: {
-        "id": _uuid("nc", i), "unit": "u", "kind": "miss", "probe": f"p{i}",
-        "first_seen_at": MS0, "last_seen_at": MS0, "occurrence_count": 1,
-    },
-    "note": lambda i: {
-        "id": _uuid("note", i), "unit": "u", "title": f"note {i}", "description": "d",
-        "uncertainty": "open", "closing_condition": "c", "anchor_date": 20260901,
-        "established_in": "signal:g1", "created_at": MS0 + i,
-        "head_revision_id": _uuid("head", i),
-    },
-    "culture": lambda i: {"key": f"room{i}",
-        "head_revision_id": _uuid("cr", 100 + i), "updated_at": MS0},
-    "standing": lambda i: {
-        "platform": "signal", "conversation_id": f"g{i}", "body": f"position {i}",
-        "updated_at": MS0,
-    },
-    "reminders": lambda i: {
-        "id": _hex("rem", i), "requester_person_id": "p", "platform": "signal",
-        "conversation_id": "g1", "conversation_type": "group", "text": f"r{i}",
-        "created_at": T0, "due_at": T0 + timedelta(hours=1), "state": "pending",
-        "due_tick": due_tick_of_at(T0 + timedelta(hours=1)),
-    },
     "compute_jobs": lambda i: {
         "id": _uuid("job", i), "backend_job_id": f"b{i}", "task": "t", "platform": "signal",
         "conversation_id": "g1", "conversation_type": "group", "requester_person_id": "p",
@@ -257,16 +179,6 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
     "instagram_summons": lambda i: {
         "id": _uuid("ig", i), "message_id": f"m{i}", "media_id": "md", "shortcode": "sc",
         "author_igid": "a", "state": "claimed", "mode": "dry_run",
-    },
-    "version_announcements": lambda i: {
-        "version": f"V{i}", "platform": "signal", "conversation_id": "g1",
-        "announced_at": T0, "state": "announcing",
-    },
-    "dream_schedule_state": lambda i: {
-        "adaptor_name": "a", "scope_id": f"s{i}", "last_fired_at": MS0,
-    },
-    "consolidation_watermark": lambda i: {
-        "consolidator_name": "c", "scope_id": f"s{i}", "last_message_id": i,
     },
     "analytics_watermark": lambda i: {
         "deriver_name": "d", "subject_id": f"s{i}", "last_fix_id": i,
@@ -383,27 +295,12 @@ ROWS: dict[str, Callable[[int], dict[str, Any]]] = {
         "conversation_id": "g1", "sent_ts": MS0 + i, "replies": 0, "reactions": 0,
         "edits": 0, "outcome": "open", **_UNIT_ROLLUP(i),
     },
-    # Migration 0074_event_revision: the head, still updated in place (a
-    # compare-and-swap cache over `event_revision`, APPEND below).
-    "events": lambda i: {
-        "id": _uuid("event", i), "conversation_id": "g1", "title": f"event {i}",
-        "created_by": "p", "status": "proposed", "created_at": T0,
-    },
     # Migration 0082: one open session per scope.
     "computer_sessions": lambda i: {
         "id": _uuid("cs", i), "platform": "signal", "conversation_id": f"g{i}",
         "scope": f"{i:02x}" * 16, "objective": f"task {i}", "status": "open",
         "created_at": T0, "updated_at": T0, "last_activity_at": T0,
         "actor": "tag", "created_by_tag": f"t{i}",
-    },
-    # The topic account's head, retired in place over append-only revisions.
-    "notebook_entry": lambda i: {"id": f"generated-entry-{i}", "kind": "topic",
-        "unit": "u", "subject": f"generated-subject-{i}", "retired": False,
-        "recorded_at": T0},
-    # The Profile account head advances on each write.
-    "profile": lambda i: {
-        "key": f"u#character:p{i}", "entity_kind": "human", "unit": "u",
-        "revision": 1, "updated_at": MS0 + i,
     },
     # 0144_platform_observation: the typed history, carrying BOTH message
     # links the way production sets them — `delivered_message_id` the
@@ -460,11 +357,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "dispute": ("author", lambda i: f"generated-revised-person-{i}"),
     "expired_coverage": ("to", lambda i: T0 + timedelta(hours=2 + i)),
     **managed_rows.REVISE,
-    "legacy_graph_arrival": ("batched", lambda i: True),
-    "legacy_entity": ("name", lambda i: f"Revised generated event {i}"),
-    "legacy_relation": ("status", lambda i: "superseded"),
-    "legacy_relation_evidence": ("span", lambda i: f"Revised generated span {i}"),
-    "legacy_memory_work_item": ("attempts", lambda i: 1),
     "registry": ("content_hash", lambda i: f"hash-{i}"),
     "graph_exchange": ("text", lambda i: f"Fixture: revised exchange {i}"),
     "graph_deed": ("text", lambda i: f"Fixture: revised deed {i}"),
@@ -472,13 +364,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "claim": ("content", lambda i: {"text": f"Revised claim {i}"}),
     "intention": ("review_time", lambda i: T0 + timedelta(hours=100 + i)),
     "edge": ("state", lambda i: "retired"),
-    "standing_decision": ("subject", lambda i: f"Revised choice {i}"),
-    "standing_commitment": ("subject", lambda i: f"Revised promise {i}"),
-    "standing_thread": ("topic", lambda i: f"Revised topic {i}"),
-    "extraction": ("attempts", lambda i: i + 10),
-    "extraction_queue": ("source_key", lambda i: f"revised-{i}"),
-    "extraction_claim": ("content", lambda i: {"what": f"revised {i}"}),
-    "extraction_attempt": ("input_tokens", lambda i: i + 10),
     # The CHECK keeps the column closed: a revision cycles the legitimate
     # non-seed statuses (seeds are `pending`) instead of inventing values.
     "messages": ("delivery_status",
@@ -487,18 +372,9 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "message_reaction": ("removed", lambda i: 1),
     "message_delete": ("ts", lambda i: MS0 + 100 + i),
     "media_item": ("filename", lambda i: f"revised-{i}.png"),
-    "note_candidate": ("occurrence_count", lambda i: 10 + i),
-    "note": ("strikes", lambda i: 1 + i),
-    "culture": ("updated_at", lambda i: MS0 + 1000 + i),
     "computer_sessions": ("objective", lambda i: f"task {i}, continued"),
-    "profile": ("revision", lambda i: 2 + i),
-    "standing": ("body", lambda i: f"revised position {i}"),
-    "reminders": ("state", lambda i: "cancelled"),
     "compute_jobs": ("state", lambda i: "firing"),
     "instagram_summons": ("state", lambda i: "published"),
-    "version_announcements": ("state", lambda i: "done"),
-    "dream_schedule_state": ("last_fired_at", lambda i: MS0 + 5 + i),
-    "consolidation_watermark": ("last_message_id", lambda i: 100 + i),
     "analytics_watermark": ("last_fix_id", lambda i: 100 + i),
     "tag_debounce_state": ("last_allowed_at", lambda i: MS0 + 5 + i),
     "media_objects": ("description", lambda i: f"now shows {i}"),
@@ -527,8 +403,6 @@ REVISE: dict[str, tuple[str, Callable[[int], Any]]] = {
     "rollup_daybook": ("messages", lambda i: 10 + i),
     "rollup_tie": ("replies_ba", lambda i: 1 + i),
     "rollup_response": ("outcome", lambda i: "responded"),
-    "events": ("status", lambda i: "confirmed"),
-    "notebook_entry": ("retired", lambda i: True),
     # 0144: the table's real in-place write — a retained observation's
     # target re-linking (`resolve_targets`/`relink_arriving_targets`).
     "platform_observation": ("target_message_id", lambda i: 1000),
@@ -570,50 +444,9 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
         "id": f"generated-output-{n}", "graph_id": f"generated-output-item-{n}", "unit": "u",
         "pass": f"generated-pass-{n}", "output_kind": "expression", "content": ["Generated draft"],
     },
-    "notebook_entry_revision": lambda i: {
-        "id": f"generated-entry-revision-{i}", "entry_id": "generated-entry-0", "seq": i,
-        "base_revision_id": f"generated-entry-revision-{i - 1}" if i > 1 else None,
-        "content": {
-            "about": [["topic", f"generated-topic-{i}"]], "body": f"Generated account {i}",
-            "citations": [["message", "1000"]], "confidence": "medium", "state": "active",
-            "writer": "cognition", "session_id": "generated-session", "model": "generated-model",
-            "instruction_hash": "a" * 64, "links": [],
-        },
-    },
-    "legacy_graph_refusal": lambda n: {"id": 86000+n, "kind": "relation",
-        "part_id": f"generated-{n}", "reason": "vocabulary"},
-    "comprehend_web_page": lambda n: {
-        "id": f"generated-page-{n}", "unit": "u", "session_id": n,
-        "url": f"https://example.invalid/page-{n}", "fetched_at": T0,
-        "content_hash": f"generated-hash-{n}", "text": f"generated text {n}", "tool_call": {},
-    },
-    "comprehend_result": lambda n: {
-        "work_id": f"generated-work-{n}", "input_hash": f"generated-hash-{n}",
-        "session_id": n, "part": "reshape", "payload": {"would_writes": [f"generated {n}"]},
-    },
-    "standing_decision_revision": lambda n: _ledger_row("decision", n),
-    "standing_commitment_revision": lambda n: _ledger_row("commitment", n),
-    "standing_thread_revision": lambda n: _ledger_row("thread", n),
-    "note_revision": lambda n: {
-        "id": _uuid("nr", n), "note_id": _uuid("note", 0), "body": f"body {n}",
-        "written_at": MS0 + n, "established_by": "test", "citations": [],
-    },
-    "standing_revision": lambda n: {
-        "platform": "signal", "conversation_id": "g0", "body": f"pos {n}",
-        "fold_count": n, "updated_at": MS0 + n,
-    },
-    "culture_revision": lambda n: {
-        "id": _uuid("cr", n), "culture_key": "room0", "body": f"account {n}",
-        "written_at": MS0 + n, "established_by": "test",
-    },
     "decision_log": lambda n: {
         "id": f"d{n}", "writer": "tag", "platform": "signal", "conversation_id": "g1",
         "verdict": "replied", "ts": MS0 + n,
-    },
-    "note_merge_decision": lambda n: {
-        "id": _uuid("nm", n), "unit": "u", "mode": "shadow", "outcome": "would_merge",
-        "survivor_id": _uuid("note", 0), "duplicate_id": _uuid("note", 0),
-        "survivor_title": "a", "duplicate_title": "b", "established_by": "t", "ts": MS0 + n,
     },
     "computer_events": lambda n: {
         "id": _uuid("ce", n), "operation_id": _uuid("ce-op", n), "phase": "finished",
@@ -660,36 +493,6 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
     },
     # 0184_otp_claim: the sender's claim of a request, holding its code's hash.
     "otp_claim": lambda n: {"challenge_id": _uuid("otp", n), "code_hash": f"{n:064x}"},
-    # 0100_lessons: a lesson, and one revision of it.
-    "lesson": lambda n: {"id": _uuid("ls", n), "unit": "friends", "created_at": MS0 + n},
-    "lesson_revision": lambda n: {
-        "id": _uuid("lr", n), "lesson_id": _uuid("ls", n), "seq": 1, "body": f"lesson {n}",
-        "citations": [str(n + 1)], "state": "active", "written_at": MS0 + n,
-        "established_by": "test",
-    },
-    # One told Profile line.
-    "profile_line": lambda n: {
-        "id": _uuid("pl", n), "profile_key": f"u#character:p{n}", "part": "facts",
-        "kind": "attribute", "text": f"fact {n}", "mode": "told", "citations": [str(n + 1)],
-        "told_by": f"p{n}", "state": "current", "support_count": 1, "unit": "u",
-        "written_at": MS0 + n, "written_by_session": "test",
-    },
-    # One dispute of a Profile line.
-    "profile_dispute": lambda n: {
-        "id": _uuid("pd", n), "profile_key": f"u#character:p{n}", "line_id": None,
-        "disputed_by": f"p{n}", "kind": "dispute", "claim": f"not so {n}",
-        "message_id": n + 1, "unit": "u", "written_at": MS0 + n,
-    },
-    # 0103_memos: a kept memo, and one revision of it.
-    "memo": lambda n: {
-        "id": _uuid("mm", n), "unit": "friends", "platform": "signal",
-        "conversation_id": "g1", "created_at": MS0 + n,
-    },
-    "memo_revision": lambda n: {
-        "id": _uuid("mr", n), "memo_id": _uuid("mm", n), "seq": 1, "title": f"memo {n}",
-        "body": f"## Kept\n- kept {n} [{n + 1}]", "citations": [str(n + 1)], "mode": "told",
-        "state": "kept", "written_at": MS0 + n, "established_by": "test",
-    },
     # 0108_social_perception: one attempt to perceive an item's media.
     "social_perception": lambda n: {
         "id": _uuid("sv", n), "network": "instagram", "item_id": f"item{n}",
@@ -732,63 +535,10 @@ APPEND: dict[str, Callable[[int], dict[str, Any]]] = {
         "file": "policy.toml", "path": "/p", "content_sha256": f"{n:064x}", "loaded_at": T0,
     },
     "deploy_revision": lambda n: {"started_at": T0, "manifest_status": "absent"},
-    # Migration 0069/0070: the cognition loop's stimuli, wake log and source
-    # health.
-    "stimulus": lambda n: {
-        "unit": "u", "kind": "message", "item": "message", "ref": f"messages:{n}",
-        "at_ms": MS0 + n,
-    },
-    "cognition_wake": lambda n: {
-        "unit": "u", "mode": "live", "reason": "settled", "from_stimulus_id": 0,
-        "through_stimulus_id": n, "stimulus_count": 1, "eligible_count": 1, "at_ms": MS0 + n,
-    },
-    # Migration 0074_event_revision: the chain `events` is a compare-and-swap cache
-    # over, and RSVPs, append-only.
-    "event_revision": lambda n: {
-        "id": _uuid("evr", n), "event_id": _uuid("event", 0), "status": "proposed",
-        "title": f"revision {n}", "written_at": T0,
-    },
-    "event_rsvps": lambda n: {
-        "id": _uuid("rsvp", n), "event_id": _uuid("event", 0), "person_id": f"p{n}",
-        "response": "yes", "responded_at": T0,
-    },
     # Migration 0077_assess_report: the Assess adaptor's one store.
     "assess_report": lambda n: {
         "kind": "nightly_dq", "run_at_ms": MS0 + n,
         "results": [{"check": "cross_room_duplicate_events", "status": "ok"}],
-    },
-    # Migration 0078_cognition_session: the Cognition adaptor's session and
-    # its write verbs. `session_id` on the other tables is left unset
-    # (nullable, no FK — see the migration's own FOREIGN KEYS paragraph):
-    # this fixture appends each table's row independently, with no ordering
-    # guarantee that a session row for a given id already exists.
-    "cognition_session": lambda n: {
-        "unit": "u", "mode": "live", "started_at_ms": MS0 + n,
-        "from_stimulus_id": 0, "through_stimulus_id": n,
-        "situation": {"unit": "u"}, "agenda": {"items": []},
-    },
-    "cognition_session_close": lambda n: {
-        "item_index": 0, "kind": "message", "reason": "written",
-    },
-    # The pace verbs. `session_id` left unset (null, FK-nullable)
-    # for the same reason as `cognition_session_close` above.
-    "cognition_self_wake": lambda n: {
-        "unit": "u", "verb": "wake_at", "wake_ref": f"w{n}", "transition": "created",
-        "subject_rows": [f"event:{n}"], "why": "check the venue again", "at_ms": MS0 + n,
-        "outcome": "recorded",
-    },
-    # The session lifecycle (no foreign keys, see schema.py).
-    "cognition_wake_outcome": lambda n: {
-        "wake_id": n, "unit": "u", "outcome": "closed", "at_ms": MS0 + n,
-    },
-    "cognition_carry": lambda n: {
-        "unit": "u", "stimulus_id": n, "strike": 1, "state": "carried", "wake_id": n,
-    },
-    "stimulus_retraction": lambda n: {
-        "unit": "u", "stimulus_id": n, "reason": "cancelled",
-    },
-    "stimulus_claim": lambda n: {
-        "unit": "u", "stimulus_id": n, "wake_id": n,
     },
 }
 

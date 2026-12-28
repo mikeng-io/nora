@@ -76,7 +76,7 @@ def test_unlisted_legacy_site_is_rejected() -> None:
 
 def test_raw_str_body_raises() -> None:
     with pytest.raises(TypeError, match="requires a Composed"):
-        ContextBlock(name="notes", body="raw")  # type: ignore[arg-type]
+        ContextBlock(name="lessons", body="raw")  # type: ignore[arg-type]
 
 
 def test_registered_composer_output_is_accepted() -> None:
@@ -85,7 +85,7 @@ def test_registered_composer_output_is_accepted() -> None:
     from nora.testing.context_blocks import compose_fixture
 
     value = compose_fixture("hello")
-    block = ContextBlock(name="notes", body=value)
+    block = ContextBlock(name="lessons", body=value)
     assert block.body.text == "hello"
     assert block.body.composer == "nora.testing.context_blocks:compose_fixture"
     assert "hello" in block.render()

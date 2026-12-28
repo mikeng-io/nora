@@ -43,7 +43,7 @@ from nora.memory.domain.wake import WakeGroup, WakePolicy
 from nora.obs.metrics import Metrics
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.subject.window_presence import mark_presence_events
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.infra.rollup_fixtures import RollupFixture
 from tests.unit.test_presence_collector_synthetic import FakeLife360, member, ok
 

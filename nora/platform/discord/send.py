@@ -141,7 +141,7 @@ class DiscordSender:
         try:
             async with aiohttp.ClientSession(timeout=self._timeout) as session:
                 # Attachments are never dropped: a send without them would still count as sent
-                # (audit row, model, `nora_replies_total{status="sent"}`) though no file arrived.
+                # (message row, model, `nora_replies_total{status="sent"}`) though no file arrived.
                 if attachments:
                     # Multipart upload: `payload_json` carries the message
                     # fields; `files[0]` carries the attachment bytes. One

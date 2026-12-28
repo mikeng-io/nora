@@ -12,7 +12,6 @@ from alembic import command
 from nora.config import AnalyticsConfig
 from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.social_stream import SocialItem
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import (
     GRAPH_REPLAY_READY_INPUT,
@@ -21,6 +20,7 @@ from nora.infra.sql.graph_replay_schema import (
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import SOCIAL_POLL
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.memory.domain.wake import SourceWakeRule, WakeClosed, WakeFailed, WakeGroup
@@ -215,6 +215,7 @@ async def test_a_feed_check_stored_without_an_event_kind_is_no_input_and_starts_
     }
 
 
+@pytest.mark.before_the_drop
 async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_receipts(world):
     """A database upgraded from 0169 backfills stimulus metadata before any suppression check."""
     settled = await post(world.engine, "settled", STORY)

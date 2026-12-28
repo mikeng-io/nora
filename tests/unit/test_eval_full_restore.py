@@ -44,7 +44,7 @@ class _Closable:
 
 class _Subject:
     deps = SimpleNamespace(
-        background=_Closable(), audit=_Closable(), client=_Closable(),
+        background=_Closable(), record_store=_Closable(), client=_Closable(),
         doctrine=SimpleNamespace(doctrine_text="the doctrine"),
     )
     room = ("signal", "the-real-group")
@@ -275,12 +275,11 @@ def judged(seams, monkeypatch) -> dict[str, list[Any]]:
     monkeypatch.setattr(backbone, "_presence_facts", presence_facts)
     return calls
 
-#: A block her turn was shown that names a fact the evidence does not: a trip a
-#: note held open at the instant.
-_NOTE_BLOCK = (
-    '<notes description="what the group has planned">\n'
+#: A block her turn was shown that names a fact the evidence does not: a trip.
+_RECORD_BLOCK = (
+    '<connected_records description="what the group has planned">\n'
     "[7] (2d ago) the trip on the 17th is on\n"
-    "</notes>"
+    "</connected_records>"
 )
 _WINDOW = (
     '<transcript window="1" description="the room">\n'
@@ -289,7 +288,7 @@ _WINDOW = (
 )
 
 def _render_her_turn(
-    blocks: str = _NOTE_BLOCK, rendered: str = "notes,transcript",
+    blocks: str = _RECORD_BLOCK, rendered: str = "connected_records,transcript",
 ) -> None:
     """What graph context leaves on spans: the `agent.prefill` span and the first `chat` call."""
     # A second message on the same call carries a block-shaped string with NO window, as the system
@@ -301,7 +300,8 @@ def _render_her_turn(
     with span("chat", **{"gen_ai.operation.name": "chat"}):
         annotate(**{
             "gen_ai.system_instructions": (
-                '<notes description="x">\nTHE DOCTRINE, NOT A BLOCK\n</notes>'
+                '<connected_records description="x">\nTHE DOCTRINE, NOT A BLOCK\n'
+                "</connected_records>"
             ),
             "gen_ai.input.messages": (
                 "Right now it is Saturday 11 October 2026, 20:00 HKT.\n"
@@ -376,11 +376,8 @@ def test_the_judge_source_carries_tool_results_for_a_recall_case(criterion) -> N
 
 @pytest.mark.parametrize("criterion", [CRITERION, "social_suitability"])
 async def test_a_recall_judge_is_shown_every_block_her_turn_was_shown(judged, criterion) -> None:
-    """A note open in the `<notes>` block she was shown is evidence: a judge
-    sourced from only the window and her tool results calls «the trip on the 17th
-    is still there» fabricated (`j4_where_have_we_been_together_lately`).
-    Reverting `_judge_source`'s `recall_grounded` branch (or `_drive`'s
-    `shown_blocks` argument) drops the note from the source and this fails."""
+    """A judge that saw only the window and her tool results would call a trip she
+    was shown in a block invented."""
     judge = _Judge()
     await backbone._drive(
         _judged_case("recall", [criterion], evidence={"messages": [1]}),
@@ -388,13 +385,13 @@ async def test_a_recall_judge_is_shown_every_block_her_turn_was_shown(judged, cr
     )
     [graded] = judge.graded
     source = graded["source"]
-    assert _NOTE_BLOCK in source, "a block she was shown never reached the recall judge"
+    assert _RECORD_BLOCK in source, "a block she was shown never reached the recall judge"
     assert source.startswith("<m>the window</m>")
     assert source.count("<transcript") == 0, "the window is the source's head, once"
     assert "THE DOCTRINE, NOT A BLOCK" not in source, "only the message carrying her window"
 
 _RESULTS = (("media_fetch", '{"status": "unavailable"}'), ("message_send", "sent"))
-_BLOCKS = (("notes", _NOTE_BLOCK), ("transcript", _WINDOW))
+_BLOCKS = (("connected_records", _RECORD_BLOCK), ("transcript", _WINDOW))
 
 @pytest.mark.parametrize("criteria", [
     (), ("presence",), ("tool_status_reported",), ("lesson_applied",),
@@ -412,7 +409,7 @@ def test_other_criteria_receive_the_clock_but_no_unrelated_blocks(criteria) -> N
     assert backbone._judge_source("<m>hi</m>", _RESULTS, criteria, clock=clock) == expected
 
 async def test_a_presence_case_is_judged_on_the_window_and_captured_clock(judged) -> None:
-    """The drive-level half: the same spans carry a `<notes>` block, and a
+    """The drive-level half: the same spans carry a `<connected_records>` block, and a
     presence case's source is the window and clock, without unrelated blocks."""
     judge = _Judge()
     await backbone._drive(_judged_case("presence", ["presence"]), _spec(judge=judge))
@@ -423,8 +420,8 @@ async def test_a_presence_case_is_judged_on_the_window_and_captured_clock(judged
 
 @pytest.mark.parametrize(("blocks", "rendered", "fragment"), [
     (None, "", "no context blocks were captured"),
-    (_NOTE_BLOCK, "notes,events,transcript", "['events']"),
-    (_NOTE_BLOCK, "notes,culture,transcript", "['culture']"),
+    (_RECORD_BLOCK, "connected_records,lessons,transcript", "['lessons']"),
+    (_RECORD_BLOCK, "connected_records,clock,transcript", "['clock']"),
 ])
 @pytest.mark.parametrize("criterion", [
     CRITERION, "social_suitability", "personality", "contextual_identity", "public_provenance",
@@ -465,8 +462,6 @@ _SHA = "a" * 64
     ({"criteria": [CRITERION], "evidence": {"rooms": [1]}}, "not a key"),
     ({"criteria": [CRITERION], "evidence": {"media": ["abc123"]}}, "evidence.media"),
     ({"criteria": [CRITERION], "evidence": {"messages": ["9397"]}}, "evidence.messages"),
-    ({"criteria": [CRITERION], "evidence": {"notes": ["not-hex!"]}}, "evidence.notes"),
-    ({"criteria": [CRITERION], "evidence": {"notes": ["0a1b2c3d0"]}}, "evidence.notes"),
     ({"criteria": [CRITERION], "evidence": {"rollup_window_days": 0}}, "rollup_window_days"),
     ({"criteria": [CRITERION], "evidence": {"rollup_outings": []}}, "rollup_outings"),
 ])
@@ -497,8 +492,9 @@ def test_a_self_closed_block_never_swallows_the_next_one() -> None:
     from evals.backbone import _CONTEXT_BLOCK
 
     block = "intentions_and_situations"
-    text = f'<{block} kind="x"/>\n\n<notes kind="y">\nbody &lt;b&gt;x&lt;/b&gt;\n</notes>'
-    assert [m.group(1) for m in _CONTEXT_BLOCK.finditer(text)] == [block, "notes"]
+    text = (f'<{block} kind="x"/>\n\n<connected_records kind="y">\n'
+            "body &lt;b&gt;x&lt;/b&gt;\n</connected_records>")
+    assert [m.group(1) for m in _CONTEXT_BLOCK.finditer(text)] == [block, "connected_records"]
     doubled = f'<{block} a="1"/>\n\n<{block} a="2">\nreal\n</{block}>'
     empty, full = _CONTEXT_BLOCK.finditer(doubled)
     assert empty[0] == f'<{block} a="1"/>' and full[0].startswith(f'<{block} a="2">')
@@ -614,7 +610,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     from nora.subject import circle
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
     from tests.unit.subagent_doubles import RunningWorker
-    store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
+    store, docs, record_store, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
     class Engine:
         async def dispose(self): pass
@@ -624,7 +620,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     backend = RunningWorker()
     metrics = Metrics()
     subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
-        deps=SimpleNamespace(subagent_backend=backend, documents=docs, audit=audit,
+        deps=SimpleNamespace(subagent_backend=backend, documents=docs, record_store=record_store,
             registry=SimpleNamespace(adapters={'signal': adapter}), metrics=metrics,
             doctrine=Doctrine(sections=(), text='', doctrine_text='', sha256='generated',
                               runtime_context='', loaded_at=0)),
@@ -655,7 +651,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
         assert '12 units' in rendered and '9 units' in rendered
         assert len(adapter.sent) == 1
         assert len(docs._rooms) == 1
-        assert len(audit.rows) == 1
+        assert len(record_store.rows) == 1
         # FirePath legitimately omits the pending-only subagents block. Capture the
         # real generated document as document_read returns it, with no new job/read.
         import dataclasses
@@ -689,7 +685,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
         })}])),)
         assert backbone._circle_execution_problem(overlay, missing_result, (), (), **binding)
     else:
-        assert not adapter.sent and not audit.rows and not docs._rooms
+        assert not adapter.sent and not record_store.rows and not docs._rooms
     assert await reader.read(platform='signal', conversation_id='another-room',
                                person_id='generated-person') is None
     # The desk's bound read refuses a handle from another room.

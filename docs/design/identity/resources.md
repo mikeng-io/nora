@@ -190,6 +190,10 @@ The registry is Nora's, and no file beside it says what exists. The grant
 store receives the registry's containment, so its inheritance follows the same
 tree; it never creates a resource or a parent of its own.
 
+- **While an install's groups, spaces and rooms still stand in a file, the registry's record follows it**, at each start and at
+  each change of the file. The record is then only what [entries of the audit log](../obs/audit-log.md) point at: nothing
+  is answered from it, and Nora runs without it. The file always wins. What leaves it is marked as removed
+  and kept. The one hand-over from the file to the record takes over what stands, with its ids.
 - A statement naming an address the registry has never held is refused, not stored.
 - A parent changes only in the registry, by the same operation that adds a resource. Until the
   grant store reads back

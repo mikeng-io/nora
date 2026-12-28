@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Collection
 from contextlib import AbstractAsyncContextManager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Literal, Protocol
 
@@ -17,7 +17,11 @@ from nora.domain.managed import OperationRecord
 State = Literal["active", "waiting", "retired", "removed"]
 Use = Literal["room", "music", "excluded"]
 
-NOTE_LENGTH = 200
+NOTE_LENGTH = 500
+#: What writes the rows as `policy.toml` has them: each start and reload, and the import, which
+#: hands them over once.
+FOLLOWED, IMPORTED = "registry_file", "registry_import"
+FILE_KINDS = (FOLLOWED, IMPORTED)
 CHAT_PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram", "telegram"})
 
 
@@ -117,6 +121,19 @@ class RegistryRows:
         held |= {("room", room.key) for room in self.rooms}
         return frozenset(held | ({("instance", self.instance)} if self.instance else set()))
 
+    def without_removed(self) -> RegistryRows:
+        """Only what still exists. The rows of the rest stay, because entries point at them."""
+        units = frozenset(row for row in self.units if row.state != "removed")
+        spaces = frozenset(row for row in self.spaces if row.state != "removed")
+        rooms = frozenset(row for row in self.rooms if row.state != "removed")
+        there = {row.key for row in spaces} | {row.key for row in rooms}
+        return replace(
+            self, units=units, spaces=spaces, rooms=rooms,
+            addresses=frozenset(row for row in self.addresses
+                                if (row.room_key or row.space_key) in there),
+            permits=frozenset(row for row in self.permits if row.resource_kind == "unit"
+                              or row.resource_key in there))
+
 
 @dataclass(frozen=True)
 class NamedResource:
@@ -182,6 +199,22 @@ class RegistryTransaction(Protocol):
     standing: RegistryRows
     #: What statements, memberships and nicknames name.
     named: Collection[NamedResource]
+    #: The kind of the operation that changed the registry last.
+    changed_by: str | None
+
+    @property
+    def lets_rooms_go(self) -> bool:
+        """Whether a room was let go."""
+        ...
+
+    def rename_room(self, old: str, new: str) -> None:
+        """From here on the room `old` goes by the key `new` and stays the same room."""
+        ...
+
+    async def let_room_go(self, key: str) -> None:
+        """Mark a room as removed whose id means something else now. Without an id it is in no
+        reading of the registry any more, and what happened still points at its row."""
+        ...
 
     async def write_registry(self, wanted: RegistryRows, operation: OperationRecord) -> None: ...
 

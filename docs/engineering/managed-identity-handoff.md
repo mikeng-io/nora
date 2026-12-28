@@ -193,10 +193,13 @@ Additional out-of-band administrative delegation can still be granted with
 
 ## Bring the registry in
 
-`nora registry import` writes the groups, servers and rooms of `policy.toml` into the
-tables of the [resource registry](../design/identity/resources.md). Run it after the
-handoff, which asks for a database no other operation has touched, and right before
-Nora is switched to read the tables: nothing keeps the two alike in between.
+While `policy.toml` holds the groups, servers and rooms, the running Nora keeps the tables of the
+[resource registry](../design/identity/resources.md) as the file says, at each start and each
+reload, so that an entry of the audit log can name its group and room. Nothing is answered from
+them. `nora registry import` hands them over, with their ids, once everything has been checked
+that has to hold when Nora answers from them. Run it after the handoff, which asks for a database
+no other operation has touched, and right before Nora is switched to read the tables: until then
+the file goes on winning.
 
 ```bash
 nora registry import            # checks everything, writes nothing

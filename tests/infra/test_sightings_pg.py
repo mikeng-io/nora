@@ -23,7 +23,7 @@ from nora.memory.domain.admission import Refusal, decide_admission
 from nora.memory.domain.admission_proposals import CreateClaim, ResolvedReferences, Scope
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, refuse, remove
 from tests.infra.test_act_envelope import PASS
 

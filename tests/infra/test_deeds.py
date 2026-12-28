@@ -267,12 +267,12 @@ async def test_timed_out_called_turn_leaves_deed_reading_as_failed_not_silent(sc
             raise TimeoutError("timed out")
 
     services, store = wiring(scenario, clock=lambda: AT)
-    audit = FakeRecordStore()
-    audit.delivery_acts = DeliveryActs(
+    record_store = FakeRecordStore()
+    record_store.delivery_acts = DeliveryActs(
         ActEnvelope(store), RegistrationScope(scenario.policy, scenario.persons),
-        services.revisions,
-    )
-    pipeline, _, _, background = _build_pipeline(runner=TimedOutRunner([]), audit=audit)
+        services.revisions)
+    pipeline, _, _, background = _build_pipeline(
+        runner=TimedOutRunner([]), record_store=record_store)
     await pipeline.run(_request(replace(_msg(ROOM), admitted_unit=UNIT), "pass-timeout"))
     await _drain(background)
 
@@ -289,14 +289,14 @@ async def test_an_answer_code_sent_for_her_is_the_same_deed_as_one_she_sent(scen
     records = []
     for tag, model in (("by-model", ScriptedModel([{"text": "Half past seven"}])),
                        ("by-code", ScriptedModel("Half past seven"))):
-        audit = FakeRecordStore()
-        audit.delivery_acts = DeliveryActs(
+        record_store = FakeRecordStore()
+        record_store.delivery_acts = DeliveryActs(
             ActEnvelope(store), RegistrationScope(scenario.policy, scenario.persons),
             services.revisions,
         )
         pipeline, _, _, background = _build_pipeline(
             runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY),
-            audit=audit, timeout_seconds=30.0)
+            record_store=record_store, timeout_seconds=30.0)
         await pipeline.run(_request(replace(_msg(ROOM), admitted_unit=UNIT), tag))
         await _drain(background)
         async with scenario.engine.connect() as conn:

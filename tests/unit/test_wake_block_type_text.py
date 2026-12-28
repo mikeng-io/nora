@@ -16,7 +16,6 @@ from nora.memory.domain.retrieval import RetrievalBounds, RetrievalResult
 from tests.unit.test_graph_row_render import GROUP, ITEM, NOW
 
 PHRASES = [
-    ("notes", "its handle in this list; real note id when id_kind is real"),
     ("what_you_can_read", "excludes messages from private conversations."),
 ]
 

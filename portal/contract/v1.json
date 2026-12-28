@@ -11178,7 +11178,7 @@
      "purpose": {
       "anyOf": [
        {
-        "maxLength": 200,
+        "maxLength": 500,
         "minLength": 1,
         "pattern": "^[^\\x00-\\x1f\\x7f]+$",
         "type": "string"

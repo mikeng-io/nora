@@ -15,7 +15,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.memory import wire
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.infra.recognition_world import FAMILY, FRIENDS, World
 from tests.infra.test_recognition_group_pictures import Rooms
 

@@ -14,14 +14,16 @@ from nora.domain.ports import RecordStore
 log = logging.getLogger("nora.ingest.quote_target")
 
 
-async def run(*, message: NormalizedMessage, audit: RecordStore, metrics: Any) -> NormalizedMessage:
+async def run(
+    *, message: NormalizedMessage, record_store: RecordStore, metrics: Any,
+) -> NormalizedMessage:
     quote = message.quote
     # Limit revision lookup to Signal because other platforms already quote the parent's own
     # timestamp.
     if message.platform != "signal" or quote is None or not quote.quoted_ts:
         return message
     try:
-        ts = await audit.quoted_ts_of(
+        ts = await record_store.quoted_ts_of(
             conversation_id=message.conversation_id, ts=quote.quoted_ts,
         )
     except Exception:

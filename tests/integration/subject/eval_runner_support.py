@@ -25,7 +25,7 @@ from nora.subject.eval_evidence import RunEvidence
 from nora.subject.obtain import SubjectSpec, default_policy
 from nora.subject.sandbox import eval_live_slot
 from nora.subject.sandbox_registration import RegisteredTemplates
-from nora.testing.causal_protocol import completion
+from nora.testing.chat_completions import completion
 
 ROOM = ("signal", "generated-room")
 CUT_MS = 1_760_000_000_000

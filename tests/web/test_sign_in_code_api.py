@@ -469,7 +469,7 @@ async def test_cookie_attributes_header_conflict_and_private_door_cookie_isolati
     # Private door ignores cookies completely.
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}),
-        audit=FakeRecordStore(),
+        record_store=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
     )
     priv_app = build_private_door(routes=private_routes(deps), metrics=Metrics(), token=OP_TOKEN)

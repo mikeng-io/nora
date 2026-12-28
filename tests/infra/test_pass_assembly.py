@@ -21,9 +21,9 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.models import PersonRef
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.memory import AnchorItem, CalledInput, ReviewInput, WakeInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler
@@ -33,7 +33,7 @@ from nora.obs.metrics import Metrics
 from nora.subject import sandbox_as_of
 from nora.testing import FakeAdapter, FakeAgentRunner, FakeRecordStore
 from nora.testing.context_blocks import compose_fixture
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader

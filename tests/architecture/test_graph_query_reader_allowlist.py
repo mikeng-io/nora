@@ -27,13 +27,7 @@ from tests.architecture.graph_reader_composed_guards import (
     node_fingerprint,
     room_kinds_split,
 )
-from tests.architecture.graph_reader_off_e6 import (
-    SPIKE_SCOPE_REVIEW,
-    is_off_e6,
-    off_path_trace,
-    prove_spike_scope_discovery,
-    reachable_from_e6,
-)
+from tests.architecture.graph_reader_off_e6 import is_off_e6, off_path_trace, reachable_from_e6
 from tests.architecture.graph_reader_scan import (
     Site,
     _fingerprint,
@@ -45,8 +39,10 @@ from tests.architecture.graph_reader_scan import (
 )
 from tests.architecture.graph_reader_sources import (
     GRAPH_SCHEMA,
+    RENAMED,
     _scan_revision,
     _scan_tree,
+    as_named_now,
     bootstrap_fallback,
     first_landing,
     is_ancestor,
@@ -62,7 +58,7 @@ from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
     require_blob_custody_boundary,
 )
-from tests.architecture.test_graph_reader_narrowing import only_leaves_rows_out
+from tests.architecture.test_graph_reader_narrowing import only_leaves_rows_out, reads_fewer_tables
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
@@ -126,7 +122,7 @@ _PROVENANCE_COLUMNS = {
     "rev_skill", "rev_config", "rev_identity", "rev_policy",
 }
 _NARROWED_PROJECTIONS = {
-    Site("nora.infra.sql.audit", "SqlRecordStore.stats", "08d00ade08e404c8b480"):
+    Site("nora.infra.sql.record_store", "SqlRecordStore.stats", "08d00ade08e404c8b480"):
         {"conversation_id", "is_nora"},
     Site("nora.infra.sql.act_item_planes", "executor_item_planes", "0eb41d02214f817ed50c"):
         _STRUCTURAL_READ_COLUMNS | _PROVENANCE_COLUMNS | {"executor"},
@@ -184,11 +180,7 @@ def _engine_site(site: Site) -> bool:
 def _resolve_commit(ref: str) -> str:
     return subprocess.run(  # noqa: S603 — Git receives a ref, not a shell command.
         ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
-        cwd=_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
+        cwd=_ROOT, check=True, capture_output=True, text=True, timeout=10,
     ).stdout.strip()
 
 
@@ -279,7 +271,9 @@ def _module_at(revision: str, module: str) -> str | None:
         ).stdout
 
     # CI fetches an old text when it is asked for: one that fails to arrive is not an absent file.
-    return git("show", f"{revision}:{path}") if git("ls-tree", revision, "--", path) else None
+    if git("ls-tree", revision, "--", path):
+        return git("show", f"{revision}:{path}")
+    return _module_at(revision, RENAMED[module]) if module in RENAMED else None
 
 
 def _metadata_structural(columns: frozenset[str], allowed: set[str] = _STRUCTURAL_COLUMNS) -> bool:
@@ -336,11 +330,7 @@ def _scanner_discoveries(current: str, prior: str, ref: str) -> Counter[Site]:
     def load(module: str) -> str | None:
         return _module_at(ref, module)
 
-    spike = Counter({site: row["count"] for site, row in rows.items()
-                     if row.get("scanner_discovery") == SPIKE_SCOPE_REVIEW and site not in old})
-    if spike:
-        prove_spike_scope_discovery(spike, load)
-    scope = spike | snapshot_launch_discoveries(rows, old, load)
+    scope = snapshot_launch_discoveries(rows, old, load)
     scope |= trial_cut_discoveries(rows, old, _current_module)
     scope |= backfill.reviewed_discoveries(rows, old, _current_module)
     scope |= computed_registration_writes(rows, old, _current_module)
@@ -374,7 +364,7 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
     pinned = _read_pins(raw)
     _require_equal(scanned, pinned)
     if ref := os.environ.get("NORA_GRAPH_QUERY_BASE_REF"):
-        base = _base_pins(ref)
+        base = as_named_now(_base_pins(ref))
         prior = _read_pins(base)
         replacements = _guarded_replacements(
             raw, base, guarded, lambda site, base_tree: _statement_dependencies(
@@ -421,9 +411,9 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
     open_sites = _read_pins(_OPEN.read_text())
     _require_equal(_read_pins(json.dumps(_open_entries(raw))), open_sites)
     if ref := os.environ.get("NORA_GRAPH_QUERY_BASE_REF"):
-        previous = _read_pins(_base_pins(ref, _OPEN))
-        _require_shrink(open_sites, (previous + _metadata_corrections(_base_pins(ref)))
-                        | _scanner_discoveries(raw, _base_pins(ref), ref))
+        previous, base = (as_named_now(_base_pins(ref, path)) for path in (_OPEN, _PINS))
+        _require_shrink(open_sites, (_read_pins(previous) + _metadata_corrections(base))
+                        | _scanner_discoveries(raw, base, ref))
 
 
 def test_no_e6_reader_is_open():
@@ -510,6 +500,10 @@ def _guarded_replacements(
             assert not reachable_from_e6(before[old]) and not reachable_from_e6(after[new])
             reason = after[new].get("replacement_reason")
             assert isinstance(reason, str) and reason.strip() and "\n" not in reason
+            replaced[new] = count
+            removed[old] -= count
+            continue
+        if reads_fewer_tables(old, new, (old_tables, new_tables), (before[old], after[new])):
             replaced[new] = count
             removed[old] -= count
             continue

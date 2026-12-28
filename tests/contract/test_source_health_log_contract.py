@@ -1,10 +1,7 @@
-"""Shared contract for the source health log.
+"""The source health log, in Postgres and in memory.
 
-`nora.infra.sql.source_health.SqlSourceHealthLog` over real Postgres and
-`nora.testing.stimuli.InMemorySourceHealthLog`. The property: a row is
-appended with what it was told, and a write that fails answers False rather
-than raising (health is recorded beside the work it describes and must never
-stop it).
+A row is appended as it was told, and a write that fails answers False: health is recorded
+beside the work and never stops it.
 """
 
 from __future__ import annotations
@@ -18,7 +15,7 @@ import sqlalchemy as sa
 from nora.domain.ports import HealthTransition
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.source_health import SqlSourceHealthLog
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 
 NOW = 1_790_000_000_000
 

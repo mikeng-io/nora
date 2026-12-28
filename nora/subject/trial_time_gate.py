@@ -15,27 +15,14 @@ from nora.subject.eval_evidence import EvidenceError
 
 # Future dates in these fields were already knowable at the time of writing.
 _FUTURE_DATES = {
-    "artifacts": {"expires_at"},  # Published expiry.
     "bridge_work": {"due_at", "leased_until"},  # Scheduled work and lease expiry.
     "claim": {"window_end"},  # End of the claim's evidence window.
-    "cognition_self_wake": {"at_ms"},  # Scheduled wake.
     "computer_tasks": {"deadline_at"},  # Requested task deadline.
-    "event_revision": {"when", "end"},  # Scheduled event.
-    "events": {"when", "end"},  # Scheduled event.
-    "extraction": {"due_at"},  # Retry schedule.
     "fetched_pages": {"expires_at"},  # Cache expiry.
     "graph_stimulus": {"eligible_at"},  # Eligibility schedule.
     "intention": {"deadline", "review_time"},  # Planned deadline and review.
-    "legacy_memory_work_item": {"due_at"},  # Work schedule.
-    "lesson_revision": {"relearn_after"},  # Scheduled reconsideration.
-    "note": {"revisit_at"},  # Scheduled revisit.
     "otp_challenge": {"expires_at"},  # Issued expiry.
-    "profile_line": {"valid_until", "prediction_window_end"},  # Declared validity.
-    "reminders": {"due_at", "due_tick", "recurrence_until", "series_anchor_at"},  # Schedule.
     "social_item": {"expires_at"},  # Platform expiry.
-    "standing_commitment": {"due_at"},  # Agreed deadline.
-    "standing_commitment_revision": {"due_at"},  # Agreed deadline.
-    "stimulus": {"due_ms", "due_tick"},  # Scheduled stimulus.
 }
 # These clocks date current privacy authority or derived machinery whose
 # membership/content is tied to the rewound sources in sandbox_trial.
@@ -43,13 +30,11 @@ _MAINTENANCE_CLOCKS = {
     "graph_aggregate_revocation": {"revoked_at"},  # Current deny overlay.
     "graph_replay_ready_state": {"as_of"},  # Projection build time.
     "graph_search": {"embedded_at"},  # Adopted vector for identical source text.
-    "stimulus_pending": {"recorded_at"},  # Rebuilt from trimmed wakes and stimuli.
 }
 # Declared validity can extend beyond a recorded assertion in these stores.
 _VALIDITY = (
     ITEM_SOURCES.keys() | AGGREGATE_FAMILIES.keys()
-    | {"claim", "edge", "entity", "intention", "graph_search", "fact", "legacy_relation",
-       "profile_line"}
+    | {"claim", "edge", "entity", "intention", "graph_search"}
 )
 _CLOCKLESS = {
     "alembic_version",  # Migration bookkeeping.
@@ -62,12 +47,14 @@ _CLOCKLESS = {
     "resource", "unit", "space", "room", "platform_address", "tool_permit",
     "resource_tree",  # A view of three of them.
     "first_account_door",  # A view of the operation journal, for the bridges alone.
-    "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
-    "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
+    "managed_link_request",  # Existence from row history.
+    "bridge_event_alias",  # Excluded from the snapshot.
     "connection", "credential", "host_connection",  # Likewise: a sandbox connects nothing.
+    "audit_log_target", "audit_log_count", "audit_log_usage",  # Likewise, with their entry.
 }
 # Numeric durations and counters whose names resemble epoch milliseconds.
 _NOT_CLOCKS = {
+    ("audit_log", "duration_ms"),
     ("model_call", "duration_ms"),
     ("presence_occupancy", "dwell_ms"),
     ("presence_place_rhythm", "duration_median_ms"),
@@ -84,11 +71,7 @@ _TEXT_CLOCKS = {
 # Other observed clocks may change in place, so they can only force a revert.
 _CREATION_CLOCKS = {
     "pending_pass_stimulus": {"eligible_at"},
-    "extraction_attempt": {"started_at"},
-    "extraction_claim": {"built_at"},
-    "extraction_queue": {"queued_at"},
     "graph_stimulus_claim": {"claimed"},
-    "legacy_graph_arrival": {"queued_at"},
     "media_objects": {"created_at_ms"},
     "message_delete": {"ts", "created_at"},
     "message_reaction": {"ts", "created_at"},
@@ -98,10 +81,6 @@ _CREATION_CLOCKS = {
     "presence_fixes": {"ts", "recorded_at"},
     "registry": {"registered_at"},
     "row_history": {"recorded_at"},
-    "standing_commitment": {"made_at"},
-    "standing_decision": {"opened_at"},
-    "standing_thread": {"opened_at"},
-    "version_announcements": {"announced_at"},
 }
 # The source writers date these observations or derived versions when recorded.
 # Use that clock as birth evidence only when earlier birth history is missing.

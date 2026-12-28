@@ -12,7 +12,6 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
-from nora.infra.sql.audit import _latest_edit
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -23,6 +22,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
+from nora.infra.sql.record_store import _latest_edit
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES, METADATA
 from nora.memory.adapters.query_engine_clock import clock_search, join_held_episode
 from nora.memory.adapters.query_engine_diagnostics import statement_failure

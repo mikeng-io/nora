@@ -15,7 +15,6 @@ from nora.config import ConfigError, load
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.social_stream import ItemCounts, SocialItem
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -30,6 +29,7 @@ from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     FETCHED_PAGES,
@@ -85,7 +85,6 @@ def test_retention_rejects_a_source_without_a_configurable_horizon(example_confi
 
 
 async def test_protected_item_sources_match_postgres_delete_guards(engine):
-    # The named message trigger updates extraction state and returns OLD on delete.
     async with engine.connect() as conn:
         trigger_tables = set(await conn.scalars(sa.text("""
             SELECT c.relname
@@ -95,8 +94,6 @@ async def test_protected_item_sources_match_postgres_delete_guards(engine):
              WHERE ns.nspname = current_schema()
                AND NOT t.tgisinternal AND t.tgenabled <> 'D'
                AND (t.tgtype & 2) <> 0 AND (t.tgtype & 8) <> 0
-               AND NOT (c.relname = 'messages' AND t.tgname = 'extraction_changed'
-                        AND t.tgfoid = 'extraction_source_changed()'::regprocedure)
         """)))
         item_references = (await conn.execute(sa.text("""
             SELECT parent.relname, child.relname

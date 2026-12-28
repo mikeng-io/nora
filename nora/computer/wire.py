@@ -595,7 +595,7 @@ class DispatchWiring:
 
 
 def dispatch(
-    allowlist: Any, audit: Any, compute_backends: Any, computer_queue_runner: Any,
+    allowlist: Any, record_store: Any, compute_backends: Any, computer_queue_runner: Any,
     computer_scope_for: Any, computer_task_backend: Any, metrics: Any,
     persons: Any, registry: Any, rosters: Any, tool_registry: Any,
     access: Any = None,
@@ -608,7 +608,7 @@ def dispatch(
 
         _computer_dispatch = ComputerToolDispatch(
             registry=tool_registry,
-            store=audit,
+            store=record_store,
             persons=persons,
             metrics=metrics,
             rosters=rosters,

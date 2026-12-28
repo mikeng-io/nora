@@ -30,7 +30,7 @@ class SharedWiring:
 
 
 def build_shared(
-    access: Any, allowlist: Any, audit: Any, background: Any, cfg: Any,
+    access: Any, allowlist: Any, record_store: Any, background: Any, cfg: Any,
     clock: Any, as_of: Any, computer_context: Any, documents_context: Any,
     engine: Any, media_join: Any,
     metrics: Any,
@@ -47,7 +47,7 @@ def build_shared(
     assembler = build_assembler(
         cfg,
         access=access,
-        audit=audit,
+        record_store=record_store,
         persons=persons,
         metrics=metrics,
         clock=clock,
@@ -96,13 +96,13 @@ class IngestWiring:
 
 
 def build_ingest(
-    _spawn: Any, access: Any, allowlist: Any, audit: Any, blobs: Any,
+    _spawn: Any, access: Any, allowlist: Any, record_store: Any, blobs: Any,
     cfg: Any, comprehension: Any, media_objects: Any, media_sources: Any,
     metrics: Any, policy: Any,
     sticker_reader: Any, transcriber: Any, link_step: Any = None,
 ) -> IngestWiring:
     ingest = IngestPipeline(
-        audit=audit,
+        record_store=record_store,
         policy=policy,
         allowlist=allowlist,
         access=access,
@@ -146,7 +146,7 @@ class EngagementWiring:
 
 
 def build_engagement(
-    access: Any, allowlist: Any, assembler: Any, audit: Any, background: Any,
+    access: Any, allowlist: Any, assembler: Any, record_store: Any, background: Any,
     cfg: Any, clock: Any, debounce: Any,
     decision_log: Any, doctrine_store: Any, limits: Any, llm_state: Any,
     metrics: Any, persons: Any, preview_source: Any,
@@ -162,7 +162,7 @@ def build_engagement(
         # platform it arrived from, and `registry.adapters` is exactly the set
         # of platforms this process can both hear and speak on.
         adapters=dict(registry.adapters),
-        audit=audit,
+        record_store=record_store,
         persons=persons,
         doctrine_store=doctrine_store,
         context_assembler=assembler, graph=graph,

@@ -7,9 +7,9 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM_SUPPORT, MEDIA_ITEM, REGISTRY
 from nora.infra.sql.media_items import write_media_items
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 from nora.memory.domain.retrieval import RetrievedSupport
 from nora.memory.wire import claim_support, memory_intake

@@ -1,7 +1,7 @@
 """The entry-point port: where a case's input enters Nora.
 
-The canonical entries are the live front doors a case may select: `tag`,
-`public_summons` and the live-clock `autonomous_journey`.
+The canonical entries are the live front doors a case may select: `tag` and
+`public_summons`.
 They share one lifecycle (obtain → know → deliver → read) and one `Outcome`,
 so a case drives the deployed object rather than a second assembly of it.
 """
@@ -22,7 +22,6 @@ from nora.subject import (
     watch,
 )
 
-from .autonomous_journey import autonomous_journey
 from .domain import Case, Outcome
 
 
@@ -132,17 +131,10 @@ class EntryPoint:
 
     public_audience: bool = False
 
-    #: The `App`'s own live-clock scheduling loop drives this entry — real
-    #: ingress, admission, the deployment's timers, cognition, fire — never
-    #: a `snapshot:` instant and never a forced wake.
-    live_clock: bool = False
-
 
 #: The port's implementations, by the name a case selects. A new suite over an
 #: existing entry point adds NOTHING here; a test pins that.
 ENTRY_POINTS = {
     "public_summons": EntryPoint(drive=public_summons, public_audience=True),
     "tag": EntryPoint(drive=tag, delivers_input=True, drives_a_turn=True),
-    # Live-clock cases declare their own services and overrides.
-    "autonomous_journey": EntryPoint(drive=autonomous_journey, live_clock=True),
 }

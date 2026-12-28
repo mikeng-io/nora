@@ -1,7 +1,7 @@
 """An edit and tagging everyone: only an edit that newly adds the tag opens a turn.
 
 Drives the real `IngestPipeline` over `FakeRecordStore`, the way `test_ingest_edit_path` does;
-the store's own half (what `find_edited` reads back) is in `test_audit_store_tags_contract`.
+the store's own half (what `find_edited` reads back) is in `test_record_store_tags_contract`.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def _edit(body: str, *, ts: int = 5, everyone: bool = False,
 
 def _pipeline(store: FakeRecordStore, metrics: Metrics | None = None) -> IngestPipeline:
     return IngestPipeline(
-        audit=store,
+        record_store=store,
         access=IdentityAccess.for_files(persons=_persons(), policy=permissive_policy()),
         policy=CompositePolicy((MentionPolicy(frozenset({NORA})),)),
         allowlist=permissive_policy(),

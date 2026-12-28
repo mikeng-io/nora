@@ -8,7 +8,7 @@ from sqlalchemy.engine import make_url
 
 from nora.access import IdentityAccess
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
-from nora.infra.sql.migrations_runner import alembic_config, run_migrations
+from nora.infra.sql.migrations_runner import alembic_config
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.claim_parts import ClaimParts
@@ -147,9 +147,8 @@ async def test_the_reviser_fills_only_what_is_missing_once_and_changes_nothing_e
     assert await store.fill(UNIT, {"fact": late, "unsure": late}) == 0
 
 
-def test_a_stored_claim_stays_and_has_no_parts_yet(clean_pg_url: str) -> None:
-    run_migrations(clean_pg_url)
-    engine = sa.create_engine(make_url(clean_pg_url).set(drivername="postgresql+psycopg"))
+def test_a_stored_claim_stays_and_has_no_parts_yet(before_the_drop_url: str) -> None:
+    engine = sa.create_engine(make_url(before_the_drop_url).set(drivername="postgresql+psycopg"))
     parts = sa.text("SELECT id, title FROM claim")
     try:
         with engine.begin() as conn:
@@ -159,8 +158,8 @@ def test_a_stored_claim_stays_and_has_no_parts_yet(clean_pg_url: str) -> None:
                 "INSERT INTO claim (id, unit, kind, basis, reasoning, confidence, exposure, "
                 "writer, state, part, content, title) VALUES ('c', 'u', 'claim', "
                 "'inferred', 'told', 'high', 'external', 'fixture', 'live', 'fact', '\"x\"', 'n')"))
-        command.downgrade(alembic_config(clean_pg_url), "0214_answers_kept_by_a_restore")
-        command.upgrade(alembic_config(clean_pg_url), "0215_claim_parts")
+        command.downgrade(alembic_config(before_the_drop_url), "0214_answers_kept_by_a_restore")
+        command.upgrade(alembic_config(before_the_drop_url), "0215_claim_parts")
         with engine.connect() as conn:
             assert conn.execute(parts).all() == [("c", None)]
     finally:

@@ -107,13 +107,14 @@ async def saved(clean_pg_url, pg_template):
 
 
 def _prefix(name: str, item: int):
-    window = Window(until_ms=_UNTIL_MS, item=item)
+    window = Window(until_ms=_UNTIL_MS, item=item, recorded_deliveries=())
     return case((Stimulus("prefix", window=window, capture={"fact_ref": "claim"},
                           checkpoint=name),), (), name="generated-prefix")
 
 
 def _follower(name: str, anchor_ms: int = _UNTIL_MS):
-    window = Stimulus("after", window=Window(duration=timedelta(minutes=5)))
+    window = Stimulus("after", window=Window(
+        duration=timedelta(minutes=5), recorded_deliveries=()))
     return replace(case((window,), (), name="generated-after"), from_checkpoint=name,
                    anchor=Anchor(ROOM[0], ROOM[1], anchor_ms))
 
@@ -248,7 +249,8 @@ async def test_window_without_wakes_or_turns_measures_neither_graph_success_nor_
 ):
     saved_name, item = saved
     runner = _runner(clean_pg_url, saved_name, _CognitionModel(), tmp_path, "generated-build")
-    short = case((Stimulus("quiet", window=Window(until_ms=CUT_MS + 61_000)),), (
+    quiet = Window(until_ms=CUT_MS + 61_000, recorded_deliveries=())
+    short = case((Stimulus("quiet", window=quiet),), (
         check("quiet", "graph", intentions={"cites_items": [item], "states": ["open"]}),
         check("quiet", "graph", no_open_intentions={"cites_items": [item]}),
     ))
@@ -331,7 +333,9 @@ async def test_plan_refuses_before_first_poll_and_accepts_at_the_tick(
         scenario = {
             "id": "generated_wake", "version": 1,
             "anchor": {"platform": ROOM[0], "conversation_id": ROOM[1], "before_ms": CUT_MS},
-            "stimuli": [{"id": "observe", "window": {"until_ms": until}}], "expect": [],
+            "stimuli": [{"id": "observe",
+                         "window": {"until_ms": until, "recorded_deliveries": []}}],
+            "expect": [],
         }
         (inputs.corpora / "generated.yaml").write_text(yaml.safe_dump({
             "schema_version": 1, "corpus": "reflection", "defaults": {"k": 1, "bind": "pass^k"},
@@ -458,7 +462,7 @@ async def test_overrun_is_an_evidence_error_before_the_called_turn(
     until = CUT_MS + 30_000
     source = await _source_message(clean_pg_url, stamp=CUT_MS + 60_000)
     item = case((
-        Stimulus("window", window=Window(until_ms=until)),
+        Stimulus("window", window=Window(until_ms=until, recorded_deliveries=())),
         Stimulus("ask", message=Replay(source)),
     ), (check("ask", "outcome", **{"is": "delivered"}),))
 
@@ -497,7 +501,8 @@ async def test_stale_replay_source_refuses_the_plan_before_smoke(
 ):
     monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", clean_pg_url)
     follower = declared_case("dependent")
-    follower.update(from_checkpoint=name, stimuli=[{"id": "win", "window": {"duration": "5m"}}],
+    follower.update(from_checkpoint=name, stimuli=[{
+        "id": "win", "window": {"duration": "5m", "recorded_deliveries": []}}],
                     expect=[])
     inputs = inputs_for(declared_case("first", smoke=True), follower)
     await _approve_plan(inputs, clean_pg_url)

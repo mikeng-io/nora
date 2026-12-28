@@ -20,10 +20,10 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.media_join import JoinPath, MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, MEDIA_ITEM
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_retention import tombstone_items
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_WEIGHED, MESSAGES
 from nora.media.adapters.room_pictures import SqlRoomPictures
 from nora.media.app.face_look import IN_A_ROW
@@ -35,7 +35,7 @@ from nora.people import AuthorityService
 from nora.policy import Policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
 

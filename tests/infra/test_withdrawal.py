@@ -12,9 +12,9 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import as_of
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 
 pytestmark = pytest.mark.asyncio

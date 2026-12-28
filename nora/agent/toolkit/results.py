@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import itertools
 import logging
-from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime
+from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Literal, Protocol
 
 from nora.agent.toolkit.media import _MEDIA_READ
 from nora.agent.toolkit.transcript import _strip_media_markers
-from nora.domain.memo import MemoRevision
 from nora.domain.ports import OutboundQuote
 from nora.domain.time_text import read_time
 from nora.memory import ACTED_INSTEAD, STOPPED
@@ -165,27 +163,6 @@ def _with_note(out: Mapping[str, object], notes: Mapping[str, str]) -> dict:
         "note": notes[status],
         **{k: v for k, v in out.items() if k != "status"},
     }
-
-
-SUPERSEDED_SHOWN = 5
-
-
-def _superseded(chain: Sequence[MemoRevision]) -> list[str]:
-    """A memo's `## Superseded`, rendered by CODE from its revision chain"""
-    lines: list[str] = []
-    for newer, older in itertools.pairwise(chain):
-        kept: list[str] = []
-        inside = False
-        for line in older.body.splitlines():
-            if line.startswith("## "):
-                inside = line[3:].strip() == "Kept"
-            elif inside and line.startswith("- "):
-                kept.append(line[2:].strip())
-        day = datetime.fromtimestamp(newer.written_at / 1000, tz=UTC).date().isoformat()
-        lines.append(f"{older.title}: {' / '.join(kept)} (until {day})")
-        if len(lines) == SUPERSEDED_SHOWN:
-            break
-    return lines
 
 
 def _audit_safe(value: Any) -> Any:

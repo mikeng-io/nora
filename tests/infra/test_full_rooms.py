@@ -16,7 +16,6 @@ from nora.agent.delivery_acts import DeliveryActs
 from nora.domain.lineage import PLATFORMS, room_key
 from nora.domain.models import NormalizedMessage
 from nora.domain.tool_call_log import ToolCallLogEntry
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
@@ -27,6 +26,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import followed_room_hub, pointer_id, room_hub_ref
 from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
 from nora.infra.sql.migrations_runner import sync_url_for
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.tool_call_log import SqlToolCallLogStore
 from nora.memory import act_pass, active_act_authority, settle_pass
@@ -63,7 +63,6 @@ async def _bare_rooms(engine) -> dict[str, list[str]]:
         columns = (await conn.execute(sa.text("""
             SELECT table_name, column_name FROM information_schema.columns
             WHERE table_schema = 'public' AND column_name IN ('origin_room', 'room')
-              AND table_name NOT LIKE 'legacy\\_%' AND table_name <> 'memory_node'
         """))).all()
         found: dict[str, list[str]] = {}
         for table, column in columns:

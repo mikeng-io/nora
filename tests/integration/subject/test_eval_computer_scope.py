@@ -137,7 +137,7 @@ async def _write(subject, kind):
         platform=platform, conversation_id=room_id, roster_source=None,
         persons=deps.persons, access=deps.access, tagger=MILES)
     specs = deps.engagement._tool_registry.specs(
-        store=deps.audit, conversation_id=room_id, conversation_type=kind,
+        store=deps.record_store, conversation_id=room_id, conversation_type=kind,
         persons=deps.persons, deliverer=None, metrics=deps.metrics, room=room)
     tool = next(tool for tool in specs if tool.name == "computer_write")
     return await tool.call(**FILE_ARGS)

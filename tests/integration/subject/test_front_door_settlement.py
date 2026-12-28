@@ -1,25 +1,18 @@
 """Owner-bound settlement for the live front door."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
 
-from evals.rebuilt.journey_wakes import _await_wake
-from nora.infra.sql.cognitive_graph_schema import (
-    GRAPH_STIMULUS,
-    GRAPH_STIMULUS_CLAIM,
-    REGISTRY,
-)
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     BRIDGE_WORK,
-    MESSAGES,
 )
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.journey import JourneyDriver, envelope
+from nora.subject.journey import JourneyDriver
 
 pytestmark = pytest.mark.integration
 
@@ -117,58 +110,3 @@ async def test_declined_engagement_is_typed_non_delivery_without_turn_work(clean
         await driver.engine.dispose()
 
 
-async def test_a_restored_same_body_closure_does_not_close_the_expected_graph_claim(
-        clean_pg_url):
-    """Wake closure binds the input's platform message identity, never body text."""
-    driver = _driver(clean_pg_url)
-    at = datetime(2020, 1, 1, tzinfo=UTC)
-    try:
-        async with driver.engine.begin() as conn:
-            for graph_id in ("restored-message", "expected-message"):
-                await conn.execute(sa.insert(REGISTRY).values(
-                    id=graph_id, unit="generated-unit", kind="item"))
-                await conn.execute(sa.insert(GRAPH_STIMULUS).values(
-                    unit="generated-unit", kind="new_item", graph_id=graph_id,
-                    eligible_at=at, source="generated", room="signal:g1",
-                    occurrence=""))
-            for graph_id, message_ref in (
-                    ("restored-message", "restored-ref"),
-                    ("expected-message", "1000")):
-                await conn.execute(sa.insert(MESSAGES).values(
-                    platform="signal", conversation_id="g1",
-                    conversation_type="group", sender_id="miles",
-                    sender_name="Miles", ts=1000, body="same body",
-                    platform_message_id=message_ref, graph_id=graph_id,
-                    unit="generated-unit"))
-            await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
-                unit="generated-unit", kind="new_item",
-                graph_id="restored-message", occurrence="", claimant="wake",
-                pass_id="wake:" + "restored", state="closed", claimed=at,
-                settled=at + timedelta(seconds=1)))
-
-        driver.opening_wakes = {("generated-unit", "wake:restored")}
-        pending = [{
-            "event": {"platform": "signal", "conversation_id": "g1"},
-            "incoming": envelope(SimpleNamespace(_account_key="acct"), "g1", 1000,
-                                 body="same body"),
-            "at_ms": 1000,
-        }]
-        async def wait(seconds):
-            return await _await_wake(
-                driver, engine=driver.engine, scope=driver.subject, pending=pending,
-                seen_wakes=set(driver.opening_wakes), wanted=1, seconds=seconds)
-
-        with pytest.raises(TimeoutError):
-            await wait(.2)
-        assert "wake" not in pending[0]
-
-        async with driver.engine.begin() as conn:
-            await conn.execute(sa.insert(GRAPH_STIMULUS_CLAIM).values(
-                unit="generated-unit", kind="new_item",
-                graph_id="expected-message", occurrence="", claimant="wake",
-                pass_id="wake:" + "expected", state="closed", claimed=at,
-                settled=at + timedelta(seconds=2)))
-        assert await wait(1) == ("generated-unit", "wake:expected")
-        assert pending[0]["wake"]["id"] == pending[0]["pass_id"] == "wake:expected"
-    finally:
-        await driver.engine.dispose()

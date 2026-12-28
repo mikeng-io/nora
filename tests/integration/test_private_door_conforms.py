@@ -125,8 +125,8 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
                 voice_events=controller_events(
                     None, hub,
                     records=tmp_path / "voice-events.sqlite", source="nora"),
-                registry=AdapterRegistry(adapters={}, identities={}), audit=FakeRecordStore(),
-                doctrine_store=None, bridge_runtime=SimpleNamespace(
+                registry=AdapterRegistry(adapters={}, identities={}),
+                record_store=FakeRecordStore(), doctrine_store=None, bridge_runtime=SimpleNamespace(
                     store=store, set_aside=_none_set_aside, inspect_queues=_not_inspected))
             server = await aiohttp_server(build_private_door(
                 routes=private_routes(deps), operations=private_operations(deps),

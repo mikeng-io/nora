@@ -1,4 +1,4 @@
-"""Check all owners before deleting bytes because distinct messages, stories and audit rows can
+"""Check all owners before deleting bytes because distinct messages, stories and message rows can
 share one content hash.
 """
 
@@ -66,9 +66,6 @@ _TRACE = "a log of what a turn or session was shown; nothing reads bytes through
 #: Columns that look like a key, or are JSON that could hold one under
 #: another name, and name no blob that must stay, and why.
 NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
-    ("reminders", "payload"): (
-        "the old memory's reminders fire no more; what an intention rests on holds its own files"
-    ),
     ("music_lists", "state"): "songs and places on a list by id; music_sounds names the bytes",
     ("face_reference", "picture_sha256"): "learned numbers outlive the picture they came from",
     ("face_reference", "quality"): "how clear the face was, in numbers",
@@ -97,15 +94,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("bridge_action", "platform_refs"): (
         "confirmed native action result identifiers, never attachment addresses"
     ),
-    ("notebook_entry_revision", "content"): (
-        "entry prose and evidence keys; source rows own blob custody"
-    ),
-    ("event_revision", "citations"): (
-        "per-field evidence keys an event rests on; source rows own blob custody"
-    ),
-    ("comprehend_result", "payload"): _TRACE,
-    ("comprehend_web_page", "tool_call"): "web_fetch URL arguments and call id; no blob custody",
-    ("legacy_entity", "attributes"): "semantic attributes; evidence source stores own blob custody",
     ("claim", "content"): (
         "claim slots and citation refs; evidence source rows own blob custody"
     ),
@@ -150,14 +138,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("intention", "holds_while"): "condition form and operands, never blob custody",
     ("intention", "lineage"): _LINEAGE,
     ("intention", "trigger"): "one delivery condition form, never blob custody",
-    ("extraction", "snapshot"): "frozen source text; message rows own blob custody",
-    ("extraction_claim", "content"): "statement slots and source ids, never blob custody",
-    ("extraction_attempt", "dropped_claims"): "reason/count JSON only, never claim text",
-    ("profile_line", "content"): "prose Character slots, never blob custody",
-    ("profile_line", "strength"): "code-computed occasion roots and timestamps, never blob custody",
-    ("profile_line", "fact_value"): (
-        "typed identity labels, dates, lists and person references; never blob custody"
-    ),
     ("revision_blob", "sha256"): "the hash of a text body stored in the row itself",
     ("document_revision", "sha256"): "the hash of the revision's own text",
     ("document_revision", "spec"): "a document's layout; its pictures are `media`",
@@ -170,8 +150,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("graph_deed", "intention_id"): "graph reference to the served intention",
     ("graph_deed", "handoff_note_id"): "graph reference to the pass handoff note",
     ("graph_exchange", "lineage"): _LINEAGE,
-    ("memory_node", "sha256"): "the index, derived from the rows above and rebuilt from them",
-    ("memory_node", "lineage"): _LINEAGE,
     ("blob_tombstone", "sha256"): "bytes already deleted",
     ("media_objects", "provenance"): (
         "a row's birth record; reference images a generation named are not "
@@ -186,7 +164,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
         "for those bytes by design, and the tombstone says so"
     ),
     ("row_history", "row_key"): "a history row's key, never a blob",
-    ("stimulus", "ref"): "a stimulus's source row (`social_read:<read id>`), never a blob",
     ("platform_observation", "payload"): (
         "typed variant bodies — emoji/vote refs, room fields, member and pin "
         "refs, and artifact source metadata (a contact's name/org, a link "
@@ -233,11 +210,6 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("tag_trace", "bound_rooms"): "room origins, never blob custody",
     ("tag_trace", "requirements"): "lineage and location subjects, never blob custody",
     ("tag_trace", "sent_message_ids"): "Record row ids, never blob custody",
-    ("cognition_session", "situation"): _TRACE,
-    ("cognition_session", "agenda"): _TRACE,
-    ("cognition_session", "skill_versions"): "the versions of the skills a session loaded",
-    ("cognition_self_wake", "subject_rows"): _TRACE,
-    ("cognition_wake", "detail"): "why a wake fired or was braked",
     ("compute_jobs", "result_document_ids"): "documents a job wrote, by id",
     ("compute_jobs", "checkpoint"): "the compute backend's own resume state",
     # Task and tab rows point to VM state. Audit outputs and exports own retained bytes.
@@ -254,26 +226,16 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("computer_sessions", "stopped_at_detail"): "why a computer session stopped",
     ("doctrine_revision", "files"): "doctrine file paths to their `revision_blob` hashes",
     ("assess_report", "results"): "an assessment's scores",
-    ("event_revision", "field_meta"): "who set each typed field of an event",
-    ("events", "field_meta"): "who set each typed field of an event",
     ("presence_corridors", "sequence"): "places in order",
     ("presence_trips", "sequence"): "places in order",
     ("rollup_build", "detail"): "a build's counts",
     ("rollup_daybook", "stays"): "a day's stays",
     ("rollup_daybook", "rooms"): "a day's rooms",
     ("rollup_fold_state", "open_stay"): "a stay still open",
-    ("room_exchange", "examples"): "quoted exchanges, text only",
-    ("room_lexeme", "examples"): "quoted usages, text only",
-    ("note", "object_refs"): "typed source scope and opaque object handles, never byte custody",
-    ("standing", "working_set"): "a position's working notes, text only",
-    ("standing_revision", "working_set"): "a position's working notes, text only",
-    ("standing_thread", "spans"): "room, message ids and timestamps, never blob custody",
-    ("standing_thread_revision", "spans"): "room, message ids and timestamps, never blob custody",
     **{
         (table, "lineage"): _LINEAGE
         for table in (
-            "culture_revision", "event_revision", "events", "note", "note_revision",
-            "notebook_entry_revision", "fetched_pages", "message_delete", "message_edit",
+            "fetched_pages", "message_delete", "message_edit",
             "message_reaction", "messages", "platform_object_state", "platform_observation",
             "presence_places", "social_item", "social_item_count",
             "social_item_state", "social_poll",
@@ -281,10 +243,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
             "presence_corridors", "presence_derived_places", "presence_occupancy",
             "presence_place_rhythm", "presence_stays", "presence_trips",
             "rollup_colocation", "rollup_daybook", "rollup_outing", "rollup_response",
-            "rollup_tie", "standing", "standing_revision",
-            "standing_decision", "standing_decision_revision",
-            "standing_commitment", "standing_commitment_revision",
-            "standing_thread", "standing_thread_revision",
+            "rollup_tie",
         )
     },
     **{

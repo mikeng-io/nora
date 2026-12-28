@@ -14,7 +14,7 @@ from aiohttp import web
 from evals.case import load_corpus
 from evals.outcome import ERROR, PASS
 from evals.projection import SEED_WRITTEN
-from nora.testing.causal_protocol import completion
+from nora.testing.chat_completions import completion
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     IDENTITY,

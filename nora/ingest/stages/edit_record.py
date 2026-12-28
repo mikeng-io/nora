@@ -21,7 +21,7 @@ EditRecordOutcome = Literal[
 
 
 async def run(
-    *, message: NormalizedMessage, original: EditedMessage, audit: RecordStore,
+    *, message: NormalizedMessage, original: EditedMessage, record_store: RecordStore,
     metrics: Any, tx_hook: Any = None, answered_as: NormalizedMessage | None = None,
     decision: Any = None,
 ) -> EditRecordOutcome:
@@ -52,7 +52,7 @@ async def run(
             })
     )
     try:
-        await audit.append_edit(message_id=original.id, message=message, tx_hook=inner)
+        await record_store.append_edit(message_id=original.id, message=message, tx_hook=inner)
     except Exception as exc:  # noqa: BLE001 — its text can name the sender
         log.error("edit append failed: %s", type(exc).__name__)
         metrics.inc("nora_errors_total", stage="edit_record", platform=message.platform)

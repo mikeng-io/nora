@@ -2,7 +2,7 @@
 
 Protocol rehearsal keeps behavior UNMEASURED, even through a declared gateway; behavioral
 evaluation needs the declared claim and a gateway. Every surface (the SDK draw, the retained
-corpus JSON, the rollup, the CLI line) reads this module; the journey adapter reads `for_world`."""
+corpus JSON, the rollup, the CLI line) reads this module."""
 
 from __future__ import annotations
 
@@ -50,13 +50,8 @@ class Measurement:
             evidence.metadata["measurement"] = self.mode
 
     def per_draw(self, *, error: Any, judged: Any) -> str:
-        """`NORA_BEHAVIOR` on one draw's `environment_state`.
-
-        Protocol draws never claim behavior. A behavioral draw claims what
-        its own path retained — the journey's verdict — `ERROR` when the
-        draw errored, and `UNMEASURED` when nothing was retained (an
-        unestablished draw, never a pass).
-        """
+        """`NORA_BEHAVIOR` on one draw's `environment_state`: a protocol draw never claims behavior,
+        and a behavioral one that retained nothing is no pass."""
         if not self.behavioral:
             return UNMEASURED
         if error:
@@ -98,10 +93,3 @@ def for_measure(value: str) -> Measurement:
     if value == "protocol":
         return PROTOCOL
     raise ValueError(f"unknown measurement {value!r}; declare one of {MEASURES}")
-
-
-def for_world(world: Any, measurement: Measurement = PROTOCOL) -> Measurement:
-    """Validate the declared claim against the world without inferring it."""
-    if measurement.behavioral and getattr(world, "model_gateway", None) is None:
-        raise ValueError("a behavioral measurement cannot promote a generated world")
-    return measurement

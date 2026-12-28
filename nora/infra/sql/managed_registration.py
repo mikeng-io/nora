@@ -34,8 +34,7 @@ from nora.infra.sql.schema_managed import (
 
 _OwnerRow = Row[Any, Any, Any]
 
-# PostgreSQL SQLSTATE 23505, unique_violation — matched EXACTLY, the same
-# rule `nora.infra.sql.reminders` applies: a CHECK violation is also an
+# PostgreSQL SQLSTATE 23505, unique_violation — matched exactly: a CHECK violation is also an
 # IntegrityError and must not be misread as a duplicate.
 _PG_UNIQUE_VIOLATION = "23505"
 

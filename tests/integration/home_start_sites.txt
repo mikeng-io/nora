@@ -3,6 +3,7 @@ __main__.py: add_list_prices if deps.usage is not None and (not self.driven)
 __main__.py: beside.run if deps.social_poller is not None and (not self.driven) for each of (deps.social_perception, deps.recognition_loop) if beside is not None
 __main__.py: bridge.inspect_forever unless bridge is None
 __main__.py: bridge.run unless bridge is None
+__main__.py: deps.audit_log.give_signs if deps.audit_log is not None and (not self.driven)
 __main__.py: deps.computer_lifecycle.start if deps.computer_lifecycle is not None
 __main__.py: deps.drafts.send_forever if deps.drafts is not None and (not self.driven)
 __main__.py: deps.graph_observe.run if deps.graph_observe is not None and (not self.driven)
@@ -27,7 +28,9 @@ __main__.py: runtime.computer_sweep_loop if deps.computer_sweeper is not None an
 __main__.py: runtime.debounce_sweep_loop
 __main__.py: runtime.event_loop_lag_loop
 __main__.py: runtime.graph_embed_loop if deps.memory_embed is not None
+__main__.py: runtime.prune_loop if deps.audit_log is not None and (not self.driven)
 __main__.py: runtime.prune_loop if deps.drafts is not None and (not self.driven)
+__main__.py: runtime.prune_loop if deps.dropped_history is not None and (not self.driven)
 __main__.py: runtime.prune_loop if deps.lapsed_files is not None and (not self.driven)
 __main__.py: runtime.prune_loop if deps.usage is not None and (not self.driven)
 __main__.py: runtime.prune_loop if keeps_horizons(self.cfg)
@@ -55,4 +58,5 @@ app/runtime.py: computer_browser_sweep_loop unless self._spawned or self._closed
 app/runtime.py: computer_queue_loop unless self._spawned or self._closed if self._runner is not None
 app/runtime.py: computer_sweep_loop unless self._spawned or self._closed if self._sessions is not None
 app/runtime.py: supervise_adapter
+app/usage.py: start_audit_log
 app/usage.py: start_usage

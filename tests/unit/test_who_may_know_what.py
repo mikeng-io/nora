@@ -11,6 +11,7 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.clearance import for_oneself, for_room
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import (
@@ -48,6 +49,7 @@ THOSE_OF_GAMES, ANNAS_OWN = {"games", "anna"}, {"anna"}
 def _access(
     people: dict[str, set[str]] = PEOPLE, *, on: Iterable[str] = (), unnamed: Iterable[str] = (),
     circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (),
+    links: tuple[AcquaintanceLink, ...] | None = (),
 ) -> RetrievalAccess:
     rooms = tuple(
         Conversation("signal", frozenset({key}), frozenset(names), primary_id=key,
@@ -57,6 +59,13 @@ def _access(
     persons = Persons({who: PersonRef(who, who.title()) for who in (ANNA, BEN, CARL, DORA)},
                       {}, _subject_aliases={BEFORE: ANNA}, _suspended=frozenset(suspended))
     access = IdentityAccess.for_files(persons, policy)
+
+    async def read(unit: str) -> tuple[AcquaintanceLink, ...]:
+        if links is None:
+            raise OSError("nobody could look")
+        return links if unit == UNIT else ()
+
+    access.acquaintance_links = read
     lineage = LineagePolicy.from_policy(policy, access=access)
     return RetrievalAccess(access, replace(lineage, circles=circles, rooms=tuple(
         replace(r, persons=None, present=r.persons, unnamed=True)
@@ -66,20 +75,23 @@ def _access(
 async def _asks(
     key: str, *, live: LiveRoom | None = None, people: dict[str, set[str]] = PEOPLE,
     on: Iterable[str] = (), unnamed: Iterable[str] = (),
-    circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (), **stated: Any,
+    circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (),
+    links: tuple[AcquaintanceLink, ...] | None = (), **stated: Any,
 ) -> bool:
     platform = PORTAL if key in (ANNA, CARL, DORA, BEFORE) else "signal"
     present = live or LiveRoom(frozenset(people.get(key, {key})), unnamed=int(key in unnamed))
-    asked = _access(people, on=on, unnamed=unnamed, circles=circles, suspended=suspended)
+    asked = _access(people, on=on, unnamed=unnamed, circles=circles, suspended=suspended,
+                    links=links)
     target, scope, _ = await asked.authority(
         ReadingRoom(platform, key, None if present is UNASKED else present), frozenset(), None)
     return _shown(target, scope, **stated)
 
 
-def _shown(_, scope, *, origin=None, lineage: Any = (), source="claim", pointer=False):
+def _shown(_, scope, *, origin=None, lineage: Any = (), source="claim", pointer=False,
+           record=None):
     raw = lineage.to_json() if isinstance(lineage, Lineage) else lineage
     return scope.clearance.permits(
-        raw if raw != () else {}, origin=origin, source=source, pointer=pointer)
+        raw if raw != () else {}, origin=origin, source=source, pointer=pointer, record=record)
 
 
 async def _open_to(**stated: Any) -> set[str]:

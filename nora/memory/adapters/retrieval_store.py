@@ -110,6 +110,10 @@ class _EngineRetrieval:
         self._identity_seeds: set[str] = set()
         self._context_read = False
 
+    @property
+    def left_out(self) -> str | None:
+        return self._read.left_out
+
     async def search_matches(
         self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches:
@@ -160,8 +164,8 @@ class _EngineRetrieval:
         return SearchMatches(
             tuple(row.graph_id for row in picked),
             count if request.exact_terms else None,
-            complete and (count is None or returned_exact == count),
-            complete,
+            complete and not self.left_out and (count is None or returned_exact == count),
+            complete and not self.left_out,
             bool(raw) and not derived,
             filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,

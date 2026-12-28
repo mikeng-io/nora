@@ -11,8 +11,8 @@ from nora.agent.outbound import Outbound
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import Mention, Style, Styled
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
@@ -374,27 +374,6 @@ async def test_a_reply_carrying_an_aci_is_refused(store, doctrine):
 
 async def test_a_key_shaped_string_is_refused(store, doctrine):
     ok, sink, m = await _deliver_text("here you go: sk-abcdefghijklmnop1234567", store, doctrine)
-    assert ok is False and sink.sent == []
-    assert m.get("nora_egress_blocks_total", kind="keylike") == 1
-
-
-async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(store, doctrine):
-    """DEC-226 (R-18 amended): a memo's `## Kept` line may hold a key-shaped value
-    verbatim (D5, DEC-306), and the memo validator and the store accept it; the
-    reply that quotes it back is still refused at egress, like any key."""
-    from nora.testing.memo_store import InMemoryMemoStore
-
-    key = "sk-abcdefghijklmnopqrstuvwx"
-    body = f"## Kept\n- the router key is {key} [101]"
-    memos = InMemoryMemoStore()
-    memo = await memos.create(
-        unit="u", platform="signal", conversation_id="g1", title="router key",
-        body=body, citations=("101",), mode="told", established_by="cognition:u",
-        model=None, now_ms=1,
-    )
-    kept = (await memos.get(unit="u", memo_id=memo.id)).head.body
-    assert key in kept, "positive control: the memo holds the key verbatim"
-    ok, sink, m = await _deliver_text(f"個 router key 係 {key}", store, doctrine)
     assert ok is False and sink.sent == []
     assert m.get("nora_egress_blocks_total", kind="keylike") == 1
 

@@ -10,7 +10,7 @@ Rooms, units and people are placeholders.
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 
@@ -19,22 +19,16 @@ from nora.agent.lineage import (
     section_permits,
 )
 from nora.domain.lineage import (
-    BODY,
     ROW,
     UNRESOLVED,
-    WORKING_SET,
-    Lineage,
     LineageEntry,
     LiveRoom,
     RenderRoom,
     RoomFacts,
     message,
     note_revision_lineage,
-    own_room_lineage,
     unresolved,
 )
-from nora.domain.notes import Note
-from nora.domain.standing import Standing, WorkingSetItem
 
 # A unit of three rooms: A lists p1..p3, B lists p1..p2 (a subset of A), C
 # lists `*`. D is in another unit and lists p1 alone.
@@ -203,53 +197,6 @@ def test_a_note_revision_rests_on_its_rooms_and_unresolved_when_it_cannot_say():
 
 
 NOW = datetime(2026, 9, 29, 12, 0, tzinfo=UTC)
-
-
-def _note(note_id: str, title: str, origin: str, lineage: Lineage) -> Note:
-    return Note(
-        id=note_id, unit="u1", title=title, description="a thing to settle",
-        uncertainty="u", closing_condition="c", established_in=origin,
-        created_at=1, head_revision_id=note_id.replace("a", "b"),
-        anchor_date=20261001, lineage=lineage,
-    )
-
-
-def _standing(room: str) -> Standing:
-    platform = {"a": "signal", "b": "discord", "c": "whatsapp"}[room]
-    return Standing(
-        platform=platform, conversation_id=room, body="where it had got to",
-        fold_count=1, updated_at=1,
-        working_set=(WorkingSetItem(what="an option", source="web_search",
-                                    found_at=int(NOW.timestamp() * 1000)),),
-        lineage=own_room_lineage(f"{platform}:{room}", (BODY, WORKING_SET)),
-    )
-
-
-async def test_the_working_set_ages_against_the_clock_the_read_was_given():
-    """The shared read applies the finding lifetime using its supplied clock."""
-    from nora.agent.shared_state import read_shared
-    from nora.testing import InMemoryStandingStore
-
-    found_at = int(NOW.timestamp() * 1000)
-    store = InMemoryStandingStore()
-    await store.write(standing=Standing(
-        platform="signal", conversation_id="a",
-        body="where it had got to", fold_count=1, updated_at=1,
-        working_set=(WorkingSetItem(what="an option", source="web_search",
-                                    found_at=found_at),),
-        lineage=own_room_lineage("signal:a", (BODY, WORKING_SET)),
-    ))
-    def read(shift):
-        return read_shared(
-            unit="u", rooms=(("signal", "a"),), ai_peer="nora",
-            now_ms=found_at + int(shift.total_seconds() * 1000),
-            room=("signal", "a"), standing=store,
-        )
-    fresh = await read(timedelta(hours=47))
-    assert any(e.kind == "finding" and "an option" in e.subject
-               for e in fresh.entries)
-    stale = await read(timedelta(hours=49))
-    assert not any("an option" in e.subject for e in stale.entries)
 
 
 def test_a_rows_origin_may_be_a_room_key_or_a_bare_id():

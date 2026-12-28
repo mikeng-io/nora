@@ -22,7 +22,6 @@ from nora.domain.ports import (
     EngagePolicy,
     RecordStore,
     RosterSource,
-    StandingStore,
 )
 from nora.domain.quote_window import QuoteWindow
 from nora.engagement.pipeline import EngagementPipeline
@@ -39,7 +38,7 @@ def build_offline_pipeline(
     cfg: Config,
     *,
     adapter: Any,
-    audit: RecordStore,
+    record_store: RecordStore,
     access: IdentityAccess,
     doctrine_store: DoctrineStore,
     runner: Any,
@@ -50,8 +49,6 @@ def build_offline_pipeline(
     # The assembler's remaining collaborators (`nora.app.assembler.
     # build_assembler`), all optional and `None` by default so every existing
     # caller keeps working unchanged.
-    notes: object | None = None,
-    standing: StandingStore | None = None,
     observations: Any = None,
     media_join: MediaJoin | None = None,
     quote_window: QuoteWindow | None = None,
@@ -85,19 +82,17 @@ def build_offline_pipeline(
         handles=cfg.agent.handles,
     )
     assembler = build_assembler(
-        cfg, audit=audit, persons=persons, access=access, metrics=metrics,
+        cfg, record_store=record_store, persons=persons, access=access, metrics=metrics,
         policy=room_allowlist(),
         # The media join. `None` renders the bare handles a row actually carries; an eval
         # that wants `[image a3f2c1: …]` in its prompt builds a `MediaJoin` over
-        # `nora.testing.FakeMediaObjectStore`, exactly as it passes its own doubles for
-        # `notes`/`standing`.
+        # `nora.testing.FakeMediaObjectStore`, exactly as it passes its other doubles.
         media_join=media_join,
         # DEC-195's shared quote-window resolver. `None` is the plain `context_window`
         # shape, no growth; an eval exercising quote-window growth builds one over the SAME
         # `audit` this module already takes.
         quote_window=quote_window,
         presence=presence_reader,
-        # `<memos>` (DEC-306) — `None`: no memo store here, so no block.
         rosters={adapter.platform: roster_source} if roster_source else {},
         self_ids=frozenset(),
         # `<computer>` — `None`: this harness has no computer, and an eval's VM workspace
@@ -108,7 +103,7 @@ def build_offline_pipeline(
         documents=None,
         # `<subagents>` — `None`: no job store here, and `[subagent]` ships off.
         subagents=None,
-        # `<recalled>` is `None`: no memory index here (the live subject builds it). Observations
+        # Observations
         # are `None` without a store, omitting source events and folded heads
         # (docs/design/platform/observations.md); a case passes its own `FakeObservationStore`.
         observations=observations,
@@ -120,7 +115,7 @@ def build_offline_pipeline(
         background.spawn(coro)
 
     ingest = IngestPipeline(
-        audit=audit, access=access,
+        record_store=record_store, access=access,
         policy=policy, allowlist=room_allowlist(), metrics=metrics, spawn=_spawn,
     )
 
@@ -142,7 +137,7 @@ def build_offline_pipeline(
         # Keyed by the platform each adapter declares itself to be: the
         # replayed platform's adapter plus any `extra_adapters`.
         adapters=adapters,
-        audit=audit, persons=persons,
+        record_store=record_store, persons=persons,
         doctrine_store=doctrine_store, context_assembler=assembler, runner=runner,
         tool_registry=tool_registry,
         # Use the same room topology as ingest when the harness supplies one.

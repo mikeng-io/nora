@@ -203,13 +203,6 @@ def _outing(o: HeldOuting, when: Any, person: Any) -> str:
     )
 
 
-def _date(anchor: int | None) -> str:
-    if not anchor:
-        return ""
-    text = str(anchor)
-    return f"{text[:4]}-{text[4:6]}-{text[6:]}" if len(text) == 8 else text
-
-
 def _age(ms: int) -> str:
     """How long before the moment (or, for a planned event, after it), in the
     largest two units."""

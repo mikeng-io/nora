@@ -209,7 +209,8 @@ jobs:
           test -n "$GITHUB_BASE_REF"
           base=$(git rev-parse --verify --end-of-options "$BASE_SHA^{commit}")
           NORA_GRAPH_QUERY_BASE_REF="$base" uv run python -m scripts.pytest_gate \
-            tests/architecture/test_graph_query_reader_allowlist.py
+            tests/architecture/test_graph_query_reader_allowlist.py \
+            tests/architecture/test_graph_write_census.py
 
   portal-static:
     needs: classify

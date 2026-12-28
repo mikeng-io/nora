@@ -24,7 +24,7 @@ SPEAKING_AUDIENCES: tuple[str, ...] = get_args(SpeakingAudience)
 
 #: A one-time code sent to one person (`nora.app.otp`): a fixed template, no
 #: model, into a direct message. It goes through `deliver.build` so every guard
-#: and the audit-first write apply, and it never invokes an agent.
+#: and the record-first write apply, and it never invokes an agent.
 ONE_TIME_CODE = "one-time-code"
 
 #: What a holder of a link is told in private (`nora.app.link_notices`): a fixed text, as a

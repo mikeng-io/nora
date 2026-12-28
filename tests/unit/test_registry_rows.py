@@ -210,7 +210,7 @@ def test_the_comparison_finds_what_is_missing_and_names_nothing(file, rows):
     (('ignore = ["Bots", "log"]', 'ignore = ["Bots", "nowhere"]'),
      "1 of the channels under ignore"),
     (('"Topic 3", "old plans"', '"Topic 3", "nowhere"'), "1 of the channels under ambient"),
-    (("Who cooks tonight", "x" * 201), "201 characters"),
+    (("Who cooks tonight", "x" * 501), "501 characters"),
     (('label = "Lab server"', 'label = "Lab server"\ndescription = "Ours"'),
      "a server's description"),
     (("lab-9", "lab 9"), "its key may hold only"),

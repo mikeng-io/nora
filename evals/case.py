@@ -98,6 +98,10 @@ class Window:
     until_ms: int | None = None
     duration: timedelta | None = None
     item: int | None = None
+    #: Recorded reminder messages in the span, hidden before the replay so that the candidate
+    #: sends its own. None: nobody has looked, and the case can't run.
+    recorded_deliveries: tuple[int, ...] | None = None
+    #: One that stays, because the case asks about it.
     keep_delivery: int | None = None
 
 
@@ -410,7 +414,8 @@ def _advance(value: Any) -> Advance:
 
 def _window(value: Any) -> Window:
     row = _mapping(value, "window",
-                   allowed={"since_ms", "until_ms", "duration", "item", "keep_delivery"})
+                   allowed={"since_ms", "until_ms", "duration", "item", "recorded_deliveries",
+                            "keep_delivery"})
     if ("until_ms" in row) == ("duration" in row):
         raise ValueError("window requires exactly one of until_ms or duration")
     since_ms = _positive_int(row["since_ms"], "window.since_ms") if "since_ms" in row else None
@@ -421,10 +426,17 @@ def _window(value: Any) -> Window:
     if duration is not None and duration <= timedelta(0):
         raise ValueError("window.duration must be positive")
     item = _positive_int(row["item"], "window.item") if "item" in row else None
+    recorded = row.get("recorded_deliveries")
+    if recorded is not None:
+        if not isinstance(recorded, list) or len(set(map(str, recorded))) != len(recorded):
+            raise ValueError("window.recorded_deliveries must be a list of different message ids")
+        recorded = tuple(_positive_int(i, "window.recorded_deliveries") for i in recorded)
     keep = (_positive_int(row["keep_delivery"], "window.keep_delivery")
             if "keep_delivery" in row else None)
+    if keep is not None and keep in (recorded or ()):
+        raise ValueError("window.keep_delivery is one of the recorded deliveries it hides")
     return Window(since_ms=since_ms, until_ms=until_ms, duration=duration, item=item,
-                  keep_delivery=keep)
+                  recorded_deliveries=recorded, keep_delivery=keep)
 
 
 def _stimulus(

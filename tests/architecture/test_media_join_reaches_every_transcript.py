@@ -137,16 +137,6 @@ _UNJOINED_BY_OWN_SQL = {
     "nora/infra/sql/graph_exchanges.py": (
         "indexes aggregate text with bare media handles and scoped member citations"
     ),
-    "nora/infra/sql/snapshot.py": (
-        "the point-in-time reconstruction reads `messages` directly and returns "
-        "`body` as stored, so a row that had media shows the bare "
-        "`[image a3f2c1]` handle rather than what the photo was. `MediaJoin` "
-        "needs a store, a screen and a metrics sink, all above `nora.infra`; "
-        "reaching it from here would invert this module's own layering. The "
-        "limitation is stated in the module docstring and is closed by building "
-        "the reconstruction's transcript one layer up, not by importing the "
-        "join downwards."
-    ),
 }
 
 #: Modules that read `MESSAGES.c.body` with their own SQL and are NOT
@@ -156,6 +146,10 @@ _UNJOINED_BY_OWN_SQL = {
 #: reader added later and never listed here passes both gates silently — the
 #: exact failure this file exists to catch, one AST shape further down.
 _NOT_A_RAW_READER = {
+    "nora/subject/sandbox.py": (
+        "the seed's whole transcript as of an instant, through `transcript_select`; its reads "
+        "that build a prompt stand in BUILDERS"
+    ),
     "nora/memory/adapters/condition_matcher.py": (
         "matches a visible message against an exact condition and passes its witness to the "
         "intention lifecycle; renders no transcript"
@@ -166,13 +160,10 @@ _NOT_A_RAW_READER = {
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),
-    # `nora/infra/sql/audit.py` DEFINES `recent`/`since`/`since_including_nora`/
-    # `unattributed` — it is the thing `_discovered_readers` finds callers of,
-    # not a caller bypassing them. Its own `MESSAGES.c.body` selects are the
-    # store's storage, not a second transcript rendered for a model.
-    "nora/infra/sql/audit.py": "defines the record store's own reads, is not a caller of them",
-    # The Record read behind `record_query`, a store like `audit.py`. Its one caller, the tool in
-    # `nora/agent/tools.py`, runs the rows through the shared `MediaJoin`.
+    # It defines the reads whose callers are looked for; its own selects render nothing for a model.
+    "nora/infra/sql/record_store.py": "defines the store's own reads, is not a caller of them",
+    # The read behind `record_query`. Its one caller, the tool in `nora/agent/tools.py`, runs the
+    # rows through the shared `MediaJoin`.
     "nora/infra/sql/transcript_history.py": (
         "a store read; its one caller, record_query, joins the rows it returns"
     ),
@@ -181,12 +172,6 @@ _NOT_A_RAW_READER = {
     # stored and no model sees it, so there is nothing to media-join.
     "nora/infra/sql/rollups.py": (
         "matches a member's body against her name and keeps a boolean, renders no transcript"
-    ),
-    # The memory index copies a message's body into its node and joins its
-    # attachments' readings into their own nodes itself.
-    "nora/infra/sql/memory_index.py": (
-        "projects a message into its index node and joins its readings itself, "
-        "renders no transcript"
     ),
     # Both read a body only to tell a sticker, which its line names, from a sent picture.
     "nora/infra/sql/attachment_notices.py": (
@@ -214,11 +199,8 @@ def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str
     base = root if root is not None else ROOT
     found: set[str] = set()
     for rel, tree in trees("MESSAGES", "transcript_select", root=base):
-        # OR a call of `transcript_select`, the store's own column set
-        # exported for the snapshot's as-of read. It selects `MESSAGES.c.body`
-        # INSIDE `audit.py`, so a module building a transcript through it reads
-        # bodies with its own SQL while naming no `body` column at all; without
-        # this clause such a module would silently fall out of the set.
+        # `transcript_select` selects the body inside `record_store.py`, so a module that calls it
+        # reads bodies without naming the column.
         if _reads_messages(tree) or any(
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)

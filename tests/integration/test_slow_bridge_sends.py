@@ -12,7 +12,7 @@ from nora.agent.guards import Deliverer
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget, DeliveryStatus
 from nora.domain.ports import Mention, OutboundAttachment
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import calls, client
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint

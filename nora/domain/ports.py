@@ -59,8 +59,6 @@ from nora.domain.social_stream import Probe as Probe
 from nora.domain.social_stream import SocialItem as SocialItem
 from nora.domain.social_stream import StorySnapshot as StorySnapshot
 from nora.domain.source_health import HealthTransition as HealthTransition
-from nora.domain.standing import Standing as Standing
-from nora.domain.stimuli import NewStimulus, NewWake, UnitView, WakeGuard, WakeRow
 from nora.domain.utf16 import utf16_len
 
 # Check every PlatformIdentity alias for self messages because a sender can appear as a
@@ -85,7 +83,7 @@ class SendResult:
 
 @dataclass(frozen=True)
 class OutboundQuote:
-    """Thread replies only onto audited rows. Neither the model nor a sender-supplied quote proves
+    """Thread replies only onto recorded rows. Neither the model nor a sender-supplied quote proves
     the parent. Send unthreaded if the platform cannot represent it."""
 
     ts: int
@@ -445,108 +443,6 @@ class RecordStore(Protocol):
 
 
 @runtime_checkable
-class StimulusStore(Protocol):
-    """Append-only stimuli and wake history with independent progress per unit and mode."""
-
-    async def append(self, *, stimulus: NewStimulus, recorded_at_ms: int) -> int | None:
-        """Return the new ID or None on duplicate time, rollup or social references
-        within a unit, preventing repeated wakeups on recomputation."""
-        ...
-
-    async def existing_id(self, *, unit: str, kind: str, ref: str) -> int | None:
-        """Check whether an uncertain append committed before attempting another
-        write. Message references need not be unique."""
-        ...
-
-    async def view(
-        self, *, unit: str, mode: str, now_ms: int, limit: int,
-        stale_before_ms: int | None = None,
-    ) -> UnitView:
-        """Read the latest wake, pending stimuli in ID order, carries and latest
-        human activity per unit and mode. Failed or expired claims release work.
-        Unclaimed items stay pending independently."""
-        ...
-
-    async def record_wake(
-        self, *, wake: NewWake, recorded_at_ms: int, guard: WakeGuard | None = None,
-    ) -> int | None:
-        """Atomically record the wake and claims if the guarded wake and outcome
-        still match. Return None on conflict so the next tick reads afresh."""
-        ...
-
-    async def record_outcome(
-        self, *, outcome: NewWakeOutcome, carries: Sequence[NewCarry] = (),
-        recorded_at_ms: int,
-    ) -> RecordedOutcome:
-        """Commit the first outcome with its carries under the unit lock. Only
-        closed wakes may carry work. A superseded close records timeout without
-        carries to prevent double processing."""
-        ...
-
-    async def open_wakes(self, *, recorded_before_ms: int) -> Sequence[WakeRow]:
-        """List tracked wakes before the cutoff without outcomes, oldest first. Age
-        alone cannot establish failure."""
-        ...
-
-    async def retract(
-        self, *, unit: str, stimulus_id: int, reason: str, recorded_at_ms: int,
-    ) -> bool:
-        """Mark one stimulus retracted so no read ever counts it (pending, carried or a pending
-        self-wake). Append-only: the stimulus row stays. False when it was already retracted."""
-        ...
-
-    async def retract_self(
-        self, *, unit: str, wake_ref: str, keep: int | None, reason: str,
-        recorded_at_ms: int,
-    ) -> int:
-        """Retract self stimuli by wake reference except keep, including orphaned
-        writes the ledger never recorded."""
-        ...
-
-    async def aclose(self) -> None: ...
-
-
-@dataclass(frozen=True)
-class NewCarry:
-    """An unseen stimulus deferred by a closed wake, committed with its outcome. `strike` is a
-    legacy storage column, always zero for new carries. `waits` retains unreadable input without
-    starting a wake by itself."""
-
-    unit: str
-    stimulus_id: int
-    strike: int
-    state: str
-    session_id: int | None = None
-    waits: bool = False
-
-
-CARRY_STATES: tuple[str, ...] = ("carried", "released", "struck")
-
-
-@dataclass(frozen=True)
-class NewWakeOutcome:
-    """How one tracked wake ended (`cognition_wake_outcome`), with the session that ran for it when
-    one was recorded (None: it ended before a session row existed, or its agenda was empty)."""
-
-    wake_id: int
-    unit: str
-    outcome: str
-    at_ms: int
-    detail: str = ""
-    session_id: int | None = None
-    #: Why a `failed`/`timeout` outcome happened (`nora.domain.stimuli.
-    #: FAILURE_CAUSES`, `classify_failure`); ignored for `closed`/`cancelled`.
-    #: Defaults to `infra`, the side that never strikes a stimulus.
-    cause: str = "infra"
-
-
-@dataclass(frozen=True)
-class RecordedOutcome:
-    """The outcome that STANDS for the wake after a `record_outcome` call, and
-    whether this call wrote it (False: an earlier one stood)."""
-
-    outcome: str
-    written: bool
 
 
 @runtime_checkable
@@ -1357,22 +1253,6 @@ class ImageGenerator(Protocol):
     ) -> ImageResult: ...
 
     async def health(self) -> bool: ...
-
-
-@runtime_checkable
-class StandingStore(Protocol):
-    """Read the current conversation standing before revising it to preserve context."""
-
-    async def read(
-        self, *, platform: str, conversation_id: str
-    ) -> Standing | None:
-        """This conversation's current position, or `None` if it has none."""
-        ...
-
-    async def write(self, *, standing: Standing, source: str = "fold") -> None:
-        """Upsert by platform and conversation in one operation because concurrent
-        writers can both observe a missing row."""
-        ...
 
 
 @runtime_checkable

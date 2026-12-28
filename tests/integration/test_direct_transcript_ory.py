@@ -35,9 +35,9 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.infra.ory.keto import KetoClient
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.people.adapters.keto_grant_store import KetoGrantStore

@@ -135,7 +135,7 @@ item of the wake's pass and changes no claim or intention.
 
 ## Admission
 
-Every write passes code before its table:
+Everything a pass proposes is checked by the [write engine](write-engine.md) before it is stored:
 
 - its citations resolve to rows the pass was shown or read, and every chain
   ends in observed or computed rows;

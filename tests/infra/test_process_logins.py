@@ -30,6 +30,10 @@ ROWS = ("SELECT", "INSERT", "UPDATE", "DELETE")
 WITHHELD = tuple(table.name for table in (
     CONNECTION, CREDENTIAL, CREDENTIAL_EVENT, HOST_CONNECTION))
 READ_ONLY = ("row_history", "alembic_version")
+#: What each may do to a whole row of the audit log. The rest it may to some columns only.
+ADDED_TO = {"audit_log_target": {"SELECT", "INSERT"}, "audit_log_count": {"SELECT", "INSERT"},
+            "audit_log_usage": {"SELECT", "INSERT"}, "audit_log": {"SELECT"},
+            "service_instance": {"SELECT"}}
 
 
 @pytest.fixture
@@ -56,10 +60,12 @@ def test_a_process_works_with_every_row_but_the_history_and_the_custody(process,
               FROM pg_tables, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) right_
              WHERE schemaname = 'public'"""):
         rights.setdefault(table, set()).update({right} if has else ())
-    narrow = {table: rights.pop(table) for table in (*WITHHELD, *READ_ONLY, "managed_operation")}
+    narrow = {table: rights.pop(table)
+              for table in (*WITHHELD, *READ_ONLY, *ADDED_TO, "managed_operation")}
     assert len(rights) > 50
     assert {table for table, held in rights.items() if held != set(ROWS)} == set()
     assert [narrow[table] for table in READ_ONLY] == [{"SELECT"}, {"SELECT"}]
+    assert {table: narrow[table] for table in ADDED_TO} == ADDED_TO
     assert narrow["managed_operation"] == (
         {"SELECT", "INSERT", "UPDATE"} if process in ("main", "door") else {"SELECT"})
     of_custody = {

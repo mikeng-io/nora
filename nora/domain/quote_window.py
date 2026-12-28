@@ -6,7 +6,7 @@ message prompted it.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from nora.domain.models import Quote, TranscriptRow
@@ -25,6 +25,10 @@ def first_by_ts(rows: Iterable[TranscriptRow]) -> dict[int, TranscriptRow]:
     return out
 
 
+async def nothing_closed(platform: str, conversation_id: str) -> frozenset[int]:
+    return frozenset()
+
+
 class QuoteWindow:
     """See module docstring. Construct ONCE per process
     (`nora.app.composition.build_dependencies`); share the instance with
@@ -33,15 +37,18 @@ class QuoteWindow:
     def __init__(
         self,
         *,
-        audit: RecordStore,
+        record_store: RecordStore,
         metrics: Any,
         quote_margin: int = 10,
         quote_window_multiplier: int = 3,
     ) -> None:
-        self._audit = audit
+        self._record_store = record_store
         self._metrics = metrics
         self._quote_margin = quote_margin
         self._quote_window_multiplier = quote_window_multiplier
+        #: The ids of a room's lines that are closed to somebody in it, by platform and room; set
+        #: by whoever can tell who is there. A read of it that fails leaves the window empty.
+        self.closed: Callable[[str, str], Awaitable[frozenset[int]]] = nothing_closed
 
     async def recent_for_quote(
         self,
@@ -102,7 +109,7 @@ class QuoteWindow:
     ) -> int:
         """Extend only for a reachable quote within the cap, otherwise retain the normal window."""
         try:
-            depth = await self._audit.depth_to(
+            depth = await self._record_store.depth_to(
                 conversation_id=conversation_id, ts=quoted_ts, as_of_ms=as_of_ms,
             )
         except Exception:
@@ -119,9 +126,11 @@ class QuoteWindow:
         as_of_ms: int | None = None,
     ) -> tuple[TranscriptRow, ...]:
         try:
-            return tuple(await self._audit.recent(
-                conversation_id=conversation_id, limit=limit, as_of_ms=as_of_ms,
-            ))
+            closed = await self.closed(platform, conversation_id)
+            rows = await self._record_store.recent(
+                conversation_id=conversation_id, limit=limit + len(closed), as_of_ms=as_of_ms,
+            )
+            return tuple([row for row in rows if row.id not in closed][-limit:])
         except Exception:
             log.exception("context collection failed; continuing with an empty transcript")
             self._metrics.inc("nora_errors_total", stage=stage, platform=platform)

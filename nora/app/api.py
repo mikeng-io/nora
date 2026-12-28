@@ -327,7 +327,7 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
         health_route(
             adapters=deps.registry.adapters,
             registry=deps.registry,
-            store=deps.audit,
+            store=deps.record_store,
             doctrine_store=deps.doctrine_store,
             queue_set_aside=bridge_runtime.set_aside if bridge_runtime is not None else None,
         ),

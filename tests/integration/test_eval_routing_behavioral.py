@@ -17,14 +17,14 @@ from opentelemetry import trace
 from evals import backbone
 from evals.__main__ import _run_one
 from evals.cli import eval_parser
-from evals.journey_cohort import bound_selection
 from evals.measurement import BEHAVIORAL
+from evals.routing_selection import bind_measurement
 from evals.scenarios import experiment_for, selected_cases
 from evals.services import load_services
 from nora.domain.models import NormalizedMessage
 from nora.domain.run_budget import RunBudget, active_run_budget
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.platform.bridge.service import ActionReply
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence
@@ -241,7 +241,7 @@ def _bind_cli_selection(tmp_path, upstream, label, budget):
         "--run-budget", str(budget), "--services", str(path),
     ])
     args.service_inputs = services
-    assert bound_selection(args, ["tool_selection"], frozenset({CASE})) is None
+    bind_measurement(args, ["tool_selection"], frozenset({CASE}))
     return args
 
 
@@ -260,7 +260,7 @@ def test_behavioral_selection_parser_reaches_the_gateway_recording_refusal(tmp_p
         "services": {"bridge": []},
     })
     with pytest.raises(ValueError, match="requires one gateway recording per selected case"):
-        bound_selection(args, ["tool_selection"], frozenset({CASE}))
+        bind_measurement(args, ["tool_selection"], frozenset({CASE}))
 
 
 async def _draw(tmp_path, clean_pg_url, upstream, label, *, budget_text, search=False):

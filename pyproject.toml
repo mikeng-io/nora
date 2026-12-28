@@ -1,6 +1,6 @@
 [project]
 name = "nora"
-version = "8.0.74"
+version = "8.0.77"
 description = "A self-hosted, sessionless social AI agent with memory and background cognition"
 requires-python = ">=3.11"
 dependencies = [
@@ -135,6 +135,7 @@ markers = [
     "network: requires a live external service (OmniRoute, signal-cli, Honcho); excluded by default",
     "integration: spins disposable containers (Postgres/Redis) via testcontainers",
     "own_postgres: changes or reads server-wide PostgreSQL state; the module gets the run's own server",
+    "before_the_drop: goes back over older migrations, so its database stops before the oldest tables are dropped",
 ]
 
 [tool.mypy]

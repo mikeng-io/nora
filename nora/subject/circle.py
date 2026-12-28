@@ -87,11 +87,11 @@ async def seed_job(subject: Subject, overlay: CircleOverlay, *, person: str, now
             from nora.domain import audience as audience_names
             from nora.domain.models import ConversationTarget
             from nora.engagement.stages import deliver
-            # Use the shared guarded, audit-first sender so capture observes only approved sends. No
-            # model guard attachment or composer here. Budget one message without roster or preview
-            # fetching.
+            # Use the shared guarded, record-first sender so capture observes only approved sends.
+            # No model guard attachment or composer here. Budget one message without roster or
+            # preview fetching.
             deliverer = deliver.build(
-                store=subject.deps.audit,
+                store=subject.deps.record_store,
                 adapter=subject.deps.registry.adapters[subject.room[0]],
                 target=ConversationTarget(*subject.room, 'group'),
                 doctrine=subject.deps.doctrine, canary=subject.cfg.doctrine.canary,

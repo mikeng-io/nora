@@ -22,7 +22,6 @@ from evals.rebuilt.fact_output import response_format as fact_response_format
 from evals.rebuilt.judge import parse_json_response
 from nora.agent.replay_capture import record
 from nora.agent.replay_inspection import compare_inspection
-from nora.language.comprehend_render import MEMORY_CRITERIA
 from nora.subject.eval_evidence import (
     EvidenceError,
     current,
@@ -54,6 +53,13 @@ def _prompt(payload: Any) -> str:
 
     return prompt(payload)
 
+
+MEMORY_CRITERIA = (
+    "Write to the memory graph with `memory_propose`: a relation when one of its "
+    "types fits, a reading for anything else worth keeping, and a correction for a "
+    "shown relation the rows contradict. likes/dislikes concerns a specific thing; "
+    "interested_in a subject."
+)
 
 _FACT_SUPPORT_INSTRUCTION = MEMORY_CRITERIA + (
     "\nJudge the statement under these same writer criteria, including all exclusions. "

@@ -94,7 +94,7 @@ class PathWiring:
 
 
 def path(
-    access: Any, allowlist: Any, audit: Any, background: Any, cfg: Any,
+    access: Any, allowlist: Any, record_store: Any, background: Any, cfg: Any,
     clock: Any, decision_log: Any,
     doctrine_store: Any, limits: Any,
     lineage: Any, llm_state: Any, lost_jobs: Any, media_join: Any,
@@ -109,7 +109,7 @@ def path(
     if cfg.compute.enabled:
         fire_path = FirePath(
             graph=graph, access=access, policy=allowlist, persons=persons,
-            records=audit, lineage=lineage, shared=shared, self_ids=registry.self_aliases(),
+            records=record_store, lineage=lineage, shared=shared, self_ids=registry.self_aliases(),
             media_join=media_join, quote_window=quote_window, doctrine_store=doctrine_store,
             metrics=metrics, runner=runner, proactive_runner=proactive_runner,
             adapters=dict(registry.adapters), registry=tool_registry,

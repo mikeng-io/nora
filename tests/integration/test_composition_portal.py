@@ -63,7 +63,7 @@ async def test_with_no_bridge_and_no_redis_the_app_answers_a_portal_turn(env):
         assert (await runtime.health())["ok"] is True
         assert runtime.runner._adapters[PORTAL].record_step == runtime.store.record_step
         app.deps.engagement._runner = model = Echo()  # the model is the one thing scripted
-        turn_id = await owe_on(app.deps.audit, runtime.store, "Fixture question",
+        turn_id = await owe_on(app.deps.record_store, runtime.store, "Fixture question",
                                person="miles", at_ms=MS, operation=str(uuid.uuid4()),
                                unit="family")
         work = await runtime.runner._claim_next(frozenset({"turn"}))
@@ -91,8 +91,8 @@ async def test_a_turn_of_the_composed_app_tells_whether_its_model_answers(env, a
     try:
         answers, runtime = app.deps.model_answers, app.deps.bridge_runtime
         answers.answered()
-        await owe_on(app.deps.audit, runtime.store, "Fixture question", person="miles", at_ms=MS,
-                     operation=str(uuid.uuid4()), unit="family")
+        await owe_on(app.deps.record_store, runtime.store, "Fixture question", person="miles",
+                     at_ms=MS, operation=str(uuid.uuid4()), unit="family")
         await runtime.runner._execute(await runtime.runner._claim_next(frozenset({"turn"})))
         answers.clock = lambda: time.time() + 600  # nobody asked again for ten minutes
         state, _since = answers.known()

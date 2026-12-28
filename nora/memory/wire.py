@@ -19,6 +19,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.rollups import SqlRollupStore
+from nora.memory.adapters.acquaintance_links import SqlAcquaintanceLinks
 from nora.memory.adapters.act_store import HoldRoom, SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.admission_store import SqlAdmissionStore
@@ -36,9 +37,6 @@ from nora.memory.adapters.graph_state import entity_anchor_aliases as entity_anc
 from nora.memory.adapters.graph_state import unit_edges as unit_edges
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
-from nora.memory.adapters.legacy_agenda import (
-    seed_scheduled_intention as seed_scheduled_intention,
-)
 from nora.memory.adapters.matters import SqlMattersToJoin as SqlMattersToJoin
 from nora.memory.adapters.matters import hang as hang
 from nora.memory.adapters.matters import unhang as unhang
@@ -144,6 +142,11 @@ def subject_claims(
     engine: AsyncEngine, access: IdentityAccess | None = None,
 ) -> SqlSubjectClaims:
     return SqlSubjectClaims(engine, access=access)
+
+
+def tell_acquaintances(engine: AsyncEngine, access: IdentityAccess) -> None:
+    """`access` now knows which acquaintance is whom, for every reader that asks it."""
+    access.acquaintance_links = SqlAcquaintanceLinks(engine, access)
 
 
 def learned_skills(

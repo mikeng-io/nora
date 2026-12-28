@@ -413,7 +413,7 @@ RESOURCE = "INSERT INTO resource (kind, slug, state, operation_id) VALUES "
     (ROOM + "('{b}', '{u}', NULL, 'signal', 'B', false, false, false, true, NULL)",
      "ck_room_voice"),
     (ROOM + "('{b}', '{u}', NULL, 'signal', 'B', false, false, false, false, "
-     "repeat('x', 201))", "ck_room_note"),
+     "repeat('x', 501))", "ck_room_note"),
     (ROOM + "('{den}', '{v}', '{club}', 'discord', 'B', NULL, NULL, false, false, NULL)",
      "room_space_fkey"),
     (ROOM + "('{den}', '{u}', '{club}', 'signal', 'B', NULL, NULL, false, false, NULL)",

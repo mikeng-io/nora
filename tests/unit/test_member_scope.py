@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from nora.domain.acquaintances import Before
 from nora.domain.identity import room_handle
 from nora.domain.lineage import ROW, Lineage, LineageEntry, message
 from nora.memory.domain.member_scope import (
@@ -177,3 +178,15 @@ def test_a_room_is_named_by_its_handle_only_where_access_grants_it_and_it_is_sha
     named = {key: shared_room(scope, granted, room_handle(key))
              for key in (GROUP, HIDDEN, OWN_DM, BOB_DM)}
     assert named == {GROUP: GROUP, HIDDEN: None, OWN_DM: None, BOB_DM: None}
+
+
+@pytest.mark.parametrize(("before", "shown"), [
+    (Before(), True), (Before(frozenset({"entity:of-alice"})), False),
+    (Before(frozenset({"entity:of-bob"})), True), (Before(unread=True), False)])
+def test_what_tells_of_an_acquaintance_is_shown_unless_it_is_the_viewer(before, shown):
+    told = [["message", None, GROUP], ["acquaintance", "entity:of-alice", None]]
+    scope = replace(SCOPE, before=before)
+    assert _permits(_row(lineage=told), scope=scope) is shown
+    assert _permits(_row(lineage=_lineage(GROUP)), scope=scope)
+    assert deed_account_permits(scope, image=_row(lineage=told, exposure="internal"),
+                                places=PLACES, removed=False, social_blocked=False) is shown

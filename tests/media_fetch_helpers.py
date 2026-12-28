@@ -28,8 +28,8 @@ from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.infra.blobs import FilesystemBlobStore
 from nora.infra.blobs.cipher import BlobCipher
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.vision import MediaComprehender, VisionCache, VisionResult
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons

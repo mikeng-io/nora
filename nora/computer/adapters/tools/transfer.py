@@ -94,7 +94,7 @@ def _make_computer_import(deps):
             media_store=deps.media_store,
             _computer_copy_in=_make__computer_copy_in(deps),
             _media_window=deps._media_window,
-            _now_ms=deps._now_ms,
+            _now_ms=deps._now_ms, closed_lines=deps.closed_lines,
             _queued_run=deps.computer_ctx._queued_run,
             room=deps.room, bound_conversation_id=deps.bound_conversation_id,
         )
@@ -431,6 +431,7 @@ async def _computer_import__take__fetch(c):
                 now_ms=c._now_ms(),
                 window=c._media_window,
                 media=c.media_store,
+                closed=await c.closed_lines(),
             )
             c.seen = c.reach.sightings
         except Exception:
@@ -458,7 +459,7 @@ async def _computer_import__take__fetch(c):
     if len(c.hex_handle) >= HANDLE_CHARS and c.store is not None:
         c.found = await resolve_file_code(
             c.store, code=c.hex_handle, platform=c.room.platform,
-            conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
+            conversation_id=c.bound_conversation_id, now_ms=c._now_ms(), closed=c.closed_lines
         )
         if c.found.status == "unavailable" and (not c.matches):
             return (

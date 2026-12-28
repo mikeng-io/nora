@@ -10,9 +10,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+from nora.domain.acquaintances import AcquaintanceLink, LinksNotRead
 from nora.domain.rollup import room_key
 
 __all__ = [
+    "ACQUAINTANCE",
     "BODY",
     "CONFIDENCES",
     "FACE",
@@ -56,7 +58,12 @@ FACE = "face"
 SOCIAL = "social"
 PLAY = "play"
 PERCEPTION = "perception"
-KINDS: frozenset[str] = frozenset({MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION})
+#: The row tells something of the person `subject`, whom Nora knew of before they joined. It limits
+#: who is shown the row and says nothing of where it is from, so it is no source by itself.
+ACQUAINTANCE = "acquaintance"
+KINDS: frozenset[str] = frozenset({
+    MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION, ACQUAINTANCE,
+})
 
 #: A citation code could not resolve. Deliberately NOT in `KINDS`: it is an
 #: unknown kind, and requires an origin room on the entry.
@@ -302,6 +309,8 @@ class LiveRoom:
     degraded: bool = False
     #: Nobody was asked who is there: these are who may look at the room, by its records.
     recorded: bool = False
+    #: Every id of the `unnamed` accounts; None where they were only counted.
+    accounts: frozenset[str] | None = field(default=None, repr=False)
 
     @property
     def everybody_known(self) -> bool:
@@ -325,6 +334,8 @@ class RenderRoom:
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
     unknown_members: bool = False  # some room's members could not be read just now
     circles_unread: bool = False  # nor who shares where they are
+    #: Which acquaintance is whom in this unit; None where nothing here can tell.
+    links: tuple[AcquaintanceLink, ...] | LinksNotRead | None = field(default=None, repr=False)
 
     def canonical(self, person_id: str) -> str:
         return self.aliases.get(person_id, person_id)
@@ -336,6 +347,7 @@ class RenderRoom:
             if live is not None else None, aliases=self.aliases,
             mode=self.mode, content_checks=self.content_checks,
             unknown_members=self.unknown_members, circles_unread=self.circles_unread,
+            links=self.links,
         )
 
     def resolve(self, ref: str | None) -> tuple[RoomFacts, ...]:

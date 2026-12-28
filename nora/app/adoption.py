@@ -1,4 +1,4 @@
-"""Resolve missing person IDs on audited rows at startup so earlier messages can enter memory. Delay
+"""Resolve missing person IDs on stored rows at startup so earlier messages can enter memory. Delay
 the background sweep to avoid competing with the first ingest writes. A failed sweep must not stop
 startup."""
 
@@ -35,26 +35,26 @@ class AdoptionCounts:
 
 async def backfill(
     *,
-    audit: RecordStore,
+    record_store: RecordStore,
     access: IdentityAccess,
     metrics: Metrics,
     limit: int = DEFAULT_SCAN_LIMIT,
     start_delay_seconds: float = DEFAULT_START_DELAY_SECONDS,
 ) -> AdoptionCounts:
-    """Adopt every unattributed audit row whose sender now maps to a person."""
+    """Adopt every unattributed message row whose sender now maps to a person."""
     if start_delay_seconds > 0:
         await asyncio.sleep(start_delay_seconds)
 
     scanned = resolved = marked = 0
     try:
-        rows = await audit.unattributed(limit=limit)
+        rows = await record_store.unattributed(limit=limit)
         scanned = len(rows)
         for row in rows:
             person = await access.resolve_ref(row.platform, row.sender_id)
             if person is None:
                 continue        # still unmapped — a later adoption's problem
             resolved += 1
-            await audit.set_person_id(row_id=row.id, person_id=person.person_id)
+            await record_store.set_person_id(row_id=row.id, person_id=person.person_id)
             marked += 1
             metrics.inc("nora_lazy_adoptions_total", platform=row.platform)
     except asyncio.CancelledError:

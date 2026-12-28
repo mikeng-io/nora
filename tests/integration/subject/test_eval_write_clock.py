@@ -54,7 +54,7 @@ async def test_trial_writers_use_the_subject_clock(
     model = GeneratedModel()
     run = runner(clean_pg_url, pg_template, model, tmp_path)
     compose, drive = run._compose, run._drive
-    audit = []
+    record_store = []
     errors = []
 
     async def sample(*args):
@@ -73,7 +73,7 @@ async def test_trial_writers_use_the_subject_clock(
             started = time.monotonic()
             result = await compose(scenario, spec, bridge, rubrics, cut, startup)
             bound = cut + timedelta(seconds=time.monotonic() - started, milliseconds=1)
-            audit.append(await _trial_writes(engine, int(first), bound))
+            record_store.append(await _trial_writes(engine, int(first), bound))
             return result
         except Exception as exc:
             errors.append(exc)
@@ -89,7 +89,7 @@ async def test_trial_writers_use_the_subject_clock(
         raise errors[0]
     assert result.verdict == PASS, result.error
     assert model.requests
-    (written, future), = audit
+    (written, future), = record_store
     assert {"source_health", "nora_act", "nora_act_outcome", "registry"} <= written
     assert not future, str(future)
     # A trial's calls are nobody's bill, so its copy of the record is left as it came.
@@ -143,19 +143,3 @@ async def test_clockless_channel_observation_is_covered_by_the_trial_cut(clean_p
         await engine.dispose()
 
 
-async def test_a_wake_scheduled_before_the_cut_may_be_due_after_it(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
-    bound = datetime.fromtimestamp(1_800_000_000, UTC)
-    bound_ms = int(bound.timestamp() * 1000)
-    try:
-        async with engine.connect() as conn:
-            for offset, expected in ((-1, 0), (1, 1)):
-                await conn.execute(sa.text(
-                    "INSERT INTO cognition_self_wake (unit, verb, transition, subject_rows, why, "
-                    "at_ms, outcome, recorded_at) VALUES "
-                    "('room', 'wake_at', 'created', '[]', 'later', :due, 'recorded', :recorded)"
-                ), {"due": bound_ms + 3_600_000, "recorded": bound + timedelta(minutes=offset)})
-                counts, _ = await future_rows(conn, bound, bound_ms, bound)
-                assert counts.get("cognition_self_wake", 0) == expected
-    finally:
-        await engine.dispose()

@@ -9,11 +9,13 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.access import IdentityAccess
-from nora.domain.lineage import Lineage, split_room
-from nora.infra.sql.audit import transcript_select
+from nora.agent.lineage import held_before
+from nora.domain.acquaintances import Before
+from nora.domain.lineage import ACQUAINTANCE, Lineage, split_room
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.record_store import transcript_select
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.query_engine_holdings import media_shown
@@ -127,6 +129,12 @@ class SqlSubjectClaims:
             readable_claims(viewer) if acting is None
             else actionable_claims(acting.kind, viewer)
         )
+        try:
+            before = await held_before(self._access, unit, viewer)
+        except Exception as exc:
+            raise RetrievalUnavailableError("access_view_unavailable") from exc
+        if before.lines_unread:  # Any message that is cited here may be a closed one.
+            raise RetrievalUnavailableError("access_view_unavailable")
         # What the operator only dated was still told when it was told.
         told = sa.func.coalesce(CLAIM.c.occurred_at, CLAIM.c.asserted_at)
         async with self._engine.connect() as raw:
@@ -144,12 +152,12 @@ class SqlSubjectClaims:
             ).order_by(told, CLAIM.c.id))).mappings().all()
         # Asked with the connection given back: the answer takes one of its own from this pool.
         kinds = _room_kinds(claims[0]["room_kinds"]) if claims else {}
-        visible = await self._visible(claims, viewer, viewer_rooms, kinds)
+        visible = await self._visible(claims, viewer, viewer_rooms, kinds, before)
         if not visible or acting is not None:
             return tuple({"id": claim["id"]} for claim, _ in visible)
         chosen = visible
         links = await self._links(
-            unit, [claim["id"] for claim, _ in visible], viewer, viewer_rooms, kinds)
+            unit, [claim["id"] for claim, _ in visible], viewer, viewer_rooms, kinds, before)
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
             under = await _under(conn, unit, [claim for claim, _ in visible], links)
@@ -161,8 +169,9 @@ class SqlSubjectClaims:
                 chosen = sorted(visible, key=lambda row: (row[0]["id"] in under, row[0]["id"]))
                 chosen = sorted(chosen, key=lambda row: said[row[0]["id"]], reverse=True)[:newest]
             ids = tuple(claim["id"] for claim, _ in chosen)
-            citations = (await conn.execute(
-                _citations(unit, ids, viewer_rooms))).mappings().all()
+            citations = [row for row in (await conn.execute(
+                _citations(unit, ids, viewer_rooms))).mappings()
+                if row["target"] not in before.records]
             shows = await media_shown(conn, unit, {
                 row["message"] for row in citations if row["message"] is not None})
             dispute_times = dict((await conn.execute(sa.select(
@@ -199,7 +208,7 @@ class SqlSubjectClaims:
 
     async def _links(
         self, unit: str, claims: Sequence[str], viewer: str,
-        viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds,
+        viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds, before: Before,
     ) -> frozenset[str]:
         """The links from `claims` to what they hang under, those that `viewer` may see."""
         e = EDGE.c
@@ -208,17 +217,24 @@ class SqlSubjectClaims:
                 e.unit == unit, e.src_id.in_(claims), e.type == HANGS_BY, e.state == "live",
                 e.exposure == "external", visible_to_reads(EDGE)))).mappings().all()
         return frozenset(
-            link["id"] for link, _ in await self._visible(links, viewer, viewer_rooms, kinds))
+            link["id"] for link, _ in await self._visible(
+                links, viewer, viewer_rooms, kinds, before))
 
     async def _visible(
         self, claims: Sequence[sa.RowMapping], viewer: str,
-        viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds,
+        viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds, before: Before,
     ) -> list[tuple[sa.RowMapping, bool]]:
-        """The rows whose rooms `viewer` may see, each with whether its origin is direct."""
+        """The rows that `viewer` may see, each with whether its origin is direct."""
         holders: dict[str, str | None] = {}
         visible: list[tuple[sa.RowMapping, bool]] = []
         for claim in claims:
             origin, origin_is_dm = claim["origin_room"], False
+            told_of = [entry.subject for entry in Lineage.from_json(claim["lineage"]).entries()
+                       if entry.kind == ACQUAINTANCE]
+            if told_of and before.unread:
+                raise RetrievalUnavailableError("access_view_unavailable")
+            if not before.permits(told_of, claim["id"]):
+                continue
             for ref in _claim_rooms(origin, claim["lineage"]):
                 room, kind = kinds.get(ref, (ref, None))
                 holder = await self._dm_holder(room, holders)

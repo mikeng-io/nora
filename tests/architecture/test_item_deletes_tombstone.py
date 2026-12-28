@@ -3,12 +3,12 @@
 import ast
 
 from nora.memory.domain.registration import ITEM_SOURCES
-from tests.architecture.test_every_indexed_kind_is_projected import (
+from tests.architecture.sql_statements import (
     ROOT,
-    _aliases,
-    _callee,
-    _own_nodes,
-    _table_of,
+    callee,
+    own_nodes,
+    table_aliases,
+    table_of,
 )
 
 _WRITER = "nora/infra/sql/item_retention.py"
@@ -31,16 +31,16 @@ def _violations(path: str, source: str) -> list[int]:
                 delete_calls.add(alias.asname or alias.name)
 
     def visit(scope: ast.AST, inherited: dict[str, str]) -> None:
-        aliases = _aliases(scope, inherited)
-        for node in _own_nodes(scope):
+        aliases = table_aliases(scope, inherited)
+        for node in own_nodes(scope):
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 visit(node, aliases)
-            if not isinstance(node, ast.Call) or _callee(node) not in delete_calls:
+            if not isinstance(node, ast.Call) or callee(node) not in delete_calls:
                 continue
             table = node.args[0] if node.args else (
                 node.func.value if isinstance(node.func, ast.Attribute) else node.func
             )
-            name = _table_of(table, aliases)
+            name = table_of(table, aliases)
             if isinstance(table, (ast.Name, ast.Attribute)):
                 attribute = table.id if isinstance(table, ast.Name) else table.attr
                 name = name or names.get(attribute)

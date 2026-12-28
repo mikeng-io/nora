@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, time
 from typing import cast, get_args
 
+from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.prompt import HKT
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
 from nora.memory.domain.events import MAX_PLACES, PLACE_NAME_MAX, EventPlace, PartOfDay
@@ -109,7 +110,8 @@ def _places(said: object) -> tuple[EventPlace, ...]:
 def unknown_attribute(raw: Mapping[str, object]) -> bool:
     """Whether a writer used a word the vocabulary lacks, which is worth counting."""
     word = raw.get("attribute")
-    return known_attribute(word) is not None and str(word).strip().lower() not in ATTRIBUTES
+    return known_attribute(word) is not None and str(word).strip().lower() not in (
+        *ATTRIBUTES, SAME_PERSON)
 
 
 def _line(value: object, longest: int) -> str | None:

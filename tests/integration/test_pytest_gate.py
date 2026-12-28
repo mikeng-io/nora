@@ -203,7 +203,7 @@ def test_timing_guard_and_default_targets_are_independent_of_caller_cwd(tmp_path
 @pytest.mark.parametrize("targets", [
     [], ["tests"], ["tests/integration"],
     ["tests/integration/test_latency.py::test_specific"],
-    ["tests/integration/subject/test_autonomous_journey_sdk.py",
+    ["tests/infra/test_wake_pass.py",
      "tests/integration/test_managed_circle_cost.py"],
     ["tests/unit/test_engagement_pipeline.py", "tests/test_plain.py"],
     ["tests/test_plain.py"],
@@ -230,9 +230,9 @@ def test_phases_preserve_selected_targets_and_keep_timing_out_of_parallel(
                                   if name.startswith("tests/integration/")],
         ("tests/integration/test_latency.py::test_specific",): [
             "tests/integration/test_latency.py::test_specific"],
-        ("tests/integration/subject/test_autonomous_journey_sdk.py",
+        ("tests/infra/test_wake_pass.py",
          "tests/integration/test_managed_circle_cost.py"): [
-            "tests/integration/subject/test_autonomous_journey_sdk.py",
+            "tests/infra/test_wake_pass.py",
             "tests/integration/test_managed_circle_cost.py",
         ],
         ("tests/unit/test_engagement_pipeline.py", "tests/test_plain.py"): [

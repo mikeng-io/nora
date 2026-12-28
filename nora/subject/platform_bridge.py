@@ -44,10 +44,6 @@ from nora.web.v1.body import CALLER_KEY
 from nora.web.v1.services import Services
 
 Answered = Callable[[web.Request, web.StreamResponse], web.StreamResponse]
-#: What a bridge tells, as against what it is asked to do and the files it holds.
-READ_PATHS = frozenset({
-    "/v1/platform/own-accounts", "/v1/platform/queries", "/v1/system/health",
-    "/v1/system/health/{id}", "/v1/contract"})
 _NORA = Caller(kind=CallerKind.SERVICE, service=NORA)
 
 

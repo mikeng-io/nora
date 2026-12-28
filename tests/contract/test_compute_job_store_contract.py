@@ -1,7 +1,5 @@
-"""One suite, both implementations of `ComputeJobStore` (Nora Compute spec
-§4). Mirrors `tests/contract/test_reminder_store_contract.py`'s own shape —
-the same real-Postgres `clean_pg_url` fixture, migrated up before the SQL store is
-constructed, parametrized alongside the in-memory fake.
+"""One suite, both implementations of `ComputeJobStore` : real Postgres,
+and the in-memory fake beside it.
 """
 
 from __future__ import annotations

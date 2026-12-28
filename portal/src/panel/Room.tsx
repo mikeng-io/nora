@@ -188,7 +188,7 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
   const rows = (
     <>
       {kind === "unit" ? row("name", "name", p("rooms.set.unitName"), p("rooms.set.unitNameNote"), writes("name", 100)) : row("name", "name", p("rooms.set.name"), p("rooms.set.nameNote", { platform: platformName(platform ?? "") }), writes("name", 100, place.name ?? undefined))}
-      {settings && row("purpose", "purpose", p("rooms.set.purpose"), p("rooms.set.purposeNote"), writes("purpose", 200))}
+      {settings && row("purpose", "purpose", p("rooms.set.purpose"), p("rooms.set.purposeNote"), writes("purpose", 500))}
       {has && row("ambient", "ambient", p("rooms.set.ambient"), p("rooms.set.ambientNote"), chooses("ambient", hears, true))}
       {has && row("where", "location_disclosure", p("rooms.set.where"), p("rooms.set.whereNote"), chooses("location_disclosure", tellsWhere, mayAll))}
       {settings && row("unasked", "proactive", p("rooms.set.unasked"), home && !(settings.home_room && settings.proactive) ? p("rooms.set.unaskedNow", { room: nameOf(home) }) : p("rooms.set.unaskedNote"), turns("proactive", mayOne || settings.home_room), turned("proactive", mayOne || settings.home_room, "unasked"))}

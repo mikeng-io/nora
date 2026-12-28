@@ -1,4 +1,4 @@
-"""`SqlMusicQueueStore` over SQLAlchemy Core. Shaped like `nora.infra.sql.reminders`: the
+"""`SqlMusicQueueStore` over SQLAlchemy Core: the
 engine comes through `__init__`, every write is one statement inside
 `async with self._engine.begin()`.
 """
@@ -23,9 +23,7 @@ from nora.memory import ActAuthority, EffectRecorder, Outcome
 log = logging.getLogger("nora.music")
 _T = TypeVar("_T")
 
-# Postgres's own SQLSTATE for a unique-constraint violation — same constant
-# `nora.infra.sql.reminders.SqlReminderStore.create` uses to translate its
-# own `IntegrityError`.
+# Postgres's own SQLSTATE for a unique-constraint violation.
 _PG_UNIQUE_VIOLATION = "23505"
 
 # Allow enough retries for concurrent enqueues but stop persistent corruption from retrying
