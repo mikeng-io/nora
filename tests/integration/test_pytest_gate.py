@@ -305,6 +305,20 @@ def test_a_test_that_ends_its_worker_is_named_and_the_run_ends(tmp_path):
     assert "1 failed" in result.stdout
 
 
+@pytest.mark.parametrize("lost", ["gw0", "gw"], ids=["one", "all"])
+def test_a_worker_lost_before_it_has_a_test_leaves_no_green_run(tmp_path, lost):
+    root = _project(tmp_path)
+    (root / "test_loaded.py").write_text(
+        "import os, signal\n"
+        f"if os.environ.get('PYTEST_XDIST_WORKER', '').startswith({lost!r}):\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n"
+        "def test_red():\n    assert False\n"
+    )
+    command, = gate.phases([str(root)], 2)
+    result = _pytest(root, *command[4:])
+    assert result.returncode not in (0, 5), result.stdout + result.stderr
+
+
 def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):
     root = _project(tmp_path)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)

@@ -11,6 +11,7 @@ import sys
 import uuid
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -25,6 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _REPLAY_ENV = "_NORA_PYTEST_REPLAY"
 _ORDER = pytest.StashKey[int]()
 _REPLAY = pytest.StashKey[Path]()
+_LOST = pytest.StashKey[bool]()
 TIMING_TESTS = (
     "tests/integration/test_latency.py",
     "tests/unit/test_engagement_pipeline.py",
@@ -80,6 +82,24 @@ def pytest_collection_finish(session: pytest.Session) -> None:
 @pytest.hookimpl(optionalhook=True)
 def pytest_xdist_node_collection_finished(ids: Sequence[str]) -> None:
     _refuse_a_large_local_run(len(ids))
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object | None) -> None:
+    if error:
+        node.config.stash[_LOST] = True
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_handlecrashitem(report: pytest.TestReport) -> None:
+    print(f"\n{report.longrepr}", flush=True)  # What ends the run later can hide the summary.
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    # One lost before it was given a test fails none, and those it would have run are left out.
+    if session.config.stash.get(_LOST, False) and session.exitstatus in (0, 5):
+        session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
 
 
 @pytest.hookimpl(tryfirst=True, wrapper=True)
