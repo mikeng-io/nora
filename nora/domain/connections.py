@@ -12,7 +12,7 @@ ServiceUse = Literal["chat", "models", "search", "maps", "positions"]
 #: it is done at the host.
 Way = Literal["paste", "scan", "sign_in", "host"]
 Standing = Literal["not_set_up", "waiting", "connecting", "connected", "not_working", "needs_you",
-                   "paused", "unknown"]
+                   "paused", "unwatched", "unknown"]
 Offer = Literal["connect", "replace", "pause", "resume", "disconnect"]
 
 GIVE, ACCEPT, LEAVE = "give_credential", "accept_account", "leave_connecting"

@@ -5861,7 +5861,7 @@
       "title": "Since"
      },
      "state": {
-      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it is being tried, and for minutes after a start or a change while it has not answered. `not_working` where it is down since. `needs_you` where the service turned the account away. `unknown` where nothing tells.",
+      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it is being tried, and for minutes after a start or a change while it has not answered. `not_working` where it is down since. `needs_you` where the service turned the account away. `unwatched` where the host's file holds the key and nothing asks the service how it is: no fault, and no claim that it works. `unknown` where `health_part` can't tell now.",
       "enum": [
        "not_set_up",
        "waiting",
@@ -5870,6 +5870,7 @@
        "not_working",
        "needs_you",
        "paused",
+       "unwatched",
        "unknown"
       ],
       "title": "State",

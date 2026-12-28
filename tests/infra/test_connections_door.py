@@ -164,11 +164,16 @@ DOWN = PartNow("unavailable")
     # That she has no model is no word on the provider's key.
     (GIVEN, PartNow("unavailable", "no_model"), _at(1), ("connected", _at(60), None)),
     (ConnectionFacts(at_host=True), PartNow("unavailable", "no_model"), _at(9),
-     ("unknown", None, None)),
+     ("unwatched", None, None)),
+    # Nothing asks the service: tried when it was given here, and at the host by nobody.
+    (GIVEN, None, _at(60), ("connected", _at(60), None)),
+    (ConnectionFacts(at_host=True), None, _at(60), ("unwatched", None, None)),
+    # A part watches it and can't tell now, which is another thing.
+    (ConnectionFacts(at_host=True), PartNow(), _at(60), ("unknown", None, None)),
     (GIVEN, PartNow("ok"), _at(1), ("connected", _at(9), None)),
 ])
 def test_how_one_that_has_its_credential_stands(
-    fact: ConnectionFacts, now: PartNow, started: datetime | None, stands: Any,
+    fact: ConnectionFacts, now: PartNow | None, started: datetime | None, stands: Any,
 ) -> None:
     assert _standing(fact, now, _at(9), at=NOW, started=started) == stands
 

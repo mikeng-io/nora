@@ -106,7 +106,8 @@ class OutsideConnection(BaseModel):
         description="`waiting` for somebody to say that the account is meant. `connecting` while "
         "it is being tried, and for minutes after a start or a change while it has not answered. "
         "`not_working` where it is down since. `needs_you` where the service turned the account "
-        "away. `unknown` where nothing tells.")
+        "away. `unwatched` where the host's file holds the key and nothing asks the service how it "
+        "is: no fault, and no claim that it works. `unknown` where `health_part` can't tell now.")
     since: datetime | None
     reason: FaultReason | None = Field(
         description="Why it is `not_working` or `needs_you`, and `not_asked` where it is "
@@ -248,7 +249,7 @@ def _standing(
         return "paused", fact.changed_at, None
     if now is None or now.reason == "no_model":  # that none is chosen is no word on the provider
         # It was tried when it was given, and nothing watches it since; at the host nobody tried.
-        return ("unknown", None, None) if fact.given is None else (
+        return ("unwatched", None, None) if fact.given is None else (
             "connected", fact.given.since, None)
     if now.state in ("ok", "degraded"):
         return "connected", since, None
