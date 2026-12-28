@@ -1,7 +1,7 @@
 """Audience retrieval operations composed on one graph-engine snapshot."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -50,6 +50,8 @@ from nora.memory.domain.retrieval import (
 from nora.memory.domain.sightings import SIGHTING_PART
 from nora.memory.domain.skill_admission import SKILL_PART
 
+#: The places of what lies near a query's meaning, however much its words found.
+_NEAR_ROWS = 5
 _INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
 
 
@@ -110,7 +112,7 @@ class _EngineRetrieval:
         self._context_read = False
 
     async def search_matches(
-        self, request: RetrievalAnchors, embedding: list[float] | None,
+        self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches:
         limit = self._bounds.rows
         exact: tuple[GraphRow, ...] = ()
@@ -129,15 +131,11 @@ class _EngineRetrieval:
                     self._read, request, limit + 1,
                 )
             ranked: tuple[GraphRow, ...] = ()
-            if request.query:
-                if complete:
-                    ranked = await ranked_matches(
-                        self._read, request, limit, titles=self._titles,
-                    )
-                if complete and not ranked and embedding is not None and self._model is not None:
-                    ranked = await ranked_matches(
-                        self._read, request, limit, model=self._model, embedding=embedding,
-                    )
+            near: tuple[GraphRow, ...] = ()
+            near_cause = None
+            if request.query and complete:
+                ranked = await ranked_matches(self._read, request, limit, titles=self._titles)
+                near, near_cause = await self._near(request, vector, (*exact, *ranked))
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
@@ -154,11 +152,12 @@ class _EngineRetrieval:
             raw = [row for row in primary.values() if row.kind == "item"]
         exact_ids = {row.graph_id for row in exact}
         # Reserve the exact rows before ranking optional suggestions into remaining slots.
-        optional = max(0, limit - len(exact))
+        near = near[:max(0, limit - len(exact))]
+        optional = max(0, limit - len(exact) - len(near))
         prioritized = tuple(row for row in (*derived, *raw) if row.graph_id in exact_ids)
         extra = tuple(row for row in (*derived, *raw) if row.graph_id not in exact_ids)[:optional]
         picked = tuple(sorted((*prioritized, *extra), key=lambda row: order[row.kind]))[:limit]
-        self._claim_keys.update(row.graph_id for row in picked if row.kind == "claim")
+        self._claim_keys.update(row.graph_id for row in (*picked, *near) if row.kind == "claim")
         returned_exact = len({row.graph_id for row in exact} & {row.graph_id for row in picked})
         return SearchMatches(
             tuple(row.graph_id for row in picked),
@@ -168,7 +167,25 @@ class _EngineRetrieval:
             bool(raw) and not derived,
             filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,
+            near=tuple(row.graph_id for row in near), near_cause=near_cause,
         )
+
+    async def _near(
+        self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
+        found: tuple[GraphRow, ...],
+    ) -> tuple[tuple[GraphRow, ...], str | None]:
+        """What no word of the query found and lies near its meaning, the nearest first."""
+        if vector is None or self._model is None or request.kind == "message" or request.sender_ids:
+            return (), None
+        try:
+            embedding = await vector
+        except Exception as exc:
+            if not found:
+                raise RetrievalUnavailableError("query_embedding_failed") from exc
+            return (), "query_embedding_failed"
+        return await ranked_matches(
+            self._read, request, _NEAR_ROWS, model=self._model, embedding=embedding,
+            besides=tuple(row.graph_id for row in found)), None
 
     async def recent_settled(self) -> Candidates:
         read = self._read

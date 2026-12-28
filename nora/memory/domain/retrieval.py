@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -258,6 +258,8 @@ class RetrievalResult:
     claims: RetrievalResult | None = None
     #: The claim shares that held more than their places.
     cut: frozenset[ClaimShare] = frozenset()
+    #: The rows found by meaning alone.
+    near: frozenset[str] = frozenset()
 
     def of_share(self, share: ClaimShare) -> RetrievalResult:
         """This claim read as the block showing `share` reports it."""
@@ -290,6 +292,10 @@ class SearchMatches:
     raw_fallback: bool
     filtered_overflow: bool = False
     unavailable_inputs: bool = False
+    #: Rows alike in meaning that no word matched: near, and no answer until whoever asked says so.
+    near: tuple[str, ...] = ()
+    #: Why no search by meaning was made though the query asks for one.
+    near_cause: str | None = None
 
 
 #: Causes of an unavailable read that say who may read could not be told, not that nobody may.
@@ -302,7 +308,7 @@ class RetrievalUnavailableError(Exception):
 
 class ScopedGraph(Protocol):
     async def search_matches(
-        self, request: RetrievalAnchors, embedding: list[float] | None,
+        self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches: ...
 
     async def recent_settled(self) -> Candidates: ...

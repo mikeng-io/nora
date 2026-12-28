@@ -27,6 +27,8 @@ from nora.memory.domain.retrieval import (
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
 
+_EMBED_SECONDS = 3
+
 
 @dataclass(slots=True)
 class _Walk:
@@ -208,17 +210,11 @@ class RetrievalService:
                 already_shown=already_shown, now=now, held=held,
             )
         try:
-            async with self._reader.open_retrieval(
+            deadline = asyncio.get_running_loop().time() + _EMBED_SECONDS
+            async with self.asking(request.query, deadline) as asked, self._reader.open_retrieval(
                 room, concerns, as_of, bounds, now, held=held,
             ) as graph:
-                matches = await graph.search_matches(request, None)
-                if not matches.ids and matches.exact_complete and request.query and self._embedder:
-                    try:
-                        async with asyncio.timeout(3):
-                            vector = await self._embedder.embed_query(request.query)
-                    except Exception as exc:
-                        raise RetrievalUnavailableError("query_embedding_failed") from exc
-                    matches = await graph.search_matches(request, vector)
+                matches = await graph.search_matches(request, asked.vector)
                 walk = _Walk(bounds)
                 walk.collect(Candidates(matches.ids), 0)
                 fresh = (
@@ -226,6 +222,7 @@ class RetrievalService:
                     if walk.distances and request.kind in (None, "claim") and not request.sender_ids
                     else None
                 )
+                walk.collect(Candidates(matches.near), 0)
                 if fresh is not None:
                     walk.collect(Candidates(tuple(key for key, _ in fresh.links)), 1)
                 rows = await graph.load(walk.distances, already_shown)
@@ -237,7 +234,7 @@ class RetrievalService:
         if matches.exact_count is not None:
             coverage = "complete" if matches.exact_complete else "partial"
         cause = ("aggregate_input_revoked" if matches.unavailable_inputs else
-                 edge_cause(rows) or (fresh.cause if fresh else None))
+                 edge_cause(rows) or (fresh.cause if fresh else None) or matches.near_cause)
         partial = (
             coverage == "partial" or matches.filtered_overflow or cause is not None
             or bool(walk.limits) or bool(fresh and fresh.outside_window)
@@ -251,7 +248,7 @@ class RetrievalService:
             match_count=matches.exact_count if matches.count_complete else None,
             match_count_at_least=matches.exact_count if not matches.count_complete else None,
             coverage=coverage,
-            raw_fallback=matches.raw_fallback,
+            raw_fallback=matches.raw_fallback, near=frozenset(matches.near),
         )
 
     async def read_claims(
