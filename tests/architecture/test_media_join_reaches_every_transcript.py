@@ -167,7 +167,7 @@ _NOT_A_RAW_READER = {
         "the subject portal reads individually authorized citations for a browser display"
     ),
     # It defines the reads whose callers are looked for; its own selects render nothing for a model.
-    "nora/infra/sql/record_store.py": "defines the record store's own reads, is not a caller of them",
+    "nora/infra/sql/record_store.py": "defines the store's own reads, is not a caller of them",
     # The read behind `record_query`. Its one caller, the tool in `nora/agent/tools.py`, runs the
     # rows through the shared `MediaJoin`.
     "nora/infra/sql/transcript_history.py": (

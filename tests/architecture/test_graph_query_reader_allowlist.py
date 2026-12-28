@@ -191,8 +191,19 @@ def _resolve_commit(ref: str) -> str:
     ).stdout.strip()
 
 
-@cache
+#: A module that got another name, by the one it had: its reads are the same reads.
+_RENAMED = {"nora.infra.sql.audit": "nora.infra.sql.record_store"}
+
+
 def _base_pins(ref: str, path: Path = _PINS) -> str:
+    raw = _base_pins_as_named_then(ref, path)
+    for before, now in _RENAMED.items():
+        raw = raw.replace(f'"{before}"', f'"{now}"')
+    return raw
+
+
+@cache
+def _base_pins_as_named_then(ref: str, path: Path) -> str:
     revision = _resolve_commit(ref)
     output = subprocess.run(  # noqa: S603 — the ref was resolved above.
         ["git", "show", f"{revision}:{path.relative_to(_ROOT)}"],
@@ -278,7 +289,10 @@ def _module_at(revision: str, module: str) -> str | None:
         ).stdout
 
     # CI fetches an old text when it is asked for: one that fails to arrive is not an absent file.
-    return git("show", f"{revision}:{path}") if git("ls-tree", revision, "--", path) else None
+    if git("ls-tree", revision, "--", path):
+        return git("show", f"{revision}:{path}")
+    before = next((old for old, new in _RENAMED.items() if new == module), None)
+    return _module_at(revision, before) if before else None
 
 
 def _metadata_structural(columns: frozenset[str], allowed: set[str] = _STRUCTURAL_COLUMNS) -> bool:
