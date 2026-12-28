@@ -83,6 +83,21 @@ def test_a_table_a_later_migration_adds_is_there_for_each_process(clean_pg_url, 
     assert _rows(logins["door"], "SELECT said FROM later") == [("here",)]
 
 
+def test_only_the_owner_writes_without_leaving_history(clean_pg_url, logins) -> None:
+    def kept(url: str, subject: str) -> list[tuple]:
+        with psycopg.connect(listen_dsn(url)) as conn:
+            conn.execute("SET LOCAL nora.row_history = 'off'")
+            conn.execute("INSERT INTO analytics_watermark (deriver_name, subject_id) "
+                         "VALUES ('generated', %s)", (subject,))
+            conn.execute("DELETE FROM analytics_watermark WHERE subject_id = %s", (subject,))
+        return _rows(clean_pg_url, "SELECT op FROM row_history WHERE table_name = "
+                     f"'analytics_watermark' AND row_key->>'subject_id' = '{subject}' ORDER BY id")
+
+    assert kept(clean_pg_url, "of-the-owner") == []
+    for process in ("main", "door", "analytics"):
+        assert kept(logins[process], process) == [("insert",), ("delete",)]
+
+
 def test_a_login_connects_where_the_database_is_closed_to_everybody(clean_pg_url, logins) -> None:
     database = make_url(clean_pg_url).database
     _rows(clean_pg_url, f'REVOKE CONNECT ON DATABASE "{database}" FROM PUBLIC')

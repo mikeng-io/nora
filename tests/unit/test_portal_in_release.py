@@ -63,6 +63,7 @@ class Host:
         self.calls: list[tuple[str, list[str]]] = []
         self.models: list[dict[str, Any]] = []
         self.answers: dict[str, str] = {}
+        self.given: dict[str, dict[str, str] | None] = {}
         self.unwell: dict[str, Any] = {}
         self._run = wrapper.run
         shutil.copy(ROOT / "scripts/verify-deploy.py", self.control)
@@ -92,8 +93,10 @@ class Host:
     def stage(self, name: str) -> list[list[str]]:
         return [command for stage, command in self.calls if stage == name]
 
-    def run(self, command: list[str], *, stage: str, output: bool = False) -> str:
+    def run(self, command: list[str], *, stage: str, output: bool = False,
+            env: dict[str, str] | None = None) -> str:
         self.calls.append((stage, command))
+        self.given[stage] = env
         if "config" in command and command[:2] == ["docker", "compose"]:
             text = self._run(command, stage=stage, output=True)
             if stage == "final-compose-config":

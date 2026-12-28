@@ -129,7 +129,7 @@ def _made_by_hand(home: Installation, postgres: Postgres) -> bool:
     """Whether the operator made the first agent's logins already. Those stay."""
     if postgres.run("SELECT count(*) FROM pg_roles WHERE rolname = 'nora_main'").strip() == "0":
         return False
-    kept = first_environment(home)
+    kept = {**first_environment(home), **delivery.dotenv(home.root / ".env")}
     for process in _PROCESSES.values():
         login, password = login_of(kept.get(f"NORA_{process}_DATABASE_URL", ""))
         if login != f"nora_{process.lower()}" or not postgres.opens(login, password, "nora"):

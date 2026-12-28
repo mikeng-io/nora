@@ -175,7 +175,9 @@ def build(agent: Agent, release: Release, called: str) -> None:
     if agent.step == "begun":
         agent.reached("its parts of the servers")
     print("Migrating its database and starting it", flush=True)
-    if "NORA_MAIN_DATABASE_URL" not in kept:  # their rights are on tables, so after a migration
+    # Their rights are on tables, so after a migration; and again where a lost server is made anew.
+    main = share.login_of(kept.get("NORA_MAIN_DATABASE_URL", ""))[0]
+    if not main or not postgres.lets_in(main, agent.database):
         network = model.network(agent, "db")
         migrate(release.image, kept["NORA_OWNER_DATABASE_URL"], network=network,
                 config=agent.folder / "config.toml", log=agent.home.control / "failed")

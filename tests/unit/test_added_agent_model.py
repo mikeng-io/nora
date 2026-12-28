@@ -1,0 +1,253 @@
+"""An added agent as Compose starts it, and its files: the release's own model once more, with
+nothing of the first agent in it. Compose reads the real file; no server is asked."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import tomllib
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from nora.config import load
+from scripts.instance import cli, files, model, neighbours, queue, share
+from scripts.instance.record import Agent, Installation, RefusedError, check_name
+from tests.unit.test_installed_ory import DOCKER_CLI
+
+ROOT = Path(__file__).resolve().parents[2]
+#: Every network an agent can have, as if each shared part ran.
+ALL = {*model.OWN, *model.SHARED}
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Installation:
+    return Installation(root=tmp_path, project="nora", compose=ROOT / "docker-compose.yml",
+                        control=tmp_path / "control")
+
+
+def _agent(home: Installation, name: str = "tim", **more: Any) -> Agent:
+    return Agent(**{"home": home, "name": name, "address": f"https://{name}.example",
+                    "port": 3402, "metrics_port": 9200, "subnet": "10.213.0.0/24", **more})
+
+
+@pytest.fixture(scope="module")
+def release(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+    if shutil.which("docker") is None:
+        pytest.skip("Docker CLI is required")
+    root = tmp_path_factory.mktemp("release")
+    return model.released(Installation(root=root, project="nora", control=root,
+                                       compose=ROOT / "docker-compose.yml"))
+
+
+def _render(release: dict[str, Any], agent: Agent, **named: set[str]) -> dict[str, Any]:
+    return model.render(release, agent, networks=ALL, named=named)
+
+
+@pytest.mark.parametrize("name", ["", "Tim", "tim_two", "-tim", "tim-", "a--b", "x" * 21, "nora",
+                                  "db", "redis", "signal-two", "restoring", "kratos-x", "1tim"])
+def test_a_name_that_reads_as_a_part_of_the_first_agent_or_of_nothing_is_refused(name):
+    with pytest.raises(RefusedError):
+        check_name(name)
+
+
+def test_a_plain_name_is_taken():
+    assert [check_name(name) for name in ("tim", "tim-two", "a1")] == ["tim", "tim-two", "a1"]
+
+
+@pytest.mark.parametrize("platforms", [[], ["signal", "discord", "whatsapp", "instagram"]])
+def test_every_name_in_the_model_is_the_agents_own(release, home, platforms):
+    agent = _agent(home, platforms=platforms)
+    made = _render(release, agent)
+    running = {name: made["services"][name] for name in model.services(agent)}
+    assert set(running) == {*model.CORE, *model.ISSUER, *(f"{one}-bridge" for one in platforms),
+                            *(["bridge-projection"] if platforms else [])}
+    assert {one["container_name"] for one in running.values()} == {
+        f"nora-tim-{name}" for name in running}
+    assert all(one["labels"]["io.nora.instance"] == "tim" for one in made["services"].values())
+    assert all(one == {"external": True, "name": f"nora-tim-{name}"}
+               for name, one in made["networks"].items())
+    outside = [mount.split(":")[0] for one in made["services"].values()
+               for mount in one.get("volumes", []) if mount.startswith("/")]
+    assert outside and all(source.startswith(f"{agent.folder}/") for source in outside)
+    ports = [port for one in made["services"].values() for port in one.get("ports", [])]
+    assert sorted(ports) == ["127.0.0.1:3402:8080", "127.0.0.1:9200:9100"]
+
+
+def test_no_process_is_given_what_would_open_a_servers_every_part(release, home):
+    agent = _agent(home, platforms=["signal", "discord", "whatsapp", "instagram"])
+    made = _render(release, agent, nora={"RUSTFS_ACCESS"})
+    text = json.dumps(made)
+    assert "RUSTFS_ROOT" not in text
+    assert "$POSTGRES_PASSWORD" not in text and "{POSTGRES_PASSWORD" not in text
+    assert "nq-consumer:" not in text and "nq-producer:" not in text
+    environment = {name: one["environment"] for name, one in made["services"].items()}
+    assert environment["nora"]["DATABASE_URL"] == "${NORA_MAIN_DATABASE_URL:?}"
+    assert environment["public-door"]["DATABASE_URL"] == "${NORA_DOOR_DATABASE_URL:?}"
+    assert environment["nora"]["RUSTFS_ACCESS"] == "${RUSTFS_ACCESS:-}"
+    asked = {name for name, one in environment.items() if "NORA_OWNER_DATABASE_URL" in str(one)}
+    assert not asked
+    for platform in agent.platforms:
+        ours = environment[f"{platform}-bridge"]
+        assert ours["DATABASE_URL"] == f"${{NORA_{platform.upper()}_BRIDGE_DATABASE_URL:?}}"
+        assert ours["NORA_REDIS_URL"].startswith("redis://nq-tim-producer:")
+        assert ours["NORA_QUEUE_PREFIX"] == "nq-tim:"
+
+
+def test_a_part_meets_only_whom_it_calls(release, home):
+    agent = _agent(home, platforms=["signal", "discord", "whatsapp", "instagram"])
+    on = {name: set(one["networks"]) for name, one in _render(release, agent)["services"].items()}
+    assert on["portal"] == {"portal"}
+    assert on["portal-relay"] == {"portal", "portal-front"}
+    assert on["kratos"] == {"ory", "db-ory"} and on["hydra"] == {"ory-issuer", "db-ory"}
+    assert on["keto"] == {"ory", "keto-read", "db-ory"}
+    for platform in agent.platforms:
+        assert on[f"{platform}-bridge"] == {"nora", "db", "queue"}
+    assert on["bridge-projection"] == {"nora", "keto-read", "db"}
+    assert "queue" not in on["public-door"]
+    assert on["kratos-migrate"] == on["keto-migrate"] == {"db-ory"}
+    # A shared part that does not run has no network, and nobody waits for it.
+    fewer = model.render(release, agent, networks=ALL - {"speech", "reader"}, named={})
+    assert not {"speech", "reader"} & set(fewer["services"]["nora"]["networks"])
+
+
+def test_a_listener_that_asks_for_nothing_binds_to_its_own_network_alone(release, home):
+    made = _render(release, _agent(home))["services"]
+    for name, network, alias, port in (("kratos", "ory", "kratos-admin", 4434),
+                                       ("hydra", "ory-issuer", "hydra-admin", 4445)):
+        assert made[name]["environment"]["SERVE_ADMIN_HOST"] == alias
+        assert made[name]["networks"][network] == {"aliases": [alias]}
+        assert f"{alias}:{port}" in json.dumps(made[name]["healthcheck"])
+
+
+def test_an_agent_on_this_machine_alone_has_no_issuer(release, home):
+    agent = _agent(home, address="http://localhost:3402")
+    made = _render(release, agent)
+    assert not {"hydra", "hydra-migrate", "portal-issuer"} & set(made["services"])
+    assert "ory-issuer" not in made["networks"]
+
+
+def test_every_line_span_and_count_says_whose_it_is_and_the_first_agent_says_nothing(release, home):
+    made = _render(release, _agent(home, platforms=["whatsapp"]))["services"]
+    assert {one["environment"]["OTEL_RESOURCE_ATTRIBUTES"] for one in made.values()} == {
+        "service.namespace=tim"}
+    assert "OTEL_RESOURCE_ATTRIBUTES" not in json.dumps(release)
+
+
+# --- its files ---
+
+
+def _settings(agent: Agent, monkeypatch: pytest.MonkeyPatch, *, helpers: bool = True) -> str:
+    monkeypatch.setattr(files, "server", lambda _project, _service: "it runs" if helpers else None)
+    return files.settings(agent, "A" * 43 + "=", "Tim")
+
+
+@pytest.mark.parametrize("helpers", [True, False])
+@pytest.mark.parametrize(("address", "issuer"), [
+    ("https://tim.example", "https://tim.example"), ("http://localhost:3402", "")])
+def test_the_settings_it_is_given_are_ones_the_release_starts_with(
+    home, monkeypatch, tmp_path, address, issuer, helpers,
+):
+    agent = _agent(home, address=address, platforms=["signal", "discord", "whatsapp", "instagram"])
+    text = _settings(agent, monkeypatch, helpers=helpers) + "".join(
+        files._platform(agent, one) for one in agent.platforms if one != "signal")
+    (tmp_path / "config.toml").write_text(text)
+    (tmp_path / "policy.toml").write_text('default = "deny"\n')
+    (tmp_path / "identity.toml").write_text("")
+    for name in re.findall(r'_env = "(\w+)"', text):
+        monkeypatch.setenv(name, "generated-value-of-some-length")
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=")
+    config = load(tmp_path / "config.toml", reads_settings=False)
+    assert config.api.public.portal_origin == address
+    assert config.api.public.url == issuer
+    assert config.custody.instance == "tim"
+    assert config.store.migrate_at_start is False
+    assert config.media.rustfs.bucket == "nora-tim-media"
+
+
+def test_its_first_page_is_the_releases_own_with_its_name_and_its_words(home, monkeypatch):
+    agent = _agent(home)
+    released = (ROOT / "nora/doctrine/core/identity.md").read_text()
+    monkeypatch.setattr(files, "docker", lambda *_words, **_more: released)
+    agent.folder.mkdir(parents=True)
+    (agent.folder / "seed.md").write_text("---\nname: Tim \\1\n---\nYou look after a garden.\n")
+    files.write_seed(agent, "image")
+    page = model.seed_file(agent).read_text()
+    assert 'display_name: "Tim \\\\1"' in page and "You look after a garden." in page
+    law = released.split("\n# ")[2:]
+    assert law and page.split("\n# ")[2:] == law
+    assert files.name_in_seed(agent) == "Tim \\1"
+
+
+# --- what the others are told, and the first agent's own files ---
+
+
+def _host(home: Installation, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    restarted: list[str] = []
+    monkeypatch.setattr(neighbours, "server", lambda project, _service: f"{project} door")
+    monkeypatch.setattr(neighbours, "docker",
+                        lambda *words, step: restarted.append(words[-1]))
+    (home.root / "config.toml").write_text(
+        '[api.public]\nenabled = true\nportal_origin = "https://first.example"\n# mine\n')
+    for name, wanted in (("tim", "up"), ("bob", "stopped")):
+        agent = _agent(home, name, step="up", wanted=wanted)
+        agent.save()
+        (agent.folder / "config.toml").write_text(f'[agent]\nname = "{name}"\n')
+        (agent.folder / "seed.md").write_text(f'---\nname: {name} "the" Great\n---\n')
+    return restarted
+
+
+def test_each_agent_is_told_the_others_that_run_and_only_their_names_and_addresses(
+    home, monkeypatch,
+):
+    restarted = _host(home, monkeypatch)
+    before = (home.root / "config.toml").read_text()
+    assert neighbours.tell_all(home) == []
+    told = tomllib.loads((home.root / "config.toml").read_text())["api"]["instances"]
+    assert told == {"tim": {"name": 'tim "the" Great', "url": "https://tim.example"}}
+    theirs = files.toml(home.folder("tim") / "config.toml")["api"]["instances"]
+    assert theirs == {"nora": {"name": "Nora", "url": "https://first.example"}}
+    assert "api" not in files.toml(home.folder("bob") / "config.toml")
+    assert sorted(restarted) == ["nora door", "nora-tim door"]
+    # Said again, nothing is written and nobody is restarted.
+    neighbours.tell_all(home)
+    assert len(restarted) == 2
+    gone = home.agent("tim")
+    gone.wanted = "stopped"
+    gone.save()
+    neighbours.tell_all(home)
+    assert (home.root / "config.toml").read_text() == before
+
+
+def test_the_first_agents_lines_go_in_and_out_of_its_file_and_leave_the_rest(home):
+    path = home.root / ".env"
+    path.write_text("A=1\nB='two words'\n")
+    path.chmod(0o640)
+    share._write_lines(home, {"NORA_MAIN_DATABASE_URL": "x"})
+    share._write_lines(home, {"NORA_MAIN_DATABASE_URL": "y"})
+    assert path.read_text().count("NORA_MAIN_DATABASE_URL") == 1
+    assert "NORA_MAIN_DATABASE_URL=y" in path.read_text() and path.stat().st_mode & 0o777 == 0o640
+    assert share._without_block(path.read_text()) == "A=1\nB='two words'\n"
+
+
+@pytest.mark.parametrize("address", [
+    "http://tim.example", "https://tim.example/x", "https://", "https://u:p@tim.example",
+    "https://first.example:8443", "https://bob.example", "tim.example"])
+def test_an_address_is_a_host_name_that_no_other_agent_has(home, monkeypatch, address):
+    _host(home, monkeypatch)
+    with pytest.raises(RefusedError):
+        cli.check_address(home, "tim", address)
+    assert cli.check_address(home, "tim", "https://Tim.example/") == "https://tim.example"
+
+
+@DOCKER_CLI
+def test_redis_starts_with_the_first_agents_users_and_then_the_others(release, home):
+    redis = release["services"]["redis"]
+    part = queue.shared_part(home, redis)["services"]["redis"]
+    [*_, was], [*_, now] = redis["entrypoint"], part["entrypoint"]
+    assert now.replace("sh /agents/gather start && ", "") == was
+    assert now.index("users.acl") < now.index("/agents/gather") < now.index("redis-server")
+    with pytest.raises(RefusedError):
+        queue.shared_part(home, {"entrypoint": ["sh", "-c", "exec redis-server"]})

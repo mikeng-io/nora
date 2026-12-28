@@ -97,7 +97,7 @@ class Queue:
         said = docker("exec", "-e", "REDISCLI_AUTH", self.container, "redis-cli", "--user", user,
                       "--no-auth-warning", "GET", key, env={"REDISCLI_AUTH": password},
                       step="try a user of Redis").strip()
-        if said.startswith(("NOPERM", "AUTH failed", "WRONGPASS")):
+        if said.startswith(("NOPERM", "NOAUTH", "AUTH failed", "WRONGPASS")):
             return False
         if said and not said.startswith("(nil)"):
             raise StepError("trying a user of Redis: the server gave neither a value nor a refusal")
