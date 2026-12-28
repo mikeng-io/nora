@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -72,9 +73,9 @@ def _stopped(pids: list[str]) -> bool:
     return any(state.startswith("T") for state in states)
 
 
-def _stand_still(tests: int, over: threading.Event) -> int:
-    """Stop one part after another for a moment; how often one was seen to stand still."""
-    seen = 0
+def _stand_still(tests: int, over: threading.Event) -> Counter[str]:
+    """Stop one part after another for a moment; how often each kind was seen to stand still."""
+    seen: Counter[str] = Counter()
     while not over.wait(random.uniform(*_BETWEEN_SECONDS)):  # noqa: S311 - no secret
         parts = _parts(tests)
         if not parts:
@@ -88,7 +89,8 @@ def _stand_still(tests: int, over: threading.Event) -> int:
         print(f"{time.strftime('%H:%M:%S')} {name} stands still", flush=True)
         try:
             _signal("STOP", parts[name])
-            seen += _stopped(parts[name])
+            kind = "the tests" if name == "the tests" else "a service"
+            seen[kind] += _stopped(parts[name])
             over.wait(_STILL_SECONDS)
         finally:
             _signal("CONT", parts[name])
@@ -104,8 +106,9 @@ def with_stops(command: list[str]) -> int:
         finally:
             over.set()
         seen = stops.result()
-    print(f"{seen} times a part stood still")
-    return result if seen else result or 1  # A run that nothing disturbed proves nothing.
+    print(f"seen to stand still: {dict(seen)}")
+    # A run that nothing disturbed proves nothing, and nor does one that left the services alone.
+    return result if seen["the tests"] and seen["a service"] else result or 1
 
 
 def _readable(reports: Path) -> list[ci_ledger.Results]:
