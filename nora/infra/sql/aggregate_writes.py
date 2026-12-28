@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections.abc import Iterable
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -284,6 +284,7 @@ class AggregateWrites:
                         PRESENCE_DERIVED_PLACES.c.first_seen_ts,
                     ).where(
                         PRESENCE_DERIVED_PLACES.c.id == row["place_id"],
+                        unit_filter(PRESENCE_DERIVED_PLACES),
                         graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
                     )
                 )
@@ -314,106 +315,42 @@ class AggregateWrites:
             asserted_at=existing["recorded_at"] if existing else None,
         )
 
+    async def written_units(self, subject: str) -> tuple[str | None, ...]:
+        """The units the person is in now, or none of them for what is of no unit. Raises while it
+        cannot be read: what is stored of no unit meanwhile would never reach the unit."""
+        if self.registration is None:
+            return (None,)
+        return await self.registration.scope.units_now(subject) or (None,)
+
     async def store_presence(
         self,
         conn: AsyncConnection,
         table: sa.Table,
         values: RowData,
         *,
+        unit: str | None,
         old: RowData | None = None,
     ) -> int | None:
-        reg = self.registration
-        units = await reg.scope.person_units(values["subject_id"]) if reg else ()
-        picked = None
-        for unit in units or (None,):
-            if table is PRESENCE_STAYS:
-                stay_id = await conn.scalar(sa.select(table.c.id).filter_by(
-                    **stay_identity(values), build_id=values["build_id"], unit=unit, state="live",
-                ).order_by(table.c.id).limit(1))
-                if stay_id is not None:
-                    picked = picked or stay_id
-                    continue
-            existing = old if old is not None and old["unit"] == unit else None
-            if old is not None and existing is None:
-                columns = _POSITIONS[table.name]
-                match = [table.c[name] == old[name] for name in columns]
-                existing = (
-                    (
-                        await conn.execute(
-                            sa.select(table).where(
-                                *match,
-                                table.c.build_id == old["build_id"],
-                                table.c.unit.is_not_distinct_from(unit),
-                                table.c.state == "live",
-                            )
-                        )
-                    )
-                    .mappings()
-                    .first()
-                )
-            if reg is None:
-                data = dict(values)
-            else:
-                data = {
-                    **values,
-                    **await self.presence_planes(
-                        conn,
-                        table,
-                        values,
-                        unit=unit,
-                        existing=existing,
-                    ),
-                }
-            if existing is None:
-                stmt = sa.insert(table).values(**data)
-                if "id" in table.c and picked is None:
-                    picked = await conn.scalar(stmt.returning(table.c.id))
-                else:
-                    await conn.execute(stmt)
-            else:
-                await conn.execute(
-                    sa.update(table)
-                    .where(
-                        table.c.id == existing["id"],
-                    )
-                    .values(**data)
-                )
-                prior_id = existing["graph_id"]
-                if prior_id is not None and prior_id != data.get("graph_id"):
-                    live_copy = await conn.scalar(sa.select(sa.exists().where(
-                        table.c.graph_id == prior_id, table.c.unit == unit, table.c.state == "live",
-                    )))
-                    if not live_copy:
-                        await self.retire(conn, table, (existing,))
-                if picked is None:
-                    picked = existing.get("id")
-        return picked
-
-    async def span_copies(
-        self,
-        conn: AsyncConnection,
-        table: sa.Table,
-        row_id: int,
-    ) -> list[RowData]:
-        first = (
-            (await conn.execute(sa.select(table).where(table.c.id == row_id))).mappings().first()
-        )
-        if first is None:
-            return []
-        columns = _POSITIONS[table.name]
-        return list(
-            (
-                await conn.execute(
-                    sa.select(table).where(
-                        *(table.c[c] == first[c] for c in columns),
-                        table.c.build_id == first["build_id"],
-                        table.c.state == "live",
-                    )
-                )
-            )
-            .mappings()
-            .all()
-        )
+        """Write the unit's row: `old` as it is now, or a new one. A stay it has stays as it is."""
+        if table is PRESENCE_STAYS and await conn.scalar(sa.select(table.c.id).filter_by(
+            **stay_identity(values), build_id=values["build_id"], unit=unit, state="live",
+        ).order_by(table.c.id).limit(1)) is not None:
+            return None
+        data = dict(values)
+        if self.registration is not None:
+            data |= await self.presence_planes(conn, table, values, unit=unit, existing=old)
+        if old is None:
+            stmt = sa.insert(table).values(**data)
+            return cast(int, await conn.scalar(stmt.returning(table.c.id)))
+        await conn.execute(sa.update(table).where(table.c.id == old["id"]).values(**data))
+        prior_id = old["graph_id"]
+        if prior_id is not None and prior_id != data.get("graph_id"):
+            live_copy = await conn.scalar(sa.select(sa.exists().where(
+                table.c.graph_id == prior_id, table.c.unit == unit, table.c.state == "live",
+            )))
+            if not live_copy:
+                await self.retire(conn, table, (old,))
+        return cast(int, old["id"])
 
     async def discard_rows(
         self,
@@ -433,14 +370,30 @@ class AggregateWrites:
         await self.retire(conn, table, rows)
         await conn.execute(sa.delete(table).where(*where, table.c.graph_id.is_(None)))
 
+    def _is_off(self, unit: str) -> bool:
+        return self.registration is not None and unit not in self.registration.scope.units_on()
+
+    async def carry_over(self, conn: AsyncConnection, previous: int, new: int) -> None:
+        """Move what the units that are off have in the build `previous` to `new`, where they
+        find it when they are put back."""
+        if self.registration is None:
+            return
+        on = self.registration.scope.units_on()
+        for name in COMPUTED_TABLES:
+            table = METADATA.tables[name]
+            await conn.execute(sa.update(table).where(
+                table.c.build_id == previous, table.c.state == "live",
+                table.c.unit.is_not(None), table.c.unit.not_in(on),
+            ).values(build_id=new))
+
     async def retire_missing_build(
         self,
         conn: AsyncConnection,
         new: int,
     ) -> None:
-        """Retire what the build `new` no longer has, from whichever older build it is live. What
-        a build begun after it has stays live for that one's own switch to judge. An earlier one
-        still marked as being computed may have been killed, and would keep its rows for good."""
+        """Retire what the build `new` no longer has, from whichever older build it is live, but not
+        what a unit that is off has, for which nothing was computed. What a build begun later has
+        stays for its own switch to judge; an earlier one still being computed may be dead."""
         building = set((await conn.execute(sa.select(ROLLUP_BUILD.c.id).where(
             ROLLUP_BUILD.c.status == "building", ROLLUP_BUILD.c.id > new))).scalars())
         for name in COMPUTED_TABLES:
@@ -467,7 +420,8 @@ class AggregateWrites:
                 .all()
             )
             # Retiring a row retires its copy in every build, so once is enough: by the newest.
-            held = {(row["unit"], row["graph_id"]) for row in rows if row["build_id"] in building}
+            held = {(row["unit"], row["graph_id"]) for row in rows
+                    if row["build_id"] in building or self._is_off(row["unit"])}
             left = {key: row for row in sorted(rows, key=lambda row: row["build_id"])
                     if (key := (row["unit"], row["graph_id"])) not in held}
             await self.retire(conn, table, left.values())

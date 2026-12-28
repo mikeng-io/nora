@@ -14,7 +14,6 @@ from typing import Any
 
 from nora.analytics.rollup import FoldRun, MobilityRollup, RollupConfig
 from nora.analytics.units import UnitConfig, UnitRollups, UnitRun
-from nora.domain.mobility import Stay
 from nora.domain.ports import GeocodeCacheStore
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.mobility import SqlMobilityStore
@@ -24,7 +23,7 @@ log = logging.getLogger("nora.analytics.runner")
 
 #: The version of what a run computes. Build 1 is `legacy` (the rows the
 #: wall-clock rollup wrote).
-CODE_VERSION = "rollup-2f.1"
+CODE_VERSION = "rollup-2g.0"
 
 #: RollupConfig fields that pace or bound the work and cannot change a row.
 _PACING = frozenset({
@@ -113,9 +112,6 @@ class RollupRunner:
                 log.exception("presence fold failed for %s", subject.subject_id)
                 failed.append(subject.subject_id)
         mark = await self._rollups.mark(through_ms=through_ms)
-        anomalous: dict[str, Sequence[Stay]] = {
-            s: run.anomalous for s, run in folds.items() if run.anomalous
-        }
         units = await self._units.run(
             build_id=build_id, mark=mark,
             logical_now={s: run.logical_now_ms for s, run in folds.items()},
@@ -123,7 +119,7 @@ class RollupRunner:
         )
         if raise_stimuli and self._crossings is not None:
             await self._crossings.publish_crossings(
-                build_id, (stay for stays in anomalous.values() for stay in stays),
+                build_id, (one for run in folds.values() for one in run.anomalous),
             )
         if not failed:
             await self._rollups.advance_build(build_id=build_id, through_ms=through_ms)

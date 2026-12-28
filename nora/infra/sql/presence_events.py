@@ -151,7 +151,7 @@ async def record_presence_events(
     """Record each event once per observing unit of its person. A healthy event raises a
     presence change when `stimulate` (live) and it is news, and is a replay input when
     not; an unproved one raises nothing."""
-    units = {s: await registration.scope.person_units(s) for s in {e.subject_id for e in events}}
+    units = {s: await registration.scope.units_now(s) for s in {e.subject_id for e in events}}
     for event in events:
         recorded = set(await conn.scalars(sa.select(E.unit).where(
             E.unit.in_(units[event.subject_id]), E.subject_id == event.subject_id,

@@ -148,6 +148,9 @@ class RegistrationPolicy(Protocol):
     @property
     def conversations(self) -> Sequence[_Conversation]: ...
 
+    @property
+    def declared_units(self) -> Set[str] | None: ...
+
     def conversation(self, platform: str, conversation_id: str) -> _Conversation | None: ...
 
     def rooms(self) -> Sequence[_Conversation]: ...
@@ -226,6 +229,10 @@ def _item_edges(candidates: FromClause, targets: list[dict[str, str]]) -> FromCl
 
 class UnlinkedPersonError(RuntimeError):
     """A row that must be linked to its person names someone nobody holds: it is not written."""
+
+
+class UnitsUnreadError(RuntimeError):
+    """Nobody can say now which units a person is in."""
 
 
 class RegistrationScope:
@@ -354,6 +361,11 @@ class RegistrationScope:
             conn, _item_edges(candidates, targets), historical=historical,
         )
 
+    def units_on(self) -> frozenset[str]:
+        """Every unit the policy names now. Any other is off, and what it holds stays as it is."""
+        named = {room.unit for room in self._policy.conversations if room.unit}
+        return frozenset(named | (self._policy.declared_units or set()))
+
     def room_unit(self, platform: str, room: str) -> str | None:
         conversation = self._policy.conversation(platform, room)
         return (conversation.unit or None) if conversation is not None else None
@@ -386,6 +398,13 @@ class RegistrationScope:
     async def person_units(self, person: str) -> tuple[str, ...]:
         """The person's units; none too when membership is unavailable, so a source is kept."""
         return await self.known_person_units(person) or ()
+
+    async def units_now(self, person: str) -> tuple[str, ...]:
+        """The person's units, for what is worked out once and never looked at again. Raises
+        `UnitsUnreadError` while they cannot be read."""
+        if (units := await self.known_person_units(person)) is None:
+            raise UnitsUnreadError("who is in which unit cannot be read")
+        return units
 
     async def known_person_units(self, person: str) -> tuple[str, ...] | None:
         """The person's units, or None when membership could not be read."""

@@ -22,12 +22,15 @@ class SqlAggregateCrossings:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def publish_crossings(self, build: int, crossings: Iterable[Stay]) -> None:
-        stays = tuple(crossings)
-        if not stays:
-            return
+    async def publish_crossings(
+        self, build: int, crossings: Iterable[tuple[str | None, Stay]],
+    ) -> None:
+        """Raise each unusual stay in the unit for which it is one."""
         table = PRESENCE_STAYS
-        named = {(s.subject_id, s.circle_id, s.started_ts, s.ended_ts) for s in stays}
+        named = {(unit, s.subject_id, s.circle_id, s.started_ts, s.ended_ts)
+                 for unit, s in crossings if unit is not None}
+        if not named:
+            return
         async with self._engine.begin() as conn:
             for keys in batched(sorted(named), _STAYS_A_STATEMENT):
                 query = sa.select(
@@ -36,8 +39,8 @@ class SqlAggregateCrossings:
                     table.c.build_id == build, table.c.state == "live",
                     table.c.graph_id.is_not(None),
                     graph_visible(table), ~aggregate_unavailable(table),
-                    sa.tuple_(table.c.subject_id, table.c.circle_id, table.c.started_ts,
-                              table.c.ended_ts).in_(keys),
+                    sa.tuple_(table.c.unit, table.c.subject_id, table.c.circle_id,
+                              table.c.started_ts, table.c.ended_ts).in_(keys),
                 )
                 for row in (await conn.execute(query)):
                     at = datetime.fromtimestamp(row.ended_ts / 1000, UTC)

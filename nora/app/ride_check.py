@@ -39,8 +39,10 @@ async def past_trips(url: str, days: int) -> list[tuple[list[PresenceFix], bool]
             subjects = (await conn.execute(
                 sa.select(ROLLUP_FOLD_STATE.c.subject_id).distinct())).scalars().all()
         for subject in subjects:
-            trips = [t for t in await store.trips_for_subject(subject_id=subject)
-                     if t.started_ts >= begin]
+            # Each unit the person is in holds the trip.
+            trips = {(t.started_ts, t.ended_ts): t
+                     for t in await store.trips_for_subject(subject_id=subject)
+                     if t.started_ts >= begin}.values()
             fixes = await _fixes(store, sorted({t.person_id for t in trips}), begin, now)
             times = [fix.ts for fix in fixes]
             for trip in trips:
