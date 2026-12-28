@@ -3,8 +3,8 @@ class: design
 subject: "the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it"
 owns:
   - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known"
-  - prefetch: "code bringing the situation before Nora before she thinks: the story, and what is near it"
-  - discover: "Nora finding in the graph what is related to the situation, whatever it is about, and making the picture fuller with it before she concludes"
+  - prefetch: "code bringing what is happening now before Nora thinks: the story, and what is near it"
+  - discover: "Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes"
   - orientation: "what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading"
 area: cognition
 links:
@@ -96,17 +96,17 @@ may want to find out.
 
 ## What the graph adds
 
-The story is the situation as it is now. What it means often lies in what is long past, and that is not in it. So
+The story is what is happening now. What it means often lies in what is long past, and that is not in it. So
 the picture is made in two moves:
 
 | | who | brings | among friends | at work |
 |---|---|---|---|---|
-| **[prefetch](loop.md#actions)** | code | the situation, before Nora thinks | everybody is at the lake house | the release goes out today |
+| **[prefetch](loop.md#actions)** | code | what is happening now, before Nora thinks | everybody is at the lake house | the release goes out today |
 | **[discover](loop.md#actions)** | Nora | what in the graph is related to it, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
 
 - **Anything in the story can be asked about**: a person, a group, a place, a project, a thing, a matter, a kind of
   occasion. Which of them, and what about it, is Nora's to judge, and is [never listed](cycle.md#rules).
-- **It is asked before anything is concluded**, and also when nothing in the story looks like a question.
+- **In a reflection it is asked before anything is concluded**, and also when nothing in the story looks like a question.
 - **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came after it.
   She goes on until nothing new connects or a bound stops her.
 - **Finding nothing is a result**, and not being able to look is another.

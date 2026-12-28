@@ -79,13 +79,13 @@ may write what:
 | the cycle | what it works on | in a [reflection](reflection.md) | [OODAS](loop.md#oodas) | who |
 |---|---|---|---|---|
 | **happens** | every event, whatever its source | what came in, and the look around | observe | code |
-| **remembers** | **prefetch** brings the [story](story.md), the situation as it is now; **discover** finds what in the graph is related to it | gather, then think | orient | code, then Nora |
+| **remembers** | **prefetch** brings the [story](story.md), what is happening now; **discover** finds what in the graph is related to it | gather, then think | orient | code, then Nora |
 | **notices** | the story against what is [in mind](reflection.md#notice) | notice | orient | Nora |
-| **understands** | the [orientation](story.md#orientation): what is going on, what does not fit, what else it could be; then why | think, the first question | orient | Nora |
-| **expects** | what a belief says will be seen next | think, the second question | orient | Nora |
+| **understands** | the [orientation](story.md#orientation): what is going on, what does not fit, what else it could be; then why | think, the first question | orient | Nora, admitted by code |
+| **expects** | what a belief says will be seen next | think, the second question | orient | Nora, admitted by code |
 | **decides** | an intention, or none | think, the second question | decide | Nora, admitted by code |
 | **acts** | the intention, when its moment comes | none: the engagement loop does it | act | Nora, through the guards |
-| **returns** | what came of it, against what was expected | comes in again | observe, study | code, and a judge |
+| **returns** | what came of it, against what was expected | comes in again | observe, study | code and a judge, and Nora when she learns from it |
 
 Everything in the cycle can be about **anything Nora can hold**: a person, a group, a place, a project, a thing, a
 matter. People are whom she is with; they are not the only thing she thinks about.

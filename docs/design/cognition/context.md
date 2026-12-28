@@ -25,7 +25,7 @@ the conversation in which Nora is participating.
 | **floor** | what the pass needs regardless of memory | the occasion's declaration; always present |
 | **prefetch** | one [retrieval](retrieval.md) from the pass's anchors, returning a bounded subgraph | code |
 | **presentations** | that subgraph rendered as a few fixed block types | code |
-| **pull** | read tools running the same retrieval from anchors the model chooses | the model, for depth |
+| **pull** | what [discover](story.md#what-the-graph-adds) brings: read tools running the same retrieval from anchors the model chooses | the model, for depth |
 
 An occasion declares three things: its anchors, its presentations and its
 bounds. Passes differ only in those.
@@ -35,7 +35,7 @@ bounds. Passes differ only in those.
 | block | presents |
 |---|---|
 | **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
-| **relations** | [what is between](relations.md) the people who will hear her, those it is about and Nora |
+| **relations** | [what is between](relations.md) the people who will hear her, those and what it is about, and Nora |
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **in_mind** | Nora's own desires, and the desires, predictions and open questions [near what came in](reflection.md#notice); in every pass that speaks or thinks |
 | **how_things_stand** | when she [looks around](reflection.md#looking-around): what is different with the people and matters here, against its own past |

@@ -2,7 +2,7 @@
 class: design
 subject: "what is between people, as something Nora understands like she understands a person"
 owns:
-  - relation: "what people are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart"
+  - relation: "what people, groups and things are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart"
 area: cognition
 links:
   - {to: docs/design/cognition/cycle.md, rel: uses}

@@ -133,7 +133,7 @@
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | discord bridge | the process that holds the Discord bot session, its command tree and its member, channel and presence reads |  | [design/platform/discord.md](design/platform/discord.md) |
-| discover | Nora finding in the graph what is related to the situation, whatever it is about, and making the picture fuller with it before she concludes |  | [design/cognition/story.md](design/cognition/story.md) |
+| discover | Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes |  | [design/cognition/story.md](design/cognition/story.md) |
 | display name | descriptive text reported by a platform for a person, room or space |  | [design/identity/identity.md](design/identity/identity.md) |
 | display name cache | the current platform-reported names of accounts, rooms and spaces, keyed by stable id and source scope |  | [design/identity/identity.md](design/identity/identity.md) |
 | display name capture | observing platform names by stable account, room or space id on first sight and on change |  | [design/platform/observations.md](design/platform/observations.md) |
@@ -311,7 +311,7 @@
 | portal room | an identity's direct room for its conversation with Nora on her own surface, keyed on the identity and that surface, kept apart from its account room |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | possible match | a likeness too weak to be a sighting, worked out when a person opens a picture, shown to them alone and never stored |  | [design/media/recognition.md](design/media/recognition.md) |
 | prediction | what a belief says will be seen next, on a day, at its rhythm or when something else happens, and what would speak against it |  | [design/cognition/expecting.md](design/cognition/expecting.md) |
-| prefetch | code bringing the situation before Nora before she thinks: the story, and what is near it |  | [design/cognition/story.md](design/cognition/story.md) |
+| prefetch | code bringing what is happening now before Nora thinks: the story, and what is near it |  | [design/cognition/story.md](design/cognition/story.md) |
 | preparing | the one time that the first agent is given logins of its own and the shared servers are made ready for others |  | [operations/instances.md](operations/instances.md) |
 | presentation | a read over rows assembled for an occasion, such as a profile, intentions and situations, lessons or likes, which nothing writes |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | proactive | acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent |  | [design/cognition/loop.md](design/cognition/loop.md) |
@@ -342,7 +342,7 @@
 | reference | the numbers made from one picture of a face or a thing Nora has learned, which later pictures are compared with |  | [design/media/recognition.md](design/media/recognition.md) |
 | reflection loop | Nora between conversations, in the background: it forms and revises understanding, learns and keeps concerns, and never delivers |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | registering a room from a chat |  |  | [design/identity/administration.md](design/identity/administration.md) |
-| relation | what people are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart |  | [design/cognition/relations.md](design/cognition/relations.md) |
+| relation | what people, groups and things are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart |  | [design/cognition/relations.md](design/cognition/relations.md) |
 | remember | what Nora holds comes back when something touches it, by itself or because she asks for it; storing alone is not remembering |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | reminder | the scheduled delivery of an intention to its person or room, put to Nora as a request when it comes due and never a stored message replayed |  | [design/agenda/README.md](design/agenda/README.md) |
 | replay checkpoint | a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |

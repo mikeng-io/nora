@@ -64,7 +64,7 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
 | orient | **prefetch** | code | brings back the [area](cycle.md#the-area) that the pass's input lands in, from its anchors, and composes the [story](story.md) |
 | | **notice** | model | in a wake, tells what of it deserves thought ([reflection](reflection.md#notice)) |
-| | **discover** | model | finds in the graph what is related to the situation, whatever it is about, and makes the picture fuller ([story](story.md#what-the-graph-adds)) |
+| | **discover** | model | through its read tools finds in the graph what is related to the story, whatever it is about, and makes the picture fuller ([story](story.md#what-the-graph-adds)) |
 | | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
 | | **rediscover** | code → model | brings back the area each admitted row lands in; discovery continues from it |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
