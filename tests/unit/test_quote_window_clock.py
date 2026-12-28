@@ -33,7 +33,7 @@ async def test_a_fire_window_read_stops_at_the_pass_clock() -> None:
     record_store = FakeRecordStore()
     for ts, body in ((10, "before"), (20, "at the clock"), (30, "after")):
         await record_store.append(message=_message(ts, body))
-    window = QuoteWindow(audit=record_store, metrics=_Metrics())
+    window = QuoteWindow(record_store=record_store, metrics=_Metrics())
 
     rows = await window.recent_for_window(
         conversation_id="conv-1", context_window=10, platform="signal",
@@ -51,7 +51,7 @@ async def test_a_fire_window_quote_depth_still_counts_every_stored_row() -> None
             ts, f"row-{ts}", Quote(_SENDER, "", 0) if ts == 5 else None))
     for ts in range(6, 16):
         await store.append(message=_message(ts, f"later-{ts}"))
-    window = QuoteWindow(audit=store, metrics=_Metrics(), quote_margin=1)
+    window = QuoteWindow(record_store=store, metrics=_Metrics(), quote_margin=1)
 
     rows = await window.recent_for_window(
         conversation_id="conv-1", context_window=3, platform="signal",
@@ -77,9 +77,9 @@ async def _replayed_turn(
     as_of = (None if as_of_ms is None
              else (lambda: datetime.fromtimestamp(as_of_ms / 1000, UTC)))
     assembler = TranscriptInjection(
-        audit=store, persons=Persons(by_person={}, index={}), context_window=3,
+        record_store=store, persons=Persons(by_person={}, index={}), context_window=3,
         metrics=Metrics(), as_of=as_of,
-        quote_window=QuoteWindow(audit=store, metrics=Metrics(), quote_margin=1),
+        quote_window=QuoteWindow(record_store=store, metrics=Metrics(), quote_margin=1),
     )
     return trigger, replayed, assembler
 
@@ -112,8 +112,8 @@ async def test_without_a_replay_clock_a_row_stamped_past_the_wall_clock_stays_vi
     ahead = _message(int(datetime.now(UTC).timestamp() * 1000) + 3_600_000, "ahead")
     await store.append(message=ahead)
     assembler = TranscriptInjection(
-        audit=store, persons=Persons(by_person={}, index={}), context_window=3,
-        metrics=Metrics(), quote_window=QuoteWindow(audit=store, metrics=Metrics()),
+        record_store=store, persons=Persons(by_person={}, index={}), context_window=3,
+        metrics=Metrics(), quote_window=QuoteWindow(record_store=store, metrics=Metrics()),
     )
 
     ctx = await assembler.assemble(request=_request(ahead))
@@ -129,8 +129,8 @@ async def test_without_a_replay_clock_two_messages_in_one_millisecond_both_stay(
     for message in (first, second):
         await store.append(message=message)
     assembler = TranscriptInjection(
-        audit=store, persons=Persons(by_person={}, index={}), context_window=3,
-        metrics=Metrics(), quote_window=QuoteWindow(audit=store, metrics=Metrics()),
+        record_store=store, persons=Persons(by_person={}, index={}), context_window=3,
+        metrics=Metrics(), quote_window=QuoteWindow(record_store=store, metrics=Metrics()),
     )
 
     ctx = await assembler.assemble(request=_request(second))

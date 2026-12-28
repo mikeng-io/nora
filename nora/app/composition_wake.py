@@ -33,8 +33,8 @@ from nora.config import Config
 from nora.domain.media_join import MediaJoin
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.infra.sql.work_nudges import nudges_of
@@ -48,7 +48,7 @@ from nora.policy import Policy
 def build_wake(
     cfg: Config, runtime: DreamerRuntime, instructions: DreamerInstructions,
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
-    admission: Any, assembler: Any, audit: SqlRecordStore,
+    admission: Any, assembler: Any, record_store: SqlRecordStore,
     presence: PresenceReader, documents: DocumentsContextReader | None, document_service: Any,
     screen: Callable[[str], str | None], graph_reads: Any,
     metrics: Metrics, clock: Callable[[], datetime], rosters: Mapping[str, Any], registry: Any,
@@ -71,8 +71,8 @@ def build_wake(
     zone = ZoneInfo(cfg.cognition.timezone)
     written = SqlWrittenLanguage(engine, cfg.doctrine.language_hint)
     floor = WakeRoomFloor(
-        policy, access, room_for, SqlTranscriptHistory(engine), audit, presence, documents, screen,
-        display_name=cfg.doctrine.display_name, language=written,
+        policy, access, room_for, SqlTranscriptHistory(engine), record_store, presence, documents,
+        screen, display_name=cfg.doctrine.display_name, language=written,
         record_chars=cfg.cognition.record_chars,
         prompt_window=cfg.store.effective_prompt_window, media_join=media_join,
         positions=positions,

@@ -13,9 +13,9 @@ from nora.app.adoption import backfill
 from nora.domain.models import PersonRef
 from nora.domain.notes import NoteSupersedeReason
 from nora.domain.stimuli import NewStimulus
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.notes import SqlNoteStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_ACTION, LEGACY_ENTITY, MESSAGES
 from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -118,7 +118,7 @@ async def test_journey_startup_does_not_adopt_forgotten_messages(
     async def adopt(engine):
         person = PersonRef("fixture-adoption-person", "Generated Stranger")
         persons = Persons({person.person_id: person}, {("signal", account): person.person_id})
-        counts = await backfill(audit=SqlRecordStore(engine),
+        counts = await backfill(record_store=SqlRecordStore(engine),
                                 access=IdentityAccess.for_files(persons, None),
                                 metrics=Metrics(), start_delay_seconds=0)
         assert (counts.scanned, counts.marked) == (1, 1)

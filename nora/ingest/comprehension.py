@@ -1,4 +1,4 @@
-"""Copy bytes before audit because a handle promises custody. Model comprehension can finish later
+"""Copy bytes before storing because a handle promises custody. Model comprehension can finish later
 because an unread row claims nothing about content. Transcribe voice inline because its words are
 conversation content. Detach long reads so they do not hold the ingest trace open. A wiring gap or
 failure is unavailable, never nothing_found, which would claim the media holds nothing."""

@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.item_retention import tombstone_items
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MEMORY_EDGE, MEMORY_NODE, MESSAGES, SOCIAL_ITEM
 from tests.infra.test_item_registration import _PERSON, _registration, _Writer
 from tests.infra.test_item_registration import engine as engine

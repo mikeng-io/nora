@@ -31,12 +31,12 @@ from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.domain.prompt import escape
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import AssembledPass
@@ -272,7 +272,7 @@ async def pass_inputs(world: World, *, quote: bool = True,
         message = replace(message, quote=None)
     access = world.access()
     assembler = TranscriptInjection(
-        audit=world.record_store(), persons=world.persons, metrics=Metrics(),
+        record_store=world.record_store(), persons=world.persons, metrics=Metrics(),
         context_window=world.cfg.store.context_window,
         prompt_window=world.cfg.store.effective_prompt_window, policy=world.policy,
         access=access, portal_lines=SqlTranscriptHistory(world.engine), asked_about=asked_about,

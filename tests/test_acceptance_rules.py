@@ -583,7 +583,7 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
     it in. The pair is the rule.
     """
     blob = MediaBlob(sha256=_R90_SHA, media_type="image/png", size=len(_R90_BYTES))
-    audit = FakeRecordStore()
+    record_store = FakeRecordStore()
     source = FakeMediaSource({"att1": _R90_BYTES})
 
     stored = await media_stage.run(
@@ -598,14 +598,14 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
     handle = blob.sha256[:6]
     assert stored.body == f"睇下 [image {handle}]", "the body is a label and a handle"
 
-    await audit.append(message=stored)
+    await record_store.append(message=stored)
     media = FakeMediaObjectStore([MediaObject(
         sha256=blob.sha256, media_type="image/png", size=4, source="inbound",
         title="a plate of noodles", description="a bowl of wonton noodles",
         content="生記粥麵", created_at_ms=1,
     )])
     assembler = TranscriptInjection(
-        audit=audit, persons=_R90_PERSONS,
+        record_store=record_store, persons=_R90_PERSONS,
         context_window=10, metrics=Metrics(),
         # The SHARED join, with the REAL screen — the same object every other
         # transcript builder is handed (`tests/architecture/

@@ -28,7 +28,6 @@ from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_DEED,
@@ -41,6 +40,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import FETCHED_PAGES, SOCIAL_ITEM_STATE
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
 from nora.memory.adapters.act_store import recover_pass_stimuli
@@ -119,7 +119,7 @@ def setup(
     acts = ActEnvelope(act_store)
     scope = RegistrationScope(scenario.policy, scenario.persons)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    audit = SqlRecordStore(
+    record_store = SqlRecordStore(
         scenario.engine, delivery_acts=DeliveryActs(acts, scope, services.revisions),
         direct_owner=access.direct_owner,
     )
@@ -133,9 +133,9 @@ def setup(
                             intention_admission=services.admission,
                             social_actions=social_actions)
     room = FireRoom(
-        access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
-        None, scenario.policy, {sender.platform: sender},
-        {sender.platform: roster} if roster is not None else {}, None, index,
+        access, record_store, scenario.persons,
+        QuoteWindow(record_store=record_store, metrics=metrics), None, scenario.policy,
+        {sender.platform: sender}, {sender.platform: roster} if roster else {}, None, index,
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),

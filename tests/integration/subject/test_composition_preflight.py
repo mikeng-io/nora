@@ -207,7 +207,7 @@ async def assert_live_composition(subject, cfg, apps, env, spec, playback, recei
     assert "rustfs:head_bucket" in received
     assert "MODEL_DISPATCH" not in received
     assert len(deps.blobs._s3._endpoint.http_session._manager.pools) == 1
-    async with deps.audit._engine.connect() as connection:
+    async with deps.record_store._engine.connect() as connection:
         assert (await connection.execute(text("select 1"))).scalar() == 1
     def emit():
         provider = TracerProvider()
@@ -232,7 +232,7 @@ def assert_closed(subject, deps, sessions):
     assert all(session.closed for session in sessions)
     journal = SegmentRegistry(pending_dir=subject.cfg.store.data_dir / "state" / "computer")
     journal.close()
-    assert deps.audit._engine.pool.checkedout() == 0
+    assert deps.record_store._engine.pool.checkedout() == 0
 
 
 def preflight_spec(source, evaluation_config, clean_pg_url, tmp_path, exit_mode):

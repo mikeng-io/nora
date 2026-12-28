@@ -37,12 +37,12 @@ class QuoteWindow:
     def __init__(
         self,
         *,
-        audit: RecordStore,
+        record_store: RecordStore,
         metrics: Any,
         quote_margin: int = 10,
         quote_window_multiplier: int = 3,
     ) -> None:
-        self._audit = audit
+        self._record_store = record_store
         self._metrics = metrics
         self._quote_margin = quote_margin
         self._quote_window_multiplier = quote_window_multiplier
@@ -109,7 +109,7 @@ class QuoteWindow:
     ) -> int:
         """Extend only for a reachable quote within the cap, otherwise retain the normal window."""
         try:
-            depth = await self._audit.depth_to(
+            depth = await self._record_store.depth_to(
                 conversation_id=conversation_id, ts=quoted_ts, as_of_ms=as_of_ms,
             )
         except Exception:
@@ -127,7 +127,7 @@ class QuoteWindow:
     ) -> tuple[TranscriptRow, ...]:
         try:
             closed = await self.closed(platform, conversation_id)
-            rows = await self._audit.recent(
+            rows = await self._record_store.recent(
                 conversation_id=conversation_id, limit=limit + len(closed), as_of_ms=as_of_ms,
             )
             return tuple([row for row in rows if row.id not in closed][-limit:])

@@ -9,7 +9,6 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_RESTORE_REVOCATION,
     GRAPH_STIMULUS_CLAIM,
@@ -18,6 +17,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.condition_matcher import SqlIntentionBatch

@@ -16,9 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import split_room
 from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    GRAPH_STIMULUS_CLAIM,
+    INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
+    REGISTRY,
 )
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema_usage import MODEL_CALL
@@ -134,6 +138,34 @@ async def pass_steps(conn: AsyncConnection, unit: str, id_: str) -> PassSteps:
         tuple(CallMade(*row) for row in calls),
         tuple(_use(row) for row in uses if row.tool is not None),
         tuple(_done(row) for row in acts if row.act_kind == "delivery" or row.executor in DID))
+
+
+async def woke_by(conn: AsyncConnection, id_: str) -> dict[str, int]:
+    """How many of which kind of stimulus a pass took on."""
+    claim = GRAPH_STIMULUS_CLAIM.c
+    return dict((await conn.execute(sa.select(claim.kind, sa.func.count()).where(
+        claim.pass_id == id_).group_by(claim.kind))).all())
+
+
+async def looked_at(conn: AsyncConnection, unit: str, ids: frozenset[str]) -> dict[str, int]:
+    """How many of which kind of thing are among what a pass was shown."""
+    known = REGISTRY.c
+    return dict((await conn.execute(sa.select(known.kind, sa.func.count()).where(
+        known.unit == unit, known.id == sa.any_(sa.cast(sorted(ids), pg.ARRAY(sa.Text))),
+    ).group_by(known.kind))).all())
+
+
+async def came_of(conn: AsyncConnection, unit: str, id_: str) -> dict[str, int]:
+    """How much a pass wrote down, and how much it sent that did not fail."""
+    mine, this = sa.literal(unit), sa.literal(id_)
+    row = (await conn.execute(sa.select(
+        kept(CLAIM, mine, this).label("claim"), kept(INTENTION, mine, this).label("intention"),
+        sa.select(sa.func.count()).select_from(NORA_ACT).where(
+            _ACT.unit == unit, _ACT["pass"] == id_, _ACT.act_kind == "delivery",
+            _ACT.state == "live", verdict_of() != "failed", graph_visible(NORA_ACT),
+        ).scalar_subquery().label("message"),
+    ))).one()
+    return dict(row._mapping)
 
 
 def _use(row: Any) -> ToolUse:

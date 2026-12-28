@@ -11,7 +11,6 @@ import sqlalchemy as sa
 from nora.domain.graph_stimuli import GraphStimulus, StimulusKind
 from nora.domain.models import Quote
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -23,6 +22,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.mobility import SqlMobilityStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     MESSAGE_REACTION,
     MESSAGES,

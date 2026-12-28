@@ -45,7 +45,7 @@ async def owned_dependencies(clean_pg_url, monkeypatch, request):
     yield
     for deps in reversed(owned):
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 
@@ -85,7 +85,7 @@ def cfg(tmp_path, monkeypatch, clean_pg_url, example_config_path, owned_dependen
 async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     deps = await build_dependencies(cfg)
     assert isinstance(deps, Dependencies)
-    assert deps.audit is not None
+    assert deps.record_store is not None
     assert deps.persons is not None
     assert deps.metrics is not None
     assert deps.policy is not None

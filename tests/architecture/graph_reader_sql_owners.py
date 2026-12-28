@@ -54,6 +54,10 @@ ENGINE_SQL_OWNERS = (
        ("nora.infra.sql.one_pass", "verdict_of"),
        ("nora.infra.sql.one_pass", "tool_of"),
        ("nora.infra.sql.one_pass", "pass_steps"),
+       # What its entry in the audit log counts of it, by the kind of thing alone.
+       ("nora.infra.sql.one_pass", "woke_by"),
+       ("nora.infra.sql.one_pass", "looked_at"),
+       ("nora.infra.sql.one_pass", "came_of"),
        # How many claims and intentions it left: the number alone.
        ("nora.infra.sql.one_pass", "kept")}
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a
@@ -262,7 +266,7 @@ WRITE_SQL_OWNERS = {
     # of their sources. Its items themselves are opened through the engine; no row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._expired_since"),
     ("nora.memory.adapters.condition_sources", "ConditionSources.items"),
-    ("nora.infra.sql.audit", "_latest_edit"),
+    ("nora.infra.sql.record_store", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
     ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
@@ -495,8 +499,8 @@ UNCHANGED_SIBLING_SITES = frozenset({
     ("nora.subject.effects", "_history_scope", "8728000815f056217d70"),
     ("nora.subject.effects", "_history_scope", "f32e1d8754900139bebc"),
     # Reading the tag-everyone flag beside the text leaves the edit timestamp reads intact.
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
     # The memory before the graph is no longer copied; the emptiness probe is intact.
     ("nora.infra.sql.snapshot_at", "_refuse_a_target_that_holds_rows", "798207f21d08cd0ccbdf"),
 })

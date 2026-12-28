@@ -1,4 +1,4 @@
-"""Expose the PostgreSQL schema, engine, audit store and migration operations through the
+"""Expose the PostgreSQL schema, engine, record store and migration operations through the
 package root.
 """
 
@@ -10,7 +10,6 @@ from nora.infra.sql import relinks as relinks
 from nora.infra.sql import room_names as room_names
 from nora.infra.sql import room_roster as room_roster
 from nora.infra.sql import schema_credentials as schema_credentials
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import (
     DatabaseRefusedError,
     create_readonly_sql_engine,
@@ -25,6 +24,7 @@ from nora.infra.sql.migrations_runner import (
     stamp_head,
     start_database,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES, METADATA
 
 # Export stamp_head for operator use even without an application caller.

@@ -29,10 +29,10 @@ from evals.runner import Runner
 from evals.runner_cli import OfflineRun, run_main
 from nora.app import composition_stores
 from nora.domain.run_budget import RunBudget
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.infra.sql.item_registration import item_graph_id
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.model_gateway import ModelGateway

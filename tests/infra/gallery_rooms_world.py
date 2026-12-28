@@ -16,9 +16,9 @@ from nora.conversation import LineFileReads, line_files_blob_route
 from nora.domain.managed import CheckResult, Verdict, check_denied
 from nora.domain.media import MediaBlob
 from nora.domain.models import DeliveryStatus, NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.infra.sql.item_retention import tombstone_items
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.media import is_media_blob_key

@@ -53,7 +53,7 @@ async def test_a_transcript_read_failure_yields_an_empty_transcript_not_an_error
     store = FakeRecordStore()
     store.fail_on_recent = True
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -66,7 +66,7 @@ async def test_a_transcript_read_failure_counts_nora_errors_total_stage_context(
     store.fail_on_recent = True
     metrics = Metrics()
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=metrics,
+        record_store=store, persons=_MILES, context_window=10, metrics=metrics,
     )
 
     await assembler.assemble(request=_request())
@@ -76,7 +76,7 @@ async def test_a_transcript_read_failure_counts_nora_errors_total_stage_context(
 
 async def test_an_unmapped_tagger_yields_no_tagger():
     assembler = TranscriptInjection(
-        audit=FakeRecordStore(),
+        record_store=FakeRecordStore(),
         persons=Persons(by_person={}, index={}),   # nobody mapped
         context_window=10, metrics=Metrics(),
     )
@@ -94,7 +94,7 @@ async def test_the_transcript_is_oldest_first_and_window_bounded():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=3, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=3, metrics=Metrics(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -119,7 +119,7 @@ async def _seeded(
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES,
+        record_store=store, persons=_MILES,
         context_window=context_window, metrics=Metrics(), quote_window=quote_window,
     )
     msg = NormalizedMessage(
@@ -131,7 +131,7 @@ async def _seeded(
 
 
 def _quote_window(store: FakeRecordStore, **kw) -> QuoteWindow:
-    return QuoteWindow(audit=store, metrics=Metrics(), **kw)
+    return QuoteWindow(record_store=store, metrics=Metrics(), **kw)
 
 
 async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
@@ -149,7 +149,7 @@ async def test_a_quote_outside_the_window_pulls_the_parent_back_into_it():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -184,7 +184,7 @@ async def test_a_resolvable_quote_inside_the_window_does_not_grow_it():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -211,7 +211,7 @@ async def test_a_quote_beyond_the_cap_falls_back_to_the_plain_window():
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
         quote_window=_quote_window(store, quote_window_multiplier=2),
     )
     msg = NormalizedMessage(
@@ -237,7 +237,7 @@ async def test_a_quote_with_no_resolvable_parent_falls_back_to_the_plain_window(
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=3, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=3, metrics=Metrics(),
         quote_window=_quote_window(store),
     )
     msg = NormalizedMessage(
@@ -261,7 +261,7 @@ async def test_the_transcript_carries_the_identity_name_not_the_profile_name():
         sender_id="+852111", sender_name="陳志明 Chi Ming", timestamp=1, body="hi", raw={},
     ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -281,7 +281,7 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
         sender_id="+85299999999", sender_name="A Stranger", timestamp=1, body="hi", raw={},
     ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=10, metrics=Metrics(),
+        record_store=store, persons=_MILES, context_window=10, metrics=Metrics(),
     )
 
     ctx = await assembler.assemble(request=_request())
@@ -292,7 +292,7 @@ async def test_an_unmapped_speaker_keeps_a_null_person_name():
 
 def test_it_satisfies_the_context_assembler_port():
     assembler: ContextAssembler = TranscriptInjection(
-        audit=FakeRecordStore(), persons=_MILES, context_window=10,
+        record_store=FakeRecordStore(), persons=_MILES, context_window=10,
         metrics=Metrics(),
     )
     assert isinstance(assembler, ContextAssembler)
@@ -323,11 +323,11 @@ async def test_the_tag_path_reads_presence_at_turn_start():
             return Presence(platform=platform, label="Friends", here_state="up")
 
     wired = TranscriptInjection(
-        audit=FakeRecordStore(), persons=_MILES,
+        record_store=FakeRecordStore(), persons=_MILES,
         context_window=10, metrics=Metrics(), presence=_Reader(),
     )
     bare = TranscriptInjection(
-        audit=FakeRecordStore(), persons=_MILES,
+        record_store=FakeRecordStore(), persons=_MILES,
         context_window=10, metrics=Metrics(),
     )
 
@@ -361,7 +361,7 @@ async def test_a_store_read_span_carries_row_count_and_duration(exported_spans):
     await store.append(message=_msg())
     await store.append(message=_msg())
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES,
+        record_store=store, persons=_MILES,
         context_window=10, metrics=Metrics(),
     )
 
@@ -383,7 +383,7 @@ async def test_the_called_presence_read_is_traced(exported_spans):
             return Presence(platform=platform, label=conversation_id, here_state="up")
 
     assembler = TranscriptInjection(
-        audit=FakeRecordStore(), persons=_MILES,
+        record_store=FakeRecordStore(), persons=_MILES,
         context_window=10, metrics=Metrics(), presence=Reader(), policy=_policy(),
     )
 
@@ -405,7 +405,7 @@ async def test_a_failing_read_ends_its_span_with_error_status(exported_spans):
     store = FakeRecordStore()
     store.fail_on_recent = True
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES,
+        record_store=store, persons=_MILES,
         context_window=10, metrics=Metrics(),
     )
 
@@ -432,7 +432,7 @@ async def _seeded_prompt(count: int, *, context_window: int, prompt_window: int,
             sender_id="+852111", sender_name="Miles", timestamp=i, body=f"m{i}", raw={},
         ))
     assembler = TranscriptInjection(
-        audit=store, persons=_MILES, context_window=context_window,
+        record_store=store, persons=_MILES, context_window=context_window,
         prompt_window=prompt_window, metrics=Metrics(),
         quote_window=_quote_window(store) if quote_window_for_store else None,
     )
@@ -485,7 +485,7 @@ def test_the_composition_root_hands_the_configured_prompt_window_to_the_assemble
     from nora.policy import permissive_policy
 
     assembler = build_assembler(
-        example_config, audit=FakeRecordStore(), persons=_MILES,
+        example_config, record_store=FakeRecordStore(), persons=_MILES,
         metrics=Metrics(), policy=permissive_policy(),
     )
     assert assembler._prompt_window == example_config.store.effective_prompt_window == 20

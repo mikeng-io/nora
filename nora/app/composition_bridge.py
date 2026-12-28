@@ -31,7 +31,7 @@ async def runtime(
     ingest: Any, metrics: Any,
     observation_store: Any, onboarding: Any,
     persons: Any, registry: Any, slots: Any,
-    access: Any = None, room_command: Any = None, owner: Any = None, audit: Any = None,
+    access: Any = None, room_command: Any = None, owner: Any = None, record_store: Any = None,
     hold_files: Any = None, loops: bool = True,
 ) -> RuntimeWiring:
 
@@ -65,7 +65,7 @@ async def runtime(
         # stays pending until its identity is registered. The portal is always live.
         live_platforms=lambda: live() | {PORTAL},
         portal=PortalTurns(access=access, policy=allowlist, lines=SqlTranscriptHistory(engine),
-                           acts=getattr(audit, "delivery_acts", None),
+                           acts=getattr(record_store, "delivery_acts", None),
                            has_model=cfg.endpoint("tag")[0] != no_model.ADDRESS),
         metrics=metrics,
         # Absorption is a PER-MESSAGE admission fact, never a wiring constant: each obligation

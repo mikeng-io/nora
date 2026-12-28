@@ -1,4 +1,4 @@
-"""Check all owners before deleting bytes because distinct messages, stories and audit rows can
+"""Check all owners before deleting bytes because distinct messages, stories and message rows can
 share one content hash.
 """
 

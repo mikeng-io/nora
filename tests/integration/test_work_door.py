@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import base64
+import contextlib
 import re
 import tomllib
 from collections import Counter
@@ -21,7 +22,9 @@ from nora.__main__ import build_app
 from nora.app.bridge_reader import record_intake_event
 from nora.app.settings import import_settings
 from nora.app.startup import StartupError
+from nora.domain.audit_log import LANGUAGES, AuditKind, Place, begin
 from nora.domain.computer import computer_unit_scope
+from nora.domain.usage import measured, observe_stop, usage_of_unit
 from nora.domain.work_nudges import WorkKind
 from nora.infra.computer import code_interpreter
 from nora.infra.sql.engine import create_sql_engine
@@ -74,6 +77,7 @@ STARTED_AT_HOME = Path(__file__).with_name("home_start_sites.txt")
 RUNS_AT_HOME = Counter({
     "Event.wait": 1,  # whether somebody gave her a first model
     "App._adopt_pending": 1, "App._record_revisions": 1, "App._update_last_event_age": 1,
+    "AuditLogRecord.give_signs": 1,
     "BridgeChannelDirectory.run": 1, "BridgeRuntime.inspect_forever": 1, "BridgeRuntime.run": 1,
     "ComputeJobPoller.run": 1, "Connecting.run": 1, "DigitalActivity._run": 1,
     "DigitalActivity.run": 1,
@@ -84,7 +88,7 @@ RUNS_AT_HOME = Counter({
     "StreamReader.run": 3, "SummonsConsumer.run": 1, "WakePoller.run": 1,
     "WorkRunner._claim_loop": 5, "WorkRunner.run": 1, "_persist_discovered_rooms": 1,
     "debounce_sweep_loop": 1, "event_loop_lag_loop": 1, "graph_embed_loop": 1, "heartbeat": 1,
-    "keep_leases": 1, "prune_loop": 3, "record_messages_forever": 1, "record_model_forever": 1,
+    "keep_leases": 1, "prune_loop": 4, "record_messages_forever": 1, "record_model_forever": 1,
     "supervise_adapter": 3,
 })
 
@@ -249,6 +253,35 @@ async def test_a_rented_computer_ends_with_the_work_it_was_rented_for(
         monkeypatch.setattr(door.deps.bridge_runtime.runner, "look", turn)
         assert (await door.work("room", KEY))["state"] == "done"
         assert (aws.live, len(aws.stopped)) == ({}, 1)
+
+
+async def test_what_a_stop_breaks_off_is_left_to_a_restart(make, monkeypatch):
+    world, under_way = make(), asyncio.Event()
+    kind = AuditKind("garden.watered", dict.fromkeys(LANGUAGES, "Watered"), (6003, 99))
+
+    async def turn(_kind, _key):
+        going_on = begin(kind, Place(), actor="service")
+        try:
+            with usage_of_unit(UNIT), measured("talking", "made-up-model"):
+                under_way.set()
+                await asyncio.Event().wait()
+        finally:
+            going_on.end("failure", "stopped")
+
+    async with contextlib.AsyncExitStack() as opened:
+        with observe_stop(asyncio.Event()):  # as a process begins; it is shut down outside of it
+            door = await opened.enter_async_context(world.door())
+        monkeypatch.setattr(door.deps.bridge_runtime.runner, "look", turn)
+        asked = asyncio.create_task(door.work("room", KEY))
+        await under_way.wait()
+    await asyncio.gather(asked, return_exceptions=True)
+    engine = create_sql_engine(world.database_url)
+    async with engine.connect() as conn:
+        ended = (await conn.execute(sa.text(
+            "SELECT kind, status_code FROM audit_log ORDER BY id"))).all()
+    await engine.dispose()
+    assert [tuple(one) for one in ended] == [
+        ("garden.watered", "restart"), ("model.call", "restart")]
 
 
 async def test_it_refuses_the_computer_of_home_whose_jobs_live_in_one_process(make, monkeypatch):

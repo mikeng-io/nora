@@ -635,7 +635,7 @@ async def sandbox_from_snapshot(
     # judge grades against the same evidence. Label the judge's own read.
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
-        await subject.deps.audit.recent(
+        await subject.deps.record_store.recent(
             conversation_id=conversation_id, limit=len(shot.transcript),
         ),
         path="judge_source",
@@ -728,7 +728,7 @@ async def restored_room(
     await verify_restored_cut(authority, subject.database_url, acquisition="restored_room")
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
-        await subject.deps.audit.recent(conversation_id=conversation_id, limit=len(held)),
+        await subject.deps.record_store.recent(conversation_id=conversation_id, limit=len(held)),
         path="judge_source",
     )
     return Sandboxed(

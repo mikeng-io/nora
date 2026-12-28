@@ -18,9 +18,9 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.app.otp import OtpService
 from nora.doctrine.loader import DoctrineStore
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.otp import SqlOtpStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons

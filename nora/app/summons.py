@@ -1,6 +1,6 @@
 """Claim the card before reading and bind the comment uniquely. Stage only guarded text without
-writing a room audit. Publish the first held send through the bridge, never raw follow-up prose. Use
-only the ledger UUID to identify the occasion in telemetry so comment text and account IDs stay
+recording it in the room. Publish the first held send through the bridge, never raw follow-up prose.
+Use only the ledger UUID to identify the occasion in telemetry so comment text and account IDs stay
 private."""
 
 from __future__ import annotations

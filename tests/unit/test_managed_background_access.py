@@ -30,7 +30,7 @@ async def test_dreamer_tools_use_live_scoped_identity_and_refuse_a_lookup_outage
     source = _dream_tool_source(
         allowlist=SimpleNamespace(rooms=lambda: [SimpleNamespace(
             platform="signal", primary_id="g1", ids=("g1",), location=False, unit=_M_UNIT.id,
-        )]), audit=None, cfg=example_config,
+        )]), record_store=None, cfg=example_config,
         metrics=Metrics(), persons=Persons(by_person={}, index={}),
         registry=SimpleNamespace(self_aliases=lambda: frozenset()),
         rosters={"signal": FakeRosterSource(groups={"g1": (frozenset({"+852111"}),)})},

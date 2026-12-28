@@ -1,5 +1,5 @@
-"""Check room admission before audit because storing denied messages would defeat the policy. Check
-senders afterward because unknown senders in allowed rooms must remain visible for adoption. No
+"""Check room admission before storing because a stored denied message would defeat the policy.
+Check senders afterward because unknown senders in allowed rooms must stay visible for adoption. No
 private message and no portal line is in scope, whatever the policy lists. Every denial is
 counted."""
 

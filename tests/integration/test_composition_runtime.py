@@ -494,7 +494,7 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     own = TranscriptRow(1, "self", "PreviousLabel", 1, "I checked the venue", True,
                         DeliveryStatus.SENT, None)
     tools = {t.name: t.call for t in registry.specs(
-        store=deps.audit, conversation_id="g1", conversation_type="group",
+        store=deps.record_store, conversation_id="g1", conversation_type="group",
         persons=deps.persons, deliverer=None, metrics=deps.metrics,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=deps.persons), transcript=(own,),
@@ -513,7 +513,7 @@ async def test_every_loop_waits_on_the_nudges_its_databases_commits_send(cfg, mo
         "otp.enabled": True, "compute.enabled": True, "subagent.enabled": True,
     }))
     try:
-        nudges = nudges_of(deps.audit._engine)
+        nudges = nudges_of(deps.record_store._engine)
         (jobs,) = _spawned(deps, "ComputeJobPoller.run")
         pauses = {
             WorkKind.DUE_TIME: deps.graph_observe._pause,
@@ -571,7 +571,7 @@ async def test_an_intention_made_in_a_room_ends_at_its_deadline(cfg):
     """Not while the room is being spoken in; the observer finds it under the slots' own key."""
     deps = await build_dependencies(cfg)
     try:
-        engine = deps.audit._engine
+        engine = deps.record_store._engine
         await intention(
             SimpleNamespace(graph=SqlCognitiveGraph(engine)), "due", unit="nora",
             origin_room="signal:g1", deadline=datetime(2026, 11, 1, 13, tzinfo=UTC),

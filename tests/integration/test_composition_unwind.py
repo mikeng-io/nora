@@ -37,7 +37,7 @@ from nora.config import load
 from nora.config_models import ProviderConfig
 from nora.config_reload import ReloadFiles
 from nora.infra.computer.manager import ScopeBrowserManager
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.calls import BridgeCalls
 from nora.platform.bridge.client import BridgeAdapter
@@ -167,16 +167,16 @@ def unwind_spies(monkeypatch):
     """One spy per acquisition owner the unwind must reach — each calls the
     REAL close through, so "called" means "actually closed"."""
     seen = SimpleNamespace(
-        audit=[], created_clients=[], closed_clients=[],
+        record_store=[], created_clients=[], closed_clients=[],
         created_redis=[], closed_redis=[], reload_started=None,
         reload_cancelled=None,
     )
 
     orig_aclose = SqlRecordStore.aclose
-    async def audit(self):
-        seen.audit.append(self)
+    async def record_store(self):
+        seen.record_store.append(self)
         await orig_aclose(self)
-    monkeypatch.setattr(SqlRecordStore, "aclose", audit)
+    monkeypatch.setattr(SqlRecordStore, "aclose", record_store)
 
     orig_create = factory.create_client
     def create_client(*args, **kwargs):
@@ -354,7 +354,7 @@ async def test_unwind_continues_through_a_close_that_fails():
         raise RuntimeError("close failed")
 
     owner = StartupOwner()
-    owner.own_audit(SimpleNamespace(aclose=lambda: good("audit")))
+    owner.own_record_store(SimpleNamespace(aclose=lambda: good("audit")))
     owner.own_adapter(bad)
     owner.own_background(SimpleNamespace(cancel_all=lambda: good("background")))
 
@@ -408,7 +408,7 @@ async def test_a_mid_build_failure_unwinds_everything_acquired(
     # The real resources closed: adapter session, engine.
     assert track_bridge_sessions.sessions
     assert all(s.closed for s in track_bridge_sessions.sessions)
-    assert unwind_spies.audit
+    assert unwind_spies.record_store
 
 
 async def test_cancelling_the_build_unwinds_and_keeps_cancellation(
@@ -438,7 +438,7 @@ async def test_cancelling_the_build_unwinds_and_keeps_cancellation(
     assert unwind_spies.reload_cancelled is not None
     assert track_bridge_sessions.sessions
     assert all(s.closed for s in track_bridge_sessions.sessions)
-    assert unwind_spies.audit
+    assert unwind_spies.record_store
 
 
 async def test_a_failure_inside_bridge_wiring_still_closes_its_redis(
@@ -502,7 +502,7 @@ async def test_a_late_build_failure_unwinds_bridge_and_model_resources(
         c in unwind_spies.closed_clients for c in unwind_spies.created_clients)
     assert track_bridge_sessions.sessions
     assert all(s.closed for s in track_bridge_sessions.sessions)
-    assert unwind_spies.audit
+    assert unwind_spies.record_store
 
 
 async def test_a_successful_build_transfers_each_resource_once(
@@ -525,7 +525,7 @@ async def test_a_successful_build_transfers_each_resource_once(
     assert not any(s.closed for s in track_bridge_sessions.sessions)
     assert not unwind_spies.closed_clients
     assert not unwind_spies.closed_redis
-    assert not unwind_spies.audit
+    assert not unwind_spies.record_store
     assert unwind_spies.created_redis
     assert await unwind_spies.created_redis[0].ping()
 
@@ -535,7 +535,7 @@ async def test_a_successful_build_transfers_each_resource_once(
     assert all(
         c in unwind_spies.closed_clients for c in unwind_spies.created_clients)
     assert len(unwind_spies.closed_redis) == len(unwind_spies.created_redis)
-    assert len(unwind_spies.audit) == 1
+    assert len(unwind_spies.record_store) == 1
     assert unwind_spies.reload_cancelled is not None
 
 
@@ -576,7 +576,7 @@ async def test_a_scoped_computer_acquisition_unwinds_redis_and_journal(
     second.close()
 
     # The engine and everything before it unwound too.
-    assert unwind_spies.audit
+    assert unwind_spies.record_store
 
 
 # ------------------------------------------------- the wrapper's promise
@@ -610,7 +610,7 @@ async def test_a_cleanup_cancellation_preserves_the_build_error(
     # The close after it kept unwinding: the audit engine.
     assert track_bridge_sessions.sessions
     assert all(s.closed for s in track_bridge_sessions.sessions)
-    assert unwind_spies.audit
+    assert unwind_spies.record_store
 
 
 async def test_a_close_failure_during_cancellation_keeps_the_cancellation(
@@ -629,10 +629,10 @@ async def test_a_close_failure_during_cancellation_keeps_the_cancellation(
         monkeypatch.setattr(Debounce, "hydrate", hydrate_hangs)
 
         attempts: list[Any] = []
-        async def audit_close_fails(self):
+        async def record_store_close_fails(self):
             attempts.append(self)
             raise RuntimeError("audit close broke")
-        monkeypatch.setattr(SqlRecordStore, "aclose", audit_close_fails)
+        monkeypatch.setattr(SqlRecordStore, "aclose", record_store_close_fails)
 
         task = asyncio.create_task(composition.build_dependencies(bridge))
         await asyncio.wait_for(reached.wait(), timeout=60)

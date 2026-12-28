@@ -85,7 +85,7 @@ class SendResult:
 
 @dataclass(frozen=True)
 class OutboundQuote:
-    """Thread replies only onto audited rows. Neither the model nor a sender-supplied quote proves
+    """Thread replies only onto recorded rows. Neither the model nor a sender-supplied quote proves
     the parent. Send unthreaded if the platform cannot represent it."""
 
     ts: int
