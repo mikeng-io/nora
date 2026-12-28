@@ -107,20 +107,26 @@ export function sampleLine(to: Listener): Line {
   };
   play().catch((e) => { if (!(e instanceof Over)) throw e; });
 
+  /** Whom its person said the one is whom she does not know. */
+  let called: string | null = null, again = () => {};
   /** Who she sees changes while the camera is on. */
   const see = () => {
     const shows: [after: number, status: "ok" | "unavailable", names: string[], others: number][] = [[1, "ok", [], 1], [9, "ok", [you.name, mei.name], 1], [17, "unavailable", [], 0], [22, "ok", [you.name], 0]];
-    seen = shows.map(([after, status, names, others]) => setTimeout(() => tell({ type: "in_view", status, names, others, may_be_you: others === 1 && !names.includes(you.name) }), after * 1_000));
+    const whom = (status: "ok" | "unavailable", names: string[], others: number) => tell({ type: "in_view", status, names: others && called ? [...names, called] : names, others: called ? 0 : others, may_be_you: others === 1 && !called && !names.includes(you.name) });
+    let since = 0;
+    again = () => { const [, ...there] = shows[since]!; whom(...there); };
+    seen = shows.map(([after, ...there], i) => setTimeout(() => { since = i; whom(...there); }, after * 1_000));
     // The same people, once a second as she looks: they sway a little and one of them looks aside now and then.
     const now = (second: number) => shows.findLast(([after]) => after <= second) ?? shows[0]!;
     for (let s = 1; s <= 120; s++) seen.push(setTimeout(() => {
       const [, status, names, others] = now(s);
       if (status !== "ok") return;
       const there = [...names, ...Array<null>(others).fill(null)], wide = Math.min(0.26, 0.7 / there.length);
-      tell({ type: "faces", took_seconds: 0.038 + 0.014 * Math.sin(s * 1.7), faces: there.map((name, i) => {
+      tell({ type: "faces", took_seconds: 0.038 + 0.014 * Math.sin(s * 1.7), faces: there.map((known, i) => {
+        const name = known ?? called;
         const aside = i === 0 && s % 9 > 6, sway = Math.sin(s * 0.8 + i * 2);
         return {
-          number: name === null ? 9 : [you.name, mei.name].indexOf(name) + 1, name, box: [(i + 0.5) / there.length - wide / 2 + sway * 0.03, 0.26 + 0.02 * Math.cos(s + i), wide, wide * 1.6],
+          number: known === null ? 9 : [you.name, mei.name].indexOf(known) + 1, name, by_caller: known === null && name !== null, box: [(i + 0.5) / there.length - wide / 2 + sway * 0.03, 0.26 + 0.02 * Math.cos(s + i), wide, wide * 1.6],
           joined: s === 1 ? "new" : aside ? "place" : "likeness", pictures: s, steady: s === 1 ? null : aside ? 0.31 : 0.9 + 0.06 * sway, likeness: name === null ? null : aside ? 0.28 : 0.66 + 0.08 * sway,
           score: 0.93 + 0.02 * sway, turn: aside ? 0.46 : 0.08 * sway, sharpness: 180 + 60 * sway, size: Math.round(wide * 700),
         };
@@ -135,6 +141,10 @@ export function sampleLine(to: Listener): Line {
       if (what.type === "picture" && !seen.length) see();
       if (what.type === "camera_off") unsee();
       if (what.type === "thats_me") setTimeout(() => tell({ type: "in_view", status: "ok", names: [you.name], others: 0, may_be_you: false }), 1_500);
+      if (what.type === "name_face") {
+        if (Object.values(people).some((p) => p.name === what.name)) tell({ type: "name_refused", reason: "member" });
+        else { called = what.name; again(); }
+      }
       if (what.type === "stay") stayed?.();
       if (what.type === "hang_up") close();
     },

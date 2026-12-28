@@ -23,6 +23,7 @@ import { AttachmentStore } from './media.js';
 import { ActionStore, receiptIntentIds } from './store.js';
 import { runAction } from './actions.js';
 import { Callers, registeredIn } from './callers.js';
+import { Clearing } from './clearing.js';
 import { Linking, confirmSession, dropSession, sessionAt } from './link.js';
 import { initTracing, otlpEndpoint } from './tracing.js';
 import { Operations } from './operations.js';
@@ -607,6 +608,7 @@ async function initDurable() {
   }
 
   const producer = new StreamProducer(redisClient, streamName('whatsapp', ACCOUNT_KEY));
+  new Clearing({ journal, producer, attachments, log }).start();
   pipeline = createPipeline({
     platform: 'whatsapp', accountKey: ACCOUNT_KEY,
     correlationKey: Buffer.from(CORRELATION_KEY_HEX, 'hex'), keyVersion: KEY_VERSION,

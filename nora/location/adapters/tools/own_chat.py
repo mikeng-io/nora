@@ -8,7 +8,7 @@ from functools import wraps
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nora.agent.room import _key, find_by_name
+from nora.agent.room import _key, who_is_meant
 from nora.agent.whereis import STALE_AFTER_MS, recorded_iso
 from nora.domain.api import MAX_PAGE_LIMIT, ReadOutcome
 from nora.domain.models import PersonRef
@@ -55,7 +55,7 @@ class _OwnChat:
         if name in _ONESELF or name in self._deps._been_everyone:
             found = tuple(ref for ref in (people.get(viewer.person_id),) if ref is not None)
         else:
-            found = find_by_name(tuple(people.values()), name)
+            found = who_is_meant(tuple(people.values()), name)
         if len(found) > 1:
             return None, {
                 "status": "ambiguous", "could_be": [ref.name for ref in found],

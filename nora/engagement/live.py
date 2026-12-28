@@ -43,6 +43,8 @@ MAX_LINE_CHARS = 6000
 LOOK_SECONDS = 8.0
 #: A question's budget of each tool is given this often in one call.
 CALLS_EACH = 25
+#: How long one write of a line may take before the call counts as one that cannot be recorded.
+RECORD_SECONDS = 15.0
 _BEGINS = "(calls you)"
 
 
@@ -77,19 +79,22 @@ class SpokenLines(Protocol):
 
 @dataclass(slots=True)
 class _Line:
-    row_id: int
     by: By
     text: str
+    #: Its row, once its beginning is written.
+    row_id: int = 0
     #: What is known to have been heard of one of hers.
     heard: str = ""
 
 
 class LiveCall:
-    """One open call. Its methods may be called from any task; each runs in the pass's context."""
+    """One open call. Its methods may be called from any task; each runs in the pass's context.
+    Lines are written beside the talk, one after another: her sound is held until her words were
+    read, so a talk that waited for a slow disk would have holes in her voice."""
 
     def __init__(
         self, *, person_id: str, unit: str, pass_id: str, lines: SpokenLines, hold: RoomHold,
-        guard: Callable[[str], str | None], metrics: Any,
+        guard: Callable[[str], str | None], metrics: Any, record_seconds: float = RECORD_SECONDS,
     ) -> None:
         self.person_id, self.unit, self.pass_id = person_id, unit, pass_id
         self.hold = hold
@@ -105,7 +110,10 @@ class LiveCall:
         self._looks: LiveLooks | None = None
         self._open: dict[int, _Line] = {}
         self._ordinal = 0
-        self._writes = asyncio.Lock()
+        self._record_seconds = record_seconds
+        #: The newest write of the record. Each waits for the one before it.
+        self._written: asyncio.Task[None] | None = None
+        self._unrecorded = asyncio.Event()
         self._tasks: dict[str, asyncio.Task[Any]] = {}
 
     # ---- the pass's own context ---------------------------------------------------------------
@@ -156,24 +164,29 @@ class LiveCall:
         """Why these words of hers may not be heard, or None."""
         return self._guard(text)
 
-    async def begin_line(self, by: By, text: str) -> tuple[int, str | None]:
-        """Record a line from its first words. One of hers that may not be said is not written:
-        its number and the reason come back, and the sound stops."""
+    def begin_line(self, by: By, text: str) -> tuple[int, str | None]:
+        """Begin a line with its first words. One of hers that may not be said is not written: its
+        number and the reason come back, and the sound stops."""
         text = text[:MAX_LINE_CHARS]
-        refused = self.refuses(text) if by == "nora" else None
-        async with self._writes:
-            self._ordinal += 1
-            ordinal = self._ordinal
-            if refused is None:
-                row = await self.within(self._lines.write_line(
-                    self.person_id, self.unit, self.pass_id, ordinal, by, text))
-                self._open[ordinal] = _Line(row, by, text)
-                if by == "person":
-                    self.asked_in = row
-                    self.spoken_to.set()
-        if refused is not None:
+        self._ordinal += 1
+        ordinal = self._ordinal
+        if self.ended.is_set():
+            return ordinal, "closed"
+        if by == "nora" and (refused := self.refuses(text)) is not None:
             self._stopped(refused)
-        return ordinal, refused
+            return ordinal, refused
+        line = self._open[ordinal] = _Line(by, text)
+
+        async def write() -> None:
+            line.row_id = await self._lines.write_line(
+                self.person_id, self.unit, self.pass_id, ordinal, by, text)
+            if by == "person":
+                self.asked_in = line.row_id
+
+        self._record(write)
+        if by == "person":
+            self.spoken_to.set()
+        return ordinal, None
 
     def hear(self, ordinal: int, text: str) -> str | None:
         """A line's words so far. For hers, why they may not go on."""
@@ -186,7 +199,7 @@ class LiveCall:
         line.text = text[:MAX_LINE_CHARS]
         return None
 
-    async def heard_so_far(self, ordinal: int, text: str) -> None:
+    def heard_so_far(self, ordinal: int, text: str) -> None:
         """What was heard until now of a line of hers. The record is told once, with the first of
         it, so that a line nobody ends is not taken for one nobody heard."""
         line = self._open.get(ordinal)
@@ -195,29 +208,52 @@ class LiveCall:
             return
         first, line.heard = not line.heard, text
         if first:
-            async with self._writes:
-                if ordinal in self._open:
-                    await self.within(self._lines.heard_line(line.row_id, text))
+            self._record(lambda: self._lines.heard_line(line.row_id, text))
 
-    async def settle_line(self, ordinal: int, *, said: str | None, cut_off: bool,
-                          heard: bool = True) -> None:
+    def settle_line(self, ordinal: int, *, said: str | None, cut_off: bool,
+                    heard: bool = True) -> None:
         """End a line with what was really `said`; None is the words it last had."""
-        line = self._open.get(ordinal)
+        line = self._open.pop(ordinal, None)
         if line is None:
             return
         text = line.text if said is None else said[:MAX_LINE_CHARS]
         if line.by == "nora" and self.refuses(text) is not None:
             text = line.text
-        async with self._writes:
-            if self._open.pop(ordinal, None) is None:
-                return
-            await self.within(self._lines.close_line(
-                line.row_id, text=text.strip() or None, cut_off=cut_off,
-                heard=heard and bool(text.strip())))
+        self._record(lambda: self._lines.close_line(
+            line.row_id, text=text.strip() or None, cut_off=cut_off,
+            heard=heard and bool(text.strip())))
 
     def _stopped(self, reason: str) -> None:
         log.error("speech stopped: %s", reason)
         self._metrics.inc("nora_live_speech_stopped_total", reason=reason)
+
+    # ---- the record ---------------------------------------------------------------------------
+
+    def _record(self, write: Callable[[], Awaitable[None]]) -> None:
+        """Write after all that came before; after one that failed nothing more is written."""
+        before = self._written
+
+        async def after() -> None:
+            if before is not None:
+                await before
+            try:
+                async with asyncio.timeout(self._record_seconds):
+                    await write()
+            except Exception:
+                self._unrecorded.set()
+                raise
+
+        self._written = asyncio.create_task(after(), context=self._context)
+
+    async def recorded(self) -> None:
+        """Until all that was said so far is in the record. Raises what kept a line out of it."""
+        if self._written is not None:
+            await asyncio.shield(self._written)
+
+    async def unrecorded(self) -> None:
+        """Until a line could not be written, and then raises why."""
+        await self._unrecorded.wait()
+        await self.recorded()
 
     # ---- ending -------------------------------------------------------------------------------
 
@@ -231,11 +267,12 @@ class LiveCall:
         await asyncio.gather(*self._tasks.values(), return_exceptions=True)
         for ordinal, line in tuple(self._open.items()):
             hers = line.by == "nora"
-            try:
-                await self.settle_line(ordinal, said=line.heard if hers else None, cut_off=True,
-                                       heard=bool(line.heard) or not hers)
-            except Exception as exc:  # noqa: BLE001 — the deed closes what is still open
-                log.error("a call's line was left open (%s)", type(exc).__name__)
+            self.settle_line(ordinal, said=line.heard if hers else None, cut_off=True,
+                             heard=bool(line.heard) or not hers)
+        try:
+            await self.recorded()
+        except Exception as exc:  # noqa: BLE001 — the deed closes what is still open
+            log.error("a call's line was left open (%s)", type(exc).__name__)
 
         async def close() -> None:
             annotate(**{"nora.live.lines": self._ordinal, "nora.outcome": failed or "ended"})

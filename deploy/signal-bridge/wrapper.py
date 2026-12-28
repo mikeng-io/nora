@@ -42,6 +42,7 @@ from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import AdmissionList, UnknownAccessDrops
+from nora.platform.bridge.clearing import clearing_of
 from nora.platform.bridge.contract import MAX_FILE_BYTES, RATE_LIMITED
 from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
@@ -110,6 +111,8 @@ class BridgeConfig:
     correlation_key: bytes
     key_version: int
     intake: IntakeSettings | None = None  # set: handed over through `intake`, not Redis
+    #: Where signal-cli downloads to. The bridge takes each file from it into its own folder.
+    download_dir: Path = Path("/data/signal-cli/attachments")
 
     @property
     def stream(self) -> str:
@@ -133,6 +136,8 @@ class BridgeConfig:
             database_url=os.environ["DATABASE_URL"],
             journal_path=Path(os.environ["NORA_BRIDGE_JOURNAL"]),
             attach_dir=Path(os.environ.get("NORA_BRIDGE_ATTACH_DIR", "/data/attachments")),
+            download_dir=Path(
+                os.environ.get("XDG_DATA_HOME", "/data")) / "signal-cli" / "attachments",
             projection_dir=Path(os.environ.get(
                 "NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection")),
             correlation_key=bytes.fromhex(os.environ["NORA_BRIDGE_CORRELATION_KEY"]),
@@ -303,6 +308,9 @@ class Bridge:
             retry_pending=self._retry_pending_receipts,
             has_pending=lambda: bool(self._pending_receipts),
             metrics=metrics)
+        self.clearing = clearing_of(
+            journal=self.journal, journal_path=cfg.journal_path, publisher=self._publisher,
+            producer=self.producer, store=self.store, folders=(cfg.attach_dir, cfg.download_dir))
         self._sink = JournalCaptureSink(
             journal=self.journal, publisher=self._publisher,
             intent_for=self._capture_intent, metrics=metrics)
@@ -674,6 +682,7 @@ async def run(cfg: BridgeConfig) -> None:
         effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)),
     )
     replay_task = asyncio.ensure_future(bridge.replay_journal())
+    clearing = asyncio.ensure_future(bridge.clearing.run())
     runner = web.AppRunner(bridge.routes(), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", cfg.port).start()  # noqa: S104 — private nora network, token-authed
@@ -686,7 +695,8 @@ async def run(cfg: BridgeConfig) -> None:
         await asyncio.wait({receiving})
         bridge.stop_replay()
         replay_task.cancel()
-        await asyncio.wait({replay_task})
+        clearing.cancel()
+        await asyncio.wait({replay_task, clearing})
         await engine.dispose()
 
 

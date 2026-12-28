@@ -2,7 +2,7 @@
 import type * as Dom from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-const FAULTS = "/v1/system/page-faults", SLOW = { timeout: 15_000 };
+const FAULTS = "/v1/system/page-faults";
 let sent: { caught_by: string; page: string }[], root: Dom.Root | undefined;
 const breaks = () => { throw new TypeError("Theo said: dinner"); };
 
@@ -15,7 +15,7 @@ async function start(path: string) {
     return new Response(null, { status: 401 });
   });
   await import("./main");
-  await vi.waitFor(() => expect(document.querySelector("[role=alert]")).not.toBeNull(), SLOW);
+  await vi.waitFor(() => expect(document.querySelector("[role=alert]")).not.toBeNull());
 }
 
 beforeEach(() => {
@@ -44,16 +44,16 @@ test("a page that breaks on its first drawing is told of", async () => {
   vi.doMock("./nora/NoraPage", () => ({ NoraPage: breaks }));
   await start("/nora");
   expect(sent).toMatchObject([{ caught_by: "drawing", page: "/nora" }]);
-}, 40_000);
+});
 
 test("so is what lies around every page", async () => {
   vi.doMock("./shell/Jump", async (real) => ({ ...(await real<object>()), Jump: breaks }));
   await start("/people/person-theo");
   expect(sent).toMatchObject([{ caught_by: "drawing", page: "/people/$id" }]);
-}, 40_000);
+});
 
 test("and a page that nobody has to sign in for", async () => {
   vi.doMock("./gate/SignIn", () => ({ SignIn: breaks }));
   await start("/sign-in");
   expect(sent).toMatchObject([{ caught_by: "drawing", page: "/sign-in" }]);
-}, 40_000);
+});

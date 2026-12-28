@@ -141,7 +141,7 @@ async def test_a_read_keeps_the_names_once_and_is_never_changed_by_a_failure_to(
     assert store.kept == [("discord", {"9/1": "general", "9": "Harbour Games"})]
 
 
-async def test_a_round_reads_each_room_and_a_server_once_though_one_of_them_fails(
+async def test_a_round_reads_each_room_and_every_channel_though_one_of_them_fails(
     tmp_path: Any, exported_spans: Any,
 ) -> None:
     class _Broken(FakeRosterSource):
@@ -157,8 +157,7 @@ async def test_a_round_reads_each_room_and_a_server_once_though_one_of_them_fail
             policy, {"signal": _Broken(), "discord": server}, sleep=_no_wait).once()
     (round_,) = exported_spans.get_finished_spans()
     assert (round_.status.is_ok, round_.attributes["error.type"]) == (False, "roster_unread")
-    assert len(server.calls) == 1
-    assert server.calls[0].startswith(f"{GUILD}/")
+    assert sorted(server.calls) == [f"{GUILD}/1", f"{GUILD}/2"]
 
 
 def test_the_label_that_nora_herself_uses_is_untouched(tmp_path: Any) -> None:

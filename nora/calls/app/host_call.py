@@ -29,6 +29,8 @@ from nora.calls.app.page_stream import (
     Line,
     Looked,
     Looking,
+    NameFace,
+    NameRefused,
     Opened,
     Picture,
     Quiet,
@@ -41,6 +43,7 @@ from nora.calls.app.page_stream import (
 from nora.calls.app.pass_stream import (
     CALL_REQUEST,
     DropLook,
+    FaceNamed,
     FromHost,
     FromPass,
     HeardSoFar,
@@ -176,6 +179,14 @@ class HostCall:
         #: How long each marked picture waited for its marks, in seconds, and how many went plain.
         self.marked_after: list[float] = []
         self.plain = 0
+        #: How long after the person fell silent each answer began to sound, and how long her voice
+        #: was silent within a line because the rest of it came late, in seconds.
+        self.answered_after: list[float] = []
+        self.holes: list[float] = []
+        #: How long after a whole line should have ended its page said that it had. A page waits 1.5
+        #: seconds for more of a line first (playback.ts); the rest is the way to it and back.
+        self.told_after: list[float] = []
+        self._silent_since: float | None = None
         self._view: str | None = None
         self._memory: str | None = None
         self._answers: list[str] = []
@@ -241,9 +252,14 @@ class HostCall:
                 case ThatsMe() if self._knows_faces:
                     self._last = self._clock()
                     await self._held.tell(OwnFace())
+                case NameFace() if self._knows_faces:
+                    self._last = self._clock()
+                    await self._held.tell(FaceNamed(number=told.number, name=told.name))
                 case Heard():
                     line = self._lines.get(told.line)
                     if line is not None and (line.cut or line.whole):
+                        if not line.cut and line.first_played_at is not None:
+                            self.told_after.append(self._clock() - line.ends_at())
                         await self._settle(line, told.ms)
                 case Stay():
                     self._last = self._clock()
@@ -324,6 +340,8 @@ class HostCall:
                     await self._between()
                 case PictureFaces():
                     await self._faces(told)
+                case NameRefused():
+                    await self._page.say(told)
                 case PassEnded():
                     return told.reason
         return "unavailable"
@@ -393,6 +411,7 @@ class HostCall:
 
     async def _spoke(self, on: bool) -> None:
         self._speaking, self._resting = on, False
+        self._silent_since = None if on else self._clock()
         if on and self._theirs is not None and self._theirs.answered:
             await self._settle_theirs()
         if on:  # the page falls silent by itself, so nothing more of what she says now is heard
@@ -431,8 +450,13 @@ class HostCall:
             await self._held.tell(Said(line=line.id, by="nora", text=line.text))
 
     async def _let_play(self, line: HerLine) -> None:
-        now = self._clock()
+        now, goes_on = self._clock(), line.played > 0
         if sound := line.may_play(now):
+            if goes_on and now > self._playing_until:
+                self.holes.append(now - self._playing_until)
+            if not goes_on and self._silent_since is not None:
+                self.answered_after.append(now - self._silent_since)
+                self._silent_since = None
             self._playing_until = max(self._playing_until, now) + len(sound) / SECOND
             await self._page.play(sound)
 

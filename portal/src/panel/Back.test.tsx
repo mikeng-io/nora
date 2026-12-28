@@ -23,7 +23,7 @@ vi.mock("../api/sample/fetch", async (all) => {
 
 let box: HTMLElement, root: Root;
 /** Drawing a page can take a busy machine more than the second that is waited by itself. */
-const sees = (is: () => void) => vi.waitFor(() => onceDone(is), { timeout: 10_000 });
+const sees = (is: () => void) => vi.waitFor(() => onceDone(is));
 const press = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const go = (to: string) => act(async () => void (await router.navigate({ to: to as never })));
 /** The browser's own way back, until the page has heard of it. */
@@ -89,7 +89,7 @@ test.each(KINDS)("back drops what was begun and not saved: $what", async (kind) 
   await sees(() => expect(below()).not.toBeNull());
   // Nothing of it is left to be saved with the next thing.
   expect([button(save), below()!.querySelector("[role=alert], .cp-ask")]).toEqual([undefined, null]);
-}, 30_000);
+});
 
 test.each(KINDS)("while it is being saved nothing closes it, and why it wasn't done is told there: $what", async (kind) => {
   const { at, holds, save } = kind, held = await to(kind);
@@ -115,7 +115,7 @@ test.each(KINDS)("while it is being saved nothing closes it, and why it wasn't d
   await press(line(kind.row).querySelector(".cp-over"));
   await sees(() => expect(below()).not.toBeNull());
   expect(below()!.querySelector(".danger")).toBeNull();
-}, 30_000);
+});
 
 test("saved it closes by itself, its row says so, and one step back leaves the page", async () => {
   const kind = KINDS[2]!;
@@ -124,7 +124,7 @@ test("saved it closes by itself, its row says so, and one step back leaves the p
   await sees(() => expect([below(), over(), kind.holds(), line("Takes in").querySelector("[role=status]")!.textContent]).toEqual([null, null, "What is said to her", "Saved"]));
   await back();
   expect(location.pathname).toBe("/settings");
-}, 30_000);
+});
 
 test.each([["the way back", back], ["the cross", () => press(button("Close"))]])("what a list is narrowed by from below stays when it is closed by %s, and one step back then leaves the page", async (_, close) => {
   await go("/panel/audit-log");
@@ -139,7 +139,7 @@ test.each([["the way back", back], ["the cross", () => press(button("Close"))]])
   await sees(() => expect([below(), new URLSearchParams(location.search).get("outcome"), over(), [...main().querySelectorAll("button")].some((b) => b.textContent === "Filters (1)")]).toEqual([null, "failed", null, true]));
   await back();
   expect(location.pathname).toBe("/settings");
-}, 30_000);
+});
 
 test.each([["/panel", "Messages answered", ".cp-tile"], ["/panel/usage", "Tokens", ".cp-tile"], ["/panel/health", "Signal", ".cp-entry"]])("back closes a thing that is only read, and the page stays: %s", async (at, name, of) => {
   await go(at);
@@ -150,7 +150,7 @@ test.each([["/panel", "Messages answered", ".cp-tile"], ["/panel/usage", "Tokens
   await back();
   await sees(() => expect(below()).toBeNull());
   expect(location.pathname).toBe(at);
-}, 30_000);
+});
 
 test("back closes a row of a table that opened to all its columns", async () => {
   await go("/panel/usage");
@@ -163,7 +163,7 @@ test("back closes a row of a table that opened to all its columns", async () => 
   await back();
   await sees(() => expect(below()).toBeNull());
   expect([location.pathname, !!line("Answering people")]).toEqual(["/panel/usage", true]);
-}, 30_000);
+});
 
 test("with a room chosen among people, one of them opens with nothing over their page, and the room is still chosen after a place was", async () => {
   await go("/panel/people?show=room-crag-topos");
@@ -175,4 +175,4 @@ test("with a room chosen among people, one of them opens with nothing over their
   await sees(() => expect(below()).not.toBeNull());
   await press(button("Close"));
   await sees(() => expect([below(), location.search]).toEqual([null, "?show=room-crag-topos"]));
-}, 30_000);
+});

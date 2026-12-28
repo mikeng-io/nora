@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from nora.agent.catalog.groups import TRANSCRIPT_READ_MAX
+from nora.agent.clearance import Readers
 from nora.agent.computer_ctx import build_computer_ctx
 from nora.agent.lineage import LineagePolicy
 from nora.agent.links import LinkCarry
@@ -35,6 +36,7 @@ from nora.agent.toolkit.ports import (
 from nora.agent.toolkit.results import _record, _record_media
 from nora.agent.toolkit.rooms import _known_names
 from nora.agent.video_desk import VideoDesk
+from nora.domain.clearance import Clearance
 from nora.domain.computer import (
     ComputerToolSettings,
 )
@@ -383,6 +385,18 @@ class ToolDeps:
     def _now_ms(self) -> int:
         """Epoch milliseconds off the SAME clock every other tool here reads."""
         return int(self.now_fn().timestamp() * 1000)
+
+    async def clearance(self) -> Clearance | None:
+        """What whoever is here now may be shown, asked anew; None where nothing can tell it."""
+        if self.lineage is None:
+            return None
+        view = await self.room.scope()
+        access = getattr(self.room, "access", None) or self.lineage._access
+        _, cleared = await Readers(access, self.lineage).clearance_for(
+            self.room.platform, self.bound_conversation_id,
+            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
+                     view.available, view.degraded))
+        return cleared
 
     async def _lineage_target(
         self, tool: str, *, always: bool = False,

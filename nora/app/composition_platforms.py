@@ -3,14 +3,13 @@ from __future__ import annotations
 import functools
 import importlib
 import logging
-from collections.abc import Callable, Mapping, Sequence, Set
+from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 import nora.memory as memory
 from nora.agent.room import Room
-from nora.agent.whereis import Circle, check_disclosure_invariant
 from nora.app.bridge_endpoints import bridge_endpoint, shared_by_bridges, unknown_to_bridges
 from nora.app.composition_helpers import _presence_reader
 from nora.app.connecting import up_unless_set_aside
@@ -25,7 +24,6 @@ from nora.ingest.policy import (
     VoiceNotePolicy,
     VoiceWakePolicy,
 )
-from nora.obs.metrics import Metrics
 from nora.persons import DIRECT_PLATFORMS, Persons
 from nora.platform.bridge.client import BridgeAdapter, BridgeRoster
 from nora.platform.bridged import bridge_platforms
@@ -46,23 +44,13 @@ from nora.policy import Policy
 
 async def _presence_preflight(
     allowlist: Policy, rosters: Mapping[str, RosterSource], persons: Persons,
-    circles: Sequence[Circle], metrics: Metrics, self_ids: Set[str] = frozenset(),
-    access: Any = None,
+    self_ids: Set[str] = frozenset(), access: Any = None,
 ) -> None:
-    """Check audience disclosure at startup for rooms with readable rosters."""
+    """Tell at startup which rooms hold somebody unknown, to whom less is told."""
     cure = "identity.toml names them (`nora persons pending`)"
     if access is not None and not access.is_file_backend:
         cure = "the identity service has registered them"
-        try:
-            circles = [Circle(circle_id, people)
-                       for circle_id, people in (await access.current_circles()).items()]
-        except Exception as exc:  # noqa: BLE001 — the per-call guard refuses what is unread
-            log.warning("presence pre-flight: circles unread (%s); none is checked against a room",
-                        type(exc).__name__)
     for conv in allowlist.rooms():
-        # Every platform that HAS a roster, not just Signal. Skipping a platform here does not
-        # make it safe — the authoritative check is per-call in `Whereis.locate` — but the gauge
-        # and the operator's boot-time warning would silently cover only part of the rooms.
         roster_source = rosters.get(conv.platform)
         if roster_source is None:
             continue
@@ -84,8 +72,7 @@ async def _presence_preflight(
             if view is None:
                 log.warning(
                     "presence pre-flight: roster unreadable for %s conversation "
-                    "%r (%s) — subset invariant unverified there; whereis's "
-                    "per-call guard still refuses anything unverifiable",
+                    "%r (%s) — nobody is located there while it is",
                     conv.platform,
                     conv.label or conv.primary_id,
                     conv.primary_id,
@@ -94,36 +81,13 @@ async def _presence_preflight(
             if view.unnamed:
                 log.warning(
                     "presence pre-flight: %d unmapped account(s) in %s "
-                    "conversation %r (%s) — whereis refuses there until "
+                    "conversation %r (%s) — what comes from other rooms is not used there until "
                     "%s",
                     view.unnamed,
                     conv.platform,
                     conv.label or conv.primary_id,
                     conv.primary_id,
                     cure,
-                )
-            if conv.location:
-                # Skip trusted rooms because their deliberate subset exemption would raise a
-                # permanent false alarm.
-                log.info(
-                    "presence pre-flight: %s conversation %r is location-trusted "
-                    "(DEC-74) — the circle-subset invariant is intentionally "
-                    "skipped here",
-                    conv.platform,
-                    conv.label or conv.primary_id,
-                )
-                continue
-            group_person_ids = frozenset(p.person_id for p in view.people)
-            for circle in circles:
-                check_disclosure_invariant(
-                    circle=circle,
-                    group_person_ids=group_person_ids,
-                    metrics=metrics,
-                    # WHICH room, so the gauge is per-conversation: circle alone would be last-wr…
-                    # across every allowlisted room, and a failing room could be overwritten by a…
-                    # one and the alarm lost.
-                    platform=conv.platform,
-                    conversation=conv.primary_id or "",
                 )
         except Exception:
             log.exception("presence pre-flight failed for a policy conversation")
@@ -350,9 +314,10 @@ def policies(
             # The app holds no Discord client for a live answer.
             rosters["discord"] = BridgeRoster("discord", bridge_endpoint(cfg, "discord"))
         else:
-            from nora.platform.discord.roster import DiscordRoster
+            from nora.platform.discord.roster import HeldRoster
 
-            rosters["discord"] = DiscordRoster(discord_token)
+            own = registry.adapters["discord"]
+            rosters["discord"] = HeldRoster(own.current_client, own.current_listener)
     if "instagram" in registry:
         rosters["instagram"] = BridgeRoster("instagram", bridge_endpoint(cfg, "instagram"))
     if "telegram" in registry:
@@ -387,8 +352,8 @@ class PresencePreflightWiring:
 
 
 def presence_preflight(
-    allowlist: Any, background: Any, content_checks: Any, metrics: Any,
-    persons: Any, presence_circles: Any, presence_store: Any, registry: Any,
+    allowlist: Any, background: Any, content_checks: Any,
+    persons: Any, presence_store: Any, registry: Any,
     rosters: Any, access: Any = None,
 ) -> PresencePreflightWiring:
     if presence_store is not None and content_checks:
@@ -399,8 +364,6 @@ def presence_preflight(
                 allowlist=allowlist,
                 rosters=rosters,
                 persons=persons,
-                circles=presence_circles,
-                metrics=metrics,
                 access=access,
                 # Exclude Nora's own aliases so she cannot appear as an unknown audience member.
                 self_ids=registry.self_aliases(),

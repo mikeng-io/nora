@@ -140,9 +140,11 @@ async def test_public_route_does_not_retain_an_unrelated_private_circle_dependen
     assert _origin(routing) == _waypoint(0)
 
 
+@pytest.mark.parametrize(("switched_on", "step"), [(False, 21), (True, 0)], ids=["off", "on"])
 async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
-    case, location, routing,
+    case, location, routing, switched_on, step,
 ):
+    """The room's switch decides, and an unknown account in it changes nothing."""
     from nora.agent.room import Room
     from nora.testing import FakeRosterSource
 
@@ -150,10 +152,45 @@ async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
         access=location.access,
         roster_source=FakeRosterSource(groups={"generated-location-room": (
             frozenset({"+85290000140"}), frozenset({"generated-unmapped-sender"}))}))
+    lineage = routing.deps.lineage
+    rooms = tuple(replace(facts, location=switched_on) for facts in lineage.rooms)
+    lineage = replace(lineage, rooms=rooms, _by_id={
+        (facts.platform, facts.primary_id): facts for facts in rooms})
     tools = {tool.name: tool.call for tool in build(
-        replace(routing.deps, room=room, location_trusted=False))}
+        replace(routing.deps, room=room, lineage=lineage, location_trusted=switched_on))}
     result = await tools["route_search"](HOME, DEST)
     assert result["status"] == "ok", result
-    assert _origin(routing) == _waypoint(21)
+    assert _origin(routing) == _waypoint(step)
     assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
     assert _origin(routing) == _waypoint(0)
+
+
+@pytest.mark.parametrize("fault", ["access", "circles"])
+async def test_an_outage_is_told_as_one_and_never_as_location_being_off(
+    case, location, routing, monkeypatch, fault,
+):
+    """The circles are read twice: by the tool, and for who may hear. Here only the second fails.
+    A saved place is the unit's, so it needs no circle."""
+    accounts = location.access._presence_accounts
+    if fault == "access":
+        monkeypatch.setattr(location.services.authority._grants, "down", True)
+    else:
+        async def failed():
+            raise RuntimeError("generated outage")
+
+        monkeypatch.setattr(accounts, "current_circles", failed)
+    for tool, asked in (("location_read", {"person": "Generated"}),
+                        ("location_query", {"what": "day"}), ("place_list", {})):
+        told = await routing.tools[tool](**asked)
+        needed = fault == "access" or tool != "place_list"
+        assert told["status"] == ("unavailable" if needed else "ok"), (tool, told)
+        assert "location is off" not in told["note"]
+
+
+async def test_an_installation_without_circles_has_none_and_no_outage(case, location, monkeypatch):
+    accounts = location.access._presence_accounts
+    scope = location.room_scope
+    assert (await location.access.lineage_snapshot((scope,))).circles_unread is False
+    monkeypatch.setattr(accounts, "_observations", None)
+    snapshot = await location.access.lineage_snapshot((scope,))
+    assert snapshot.circles == () and snapshot.circles_unread is False

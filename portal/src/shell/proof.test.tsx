@@ -38,7 +38,7 @@ afterEach(async () => { await act(async () => root.unmount()); vi.restoreAllMock
 
 const press = (name: string) => act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent === name)!.click());
 /** Without the test's own hold on the drawing, which a check that fails meanwhile would lose. */
-const sees = (is: () => void) => vi.waitFor(is, { timeout: 8_000 });
+const sees = (is: () => void) => vi.waitFor(is);
 /** Something that is done once it is proved, and how it ended. */
 async function ask(steps: ProofWay[] = ["passkey"], more: Partial<Done> = {}) {
   const asked = { times: 0, end: null as Done | null };

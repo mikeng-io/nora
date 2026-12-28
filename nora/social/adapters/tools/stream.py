@@ -4,7 +4,7 @@ import logging
 from datetime import UTC, datetime
 
 from nora.agent.lineage import entry_permits
-from nora.agent.room import find_by_name
+from nora.agent.room import who_is_meant
 from nora.agent.social_read import SOCIAL_READ_MAX, location_shown, render_items
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.interval import parse_interval
@@ -96,7 +96,7 @@ def _make_social_read(deps):
             log.error("social_read could not read who is here: %s", type(exc).__name__)
             _record(metrics, "social_read", "unavailable", reason="people")
             return {"status": "unavailable", "note": _SOCIAL_OFF}
-        matches = find_by_name(listed, str(person))
+        matches = who_is_meant(listed, str(person))
         if not matches:
             _record(metrics, "social_read", "nothing_found", reason="person")
             return {"status": "nothing_found", "note": _SOCIAL_NO_PERSON}

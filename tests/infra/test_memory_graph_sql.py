@@ -45,7 +45,7 @@ async def sql(_graph_db):
             )
         )
     try:
-        yield SqlMemoryGraph(engine, metrics=Metrics())
+        yield SqlMemoryGraph(engine, metrics=Metrics(), statement_timeout_ms=60_000)
     finally:
         await engine.dispose()
 

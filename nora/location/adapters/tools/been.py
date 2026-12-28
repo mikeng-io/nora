@@ -18,6 +18,7 @@ from nora.location.adapters.tools.presence import (
     _make__been_clock,
     _make__been_iso,
     _make__presence_audience,
+    telling_places,
 )
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
@@ -59,6 +60,7 @@ def _make_location_query(deps):
         """
         from nora.location.adapters.tools.routes import _make__bind_place
 
+        here = await telling_places(deps)
         c = SimpleNamespace(
             what=what,
             name=name,
@@ -80,7 +82,7 @@ def _make_location_query(deps):
             _been_novelty_radius_m=deps._been_novelty_radius_m,
             _been_tz_name=deps._been_tz_name,
             _bind_place=_make__bind_place(deps),
-            _place_words=deps._place_words,
+            _place_words=here._place_words,
             _presence_audience=_make__presence_audience(deps),
         )
         k_, _, v_ = await _location_query__check_what(c)

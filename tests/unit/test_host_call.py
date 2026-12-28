@@ -19,6 +19,7 @@ from nora.calls.app.page_stream import (
     HangUp,
     Heard,
     InView,
+    NameFace,
     Picture,
     Stay,
     ThatsMe,
@@ -123,7 +124,7 @@ class _Call:
     async def looked_at(self, number: int, *names: str) -> None:
         """The pass says who is in the picture that came with this number."""
         self.held.come.put_nowait(PictureFaces(number=number, faces=Faces(
-            took_seconds=0.03, faces=[FaceInView(
+            took_seconds=0.03, faces=[FaceInView(by_caller=False,
                 number=1, name=name, box=(0.1, 0.1, 0.2, 0.2), joined="new", pictures=2,
                 steady=None, likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
                 for name in names])))
@@ -238,6 +239,31 @@ async def test_sound_that_goes_on_between_two_waits_is_not_late(call):
     await call.says(_sound(8))
     await call.passes(1.0)
     assert not call.shown("stop")
+
+
+async def test_how_long_she_was_waited_for_and_every_hole_in_her_voice_are_counted(call):
+    await call.says(PersonSpeaking(True), PersonSaid("Where?"), PersonSpeaking(False))
+    call.now += 1.5
+    await call.says(_sound(1), NoraSaid("By"))
+    call.now += 1.0
+    await call.says(_sound(1), NoraSaid(" the"))  # just in time
+    call.now += 1.4
+    await call.says(_sound(1), NoraSaid(" quay."), TurnOver())
+    assert call.host.answered_after == [1.5]
+    assert call.host.holes == [pytest.approx(0.4)]
+    call.now += 1.0 + 1.7
+    call.page.come.put_nowait(Heard(type="heard", line=call.written("said")[-1].line, ms=3000))
+    await call.settle()
+    assert call.host.told_after == [pytest.approx(1.7 + 0.4)]
+
+
+async def test_a_line_that_never_sounded_says_nothing_of_how_far_the_page_is(call):
+    await call.says(NoraSaid("Well."), TurnOver())
+    assert call.shown("line")[-1].text == "Well."  # read, so shown, with or without a sound
+    call.page.come.put_nowait(Heard(type="heard", line=call.written("said")[-1].line, ms=0))
+    await call.settle()
+    assert [m.heard for m in call.written("line_ended")] == [False]
+    assert call.host.told_after == []
 
 
 async def test_what_was_heard_so_far_is_told_as_it_grows(call):
@@ -391,12 +417,13 @@ async def test_a_picture_goes_to_the_model_and_to_the_pass_only_where_faces_are_
         await call.settle()
         call.page.come.put_nowait(Picture(type="picture", jpeg="/9j/4AAQ"))
         call.page.come.put_nowait(ThatsMe(type="thats_me"))
+        call.page.come.put_nowait(NameFace(type="name_face", number=3, name="Paul"))
         call.page.come.put_nowait(CameraOff(type="camera_off"))
         await call.settle()
         # With the camera off, one that still waited for its marks is not given at all.
         assert call.pictures() == ([] if knows else [b"\xff\xd8\xff\xe0\x00\x10"])
         assert [m.type for m in call.held.told] == (
-            ["seen", "own_face", "unseen"] if knows else [])
+            ["seen", "own_face", "face_named", "unseen"] if knows else [])
         call.running.cancel()
 
 

@@ -70,7 +70,7 @@ test("a credential is in the one request and nowhere else: not on the page, in n
   const everywhere = () => [holds(client.getQueryCache().getAll().map((q) => [q.queryKey, q.state])), holds(client.getMutationCache().getAll().map((m) => m.state)), holds({ ...localStorage }), holds({ ...sessionStorage }), location.href.includes(SECRET), document.documentElement.outerHTML.includes(SECRET), [...document.querySelectorAll("input")].some((i) => i.value.includes(SECRET)), logged.some((l) => holds(l.mock.calls))];
   expect(everywhere()).toEqual(Array(8).fill(false));
   expect(post.mock.calls.filter(([, init]) => holds(init))).toHaveLength(1);
-}, 15_000);
+});
 
 test("what was typed is gone when the page is left, and nothing asks for it back", async () => {
   await one("exa");
@@ -86,14 +86,14 @@ test("one that is refused is said so with the reason, its field is empty again, 
   await give("wrong-token");
   await sees(() => expect([said(), !!field()]).toEqual(["Telegram doesn't take it. It was removed. The one she had works on.", true]));
   expect([field()!.value, main().querySelector(".cp-top")!.textContent]).toEqual(["", expect.stringContaining("Works")]);
-}, 15_000);
+});
 
 test("one of another account is refused by the name of that account", async () => {
   await one("discord");
   await press(button(main(), "Replace"));
   await give("other-token");
   await sees(() => expect(said()).toContain("It belongs to @another_bot, and not to the account she had, so it was removed."));
-}, 15_000);
+});
 
 test("what can't be a token is not sent", async () => {
   const { api } = await import("../api/client");
@@ -119,7 +119,7 @@ test("whose account it is is shown before it counts, and nothing counts when tha
   await press(button(main(), "Yes, that is hers"));
   // Whose it is stands in the list, which is read a moment later.
   await sees(() => expect([said(), facts().Account]).toEqual(["It works. She is @nora.sample on Threads now.", "@nora.sample"]));
-}, 20_000);
+});
 
 test("while the list still tells of a try that has ended nothing is said to be done on her own machine", async () => {
   let slow = false;
@@ -136,7 +136,7 @@ test("while the list still tells of a try that has ended nothing is said to be d
   await sees(() => expect(field()).not.toBeNull());
   watch.disconnect();
   expect([...seen]).toEqual(["not yet", "the field"]);
-}, 15_000);
+});
 
 test("where somebody else changed it first what was given is gone from the field, and theirs works on", async () => {
   await one("telegram");
@@ -145,7 +145,7 @@ test("where somebody else changed it first what was given is gone from the field
   await give("a-token-1");
   await sees(() => expect(said()).toContain("Somebody else changed this connection meanwhile."));
   expect([field()!.value, main().querySelector(".cp-top")!.textContent]).toEqual(["", expect.stringContaining("Works")]);
-}, 15_000);
+});
 
 test("where no answer came it is looked for by its id, and what was given is not sent again", async () => {
   // The list tells nothing of it yet.
@@ -159,7 +159,7 @@ test("where no answer came it is looked for by its id, and what was given is not
   await press(button(main(), "Try it"));
   await sees(() => expect(said()).toBe("It works."));
   expect(lost).toHaveBeenCalledTimes(1);
-}, 15_000);
+});
 
 /** Somebody else gives one a credential. */
 async function theirs(subject: string, value: string) {
@@ -185,7 +185,7 @@ test("one is tried at a time, and whoever else comes sees how it stands and can 
   await press(button(main(), "Stop"));
   await sees(() => expect([said(), !!field()]).toEqual(["It was stopped. Nothing was changed.", true]));
   await sees(() => expect(main().querySelector(".cp-one-way > div")!.contains(document.activeElement)).toBe(true));
-}, 15_000);
+});
 
 test("how one ended that somebody else tried is told to them alone, so the page is read again and says nothing of its own", async () => {
   await one("exa");
@@ -196,7 +196,7 @@ test("how one ended that somebody else tried is told to them alone, so the page 
     await sees(() => expect([main().querySelector(".cp-give h2")?.textContent === "Connecting Exa", main().querySelector(".cp-top")!.textContent]).toEqual([false, expect.stringContaining(state)]));
     expect(heard()).toEqual([]);
   }
-}, 20_000);
+});
 
 test("a yes to what somebody else tried is followed by its own id, and what came of it is said", async () => {
   await one("threads");
@@ -215,7 +215,7 @@ test("a yes to what somebody else tried is followed by its own id, and what came
   await sees(() => expect(said()).toBe("It works. She is @nora.sample on Threads now."));
   const looked = new Set((asked.mock.calls as unknown as [string, { params: { path: { id: string } } }][]).filter(([path]) => path === "/v1/management/operations/{id}").map(([, init]) => init.params.path.id));
   expect([looked.has(id), looked.size]).toEqual([true, 2]);
-}, 20_000);
+});
 
 test("whoever can do nothing with what is being tried is told that there is something, and not that it is done elsewhere", async () => {
   const keys = (all: Place[]) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x));
@@ -227,7 +227,7 @@ test("whoever can do nothing with what is being tried is told that there is some
   // The sample tells them no more than Nora does.
   const { connections, lookConnecting } = await import("../api/sample/connections"), { being_tried: tried, trying, revision } = connections().items.find((c) => c.id === "threads")!;
   expect([tried, trying, await lookConnecting(id), revision]).toEqual([true, null, null, expect.stringMatching(/^[0-9a-f]{32}$/)]);
-}, 15_000);
+});
 
 /* what is done with one */
 
@@ -243,7 +243,7 @@ test("ending one says what stops, what stays and what it takes to come back, and
   expect(main().querySelector(".cp-top")!.textContent).toContain("Works");
   await (await sure("Disconnect")).go();
   await sees(() => expect([main().querySelector(".cp-top")!.textContent, !!field(), facts().Token]).toEqual([expect.stringContaining("Off, not set up"), true, undefined]));
-}, 15_000);
+});
 
 test("one that a phone was linked to needs that phone again, and the only provider of her model leaves her without an answer for anybody", async () => {
   await one("signal");
@@ -267,7 +267,7 @@ test("a paused one goes on, and the keyboard stays where that was pressed", asyn
   expect(main().querySelector(".cp-one-way > div")!.contains(document.activeElement)).toBe(true);
   await press(button(main(), "Go on"));
   await sees(() => expect(acts()).toEqual(["Give a new token", "Pause", "Disconnect"]));
-}, 15_000);
+});
 
 test("where somebody else changed it first that is said, and nothing of theirs is lost", async () => {
   await one("telegram");
@@ -276,7 +276,7 @@ test("where somebody else changed it first that is said, and nothing of theirs i
   await (await sure("Disconnect")).go();
   await sees(() => expect(main().querySelector("[role=alert]")?.textContent).toContain("Somebody else changed this connection meanwhile."));
   expect(main().querySelector(".cp-top")!.textContent).toContain("Works");
-}, 15_000);
+});
 
 test("what Nora has only taken note of is on its way, and not done", async () => {
   await one("telegram");
@@ -287,7 +287,7 @@ test("what Nora has only taken note of is on its way, and not done", async () =>
   await sees(() => expect(main().querySelector(".cp-noted")?.textContent).toContain("On its way."));
   expect(main().querySelector(".cp-top")!.textContent).toContain("Works");
   await sees(() => expect(main().querySelector(".cp-top")!.textContent).toContain("Off, paused"));
-}, 15_000);
+});
 
 test("without fresh proof nothing is tried, and it goes on by itself once somebody proved who they are", async () => {
   const { sampleState } = await import("../api/sample/state");
@@ -360,7 +360,7 @@ test("a key that was only not turned away is not said to work, and what nothing 
   await sees(() => expect(said()).toBe("Anthropic didn't turn the key away. Whether it works shows once she uses it."));
   // The way there shows once the list was read again and nothing is being tried, which can be after the answer.
   await sees(() => expect([main().querySelector(".cp-top .st")?.textContent, main().querySelector(".note:not([role]) a")?.getAttribute("href")]).toEqual(["Off, not used yet", "/panel/behaviour/model-provider"]));
-}, 15_000);
+});
 
 test("one that her settings use without a key is a fault, and one that nothing uses is not", async () => {
   await having("exa", { used: true });
@@ -383,7 +383,7 @@ test("a code is drawn for the page that asked for it, and it goes once the phone
   await sees(() => expect(main().querySelector(".cp-give [role=status]")?.textContent).toBe("Scanned. WhatsApp is linking."));
   expect(main().querySelector(".qr")).toBeNull();
   await sees(() => expect(said()).toBe("It works. She is … 5530 on WhatsApp now."));
-}, 20_000);
+});
 
 test("a code that another page asked for is not drawn here, for its key is held there", async () => {
   await one("whatsapp");
@@ -392,7 +392,7 @@ test("a code that another page asked for is not drawn here, for its key is held 
   await act(async () => { beginConnecting({ id: crypto.randomUUID(), kind: "link_account", subject: "whatsapp", key, revision: connections().items.find((c) => c.id === "whatsapp")!.revision }); });
   await sees(() => expect(main().querySelector(".cp-give [role=status]")?.textContent).toBe("The code is shown on the page where this was begun."));
   expect(main().querySelector(".qr")).toBeNull();
-}, 15_000);
+});
 
 /* as Nora serves them herself: her first release of it takes keys and Telegram's token, and leaves phones and sign-ins to her own machine */
 
@@ -590,7 +590,7 @@ test("without a route for the connections WhatsApp is linked again with a code t
   expect([box.querySelector(".again .qr")!.getAttribute("viewBox"), linkSays()]).toEqual(["0 0 65 65", expect.stringContaining("tap Link a device and scan this")]);
   state.relink!.looks = 12;
   await sees(() => expect(main().querySelector(".cp-top .st")!.textContent).toBe("Works"));
-}, 10_000);
+});
 
 test("a phone with another number is told apart, and another try is a new request", async () => {
   const state = await linking("other_number", 12);
@@ -600,7 +600,7 @@ test("a phone with another number is told apart, and another try is a new reques
   await press(button(box, "Try again"));
   await sees(() => expect(linkSays()).toBe("Asking WhatsApp for a code."));
   expect(state.relink!.id).not.toBe(first);
-}, 10_000);
+});
 
 test("a code is not shown any more once it was stopped or Nora does not answer", async () => {
   const state = await linking();
@@ -614,7 +614,7 @@ test("a code is not shown any more once it was stopped or Nora does not answer",
   const { looks } = state.relink!;
   await act(async () => { await new Promise((told) => setTimeout(told, 2_200)); });
   expect([linkSays(), state.relink!.looks, !!button(box, "Connect again")]).toEqual([undefined, looks, true]);
-}, 12_000);
+});
 
 test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
   await one("whatsapp", { real, until: ".again" });

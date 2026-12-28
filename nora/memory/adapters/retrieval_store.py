@@ -1,7 +1,7 @@
 """Audience retrieval operations composed on one graph-engine snapshot."""
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Awaitable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -35,6 +35,7 @@ from nora.memory.domain.query_engine import (
     SeedWindow,
 )
 from nora.memory.domain.retrieval import (
+    NEAR_ROWS,
     RETRIEVAL_TIMEOUT_SECONDS,
     Candidates,
     FreshCandidates,
@@ -110,7 +111,7 @@ class _EngineRetrieval:
         self._context_read = False
 
     async def search_matches(
-        self, request: RetrievalAnchors, embedding: list[float] | None,
+        self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches:
         limit = self._bounds.rows
         exact: tuple[GraphRow, ...] = ()
@@ -129,15 +130,11 @@ class _EngineRetrieval:
                     self._read, request, limit + 1,
                 )
             ranked: tuple[GraphRow, ...] = ()
-            if request.query:
-                if complete:
-                    ranked = await ranked_matches(
-                        self._read, request, limit, titles=self._titles,
-                    )
-                if complete and not ranked and embedding is not None and self._model is not None:
-                    ranked = await ranked_matches(
-                        self._read, request, limit, model=self._model, embedding=embedding,
-                    )
+            near: tuple[GraphRow, ...] = ()
+            near_cause = None
+            if request.query and complete:
+                ranked = await ranked_matches(self._read, request, limit, titles=self._titles)
+                near, near_cause = await self._near(request, vector, (*exact, *ranked))
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
@@ -168,7 +165,32 @@ class _EngineRetrieval:
             bool(raw) and not derived,
             filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,
+            near=tuple(row.graph_id for row in near), near_cause=near_cause,
         )
+
+    async def _near(
+        self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
+        found: tuple[GraphRow, ...],
+    ) -> tuple[tuple[GraphRow, ...], str | None]:
+        """What no word of the query found and lies near its meaning, the nearest first."""
+        if vector is None or self._model is None:
+            return (), None
+        # What the words found stands without the meaning, and the read says what it lacks.
+        try:
+            embedding = await vector
+        except Exception as exc:
+            if not found:
+                raise RetrievalUnavailableError("query_embedding_failed") from exc
+            return (), "query_embedding_failed"
+        try:
+            async with self._read._conn.begin_nested():
+                return await ranked_matches(
+                    self._read, request, NEAR_ROWS, model=self._model, embedding=embedding,
+                    besides=tuple(row.graph_id for row in found)), None
+        except RetrievalUnavailableError as exc:
+            if not found:
+                raise
+            return (), str(exc)
 
     async def recent_settled(self) -> Candidates:
         read = self._read

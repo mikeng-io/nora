@@ -251,9 +251,13 @@ _GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY", "NORA_OTP_API_TOKEN")
 
 def _allow_servers_settings(old: dict, new: dict) -> None:
     _allow_database_settings(old["db"], new["db"])
-    # Redis may load its own file. No release makes it again: the host's own step brings this.
+    # Redis may load its own file, its command holds no password, and a bridge may ask what Nora has
+    # finished with. No release makes it again: the host's own step brings all three.
+    asks = "+script|load +xgroup|create "
     old["redis"]["entrypoint"] = [
-        part.replace("'user default off'", "'user default off resetpass ~* &* +@all'")
+        re.sub(r'case "[^"$]+" in(?= \*\S+ echo \'nora-redis: (\w+) )', r'case "$$\1" in', part)
+        .replace("'user default off'", "'user default off resetpass ~* &* +@all'")
+        .replace(f"{asks}+ping", f"{asks}+xinfo|groups +xpending +ping")
         for part in old["redis"]["entrypoint"]]
 
 

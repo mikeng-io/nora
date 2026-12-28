@@ -24,7 +24,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 8_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name)!;
 const press = (name: string) => act(async () => button(name).click());
 const field = (id: string) => box.querySelector<HTMLInputElement>(`#${id}`)!;
@@ -111,7 +111,7 @@ test("a session that ends by itself says so and leads back; whoever comes after 
   history.back();
   await act(async () => void (await gone));
   await sees(() => expect([at(), box.textContent!.includes("You were signed out")]).toEqual(["/sign-in", false]));
-}, 20_000);
+});
 
 test.each([["reload", "/sign-in"], ["navigate", "/sign-in?next=%2Fsettings"]])("a page of before that is gone back to after a %s of the tab, once somebody has left, leads to %s", async (type, to) => {
   await open("/settings", true);

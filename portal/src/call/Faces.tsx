@@ -2,6 +2,7 @@
 // measured besides. Every number there is one that recognition worked out for that picture (/v1/voice/calls, `faces`).
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
 import { t, type MessageKey } from "../i18n";
+import { askWho } from "./calling";
 import type { ToPage } from "./messages";
 
 export type Faces = Extract<ToPage, { type: "faces" }>;
@@ -71,6 +72,17 @@ export function Marks({ faces: { faces }, past, back, ratio, nerd }: { faces: Fa
             {f.likeness !== null && <Spark of={(past.ways.get(f.number) ?? []).flatMap(({ like }) => like ?? [])} most={1} />}
           </>}
         </div>
+      ))}
+    </div>
+  );
+}
+
+/** Over each face she does not know, a press to say who it is; one that was named so can be named anew. */
+export function Unknown({ faces: { faces }, back, ratio, asked }: { faces: Faces; back: boolean; ratio: number; asked: number | null }) {
+  return (
+    <div className="facemarks" style={{ "--ratio": ratio } as CSSProperties}>
+      {faces.filter((f) => f.name === null || f.by_caller).map((f) => (
+        <button key={f.number} type="button" className="facepress" style={placed(f.box, back)} aria-pressed={asked === f.number} aria-label={f.name === null ? t("call.who.press", { number: f.number }) : t("call.who.anew", { name: f.name })} onClick={() => askWho(f.number)} />
       ))}
     </div>
   );

@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { createClient } from 'redis';
+import { isFinished } from './clearing.js';
 import pg from 'pg';
 
 import { ENQUEUE_LUA, ENQUEUE_LUA_SHA1, CONSUMER_GROUP, StreamProducer, streamName, dedupeKey, sourceKey } from './queue.js';
@@ -174,6 +175,20 @@ test('real redis: EVALSHA misses fall back to EVAL (NOSCRIPT only)', { skip: !ha
       /NOSCRIPT/i,
     );
     assert.equal((await h.bodies()).length, 3);
+  } finally { await h.stop(); }
+});
+
+test('real redis: the queue tells what Nora has finished with', { skip: !haveRedis, timeout: 60000 }, async () => {
+  const h = await redisHarness();
+  try {
+    await h.client.xGroupCreate(STREAM, 'nora-v1', '0', { MKSTREAM: true });
+    const add = async (id) => (await h.producer.enqueue(mkEnv(id, `source ${id}`))).streamId;
+    const [done, waits] = [await add('v1:done'), await add('v1:waits')];
+    await h.client.xReadGroup('nora-v1', 'reader', { key: STREAM, id: '>' }, { COUNT: 10 });
+    await h.client.xAck(STREAM, 'nora-v1', done);
+    const notGiven = await add('v1:not-given');
+    const { given, waiting } = await h.producer.reached();
+    assert.deepEqual([done, waits, notGiven].map((entry) => isFinished(entry, given, waiting)), [true, false, false]);
   } finally { await h.stop(); }
 });
 
