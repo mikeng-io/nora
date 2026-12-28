@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.76](https://github.com/mikeng-io/nora/compare/v8.0.75...v8.0.76) (2026-12-28)
+
+
+### Features
+
+* **clearance:** close to somebody what was held of them before they joined ([b1b1026](https://github.com/mikeng-io/nora/commit/b1b102664f9488060bc9f482c5e5b5dca8b2b0ce))
+* **clearance:** leave what is closed to somebody out of the talk of their room ([812b86e](https://github.com/mikeng-io/nora/commit/812b86e5bc2aa96c6d6b8dc16c36facd2e485e37))
+
+
+### Bug Fixes
+
+* **clearance:** close what was held of somebody in the readers that were missed ([2737ac3](https://github.com/mikeng-io/nora/commit/2737ac3bc1f5e33cd37a1336e46d78ac0aa6404f))
+* **memory:** say that nobody could look when one row is asked for alone ([f1d1086](https://github.com/mikeng-io/nora/commit/f1d1086b80fff9bf038b044e20c032d157ca3a1d))
+
 ## [8.0.75](https://github.com/mikeng-io/nora/compare/v8.0.74...v8.0.75) (2026-12-28)
 
 
