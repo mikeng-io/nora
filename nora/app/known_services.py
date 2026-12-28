@@ -55,10 +55,15 @@ def _maps_keys(cfg: Config) -> tuple[str, ...]:
     return tuple(dict.fromkeys(name for name in asked if name))
 
 
+def answering_provider(cfg: Config) -> str:
+    """The provider of the model that answers people, by its name; empty for the plain one."""
+    return cfg.model_routes.get("tag", ModelRoute()).provider or cfg.llm.provider
+
+
 def _models(cfg: Config) -> tuple[KnownService, ...]:
     """Those her settings send a call to, the one that answers people first, then the others."""
     describers = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
-    answers = cfg.model_routes.get("tag", ModelRoute()).provider or cfg.llm.provider
+    answers = answering_provider(cfg)
     used = {name or cfg.llm.provider: None for name in (
         answers, cfg.llm.provider, *(route.provider for route in cfg.model_routes.values()),
         *(d.provider for d in describers if d is not None and d.enabled))}

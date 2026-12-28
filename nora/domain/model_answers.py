@@ -12,43 +12,77 @@ from typing import Literal
 PATIENCE_SECONDS = 180.0
 
 
-#: `not_asked`: no call has been answered or gone wrong yet. `unknown`: only the latter, and not for
-#: `PATIENCE_SECONDS` yet or for what was in the request.
-ModelState = Literal["up", "down", "no_model", "not_asked", "unknown"]
+#: `refused`: the provider turned the key or the account away. `not_asked`: no call has been
+#: answered or gone wrong yet. `unknown`: only the latter, and not for `PATIENCE_SECONDS` yet or
+#: for what was in the request.
+ModelState = Literal["up", "down", "refused", "no_model", "not_asked", "unknown"]
+#: What a provider turned down when it gave no answer: her key or account, `perhaps_key` where it
+#: may be something else too, or neither.
+Refusal = Literal["key", "perhaps_key", "other"]
 
 
 class ModelAnswers:
-    """What is known of the model in this process. `has_model`: whether one is chosen."""
+    """What is known of the model in this process. `has_model`: whether one is chosen. `key` names
+    the key she asks with, never its value: another name is another key, None is no key."""
 
     def __init__(
         self, clock: Callable[[], float] = time.time, *, has_model: bool = True,
+        key: Callable[[], str | None] = lambda: "",
     ) -> None:
-        self.clock, self._has_model = clock, has_model
+        self.clock, self._has_model, self._key = clock, has_model, key
+        self._asks_with: str | None = None
+        self._counts_from = 0.0
+        self._forget()
+
+    def _forget(self) -> None:
         self._went_wrong = False
         self._answered_at: float | None = None
         self._failed_at: float | None = None
+        self._refusal: Refusal | None = None
+
+    def _has_key(self) -> bool:
+        """Whether she has one now. Only another one ends what was known of the last."""
+        key = self._key()
+        if key is None:
+            return False
+        if self._asks_with not in (None, key):
+            self._forget()
+            self._counts_from = self.clock()
+        self._asks_with = key
+        return True
 
     def answered(self) -> None:
-        self._answered_at, self._failed_at = self.clock(), None
+        self._has_key()
+        self._answered_at = self._counts_from = self.clock()
+        self._failed_at = self._refusal = None
 
     def went_wrong(self) -> None:
         """A call ended without an answer. Alone it is no outage, but something was asked."""
-        self._went_wrong = True
+        if self._has_key():
+            self._went_wrong = True
 
-    def failed(self, at: float) -> None:
+    def failed(self, at: float, refusal: Refusal | None = None) -> None:
         """A turn ended without an answer, its model failing first at `at`. Turns run side by side,
-        so another may have been answered since."""
-        if self._answered_at is not None and at < self._answered_at:
+        so another may have been answered since. Without `refusal` nothing came back at all, and
+        what the provider said last still stands."""
+        if not self._has_key() or at < self._counts_from:
             return
         self._failed_at = at if self._failed_at is None else min(at, self._failed_at)
+        self._refusal = refusal or self._refusal
 
     def known(self) -> tuple[ModelState, float | None] | None:
         """How it is, and if it is down since when. None while what was last known still stands:
-        after an answer, until a failure is `PATIENCE_SECONDS` old."""
+        after an answer, until a failure is `PATIENCE_SECONDS` old. A key that was turned away is
+        told at once, for trying again does not mend it."""
         if not self._has_model:
             return "no_model", None
+        if not self._has_key():
+            return "down", None
         if self._failed_at is not None:
-            if self.clock() - self._failed_at >= PATIENCE_SECONDS:
+            lasting = self.clock() - self._failed_at >= PATIENCE_SECONDS
+            if self._refusal == "key" or (lasting and self._refusal == "perhaps_key"):
+                return "refused", self._failed_at
+            if lasting:
                 return "down", self._failed_at
             return ("unknown", None) if self._answered_at is None else None
         if self._answered_at is not None:

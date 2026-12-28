@@ -199,6 +199,11 @@ async def test_one_that_is_down_is_told_with_the_part_that_says_so(
     assert await told() == {"signal": ("not_working", None, "platform.signal"),
                             "models": ("unknown", "not_asked", "model")}
     async with door.engine.begin() as conn:
+        await conn.execute(sa.insert(SOURCE_HEALTH), [
+            {"source": "model", "scope": STATUS_SCOPE, "event": "transition", "outcome": "refused",
+             "detail": "", "at_ms": NOW_MS}])
+    assert (await told())["models"] == ("needs_you", "refused", "model")
+    async with door.engine.begin() as conn:
         await conn.execute(sa.insert(DEPLOY_REVISION).values(
             started_at=_at(1), manifest_status="ok"))
     assert (await told())["signal"] == ("connecting", None, "platform.signal")
