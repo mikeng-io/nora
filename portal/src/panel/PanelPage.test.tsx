@@ -139,7 +139,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
   expect(main().textContent).not.toContain("What she goes by");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
-  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", ["What the models cost"], without("prices")], ["connections", ["Her accounts and keys"], older]] as const) {
+  for (const [page, says, real] of [["activity", ["What she did", "What she made, followed and liked", "What was changed"], older], ["activity", ["What she made, followed and liked"], () => null], ["usage", ["What it took"], older], ["usage", ["What the models cost"], without("prices")], ["connections", ["Her accounts and keys"], older]] as const) {
     await gone();
     await open(page, { real });
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);

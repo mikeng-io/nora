@@ -21,6 +21,7 @@ from nora.memory.adapters.query_engine_matches import (
     exact_matches,
     exchange_rows,
     ranked_matches,
+    time_matches,
 )
 from nora.memory.adapters.query_engine_ranges import deed_candidates, settled_candidates
 from nora.memory.adapters.query_engine_rows import GraphReadError
@@ -116,10 +117,14 @@ class _EngineRetrieval:
         count = None
         complete = True
         unavailable = False
-        filtered = not request.query and (request.kind is not None or bool(request.sender_ids))
+        filtered = not request.query and request.asks
         started = monotonic()
         try:
-            if request.exact_terms or filtered:
+            if request.only_time:
+                exact, count, complete, unavailable = await time_matches(
+                    self._read, request, limit,
+                )
+            elif request.exact_terms or filtered:
                 exact, count, complete, unavailable = await exact_matches(
                     self._read, request, limit + 1,
                 )

@@ -75,17 +75,17 @@ const begins = ({ since }: Price["own"][number]) => (since ? Date.parse(since) :
 const WAYS = ["listed", "flat", "own"] as const;
 type Which = (typeof WAYS)[number];
 type When = "now" | "all";
-type Meant = { which: Which | null; when: When; currency: string } & Record<(typeof PARTS)[number], string>;
+type Meant = { which: Which; when: When; currency: string } & Record<(typeof PARTS)[number], string>;
 const NUMBER = /^\d{1,9}([.,]\d{1,12})?$/;
 /** A number as it is sent. For tokens from the cache none is needed: they cost what the others do then. */
 const amountOf = (it: Meant, part: (typeof PARTS)[number]) => (part === "cached" && !it.cached.trim() ? it.input : it[part]).trim().replace(",", ".");
-/** As it holds now, in the fields. */
+/** As it holds now, in the fields. Where nothing was set the list price holds, or no price where its maker lists none. */
 const heldBy = (of: Price): Meant => ({
-  which: kindOf(of), when: of.own.length === 1 && !of.own[0]!.since ? "all" : "now",
+  which: kindOf(of) ?? "listed", when: of.own.length === 1 && !of.own[0]!.since ? "all" : "now",
   ...(kindOf(of) === "own" ? of.price! : { currency: (of.price ?? of.listed)?.currency ?? "USD", input: "", cached: "", output: "" }),
 });
 
-/** The list price, nothing at all, or a price of its own. Nothing is set before it was said what follows, and saved. */
+/** The list price or, without one, no price; nothing at all; or a price of its own. Nothing is set before it was said what follows, and saved. */
 function Set({ of, later }: { of: Price; /** Whether one is set that counts only later. */ later: boolean }) {
   const [meant, setMeant] = useState<(Meant & { seen: string; /** Whether somebody chose for which calls. */ chose: boolean }) | null>(null), [saved, setSaved] = useState(false), [checked, setChecked] = useState(false), id = useId(), form = useRef<HTMLFormElement>(null);
   const held = heldBy(of), now = meant ?? held, { which, when, currency } = now;
@@ -94,12 +94,12 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
   // What was pressed is gone once it is saved or left, so the keyboard goes back to what is chosen.
   const open = useRef<Which | null>(null), took = useRef(false);
   useEffect(() => { if (open.current && !meant) settle(form.current?.querySelectorAll<HTMLElement>("[role=radio]")[WAYS.indexOf((!saved && held.which) || open.current)]);
-    // So is what took a later price back. What that chose can't be pressed where there is no list price, and then it goes on beside it.
-    else if (meant && took.current) settle(form.current?.querySelector<HTMLElement>("[role=radio][aria-checked=true]:not([data-disabled])") ?? form.current?.querySelector<HTMLElement>(".cp-ask button[type=button]"));
+    // So is what took a later price back.
+    else if (meant && took.current) settle(form.current?.querySelector<HTMLElement>("[role=radio][aria-checked=true]"));
     took.current = false;
     open.current = meant?.which ?? null; }, [meant, saved, held.which]);
   /** The very same price, by what stands in the fields or, `sent`, by what of it is sent: "1.50" is 1.5 then. */
-  const same = (it: Meant, sent = false) => (it.which === "listed" && !of.listed ? null : it.which) === held.which && (it.which !== "own" || (sent ? it.currency.trim().toUpperCase() === held.currency && PARTS.every((k) => NUMBER.test(amountOf(it, k)) && Number(amountOf(it, k)) === Number(held[k])) : (["currency", ...PARTS] as const).every((k) => it[k] === held[k])));
+  const same = (it: Meant, sent = false) => it.which === held.which && (it.which !== "own" || (sent ? it.currency.trim().toUpperCase() === held.currency && PARTS.every((k) => NUMBER.test(amountOf(it, k)) && Number(amountOf(it, k)) === Number(held[k])) : (["currency", ...PARTS] as const).every((k) => it[k] === held[k])));
   // While one is set that counts later there is always something to save, for that is taken back with it.
   const holds = (it: Meant, sent = false) => !later && same(it, sent) && (it.which === "listed" || it.when === held.when), meanwhile = !!meant && meant.seen !== of.revision;
   // Somebody else did just that, or an answer that never came was a yes: there is nothing left to save. It is looked at once for what was read, and not while somebody types on.
@@ -119,7 +119,7 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
   const to: Rates = which === "flat" ? { currency: (of.listed ?? of.price)?.currency ?? "USD", input: "0", cached: "0", output: "0" } : { currency: currency.trim().toUpperCase(), input: amount("input"), cached: amount("cached"), output: amount("output") };
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (!meant || !which || busy) return;
+    if (!meant || busy) return;
     if (faulty) { setChecked(true); return document.getElementById(`${id}-${(["currency", ...PARTS] as const).find((k) => wrong[k])}`)?.focus(); }
     const { revision } = of;
     const came = await ask(which === "listed" ? { kind: "unset_price", subject: of.id, revision } : { kind: "set_price", subject: of.id, price: to, applies: when === "all" ? "every_call" : "from_now", revision });
@@ -132,20 +132,20 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
     <form ref={form} className="blk cp-prices" onSubmit={(e) => void save(e)} onKeyDown={(e) => { if (e.key === "Escape" && meant) leave(); }}>
       <h2 id={`${id}-what`}>{p("price.what")}</h2>
       <Ways labelled={`${id}-what`} held={busy} value={which} onChoose={(to) => put({ which: to })} all={[
-        ["listed", p("price.toListed"), p(of.listed ? "price.toListedNote" : "price.notListed"), !of.listed], ["flat", p("price.toFlat"), p("price.toFlatNote")], ["own", p("price.toOwn"), p("price.toOwnNote")],
+        ["listed", p(of.listed ? "price.toListed" : "price.toNone"), p(of.listed ? "price.toListedNote" : "price.toNoneNote")], ["flat", p("price.toFlat"), p("price.toFlatNote")], ["own", p("price.toOwn"), p("price.toOwnNote")],
       ]} />
-      {later && !meant && <p className="note"><span>{p("price.laterThere")} <Button type="button" variant="link" size="sm" onClick={() => { took.current = true; put(held.which ? {} : { which: "listed" }); }}>{p("price.takeLater")}</Button></span></p>}
+      {later && !meant && <p className="note"><span>{p("price.laterThere")} <Button type="button" variant="link" size="sm" onClick={() => { took.current = true; put({}); }}>{p("price.takeLater")}</Button></span></p>}
       {which === "own" && <div className="cp-rates">
         {field("currency", p("price.currency"), { maxLength: 3, autoCapitalize: "characters", spellCheck: false })}
         {field("input", p("price.input"), { inputMode: "decimal", maxLength: 22 })}
         {field("cached", p("price.cached"), { inputMode: "decimal", maxLength: 22, placeholder: p("price.asInput") })}
         {field("output", p("price.output"), { inputMode: "decimal", maxLength: 22 })}
       </div>}
-      {which !== null && which !== "listed" && <><h3 id={`${id}-when`}>{p("price.when")}</h3><Ways labelled={`${id}-when`} held={busy} value={when} onChoose={(to) => put({ when: to })} all={[["now", p("price.fromNow"), p("price.fromNowNote")], ["all", p("price.forAll"), p("price.forAllNote")]]} /></>}
+      {which !== "listed" && <><h3 id={`${id}-when`}>{p("price.when")}</h3><Ways labelled={`${id}-when`} held={busy} value={when} onChoose={(to) => put({ when: to })} all={[["now", p("price.fromNow"), p("price.fromNowNote")], ["all", p("price.forAll"), p("price.forAllNote")]]} /></>}
       {meant && (
         <div className="cp-ask swap">
           <p role="status">
-            {meanwhile && <b>{p(of.list_price === false ? "price.meanwhile" : "price.meanwhileBack", { now: of.price ? inShort(of.price) : "" })} </b>}
+            {meanwhile && <b>{p(!of.price ? "price.meanwhileNone" : of.list_price ? "price.meanwhileBack" : "price.meanwhile", { now: of.price ? inShort(of.price) : "" })} </b>}
             {which === "listed" ? p(of.listed ? "price.willList" : "price.willNone") : which === "flat" ? p(when === "all" ? "price.willFlatAll" : "price.willFlat") : faulty ? p("price.fill") : p(when === "all" ? "price.willOwnAll" : "price.willOwn", { input: rate(to.input, to.currency), cached: rate(to.cached, to.currency), output: rate(to.output, to.currency) })}{later && when === "now" && which !== "listed" && !faulty && <> {p("price.takesLater")}</>}
           </p>
           {says}
@@ -158,8 +158,8 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
 }
 
 /** One of a few, each with what it means. */
-const Ways = <T extends string>({ labelled, held, value, all, onChoose }: { labelled: string; held: boolean; value: T | null; all: [T, name: ReactNode, note: ReactNode, off?: boolean][]; onChoose: (to: T) => void }) => (
-  <RadioGroup aria-labelledby={labelled} readOnly={held} value={value ?? ""} onValueChange={(to) => onChoose(to as T)}>
-    {all.map(([to, name, note, off]) => <label key={to} className="cp-way-of" data-off={off || undefined}><RadioGroupItem value={to} disabled={off ?? false} /><span>{name}<span className="small soft">{note}</span></span></label>)}
+const Ways = <T extends string>({ labelled, held, value, all, onChoose }: { labelled: string; held: boolean; value: T; all: [T, name: ReactNode, note: ReactNode][]; onChoose: (to: T) => void }) => (
+  <RadioGroup aria-labelledby={labelled} readOnly={held} value={value} onValueChange={(to) => onChoose(to as T)}>
+    {all.map(([to, name, note]) => <label key={to} className="cp-way-of"><RadioGroupItem value={to} /><span>{name}<span className="small soft">{note}</span></span></label>)}
   </RadioGroup>
 );

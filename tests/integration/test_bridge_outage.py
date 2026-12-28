@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.engine import make_url
 
-from nora.app import bridge_outage, source_health
+from nora.app import bridge_outage, source_health, turn_access
 from nora.app.bridge_queue import _LANES, BridgeRuntime, StreamReader
 from nora.app.runtime import BackgroundTasks
 from nora.app.source_health import AdapterHealthRecorder, record_messages_forever
@@ -46,6 +46,7 @@ WAITING = "nora_bridge_queue_waiting_entries"
 @pytest.fixture(autouse=True)
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bridge_outage, "RETRY_SECONDS", 0.05)
+    monkeypatch.setattr(turn_access, "_PAUSES", (0.05,) * len(turn_access._PAUSES))
 
 
 async def _until(met: Callable[[], Awaitable[bool]], what: str) -> None:

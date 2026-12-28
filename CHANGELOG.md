@@ -1,5 +1,129 @@
 # Changelog
 
+## [8.0.55](https://github.com/mikeng-io/nora/compare/v8.0.54...v8.0.55) (2026-12-28)
+
+
+### Bug Fixes
+
+* **engagement:** a stop late in a slow run is no run that failed late ([7a1a4d2](https://github.com/mikeng-io/nora/commit/7a1a4d21f4bd01b630797098f12153c735e03b4b))
+* **engagement:** answer a message after a restart when only her mark had left ([cc7125c](https://github.com/mikeng-io/nora/commit/cc7125c910a0ce0d80112f8d4786d51127994cf2))
+* **engagement:** end a turn that hung after one run, and pause between tries ([6ca3d94](https://github.com/mikeng-io/nora/commit/6ca3d94fa87420fbf078f78e73cf432620b00b52))
+* **engagement:** leave a deleted message unanswered, and end a late failure ([0924af8](https://github.com/mikeng-io/nora/commit/0924af86f2861d3897ea029d0d699dfd370623e6))
+* **engagement:** leave a forgotten web app message unanswered too ([d7e819e](https://github.com/mikeng-io/nora/commit/d7e819effe10112d3a35a8db7e27b36cf28c759a))
+* **engagement:** try a failed turn again, and never repeat what may last ([fc05c49](https://github.com/mikeng-io/nora/commit/fc05c49691d37412a79062d24c88750f556332a9))
+
+## [8.0.54](https://github.com/mikeng-io/nora/compare/v8.0.53...v8.0.54) (2026-12-28)
+
+
+### Features
+
+* **access:** tell whoever manages the instance how it is set up ([01a9ee8](https://github.com/mikeng-io/nora/commit/01a9ee81cca3557366304a70d56e539a3ca354b9))
+* **connections:** a database login for each process, and a master key made by a command ([dc7e656](https://github.com/mikeng-io/nora/commit/dc7e656f9d906228b1ee7e0554d82816a7f10536))
+* **connections:** give, replace, pause and end a connection while she runs ([c80335a](https://github.com/mikeng-io/nora/commit/c80335a60354f0423921bfbe09dca4120310fac0))
+* **connections:** tell how each outside service stands ([85306f0](https://github.com/mikeng-io/nora/commit/85306f0a21a257919f00e78505057db504a5c939))
+* **connections:** use a given key for models, search and maps without a start ([de087b5](https://github.com/mikeng-io/nora/commit/de087b553572d383882db147a5b760624ba9bfed))
+* **identity:** let the first person in by a set-up link ([6f9965b](https://github.com/mikeng-io/nora/commit/6f9965b1bc7bb2392ca17eeabfb10b5c74fd80a2))
+* **management:** tell the steps from nothing to her first answer ([dbe373d](https://github.com/mikeng-io/nora/commit/dbe373dbdcf6fafbb59dc1e2219efcbc70ff3aba))
+* **settings:** start without a model and take the first one up at once ([a35676b](https://github.com/mikeng-io/nora/commit/a35676b995a7dc0d2a99538dd989903977bc58be))
+* **telegram:** take the bot's token from Nora, and a new one without a start ([fb85ea4](https://github.com/mikeng-io/nora/commit/fb85ea4fa1cbdbea6de1536ce3cff258ad390bed))
+* **usage:** let whoever may manage settings see and set what a model costs ([a672983](https://github.com/mikeng-io/nora/commit/a67298306724ee99a36db0e410dbafe83f83ffc3))
+* **usage:** tell one pass and one change of the configuration by itself ([1de0fea](https://github.com/mikeng-io/nora/commit/1de0feaafb28e459ea05ac2bb4dfbfd81975adcd))
+* **usage:** tell the changes of connections beside those of settings and prices ([89e18f4](https://github.com/mikeng-io/nora/commit/89e18f4fc9054e49be17cb089f39220ec0005c9b))
+* **web:** Activity tells what was changed of her connections ([f2048cc](https://github.com/mikeng-io/nora/commit/f2048ccb085ab46d845b945259be9032faab703e))
+* **web:** a model has a price of its own, or none for a flat plan ([565f070](https://github.com/mikeng-io/nora/commit/565f070c1854232ba3ed5a7d40d20cb6746e1741))
+* **web:** a new Nora is set up from the link to her first answer ([79d3eda](https://github.com/mikeng-io/nora/commit/79d3eda96e94072866b5a5641298a630f8e233c9))
+* **web:** a yes to what a change of a room does besides is for just what was told ([6cfb666](https://github.com/mikeng-io/nora/commit/6cfb6660b110e5a457bfc8913e4cc71d26f58b16))
+* **web:** an Overview that tells how Nora is, how busy she was and what it took ([f75f26e](https://github.com/mikeng-io/nora/commit/f75f26ef07e51ea5f5266f723039166796d57feb))
+* **web:** groups, servers and rooms are added, set, moved, taken away and brought back in the control panel ([52beb46](https://github.com/mikeng-io/nora/commit/52beb46e87c2c3a7a87d7d03686ba317268defe7))
+* **web:** her connections as Nora serves them, in place of what the page proposed ([4e4bd54](https://github.com/mikeng-io/nora/commit/4e4bd5451131b4b9fa4fdd653c6b5daa29d2eea1))
+* **web:** her settings by the names that Nora serves, and a change that is on its way ([eeec8e5](https://github.com/mikeng-io/nora/commit/eeec8e5ac31ceaa1103ae257d53ad134d4f2a758))
+* **web:** one pass and one change stand at an address of their own ([b8ab0fb](https://github.com/mikeng-io/nora/commit/b8ab0fbfbe2a7af3f52fab919644f59465cebf00))
+* **web:** prices and single passes as Nora serves them ([bfce1a7](https://github.com/mikeng-io/nora/commit/bfce1a7765a8c2ac544e8afc9c63ec7bb82a53d8))
+* **web:** prices, single passes and claiming an account in the shapes under review ([991dce3](https://github.com/mikeng-io/nora/commit/991dce370cae33786e65775928bf86758fa72a9f))
+* **web:** the control panel changes how Nora behaves, by a form that is drawn from her declarations ([200bd56](https://github.com/mikeng-io/nora/commit/200bd56936ebab72a753e66ca2d7381f5d847e70))
+* **web:** the control panel reads usage, passes, settings and their changes from Nora herself ([e6df02e](https://github.com/mikeng-io/nora/commit/e6df02edb3aa02c350fbd6e41eb657e7e2287362))
+* **web:** the control panel, one full-width area for whoever looks after Nora ([135d449](https://github.com/mikeng-io/nora/commit/135d449303b29e09253d5cec80144c896abe26e9))
+* **web:** the name at the top leads to the other agents that run here ([f60dfa0](https://github.com/mikeng-io/nora/commit/f60dfa0e1b0fac43fe30d88a18a10da9e064f589))
+* **web:** the panel goes anywhere from one box, sorts, narrows and says what comes next ([850c534](https://github.com/mikeng-io/nora/commit/850c53495ae517320753176bb38bad04171d7024))
+* **web:** the portal's own menu leads to the other agents as well ([18f0fcf](https://github.com/mikeng-io/nora/commit/18f0fcfd870aedfb97d4c14c101abc7aae5f185d))
+* **web:** the set-up as Nora serves it, from the link to her first answer ([b9ae26f](https://github.com/mikeng-io/nora/commit/b9ae26f88dd7252d2d71a4a789a2b956088b6f36))
+* **web:** the shapes of what the control panel will change, before any page ([7c5cc80](https://github.com/mikeng-io/nora/commit/7c5cc80fd44ae9807d1a4df4cbed7ee5a033a9b1))
+* **web:** what Nora is connected to is connected, replaced, paused and ended in the control panel ([3078399](https://github.com/mikeng-io/nora/commit/3078399adf4371fabdd5947e90775fb9fe159b3d))
+* **web:** what somebody else is connecting is told as far as it is anybody's ([c814ec0](https://github.com/mikeng-io/nora/commit/c814ec01a6f2d35881cd79aa5e2fda702a2a6bb5))
+* **web:** who looks after Nora as a whole is shown, given and taken back in the control panel ([550b3f5](https://github.com/mikeng-io/nora/commit/550b3f511ae41ba1f794625f0c2c9cb183131a49))
+
+
+### Bug Fixes
+
+* **connections:** hold the catalog, the history and a paused platform against what two reviews found ([a7cfd22](https://github.com/mikeng-io/nora/commit/a7cfd2236c770a9f54f1d9ba0760707360ffd6f5))
+* **connections:** the host's token beside a given one, and a guide whose commands work ([762a63d](https://github.com/mikeng-io/nora/commit/762a63db360dd17722d0752bf5ac7aea2949c55d))
+* **identity:** ask Kratos nothing once the set-up link is over, and what round 1 found ([1be7e6d](https://github.com/mikeng-io/nora/commit/1be7e6dc097cf7f0ad9cd83390ea333d5e2f9a95))
+* **security:** ask once what somebody may do with connections before an attempt is read ([65a5ab6](https://github.com/mikeng-io/nora/commit/65a5ab6308b69f6e348dab44547a21140eb60436))
+* **security:** keep the operation's own id out of the cursor of the changes ([aa6fd66](https://github.com/mikeng-io/nora/commit/aa6fd6636cab6ae3a9233b5885f6555232ee26b1))
+* **security:** name the plain model provider without the host of its address ([53b35f4](https://github.com/mikeng-io/nora/commit/53b35f4c402f00957ce24eaaf74e07957dbd8856))
+* **security:** tell an attempt to connect only to who asked or may go on with it ([9836e07](https://github.com/mikeng-io/nora/commit/9836e07f37927f927984fb89a1f3c30d8cc73346))
+* **usage:** keep the price of past calls whatever name the command is given ([bc5c4b2](https://github.com/mikeng-io/nora/commit/bc5c4b2bcc8f29585b253adc1c3e58db33fb5316))
+* **web:** a long number is seen whole in its field, and a call stands on one line ([c5ef5b7](https://github.com/mikeng-io/nora/commit/c5ef5b7f767d46f6ec8c0b0a67a4144fe1455f00))
+* **web:** a new Nora of the sample has no groups to draw ([99c347d](https://github.com/mikeng-io/nora/commit/99c347d08709184dd77c51f8dde435931b373e7a))
+* **web:** a price is only set as it was meant, and a Nora who stays away is not said to be coming ([9cf4365](https://github.com/mikeng-io/nora/commit/9cf4365df31f4ac92fab07ab14c9446827edef77))
+* **web:** a try that was stopped is not followed by a sentence about her own machine ([2162f10](https://github.com/mikeng-io/nora/commit/2162f10851e2d22dd87da1907080501228374bc2))
+* **web:** each page of the panel names what it takes from its address ([6ba555f](https://github.com/mikeng-io/nora/commit/6ba555f3e77dfdfbf06edf1e6f042d0f5aeffd99))
+* **web:** the Overview says first how Nora is, and each figure says what it covers ([b52a887](https://github.com/mikeng-io/nora/commit/b52a887a6ef979ada724d83060f6f0232ac88aaf))
+* **web:** the Overview says how a Nora of the first release is, whose steps no route tells yet ([af01256](https://github.com/mikeng-io/nora/commit/af012562e4fd8604d54085e3a4fd44274c3b6a96))
+* **web:** the control panel shows nothing by a right that is gone, and says what it can't tell ([141cd3b](https://github.com/mikeng-io/nora/commit/141cd3b14c7a1ce5c31722ff68225acaf6771961))
+* **web:** the last changes say how each ended ([e597ab6](https://github.com/mikeng-io/nora/commit/e597ab668fb98e3061aa6a84be0d6eacd71afe41))
+* **web:** the panel says what is not there, not known or not served, each for itself ([e4f71be](https://github.com/mikeng-io/nora/commit/e4f71be4e1704c918fbe528a99132b2ae5de6908))
+* **web:** the panel's charts keep their numbers whole, and a table has room on a phone ([c44a805](https://github.com/mikeng-io/nora/commit/c44a805fa2b58e11d1b14452ba0f608620440929))
+* **web:** the sentence on the Overview is made by one table of cases, and its number is what one sees ([3f86e0d](https://github.com/mikeng-io/nora/commit/3f86e0deebcde2a401ad3bb04f225e7898aab018))
+* **web:** the set-up link is forgotten once its page is left, and nobody's change is saved over unseen ([94d9d97](https://github.com/mikeng-io/nora/commit/94d9d9716b6ec0d9dd3949c2174f33397bc4c3ac))
+* **web:** what Nora says of her waiting stays inside the chat ([9b207ff](https://github.com/mikeng-io/nora/commit/9b207ffbf1f30fec94dd7f2a8ff0589f0c4cecf7))
+* **web:** what is read by the right to the settings goes with it, whatever it is ([ee17ecf](https://github.com/mikeng-io/nora/commit/ee17ecf27555278fffc9a748296db198cb85bc8f))
+* **web:** what needs somebody stands first on Connections and Set up, and the board shows that it goes on ([284d312](https://github.com/mikeng-io/nora/commit/284d3128a268fbb33ebc4ea938a40ca3e3690540))
+* **web:** what opens a long list has a name, and a finger finds a room's links ([003ade7](https://github.com/mikeng-io/nora/commit/003ade739a554859ac34cae27c2db0f1f38db174))
+* **web:** what was begun in a setting is still there while one searches ([de4969e](https://github.com/mikeng-io/nora/commit/de4969eec2a5dfa5b131b035cfaaa41ceb3e947b))
+* **web:** whether she started with her model is told by her own clock ([9279ff7](https://github.com/mikeng-io/nora/commit/9279ff70e48d6175ee0d9cefc2dd2f2d92e515eb))
+
+
+### Performance
+
+* **web:** a build that asks Nora leaves the sample out of the first load ([1ee71ea](https://github.com/mikeng-io/nora/commit/1ee71ea66ee66025b3b5c2e4fa8da22f23f2e8c2))
+
+## [8.0.53](https://github.com/mikeng-io/nora/compare/v8.0.52...v8.0.53) (2026-12-28)
+
+
+### Features
+
+* **access:** make the instance the one top of the resource tree ([dda5cd4](https://github.com/mikeng-io/nora/commit/dda5cd42d06a5a1812bef5815aa344993fc313a8))
+
+
+### Bug Fixes
+
+* **access:** ask for manage settings by its one name ([c5be267](https://github.com/mikeng-io/nora/commit/c5be2673e49fc0e4583a7881ddc1fce72dd6d4d6))
+* **access:** give the registry's instance its one key, and restore past times ([16d437f](https://github.com/mikeng-io/nora/commit/16d437fe5fc6144f9a4c887e5d93354e00ebafb0))
+* **access:** let Nora alone move what stood on a workspace, and mend the way back ([5e7df65](https://github.com/mikeng-io/nora/commit/5e7df653310e044113fb62695cdbb51cb89ccf2a))
+* **deploy:** remake a service when the files its release writes into it change ([6efa39b](https://github.com/mikeng-io/nora/commit/6efa39be6c1cc9a54c0abf458f1170eca1fb5854))
+
+## [8.0.52](https://github.com/mikeng-io/nora/compare/v8.0.51...v8.0.52) (2026-12-28)
+
+
+### Features
+
+* start with nothing connected, and let a bridge without an account wait ([b764dd4](https://github.com/mikeng-io/nora/commit/b764dd47c1a06c3aaf96faecb024ad7da11eed9b))
+
+
+### Bug Fixes
+
+* **bridge:** a publisher takes an emptied policy for settings it cannot load ([cd41be5](https://github.com/mikeng-io/nora/commit/cd41be5e4610f9734408a85b85ff5b91ddc00023))
+* **bridge:** a waiting bridge answers unavailable for files and acts ([2044218](https://github.com/mikeng-io/nora/commit/20442188fb7e0aa5eee14b1b4723ac6117edfc07))
+* **bridge:** an account without its account key is refused, not sent to default ([5c11b79](https://github.com/mikeng-io/nora/commit/5c11b79c27154825897c931ad92c3fd7aebd5f1e))
+* **bridge:** the account key default starts, only an empty one is refused ([ac21160](https://github.com/mikeng-io/nora/commit/ac211600fb0124384138e9698206ff73b4e22b8a))
+* **deploy:** a release says whether an account was never there or is gone ([f717254](https://github.com/mikeng-io/nora/commit/f7172541fcbc466bb4f2eacf0d1a1b391696d139))
+* **platform:** a platform that loses its account is a fault, not one never set up ([8824f91](https://github.com/mikeng-io/nora/commit/8824f91b8800acc8c71fcf3552145cc1da3147f0))
+* **policy:** Nora does not start on an emptied policy that once had rooms ([5230496](https://github.com/mikeng-io/nora/commit/52304962fe4e586b79bd65f4d73180a96261f090))
+* **policy:** an emptied policy takes no room that was allowed before ([11330e6](https://github.com/mikeng-io/nora/commit/11330e61c7a762260bccab042899db915b24ee5f))
+* **status:** a platform nobody has set up is not on Status ([d7376e0](https://github.com/mikeng-io/nora/commit/d7376e01b48ac7e1c999c1e9e71f9f05ba2e94c7))
+* **status:** the setup page shows a platform never set up as off ([240aac9](https://github.com/mikeng-io/nora/commit/240aac9036c05e08933b2d6ba621a5aa7b7547d2))
+
 ## [8.0.51](https://github.com/mikeng-io/nora/compare/v8.0.50...v8.0.51) (2026-12-27)
 
 

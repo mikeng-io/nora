@@ -47,7 +47,7 @@ from nora.app.composition_stores import build_doctrine, circle_observations, cod
 from nora.app.connections_api import Connections, door_connections
 from nora.app.documents_service import primary_room
 from nora.app.herself_api import Herself
-from nora.app.installation_api import InstallationItem, installation_item
+from nora.app.installation_api import InstallationItem, installation_item, takes_files
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.page_visits_api import page_visits_route
 from nora.app.plugins import plugin_rail_lines
@@ -390,7 +390,7 @@ def _sign_in(
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     """The RustFS media store, or None, so files' bytes are unavailable, and none is taken in."""
     rustfs = cfg.media.rustfs
-    if not cfg.media.enabled or not rustfs.enabled:
+    if not takes_files(cfg):
         # A folder store's first read recovers files it finds set aside, which is a write.
         log.warning("public door: files' bytes unavailable, it keeps them only in RustFS")
         return None

@@ -79,6 +79,14 @@ transcript, the clock and what is on her mind about them. It is the called pass'
 made shorter, never a prompt written beside it. What the call needs later, it
 looks up; only [who is in the picture](#who-is-in-the-picture) is it told as it goes.
 
+A call begins without a question to remember by, so its records are what the person may know of all
+that is remembered since yesterday began, what others said in their shared rooms included.
+
+**A call sets no tone.** How close, playful or formal she is comes from the profiles: how this
+person talks, and the [culture](../cognition/claims.md#parts-of-a-profile) of the conversation and
+the unit, which is how people in the rooms of this person talk with one another. The call only
+says how anything is said aloud.
+
 If that context cannot be built, there is no call.
 
 ### Who is in the picture
@@ -95,8 +103,8 @@ is told whenever who is there has changed. The talk never waits for it.
   says why.
 - *Nobody is there*, *somebody she does not know* and *she could not look* are three
   different things to be told. When the camera goes off, who was there is past.
-- **Knowing is not announcing.** She speaks as anybody does who sees a friend come in, and
-  reads out no list.
+- **Knowing is not announcing.** She speaks as anybody does who sees somebody they know come in,
+  and reads out no list.
 - **A face settles nothing.** It proves neither who speaks nor whose call it is. That
   somebody else is there never makes her freer. A caller chooses where they take a call, so what the
   call may use is theirs, as in any private chat.

@@ -26,7 +26,7 @@ export const en = {
   "read.connections": "Her accounts and keys",
   "read.settings": "Her settings",
   "read.deeds": "What she did",
-  "read.acts": "The things she did beside that",
+  "read.acts": "What she made, followed and liked",
   "read.counts": "How much she did",
   "read.changed": "What was changed",
   "read.usage": "What it took",
@@ -73,7 +73,7 @@ export const en = {
   "dash.moreGroups.other": "{count} more groups",
   "dash.idle": "She did nothing in this time.",
   "dash.unwritten": "No message yet",
-  "overview.not_working": "{name} is not working.",
+  "overview.not_working": "{name} is down.",
   "overview.partly": "Only part of {name} is connected.",
   "overview.connecting": "{name} is still connecting.",
   "overview.unknown": "How {name} stands isn't known.",
@@ -85,7 +85,8 @@ export const en = {
   "state.needs_you": "Needs you",
   "state.paused": "Paused",
   "state.partly": "Partly connected",
-  "state.not_working": "Not working",
+  "state.not_working": "Down",
+  "state.unwatched": "Set up, not checked",
   "state.unknown": "Not known",
 
   "ways.chat": "Where people reach her",
@@ -258,8 +259,8 @@ export const en = {
   "how.well": "Nora is well. Nothing needs you.",
   "how.needs.one": "Nora answers people. {count} thing needs you.",
   "how.needs.other": "Nora answers people. {count} things need you.",
-  "how.left": "Nora answers people. Her set-up isn't finished.",
-  "how.unread": "Nora answers people. Whether anything needs you can't be told right now.",
+  "how.left": "Her set-up isn't finished.",
+  "how.unread": "Whether anything needs you can't be told right now.",
   "how.down": "Nora can't answer anybody right now.",
   "how.silent": "Nora gives no answer right now.",
   "how.unknown": "Whether Nora can answer people can't be told right now.",
@@ -392,7 +393,7 @@ export const en = {
 
   "doctrine.since": "loaded {when}",
   "doctrine.untold": "Which versions run can't be told right now.",
-  "how.notYet": "Nora can't answer anybody yet. Her set-up isn't finished.",
+  "how.notYet": "Nora can't answer anybody yet.",
   "how.noChat": "Nobody can reach Nora in a chat right now.",
   "how.answers": "Nora answers people.",
   "how.wellSeen": "Nora is well. Nothing that you can see here needs you.",
@@ -425,7 +426,7 @@ export const en = {
   "con.bound": "Known to Nora, not by name",
   "con.token": "Token",
   "con.secret": "What it asks for",
-  "con.heldAtHost": "It works with what stands in the file on Nora's own machine, and is changed there.",
+  "con.heldAtHost": "What it works with stands in the file on Nora's own machine, and is changed there.",
   "con.doneAtHost": "This Nora can't change it from here. It is done on her own machine.",
   "con.everyAction": "Her first account here is chosen by somebody who may manage everything of this Nora.",
   "con.give": "Connect {name}",
@@ -814,7 +815,6 @@ export const en = {
   "price.unknown": "No model of this name was used, and none has a price here.",
   "price.lede": "What a million of its tokens cost. Usage counts by this.",
   "price.now": "What it costs",
-  "price.notListed": "This release has none for it.",
   "price.changed": "Set here",
   "price.since": "It counts for calls since {when}.",
   "price.always": "It counts for every call on record.",
@@ -843,7 +843,7 @@ export const en = {
   "price.meanwhile": "Somebody else has set it to {now} meanwhile.",
   "price.meanwhileBack": "Somebody else has set it back to the list price meanwhile.",
   "read.prices": "What the models cost",
-  "change.priceBack": "Back to the list price: {what}",
+  "change.priceBack": "Took its price back: {what}",
 
   "deed.unknown": "There is no such record. It may be older than what is kept.",
   "deed.order": "What it did, in its order",
@@ -975,5 +975,31 @@ export const en = {
   "con.tried": "Something is being tried for {name} just now. Nothing else can be given until that has ended.",
 
 
-  "price.willNone": "What was set here is gone, and it has no price then. What its calls cost is not known.",
+  "price.willNone": "What was set here is gone, for past calls as well. It has no price then, and what its calls cost is not known.",
+
+  "state.yet": "Not known yet",
+  "how.fresh": "Nora takes messages. Whether she can answer shows with the next one.",
+  "how.freshNeeds.one": "Nora takes messages. {count} thing needs you.",
+  "how.freshNeeds.other": "Nora takes messages. {count} things need you.",
+  "con.againAtHost": "It is connected again on her own machine.",
+
+  "price.toNone": "No price",
+  "price.toNoneNote": "This release has no list price for it, so its calls are in no sum.",
+  "price.meanwhileNone": "Somebody else has taken its price back meanwhile.",
+
+  "use.under": "under {amount}",
+
+  "con.unwatched": "Nothing checks whether it works.",
+  "overview.choose": "Choose a model for her.",
+  "overview.chooseKey": "It takes the key of a provider, and then one of its models.",
+  "overview.chooseReady": "She has the key of a provider. What is left is to choose one of its models.",
+  "overview.giveKey": "Give her the key of a provider.",
+  "overview.giveKeyNote": "Whoever manages her settings then chooses one of its models.",
+
+  "con.how.anyKey": "Make a key in your own account at the provider, and paste it here.",
+
+  "overview.paused": "{name}: her key is paused.",
+  "con.halted": "She can again once somebody goes on with the key.",
+  "con.yet": "Whether it works shows with the next message to her.",
+  "con.yetGiven": "The key worked when it was given. Whether it still does shows with the next message to her.",
 };

@@ -38,7 +38,8 @@ so is a release's date. What somebody tends to do, such as travelling most years
 was fixed for certain times is a fact.
 
 A collective's profile describes observed collective practice, never an
-average of its members. Nora's profile describes how she has come across.
+average of its members. How people talk is held for each shared room, about it and its unit, from that
+room's words alone, so it shows wherever those words may. Nora's profile describes how she has come across.
 
 **Whatever claims are about has a profile**: a person or a group, and as much a game, a client, a
 course or a project.

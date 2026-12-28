@@ -38,6 +38,7 @@ code can enforce.
 ## Rooms and circles
 
 - **Nothing is allowed until the operator allows it.** With no room allowed, she
+  answers nobody. If rooms were allowed before and the list is suddenly empty, she
   refuses to start.
 - **Each room has its own rules**: what she may hear, what may be said there and
   whether she may speak unasked.
