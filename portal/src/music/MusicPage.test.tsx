@@ -23,7 +23,9 @@ vi.hoisted(() => {
 
 let player: Music["player"];
 let empty = false;
+let absent = false;
 const list = vi.fn(async () => {
+  if (absent) return { outcome: "nothing_found", when: new Date().toISOString(), payload: null };
   const read = sampleMusic.lists("u");
   return { ...read, payload: { ...read.payload.items[0]!, player, ...(empty && { now: null, next: [] }) } };
 });
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.setSystemTime(began += 60_000);
   list.mockClear();
   empty = false;
+  absent = false;
   vi.mocked(change).mockReset();
   vi.spyOn(music, "list").mockImplementation(((unit: string) => ({ queryKey: ["music", unit], queryFn: list })) as never);
   live.set(true);
@@ -344,3 +347,14 @@ test("another group's music can be chosen on the page as it was opened, with no 
   await act(async () => root.unmount());
   at.remove();
 }, 60_000);
+
+test("when nothing has been played yet and the list is absent, the search field and 'Add the first song' give a way on", async () => {
+  absent = true;
+  const page = await open();
+  const field = page.at.querySelector<HTMLInputElement>("#music-search")!;
+  const cta = [...page.at.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Add the first song")!;
+  expect([!!field, !!cta]).toEqual([true, true]);
+  await page.press(cta);
+  expect(document.activeElement).toBe(field);
+  await page.end();
+});

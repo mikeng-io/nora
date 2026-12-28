@@ -453,7 +453,7 @@ test("a line with only a file has nothing of hers to copy, and beside her words 
 test.each([
   [[["messages", "unavailable"]], "She can't answer for now"],
   [[["model", "degraded"], ["messages", "ok"]], "Her answers may take longer for now"],
-  [[["files", "unavailable"], ["model", "ok"], ["messages", "unknown"]], "Your conversation in the portal"],
+  [[["files", "unavailable"], ["model", "ok"], ["messages", "unknown"]], "Your conversation in the web app"],
 ] as [[string, string][], string][])("its head says so where she may not answer soon: %j", async (parts, says) => {
   ill = parts;
   const c = await page([{ id: "1", author: "nora", text: "Monday." }]);
@@ -731,7 +731,7 @@ test("a browser that keeps the microphone to itself is told of, and closing the 
   talk.open.set(true);
   await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note"));
   await c.press(c.el, "Record a voice note");
-  expect(c.el.querySelector(".speaking [role=alert]")!.textContent).toContain("does not let the portal use the microphone");
+  expect(c.el.querySelector(".speaking [role=alert]")!.textContent).toContain("does not let the web app use the microphone");
   const { track } = microphone();
   await c.press(c.el, "Record a voice note");
   await act(async () => talk.open.set(false));
