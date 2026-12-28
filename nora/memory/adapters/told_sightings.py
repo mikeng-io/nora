@@ -16,11 +16,11 @@ from nora.infra.sql.gallery_notices import tell_media
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.schema import SOCIAL_ITEM
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
-from nora.memory.adapters.admission_store import SqlAdmissionStore
+from nora.memory.adapters.write_engine import SqlGraphWriteEngine
 from nora.memory.domain.admission import Refusal, decide_admission
-from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import ResolvedReferences
 from nora.memory.domain.sightings import SIGHTING_PART, recognition_context, sighting_claim
+from nora.memory.domain.write_engine import WriteContext
 
 _C, _E = CLAIM.c, EDGE.c
 
@@ -37,12 +37,12 @@ class SqlToldSightings:
     named, and this admits the claim as recognition's own are."""
 
     def __init__(
-        self, engine: AsyncEngine, rows: SqlAdmissionRows, store: SqlAdmissionStore,
+        self, engine: AsyncEngine, rows: SqlAdmissionRows, writes: SqlGraphWriteEngine,
         revisions: Callable[[], Mapping[str, str | None]],
     ) -> None:
         self._engine = engine
         self._rows = rows
-        self._store = store
+        self._writes = writes
         self._revisions = revisions
 
     async def hold(self, conn: AsyncConnection, unit: str) -> None:
@@ -80,8 +80,8 @@ class SqlToldSightings:
         # The `about` edge every claim carries needs the person's own pointer entity.
         await SqlCognitiveGraph.identity_pointer_in(conn, unit, person)
         # `within` media's transaction, which holds the person's lock and asked who may be named.
-        await self._store.persist_admitted_proposal(
-            decided, context, Stored(decided.row.id), within=conn)
+        await self._writes.persist_admitted_proposal(
+            decided, WriteContext.of_pass(context, (item,)), within=conn)
         # Said only of a new name: that a known one was confirmed is nobody else's to hear.
         if all(r.state != "live" for r in own):
             await tell_media(

@@ -243,7 +243,7 @@ OPERATIONAL_HISTORY_OWNERS = {
 # Their payloads do not go to a model. Graph reads enter the engine above.
 WRITE_SQL_OWNERS = {
     # Locks the inferred links of a row and copies them to the revision that replaces it.
-    ("nora.memory.adapters.admission_store", "_carry_inferred"),
+    ("nora.memory.adapters.write_engine", "_carry_inferred"),
     # The cutover settle's own transaction inputs on the offline result: claim, intention and
     # edge keys it then recounts or revises. Nothing reaches a model.
     *(("nora.memory.adapters.cutover_settle", name)
@@ -343,8 +343,8 @@ WRITE_SQL_OWNERS = {
     # leave; no row reaches a model.
     ("nora.memory.adapters.skill_reads", "answer_standings"),
     # A retire's confirming trait id under the claim write; a miss refuses as stale_base.
-    ("nora.memory.adapters.admission_store",
-     "SqlAdmissionStore.persist_admitted_proposal.before_write"),
+    ("nora.memory.adapters.write_engine",
+     "SqlGraphWriteEngine.persist_admitted_proposal.before_write"),
 } | {
     # Support recount under the claim-unit lock: cited times and scope feed one tally row.
     ("nora.memory.adapters.claim_support", name)

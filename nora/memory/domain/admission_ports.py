@@ -1,16 +1,21 @@
 """The admission use case's storage contract."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
-from nora.memory.domain.admission import Admitted, Refusal
+from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, RowFacts
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory
-from nora.memory.domain.skill_admission import DeedRecord, SkillInventory, SkillRules
+from nora.memory.domain.skill_admission import DeedRecord, SkillInventory
+
+if TYPE_CHECKING:
+    from nora.memory.domain.write_engine import GraphWriteEngine
 
 
 class AdmissionWriteRefusedError(Exception):
@@ -92,6 +97,11 @@ class NewMatter:
 
 
 class AdmissionStore(Protocol):
+    @property
+    def writes(self) -> GraphWriteEngine:
+        """Where what is admitted is written."""
+        ...
+
     async def lesson_inventory(self, unit: str) -> LessonInventory: ...
 
     async def skill_inventory(self, unit: str) -> SkillInventory: ...
@@ -117,21 +127,4 @@ class AdmissionStore(Protocol):
         self, context: PassContext, graph_id: str, witness: str | None,
     ) -> bool: ...
 
-    async def close(
-        self, intention: str, witness: str, context: PassContext,
-    ) -> Stored | Refusal: ...
-
-    async def answer_deed(
-        self, deed_id: str, revision: int, written: tuple[str, ...],
-        dismissal_reason: str | None, context: PassContext,
-    ) -> Stored | Refusal: ...
-
     async def check_grade(self, unit: str, proposal: CreateClaim) -> None: ...
-
-    async def persist_admitted_proposal(
-        self, decision: Admitted, context: PassContext, stored: Stored,
-        *, checked_law: tuple[LawRule, ...] | None = None,
-        skill_rules: SkillRules | None = None,
-    ) -> object:
-        """Write it, and return the trigger a revised series goes on with, if it is one."""
-        ...

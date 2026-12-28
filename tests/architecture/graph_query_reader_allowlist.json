@@ -4131,7 +4131,7 @@
     }
   },
   {
-    "module": "nora.memory.adapters.admission_store",
+    "module": "nora.memory.adapters.write_engine",
     "symbol": "_computed_about",
     "fingerprint": "0093e2e285c3bd93ae30",
     "replaces": "98356b8fe82e6d0b1735",
@@ -4152,7 +4152,7 @@
     }
   },
   {
-    "module": "nora.memory.adapters.admission_store",
+    "module": "nora.memory.adapters.write_engine",
     "symbol": "_lesson_inventory",
     "fingerprint": "fa52d8593194094ce2b6",
     "count": 1,
