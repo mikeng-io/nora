@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.usage import process_stopping
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_DEED,
@@ -20,9 +21,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
+from nora.infra.sql.room_holds import work_held
+from nora.infra.sql.usage import cut_off, taken_up
 from nora.infra.sql.work_nudges import nudge_after_commit
 from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
+from nora.memory.adapters.proactive_claims import pass_before
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
     OUTSIDE_SCOPE,
@@ -36,6 +40,7 @@ from nora.memory.domain.wake import (
     claim_batch,
     decide_wake,
     next_wake,
+    wake_lane,
 )
 from nora.obs.metrics import Metrics
 
@@ -44,6 +49,8 @@ _ACTIVE_BRAKES = frozenset({"single_flight", "concurrency", "cooldown", "backoff
 S = GRAPH_STIMULUS.c
 C = GRAPH_STIMULUS_CLAIM.c
 KEY = ("unit", "kind", "graph_id", "occurrence")
+#: Precedes the pass id of what an outage of access gave back.
+_UNREAD = "unread:"
 _ATTEMPT_LIMIT = 3  # Provisional until there is runtime evidence.
 _ORDER = (S.eligible_at, S.kind, S.graph_id, S.occurrence)
 
@@ -194,6 +201,8 @@ class SqlWakeClaims:
         self._hold_room = hold_room
         self._metrics = metrics
         self._seen_units: set[str] = set()
+        #: What this process claimed and has not settled.
+        self._own: set[str] = set()
 
     async def advance_to_admission(
         self, unit: str, target: str, clock: Callable[[], datetime], policy: WakePolicy,
@@ -442,18 +451,26 @@ class SqlWakeClaims:
                 group, tuple(map(_stimulus, rows)), claimed, decision.reason,
                 decision.trigger_rule, decision.source_brakes,
             )
-            await _insert_claim(conn, claim)
-            return claim
+            await taken_up(conn, await _insert_claim(conn, claim), claim.pass_id)
+        self._own.add(claim.pass_id)
+        return claim
 
     async def settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
+        parked = await self._settle(claim, outcome, now)
+        self._own.discard(claim.pass_id)
+        return parked
+
+    async def _settle(self, claim: WakeClaim, outcome: WakeOutcome, now: datetime) -> int:
         async with self._engine.begin() as conn:
             if outcome.state == "failed":
+                if outcome.cause == "cancelled" and process_stopping():
+                    await cut_off(conn, {claim.pass_id})
                 counted = outcome.cause not in ("room_busy", "access_unread")
                 attempts: sa.ColumnElement[int] = C.attempts + int(counted)
                 unread = outcome.cause == "access_unread"
                 deferred = C.deferred + 1 if unread else 0
                 # Marked, so that `wake_history` starts no cooldown for a try that did nothing.
-                pass_id = f"unread:{claim.pass_id}" if unread else claim.pass_id
+                pass_id = _UNREAD + claim.pass_id if unread else claim.pass_id
                 state: str | sa.ColumnElement = sa.case(
                     (attempts >= _ATTEMPT_LIMIT, "parked"), else_="released",
                 )
@@ -509,13 +526,20 @@ class SqlWakeClaims:
         scope = C.unit == unit if unit is not None else sa.true()
         async with self._engine.begin() as conn:
             await recover_pass_stimuli(conn, now, unit, self._hold_room)
-            await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
+            released = (await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(
                 scope, C.claimant == "wake", C.state == "claimed", C.claimed <= now - bound,
                 C.pass_id.not_in(sorted(running)),
-            ).values(state="released", deferred=0, settled=now))
+            ).values(state="released", deferred=0, settled=now).returning(C.unit, C.pass_id))).all()
+            # No pass outlasts its bound. One of this process that did not settle was no restart,
+            # and one whose unit is held may be settling in a process that still runs.
+            await cut_off(conn, {
+                pass_id for unit, pass_id in released
+                if pass_id not in self._own and not await work_held(conn, wake_lane(unit))})
+        self._own.difference_update(pass_id for _, pass_id in released)
 
 
-async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
+async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> set[str]:
+    """The passes that had claimed some of it before and left it undone."""
     pass_id = claim.pass_id
     # Counted against the rule only once the claim closes.
     trigger = {"trigger_rule": claim.trigger_rule, "trigger_room": claim.group.room}
@@ -531,9 +555,11 @@ async def _insert_claim(conn: AsyncConnection, claim: WakeClaim) -> None:
         set_={"state": "claimed", "claimed": claim.claimed, "settled": None, "pass_id": pass_id,
               **trigger},
         where=C.state == "released",
-    ).returning(C.pass_id)
-    if len((await conn.scalars(statement)).all()) != len(claim.stimuli):
+    ).returning(pass_before())
+    before = (await conn.scalars(statement)).all()
+    if len(before) != len(claim.stimuli):
         raise RuntimeError("wake claim changed while its stimuli were locked")
+    return {pass_id.removeprefix(_UNREAD) for pass_id in before if pass_id}
 
 
 async def owed_deed_revisions(

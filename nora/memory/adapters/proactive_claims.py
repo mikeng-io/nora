@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.usage import process_stopping
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS,
     GRAPH_STIMULUS_CLAIM,
@@ -17,6 +18,8 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.room_holds import room_held
+from nora.infra.sql.usage import cut_off, taken_up
 from nora.memory.adapters.act_store import LostRecords, publish_pass, queue_recovery
 from nora.memory.adapters.ended_parents import held_intentions
 from nora.memory.adapters.intention_lineage import asked_aloud
@@ -74,6 +77,16 @@ def _reply_recorded(unit: sa.ColumnElement, pass_id: sa.ColumnElement) -> sa.Col
         _silence(unit, pass_id, P.silence_reason.is_distinct_from(RECHECK_UNAVAILABLE)),
         _reply_sent(unit, pass_id),
     )
+
+
+def pass_before() -> sa.ScalarSelect[str]:
+    """For a claim to return: the pass that had it, NULL for a new one. A read inside a statement
+    sees the row as it was before it."""
+    before = GRAPH_STIMULUS_CLAIM.alias("before").c
+    # By name: within an insert its own table would be read as another one.
+    return sa.select(before.pass_id).where(*(
+        before[key] == sa.literal_column(f"{GRAPH_STIMULUS_CLAIM.name}.{key}")
+        for key in (*KEY, "claimant"))).scalar_subquery()
 
 
 class Occurrence(NamedTuple):
@@ -135,6 +148,8 @@ def _available(now: datetime) -> sa.Select:
 class SqlProactiveClaims:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+        #: What this process claimed and has not settled.
+        self._own: set[str] = set()
 
     async def recover(self, now: datetime, bound: timedelta) -> None:
         async with self._engine.begin() as conn:
@@ -142,7 +157,14 @@ class SqlProactiveClaims:
                 C.claimant == "proactive", C.state == "claimed", C.claimed <= now - bound,
             ).with_for_update(skip_locked=True))).all()
             if expired:
-                await _settle_claims(conn, now, sa.tuple_(C.unit, C.pass_id).in_(expired))
+                settled = await _settle_claims(conn, now, sa.tuple_(C.unit, C.pass_id).in_(expired))
+                # No pass outlasts its bound. One of this process that did not settle was no
+                # restart, and one whose room is held may be settling in a process that still runs.
+                await cut_off(conn, {
+                    pass_id for unit, pass_id, state, intention in settled
+                    if state != "closed" and pass_id not in self._own
+                    and not await _its_room_held(conn, unit, intention)})
+        self._own.difference_update(pass_id for _, pass_id in expired)
 
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]:
         """What may be tried now. One that failed or was held back is left out while it rests."""
@@ -192,8 +214,15 @@ class SqlProactiveClaims:
                 index_elements=[*(C[key] for key in KEY), C.claimant],
                 set_={"state": "claimed", "claimed": claimed, "settled": None,
                       "pass_id": claim.pass_id}, where=C.state == "released",
-            ).returning(C.pass_id)
-            return claim if await conn.scalar(stmt) is not None else None
+            ).returning(pass_before())
+            taken = (await conn.scalars(stmt)).all()
+            if not taken:
+                return None
+            # One that was held back did not fail, so nothing of it is done again.
+            await taken_up(conn, {before.removeprefix("stopped:") for before in taken
+                                  if before and not before.startswith("held:")}, claim.pass_id)
+        self._own.add(claim.pass_id)
+        return claim
 
     async def asked_aloud(self, due: DueIntention) -> bool:
         async with self._engine.connect() as conn:
@@ -209,7 +238,18 @@ class SqlProactiveClaims:
             results = await _settle_claims(
                 conn, now, *_claim_key(claim), unfinished=unfinished, lost=unmarked,
             )
-            return results[0][2] if results else None
+            state = results[0][2] if results else None
+            if state == "released" and unfinished == "stopped" and process_stopping():
+                await cut_off(conn, {claim.pass_id})
+        self._own.discard(claim.pass_id)
+        return state
+
+
+async def _its_room_held(conn: AsyncConnection, unit: str, intention: str) -> bool:
+    # ponytail: the room it came from. One said elsewhere is guarded by the bound alone.
+    room = await conn.scalar(sa.select(_INTENTIONS.origin_room).where(
+        _INTENTIONS.unit == unit, _INTENTIONS.id == intention))
+    return room is not None and await room_held(conn, room)
 
 
 def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
@@ -223,7 +263,7 @@ def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:
 async def _settle_claims(
     conn: AsyncConnection, now: datetime, *where: sa.ColumnElement[bool],
     unfinished: Unfinished = "stopped", lost: LostRecords | None = None,
-) -> list[tuple[str, str, str]]:
+) -> list[tuple[str, str, str, str]]:
     recorded = _reply_recorded(C.unit, C.pass_id)
     failed, mark = unfinished == "failed", f"{unfinished}:"
     attempts = C.attempts + sa.case((~recorded, 1), else_=0) if failed else C.attempts
@@ -233,9 +273,10 @@ async def _settle_claims(
         attempts=attempts,
         settled=now,
         pass_id=C.pass_id if failed else sa.case((recorded, C.pass_id), else_=mark + C.pass_id),
-    ).returning(C.unit, C.pass_id, C.state))
-    results = [(unit, pass_id.removeprefix(mark), state) for unit, pass_id, state in updated]
-    for unit, pass_id, _ in results:
+    ).returning(C.unit, C.pass_id, C.state, C.graph_id))
+    results = [(unit, pass_id.removeprefix(mark), state, intention)
+               for unit, pass_id, state, intention in updated]
+    for unit, pass_id, _, _ in results:
         if lost:
             # Folding now would publish a whole-looking deed; recovery marks it first.
             await queue_recovery(conn, unit, pass_id, True, now, lost)

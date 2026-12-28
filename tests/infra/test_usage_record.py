@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import signal
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, nullcontext
 from datetime import UTC, datetime
@@ -26,6 +28,7 @@ from nora.agent.telemetry import (
 )
 from nora.app.lifecycle import _push_close_order
 from nora.app.runtime import BackgroundTasks
+from nora.app.stopping import serve_until, until_stopped
 from nora.app.usage import start_usage
 from nora.domain.usage import Measured, ModelCall, measured, record_usage, usage_of_unit
 from nora.infra.sql.engine import create_sql_engine
@@ -119,6 +122,7 @@ async def test_a_reflection_leaves_one_row_for_each_call_with_nothing_traced(sce
     assert await runner(scenario, model).run(wake) == WakeClosed()
     rows = await kept.rows()
     assert len(rows) == len(model.seen) == 2
+    assert all(row.woken_by == {"message": 1} for row in rows)
     assert {(row.unit_key, row.pass_id, row.outcome, row.trace_id) for row in rows} == {
         (UNIT, wake.pass_id, "ok", None)}
 
@@ -231,7 +235,8 @@ async def test_a_call_that_is_cancelled_leaves_a_row(kept):
     asked.cancel()
     with pytest.raises(asyncio.CancelledError):
         await asked
-    assert [(row.model, row.outcome) for row in await kept.rows()] == [("slow", "failed")]
+    assert [(row.model, row.outcome, row.error_type) for row in await kept.rows()] == [
+        ("slow", "failed", "error")]
 
 
 async def test_nothing_leads_from_a_private_rooms_call_to_anybody(kept, _strands_provider):
@@ -352,3 +357,36 @@ def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(c
         command.upgrade(config, "0230_model_usage")
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("by", ["a signal", "a setting"])
+async def test_only_the_end_of_the_process_makes_a_cancelled_call_a_restart(kept, by):
+    begun, over = asyncio.Event(), asyncio.Event()
+
+    async def call() -> None:
+        with within(a_pass()), measured("talking", "model"):
+            begun.set()
+            await asyncio.Event().wait()
+
+    async def serving() -> None:
+        one = asyncio.create_task(call())
+        await begun.wait()
+        one.cancel()  # by somebody, while the process goes on
+        await asyncio.wait({one})
+        begun.clear()
+        other = asyncio.create_task(call())
+        try:
+            await begun.wait()
+            if by == "a signal":
+                os.kill(os.getpid(), signal.SIGUSR1)
+            else:
+                over.set()
+            await asyncio.Event().wait()
+        finally:
+            other.cancel()
+            await asyncio.wait({other})
+
+    stopped = await until_stopped(serve_until(over, serving()), signals=(signal.SIGUSR1,))
+    assert stopped == (by == "a signal")
+    assert [(row.outcome, row.error_type) for row in await kept.rows()] == [
+        ("failed", "error"), ("failed", "restarted")]

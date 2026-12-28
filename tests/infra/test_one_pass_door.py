@@ -22,6 +22,7 @@ from tests.infra.test_prices_door import CHANGES
 from tests.infra.test_prices_door import door as priced_door  # noqa: F401 — a fixture
 from tests.infra.test_retrieval_scope import UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
 from tests.infra.test_usage_door import CALL, PASSES, USAGE, costing, did, row
 from tests.infra.test_usage_door import clock as clock
 from tests.infra.test_usage_door import door as door
@@ -104,16 +105,19 @@ async def test_what_a_pass_wrote_down_is_a_number_and_what_was_forgotten_is_in_n
     await _stored_message(scenario, "generated-said", WORDS)
     for name in ("generated-one", "generated-two"):
         await scenario.inferred_claim(name, "generated-said")
+    await intention(scenario, "generated-plan", **{"pass": "pass"})
     reads = UsageReads(record, "UTC", str)
     one, other = await reads.one("pass"), await reads.one("other")
     assert one is not None and other is not None
-    assert (one.kept.claims, one.kept.intentions, other.kept.claims) == (2, 0, 0)
+    assert (one.kept.claims, one.kept.intentions, other.kept.claims) == (2, 1, 0)
     assert not [word for word in ("generated-", WORDS) if word in one.model_dump_json()]
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.text(
             "UPDATE claim SET state = 'tombstoned', content = NULL WHERE id = 'generated-one'"))
     after = await reads.one("pass")
     assert after is not None and after.kept.claims == 1
+    listed, _ = await record.unit_passes(limit=10)
+    assert {p.id: (p.claims, p.intentions) for p in listed} == {"pass": (1, 1), "other": (0, 0)}
 
 
 async def test_no_such_pass_is_one_answer_whatever_the_reason(door):
@@ -183,3 +187,69 @@ async def test_one_change_is_told_as_the_list_has_it_and_only_to_who_may_see_the
     finally:
         async with door.engine.begin() as conn:
             await conn.execute(sa.text("ALTER TABLE away RENAME TO managed_operation"))
+
+
+async def test_a_failed_pass_tells_only_what_is_known_of_why(door):
+    await did(door, "lost", CALL.at, "lost")
+    await did(door, "maybe", CALL.at, "unsure")
+    await did(door, "old", CALL.at, "nothing", outcome="failed")
+    await did(door, "quiet", CALL.at, "silent")
+    acts = memory.wire.act_envelope(door.engine)
+    for name, failure in (("declined", "refused_commit"), ("other", WORDS)):
+        await did(door, name, CALL.at, "nothing")
+        await acts.record_failure(ActAuthority("family", pass_context=a_pass(name)), failure)
+    after = timedelta(seconds=5)
+    await door.record.add_calls([
+        row("family", "retry", "review", outcome="failed", error_type="rate_limited"),
+        row("family", "retry", "review", at=CALL.at + after),
+        row("family", "retry", job="helping", at=CALL.at + 2 * after,
+            outcome="failed", error_type="provider_error"),
+        row("family", "cut", "wake", outcome="failed", error_type="restarted"),
+        row("family", "cut", job="helping", at=CALL.at + after),
+        row("family", "limited", outcome="failed", error_type="rate_limited"),
+        row("family", "waiting")])
+    items = await door.items(PASSES)
+    assert WORDS not in json.dumps(items)
+    told = {one["id"]: (one["outcome"], one["reason"]) for one in items}
+    assert told == {
+        "lost": ("failed", "not_delivered"), "maybe": ("done", None),
+        "old": ("failed", "error"), "quiet": ("silent", None),
+        "declined": ("failed", "refused"), "other": ("failed", "error"),
+        "retry": ("done", None), "cut": ("failed", "restarted"),
+        "limited": ("failed", "rate_limited"), "waiting": ("unknown", None)}
+    one = (await door.get(f"{PASSES}/cut"))["payload"]
+    assert (one["outcome"], one["reason"]) == told["cut"]
+    failed = await door.items(f"{PASSES}?outcome=failed")
+    assert {one["id"]: one["reason"] for one in failed} == {
+        name: reason for name, (outcome, reason) in told.items() if outcome == "failed"}
+
+
+async def test_each_use_tells_its_kind_and_end_and_only_looks_are_counted_as_looks(door):
+    await door.record.add_calls([row("family", "p1")])
+    authority = ActAuthority("family", pass_context=a_pass())
+    given = (("graph_read", "ok"), ("graph_search", "nothing_found"), ("graph_propose", "refused"),
+             ("web_fetch", "timeout"), ("file_fetch", "not_found"), ("message_send", "unavailable"),
+             ("tool_load", "ok"), ("outside", WORDS))
+    with memory.act_pass(authority, memory.wire.act_envelope(door.engine)):
+        for index, (name, state) in enumerate(given):
+            use = {"name": name, "toolUseId": str(index), "input": {"words": WORDS}}
+            if index == 0:
+                memory.begin_pass_tool(use, native=True)
+            await memory.record_pass_tool(use, state, [] if index else [{"text": WORDS + "é"}])
+    [listed] = await door.items(PASSES)
+    assert listed["looked_at"] == [
+        {"kind": "memory", "count": 2}, {"kind": "web", "count": 1},
+        {"kind": "documents", "count": 1}]
+    detail = (await door.get(f"{PASSES}/p1"))["payload"]
+    assert WORDS not in json.dumps([listed, detail])
+    first, *others = detail["uses"]
+    assert [(u["kind"], u["does"], u["state"], u["error"]) for u in (first, *others)] == [
+        ("memory", "looks", "done", None), ("memory", "looks", "done", None),
+        ("memory", "changes", "failed", "refused"), ("web", "looks", "failed", "timeout"),
+        ("documents", "looks", "failed", "not_found"), ("chat", "changes", "failed", "error"),
+        ("other", "looks", "done", None), ("other", None, "uncertain", None)]
+    assert first["seconds"] >= 0
+    assert first["result_size"] == {"unit": "bytes", "amount": len(WORDS) + 2}
+    assert others[0]["result_size"] == {"unit": "things", "amount": 0}
+    assert all(use["seconds"] is None for use in others)
+    assert all(use["result_size"] is None for use in others[1:])

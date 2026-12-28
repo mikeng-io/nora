@@ -5245,7 +5245,7 @@
       "to": "excused",
       "reason": "Claim arbitration reads the prior claim clock by exact unit, occurrence, intention and claimant.",
       "proof_kind": "structural-columns",
-      "owner": "f075a432e9ed387a9e3c"
+      "owner": "38236d2a06741ab0a802"
     },
     "excuse": "operational-metadata"
   },
@@ -5291,6 +5291,30 @@
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Reads when the named unit's resting occurrences may be tried again, from the due list's own read under the same visibility guard; one time leaves the store."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "pass_before",
+    "fingerprint": "fc795ab870e6b5e2c914",
+    "count": 1,
+    "owner": "020a71885f512a55c567",
+    "tables": "graph_stimulus_claim",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads which pass held the exact claim that is taken again; only pass names are returned."
+  },
+  {
+    "module": "nora.memory.adapters.proactive_claims",
+    "symbol": "_its_room_held",
+    "fingerprint": "62437cd3c9476ae95c12",
+    "count": 1,
+    "owner": "a3b7152299985cd26137",
+    "tables": "intention",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Reads the room one exact intention of a unit came from, to ask whether a process still holds it; returns one yes or no."
   },
   {
     "module": "nora.memory.adapters.proactive_claims",

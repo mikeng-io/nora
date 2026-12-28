@@ -2,23 +2,34 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.app.usage_api import declared_tool
 from nora.calls.app.host_call import _ways
 from nora.calls.app.pass_stream import FROM_HOST, Spent
-from nora.domain.usage import ModelCall, keep_usage
+from nora.domain.graph_stimuli import (
+    DEFAULT_EMISSION,
+    STIMULUS_KINDS,
+    GraphStimulus,
+    wake_kind,
+)
+from nora.domain.usage import Measured, ModelCall, keep_usage
 from nora.domain.video import VideoRequest
 from nora.infra.image_gen.gpt_image import GptImageGenerator
 from nora.infra.image_gen.vertex_adapter import VertexImageGenerator
 from nora.infra.tts import MiniMaxTtsSpeaker
 from nora.infra.tts_vertex import VertexTtsSpeaker
 from nora.infra.video_gen import MiniMaxVideoBackend
+from nora.memory.wire import WAKE_VERB_NAMES
 from nora.obs.metrics import Metrics
 
 GEMINI = {
@@ -66,6 +77,7 @@ async def test_a_refused_call_is_a_failed_one_with_no_tokens(took):
         200, {"base_resp": {"status_code": 1004}})).speak(text="hello")
     assert [_numbers(call) for call in took] == [
         ("speaking", "voice", "failed", None, None), ("speaking", "cn", "failed", None, None)]
+    assert [call.error_type for call in took] == ["error", "error"]
 
 
 @pytest.mark.parametrize(("status", "outcome"), [(0, "ok"), (1026, "failed")])
@@ -98,3 +110,47 @@ async def test_a_picture_that_was_never_asked_for_is_no_call(took, sent, told):
     await Lane(model="gpt", standard_quality="medium", high_quality="high", timeout_seconds=1,
                max_reference_images=None).generate(prompt="a cat")
     assert [_numbers(call) for call in took] == told
+
+
+def _raised(status: int) -> BaseException:
+    """As the agent's framework hands it on: its own error, with the client's as its cause."""
+    error = RuntimeError("generated private text")
+    error.__cause__ = httpx.HTTPStatusError(
+        "generated", request=httpx.Request("POST", "https://example.org"),
+        response=httpx.Response(status))
+    return error
+
+
+@pytest.mark.parametrize(("error", "reason"), [
+    (_raised(429), "rate_limited"), (_raised(503), "provider_error"),
+    (httpx.ConnectError("generated"), "provider_error"), (TimeoutError(), "provider_timeout"),
+    (httpx.ReadTimeout("generated"), "provider_timeout"), (KeyError("generated"), "error"),
+    (asyncio.CancelledError(), "error"), (None, None)])
+def test_a_call_keeps_why_it_failed_as_far_as_that_is_proved(took, error, reason):
+    Measured("remembering", "m").end(error)
+    assert [call.error_type for call in took] == [reason]
+    assert "generated" not in repr(took)
+
+
+def test_every_tool_of_hers_declares_what_it_is_about_and_whether_it_changes_anything():
+    for name, tool in (NATIVE_TOOLS | WAKE_VERB_NAMES).items():
+        assert (tool.for_people is None) != (tool.plumbing_of is None), name
+        assert declared_tool(name) is tool
+    assert WAKE_VERB_NAMES["graph_propose"].does == "changes"
+    assert not NATIVE_TOOLS["tool_load"].looks_up
+    assert NATIVE_TOOLS["graph_read"].looks_up
+
+
+def test_everything_that_can_wake_her_has_a_kind_people_know():
+    def kind(what: str, source: str, event: str | None = None) -> str:
+        return wake_kind(GraphStimulus("u", what, "g", datetime.now(UTC), source, event_kind=event))
+
+    for what in set(STIMULUS_KINDS) - {"new_item", "strong_cue"}:
+        assert kind(what, "generated") != "other", what
+    for source in set(DEFAULT_EMISSION) - {
+            "social_poll", "fetched_pages", "platform_observation", "aggregate_crossing"}:
+        assert kind("new_item", source) != "other", source
+    assert kind("strong_cue", "messages") == "message"
+    assert [kind("new_item", "platform_observation", event)
+            for event in ("reaction", "membership", "offer")] == [
+        "message_changed", "room_changed", "other"]

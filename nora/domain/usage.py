@@ -22,6 +22,11 @@ UsageJob = Literal[
     "calling", "other",
 ]
 CallOutcome = Literal["ok", "failed", "timeout"]
+#: Why a call failed, as far as something proves it; `error` where nothing says more.
+CallError = Literal["restarted", "provider_error", "provider_timeout", "rate_limited", "error"]
+#: The clients the providers are asked through: what they raise is about the provider.
+_PROVIDER_CLIENTS = frozenset({
+    "aiohttp", "anthropic", "botocore", "google", "httpcore", "httpx", "litellm", "openai"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +44,7 @@ class ModelCall:
     trace_id: str | None = None
     #: The model that answered, where the provider told one; `model` is the one asked for.
     served_model: str | None = None
+    error_type: CallError | None = None
 
 
 _KEEP: ContextVar[Callable[[ModelCall], None] | None] = ContextVar("nora_usage_keep", default=None)
@@ -70,19 +76,63 @@ def record_usage(call: ModelCall) -> None:
         keep(call)
 
 
-def outcome_of(error: BaseException) -> CallOutcome:
-    """How a call that raised ended. A cancelled one timed out only where its turn's time is up:
-    nothing else tells a deadline from somebody who stopped it."""
+_STOP: ContextVar[asyncio.Event | None] = ContextVar("nora_process_stop", default=None)
+
+
+@contextmanager
+def observe_stop(stop: asyncio.Event) -> Iterator[None]:
+    """Let all work begun here see whether the process is stopping, which `stop` says."""
+    token = _STOP.set(stop)
+    try:
+        yield
+    finally:
+        _STOP.reset(token)
+
+
+def note_stop() -> None:
+    """Say that the process this work runs in is stopping."""
+    if (stop := _STOP.get()) is not None:
+        stop.set()
+
+
+def process_stopping() -> bool:
+    """Whether what is cancelled now is cancelled by the end of its process."""
+    stop = _STOP.get()
+    return stop is not None and stop.is_set()
+
+
+def _failure(error: BaseException) -> tuple[CallOutcome, CallError]:
+    """How a call that raised ended, and why."""
     if isinstance(error, asyncio.CancelledError):
-        return "timeout" if seconds_left() == 0 else "failed"
+        # Only that its turn's time is up tells a deadline from somebody who stopped it. The time
+        # is the turn's own, so it proves nothing about the provider.
+        if seconds_left() == 0:
+            return "timeout", "error"
+        return "failed", "restarted" if process_stopping() else "error"
     seen: set[int] = set()
     cause: BaseException | None = error
+    reason: CallError = "error"
     while cause is not None and id(cause) not in seen:
-        if isinstance(cause, TimeoutError) or "Timeout" in type(cause).__name__:
-            return "timeout"
+        name = type(cause).__name__
+        if isinstance(cause, TimeoutError) or "Timeout" in name:
+            return "timeout", "provider_timeout"
+        if _status(cause) == 429 or "Throttl" in name:
+            reason = "rate_limited"
+        elif reason == "error" and (
+                type(cause).__module__.partition(".")[0] in _PROVIDER_CLIENTS):
+            reason = "provider_error"
         seen.add(id(cause))
         cause = cause.__cause__ or cause.__context__
-    return "failed"
+    return "failed", reason
+
+
+def _status(error: BaseException) -> object:
+    """The HTTP status a provider's client raised for, each naming it its own way."""
+    for holder in (error, getattr(error, "response", None)):
+        for name in ("status_code", "status"):
+            if type(status := getattr(holder, name, None)) is int:
+                return status
+    return None
 
 
 def told_model(name: object) -> str:
@@ -103,7 +153,7 @@ class Measured:
         self.job, self.model = job, model
         self._at, self._started = datetime.now(UTC), time.monotonic()
         self._ended = False
-        self._outcome: CallOutcome = "ok"
+        self._refused = False
         self._tokens: tuple[int | None, int | None, int | None] = (None, None, None)
         self._answered: set[str] = set()
 
@@ -129,7 +179,7 @@ class Measured:
 
     def refused(self) -> None:
         """The provider answered, and not with what was asked for."""
-        self._outcome = "failed"
+        self._refused = True
 
     def never_sent(self) -> None:
         """Nothing was asked of the model after all, so there is no call to tell of."""
@@ -142,10 +192,14 @@ class Measured:
         used, cached, made = map(_told_count, self._tokens)
         if cached is not None and (used is None or cached > used):
             cached = None
+        outcome: CallOutcome = "failed" if self._refused else "ok"
+        reason: CallError | None = "error" if self._refused else None
+        if error is not None:
+            outcome, reason = _failure(error)
         record_usage(ModelCall(
             at=self._at, job=self.job, model=self.model or "unknown",
             duration_ms=int((time.monotonic() - self._started) * 1000),
-            outcome=self._outcome if error is None else outcome_of(error),
+            outcome=outcome, error_type=reason,
             input_tokens=used, cached_tokens=cached, output_tokens=made, trace_id=trace_id,
             served_model=self.served))
 

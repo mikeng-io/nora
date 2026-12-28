@@ -21,10 +21,10 @@ const HOUR = 3_600_000, MINUTE = 60_000;
 type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind">;
 const KIND = { called: "answer", proactive: "own", wake: "reflection", review: "reflection" } as const;
 const answer = (seconds: number, input: number, tools: string[], more: Partial<Told> = {}): Told => ({
-  occasion: "called", rule: null, outcome: "done", seconds, tools, sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
+  occasion: "called", rule: null, outcome: "done", reason: null, woken_by: [{ kind: "message", count: 1 }], looked_at: tools.length ? [{ kind: "other", count: tools.length }] : [], kept: { claims: 0, intentions: 0 }, taken_up_again: null, seconds, tools, sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
 });
 const reflects = (seconds: number, input: number, more: Partial<Told> = {}): Told => ({
-  occasion: "wake", rule: "quiet", outcome: "done", seconds, tools: [], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
+  occasion: "wake", rule: "quiet", outcome: "done", reason: null, woken_by: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], looked_at: [{ kind: "memory", count: 4 }], kept: { claims: 6, intentions: 1 }, taken_up_again: null, seconds, tools: [], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
 });
 /** What one day of hers looks like: how many minutes before the end of it, in which group, and what. */
 const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
@@ -36,7 +36,7 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
   [172, "friends", answer(2.1, 9_800, [], { outcome: "silent", sent: null })],
   [240, "books", reflects(39, 121_000, { occasion: "review", rule: null })],
   [305, "friends", { ...answer(7.4, 12_900, ["Weather"]), occasion: "proactive" }],
-  [410, "books", answer(20, 11_200, ["Web search"], { outcome: "failed", sent: null, models: [{ name: "talker-large", served_model: null, calls: 1, input_tokens: null, output_tokens: null }] })],
+  [410, "books", answer(20, 11_200, ["Web search"], { outcome: "failed", reason: "provider_timeout", sent: null, models: [{ name: "talker-large", served_model: null, calls: 1, input_tokens: null, output_tokens: null }] })],
   [466, "friends", answer(5.1, 16_700, ["Music"], { sent: "uncertain" })],
   [540, "friends", "liked"],
 ];
@@ -66,8 +66,8 @@ export function pass(id: string): PassWhole | null {
   const costs = calls.map((c) => { const rate = rateOn(c.model, day); return rate && c.input_tokens !== null ? ((c.input_tokens - c.cached_tokens!) * Number(rate.price.input) + c.cached_tokens! * Number(rate.price.cached) + c.output_tokens! * Number(rate.price.output)) / 1_000_000 : null; }), known = costs.filter((c) => c !== null), rate = calls[0] && rateOn(calls[0].model, day);
   const sent = of.sent === null ? [] : of.sent === "partly" ? ["arrived", "not_arrived"] as const : [of.sent];
   return {
-    ...of, calls, uses: of.tools.map((tool, i) => ({ at: at((i + 0.85) / all), tool })), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: i ? null : "telegram", verdict })),
-    acts: of.tools.includes("Documents") ? [{ at: at(0.9), act: "document", state: "done" }] : [], kept: of.kind === "reflection" ? { claims: 6, intentions: 1 } : { claims: 0, intentions: 0 },
+    ...of, calls, uses: of.tools.map((tool, i) => ({ at: at((i + 0.85) / all), tool, kind: "other", does: "looks", state: "done", seconds: 0.4, result_size: { unit: "bytes", amount: 2_100 }, error: null })), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: i ? null : "telegram", verdict })),
+    acts: of.tools.includes("Documents") ? [{ at: at(0.9), act: "document", state: "done" }] : [],
     costs: rate && known.length ? [{ currency: rate.price.currency, amount: String(known.reduce((a, b) => a + b, 0)), list_price: rate.listed }] : [], calls_without_price: calls.filter((c) => !rateOn(c.model, day)).length, calls_without_tokens: calls.filter((c) => c.input_tokens === null).length,
   };
 }
