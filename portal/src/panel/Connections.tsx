@@ -9,9 +9,9 @@ import { onPhone } from "../shell/phone";
 import { meaning, sentences } from "../status/words";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
-import { answers, halted, useConnections } from "./connected";
+import { answers, halted, takes, useConnections, type Way as Connected } from "./connected";
 import { Line, Lines, Wants } from "./Line";
-import { byNeed, Head, needs, Stands, well } from "./parts";
+import { byNeed, Head, needs, saysOf, Stands, well } from "./parts";
 import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
 import { useView } from "./view";
 import { p, pn, type Word } from "./words";
@@ -30,12 +30,11 @@ export type KeyAt = { to: string } | "host" | "others" | null;
 export const whereKeys = ({ items, data, unserved, others }: ReturnType<typeof useConnections>, may: boolean) => (id: string | null): KeyAt =>
   !may || others ? "others" : unserved ? "host" : !data ? null : !items.some((c) => (id === null || c.id === id) && takes(c)) ? "host" : { to: id === null ? "/panel/connections" : addressOfWay(id) };
 
-/** Whether an account or a key is given at its own page: where Nora offers that, while something is being tried there, and for the phone that she had before, which has a route of its own. */
-const takes = ({ id, state, offers, being_tried: tried }: Connection) => tried || offers.some((o) => o === "connect" || o === "replace") || (id === "whatsapp" && state !== "not_set_up");
-/** What is wrong with one that needs somebody or is down. Of what she can't answer without, and of what is down, it is said in the words of Status, and that a key is missing or paused is said beside it. */
-export function whyOut(way: Connection): string | undefined {
+/** What is wrong with one that needs somebody, is down or is slow. Where a part of her tells of it, it is said in the words of Health, and that a key is missing or paused is said beside it. */
+export function whyOut(way: Connected): string | undefined {
   const { kind, state, reason, health_part: id } = way;
-  if (id && (state === "not_working" || (answers(way) && (needs(state) || halted(way))))) return sentences([meaning({ id, state: "unavailable", reason }), halted(way) && p("con.halted")]);
+  if (id && (way.slow || state === "partly")) return meaning({ id, state: "degraded", reason });
+  if (id && (state === "not_working" || state === "needs_you" || (answers(way) && (needs(state) || halted(way))))) return sentences([meaning({ id, state: "unavailable", reason }), halted(way) && p("con.halted")]);
   return needs(state) ? p(state === "waiting" ? "con.waits" : state === "no_key" ? "con.noKey" : kind === "chat" ? "ways.out" : "ways.refused") : undefined;
 }
 /** That it has yet to show whether her model's key works, which is no fault: one that was given here was tried then. */
@@ -59,7 +58,7 @@ export function givenAs({ credential, state, way, at_host: atHost }: Connection)
 export function Connections({ told }: { told: Parameters<typeof useConnections>[0] }) {
   const read = useConnections(told), [{ find = "" }, show] = useView(), found = find.trim() ? read.items.filter((c) => named(find, nameOfWay(c), purposeOf(c))) : read.items, here = byNeed(found.filter((c) => c.state !== "not_set_up")), rest = found.filter((c) => c.state === "not_set_up");
   const columns: By[] = [{ by: "name", name: p("ways.service") }, { by: "since", name: p("ways.since"), down: true }, { by: "wrote", name: p("ways.wrote"), down: true }, { by: "state", name: p("ways.state") }], sorts = useSorts(columns), phone = onPhone.use(), over = (by: string) => <Over of={columns.find((c) => c.by === by)!} sorts={sorts} />;
-  const inOrder = (all: Connection[]) => sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : p(`state.${c.state}`))), says = find.trim() && pn("con.found", found.length), clear = <div className="cp-empty"><p>{p("con.foundNone")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>;
+  const inOrder = (all: Connection[]) => sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : saysOf(c))), says = find.trim() && pn("con.found", found.length), clear = <div className="cp-empty"><p>{p("con.foundNone")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>;
   // Those that need somebody stand first by themselves, unless another order was asked for.
   const off = phone && !sorts.sort ? here.filter((c) => !well(c.state)) : [], ofKind = (chat: boolean) => here.filter((c) => (c.kind === "chat") === chat && !off.includes(c));
   return (
@@ -106,10 +105,10 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
 }
 
 /** What is wrong with one, or what it still waits for. */
-const whyNot = (way: Connection) => whyOut(way) ?? (way.state === "yet" && p(yetOf(way)));
+const whyNot = (way: Connected) => whyOut(way) ?? (way.state === "yet" && p(yetOf(way)));
 /** The same as a row on a phone: how it stands, and of one that is not as it should be why. Its account, its key and since when stand at its own page. */
 function OneWay({ way, others }: { way: Connection; others: boolean }) {
-  const { id, kind, state, last_written_at: last } = way, why = whyNot(way), named = { to: addressOfWay(id), media: <MarkOf {...way} />, name: nameOfWay(way) }, stands = <Stands state={state} />;
+  const { id, kind, state, last_written_at: last } = way, why = whyNot(way), named = { to: addressOfWay(id), media: <MarkOf {...way} />, name: nameOfWay(way) }, stands = <Stands way={way} />;
   if (why) return <Line {...named} says={<Wants is={stands}>{sentences([why, !others && atHost(way)])}</Wants>} />;
   return <Line {...named} says={kind === "chat" && last ? <><span className="sr">{p("ways.wrote")}: </span>{age(last)}</> : purposeOf(way)} value={state !== "not_set_up" ? stands : way.offers.includes("connect") && <span className="cp-go">{p("con.connect")}</span>} />;
 }
@@ -124,7 +123,7 @@ function Way({ way, short, others }: { way: Connection; short: boolean; others: 
       {!short && <Told soft name={p("ways.key")}>{givenAs(way)}</Told>}
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>
       {kind === "chat" && <Told soft name={p("ways.wrote")}>{last && age(last)}</Told>}
-      <span className="cp-is"><Stands state={state} /></span>
+      <span className="cp-is"><Stands way={way} /></span>
       {why && <p className="cp-do small">{sentences([why, !others && atHost(way)])}{((needs(state) && takes(way)) || halted(way)) && <> <span className="cp-go" aria-hidden="true">{p(state === "waiting" || way.being_tried || halted(way) ? "con.look" : state === "no_key" ? "con.giveKey" : way.way === "paste" && way.asks[0] !== "token" ? "con.do.replace.key" : "con.again")}<ArrowRight className="i" /></span></>}</p>}
     </li>
   );

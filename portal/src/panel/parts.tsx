@@ -1,9 +1,12 @@
-import { ArrowUpRight, Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, Server, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import type { Spent, Standing } from "../api/panel";
-import { inLanguage } from "../i18n";
+import { inLanguage, parts } from "../i18n";
 import { secure } from "../shell/secure";
+import { As, word } from "../status/stands";
+import type { Stand } from "../status/vitals";
+import { halted, needs, type Way } from "./connected";
 import { Title } from "./title";
 import { en, p, type Word } from "./words";
 
@@ -23,22 +26,19 @@ export const ToService = ({ address, children }: { address: string; children: Re
   ? <a className="cp-go" href={address} target="_blank" rel="noreferrer">{children}<ArrowUpRight className="i" aria-hidden="true" /></a>
   : <span className="small soft cp-raw">{p("con.unsafe", { address })}</span>;
 
-export type Mood = "ok" | "bad" | "soft";
-/** How something is, by a mark and a word and never by its colour alone. */
-export function Is({ mood, mark: Mark = mood === "ok" ? Check : mood === "bad" ? TriangleAlert : CircleDashed, children }: { mood: Mood; mark?: LucideIcon; children: ReactNode }) {
-  return <span className={mood === "ok" ? "st sent" : mood === "bad" ? "st refused" : "st soft"}><Mark aria-hidden="true" />{children}</span>;
-}
-const STANDS: Record<Standing, [Mood, LucideIcon?]> = {
-  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound], unwatched: ["soft", Server], yet: ["soft"],
+export { Is, type Mood } from "../status/stands";
+/** What each state of a connection comes to in the words of all pages, and what more there is to say of it where nothing beside it does. */
+const STANDS: Record<Standing, [Stand, Word?]> = {
+  connected: ["works"], partly: ["slow"], needs_you: ["needs_you"], waiting: ["needs_you"], no_key: ["needs_you"], not_working: ["down"], paused: ["off", "state.paused"], not_set_up: ["off", "state.not_set_up"], unused: ["off", "state.unused"], connecting: ["unchecked", "state.connecting"], unknown: ["unchecked"], unwatched: ["unchecked"], yet: ["unchecked"],
 };
-export function Stands({ state }: { state: Standing }) {
-  const [mood, mark] = STANDS[state];
-  return <Is mood={mood} {...(mark && { mark })}>{p(`state.${state}`)}</Is>;
-}
+/** A key that was paused needs somebody all the same, while she can answer nobody without it. */
+const standOfWay = (way: Way): Stand => (halted(way) ? "needs_you" : way.slow ? "slow" : STANDS[way.state][0]);
+/** The same in words alone. */
+export const saysOf = (way: Way) => { const more = STANDS[way.state][1]; return parts([word(standOfWay(way)), more && p(more)]); };
+export const Stands = ({ way }: { way: Way }) => <As stand={standOfWay(way)}>{saysOf(way)}</As>;
 /** Whether it is as it should be: it works, somebody wants it so, or that nobody knows how it is is no fault. */
 export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up" || state === "unused" || state === "unwatched" || state === "yet";
-/** Whether somebody has to do something there. */
-export const needs = (state: Standing) => state === "needs_you" || state === "waiting" || state === "no_key";
+export { needs };
 
 const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" || state === "unwatched" || state === "yet" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
 /** Those that need somebody first, then what else is not as it should be, and what is not there last. */

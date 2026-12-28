@@ -3,6 +3,7 @@ import { inEach } from "./in-each";
 /** The words of the Overview. */
 export const overview = inEach({
   en: {
+    "read.busy": "What she did and what it took",
     "overview.runs": "{groups}, {rooms}. Running since {when}.",
     "overview.holds": "{groups}, {rooms}.",
     "overview.groups.one": "{count} group",
@@ -45,7 +46,7 @@ export const overview = inEach({
     "dash.idle": "She did nothing in this time.",
     "dash.unwritten": "No message yet",
     "overview.not_working": "{name} is down.",
-    "overview.partly": "Only part of {name} is connected.",
+    "overview.partly": "{name} is slow.",
     "overview.connecting": "{name} is still connecting.",
     "overview.unknown": "How {name} stands isn't known.",
     "overview.toHealth": "Go to Health",
@@ -63,8 +64,6 @@ export const overview = inEach({
     "dash.wentNote": "Tokens in the last {count} days",
     "dash.by.job": "By job",
     "dash.by.model": "By model",
-    "dash.works": "{count} of {all} parts work",
-    "dash.signedOut": "Signed out",
 
     "dash.now": "Today",
     "dash.failed.one": "{count} failed.",
@@ -75,7 +74,6 @@ export const overview = inEach({
     "dash.noFull": "No full day yet",
     "dash.before.one": "{before} on the day before",
     "dash.before.other": "{before} in the {count} days before",
-    "dash.worksBeside": "Beside her connections, {count} of {all} parts work",
     "dash.seeFailed": "See what failed",
 
     "dash.missingBefore": "Some of the days before is missing: calls without a price, or whose provider gave no numbers.",
@@ -90,6 +88,7 @@ export const overview = inEach({
     "dash.busyShort": "How busy she was",
   },
   hant: {
+    "read.busy": "她做了多少和用量",
     "overview.runs": "{groups}，{rooms}。自{when}起運行。",
     "overview.holds": "{groups}，{rooms}。",
     "overview.groups.one": "{count} 個群組",
@@ -132,7 +131,7 @@ export const overview = inEach({
     "dash.idle": "這段時間她沒有做過甚麼。",
     "dash.unwritten": "暫時沒有訊息",
     "overview.not_working": "{name} 停了。",
-    "overview.partly": "{name} 只連接了一部分。",
+    "overview.partly": "{name} 變慢了。",
     "overview.connecting": "{name} 仍在連接。",
     "overview.unknown": "不清楚 {name} 的狀況。",
     "overview.toHealth": "前往「運作狀況」",
@@ -150,8 +149,6 @@ export const overview = inEach({
     "dash.wentNote": "最近 {count} 日的 token",
     "dash.by.job": "按工作",
     "dash.by.model": "按模型",
-    "dash.works": "{all} 個部分中有 {count} 個正常",
-    "dash.signedOut": "已登出",
 
     "dash.now": "今日",
     "dash.failed.one": "{count} 次失敗。",
@@ -162,7 +159,6 @@ export const overview = inEach({
     "dash.noFull": "還未有一個整日",
     "dash.before.one": "之前一日為 {before}",
     "dash.before.other": "之前 {count} 日為 {before}",
-    "dash.worksBeside": "除連接以外，{all} 個部分中有 {count} 個正常",
     "dash.seeFailed": "查看失敗的紀錄",
 
     "dash.missingBefore": "之前的日子有部分未計入：一些調用沒有價格，或供應商沒有提供數字。",
@@ -177,6 +173,7 @@ export const overview = inEach({
     "dash.busyShort": "她有多忙",
   },
   hans: {
+    "read.busy": "她做了多少和用量",
     "overview.runs": "{groups}，{rooms}。自{when}起运行。",
     "overview.holds": "{groups}，{rooms}。",
     "overview.groups.one": "{count} 个群组",
@@ -219,7 +216,7 @@ export const overview = inEach({
     "dash.idle": "这段时间她没有做过什么。",
     "dash.unwritten": "暂时没有消息",
     "overview.not_working": "{name} 停了。",
-    "overview.partly": "{name} 只连接了一部分。",
+    "overview.partly": "{name} 变慢了。",
     "overview.connecting": "{name} 仍在连接。",
     "overview.unknown": "不清楚 {name} 的状况。",
     "overview.toHealth": "前往“运行状况”",
@@ -237,8 +234,6 @@ export const overview = inEach({
     "dash.wentNote": "最近 {count} 天的 token",
     "dash.by.job": "按工作",
     "dash.by.model": "按模型",
-    "dash.works": "{all} 个部分中有 {count} 个正常",
-    "dash.signedOut": "已登出",
 
     "dash.now": "今天",
     "dash.failed.one": "{count} 次失败。",
@@ -249,7 +244,6 @@ export const overview = inEach({
     "dash.noFull": "还没有一个整日",
     "dash.before.one": "之前一天为 {before}",
     "dash.before.other": "之前 {count} 天为 {before}",
-    "dash.worksBeside": "除连接以外，{all} 个部分中有 {count} 个正常",
     "dash.seeFailed": "查看失败的记录",
 
     "dash.missingBefore": "之前的日子有部分未计入：一些调用没有价格，或供应商没有提供数字。",

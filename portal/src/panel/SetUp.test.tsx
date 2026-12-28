@@ -156,7 +156,7 @@ test("a Nora who has a model and whose key is paused is not said to start anew",
     connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "models.openrouter" ? { ...c, state: "paused" } : c)) }; },
   }));
   await open("set-up");
-  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
+  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Needs you, paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
 });
 
 test("what is written to her before she has a model waits for one, and is answered once she runs with it", async () => {

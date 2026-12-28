@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ok, page } from "../api/sample/common";
-import { atPresent, days, DAYS, faults, grouped, type HealthPart, type Interruption } from "./vitals";
+import { days, DAYS, type Interruption } from "./before";
+import { atPresent, faults, grouped, type HealthPart } from "./vitals";
 import { zone } from "../zone";
 
 const NOW = new Date(2026, 5, 20, 18).getTime(), HOUR = 3_600_000;
@@ -74,6 +75,6 @@ test("parts stand in the order people think of them, with one this page does not
 
 test("every kind of trouble is named, the worst first", () => {
   const all = [part({ id: "a", state: "unknown" }), part({ id: "b", state: "degraded" }), part({ id: "c" }), part({ id: "d", state: "unavailable" }), part({ id: "e", state: "degraded" })];
-  expect(faults(all).map((f) => [f.state, ...f.parts.map((p) => p.id)])).toEqual([["unavailable", "d"], ["degraded", "b", "e"], ["unknown", "a"]]);
+  expect(faults(all).map((f) => [f.stand, ...f.parts.map((p) => p.id)])).toEqual([["down", "d"], ["slow", "b", "e"], ["unchecked", "a"]]);
   expect(faults([part()])).toEqual([]);
 });

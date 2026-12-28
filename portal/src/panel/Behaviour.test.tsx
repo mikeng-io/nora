@@ -125,7 +125,7 @@ test("a provider without a key is told as one before it is chosen, with the way 
   await gone();
   // What that made of it is told wherever it needs somebody.
   await open("connections");
-  expect([...main().querySelectorAll(".cp-way")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["anthropic", "No key"]]);
+  expect([...main().querySelectorAll(".cp-way")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["anthropic", "Needs you"]]);
   await gone();
   await open("overview", { until: ".cp-needs" });
   expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toContain("anthropic has no key.");

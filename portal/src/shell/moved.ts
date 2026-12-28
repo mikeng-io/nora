@@ -6,6 +6,7 @@ const NOW: [RegExp, string][] = [
   [/^\/(artifacts|downloads)$/, "/documents?tab=files"],
   [/^\/nora\/\w+$/, "/nora"],
   [/^\/login$/, "/sign-in"],
+  [/^\/status$/, "/health"],
   [/^(\/documents\/[^/]+)\/history$/, "$1"],
   [/^(\/documents\/[^/]+)\/revisions\/(\d+)$/, "$1?version=$2"],
 ];
