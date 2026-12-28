@@ -179,7 +179,7 @@ class RegistryOperations:
         stage, _ = read
         try:
             done = decide(stage, asked)
-            effects = agreed(await self._changes.told(held, stage, done), asked.snapshot() | {
+            effects = agreed(await self._changes.told(done), asked.snapshot() | {
                 "id": asked.id}, asked.confirmed)
         except ChangeRefusedError as refused:
             return await self._refuse(person, asked, key, refused)

@@ -28,12 +28,12 @@ _RETRYABLE_OUTCOMES = frozenset(
 async def run(
     *, request: EngagementRequest, identity: Any, indicator: Indicator | None,
     adapter: Any = None, disposition: dict[str, str] | None = None,
-    commands: Any, policy: Any, audit: Any, adapter_for: Any,
+    commands: Any, policy: Any, record_store: Any, adapter_for: Any,
     doctrine_store: Any, canary: str, tool_registry: Any, metrics: Any,
     access: Any, rosters: Any, preview_source: Any, spawn: Any,
     reasoning_strip_store: Any, tool_call_log_store: Any,
 ) -> None:
-    """Parse, invoke, reply — no model, no tools, the same audit-first
+    """Parse, invoke, reply — no model, no tools, the same record-first
     `Deliverer` a tag's reply takes."""
     msg = request.message
     started = time.perf_counter()
@@ -53,7 +53,7 @@ async def run(
         convo = policy.conversation(msg.platform, msg.conversation_id)
         allowed_mcp = convo.tools if convo is not None else frozenset()
         handle = deliver.build(
-            store=audit, adapter=adapter or adapter_for(msg.platform),
+            store=record_store, adapter=adapter or adapter_for(msg.platform),
             target=msg.target(),
             # `speak` is not asked: a command rests on its sender's management action.
             doctrine=doctrine_store.get(applies_to="tag"),

@@ -19,7 +19,6 @@ from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_to_json
 from nora.domain.social_stream import PARTLY_READ, SocialItem
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     DISPUTE,
@@ -32,6 +31,7 @@ from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.rollups import UnitRooms
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,

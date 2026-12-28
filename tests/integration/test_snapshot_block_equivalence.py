@@ -40,7 +40,7 @@ from tests.integration.eval_clone_support import (
     ROOM,
     _eval_database,
     _recording,
-    seed_legacy_hidden_message,
+    seed_hidden_message,
 )
 
 _SLOW_READ_SECONDS = 13.0
@@ -200,7 +200,7 @@ class _GraphReadControls:
 async def _run_block_gate(
     pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
     *, recorded_read: str = "normal", restore_read: str = "normal",
-    recorded_extra: str = "", legacy_authority_url: str | None = None,
+    recorded_extra: str = "", authority_url: str | None = None,
 ) -> SimpleNamespace:
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     controls = _GraphReadControls(monkeypatch)
@@ -247,13 +247,13 @@ async def _run_block_gate(
             ))
             controls.default_mode = "normal"
             try:
-                await live.deps.audit.append(message=NormalizedMessage(
+                await live.deps.record_store.append(message=NormalizedMessage(
                     platform=ROOM[0], conversation_id=ROOM[1],
                     conversation_type="group", sender_id="+852111",
                     sender_name="Miles", timestamp=before_ms - 60_000,
                     body="still deciding between friday and saturday",
                     raw={}), person_id="miles_novak")
-                tag_id = await live.deps.audit.append(
+                tag_id = await live.deps.record_store.append(
                     message=tag, person_id="miles_novak")
                 engine = create_sql_engine(url)
                 try:
@@ -296,9 +296,9 @@ async def _run_block_gate(
             prefill_text=prefill_text, services=str(services_path),
             workdir=str(tmp_path / "snap"), set=[])
         controls.default_mode = restore_read
-        if legacy_authority_url is not None:
-            await seed_legacy_hidden_message(legacy_authority_url, tag_id)
-        monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", legacy_authority_url or url)
+        if authority_url is not None:
+            await seed_hidden_message(authority_url, tag_id)
+        monkeypatch.setenv("NORA_EVAL_REVOCATION_AUTHORITY_URL", authority_url or url)
         rc = await snap._main(args)
         controls.default_mode = "normal"
         out, err = capsys.readouterr()
@@ -338,12 +338,12 @@ async def test_the_block_gate_runs_the_migrated_path_end_to_end(
     assert "nora.model.request" not in {e.get("name") for e in events}
 
 
-async def test_the_block_gate_refuses_a_legacy_revoked_message(
+async def test_the_block_gate_refuses_a_revoked_message(
     pg_admin, pg_template, empty_pg_url, tmp_path, monkeypatch, evaluation_config, capsys,
 ) -> None:
     result = await _run_block_gate(
         pg_admin, pg_template, tmp_path, monkeypatch, evaluation_config, capsys,
-        legacy_authority_url=empty_pg_url,
+        authority_url=empty_pg_url,
     )
     assert "restored " in result.out
     assert result.rc == 2

@@ -25,13 +25,13 @@ from nora.domain.models import TranscriptRow
 from nora.domain.notes import Note, NoteRevision
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
-from nora.infra.sql.audit import transcript_row, transcript_select
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
     current_revision,
     head_revision,
 )
 from nora.infra.sql.notes import _row_to_note, _row_to_revision
+from nora.infra.sql.record_store import transcript_row, transcript_select
 from nora.infra.sql.reminders import _row_to_reminder
 from nora.infra.sql.schema import (
     CULTURE_REVISION,

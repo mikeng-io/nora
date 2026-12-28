@@ -184,8 +184,8 @@ GUARDRAIL_BODY = (
 
 @pytest.fixture
 async def store(clean_pg_url):
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.engine import create_sql_engine
+    from nora.infra.sql.record_store import SqlRecordStore
 
     s = SqlRecordStore(create_sql_engine(clean_pg_url))
     yield s

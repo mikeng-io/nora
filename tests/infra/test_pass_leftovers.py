@@ -520,13 +520,13 @@ async def test_the_called_pipeline_carries_unresolved_work_without_an_urgent_wak
             return await super().invoke(**kwargs)
 
     services, store = wiring(scenario)
-    audit = FakeRecordStore()
-    audit.delivery_acts = DeliveryActs(
+    record_store = FakeRecordStore()
+    record_store.delivery_acts = DeliveryActs(
         ActEnvelope(store), RegistrationScope(scenario.policy, scenario.persons),
         services.revisions,
     )
     runner = Vetoed(_reply_turns("Generated answer"))
-    pipeline, _, _, background = _build_pipeline(runner=runner, audit=audit)
+    pipeline, _, _, background = _build_pipeline(runner=runner, record_store=record_store)
     await pipeline.run(_request(replace(_msg(), admitted_unit=UNIT), CONTEXT.pass_id))
     await _drain(background)
     assert len(runner.calls) == 1

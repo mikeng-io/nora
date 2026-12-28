@@ -98,9 +98,10 @@ async def _settle_turn_pass(
     *, failure_reason: str | None, handle: deliver.DeliveryHandle | None,
     act_scope: ExitStack, tag_id: str, put_off: bool,
 ) -> None:
+    ended_as = None
     try:
-        if put_off:
-            pass  # the run that takes its place has the outcome
+        if put_off:  # the run that takes its place has the outcome
+            ended_as = "cancelled" if failure_reason == "cancelled" else "access_unread"
         elif failure_reason is not None:
             await record_pass_failure(reason=failure_reason)
         elif handle is not None and not handle.deliverer.called:
@@ -109,7 +110,7 @@ async def _settle_turn_pass(
         log.exception("engagement outcome write failed (tag=%s)", tag_id)
     finally:
         try:
-            await settle_pass()
+            await settle_pass(ended_as)
         finally:
             act_scope.close()
 
@@ -148,7 +149,7 @@ class EngagementPipeline:
         *,
         access: Any,
         adapters: Mapping[str, Any],
-        audit: RecordStore,
+        record_store: RecordStore,
         persons: Persons,
         doctrine_store: Any,
         context_assembler: Any,
@@ -183,7 +184,7 @@ class EngagementPipeline:
         # Replies must leave on the originating platform.
         self._adapters = adapters
         self._pause = pause
-        self._audit, self._persons = audit, persons
+        self._record_store, self._persons = record_store, persons
         self._portal_lines = portal_lines
         self._access = access or IdentityAccess.for_files(persons, policy)
         self._doctrine_store, self._context = doctrine_store, context_assembler
@@ -252,9 +253,9 @@ class EngagementPipeline:
     def _tool_store(self, msg: NormalizedMessage) -> Any:
         """The store a turn's tools read: a portal room's by owner, any other as recorded."""
         if msg.platform != PORTAL:
-            return self._audit
+            return self._record_store
         return PortalRoomRecords(
-            self._audit, self._portal_lines, self._access, msg.conversation_id)
+            self._record_store, self._portal_lines, self._access, msg.conversation_id)
 
     async def run(self, request: EngagementRequest) -> None:
         """Admit, queue or drop the tag using the adapter's memoized identity."""
@@ -349,7 +350,7 @@ class EngagementPipeline:
 
     async def end_mark(self, request: EngagementRequest, adapter: Any, **what: bool) -> None:
         """Close the mark of a turn that ends without an answer, by the queue that ends it."""
-        acts = getattr(self._audit, "delivery_acts", None)
+        acts = getattr(self._record_store, "delivery_acts", None)
         await indicate.end(adapter, request, self._metrics, acts, **what)
 
     def _begin_indicator(self, request: EngagementRequest, adapter: Any = None,
@@ -361,7 +362,7 @@ class EngagementPipeline:
             adapter=adapter or self._adapter_for(request.message.platform),
             message=request.message, tag_id=request.tag_id,
             metrics=self._metrics, spawn=self._spawn,
-            delivery_acts=getattr(self._audit, "delivery_acts", None), again=again,
+            delivery_acts=getattr(self._record_store, "delivery_acts", None), again=again,
         )
 
     async def _run_queued(
@@ -440,7 +441,7 @@ class EngagementPipeline:
             request=request, identity=identity, indicator=indicator,
             adapter=adapter, disposition=disposition,
             commands=self._room_commands, policy=self._policy,
-            audit=self._audit, adapter_for=self._adapter_for,
+            record_store=self._record_store, adapter_for=self._adapter_for,
             doctrine_store=self._doctrine_store, canary=self._canary,
             tool_registry=self._tool_registry, metrics=self._metrics,
             access=self._access, rosters=self._rosters,
@@ -480,7 +481,7 @@ class EngagementPipeline:
                 metrics=self._metrics,
                 content_checks=self._tool_registry.content_checks).rehydrate(ctx)
             doctrine = self._doctrine_store.get(applies_to="tag")
-            acts = getattr(self._audit, "delivery_acts", None)
+            acts = getattr(self._record_store, "delivery_acts", None)
             if acts is not None:
                 act_scope.enter_context(acts.pass_scope(
                     ctx, "called", getattr(self._runner, "model_id", ""), doctrine.sha256,
@@ -497,7 +498,7 @@ class EngagementPipeline:
             # Default to withholding location data unless this conversation is trusted.
             location_trusted = convo.location if convo is not None else False
             handle = deliver.build(
-                store=self._audit, adapter=adapter or self._adapter_for(msg.platform),
+                store=self._record_store, adapter=adapter or self._adapter_for(msg.platform),
                 target=msg.target(), send_permitted=again.allowed,
                 doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
                 # Use this platform's resolved primary ID to identify Nora on outbound records.
@@ -599,9 +600,7 @@ class EngagementPipeline:
                 )
                 if salvable:
                     if await handle.deliverer.deliver(final_text, source="salvaged"):
-                        self._metrics.inc(
-                            "nora_salvaged_replies_total", platform=msg.platform,
-                        )
+                        self._metrics.inc("nora_salvaged_replies_total", platform=msg.platform)
                         log.warning(
                             "salvaged a partial reply cut off at max_tokens "
                             "(tag=%s, %d chars)", request.tag_id, len(final_text),

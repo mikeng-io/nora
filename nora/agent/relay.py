@@ -1,6 +1,6 @@
 """Relay under the requester's name only within a shared unit. Verify authority independently in the
 destination because its audience can differ. Use guarded delivery because direct sends bypass
-disclosure checks and leave no audit row in the destination."""
+disclosure checks and leave no message row in the destination."""
 
 from __future__ import annotations
 

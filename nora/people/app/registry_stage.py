@@ -86,7 +86,6 @@ class Effects:
     anyone_loses: tuple[str, ...] = ()
     #: How many people lose what a member list gave them there.
     listed_people_lose: int = 0
-    reminders: int = 0
     #: Whether the unit has no home room afterwards.
     home_room: bool = False
     #: The rooms of the server that go with it.

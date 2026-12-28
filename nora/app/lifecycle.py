@@ -16,7 +16,7 @@ _T = TypeVar("_T")
 def _push_close_order(
     stack: AsyncExitStack,
     *,
-    audit: Any = None,
+    record_store: Any = None,
     managed_session: Any = None,
     blobs: Any = None,
     model_clients: Iterable[Any] = (),
@@ -29,14 +29,17 @@ def _push_close_order(
     health_runner: Any = None,
     api_runner: Any = None,
     usage: Any = None,
+    audit_log: Any = None,
     background: Any = None,
     subagent_backend: Any = None,
 ) -> None:
     """Push every closable onto `stack` in the one close order (see `StartupOwner`)."""
-    if audit is not None:
-        stack.push_async_callback(audit.aclose)
+    if record_store is not None:
+        stack.push_async_callback(record_store.aclose)
     if usage is not None:  # once nothing is left that could still end a call
         stack.push_async_callback(usage.close)
+    if audit_log is not None:
+        stack.push_async_callback(audit_log.close)
     if managed_session is not None:
         stack.push_async_callback(managed_session.close)
     blob_close = getattr(blobs, "aclose", None)
@@ -76,7 +79,7 @@ async def close_dependencies(
     async with AsyncExitStack() as closing:
         _push_close_order(
             closing,
-            audit=deps.audit,
+            record_store=deps.record_store,
             managed_session=getattr(deps, "managed_session", None),
             blobs=getattr(deps, "blobs", None),
             model_clients=deps.model_clients,
@@ -101,6 +104,7 @@ async def close_dependencies(
             health_runner=health_runner,
             api_runner=api_runner,
             usage=getattr(deps, "usage", None),
+            audit_log=getattr(deps, "audit_log", None),
             background=deps.background,
             subagent_backend=deps.subagent_backend,
         )
@@ -125,7 +129,7 @@ class StartupOwner:
             raise
 
     def __init__(self) -> None:
-        self._audit: Any = None
+        self._record_store: Any = None
         self._managed_session: Any = None
         self._blobs: Any = None
         self._model_clients: list[Any] | None = None
@@ -138,8 +142,8 @@ class StartupOwner:
         self._background: Any = None
         self._subagent_backend: Any = None
 
-    def own_audit(self, audit: Any) -> None:
-        self._audit = audit
+    def own_record_store(self, record_store: Any) -> None:
+        self._record_store = record_store
 
     def own_managed(self, session: Any) -> None:
         self._managed_session = session
@@ -179,7 +183,7 @@ class StartupOwner:
         async with AsyncExitStack() as closing:
             _push_close_order(
                 closing,
-                audit=self._audit,
+                record_store=self._record_store,
                 managed_session=self._managed_session,
                 blobs=self._blobs,
                 model_clients=self._model_clients or (),

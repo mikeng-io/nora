@@ -92,6 +92,7 @@ IMPORT_MANAGED_TABLES: frozenset[str] = frozenset({"registry", "row_history"})
 #: table the schema gains has no rule until someone decides one.
 PRODUCTION_TABLES: frozenset[str] = frozenset({
     "access_statement", "account_relink", "analytics_watermark", "artifacts", "assess_report",
+    "audit_log", "audit_log_count", "audit_log_target", "audit_log_usage",
     "blob_tombstone",
     "bridge_action", "bridge_event", "bridge_event_alias", "bridge_work", "browser_tasks",
     "cognition_carry", "cognition_self_wake", "cognition_session", "cognition_session_close",
@@ -133,7 +134,7 @@ PRODUCTION_TABLES: frozenset[str] = frozenset({
     "resource_channel_observation", "revision_blob", "rollup_build", "rollup_colocation",
     "rollup_daybook", "rollup_fold_state", "rollup_outing", "rollup_response", "rollup_tie",
     "room", "room_exchange", "room_hold", "room_lexeme", "room_name", "room_portrait",
-    "self_tension", "setting", "setting_request", "small_copy",
+    "self_tension", "service_instance", "setting", "setting_request", "small_copy",
     "social_item",
     "social_item_count", "social_item_state", "social_perception", "social_poll",
     "source_health", "source_health_stretch", "space", "standing", "standing_commitment",

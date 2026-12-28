@@ -7,8 +7,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0240_unit_erasure"
-down_revision = "0239_generated_ids"
+revision = "0241_unit_erasure"
+down_revision = "0240_audit_log"
 branch_labels = None
 depends_on = None
 

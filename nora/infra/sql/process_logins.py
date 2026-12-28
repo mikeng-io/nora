@@ -51,6 +51,16 @@ _RIGHTS = """
     -- Only these two carry out what somebody asked for, and nobody deletes it.
     REVOKE INSERT, UPDATE, DELETE ON managed_operation FROM nora_process;
     GRANT INSERT, UPDATE ON managed_operation TO nora_credential_door, nora_credential_opener;
+    -- What happened is not written again, and nobody names another as who wrote it.
+    REVOKE UPDATE, DELETE ON audit_log_target, audit_log_count, audit_log_usage FROM nora_process;
+    REVOKE INSERT, UPDATE, DELETE ON service_instance, audit_log FROM nora_process;
+    GRANT INSERT (id, service, version), UPDATE (last_sign_at, ended_at)
+        ON service_instance TO nora_process;
+    GRANT INSERT (id, ended_at, duration_ms, kind, status, status_code, error_type, cause, actor,
+                  person_id, service_instance_id, unit_id, room_id, unplaced, parent_id, pass_id,
+                  trace_id, span_id),
+          UPDATE (ended_at, duration_ms, status, status_code, error_type, taken_up_by_id)
+        ON audit_log TO nora_process;
 """
 
 #: The server quotes the names and gets no password, only what it checks one with. The right to

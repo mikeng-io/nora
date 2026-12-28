@@ -179,7 +179,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     ),
     _CounterSpec("nora_guard_vetoes_total", "ReplyGuard vetoes, by rule.", ("rule",)),
     # A `computer_events` append that failed. The tool still answers (the audit must not cost the
-    # turn), so this counter is the only place a missing audit row shows up. Should be zero.
+    # turn), so this counter is the only place a missing message row shows up. Should be zero.
     _CounterSpec(
         "nora_computer_audit_failures_total",
         "computer_events audit writes that failed, by computer tool and stage "

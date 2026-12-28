@@ -191,7 +191,6 @@ class EffectsItem(BaseModel):
         "What anyone at all may do there now, and no longer."))
     listed_people_lose: int = Field(description=(
         "How many people lose what a member list gave them there."))
-    reminders: int = Field(description="Reminders that were still to be given there.")
     home_room: bool = Field(description="Whether the unit it leaves has no home room afterwards.")
     others_can_join: bool | None = Field(description=(
         "Whether others can come in by it whom nobody lets in. Null: nobody can tell."))
@@ -207,7 +206,7 @@ class EffectsItem(BaseModel):
 def effects_item(effects: Effects | None) -> dict[str, Any] | None:
     return None if effects is None else {
         "new_people": effects.new_people, "anyone_loses": list(effects.anyone_loses),
-        "listed_people_lose": effects.listed_people_lose, "reminders": effects.reminders,
+        "listed_people_lose": effects.listed_people_lose,
         "home_room": effects.home_room, "room_count": effects.rooms,
         "history_stays": effects.history_stays, "others_can_join": effects.others_can_join,
         "gained": list(effects.gained), "lost": list(effects.lost), "digest": effects.digest}

@@ -9,12 +9,12 @@ import logging
 import pytest
 import sqlalchemy as sa
 
-from nora.app.composition_stores import build_audit
+from nora.app.composition_stores import build_record_store
 from nora.doctrine.loader import Doctrine
 from nora.domain.audience import ONE_TIME_CODE, PROACTIVE, TAG
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.engagement.stages import deliver
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.ingest.pipeline import IngestPipeline
 from nora.ingest.policy import TriggerTextPolicy
@@ -56,7 +56,7 @@ async def test_a_private_message_from_a_known_person_leaves_no_line_on_either_in
 ):
     policy, access = world
     pipeline = IngestPipeline(
-        audit=record_store(engine, world), policy=TriggerTextPolicy("nora.000"),
+        record_store=record_store(engine, world), policy=TriggerTextPolicy("nora.000"),
         allowlist=policy, access=access, metrics=Metrics(), spawn=lambda task: task.close(),
     )
 
@@ -160,10 +160,11 @@ async def test_a_line_whose_holder_cannot_be_named_is_stored_unowned_counted_and
 
 
 async def test_the_composed_record_store_records_owners(engine, world, example_config):
-    audit = build_audit(example_config, engine, Metrics(), self_ids=lambda _: frozenset(),
-                        access=world[1]).audit
-    assert isinstance(audit, SqlRecordStore)
+    record_store = build_record_store(
+        example_config, engine, Metrics(), self_ids=lambda _: frozenset(),
+        access=world[1]).record_store
+    assert isinstance(record_store, SqlRecordStore)
 
-    row_id = await say(audit, ADA_SIGNAL, person="p1", ts=T0, body="hello")
+    row_id = await say(record_store, ADA_SIGNAL, person="p1", ts=T0, body="hello")
 
     assert await _owner(engine, row_id) == "p1"

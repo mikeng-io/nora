@@ -44,10 +44,17 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={item ? `${addressOf(page)}/${item}` : addressOf(page)} phone={phone} /></div><main><PanelPage page={page} item={item} /></main><ProofAsked /></QueryClientProvider>));
-  await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
-  // That all of it was read is not yet that it was drawn: on a busy machine what a part says of its fault comes later than that.
-  await sees(() => expect(box.querySelector("main :is([data-slot=skeleton], .tacked)")).toBeNull());
-  await act(async () => { await new Promise((told) => setTimeout(told)); });
+  // An answer may lead to the next question, which is asked only once that answer was drawn. So all of it is there once everything was drawn and nothing more was asked or came meanwhile.
+  let news = 0, before = 0;
+  const done = client.getQueryCache().subscribe(() => void (news += 1));
+  do {
+    await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+    // That all of it was read is not yet that it was drawn: on a busy machine what a part says of its fault comes later than that.
+    await sees(() => expect(box.querySelector("main :is([data-slot=skeleton], .tacked)")).toBeNull());
+    before = news;
+    await act(async () => { await new Promise((told) => setTimeout(told)); });
+  } while (client.isFetching() || news !== before);
+  done();
   return { client };
 }
 /** Waits until something is there. It is not done by `act`, within which React holds back what it draws until all of it has ended: so what is there for a while alone is seen as well. */

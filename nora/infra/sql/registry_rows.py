@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import Any, Literal, cast
 from uuid import UUID
 
@@ -35,7 +36,6 @@ from nora.domain.resource_registry import ChannelObservation, room_address, spac
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import reading
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK
-from nora.infra.sql.schema import REMINDERS
 from nora.infra.sql.schema_managed import (
     ACCESS_STATEMENT,
     MANAGED_AUTHORITY_BLOCK,
@@ -118,7 +118,10 @@ class SqlRegistryRecord:
                 await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
                     sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0))))
                 standing, ids = await _rows(conn)
-                yield SqlRegistryTransaction(conn, standing, await _named(conn), ids)
+                changed_by = await conn.scalar(sa.select(MANAGED_OPERATION.c.kind).join(
+                    RESOURCE, RESOURCE.c.operation_id == MANAGED_OPERATION.c.id).where(
+                    RESOURCE.c.kind == "instance"))
+                yield SqlRegistryTransaction(conn, standing, await _named(conn), ids, changed_by)
                 if not keep:
                     await change.rollback()
         except IntegrityError as exc:
@@ -130,9 +133,44 @@ class SqlRegistryRecord:
 class SqlRegistryTransaction:
     def __init__(
         self, conn: AsyncConnection, standing: RegistryRows, named: Collection[NamedResource],
-        ids: _Ids,
+        ids: _Ids, changed_by: str | None,
     ) -> None:
         self._conn, self.standing, self.named, self._ids = conn, standing, named, dict(ids)
+        self.changed_by = changed_by
+        self._let_go: list[UUID] = []
+
+    @property
+    def lets_rooms_go(self) -> bool:
+        return bool(self._let_go)
+
+    def rename_room(self, old: str, new: str) -> None:
+        self._ids["room", new] = self._ids.pop(("room", old))
+        rows = self.standing
+        self.standing = replace(
+            rows,
+            rooms=frozenset(replace(row, key=new) if row.key == old else row for row in rows.rooms),
+            addresses=frozenset(replace(row, room_key=new) if row.room_key == old else row
+                                for row in rows.addresses),
+            permits=frozenset(
+                replace(row, resource_key=new)
+                if (row.resource_kind, row.resource_key) == ("room", old) else row
+                for row in rows.permits))
+
+    async def let_room_go(self, key: str) -> None:
+        room, rows = self._ids.pop(("room", key)), self.standing
+        self._let_go.append(room)
+        await self._conn.execute(sa.update(RESOURCE).where(RESOURCE.c.id == room).values(
+            state="removed", waiting_since=None, waiting_for_id=None))
+        await self._conn.execute(sa.update(ROOM).where(ROOM.c.id == room).values(
+            label=None, is_home=False, is_voice=False))
+        await self._conn.execute(
+            sa.delete(PLATFORM_ADDRESS).where(PLATFORM_ADDRESS.c.room_id == room))
+        await self._conn.execute(sa.delete(TOOL_PERMIT).where(TOOL_PERMIT.c.resource_id == room))
+        self.standing = replace(
+            rows, rooms=frozenset(row for row in rows.rooms if row.key != key),
+            addresses=frozenset(row for row in rows.addresses if row.room_key != key),
+            permits=frozenset(row for row in rows.permits
+                              if (row.resource_kind, row.resource_key) != ("room", key)))
 
     async def write_registry(self, wanted: RegistryRows, operation: OperationRecord) -> None:
         """Write what differs, and mark each resource it touches as changed by `operation`."""
@@ -175,7 +213,7 @@ class SqlRegistryTransaction:
                     sa.insert(table), [{**self._values(table, row), **marked} for row in added])
         await self._conn.execute(
             sa.update(RESOURCE).where(
-                RESOURCE.c.id.in_([self._ids[place] for place in touched]),
+                RESOURCE.c.id.in_([*(self._ids[place] for place in touched), *self._let_go]),
                 RESOURCE.c.operation_id != operation_id,
             ).values(operation_id=operation_id))
 
@@ -232,14 +270,6 @@ class SqlRegistryTransaction:
         """Tell whoever manages each of these places that it changed."""
         for place in places:
             await publish(self._conn, management_notice("resources", resource=place))
-
-    async def reminders_in(self, rooms: Collection[tuple[str, str]]) -> int:
-        """How many reminders are still to be given in these rooms, by platform and id."""
-        if not rooms:
-            return 0
-        return await self._conn.scalar(sa.select(sa.func.count()).select_from(REMINDERS).where(
-            REMINDERS.c.state == "pending",
-            sa.tuple_(REMINDERS.c.platform, REMINDERS.c.conversation_id).in_(sorted(rooms)))) or 0
 
 
 def _stored(rows: RegistryRows) -> Keyed:
@@ -304,7 +334,9 @@ async def _rows(conn: AsyncConnection) -> tuple[RegistryRows, _Ids]:
 
     units = (await conn.execute(sa.select(UNIT))).mappings()
     spaces = (await conn.execute(sa.select(SPACE))).mappings()
-    rooms = (await conn.execute(sa.select(ROOM))).mappings()
+    # One that was let go has no id left, so no key names it.
+    rooms = [row for row in (await conn.execute(sa.select(ROOM))).mappings()
+             if row["id"] in keys or states[row["id"]]["state"] != "removed"]
     permits = (await conn.execute(sa.select(TOOL_PERMIT))).mappings()
     rows = RegistryRows(
         instance=next((row.slug for row in resources if row.kind == "instance"), None),

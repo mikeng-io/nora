@@ -34,7 +34,7 @@ class EditTargetResult:
 
 
 async def run(
-    *, message: NormalizedMessage, target: EditTarget, audit: RecordStore,
+    *, message: NormalizedMessage, target: EditTarget, record_store: RecordStore,
     access: IdentityAccess, metrics: Any,
 ) -> EditTargetResult:
     """`target` is `message.edit_of`, passed on its own so its presence is a
@@ -44,7 +44,7 @@ async def run(
         # and loses to every other edit.
         message = dataclasses.replace(message, timestamp=int(time.time() * 1000))
     try:
-        original = await audit.find_edited(
+        original = await record_store.find_edited(
             conversation_id=message.conversation_id, target=target,
             sender_id=message.sender_id,
         )

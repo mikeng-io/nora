@@ -11,8 +11,8 @@ from nora.agent.outbound import Outbound
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import Mention, Style, Styled
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write

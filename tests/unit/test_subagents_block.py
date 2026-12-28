@@ -272,7 +272,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
             sender_id=sender, sender_name=sender, timestamp=1, body="how is it", raw={},
         )
         assembler = TranscriptInjection(
-            audit=FakeRecordStore(), persons=persons,
+            record_store=FakeRecordStore(), persons=persons,
             context_window=10, metrics=Metrics(), subagents=reader,
         )
         ctx = await assembler.assemble(request=EngagementRequest(

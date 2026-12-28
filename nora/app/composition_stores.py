@@ -9,6 +9,7 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
+from nora.app.audit_log import start_audit_log
 from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import names_in_rooms, recognition_erasers
 from nora.app.given_keys import OutsideCustody, outside_custody
@@ -120,19 +121,19 @@ def database(
 
 
 @dataclass(frozen=True)
-class AuditWiring:
-    audit: Any
+class RecordStoreWiring:
+    record_store: Any
 
 
-def build_audit(
+def build_record_store(
     cfg: Any, engine: Any, metrics: Any, *, self_ids: Any, access: IdentityAccess,
-) -> AuditWiring:
+) -> RecordStoreWiring:
 
     import nora.memory as memory
     from nora.agent.delivery_acts import DeliveryActs
 
     registration = engine.get_execution_options().get("item_registration")
-    audit = SqlRecordStore(
+    record_store = SqlRecordStore(
         engine,
         max_per_conversation=cfg.store.max_per_conversation if cfg.store.prune_enabled else None,
         horizons=cfg.memory.retention.horizon_days,
@@ -151,7 +152,7 @@ def build_audit(
             if registration is not None else None
         ),
     )
-    return AuditWiring(audit=audit)
+    return RecordStoreWiring(record_store=record_store)
 
 
 @dataclass(frozen=True)
@@ -160,6 +161,8 @@ class RuntimeStoresWiring:
     tool_call_log_store: Any
     #: None where the clock is not the wall clock: a replay spends for nobody's bill.
     usage: Any
+    #: None likewise: what a replay does did not happen.
+    audit_log: Any
 
 
 def runtime_stores(
@@ -170,7 +173,9 @@ def runtime_stores(
     compute_jobs: ComputeJobStore = SqlComputeJobStore(engine)
     tool_call_log_store: ToolCallLogStore = SqlToolCallLogStore(engine)
     return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store,
-                               usage=start_usage(engine, metrics, spawn) if keep_usage else None)
+                               usage=start_usage(engine, metrics, spawn) if keep_usage else None,
+                               audit_log=start_audit_log(engine, metrics, spawn)
+                               if keep_usage else None)
 
 
 @dataclass(frozen=True)
@@ -305,7 +310,7 @@ def code_service(
 
 
 def build_otp(
-    audit: Any, cfg: Any, doctrine_store: Any, engine: Any,
+    record_store: Any, cfg: Any, doctrine_store: Any, engine: Any,
     metrics: Any, persons: Any, registry: Any, identity_services: Any = None,
 ) -> OtpService | None:
     if not cfg.otp.enabled:
@@ -313,7 +318,7 @@ def build_otp(
     managed = identity_services if cfg.identity.backend == "managed" else None
     return code_service(
         cfg, engine, secret=_otp_secret(cfg), persons=persons, doctrine_store=doctrine_store,
-        metrics=metrics, adapters=dict(registry.adapters), records=audit,
+        metrics=metrics, adapters=dict(registry.adapters), records=record_store,
         bindings=None if managed is None else managed.bindings,
         registry=None if managed is None else managed.registry,
     )

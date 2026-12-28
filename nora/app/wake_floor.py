@@ -35,8 +35,8 @@ from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_room
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.language.context_render import (
     render_clock,
@@ -70,7 +70,7 @@ class LanguageRead(Protocol):
 class WakeRoomFloor:
     def __init__(
         self, policy: Policy, access: IdentityAccess, room_for: Callable[[str, str], Room],
-        records: SqlTranscriptHistory, audit: SqlRecordStore, presence: PresenceReader,
+        records: SqlTranscriptHistory, record_store: SqlRecordStore, presence: PresenceReader,
         documents: DocumentsContextReader | None, screen: Callable[[str], str | None], *,
         display_name: str, language: LanguageRead, record_chars: int, prompt_window: int,
         media_join: MediaJoin | None = None,
@@ -86,7 +86,7 @@ class WakeRoomFloor:
         self._room_for = room_for
         self._room_at = room_at
         self._records = records
-        self._audit = audit
+        self._record_store = record_store
         self._presence = presence
         self._positions = positions
         self._presence_unavailable_cause = presence_unavailable_cause
@@ -250,7 +250,7 @@ class WakeRoomFloor:
         for entry in room_index.rooms or ():
             if self._screen(entry.label):
                 continue
-            activity = await self._audit.room_activity(
+            activity = await self._record_store.room_activity(
                 conversation_id=entry.conversation_id, since_ts=since_ms,
                 platform=entry.platform, as_of_ms=now_ms,
             )
@@ -516,7 +516,7 @@ class WakeRoomFloor:
             if room is None or not room.absorbed:  # list only the rooms she can read
                 continue
             try:
-                activity = await self._audit.room_activity(
+                activity = await self._record_store.room_activity(
                     conversation_id=entry.conversation_id, since_ts=since_ms,
                     platform=entry.platform, as_of_ms=int(now.timestamp() * 1000),
                 )

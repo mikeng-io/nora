@@ -442,7 +442,7 @@ async def test_discord_backfill_uses_the_offline_directory_and_refuses_missing_g
     import json
 
     from nora.domain.models import NormalizedMessage
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.memory.adapters.register_stored import register_with_policy
     from nora.persons import Persons
 
@@ -526,8 +526,8 @@ def graph_scope():
 async def _graph_messages(engine, graph_scope, *, live, authors, batch_size=2):
     from nora.access import IdentityAccess
     from nora.domain.models import NormalizedMessage
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.item_registration import SqlItemRegistration
+    from nora.infra.sql.record_store import SqlRecordStore
     from tests.infra.test_item_registration import _FixedRevisions
 
     scope, policy, persons = graph_scope
@@ -645,7 +645,6 @@ async def test_register_rows_can_skip_search_rebuild_while_keeping_media_and_exc
 ):
     from nora.domain.media import MediaBlob
     from nora.domain.models import NormalizedMessage
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.cognitive_graph_schema import (
         EDGE,
         GRAPH_SEARCH,
@@ -653,6 +652,7 @@ async def test_register_rows_can_skip_search_rebuild_while_keeping_media_and_exc
         MEDIA_ITEM,
     )
     from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.memory.adapters.register_stored import register_rows
 
     _, policy, persons = graph_scope

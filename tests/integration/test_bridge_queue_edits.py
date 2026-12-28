@@ -572,7 +572,7 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
     recording the edit or reaction once when storage recovers."""
     store, redis, stream = bridge
     runner = _runner(store, redis, harness)
-    audit = harness.handler._dispatcher._ingest._audit
+    record_store = harness.handler._dispatcher._ingest._record_store
 
     orig = _envelope("original message", 5000)
     await _register_event(store, redis, stream, orig)
@@ -586,8 +586,8 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
     )
     await _register_event(store, redis, stream, edit)
 
-    real_find = audit.find_edited
-    real_append_edit = audit.append_edit
+    real_find = record_store.find_edited
+    real_append_edit = record_store.append_edit
 
     async def fail_find(**_kw: Any) -> Any:
         raise RuntimeError(f"db read blip [parameters: {SENDER}]")
@@ -596,7 +596,7 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
         raise RuntimeError(f"db write blip [parameters: {SENDER}]")
 
     # Attempt 1: lookup raises -> retryable_failure (audit_refused), not edit_orphaned.
-    audit.find_edited = fail_find  # type: ignore[method-assign]
+    record_store.find_edited = fail_find  # type: ignore[method-assign]
     work = await store.claim_next(owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}))
     assert work is not None
     await runner._execute(work)
@@ -606,8 +606,8 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
     assert await _pending(redis, stream) == 1
 
     # Attempt 2: write raises -> retryable_failure (audit_refused), not failed_retained.
-    audit.find_edited = real_find  # type: ignore[method-assign]
-    audit.append_edit = fail_append_edit  # type: ignore[method-assign]
+    record_store.find_edited = real_find  # type: ignore[method-assign]
+    record_store.append_edit = fail_append_edit  # type: ignore[method-assign]
     await _make_due(store, work.id)
     work = await store.claim_next(owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}))
     assert work is not None
@@ -618,7 +618,7 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
     assert await _pending(redis, stream) == 1
 
     # Attempt 3: storage recovered -> recorded once, one turn, acked.
-    audit.append_edit = real_append_edit  # type: ignore[method-assign]
+    record_store.append_edit = real_append_edit  # type: ignore[method-assign]
     await _make_due(store, work.id)
     work = await store.claim_next(owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}))
     assert work is not None
@@ -634,7 +634,7 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
         touch=Touch(kind="reaction", target=EditTarget(sent_ts=5000), emoji="👍"),
     )
     await _register_event(store, redis, stream, react)
-    audit.find_edited = fail_find  # type: ignore[method-assign]
+    record_store.find_edited = fail_find  # type: ignore[method-assign]
     work = await store.claim_next(owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}))
     assert work is not None
     await runner._execute(work)
@@ -642,7 +642,7 @@ async def test_failed_edit_lookup_and_write_retry_and_succeed(bridge, harness, c
     assert r_rows[0]["state"] == "retryable_failure"
     assert (r_rows[0]["result"] or {}).get("outcome") == "audit_refused"
 
-    audit.find_edited = real_find  # type: ignore[method-assign]
+    record_store.find_edited = real_find  # type: ignore[method-assign]
     await _make_due(store, work.id)
     work = await store.claim_next(owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}))
     assert work is not None

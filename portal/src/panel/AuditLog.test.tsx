@@ -107,7 +107,7 @@ test("everybody who changed something can be chosen, also who is named further b
   await open("audit-log", { search: { kind: "answer" }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); asked.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 4), "four") : page(all.slice(4), null); } });
   await sees(() => expect(asked).toEqual([null]));
   await press(main().querySelector('[role=combobox][aria-label="Who"]'));
-  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["anybody", "Nora", "Ines", "Theo"]));
+  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["anybody", "Nora", "Ines", "RosalindFernandezMontgomeryWinterborough", "Theo"]));
   expect(asked).toEqual([null, "two", "four"]);
 });
 
@@ -173,20 +173,22 @@ test("each row says what happened, what came of it, how it ended, and only where
   expect([rows().length > 0, headings().includes("For you"), main().querySelector(".dt .cp-go"), document.querySelector('.cp-menu a[href="/panel/connections"]')]).toEqual([true, false, null, expect.anything()]);
 });
 
+/** That something is said of today, which is once all of it was read. */
+const SAID = ".cp-find [role=status]:not(:empty)";
 /** What is said of today. */
 const today = () => main().querySelector(".cp-find [role=status]")!.textContent, now = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 test("what today came to stands above, counted from the very rows that the list has", async () => {
-  await open("audit-log");
+  await open("audit-log", { until: SAID });
   const { passes, acts, changed } = await import("../api/sample/panel"), { calendarDay, dateOfDay } = await import("../time"), { nowMs } = await import("../now"), date = dateOfDay(calendarDay(nowMs())), did = passes({ date }, null).items, n = { ...Object.fromEntries(["answer", "reflection", "own"].map((kind) => [kind, did.filter((x) => x.kind === kind && x.outcome === "done").length])), silent: did.filter((x) => x.outcome === "silent").length, failed: did.filter((x) => x.outcome === "failed").length } as Record<string, number>;
   const made = changed(null).items.filter((c) => dateOfDay(calendarDay(Date.parse(c.at))) === date).length, others = acts({ date }, null).items.length, many = (of: number, one: string) => (of ? [`${of} ${one}${of > 1 ? "s" : ""}`] : []);
   const parts = [...many(n.answer!, "answer"), ...many(n.reflection!, "reflection"), ...(n.own ? [`${n.own} message${n.own > 1 ? "s" : ""} by herself`] : []), ...(n.silent ? [n.silent > 1 ? `silent ${n.silent} times` : "silent once"] : []), ...many(others, "action"), ...many(made, "change")];
   expect(today()).toBe(parts.length + n.failed! ? `Today: ${[...(parts.length ? [`${parts.join(", ")}.`] : []), ...(n.failed ? [`${n.failed} failed.`] : [])].join(" ")}` : "Nothing yet today.");
 });
 
-/** Today as Nora counts it, with these changes and, of what nobody counts, these passes. */
+/** Today as Nora counts it, with these changes and, of what nobody counts, these passes. Where there are `more` changes the page after the first can't be read, so how many are known doesn't grow with the time that a test takes. */
 const counted = (day: object, uncounted: number, changes: object[] = [], more = false, open: object[] = []) => async (url: URL) => {
-  if (url.pathname.endsWith("configuration-changes")) return page(changes, more ? "on" : null);
+  if (url.pathname.endsWith("configuration-changes")) return url.searchParams.has("cursor") ? new Response("", { status: 500 }) : page(changes, more ? "on" : null);
   if (url.pathname.endsWith("/passes")) return page(url.searchParams.get("outcome") === "running" ? open : [], null);
   if (!url.pathname.endsWith("pass-counts")) return null;
   const { counts } = await import("../api/sample/panel"), all = counts(14);
@@ -203,14 +205,12 @@ test.each<[string, () => ReturnType<typeof counted>, string]>([
   ["more changes than were read, none of which went well", () => counted({ answered: 2 }, 0, Array.from({ length: 30 }, (_, i) => key(`${i}`, 0, i < 25 ? { outcome: "failed", reason: "turned_away" } : { outcome: "running" })), true), "Today: 2 answers. At least 25 failed. At least 5 still open or not known."],
   ["more changes than were read", () => counted({}, 0, Array.from({ length: 30 }, (_, i) => key(`${i}`, 0)), true), "Today: at least 30 changes."],
 ])("of today is said %s", async (_, real, says) => {
-  await open("audit-log", { real: real(), until: ".cp-find [role=status]:not(:empty)" });
+  await open("audit-log", { real: real(), until: SAID });
   expect(today()).toBe(says);
 });
 
 test("where a first page is empty and there are more it is not said that there was nothing", async () => {
-  // The page after it can't be read, so the first is all that is known.
-  const first = counted({}, 0, [], true);
-  await open("audit-log", { real: (url) => (url.searchParams.has("cursor") ? new Response("", { status: 500 }) : first(url)) });
+  await open("audit-log", { real: counted({}, 0, [], true) });
   expect(today()).toBe("");
 });
 

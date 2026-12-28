@@ -23,9 +23,14 @@ _NOT_BY_THE_RULE = {
     "video_readings": _HASH,
     "setting": _DECLARED,
     "work_hold": _DECLARED,
+    "audit_log_target": "A part of its entry: the first thing it was done to, the second.",
+    "audit_log_count": "A part of its entry: one number for each sort of thing.",
     "tool_permit": "A part of its place: one row for each audience and tool server.",
     "model_price": "The name a provider gave its model, from a day on.",
 }
+
+#: What names a thing that may be gone while the row stays, so that no foreign key can hold it.
+_OUTLIVES_IT = {("audit_log", "pass_id"), ("audit_log_target", "object_id")}
 
 #: A column with such a name says which one of Nora's own things a row belongs to.
 _NAMES_A_THING = re.compile(
@@ -58,7 +63,8 @@ def _chosen_keys(metadata: sa.MetaData) -> dict[str, list[str]]:
         key = list(table.primary_key.columns)
         chosen = name not in _NOT_BY_THE_RULE and not (key and all(map(_generated, key)))
         columns = [column.name for column in table.columns
-                   if _names_a_thing(column) and not _generated(column) and key != [column]]
+                   if _names_a_thing(column) and not _generated(column) and key != [column]
+                   and (name, column.name) not in _OUTLIVES_IT]
         if chosen or columns:
             found[name] = ["PRIMARY KEY"] * chosen + columns
     return found

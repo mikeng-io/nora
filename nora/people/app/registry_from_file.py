@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import replace
 
 from nora.domain.access_contract import RegisteredResource, ResourceKind
 from nora.domain.registry_rows import (
@@ -34,6 +35,24 @@ def rows_from_policy(policy: Policy, observed: Collection[ChannelObservation]) -
     """The rows that say what the file says, given the channels Nora last saw. Refuses what they
     cannot hold, every reason at once."""
     reasons: list[str] = []
+    rows = _rows(policy, observed, reasons)
+    if reasons:
+        raise RegistryRefusedError(*sorted(reasons))
+    return rows
+
+
+def rows_followed(policy: Policy, observed: Collection[ChannelObservation]) -> RegistryRows:
+    """The same without a refusal, for who only points at them: what cannot be held is left out."""
+    rows = _rows(policy, observed, [])
+    units = {space.key: space.unit_key for space in rows.spaces}
+    return replace(rows, rooms=frozenset(
+        room if room.space_key is None or units[room.space_key] == room.unit_key
+        else replace(room, space_key=None, is_voice=False) for room in rows.rooms))
+
+
+def _rows(
+    policy: Policy, observed: Collection[ChannelObservation], reasons: list[str],
+) -> RegistryRows:
     registry = policy.registry
     described = registry.described()
     reasons += [f"space {space.key}: its channels were never listed"
@@ -56,8 +75,6 @@ def rows_from_policy(policy: Policy, observed: Collection[ChannelObservation]) -
         for channel in _chosen(entry, entry.ignore, "ignore", observed, reasons):
             _kept_out(addresses, spaces[entry.guild], channel, seen, use="excluded")
         _chosen(entry, entry.ambient_channels, "ambient", observed, reasons)
-    if reasons:
-        raise RegistryRefusedError(*sorted(reasons))
     tools = {entry.guild: entry.tools for entry in entries}
     return RegistryRows(
         instance=INSTANCE.key,

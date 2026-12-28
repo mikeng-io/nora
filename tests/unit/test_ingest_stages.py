@@ -8,7 +8,7 @@ from __future__ import annotations
 from nora.access import IdentityAccess
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import EngageDecision
-from nora.ingest.stages import audit, gate, identity
+from nora.ingest.stages import gate, identity, record
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
@@ -45,7 +45,7 @@ async def test_audit_failure_drops_the_message_and_never_raises(monkeypatch):
     monkeypatch.setattr(store, "append", _boom)
     metrics = Metrics()
 
-    recorded = await audit.run(message=_msg(), audit=store, metrics=metrics)
+    recorded = await record.run(message=_msg(), record_store=store, metrics=metrics)
 
     assert recorded is None
     assert store.rows == []
@@ -60,7 +60,7 @@ async def test_audit_failure_counts_nora_errors_total_stage_ambient(monkeypatch)
     monkeypatch.setattr(store, "append", _boom)
     metrics = Metrics()
 
-    await audit.run(message=_msg(), audit=store, metrics=metrics)
+    await record.run(message=_msg(), record_store=store, metrics=metrics)
 
     assert metrics.get("nora_errors_total", stage="ambient") == 1
 
@@ -80,8 +80,8 @@ async def test_an_unmapped_sender_is_audited_with_no_person():
         persons=persons, policy=permissive_policy()))
     assert person is None
 
-    recorded = await audit.run(
-        message=msg, audit=store, metrics=metrics, person=person
+    recorded = await record.run(
+        message=msg, record_store=store, metrics=metrics, person=person
     )
     assert recorded == 1
     assert len(store.rows) == 1

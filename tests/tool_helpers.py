@@ -12,8 +12,8 @@ from nora.doctrine.loader import DoctrineStore
 from nora.domain.media import GifCandidate, MediaBlob, MediaObject
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import ImageResult, OutboundAttachment, SendResult
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import (

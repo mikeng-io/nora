@@ -166,7 +166,7 @@ async def test_a_chat_turn_knows_its_room_by_the_id_the_prompt_shows(monkeypatch
         async def invoke(self, *, guard, tag_message, **_kwargs):
             seen.update(guard=guard, prompt=str(tag_message))
 
-    pipeline, _metrics, _audit, background = _build_pipeline(runner=_Runner())
+    pipeline, _metrics, _record_store, background = _build_pipeline(runner=_Runner())
     assemble = pipeline._context.assemble
 
     async def with_presence(**kwargs):

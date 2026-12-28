@@ -103,7 +103,7 @@ class TranscriptInjection:
     def __init__(
         self,
         *,
-        audit: RecordStore,
+        record_store: RecordStore,
         persons: Persons,
         context_window: int,
         prompt_window: int | None = None,
@@ -135,7 +135,7 @@ class TranscriptInjection:
         # room's source events for the transcript window and heads for
         # resolving their poll labels and affected messages.
         self._observations = observations
-        self._audit = audit
+        self._record_store = record_store
         # The graph's one clock (`build_dependencies`' `clock`), so a harness
         # at a fixed instant ranks and dates the pre-fetch at that instant.
         # `None` is the wall clock.
@@ -306,7 +306,7 @@ class TranscriptInjection:
             )
         try:
             return tuple(await traced_read(
-                "record", "recent", self._audit.recent(
+                "record", "recent", self._record_store.recent(
                     conversation_id=msg.conversation_id,
                     limit=self._context_window, as_of_ms=as_of_ms,
                 ),
@@ -518,7 +518,7 @@ class TranscriptInjection:
                 return {}
             found, gone = await traced_read(
                 "record", "targets",
-                self._audit.by_ids(
+                self._record_store.by_ids(
                     platform=msg.platform, conversation_id=msg.conversation_id,
                     ids=tuple(sorted(wanted))[:_OBSERVATION_TARGET_MAX]))
             named = await self._access.name_transcript(

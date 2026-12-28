@@ -30,6 +30,7 @@ from nora.media.app.small_copies import MADE_A_TICK, STORE_IS_DOWN
 from nora.media.domain import small_copies as limits
 from nora.media.domain.small_copies import CannotBeMadeError, MadeCopy, MakingFailedError
 from nora.subject import sandbox_as_of
+from tests.hang_guard import ends
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, gallery_world, still
 from tests.infra.test_gallery_access import ENDS
 
@@ -127,7 +128,7 @@ def test_every_kind_of_png_keeps_its_brightness(mode: str, ink: Any, shown: Any)
 
 def _running(what: str) -> int:
     listed = subprocess.run(["ps", "-axo", "command"], check=True, capture_output=True, text=True)
-    return sum(what in line for line in listed.stdout.splitlines())
+    return [line.strip() for line in listed.stdout.splitlines()].count(what)
 
 
 def _decoders() -> int:
@@ -206,14 +207,16 @@ async def test_what_decodes_holds_no_setting_and_takes_what_it_started_with_it(
     script = tmp_path / "stands_in.py"
     script.write_text(
         "import json, os, subprocess, sys\n"
-        "subprocess.Popen(['sleep', '61.0625'], stdout=subprocess.DEVNULL)\n"
+        "subprocess.Popen(['sleep', '3600.0625'], stdout=subprocess.DEVNULL)\n"
         "print(json.dumps({'small': [1, 1], 'size': [1, 1], 'seconds': None}))\n"
         "print(sorted(os.environ))\n")
     monkeypatch.setattr(small_copy_maker, "_SCRIPT", str(script))
     monkeypatch.setenv("GENERATED_SETTING", "generated")
     made = await SmallCopyProcess().make(b"anything", video=True)
     assert b"PATH" in made.data and b"GENERATED_SETTING" not in made.data
-    assert _running("sleep 61.0625") == 0
+    with ends(60):
+        while _running("sleep 3600.0625"):  # noqa: ASYNC110 - a killed one is listed for a moment
+            await asyncio.sleep(0.01)
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux keeps a limit on memory")

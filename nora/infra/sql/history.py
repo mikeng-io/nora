@@ -315,10 +315,7 @@ NOT_RESTORED: dict[str, str] = {
     "presence_corridor_speed": (
         "retired writer (docs/design/cognition/loop.md): nothing writes it; table kept"
     ),
-    # 0151: a cache of «live and not permanently consumed», deleted on
-    # closed claims and retractions; `snapshot_at.seed` rebuilds it from the
-    # restored rows exactly as `view` would lazily seed it.
-    "stimulus_pending": "derived; snapshot_at.seed rebuilds it",
+    "stimulus_pending": "derived in the loop before the graph; nothing writes it",
     "source_health_stretch": "derived; snapshot_at folds it from the restored readings",
     # 0105_memory_index: a projection of the stores above, so a restore leaves
     # it empty and `memory_index_state` reads `never` until a rebuild.
@@ -351,6 +348,11 @@ NOT_RESTORED: dict[str, str] = {
     "credential_event": "who did what to a live credential; no turn reads it",
     "feature_change": "switches of the web app's own pages; no turn reads one",
     "room_name": "what the web app calls a room, read again from its platform; no turn reads it",
+    "audit_log": "what happened, kept as it was written and deleted by age; no turn reads it",
+    "audit_log_target": "a part of its entry in the audit log",
+    "audit_log_count": "a part of its entry in the audit log",
+    "audit_log_usage": "a part of its entry in the audit log",
+    "service_instance": "when each process ran; a sandbox runs as another",
     "model_call": "what calls of models took, for the panel and deleted by age; no turn reads it",
     "model_price": "what models cost, for the panel; no turn reads it",
     "room_hold": "live holds on rooms' speaking slots; no restore speaks",

@@ -157,6 +157,6 @@ class DirectNotices:
 def notice_sender(cfg: Any, deps: Any) -> LinkNotices:
     """The sender of link notices over a running Nora's own parts."""
     return link_notices(deps.managed_services, DirectNotices(
-        adapters=deps.registry.adapters, records=deps.audit,
+        adapters=deps.registry.adapters, records=deps.record_store,
         doctrine_store=deps.doctrine_store, canary=cfg.doctrine.canary, metrics=deps.metrics,
         slots=deps.slots), holder=deps.link_holder)

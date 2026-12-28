@@ -14,7 +14,6 @@ from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
 from nora.infra.blobs.cipher import InvalidTag
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_SEARCH,
@@ -34,6 +33,7 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES
 from nora.memory.adapters.graph_search import projected_graph_search_rows, rebuild_graph_search
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors

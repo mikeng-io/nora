@@ -48,10 +48,12 @@ from nora.memory import (
     ReadingRoom,
     Unfinished,
     act_pass,
+    note_pass_end,
     pass_shown,
     pass_social_act,
     record_pass_failure,
     record_pass_lost_tools,
+    record_pass_silence,
     seed_pass_shown,
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
@@ -434,12 +436,13 @@ class ProactiveFire:
                 )
                 if not assembled.intention_visible:
                     if assembled.witness_gone:  # A later item makes it due again.
-                        await self._acts.record_silence(authority, reason=WITNESS_GONE)
+                        await record_pass_silence(reason=WITNESS_GONE)
                         return
                     if assembled.status == "unavailable":
                         raise LookupError("Due intention or trigger could not be read")
                     log.info("Proactive occurrence held back: its room may not be shown it now")
                     ending.held = True
+                    note_pass_end("held")
                     return
                 seed_pass_shown(assembled.shown)
                 prompt = assembled.render()
@@ -457,11 +460,12 @@ class ProactiveFire:
                 elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
                         and (not handle.deliverer.attempted
                              or handle.deliverer.last_outcome == STOPPED)):
-                    await self._acts.record_silence(
-                        authority, reason=handle.deliverer.last_outcome or None,
-                    )
+                    await record_pass_silence(reason=handle.deliverer.last_outcome or None)
                     if not handle.deliverer.called:
                         agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+                else:
+                    note_pass_end((trace.outcome or "error") if not ok else
+                                  reason if reason in deliver.BUDGET_STOP_REASONS else "held")
             finally:
                 ending.held = ending.held or admission.held
                 ending.lost = await record_pass_lost_tools()

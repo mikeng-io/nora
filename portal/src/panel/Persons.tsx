@@ -51,6 +51,8 @@ export function Person({ who, member, unit, places, stands, children }: { who: W
   return (
     <>
       <div className="cp-top cp-soul"><Face of={member ?? null} /><div><Title>{member ? names([member]) : t("manage.anyone")}</Title><p className="soft">{!member ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : keeps ? t("manage.keeps", { unit: keeps }) : nameOf(unit)}</p></div></div>
+      {/* What follows has the headings that it has on the board, under this one. */}
+      <h2 className="sr">{t("manage.people")}</h2>
       {children}
     </>
   );

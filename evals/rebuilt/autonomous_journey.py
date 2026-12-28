@@ -486,7 +486,7 @@ async def _receipts(subject: Any) -> dict[str, Any]:
 
 
 async def read_messages(subject: Any) -> list[Any]:
-    """The delivery receipts she actually wrote: sent `is_nora` audit rows."""
+    """The delivery receipts she actually wrote: sent `is_nora` message rows."""
     engine = create_sql_engine(subject.database_url)
     try:
         return await sent_message_bodies(engine)

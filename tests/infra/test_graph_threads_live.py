@@ -12,12 +12,12 @@ from nora.agent.delivery_acts import DeliveryActs
 from nora.domain.api import ReadOutcome
 from nora.domain.models import ConversationTarget, NormalizedMessage
 from nora.domain.ports import SendResult
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import (
     ActEnvelope,

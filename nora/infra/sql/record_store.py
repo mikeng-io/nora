@@ -1,4 +1,4 @@
-"""Persist the message audit and read visible transcript windows. Keep pruning outside the
+"""Persist the record of messages and read visible transcript windows. Keep pruning outside the
 per-message path because scanning a conversation on every insert scales with its history.
 """
 
@@ -819,7 +819,7 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             return await hide_message_in(
                 conn, message_id, now_ms, exchanges=self._exchanges,
-                on_evidence_revoked=self._on_evidence_revoked, metrics=self._metrics)
+                on_evidence_revoked=self._on_evidence_revoked)
 
     async def aclose(self) -> None:
         await self._engine.dispose()

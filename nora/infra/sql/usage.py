@@ -161,9 +161,10 @@ class SqlUsage:
     async def add_calls(self, rows: Sequence[CallRow]) -> None:
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(MODEL_CALL), [
-                {**asdict(row.call), "unit_key": row.unit, "pass_id": row.pass_id,
-                 "occasion": row.occasion, "woken_by": row.woken_by,
-                 "trace_id": row.call.trace_id if row.unit is not None else None}
+                {name: value for name, value in asdict(row.call).items() if name != "span_id"} | {
+                    "unit_key": row.unit, "pass_id": row.pass_id, "occasion": row.occasion,
+                    "woken_by": row.woken_by,
+                    "trace_id": row.call.trace_id if row.unit is not None else None}
                 for row in rows])
 
     async def prune_all(self) -> int:

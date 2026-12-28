@@ -73,7 +73,7 @@ async def require_build_current(conn: AsyncConnection, build_id: int) -> None:
 
 async def backfill_aggregate_revocations(engine: AsyncEngine) -> None:
     async with engine.connect() as conn:
-        rows = await _rollup_inputs(conn, modern=True)
+        rows = await _rollup_inputs(conn)
         hidden = await _hidden_presence_keys(conn)
         rows += tuple((unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden)
     for unit, graph_id, native, at in rows:

@@ -17,7 +17,6 @@ from nora.domain.observations import (
     ReactionPayload,
     SourceScope,
 )
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
@@ -30,6 +29,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     MESSAGES,
     PLATFORM_OBJECT_STATE,

@@ -36,12 +36,14 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 
 _DRIVER = SimpleNamespace(task=None)
 _ROOM = ("signal", ROOM)
+#: A capture polls until its row is there. Only one that must find none gives up soon.
+_WAIT = 60
 
 
 async def test_released_proactive_claim_keeps_waiting(scenario):
     await seed_due(scenario, **{"pass": "origin"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, 1)
+    await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, _WAIT)
     claims = SqlProactiveClaims(scenario.engine)
     due, = await claims.due_intentions(DUE)
     first = await claims.claim(due, DUE)
@@ -66,7 +68,7 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
 async def test_open_intention_is_not_a_terminal_ending(scenario):
     await seed_due(scenario, **{"pass": "origin"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, 1)
+    await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, _WAIT)
     assert await graph.matches("intention", {"ref": "due", "state": "open"})
     with pytest.raises(EvidenceError, match="intention_ended did not settle") as fault:
         await graph.wait(_DRIVER, "intention_ended", "due", 0.15)
@@ -77,11 +79,11 @@ async def test_open_intention_is_not_a_terminal_ending(scenario):
 async def test_ambiguous_capture_errors_when_two_canonical_rows_share_a_cause(scenario):
     await scenario.claim("first", **{"pass": "cause"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("first", Cause(passes=("cause",)), {"fact": "claim"}, 1)
+    await graph.record("first", Cause(passes=("cause",)), {"fact": "claim"}, _WAIT)
     assert graph.ref("fact", "claim").id == "first"
     await scenario.claim("second", **{"pass": "cause"})
     with pytest.raises(EvidenceError, match="ambiguous graph capture"):
-        await graph.record("second", Cause(passes=("cause",)), {"ambiguous": "claim"}, 1)
+        await graph.record("second", Cause(passes=("cause",)), {"ambiguous": "claim"}, _WAIT)
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])
@@ -96,7 +98,7 @@ async def test_journey_capture_never_records_a_forgotten_graph_id(
             await scenario.claim(label, part="lesson" if kind == "lesson" else "fact",
                                  **{"pass": f"{label}-pass"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("before", Cause(passes=("affected-pass",)), {"before": kind}, 1)
+    await graph.record("before", Cause(passes=("affected-pass",)), {"before": kind}, _WAIT)
     assert graph.ref("before", kind).id == "affected"
     cut = await scenario.now()
     await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
@@ -104,7 +106,7 @@ async def test_journey_capture_never_records_a_forgotten_graph_id(
     )
 
     async def check():
-        await graph.record("control", Cause(passes=("control-pass",)), {"control": kind}, 1)
+        await graph.record("control", Cause(passes=("control-pass",)), {"control": kind}, _WAIT)
         assert graph.ref("control", kind).id == "control"
         with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
             await graph.record("after", Cause(passes=("affected-pass",)), {"after": kind}, 0.2)
@@ -133,7 +135,7 @@ async def test_journey_due_time_is_unavailable_after_forget(
     for label in ("affected", "control"):
         pass_id = f"{label}-pass"
         await seed_due(scenario, label, **{"pass": pass_id})
-        await graph.record(label, Cause(passes=(pass_id,)), {label: "intention"}, 1)
+        await graph.record(label, Cause(passes=(pass_id,)), {label: "intention"}, _WAIT)
         assert await graph.due_of(label) == DUE
     cut = await scenario.now()
     await SqlMemoryIntake(scenario.engine, _registration(), scenario.graph).forget(
@@ -183,10 +185,10 @@ async def test_lesson_check_requires_the_source_citation_and_the_later_pass_depe
             **{"pass": "later"}))
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
     origin = Cause(await _admitted(scenario, "correction"), ("reflection",))
-    await graph.record("correction", origin, {"lesson": "lesson"}, 1)
-    await graph.record("unrelated", Cause(await _admitted(scenario, "unrelated")), {}, 1)
-    await graph.record("question", Cause(passes=("later",)), {}, 1)
-    await graph.record("different", Cause(passes=("different-pass",)), {}, 1)
+    await graph.record("correction", origin, {"lesson": "lesson"}, _WAIT)
+    await graph.record("unrelated", Cause(await _admitted(scenario, "unrelated")), {}, _WAIT)
+    await graph.record("question", Cause(passes=("later",)), {}, _WAIT)
+    await graph.record("different", Cause(passes=("different-pass",)), {}, _WAIT)
     spec = {"ref": "lesson", "cites": "correction", "used_by": "question"}
     assert await graph.matches("lesson", spec)
     for key, value in (("cites", "unrelated"), ("used_by", "different")):
@@ -210,7 +212,7 @@ async def test_journey_lesson_does_not_score_revoked_evidence(
         await write_edge(scenario, lesson, correction, "cites")
         await write_edge(scenario, "decision", lesson, "rests_on")
         await graph.record(correction, Cause(await _admitted(scenario, correction), (pass_id,)),
-                           {lesson: "lesson"}, 1)
+                           {lesson: "lesson"}, _WAIT)
         specs[label] = {"ref": lesson, "cites": correction, "used_by": "question"}
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(EDGE).where(EDGE.c.type == "rests_on").values(
@@ -218,7 +220,7 @@ async def test_journey_lesson_does_not_score_revoked_evidence(
         affected_support = await conn.scalar(sa.select(EDGE.c.id).where(
             EDGE.c.unit == UNIT, EDGE.c.dst_id == "affected-lesson", EDGE.c.type == "rests_on",
         ))
-    await graph.record("question", Cause(passes=("later",)), {}, 1)
+    await graph.record("question", Cause(passes=("later",)), {}, _WAIT)
     assert await graph.matches("lesson", specs["affected"])
     assert await graph.matches("lesson", specs["control"])
     cut = await scenario.now()
@@ -258,11 +260,11 @@ async def test_journey_claim_does_not_score_revoked_evidence(
     for label in ("affected", "control"):
         cite, head = f"{label}-message", f"{label}-head"
         await scenario.claim(label, **{"pass": f"{label}-pass"})
-        await graph.record(label, Cause(passes=(f"{label}-pass",)), {label: "claim"}, 1)
+        await graph.record(label, Cause(passes=(f"{label}-pass",)), {label: "claim"}, _WAIT)
         await scenario.graph.revise(CLAIM, claim_values(head, replaces=label))
         await scenario.item(cite)
         await write_edge(scenario, head, cite, "cites")
-        await graph.record(cite, Cause(await _admitted(scenario, cite)), {}, 1)
+        await graph.record(cite, Cause(await _admitted(scenario, cite)), {}, _WAIT)
         specs[label] = {"ref": label, "current_cites": cite}
         assert await graph.matches("claim", specs[label])
 
@@ -301,7 +303,7 @@ async def test_journey_claim_does_not_score_revoked_evidence(
 async def test_rescheduled_means_a_superseded_trigger_with_an_open_replacement(scenario):
     await seed_due(scenario, "before", **{"pass": "original"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("request", Cause(passes=("original",)), {"due": "intention"}, 1)
+    await graph.record("request", Cause(passes=("original",)), {"due": "intention"}, _WAIT)
     spec = {"ref": "due", "state": "rescheduled"}
     assert not await graph.matches("intention", spec)
     await seed_due(scenario, "after", replaces="before")
@@ -325,7 +327,7 @@ async def test_new_words_for_a_running_series_are_no_new_schedule(
 ):
     world = await series(count=6)
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("request", Cause(passes=("request-0",)), {"due": "intention"}, 1)
+    await graph.record("request", Cause(passes=("request-0",)), {"due": "intention"}, _WAIT)
     await world.through(1, 3)
     world.now = day(4, 9)
     first = (await world.held())["trigger"]
@@ -338,7 +340,7 @@ async def test_new_words_for_a_running_series_are_no_new_schedule(
 async def test_reschedule_comparison_requires_both_visible_triggers(scenario, forgotten):
     await seed_due(scenario, "before", **{"pass": "original"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("request", Cause(passes=("original",)), {"due": "intention"}, 1)
+    await graph.record("request", Cause(passes=("original",)), {"due": "intention"}, _WAIT)
     await seed_due(scenario, "after", replaces="before",
                    trigger={"kind": "time", "at": AT.isoformat(), "zone": "UTC"})
     async with scenario.engine.begin() as conn:
@@ -360,10 +362,10 @@ async def test_intention_ending_requires_the_expected_ending_and_witness(scenari
     await scenario.item("witness")
     await scenario.item("other-witness")
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("request", Cause(passes=("origin",)), {"due": "intention"}, 1)
+    await graph.record("request", Cause(passes=("origin",)), {"due": "intention"}, _WAIT)
     for message in ("witness", "other-witness"):
         cause = Cause(await _admitted(scenario, message))
-        await graph.record(message, cause, {message: "message"}, 1)
+        await graph.record(message, cause, {message: "message"}, _WAIT)
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == "promised").values(
             state="ended", ending="achieved", ended_at=AT))
@@ -384,7 +386,7 @@ async def test_failed_act_check_rejects_an_intention_that_ended(scenario):
     assert await store.reserve(act)
     await store.observe(act, Outcome("failed"))
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
-    await graph.record("turn", Cause(passes=(context.pass_id,)), {"attempt": "act"}, 1)
+    await graph.record("turn", Cause(passes=(context.pass_id,)), {"attempt": "act"}, _WAIT)
     spec = {"ref": "attempt", "outcome": "failed"}
     assert await graph.matches("act", spec)
     assert not await graph.matches("act", {**spec, "outcome": "done"})
@@ -445,7 +447,7 @@ async def test_capture_binds_to_causing_item_and_owning_pass_and_errors_when_amb
 
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM,))
     cause_a = Cause(source_id=id_a, passes=("p1",), strict_bind=True)
-    await graph.record("win-a", cause_a, {"rem": "intention"}, 1)
+    await graph.record("win-a", cause_a, {"rem": "intention"}, _WAIT)
     assert graph.ref("rem", "intention").id == "intent-a"
 
     with pytest.raises(EvidenceError, match="graph capture found no canonical row"):
@@ -457,7 +459,7 @@ async def test_capture_binds_to_causing_item_and_owning_pass_and_errors_when_amb
     await seed_due(scenario, "intent-a2", **{"pass": "p1"})
     await write_edge(scenario, "intent-a2", "msg-a", "cites")
     with pytest.raises(EvidenceError, match="ambiguous graph capture"):
-        await graph.record("win-ambig", cause_a, {"dup": "intention"}, 1)
+        await graph.record("win-ambig", cause_a, {"dup": "intention"}, _WAIT)
 
 
 async def test_unit_scope_graph_checks_resolve_citations_across_rooms(scenario):
@@ -474,8 +476,8 @@ async def test_unit_scope_graph_checks_resolve_citations_across_rooms(scenario):
     id_b = await _message_source_id(scenario, "correction-b")
 
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM, rooms=(_ROOM, shared_b))
-    await graph.record("first", Cause(passes=("p1",)), {"fact": "claim"}, 1)
-    await graph.record("corr", Cause(source_id=id_b, passes=("p2",), strict_bind=True), {}, 1)
+    await graph.record("first", Cause(passes=("p1",)), {"fact": "claim"}, _WAIT)
+    await graph.record("corr", Cause(source_id=id_b, passes=("p2",), strict_bind=True), {}, _WAIT)
     assert await graph.matches("claim", {"ref": "fact", "current_cites": "corr"})
 
 
@@ -539,7 +541,7 @@ async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_a
         await _admitted(scenario, "msg-in"), passes=(batch_id,), strict_bind=True,
     )
     await graph.record(
-        "v1-wake", single_msg_cause, {"v1_act": "act", "v1_witness": "witness"}, 1,
+        "v1-wake", single_msg_cause, {"v1_act": "act", "v1_witness": "witness"}, _WAIT,
     )
     assert graph.ref("v1_act", "act").id
     assert graph.ref("v1_witness", "witness").id
@@ -547,7 +549,7 @@ async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_a
     # Proactive settlement (journeys_v2 delivery step) is single-intention and still captures both.
     pro_cause = Cause.from_receipt(None, Settled("delivered", {"pass": batch_id}))
     await graph.record(
-        "pro-delivery", pro_cause, {"delivery_act": "act", "delivery_witness": "witness"}, 1,
+        "pro-delivery", pro_cause, {"delivery_act": "act", "delivery_witness": "witness"}, _WAIT,
     )
     assert graph.ref("delivery_act", "act").id
     assert graph.ref("delivery_witness", "witness").id
@@ -585,7 +587,7 @@ async def test_intentions_set_check_handles_many_to_many_and_revisions(scenario)
     await write_edge(scenario, "rem-b1", "ask-b", "cites")
     await seed_due(scenario, "rem-b2", state="open", replaces="rem-b1", **{"pass": "w2"})
 
-    await graph.record("ask", Cause(await _admitted(scenario, "ask-a")), {}, 1)
+    await graph.record("ask", Cause(await _admitted(scenario, "ask-a")), {}, _WAIT)
     ended = {"intentions": {"cites": "ask", "states": ["ended"]}}
     for receipt in ({"wakes": [], "turns": 1}, {"wakes": [{}], "turns": 0}, {}):
         assert (await graph_check(graph, ended, "after", receipt)).verdict == "PASS"
@@ -712,7 +714,7 @@ async def test_window_claim_requires_one_current_account_across_both_rooms(scena
     anchor = ("discord", ROOM)
     graph = JourneyGraph(scenario.engine, UNIT, anchor, rooms=(anchor, ("signal", "relay")))
     cause = Cause(passes=("wake",), since=AT - timedelta(seconds=1), until=AT)
-    await graph.record("relay", cause, {}, 1)
+    await graph.record("relay", cause, {}, _WAIT)
     spec = {"cites_items": items}
     for claim, owner in (("past", "old"), ("account", "wake"), ("other", "wake")):
         await scenario.claim(claim, **{"pass": owner})
@@ -726,7 +728,7 @@ async def test_window_claim_requires_one_current_account_across_both_rooms(scena
         await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == "account").values(state="retired"))
     assert not await graph.matches("window_claim", spec, at="relay")
     narrow = JourneyGraph(scenario.engine, UNIT, anchor)
-    await narrow.record("relay", cause, {}, 1)
+    await narrow.record("relay", cause, {}, _WAIT)
     with pytest.raises(EvidenceError, match="not in scope"):
         await narrow.matches("window_claim", spec, at="relay")
 

@@ -76,7 +76,7 @@
   "comment_blocks": 6
  },
  "evals/recall.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "evals/situation.py": {
@@ -137,9 +137,9 @@
   }
  },
  "nora/app/fire.py": {
-  "file_lines": 914,
+  "file_lines": 912,
   "functions": {
-   "FirePath._invoke": 143,
+   "FirePath._invoke": 141,
    "FirePath._turn": 223
   }
  },
@@ -193,18 +193,12 @@
  },
  "nora/engagement/pipeline.py": {
   "functions": {
-   "EngagementPipeline._run_turn": 350
+   "EngagementPipeline._run_turn": 348
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
   "functions": {
    "XaiImageGenerator.generate": 138
-  }
- },
- "nora/infra/sql/audit.py": {
-  "file_lines": 946,
-  "functions": {
-   "reaction_states": 154
   }
  },
  "nora/infra/sql/graph_projection.py": {
@@ -233,8 +227,14 @@
    "SqlNoteStore.merge_into": 122
   }
  },
+ "nora/infra/sql/record_store.py": {
+  "file_lines": 946,
+  "functions": {
+   "reaction_states": 154
+  }
+ },
  "nora/infra/sql/schema.py": {
-  "file_lines": 4487
+  "file_lines": 4486
  },
  "nora/infra/sql/stimuli.py": {
   "functions": {
@@ -261,11 +261,6 @@
  "nora/platform/signal/parser.py": {
   "functions": {
    "parse_observations": 224
-  }
- },
- "nora/subject/evidence.py": {
-  "functions": {
-   "evidence_at": 138
   }
  },
  "nora/testing/fakes.py": {
@@ -394,7 +389,7 @@
   "internal_docstrings": 2
  },
  "tests/architecture/test_media_join_reaches_every_transcript.py": {
-  "comment_blocks": 12,
+  "comment_blocks": 10,
   "internal_docstrings": 1
  },
  "tests/architecture/test_migration_revision_fits_version_column.py": {
@@ -488,10 +483,6 @@
   "comment_blocks": 3,
   "internal_docstrings": 1
  },
- "tests/contract/test_audit_store_contract.py": {
-  "file_lines": 1112,
-  "internal_docstrings": 1
- },
  "tests/contract/test_blob_store_contract.py": {
   "comment_blocks": 2
  },
@@ -530,6 +521,10 @@
   "internal_docstrings": 1
  },
  "tests/contract/test_reaction_contract.py": {
+  "internal_docstrings": 1
+ },
+ "tests/contract/test_record_store_contract.py": {
+  "file_lines": 1112,
   "internal_docstrings": 1
  },
  "tests/contract/test_reminder_store_contract.py": {
@@ -578,9 +573,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 3
  },
- "tests/infra/test_audit_store.py": {
-  "internal_docstrings": 1
- },
  "tests/infra/test_engine.py": {
   "comment_blocks": 1
  },
@@ -594,6 +586,9 @@
   "file_lines": 962
  },
  "tests/infra/test_profile_store.py": {
+  "internal_docstrings": 1
+ },
+ "tests/infra/test_record_store.py": {
   "internal_docstrings": 1
  },
  "tests/infra/test_rollup_lineage.py": {
@@ -662,11 +657,8 @@
  "tests/integration/test_eval_official_entry_scoped.py": {
   "internal_docstrings": 1
  },
- "tests/integration/test_full_restore_recall.py": {
-  "internal_docstrings": 3
- },
  "tests/integration/test_latency.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
@@ -1051,7 +1043,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 976
+  "file_lines": 910
  },
  "tests/unit/test_eval_main_shared_db_guard.py": {
   "internal_docstrings": 1

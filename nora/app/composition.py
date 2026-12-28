@@ -56,10 +56,10 @@ from nora.app.composition_recognition import room_picture_names, with_member_lis
 from nora.app.composition_runtime import build_slots, tasks
 from nora.app.composition_social import expiry, inbox, poller, summons
 from nora.app.composition_stores import (
-    build_audit,
     build_decision_log,
     build_doctrine,
     build_otp,
+    build_record_store,
     identity,
     identity_backend,
     instructions,
@@ -106,8 +106,8 @@ from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.self_presence import PresenceReader
 from nora.infra.computer.probe import ComputerdProbe
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.work_nudges import nudges_of
@@ -141,7 +141,7 @@ log = logging.getLogger("nora.app.composition")
 class Dependencies:
     """Expose only wired dependencies so stages cannot reach into unrelated settings."""
 
-    audit: SqlRecordStore
+    record_store: SqlRecordStore
     persons: Persons
     access: IdentityAccess
     config_reload: ReloadFiles
@@ -154,6 +154,7 @@ class Dependencies:
     metrics: Metrics
     policy: EngagePolicy
     usage: Any
+    audit_log: Any
     documents: DocumentStore
     document_service: DocumentService
     # Every file she holds, by its content; None when media custody is off.
@@ -165,8 +166,7 @@ class Dependencies:
     #: The elected stream readers + work runner when any platform runs
     #: `mode = "bridge"`; `nora/__main__.py` spawns it like every other loop.
     bridge_runtime: BridgeRuntime | None
-    #: Managed-identity reconciler — None unless managed + collections declared.
-    onboarding: Any
+    onboarding: Any  # the managed-identity reconciler, None unless managed and declared
     #: Delivery of compute results, lost jobs and relays.
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
@@ -196,7 +196,7 @@ class Dependencies:
     revisions: SqlRevisionStore
 
     # `[speech.tts]`'s speaker, annotated with the
-    # port like `audit`/`memory` above. `None` unless `enabled` AND a provider
+    # port like `record_store`/`memory` above. `None` unless `enabled` AND a provider
     # AND its key are all present; callers must behave correctly with `None`.
     speaker: Speaker | None
     voice_hub: VoiceControllerHub | None
@@ -324,13 +324,13 @@ async def _compose_dependencies(
     if discord_control is not None:
         discord_control.attach_effects(memory_area.EffectRecorder(_memory_wire.act_envelope(engine)))
     registry: AdapterRegistry
-    _stores_audit = build_audit(
+    _stores_record_store = build_record_store(
         cfg=cfg, engine=engine, metrics=metrics, access=access,
         self_ids=lambda platform: registry.identity_for(platform).aliases
         if platform in registry.identities else frozenset(),
     )
-    audit = _stores_audit.audit
-    owner.own_audit(audit)
+    record_store = _stores_record_store.record_store
+    owner.own_record_store(record_store)
     mobility = _location_wire.stores(engine=engine).mobility
     _stores_runtime_stores = runtime_stores(
         engine, metrics, lambda work: background.spawn(work), keep_usage=clock is wall_clock)
@@ -376,7 +376,7 @@ async def _compose_dependencies(
     _documents_service = service(
         access=access, managed=_stores_managed.services,
         allowlist=allowlist,
-        audit=audit,
+        record_store=record_store,
         cfg=cfg,
         clock=clock,
         cognition_context_screen=cognition_context_screen,
@@ -396,7 +396,8 @@ async def _compose_dependencies(
     subagents_context = _subagents_subjects.subagents_context
     media_join = _media_wire.join(cfg, media_objects, metrics, names=room_picture_names(
         cfg, engine, access)).media_join
-    quote_window = _conversation_wire.quote(audit=audit, cfg=cfg, metrics=metrics).quote_window
+    quote_window = _conversation_wire.quote(
+        record_store=record_store, cfg=cfg, metrics=metrics).quote_window
     _stores_decision_log = build_decision_log(
         allowlist=allowlist, clock=clock, engine=engine, metrics=metrics
     )
@@ -467,7 +468,7 @@ async def _compose_dependencies(
     _pipelines_shared = build_shared(
         access=access, managed=_stores_managed.services,
         allowlist=allowlist,
-        audit=audit,
+        record_store=record_store,
         background=background,
         cfg=cfg,
         clock=clock,
@@ -541,15 +542,13 @@ async def _compose_dependencies(
     _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist, engine=engine)
     slots = _runtime_slots.slots
     _first = first_accounts(
-        cfg, _stores_managed.services, engine, adapters=registry.adapters, records=audit,
+        cfg, _stores_managed.services, engine, adapters=registry.adapters, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics, slots=slots)
     _pipelines_ingest = build_ingest(
-        _spawn=_spawn, access=access, allowlist=allowlist, audit=audit, blobs=blobs, cfg=cfg,
-        comprehension=comprehension, media_objects=media_objects, media_sources=media_sources,
-        metrics=metrics,
-        policy=policy,
-        sticker_reader=sticker_reader,
-        transcriber=transcriber, link_step=_first.step,
+        _spawn=_spawn, access=access, allowlist=allowlist, record_store=record_store, blobs=blobs,
+        cfg=cfg, comprehension=comprehension, media_objects=media_objects,
+        media_sources=media_sources, metrics=metrics, policy=policy,
+        sticker_reader=sticker_reader, transcriber=transcriber, link_step=_first.step,
     )
     ingest = _pipelines_ingest.ingest
     _media_search = _media_wire.search(cfg=cfg)
@@ -679,7 +678,7 @@ async def _compose_dependencies(
         access=access,
         acts=_memory_wire.act_envelope(engine),
         room_unit=engine.get_execution_options()["item_registration"].scope.room_unit,
-        audit=audit, nudges=nudges_of(engine),
+        record_store=record_store, nudges=nudges_of(engine),
         cfg=cfg,
         clock=clock,
         compute_backends=compute_backends,
@@ -702,7 +701,7 @@ async def _compose_dependencies(
     _computer_dispatch = _computer_wire.dispatch(
         access=access,
         allowlist=allowlist,
-        audit=audit,
+        record_store=record_store,
         compute_backends=compute_backends,
         computer_queue_runner=computer_queue_runner,
         computer_scope_for=computer_scope_for,
@@ -729,7 +728,7 @@ async def _compose_dependencies(
         access=access,
         allowlist=allowlist,
         assembler=assembler,
-        audit=audit,
+        record_store=record_store,
         background=background,
         cfg=cfg,
         clock=clock,
@@ -760,7 +759,7 @@ async def _compose_dependencies(
         access=access,
         graph=engagement_graph,
         allowlist=allowlist,
-        audit=audit,
+        record_store=record_store,
         background=background,
         cfg=cfg,
         clock=clock,
@@ -790,7 +789,7 @@ async def _compose_dependencies(
     fire_path = _fire_path.fire_path
     proactive_poller = build_proactive(
         _memory_wire, engine, cfg.heartbeat, clock, slots,
-        FireRoom(access, audit, persons_view, quote_window, presence_reader, allowlist,
+        FireRoom(access, record_store, persons_view, quote_window, presence_reader, allowlist,
                  registry.adapters, rosters, preview_source, documents_context),
         FireAgent(proactive_runner, tool_registry, doctrine_store, cfg.doctrine.canary,
                   cfg.doctrine.display_name, cfg.store.context_window, limits,
@@ -846,27 +845,27 @@ async def _compose_dependencies(
     _social_expiry = expiry(blobs=blobs, cfg=cfg, engine=engine, metrics=metrics)
     story_expiry = _social_expiry.story_expiry
     live_passes = build_live_passes(
-        cfg, engine=engine, access=access, policy=allowlist, assembler=assembler, records=audit,
-        graph=engagement_graph, registry=tool_registry, doctrine=doctrine_store, metrics=metrics)
+        cfg, engine=engine, access=access, policy=allowlist, assembler=assembler,
+        records=record_store, graph=engagement_graph, registry=tool_registry,
+        doctrine=doctrine_store, metrics=metrics)
     dispatcher = build_dispatcher(background=background, engagement=engagement, ingest=ingest,
                                   room_command=room_commands.is_command).dispatcher
     _bridge_runtime = await runtime(
-        access=access,
-        allowlist=allowlist,
-        cfg=cfg,
+        access=access, allowlist=allowlist, cfg=cfg,
         engagement=engagement, engine=engine,
         ingest=ingest, metrics=metrics,
         observation_store=observation_store,
         onboarding=onboarding_runner,
         persons=persons_view, loops=loops,
         registry=registry, slots=slots,
-        owner=owner, audit=audit, hold_files=_media_wire.portal_custody(engine, blobs=blobs),
+        owner=owner, record_store=record_store,
+        hold_files=_media_wire.portal_custody(engine, blobs=blobs),
         room_command=room_commands.is_command,
     )
     bridge_runtime = _bridge_runtime.bridge_runtime
     _dreamer_wiring = enabled(
         allowlist=allowlist,
-        audit=audit,
+        record_store=record_store,
         cfg=cfg,
         dreamer_instructions=dreamer_instructions,
         metrics=metrics,
@@ -885,7 +884,7 @@ async def _compose_dependencies(
     dreamer_runtime = _dreamer_wiring.dreamer_runtime
     wake_poller = build_wake(
         cfg, dreamer_runtime, dreamer_instructions, engine, access, lineage, allowlist,
-        graph_admission, graph_assembler, audit, presence_reader, documents_context,
+        graph_admission, graph_assembler, record_store, presence_reader, documents_context,
         document_service,
         cognition_context_screen, graph_reads, metrics, clock, rosters, registry, content_checks,
         media_join, review=_dreamer_wiring.review, reviser=_dreamer_wiring.reviser,
@@ -893,8 +892,9 @@ async def _compose_dependencies(
         positions=presence_store,
     )
     otp = build_otp(
-        audit=audit, cfg=cfg, doctrine_store=doctrine_store, engine=engine, metrics=metrics,
-        persons=persons_view, registry=registry, identity_services=_stores_managed.services,
+        record_store=record_store, cfg=cfg, doctrine_store=doctrine_store, engine=engine,
+        metrics=metrics, persons=persons_view, registry=registry,
+        identity_services=_stores_managed.services,
     )
     _computer_sweeper = _computer_wire.sweeper(
         cfg=cfg,
@@ -907,7 +907,7 @@ async def _compose_dependencies(
     computer_sweeper = _computer_sweeper.computer_sweeper
     return Dependencies(
         config_reload=reload_files, discord_control=discord_control,
-        audit=audit, persons=persons_view, access=access,
+        record_store=record_store, persons=persons_view, access=access,
         managed_services=_stores_managed.services, managed_session=_stores_managed.session,
         metrics=metrics,
         media_join=media_join,
@@ -966,13 +966,13 @@ async def _compose_dependencies(
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
         otp=otp, link_holder=_first.holder, slots=slots, job_results=_fire_compute_poller,
-        live_passes=live_passes, custody=_stores_backend.custody,
+        live_passes=live_passes, custody=_stores_backend.custody, owed_readings=comprehension,
         drafts=draft_sender(
-            cfg, relay=relay, access=access, registry=registry, records=audit,
+            cfg, relay=relay, access=access, registry=registry, records=record_store,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
-        oauth_keepalive=oauth_keepalive, social_poller=social_poller,
+        oauth_keepalive=oauth_keepalive, social_poller=social_poller, story_expiry=story_expiry,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry, owed_readings=comprehension, usage=_stores_runtime_stores.usage,
+        usage=_stores_runtime_stores.usage, audit_log=_stores_runtime_stores.audit_log,
         area_loops=area_loops(
             cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
             _stores_backend.custody),
