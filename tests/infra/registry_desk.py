@@ -9,9 +9,11 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from urllib.parse import unquote
+from uuid import UUID, uuid4
 
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.config_reload import LivePolicy
@@ -313,6 +315,15 @@ async def row_on(desk: Desk, place: ResourceAddress) -> Any:
     rows = await desk.record.read()
     every: tuple[Any, ...] = (*rows.units, *rows.spaces, *rows.rooms)
     return next(row for row in every if row.key == place.key)
+
+
+async def place_id(conn: AsyncConnection, room: ResourceAddress) -> UUID:
+    """The id its tables have for a room."""
+    platform, _, native_id = unquote(room.key).partition("/")
+    return (await conn.execute(
+        sa.text("SELECT room_id FROM platform_address WHERE is_main AND platform = :platform "
+                "AND native_id = :native_id"),
+        {"platform": platform, "native_id": native_id})).scalar_one()
 
 
 async def inside(desk: Desk, person: str, told: SaidInside, *, yes: bool = False) -> InsideAnswer:

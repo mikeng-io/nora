@@ -113,7 +113,8 @@ Figure.Told = function Told({ value, change, says, more, lacks = false, line }: 
 /** The numbers of a chart, which it is read as by whoever does not see it. `open`: anybody can have them shown. */
 function Numbers({ label, first, rows, series, say, open }: { label: string; first: string; rows: Row[]; series: Series[]; say: (n: number) => string; open: boolean }) {
   const table = (
-    <table aria-label={label}>
+    <table>
+      <caption className="sr">{label}</caption>
       <thead><tr><th scope="col">{first}</th>{series.map((s) => <th scope="col" key={s.id}>{s.name}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i}><th scope="row">{r.sofar ? r.long : r.label}</th>{series.map((s) => { const n = r[s.id]; return <td key={s.id}>{typeof n === "number" ? say(n) : p("use.unknown")}</td>; })}</tr>)}</tbody>
     </table>

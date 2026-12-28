@@ -55,7 +55,8 @@ def _back(url: str) -> None:
 def _held(engine: sa.Engine) -> dict[str, list[Any]]:
     with engine.connect() as conn:
         return {table: sorted(json.dumps(row, sort_keys=True) for row in conn.scalars(
-            sa.text(f"SELECT to_jsonb(t) FROM {table} t"))) for table in _TABLES}  # noqa: S608
+            # A later migration gives rows an id, and another one each time it runs.
+            sa.text(f"SELECT to_jsonb(t) - 'id' FROM {table} t"))) for table in _TABLES}  # noqa: S608
 
 
 @pytest.mark.parametrize(("sql", "said", "values"), [
@@ -111,8 +112,10 @@ def test_the_registrys_instance_takes_the_one_key_and_gives_it_back(
     keys = sa.text("SELECT kind, key FROM resource ORDER BY 1")
     standing = sa.text("SELECT row_key->>'key' FROM row_history WHERE table_name = 'resource' AND "
                        "superseded_at IS NULL AND op <> 'delete' AND row_key->>'kind' = 'instance'")
-    for move, key in ((run_migrations, "instance"), (_back, "default"),
-                      (run_migrations, "instance")):
+    def on(url: str) -> None:  # no further: a later migration makes the table anew
+        command.upgrade(alembic_config(url), "0231_instance")
+
+    for move, key in ((on, "instance"), (_back, "default"), (on, "instance")):
         move(clean_pg_url)
         with engine.connect() as conn:
             assert conn.execute(keys).tuples().all() == [("instance", key), ("unit", "home")]

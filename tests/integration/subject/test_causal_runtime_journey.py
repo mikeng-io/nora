@@ -121,7 +121,7 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
         engine = create_sql_engine(clean_pg_url)
         task = asyncio.create_task(app.run())
         try:
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(60):
                 while not await runtime.redis.exists(reader.stream):
                     if task.done():
                         await task

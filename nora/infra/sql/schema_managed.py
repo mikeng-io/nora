@@ -8,7 +8,7 @@ Postgres, not a read-back, is what makes concurrent discovery safe.
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 
-from nora.infra.sql.metadata import METADATA
+from nora.infra.sql.metadata import METADATA, generated_id
 
 MANAGED_PERSON = sa.Table(
     "managed_person", METADATA,
@@ -28,6 +28,9 @@ MANAGED_PERSON = sa.Table(
     # How often all of the person's client sign-ins were ended. An approval carries the count
     # it was given at, and only one that carries the present count is accepted.
     sa.Column("client_sign_ins_ended", sa.BigInteger, nullable=False, server_default="0"),
+    # What a table that is made from now on names the person by.
+    sa.Column("id", pg.UUID(as_uuid=True), nullable=False, server_default=generated_id()),
+    sa.UniqueConstraint("id", name="managed_person_id_key"),
     sa.CheckConstraint(
         "lifecycle IN ('active','suspended')",
         name="ck_managed_person_lifecycle"),
@@ -176,6 +179,9 @@ MANAGED_OPERATION = sa.Table(
     # The person who asked, NULL for a service or where nobody recorded it. No foreign key: the
     # operator at the host may be nobody Nora knows.
     sa.Column("actor", sa.Text, nullable=True),
+    # What a table that is made from now on names the operation by.
+    sa.Column("id", pg.UUID(as_uuid=True), nullable=False, server_default=generated_id()),
+    sa.UniqueConstraint("id", name="managed_operation_id_key"),
     sa.CheckConstraint(
         "state IN ('pending','incomplete','complete','blocked')",
         name="ck_managed_operation_state"),
@@ -201,6 +207,7 @@ ACCESS_STATEMENT = sa.Table(
     sa.Column("operation_id", sa.Text, nullable=False),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
+    sa.Column("id", pg.UUID(as_uuid=True), primary_key=True, server_default=generated_id()),
     sa.UniqueConstraint(
         "subject_id", "action", "resource_kind", "resource_key", "effect", "source",
         name="uq_access_statement",

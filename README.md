@@ -155,7 +155,8 @@ The repository is ahead of what an installation runs:
 
 Expect to bring a Linux host with Docker Compose, a model endpoint that speaks
 the OpenAI-compatible interface or Amazon Bedrock, and messaging accounts for
-her. PostgreSQL comes with Compose. Read the
+her. PostgreSQL comes with Compose; one of your own must be version 18 or newer.
+Read the
 [deployment guide](deploy/README.md) first, then fill in your own copies of:
 
 | example | says |

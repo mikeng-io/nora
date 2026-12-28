@@ -116,7 +116,7 @@ export function OfferCompare({ offer: id, options }: CardProps<"Compare">) {
           const mine = offer.mine === option;
           return {
             facts: [], ...hers, title: label,
-            act: <button type="button" className={hers?.best && !offer.mine ? "b pri" : "b"} disabled={over} aria-disabled={busy} aria-pressed={mine} aria-label={t(mine ? "offer.mine" : "offer.takeOne", { option: label })} onClick={() => void pick(option)}>{mine && <Check className="i" aria-hidden="true" />}{t(mine ? "offer.yours" : "offer.take")}</button>,
+            act: <button type="button" className={hers?.best && !offer.mine ? "b pri" : "b"} disabled={over} aria-disabled={busy} aria-pressed={mine} onClick={() => void pick(option)}>{mine && <Check className="i" aria-hidden="true" />}{t(mine ? "offer.yours" : "offer.take")}<span className="sr"> {label}</span></button>,
           };
         })}
       />

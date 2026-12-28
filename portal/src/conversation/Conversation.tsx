@@ -107,7 +107,7 @@ function Line() {
   const { day, when, about, refused, held, fresh, settled, ended, spoken, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
-      {day && <h3 className="dayline">{day}</h3>}
+      {day && <h2 className="dayline">{day}</h2>}
       <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : settled ? "" : "swap"}`}>
         <span className="sr" data-aui-quote-selectable="false">{t(hers ? "talk.byHer" : "talk.byYou")}</span>
         {about && <About about={about} />}

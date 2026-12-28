@@ -359,7 +359,7 @@ test("a key that was only not turned away is not said to work, and what nothing 
   await give("a-key-123");
   await sees(() => expect(said()).toBe("Anthropic didn't turn the key away. Whether it works shows once she uses it."));
   // The way there shows once the list was read again and nothing is being tried, which can be after the answer.
-  await sees(() => expect([main().querySelector(".cp-top .st")?.textContent, main().querySelector(".note:not([role]) a")?.getAttribute("href")]).toEqual(["Off, not used yet", "/panel/behaviour/llm.provider"]));
+  await sees(() => expect([main().querySelector(".cp-top .st")?.textContent, main().querySelector(".note:not([role]) a")?.getAttribute("href")]).toEqual(["Off, not used yet", "/panel/behaviour/model-provider"]));
 }, 15_000);
 
 test("one that her settings use without a key is a fault, and one that nothing uses is not", async () => {
