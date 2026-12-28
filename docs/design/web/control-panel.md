@@ -132,23 +132,30 @@ hand. Pages, addresses and what each holds are the same. What is not in sight st
   end. On the Overview how she is takes the place of the name.
 - **A list is rows.** What something is stands at the left, what it comes to at the right, and pressed anywhere the row
   opens. A switch in it is the one thing pressed by itself. A row that waits for the next start, or needs somebody, says so.
+  A table is such a list, each row with what it comes to, and opens to all its columns.
+- **What needs somebody is first, with why**, by itself and above the rest. What is as it should be says that in a word.
+- **A list is narrowed from below.** One button says by how many it is narrowed, and holds all it can be narrowed and put in order by.
 - **One thing opens from below**, over the page and at the thumb: a setting, or what a figure is made of. The way back closes it,
   and the page is where it was. What has a page of its own, such as a connection, a room or a person, opens that.
-- **A setting is changed there.** It shows what it does, all that can be chosen, who set it and, quietly, the way back to the
-  default. A choice, and a switch pressed in its row as well, is asked about there and counts once it is saved. While it is on
-  its way it stays open, since the answer is told there.
+- **A setting is changed there**, one of Nora's and one of a room alike. It shows what it does, all that can be chosen, who set it
+  and, quietly, the way back to the default. A choice, and a switch pressed in its row as well, is asked about there and counts once
+  it is saved. While it is on its way it stays open, since the answer is told there.
+- **So is what somebody may.** Each place is a row that says in words what holds there and from where. It opens to the choices written
+  out, each with what it means, for a mark alone tells nobody that.
 - **What is folded is not read** until somebody unfolds it. Its line says what it comes to, or that it cannot be read.
 
 | page | first | one tap deeper |
 |---|---|---|
 | **Overview** | how she is, what needs somebody, and three figures: how much she answered, how fast, at what cost | what a figure is made of; each card, folded to one line |
-| **People** | everyone, with where they are. With a room chosen it is turned round: who was given what there and from where, and apart from them who has nothing there | one person: what they may, place by place, and changing it |
-| **Groups and rooms** | the rooms, with what she does in each | how one is set, and adding one |
+| **People** | everyone, with where they are. With a room chosen it is turned round: who was given what there and from where, and apart from them who has nothing there | one person: what holds for them in each place, what they look after, and changing it |
+| **Groups and rooms** | the rooms, each server with its own below it, and what she does in each | how one is set, who is there, and adding one |
 | **Connections** | those that need somebody, then the rest, with how each stands | its account, since when, and connecting |
 | **Behaviour** | every setting with its value | what it does, who set it, and changing it |
 | **Activity** | the days, newest first, and what failed by itself | the other filters, and one pass |
 | **Usage** | the month and what it came to | each day, model, job and group, and the prices |
-| **Health** | what does not work | each part, with the days before |
+| **Health** | what does not work, with why, then the rest | the days before of each |
+| **This instance** | who looks after all of her, and which version runs since when | what somebody looks after |
+| **Set up** | the steps, with the one that is next opened in its place | what each of the others is for |
 
 ## What it never shows
 
