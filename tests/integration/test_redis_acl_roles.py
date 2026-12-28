@@ -193,6 +193,25 @@ async def test_consumer_claim_ack_inspect_and_denied_write(acl_redis):
     assert denied == ["DENIED", "DENIED"]
 
 
+async def test_only_the_consumer_clears_the_arrivals_of_an_erased_unit(acl_redis):
+    from nora.platform.bridge.queue import StreamProducer, forget_rooms, held_of_rooms
+
+    stream, room = "nq:in:signal:acl4", ["signal:room-4"]
+
+    async def seed(client):
+        await StreamProducer(client, stream).enqueue(
+            _env("v1:eee", account="acl4", conv="room-4", source="src-4"))
+
+    async def clear(client):
+        return await forget_rooms(client, [stream], room), await held_of_rooms(
+            client, [stream], room)
+
+    await _probe(acl_redis["nq-producer"], seed)
+    with pytest.raises(aioredis.ResponseError, match=r"(?i)permission"):
+        await _probe(acl_redis["nq-inspector"], clear)
+    assert await _probe(acl_redis["nq-consumer"], clear) == (1, 0)
+
+
 async def test_inspector_read_only(acl_redis):
     async def seed(client):
         from nora.platform.bridge.queue import StreamProducer

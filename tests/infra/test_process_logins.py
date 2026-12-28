@@ -29,7 +29,7 @@ from tests.process_logins import own_logins
 ROWS = ("SELECT", "INSERT", "UPDATE", "DELETE")
 WITHHELD = tuple(table.name for table in (
     CONNECTION, CREDENTIAL, CREDENTIAL_EVENT, HOST_CONNECTION))
-READ_ONLY = ("row_history", "alembic_version")
+READ_ONLY = ("row_history", "alembic_version", "unit_erasure")
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_a_process_works_with_every_row_but_the_history_and_the_custody(process,
     narrow = {table: rights.pop(table) for table in (*WITHHELD, *READ_ONLY, "managed_operation")}
     assert len(rights) > 50
     assert {table for table, held in rights.items() if held != set(ROWS)} == set()
-    assert [narrow[table] for table in READ_ONLY] == [{"SELECT"}, {"SELECT"}]
+    assert [narrow[table] for table in READ_ONLY] == [{"SELECT"}] * 3
     assert narrow["managed_operation"] == (
         {"SELECT", "INSERT", "UPDATE"} if process in ("main", "door") else {"SELECT"})
     of_custody = {

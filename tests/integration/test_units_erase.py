@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 
 from nora.app import units_cli
+from nora.app.bridge_reader import stream_name
 from nora.app.units_cli import run_erase
 from nora.config import load
 from nora.infra.sql.engine import create_sql_engine
@@ -56,9 +57,10 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
     blobs = await units_cli._blobs(cfg)
     for words in ("picture-going", "picture-next", BOTH, PAPER):
         assert await blobs.put(data=words.encode()) == sha(words)
+    stream = stream_name("signal", cfg.platforms.signal.account_key)
     for unit in (GOING, NEXT):
         for _ in range(3):
-            await redis_client.xadd("nq:in:signal:one", {"e": json.dumps(
+            await redis_client.xadd(stream, {"e": json.dumps(
                 {"platform": "signal", "conversation_id": unit.chat, "text": unit.words})})
 
     async def run(*, yes: bool = True, typed: str = "going", unit: str = "going") -> int:
@@ -69,7 +71,7 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
         async with engine.connect() as conn:
             return int(await conn.scalar(sa.text(f"SELECT count(*) FROM {table}")))  # noqa: S608
 
-    run.blobs, run.count, run.engine, run.cfg = blobs, count, engine, cfg
+    run.blobs, run.count, run.engine, run.cfg, run.stream = blobs, count, engine, cfg, stream
     yield run
     await engine.dispose()
 
@@ -83,7 +85,7 @@ async def test_it_counts_before_it_erases_and_asks_for_the_key(world, redis_clie
     assert "words-of" not in told and "chat-going" not in told
     assert await world(typed="next") == 1
     assert await world.count("messages") == 3
-    assert await redis_client.xlen("nq:in:signal:one") == 6
+    assert await redis_client.xlen(world.stream) == 6
 
 
 async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
@@ -93,7 +95,7 @@ async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
     held = {words: await world.blobs.get(key=sha(words)) is not None
             for words in ("picture-going", "picture-next", BOTH, PAPER)}
     assert held == {"picture-going": False, "picture-next": True, BOTH: True, PAPER: True}
-    entries = await redis_client.xrange("nq:in:signal:one")
+    entries = await redis_client.xrange(world.stream)
     left = [json.loads(fields[b"e"]) for _, fields in entries]
     assert {one["conversation_id"] for one in left} == {"chat-next"} and len(left) == 3
     assert await world.count("media_objects") == 1, "nobody's own"
@@ -173,7 +175,7 @@ async def test_a_step_that_the_database_stops_is_said_and_the_next_run_goes_on(
 
 
 async def test_a_bridge_that_sends_its_journal_again_brings_nothing_back(redis_client) -> None:
-    stream = "nq:in:signal:one"
+    stream = "nq:in:signal:default"
 
     def arrived(chat: str) -> Envelope:
         key = canonical_source_key("signal", "one", chat, "message", "1")
@@ -194,9 +196,9 @@ async def test_a_bridge_that_sends_its_journal_again_brings_nothing_back(redis_c
     await ensure_group(redis_client, stream)
     await redis_client.xreadgroup(CONSUMER_GROUP, "nora", {stream: ">"}, count=300)
 
-    assert await held_of_rooms(redis_client, ["signal:chat-going"]) == 601
-    assert await forget_rooms(redis_client, ["signal:chat-going"]) == 601
+    assert await held_of_rooms(redis_client, [stream], ["signal:chat-going"]) == 601
+    assert await forget_rooms(redis_client, [stream], ["signal:chat-going"]) == 601
     await bridge.enqueue(arrived("chat-going"))
 
-    assert await held_of_rooms(redis_client, ["signal:chat-going"]) == 0
+    assert await held_of_rooms(redis_client, [stream], ["signal:chat-going"]) == 0
     assert await redis_client.xlen(stream) == 2

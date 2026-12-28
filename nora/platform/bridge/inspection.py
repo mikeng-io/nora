@@ -31,6 +31,7 @@ _BACKLOG_GAUGES = (
     "nora_bridge_deferred_work_entries", "nora_bridge_retained_work_entries",
     "nora_bridge_retained_actions",
 )
+_STREAM_PREFIX = "nq:in:"
 
 #: `bridge_work` states that mean unfinished obligations (deferred depth) vs
 #: terminal-but-retained evidence (failure retention). Terminal states

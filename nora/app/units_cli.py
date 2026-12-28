@@ -6,15 +6,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import tomllib
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 import redis.asyncio as aioredis
 from redis.exceptions import RedisError
 from sqlalchemy.exc import DBAPIError
 
+from nora.app.bridge_reader import stream_name
 from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.startup import StartupError
 from nora.config import Config
@@ -94,19 +95,19 @@ async def run_erase(
             return 1
         finally:
             if queue is not None:
-                await queue.aclose()
+                await queue.client.aclose()
     finally:
         await engine.dispose()
 
 
 async def _erase(
     erasure: SqlUnitErasure, erasing: Erasing, blobs: BlobStore | None,
-    queue: aioredis.Redis | None,
+    queue: _Queue | None,
 ) -> int:
     erasing = await erasure.begin(erasing)
     # What waits there would be written as new rows.
     if queue is not None:
-        print(f"queue: {await forget_rooms(queue, erasing.rooms)} arrivals")
+        print(f"queue: {await queue.forget(erasing.rooms)} arrivals")
     await erasure.quicken()
     gone: dict[str, int] = {}
 
@@ -119,7 +120,7 @@ async def _erase(
     await erasure.drop_made(erasing.hashes, erasing)
     kept = await _delete_bytes(erasure, erasing, blobs)
     left = await erasure.count(erasing)
-    waiting = 0 if queue is None else await held_of_rooms(queue, erasing.rooms)
+    waiting = 0 if queue is None else await queue.held(erasing.rooms)
     if left or not settled or waiting or kept:
         for table, (rows, versions) in left.items():
             print(f"still there: {table}: {rows} rows, {versions} earlier versions")
@@ -150,7 +151,7 @@ async def _delete_bytes(
 
 async def _tell(
     erasure: SqlUnitErasure, erasing: Erasing, blobs: BlobStore | None,
-    queue: aioredis.Redis | None,
+    queue: _Queue | None,
 ) -> bool:
     """Say what is held and what stays; False when there is nothing to erase."""
     held = await erasure.count(erasing)
@@ -168,7 +169,7 @@ async def _tell(
     print(f"files: {own} of its own, at least {size} bytes{where}; "
           f"{shared} that others have too, which stay")
     if queue is not None:
-        print(f"queue: {await held_of_rooms(queue, erasing.rooms)} arrivals of its rooms")
+        print(f"queue: {await queue.held(erasing.rooms)} arrivals of its rooms")
     if erasing.shared:
         print(f"rooms that another unit has rows of too: {len(erasing.shared)}; there only what "
               "says this unit goes")
@@ -241,7 +242,23 @@ async def _blobs(cfg: Config) -> BlobStore | None:
     return RustfsBlobStore(s3_client=s3, bucket=rustfs.bucket, cipher=cipher)
 
 
-def _queue(cfg: Config) -> Any:
-    """Where bridges leave what arrives, None where they hand it to Nora itself."""
+@dataclass(frozen=True, slots=True)
+class _Queue:
+    """Where bridges leave what arrives: the client, and a stream for each platform."""
+
+    client: aioredis.Redis
+    streams: tuple[str, ...]
+
+    async def held(self, rooms: Collection[str]) -> int:
+        return await held_of_rooms(self.client, self.streams, rooms)
+
+    async def forget(self, rooms: Collection[str]) -> int:
+        return await forget_rooms(self.client, self.streams, rooms)
+
+
+def _queue(cfg: Config) -> _Queue | None:
+    """None where bridges hand what arrives to Nora itself."""
     url = cfg.credentials.get(cfg.bridges.redis_url_env, "")
-    return aioredis.from_url(url) if url else None
+    return _Queue(aioredis.from_url(url), tuple(
+        stream_name(platform, getattr(cfg.platforms, platform).account_key)
+        for platform in type(cfg.platforms).model_fields)) if url else None
