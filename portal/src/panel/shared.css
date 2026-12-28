@@ -29,18 +29,6 @@
 /* what is worth going to, beside what is said */
 .cp-raw { overflow-wrap: anywhere; }
 
-/* a table, and on a narrow page a block for each of its rows */
-/* What a number leaves out stands below it, so that the column stays narrow. */
-.cp-sheet td .small { display: block; }
-.cp-sheet [data-slot=table] { font-variant-numeric: tabular-nums; }
-/* A name breaks before a column is cut off, and nothing of the last one stands out over the edge. */
-.cp-sheet :is([data-slot=table-head], .cp-by) { white-space: normal; } .cp-sheet .cp-by { text-align: inherit; } .cp-sheet [data-slot=table-head]:last-child > .cp-by { margin-right: 0; padding-right: 0; }
-.cp-sheet [data-slot=table-header] [data-slot=table-head] { height: 34px; font-size: 13px; font-weight: 500; color: var(--soft); }
-.cp-sheet [data-slot] > [data-slot]:first-child { padding-left: 0; } .cp-sheet [data-slot] > [data-slot]:last-child { padding-right: 0; }
-.cp-sheet [data-slot=table-body] :is([data-slot=table-head], [data-slot=table-cell]) { height: 44px; font-weight: 400; }
-.cp-sheet [data-slot=table-body] [data-slot=table-head] { padding-block: 6px; font-weight: 550; }
-.cp-sheet [data-slot][data-number] { text-align: right; }
-
 /* overview: how she is, and what needs somebody */
 
 /* the cards, on twelve columns, each as high as what is in it */
@@ -144,11 +132,6 @@
   .cp-figures { grid-template-columns: minmax(0, 1fr); } .cp-figures > section { padding: 0 0 14px; border: 0; border-bottom: 1px solid var(--p6); }
 }
 @container (max-width: 620px) {
-  .cp-sheet :is([data-slot=table], [data-slot=table-body]) { display: block; } .cp-sheet [data-slot=table-header] { display: none; }
-  .cp-sheet [data-slot=table-body] [data-slot=table-row] { display: grid; gap: 4px; padding: 12px 0; }
-  .cp-sheet [data-slot=table-body] :is([data-slot=table-head], [data-slot=table-cell]) { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; height: auto; padding: 0; white-space: normal; }
-  .cp-sheet [data-slot=table-body] [data-slot=table-head] { padding-bottom: 2px; }
-  .cp-sheet [data-slot=table-cell]:empty { display: none; } .cp-sheet [data-name]::before { content: attr(data-name); font-size: 13px; color: var(--soft); }
   .cp-sets form { grid-template-columns: minmax(0, 1fr); } .cp-holds { justify-items: start; max-width: none; text-align: left; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
   /* What a finger presses stands on the left, and what is only told may pass under the round button in the corner. */
   .cp-holds > :first-child, .cp-holds > [data-slot=button] { order: -1; }
@@ -228,7 +211,7 @@
   .cp-acts > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; min-height: 60px; padding: 12px 14px; } .cp-acts > li:last-child { border-bottom: 0; } .cp-acts > li > div { display: contents; } .cp-acts > li > div > .small { grid-column: 1 / -1; grid-row: 2; } .blk:has(> .cp-acts) { margin-bottom: 22px; }
   .cp-one-way { gap: 8px; } .cp .blk { margin-top: 24px; } .cp .there .names { margin-inline: 14px; } .cp > p > .cp-go { min-height: 44px; } .cp :is(.blk, .there, .cp-one-way > *) h2, .cp-halves h2 { margin: 0 14px 6px; font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
   .cp-give { padding: 16px; border-radius: 18px; } .cp-give, .cp-one-way .cp-give { margin-bottom: 14px; } .cp-give > div:last-child { width: 100%; } .cp :is(.cp-give > div:last-child, .cp-ask > div, .cp-begins, .cp-doing > div:not(.cp-another)) > [data-slot=button] { flex: 1 1 100%; width: 100%; height: 48px; font-size: 16px; } .cp .cp-give.cp-give h2 { margin: 0; font: 600 18px/1.3 var(--display); color: var(--ink); } .cp-give .cp-asks, .cp-new > .cp-asks, .cp-secret { width: 100%; } .cp-give :is(input, [data-slot=select-trigger]), .cp-new > .cp-asks > [data-slot=select-trigger] { width: 100%; max-width: none; height: 48px; font-size: 16px; }
-  .cp-one-way > div > .cp-sheet, .cp-prices > [role=radiogroup] { padding: 0 14px; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); } .cp-one-way > div > .cp-sheet [data-slot=table-row]:last-child { border-bottom: 0; }
+  .cp-prices > [role=radiogroup] { padding: 0 14px; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); }
   /* A table is a list in the card that was unfolded, from edge to edge of it. */
   .cp-fold .cp-lines { margin: 0 -14px; border: 0; border-top: 1px solid var(--p6); border-radius: 0; background: none; }
   .cp > .top + .blk { margin-top: 0; }
