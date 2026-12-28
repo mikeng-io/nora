@@ -126,6 +126,15 @@ test("what rows have in common heads them, while they stand as they came", async
   expect(heads()).toEqual([]);
 });
 
+test.each([false, true])("a row may belong to no group, and a page that begins inside one begins with its heading again (on a phone: %s)", async (phone) => {
+  const heads = () => [...box.querySelectorAll(phone ? ".cp-part h2" : "th[scope=rowgroup]")].map((h) => h.textContent);
+  const group = (r: Row) => (r.size! < 10 ? null : { id: "big", name: "Big ones" });
+  await shows({ rows: many, group }, { phone });
+  expect(heads()).toEqual(["Big ones"]);
+  await shows({ rows: many, group }, { phone, search: { page: "2" } });
+  expect([heads(), box.querySelector(phone ? ".cp-entry [data-slot=item-title]" : "tbody th[scope=row]")!.textContent]).toEqual([["Big ones"], "File 26"]);
+});
+
 test("what narrows it stands above it with one way to clear it, and how many are left is said", async () => {
   let cleared = 0;
   const filters = { controls: <button type="button">Kind</button>, chosen: 1, onClear: () => { cleared++; } };

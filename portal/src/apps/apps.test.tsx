@@ -30,7 +30,7 @@ afterEach(async () => {
 async function open(apps: object[] | null) {
   names(apps);
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  await act(async () => void (await router.navigate({ to: "/status" })));
+  await act(async () => void (await router.navigate({ to: "/health" })));
 }
 const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 10_000 });
 const menu = () => [...box.querySelectorAll(".rail a.nav")].map((a) => a.textContent);
@@ -60,7 +60,7 @@ test("«Go to» finds an app by its name and opens it beside the portal", async 
   await find("Lantern");
   await act(async () => [...box.querySelectorAll<HTMLElement>("#jump-list li")].find((li) => li.textContent!.startsWith("Lantern Hall"))!.click());
   expect(opened.mock.calls).toEqual([[GAME.url, "_blank", "noopener"]]);
-  expect(router.state.location.pathname).toBe("/status");
+  expect(router.state.location.pathname).toBe("/health");
 });
 
 test.each([["names none", []], ["cannot be asked", null]])("where the installation %s, nothing leads to an app", async (_, apps) => {

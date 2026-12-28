@@ -12,7 +12,6 @@ import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, clock, dayHeading, hourMinute, onDay } from "../time";
 import { addressOfEntry } from "./AuditLog";
-import { addressOfWay } from "./Connections";
 import type { PageName } from "./names";
 import { onIt, whoseChanges } from "./pages";
 import { Cost, counted, Facts, few, Head, jobName, took } from "./parts";
@@ -22,6 +21,7 @@ import { addressOfSetting } from "./Setting";
 import { ChangeLine, changedIn, headOf, isRates, known, lookedIn, looksOf, moreOf, Result, SENT, Shown, sortOf, useFromTo, useSetting, wasNew, wayOut, whoOf } from "./told";
 import { spentOn } from "./used";
 import { WayBack } from "./WayBack";
+import { addressOfWay } from "./wayAddress";
 import { p, pn, type Word } from "./words";
 
 /** The day and the minute, however long ago it is. */

@@ -47,7 +47,7 @@ has as well. So neither can do what the other cannot.
 | **Behaviour** | which models she uses, what she may do and when she speaks unasked | manage settings |
 | **Audit log** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
 | **Usage** | what it took, by model, job, group and day | manage settings |
-| **Health** | [Status](status.md), as whoever may manage sees it | any management action |
+| **Health** | whether each part of her works: the [page that everybody has](status.md), as whoever may manage sees it | any management action |
 | **This instance** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
 | **Set up** | the [first steps](../system/connections.md#set-up-from-nothing), until each is done or put aside | whoever may do the step |
 

@@ -3,9 +3,17 @@ import { moved } from "./moved";
 
 test("an address of the portal before this one leads to where the thing is now, with or without a language in front", () => {
   const now = {
-    "/today": "/", "/map?person=a": "/circle", "/people": "/circle", "/memory": "/you", "/nora/memory": "/you", "/account": "/you", "/account/link-requests/a": "/you",
-    "/artifacts": "/documents?tab=files", "/downloads/": "/documents?tab=files", "/nora/abilities?q=a": "/nora", "/login?next=%2Fzh-Hant%2Fmap": "/sign-in?next=%2Fzh-Hant%2Fmap",
-    "/documents/a1/history": "/documents/a1", "/documents/a1/revisions/3": "/documents/a1?version=3",
+    "/today": "/", "/map?person=a": "/circle?person=a", "/people": "/circle", "/memory": "/you", "/nora/memory": "/you", "/account": "/you", "/account/link-requests/a": "/you",
+    "/artifacts": "/documents?tab=files", "/downloads/": "/documents?tab=files", "/nora/abilities?q=a": "/nora?q=a", "/login?next=%2Fzh-Hant%2Fmap": "/sign-in?next=%2Fzh-Hant%2Fmap",
+    "/status": "/health", "/status/": "/health", "/documents/a1/history": "/documents/a1", "/documents/a1/revisions/3": "/documents/a1?version=3",
+  };
+  for (const [old, to] of Object.entries(now)) for (const before of ["", "/en", "/zh-Hant"]) expect([before + old, moved(before + old)]).toEqual([before + old, to]);
+});
+
+test("what an old address asked for goes along, but for what the new one says itself", () => {
+  const now = {
+    "/status?talk": "/health?talk=", "/status?over=platform.signal&talk=1#days": "/health?over=platform.signal&talk=1#days", "/today?talk&who=person-theo": "/?talk=&who=person-theo", "/account?view=control": "/you?view=control",
+    "/artifacts?tab=archived&room=room-1": "/documents?tab=files&room=room-1", "/documents/a1/revisions/3?version=9&slide=2": "/documents/a1?version=3&slide=2", "/manage?view=rooms&talk": "/panel/rooms?talk=", "/manage?who=person-theo": "/panel/people?who=person-theo",
   };
   for (const [old, to] of Object.entries(now)) for (const before of ["", "/en", "/zh-Hant"]) expect([before + old, moved(before + old)]).toEqual([before + old, to]);
 });

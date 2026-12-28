@@ -8,12 +8,12 @@ import { forgetSecret } from "./gate/returned";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { choosingOf, useGallery } from "./pictures/data";
-import { PAGES, VIEWS } from "./panel/names";
+import { PAGES, priceName, VIEWS } from "./panel/names";
 import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { toCircle, toDocument, toDocuments, toFile, toMusic, toNora, toPanel, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
+import { toCircle, toDocument, toDocuments, toFile, toHealth, toMusic, toNora, toPanel, toPerson, toRoom, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
@@ -227,34 +227,39 @@ const settings = createRoute({ getParentRoute: () => frame, path: "/settings", s
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 /** The control panel: its first page, and each other one below that. */
 const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
-/** An address that is another one now leads there, for good. */
-const leadOn = ({ location }: { location: { href: string } }) => { const href = moved(location.href); if (href) throw redirect({ href, replace: true }); };
 /** What of a page is shown stands in its address as words, whatever they look like. */
 const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(VIEWS.map((k) => [k, s[k] === undefined || s[k] === "" || typeof s[k] === "object" ? undefined : k === "page" ? Number(s[k]) || undefined : String(s[k])])) } as const;
 const panel = createRoute({ ...ofPanel, ...viewed, path: "/panel", component: () => <PanelPage page="overview" /> });
-const PageOfPanel = ({ page, item }: { page: string; item?: string }) => <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} item={item} />;
+// A price has an address of its own, and is a page of Usage.
+const PageOfPanel = ({ page, item }: { page: string; item?: string }) => { const at = page === "prices" ? "usage" : page; return <PanelPage key={at} page={PAGES.find((p) => p === at && p !== "overview")} item={item} />; };
 /** One component for a page and for one thing of it, so that the page stays as it was where the thing opens in it, as a person does on the board. */
 function OfPanel() {
   const { page, item } = useParams({ strict: false }) as { page: string; item?: string };
   return <PageOfPanel page={page} {...(item !== undefined && { item })} />;
 }
-const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", beforeLoad: leadOn, component: OfPanel });
+/** An address that a page of the panel had before leads on. */
+const movedOn = ({ location }: { location: { href: string } }) => {
+  const href = moved(location.href);
+  if (href) throw redirect({ href, replace: true });
+};
+const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", beforeLoad: (to) => { movedOn(to); /* The prices stand on Usage, and have no page of their own. */ if (to.params.page === "prices") throw redirect({ to: "/panel/$page", params: { page: "usage" }, search: true, replace: true } as never); }, component: OfPanel });
 /** One thing of a page, such as a connection or something she did. */
-const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", beforeLoad: leadOn, component: OfPanel });
-const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
+const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", /* Where a price was before, by the model's own name. */ beforeLoad: (to) => { movedOn(to); const { params } = to; if (params.page === "usage") throw redirect({ to: "/panel/$page/$item", params: { page: "prices", item: priceName(params.item!) }, search: true, replace: true } as never); }, component: OfPanel });
+/** On a phone the days before of one part open over the page, which its address says (./panel/over.ts). */
+const health = createRoute({ getParentRoute: () => frame, path: "/health", validateSearch: (s: Record<string, unknown>): { over?: string | undefined } => ({ over: typeof s.over === "string" && s.over ? s.over : undefined }), staticData: { called: "nav.health" }, loader: () => { toHealth(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
 const other = createRoute({
   getParentRoute: () => frame,
   path: "$",
   staticData: { called: "lost.title" },
-  beforeLoad: leadOn,
+  beforeLoad: movedOn,
   component: NoPage,
 });
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, setUp, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, health, other]),
 ]);
 
 export const router = createRouter({

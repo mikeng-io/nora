@@ -1,6 +1,6 @@
 /* The control panel: dense, across all of the window, and loaded only with it. Its colours, type and controls are those of every page (../styles.css).
    A file for each part. What all parts have comes first, so a part can change it for itself. */
-@import "./set.css";
+@import "./lines.css";
 @import "./shared.css";
 @import "./table.css";
 @import "./overview.css";

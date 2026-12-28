@@ -112,7 +112,7 @@ test.each<[string, string, Record<string, string>, string | undefined]>([
   ["c3", "Theo now looks after Book circle.", {}, "/panel/people/person-theo"],
   ["c4", "Updated Nora from 8.0.31 to 8.1.0.", {}, "/panel/instance"],
   ["c6", "Added the room “#lifts”.", {}, "/panel/rooms/room-crag-lifts"],
-  ["c7", "Replaced the key for Google Maps.", {}, "/panel/connections/google_maps"],
+  ["c7", "Replaced the key for Google Maps.", {}, "/panel/connections/google-maps"],
 ])("the change %s tells what it was, and leads to how that is now", async (id, what, told, to) => {
   await open("audit-log", { item: `change-${id}` });
   expect([head()[0], facts(), now()]).toEqual([what, told, to]);
@@ -120,7 +120,7 @@ test.each<[string, string, Record<string, string>, string | undefined]>([
 
 test("one that failed says why, and a changed room which part of it, but not what somebody wrote there", async () => {
   await open("audit-log", { item: "change-c8" });
-  expect([head()[0], head()[2], now()]).toEqual(["Couldn't replace the key for Google Maps.", "Failed: Google Maps doesn't take it. It was removed.", "/panel/connections/google_maps"]);
+  expect([head()[0], head()[2], now()]).toEqual(["Couldn't replace the key for Google Maps.", "Failed: Google Maps doesn't take it. It was removed.", "/panel/connections/google-maps"]);
   await gone();
   const { changeResource } = await import("../api/sample/registry"), { resourceList } = await import("../api/sample/manage"), { changesMade } = await import("../api/sample/record"), room = resourceList().payload!.items.find((x) => x.id === "room-crag-lifts")!;
   const { reason } = changeResource({ kind: "change_resource", subject: room.id, revision: room.revision!, set: { purpose: "a line of somebody" } });

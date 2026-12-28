@@ -4,10 +4,11 @@ import { panel, type Act, type Changed, type Deed, type Many, type Outcome, type
 import { inLanguage, t } from "../i18n";
 import { nameOf } from "../shell/people";
 import { calendarDay, dateOfDay, hourMinute, writtenDay } from "../time";
-import { addressOfWay, nameOfService } from "./Connections";
+import { nameOfService } from "./Connections";
 import { counted, Is, took, type Mood } from "./parts";
 import { inShort } from "./Price";
 import { declared, valued } from "./Setting";
+import { addressOfWay } from "./wayAddress";
 import * as words from "./words";
 import { en, type Word } from "./words";
 
