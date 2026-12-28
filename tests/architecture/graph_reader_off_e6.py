@@ -291,7 +291,7 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
     for caller, _, tree in production_modules(("recent",)):
         calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
         activity_fields = set()
-        if caller == "nora.infra.sql.audit":
+        if caller == "nora.infra.sql.record_store":
             for owner, name in _symbols(tree):
                 if (name == "SqlRecordStore.room_activity"
                         and _fingerprint(owner) == "b0052690dbe400c67a92"):

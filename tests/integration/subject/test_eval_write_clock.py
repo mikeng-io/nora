@@ -54,7 +54,7 @@ async def test_trial_writers_use_the_subject_clock(
     model = GeneratedModel()
     run = runner(clean_pg_url, pg_template, model, tmp_path)
     compose, drive = run._compose, run._drive
-    audit = []
+    record_store = []
     errors = []
 
     async def sample(*args):
@@ -73,7 +73,7 @@ async def test_trial_writers_use_the_subject_clock(
             started = time.monotonic()
             result = await compose(scenario, spec, bridge, rubrics, cut, startup)
             bound = cut + timedelta(seconds=time.monotonic() - started, milliseconds=1)
-            audit.append(await _trial_writes(engine, int(first), bound))
+            record_store.append(await _trial_writes(engine, int(first), bound))
             return result
         except Exception as exc:
             errors.append(exc)
@@ -89,7 +89,7 @@ async def test_trial_writers_use_the_subject_clock(
         raise errors[0]
     assert result.verdict == PASS, result.error
     assert model.requests
-    (written, future), = audit
+    (written, future), = record_store
     assert {"source_health", "nora_act", "nora_act_outcome", "registry"} <= written
     assert not future, str(future)
     # A trial's calls are nobody's bill, so its copy of the record is left as it came.

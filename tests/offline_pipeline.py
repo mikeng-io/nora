@@ -39,7 +39,7 @@ def build_offline_pipeline(
     cfg: Config,
     *,
     adapter: Any,
-    audit: RecordStore,
+    record_store: RecordStore,
     access: IdentityAccess,
     doctrine_store: DoctrineStore,
     runner: Any,
@@ -85,7 +85,7 @@ def build_offline_pipeline(
         handles=cfg.agent.handles,
     )
     assembler = build_assembler(
-        cfg, audit=audit, persons=persons, access=access, metrics=metrics,
+        cfg, record_store=record_store, persons=persons, access=access, metrics=metrics,
         policy=room_allowlist(),
         # The media join. `None` renders the bare handles a row actually carries; an eval
         # that wants `[image a3f2c1: …]` in its prompt builds a `MediaJoin` over
@@ -120,7 +120,7 @@ def build_offline_pipeline(
         background.spawn(coro)
 
     ingest = IngestPipeline(
-        audit=audit, access=access,
+        record_store=record_store, access=access,
         policy=policy, allowlist=room_allowlist(), metrics=metrics, spawn=_spawn,
     )
 
@@ -142,7 +142,7 @@ def build_offline_pipeline(
         # Keyed by the platform each adapter declares itself to be: the
         # replayed platform's adapter plus any `extra_adapters`.
         adapters=adapters,
-        audit=audit, persons=persons,
+        record_store=record_store, persons=persons,
         doctrine_store=doctrine_store, context_assembler=assembler, runner=runner,
         tool_registry=tool_registry,
         # Use the same room topology as ingest when the harness supplies one.

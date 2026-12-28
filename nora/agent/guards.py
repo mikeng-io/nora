@@ -145,7 +145,7 @@ class Deliverer(PollActs):
         self._composer = composer
         # A fresh carrier prevents links crossing turns.
         self._links = links if links is not None else LinkCarry()
-        # A publisher can hold a guarded send before audit or wire delivery.
+        # A publisher can hold a guarded send before storing or wire delivery.
         self._send_permitted = send_permitted
         self._held_texts: list[str] = []
         self._attempts = 0
@@ -559,7 +559,7 @@ class Deliverer(PollActs):
             self._last_outcome = "audit_write_failed"
             return False
 
-        # Bind bridge sends only after the pending audit row exists because it authorizes live
+        # Bind bridge sends only after the pending message row exists because it authorizes live
         # invocation. Never replace an existing work or challenge owner.
         adapter = self._adapter
         bind_owner = getattr(adapter, "bind_owner", None)
@@ -636,7 +636,7 @@ class Deliverer(PollActs):
             if carried_media:
                 self._links.media_sent()
                 self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
-        # Resolve uncertain sends explicitly: a pending audit row keeps bridge authority alive.
+        # Resolve uncertain sends explicitly: a pending message row keeps bridge authority alive.
         lapsed = self._hold is not None and self._hold.lost and not result.ok
         self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
             "sent" if result.ok else "send_uncertain" if getattr(result, "uncertain", False)

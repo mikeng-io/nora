@@ -23,9 +23,9 @@ async def engine(clean_pg_url):
 async def test_exchange_incremental_and_rebuild_agree_with_five_citations(engine):
     from dataclasses import replace
 
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
     from nora.infra.sql.graph_exchanges import SqlExchanges
+    from nora.infra.sql.record_store import SqlRecordStore
 
     registration = _registration()
     store = SqlRecordStore(engine, registration=registration)
@@ -58,8 +58,8 @@ async def test_exchange_incremental_and_rebuild_agree_with_five_citations(engine
 async def test_old_exchange_edit_stops_at_the_first_unchanged_exchange(engine, monkeypatch):
     from dataclasses import replace
 
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.graph_exchanges import SqlExchanges
+    from nora.infra.sql.record_store import SqlRecordStore
 
     registration = _registration()
     store = SqlRecordStore(engine, registration=registration)
@@ -92,11 +92,11 @@ async def test_old_exchange_edit_stops_at_the_first_unchanged_exchange(engine, m
 async def test_exchange_forget_and_prune_remove_text_before_a_rebuild(engine, deletion):
     from dataclasses import replace
 
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
     from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
     from nora.infra.sql.graph_exchanges import SqlExchanges
     from nora.infra.sql.item_retention import prune_sources
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.memory.adapters.memory_intake import SqlMemoryIntake
 
     registration = _registration()
@@ -140,8 +140,8 @@ async def test_an_edit_forgotten_by_its_own_id_leaves_its_exchanges_text(engine,
     """A forget naming an edit, not its message, rebuilds the exchange without the edit's words."""
     from dataclasses import replace
 
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.infra.sql.schema import MESSAGE_EDIT
     from nora.memory.adapters.memory_intake import SqlMemoryIntake
 
@@ -173,8 +173,8 @@ async def test_an_edit_forgotten_by_its_own_id_leaves_its_exchanges_text(engine,
 async def test_exchange_index_preserves_speaker_boundaries_and_byte_budget(engine):
     from dataclasses import replace
 
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.memory import MAX_EXCHANGE_TEXT_BYTES
 
     registration = _registration()
@@ -201,7 +201,7 @@ async def test_every_message_that_reached_the_room_is_cited_by_exactly_one_live_
     from dataclasses import replace
 
     from nora.domain.models import DeliveryStatus
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
 
     registration = _registration()
     store = SqlRecordStore(engine, registration=registration)

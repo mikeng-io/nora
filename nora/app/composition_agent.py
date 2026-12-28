@@ -351,7 +351,7 @@ def _computer_tool_args(
     """The computer tier's tools: runtime, queues, sessions, exports."""
     return {
         # Nora's computer: `computer` is `None` whenever `[computer] enabled`
-        # is false; the audit store is always wired (see where it is built).
+        # is false; the record store is always wired (see where it is built).
         "computer": computer,
         "computer_events": computer_events,
         "computer_settings": computer_settings,
@@ -424,7 +424,7 @@ class SubagentBackendWiring:
 
 
 def backend(
-    audit: Any, cfg: Any, clock: Any, compute_backends: Any,
+    record_store: Any, cfg: Any, clock: Any, compute_backends: Any,
     compute_jobs: Any, computer_admission: Any, computer_scope_for: Any,
     metrics: Any, model_client_for: Any, persons: Any, registry: Any,
     rosters: Any, route_model: Any, subagent_desk: Any, subagents_context: Any,
@@ -441,7 +441,7 @@ def backend(
             client=model_client_for("subagent"),
             tier=tier.model_copy(update={"model": route_model("subagent", tier.model)}),
             registry=tool_registry,
-            store=audit,
+            store=record_store,
             persons=persons,
             metrics=metrics,
             rosters=rosters,

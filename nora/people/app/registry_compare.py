@@ -26,7 +26,9 @@ def registry_differences(
     channels: ChannelDirectory,
 ) -> list[str]:
     """What the rows hold otherwise than the file, and what is answered otherwise from them, over
-    the same channels. Whom the file lists is not compared: the statements on record say that."""
+    the same channels. Whom the file lists is not compared: the statements on record say that. A
+    row marked as removed says nothing about now."""
+    rows = rows.without_removed()
     try:
         found = row_differences(rows_from_policy(policy, observed), rows, names=SOURCES)
     except RegistryRefusedError as exc:

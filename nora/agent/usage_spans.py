@@ -53,7 +53,9 @@ def end_usage(
         return
     call.tell(input=input_tokens, output=output_tokens, cached=cached_tokens)
     context = span.get_span_context()
-    call.end(error, trace_id=format(context.trace_id, "032x") if context.is_valid else None)
+    valid = context.is_valid
+    call.end(error, trace_id=format(context.trace_id, "032x") if valid else None,
+             span_id=format(context.span_id, "016x") if valid else None)
 
 
 def usage_cancelled(error: BaseException) -> None:

@@ -15,7 +15,6 @@ from nora.config import ConfigError, load
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.social_stream import ItemCounts, SocialItem
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -30,6 +29,7 @@ from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     FETCHED_PAGES,

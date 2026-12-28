@@ -31,10 +31,10 @@ from nora.domain.documents import RevisionIn
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import DiscoveredRooms, room_address
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.resource_registry import (
     LISTING_FRESH_SECONDS,
     LISTING_STAMP_SECONDS,

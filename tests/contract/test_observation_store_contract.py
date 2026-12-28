@@ -30,9 +30,9 @@ from nora.domain.observations import (
     SourceScope,
     object_handle,
 )
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.testing.observations import FakeObservationStore
 
 NOW = 1_790_000_000_000

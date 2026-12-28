@@ -246,7 +246,7 @@ async def test_with_no_service_registered_the_private_door_is_as_it_was(
     aiohttp_client: Any,
 ) -> None:
     deps = SimpleNamespace(registry=AdapterRegistry(adapters={}, identities={}),
-                           audit=FakeRecordStore(), doctrine_store=None)
+                           record_store=FakeRecordStore(), doctrine_store=None)
     before = await aiohttp_client(build_private_door(
         routes=private_routes(deps), metrics=Metrics(), token=OP_TOKEN))
     after = await aiohttp_client(build_private_door(
@@ -260,7 +260,7 @@ async def test_with_no_service_registered_the_private_door_is_as_it_was(
 
 async def test_the_private_door_opens_for_a_registered_service_without_an_operator_token() -> None:
     deps = SimpleNamespace(registry=AdapterRegistry(adapters={}, identities={}),
-                           audit=FakeRecordStore(), doctrine_store=None, metrics=Metrics(),
+                           record_store=FakeRecordStore(), doctrine_store=None, metrics=Metrics(),
                            bridge_runtime=None, live_passes=None)
     assert await open_private_door(deps, port=0, token="", services=Services()) is None
     runner = await open_private_door(deps, port=0, token="",

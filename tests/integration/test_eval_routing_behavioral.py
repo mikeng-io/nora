@@ -23,8 +23,8 @@ from evals.scenarios import experiment_for, selected_cases
 from evals.services import load_services
 from nora.domain.models import NormalizedMessage
 from nora.domain.run_budget import RunBudget, active_run_budget
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.platform.bridge.service import ActionReply
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence

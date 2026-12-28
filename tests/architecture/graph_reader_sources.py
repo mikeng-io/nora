@@ -22,6 +22,16 @@ SNAPSHOT_LAUNCH_REVIEW = "84204f162ba1f9d291b9cdd2e9a14d690d6a48e5"
 _SNAPSHOT = "scripts.snapshot_block_equivalence"
 SNAPSHOT_READ = Site(_SNAPSHOT, "_main", "9961d9d5165a913c34b2")
 
+#: A module that got another name, and the one it had: its reads are the same reads.
+RENAMED = {"nora.infra.sql.record_store": "nora.infra.sql.audit"}
+
+
+def as_named_now(pins: str) -> str:
+    """The pins of an older tree, with each module by the name it has now."""
+    for now, before in RENAMED.items():
+        pins = pins.replace(f'"{before}"', f'"{now}"')
+    return pins
+
 
 def _literal_module_launches(tree: ast.Module) -> set[str]:
     return {

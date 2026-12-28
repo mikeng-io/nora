@@ -1,7 +1,7 @@
 import pytest
 
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.health import LLMState, build_health_app
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore

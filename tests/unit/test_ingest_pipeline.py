@@ -36,10 +36,10 @@ def _msg(sender_id: str = "+852111", body: str = "hello") -> NormalizedMessage:
     )
 
 
-def _pipeline(*, persons, policy, spawn, audit=None, allowlist=None,
+def _pipeline(*, persons, policy, spawn, record_store=None, allowlist=None,
               media_sources=None, blobs=None, metrics=None, access=None, **more):
     return IngestPipeline(
-        audit=audit if audit is not None else FakeRecordStore(),
+        record_store=record_store if record_store is not None else FakeRecordStore(),
         policy=policy,
         # These tests are about stage sequencing, not the allowlist; the room
         # gate has its own tests in tests/unit/test_ingest_scope.py.
@@ -65,7 +65,7 @@ async def test_when_the_audit_write_fails_the_pipeline_stops_before_identity_and
 
     monkeypatch.setattr(store, "append", _boom)
     pipeline = _pipeline(
-        audit=store,
+        record_store=store,
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close())
 
@@ -99,7 +99,7 @@ async def test_a_mapped_trigger_message_is_audited_and_engaged():
         index={("signal", "+852111"): "miles"})
     store = FakeRecordStore()
     pipeline = _pipeline(
-        audit=store, persons=persons,
+        record_store=store, persons=persons,
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close())
 
     result = await pipeline.run(message=msg)
@@ -132,7 +132,7 @@ async def test_a_denied_conversation_is_never_recorded():
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, allowlist=load_policy(p))
+        record_store=store, allowlist=load_policy(p))
     msg = dataclasses.replace(_msg(body="nora.000 hi"), conversation_id="not-allowed")
     result = await pipeline.run(message=msg)
     assert store.rows == [], "a denied conversation must leave no audit row"
@@ -182,7 +182,7 @@ async def test_a_denied_sender_is_recorded_but_not_answered():
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, allowlist=load_policy(p))
+        record_store=store, allowlist=load_policy(p))
     result = await pipeline.run(
         message=dataclasses.replace(_msg(body="nora.000 hi"), conversation_id="g1")
     )
@@ -213,7 +213,7 @@ async def test_custody_runs_before_the_audit_write_so_one_row_carries_both():
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": JPEG})]),
+        record_store=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": JPEG})]),
         blobs=blobs,
     )
 
@@ -242,7 +242,7 @@ async def test_with_custody_unwired_the_row_is_recorded_and_the_loss_is_counted(
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, metrics=metrics,
+        record_store=store, metrics=metrics,
     )
 
     await pipeline.run(message=msg)
@@ -280,7 +280,7 @@ async def test_a_voice_note_is_transcribed_at_custody_and_the_row_keeps_the_hand
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
+        record_store=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
         blobs=blobs, metrics=metrics, transcriber=transcriber, language="yue-HK",
     )
 
@@ -310,7 +310,7 @@ async def test_a_failed_transcription_still_records_the_voice_note_with_a_bare_h
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
+        record_store=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
         blobs=blobs, metrics=metrics, transcriber=transcriber,
     )
 
@@ -340,7 +340,7 @@ async def test_a_song_is_never_transcribed_even_when_a_transcriber_is_wired():
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
+        record_store=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
         blobs=blobs, metrics=metrics, transcriber=transcriber, language="yue-HK",
     )
 
@@ -375,7 +375,7 @@ async def test_a_voice_note_transcribes_even_when_the_blob_store_cannot_be_read_
     pipeline = _pipeline(
         persons=Persons(by_person={}, index={}),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
-        audit=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
+        record_store=store, media_sources=MediaSourceRegistry([FakeMediaSource({"att1": AUDIO})]),
         blobs=blobs, metrics=metrics, transcriber=transcriber, language="yue-HK",
     )
 
@@ -514,7 +514,7 @@ async def _drive_audit_refused(monkeypatch, metrics=None):
 
     monkeypatch.setattr(store, "append", _boom)
     pipeline = _pipeline(
-        audit=store, persons=_known_persons(),
+        record_store=store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of(), metrics=metrics)
     return await pipeline.run(message=_msg(body="nora.000 hi"))
@@ -555,7 +555,7 @@ async def _drive_edit(metrics, *, edit_body: str, original_is_nora: bool = False
                 _msg(body="dinner at 9"), timestamp=9, edit_of=EditTarget(sent_ts=1),
             ))
     pipeline = _pipeline(
-        audit=store, persons=_known_persons(),
+        record_store=store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of(), metrics=metrics)
     edit = dataclasses.replace(
@@ -574,7 +574,7 @@ async def _drive_touch(metrics, *, kind: str, recorded: bool = True,
     if recorded:
         await store.append(message=_msg(body="dinner at 7"), person_id="miles")
     pipeline = _pipeline(
-        audit=store, persons=_known_persons(),
+        record_store=store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of(), metrics=metrics)
     touch = dataclasses.replace(
@@ -829,7 +829,7 @@ async def test_a_broken_tracer_never_stops_an_ingest(monkeypatch):
     store = FakeRecordStore()
     metrics = Metrics()
     pipeline = _pipeline(
-        audit=store, persons=_known_persons(),
+        record_store=store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of(), metrics=metrics)
 
@@ -857,7 +857,7 @@ async def test_a_broken_counter_never_stops_an_ingest(monkeypatch):
 
     store = FakeRecordStore()
     pipeline = _pipeline(
-        audit=store, persons=_known_persons(),
+        record_store=store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of(), metrics=_BrokenMetrics())
 
@@ -927,14 +927,14 @@ async def test_a_shared_file_link_is_recorded_beside_its_message(_no_network):
     the body VERBATIM and gains the ref."""
     import json
 
-    audit = FakeRecordStore()
+    record_store = FakeRecordStore()
     pipeline = _pipeline(
-        audit=audit, persons=_known_persons(),
+        record_store=record_store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of())
     await pipeline.run(message=_msg(body=f"plan here {_DOC_URL} ok"))
 
-    row = audit.rows[-1]
+    row = record_store.rows[-1]
     assert row["body"] == f"plan here {_DOC_URL} ok"
     stored = json.loads(row["external_files_json"])
     assert stored == [{"provider": "google_drive", "file_id": _DRIVE_ID,
@@ -942,13 +942,13 @@ async def test_a_shared_file_link_is_recorded_beside_its_message(_no_network):
 
 
 async def test_a_message_without_a_file_link_stores_no_refs():
-    audit = FakeRecordStore()
+    record_store = FakeRecordStore()
     pipeline = _pipeline(
-        audit=audit, persons=_known_persons(),
+        record_store=record_store, persons=_known_persons(),
         policy=TriggerTextPolicy("nora.000"), spawn=lambda c: c.close(),
         allowlist=_policy_of())
     await pipeline.run(message=_msg(body="https://drive.google.com/drive/folders/x and hi"))
-    assert audit.rows[-1]["external_files_json"] is None
+    assert record_store.rows[-1]["external_files_json"] is None
 
 
 @pytest.mark.parametrize("platform", ["signal", "discord", "whatsapp", "instagram"])

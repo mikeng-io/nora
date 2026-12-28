@@ -143,6 +143,9 @@ it](story.md#what-the-graph-adds). Then she answers two questions, and writes on
 
 1. **What happened, and why?**
    - What belongs together here, and what is behind it? Where two things could be, she holds both.
+   - Who, what, when, where and how it was is there to read. Why was it so, what came of it, and what is still open?
+   - Did somebody [take something on](claims.md#situations), ask for something or settle something, for whom and by when?
+   - Has it come before? Then what came before it each time, and what was different when it did not come?
    - Where was I wrong, and what rested on it? Where she did something and can now see how it came out: was
      it right, and why or why not?
 2. **What should happen?**
@@ -162,7 +165,8 @@ it](story.md#what-the-graph-adds). Then she answers two questions, and writes on
   the [engagement loop](loop.md#two-loops-over-one-graph).
 - Her intention says in its own words which want it is for, and rests on the beliefs that make it sensible and on a
   want that grew. Its conditions are what she expects of it, so that she can be wrong about it too.
-- No step asks for a note per change, and no count of notes is a measure of a reflection.
+- **She joins first and writes after**: what belongs to what, and only then [the few words](claims.md#as-few-words-as-possible) that no edge can say.
+  No step asks for a note per change, and no count of notes is a measure of a reflection.
 
 ## Organising what she holds
 
@@ -173,6 +177,8 @@ where it belongs.
 |---|---|---|---|
 | two notes about one matter | [joins them](#joining-and-never-melting-together) | "Ana's exam" and "the test on the 12th" | "the client's date" and "the Friday deadline" |
 | many things meet, and nothing stands there | gives it a name | the Thursday evenings | the move to the new system |
+| a talk or a picture stands only with who it is from | joins it to what it is about, whatever that is | the dinner, the game | the release, the contract |
+| something comes after the same kind of thing each time | says so in a claim about both, citing the times it did | after our dinners the photo is missing | after our releases the notes are missing |
 | one note that has become several | makes each its own, joined to what they belong to | the trip: who comes, where, who pays | the release: review, date, sign-off |
 | **a matter that has become another**: what comes in bears on nothing it still has open | gives the new one its own name, which says what it came from | the dinner that turned into a trip | the bug that turned into a rewrite |
 | something held as open that is over | ends it, and says how it came out | the exam was last month | the ticket is closed |

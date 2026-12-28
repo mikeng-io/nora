@@ -84,14 +84,14 @@ class Room(_FakeAdapter):
 
 async def _turn(model: ScriptedModel, room: Room | None = None, **pipeline_args: Any):
     room, metrics = room or Room(), Metrics()
-    pipeline, _, audit, background = _build_pipeline(
+    pipeline, _, record_store, background = _build_pipeline(
         runner=LiveAgentRunner(models=FixedModelSource(model), retry=RETRY, metrics=metrics),
         adapter=room, metrics=metrics, **{"timeout_seconds": 30.0, **pipeline_args},
     )
     await pipeline.run(_request())
     await _drain(background)
     [trace] = pipeline._tag_trace_store.saved
-    rows = [r for r in await audit.recent(conversation_id="g1", limit=10) if r.is_nora]
+    rows = [r for r in await record_store.recent(conversation_id="g1", limit=10) if r.is_nora]
     return room, metrics, trace, rows
 
 

@@ -172,7 +172,7 @@ async def test_the_private_door_serves_queues_only_where_bridges_run(
                           ({"bridge_runtime": runtime}, 503)):
         deps = SimpleNamespace(
             registry=AdapterRegistry(adapters={}, identities={}),
-            audit=None, doctrine_store=None, **wired,
+            record_store=None, doctrine_store=None, **wired,
         )
         client = await aiohttp_client(build_private_door(
             routes=private_routes(deps), metrics=Metrics(), token=TOKEN,

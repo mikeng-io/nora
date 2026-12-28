@@ -512,7 +512,7 @@ def _live_rows(
     )
     revoked = table_row_revoked(source, table, unit, replay=event_ceiling is not None)
     if source == "messages" and content:
-        from nora.infra.sql.audit import _latest_edit
+        from nora.infra.sql.record_store import _latest_edit
 
         before = int(event_ceiling.timestamp() * 1000) if event_ceiling else None
         latest = _latest_edit(edits_before=before)

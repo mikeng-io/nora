@@ -8,7 +8,7 @@ from nora.ingest.stages import touch as touch_stage
 from nora.obs.metrics import Metrics
 
 
-class _Audit:
+class _RecordStore:
     def __init__(self, target):
         self._target = target
         self.deletes = []
@@ -52,30 +52,30 @@ def _message(sender):
 
 def _run(kind, *, sender, person, target_sender="+1", target_person="ada"):
     target = SimpleNamespace(id=5, sender_id=target_sender, person_id=target_person)
-    audit = _Audit(target)
+    record_store = _RecordStore(target)
     result = asyncio.run(touch_stage.run(
         message=_message(sender), touch=Touch(kind=kind, target=1_000),
-        audit=audit, access=_Access(person), metrics=Metrics(),
+        record_store=record_store, access=_Access(person), metrics=Metrics(),
     ))
-    return result, audit
+    return result, record_store
 
 
 def test_a_signal_delete_naming_someone_elses_message_is_refused():
-    result, audit = _run("delete", sender="+2", person="bob")
+    result, record_store = _run("delete", sender="+2", person="bob")
     assert result.ending == "delete_refused"
-    assert audit.deletes == []
+    assert record_store.deletes == []
 
 
 def test_the_author_deleting_their_own_message_is_recorded():
-    result, audit = _run("delete", sender="+1", person="ada")
+    result, record_store = _run("delete", sender="+1", person="ada")
     assert result.ending == "delete_recorded"
-    assert audit.deletes == ["ada"]
+    assert record_store.deletes == ["ada"]
 
 
 def test_an_unattributed_reaction_is_not_credited_to_the_target_s_author():
-    result, audit = _run("reaction", sender="+9", person=None)
+    result, record_store = _run("reaction", sender="+9", person=None)
     assert result.ending == "reaction_recorded"
-    assert audit.reactions == [None]
+    assert record_store.reactions == [None]
 
 
 def test_a_held_or_failing_identity_store_ends_touch_as_sender_unavailable():
@@ -88,18 +88,18 @@ def test_a_held_or_failing_identity_store_ends_touch_as_sender_unavailable():
             raise RuntimeError("identity outage")
 
     target = SimpleNamespace(id=5, sender_id="+1", person_id="ada")
-    held_audit = _Audit(target)
+    held_store = _RecordStore(target)
     held = asyncio.run(touch_stage.run(
         message=_message("+2"), touch=Touch(kind="delete", target=1_000),
-        audit=held_audit, access=_HeldAccess("ada"), metrics=Metrics(),
+        record_store=held_store, access=_HeldAccess("ada"), metrics=Metrics(),
     ))
     assert held.ending == "sender_unavailable"
-    assert held_audit.deletes == []
+    assert held_store.deletes == []
 
-    raising_audit = _Audit(target)
+    raising_store = _RecordStore(target)
     outage = asyncio.run(touch_stage.run(
         message=_message("+2"), touch=Touch(kind="delete", target=1_000),
-        audit=raising_audit, access=_RaisingAccess("ada"), metrics=Metrics(),
+        record_store=raising_store, access=_RaisingAccess("ada"), metrics=Metrics(),
     ))
     assert outage.ending == "sender_unavailable"
-    assert raising_audit.deletes == []
+    assert raising_store.deletes == []

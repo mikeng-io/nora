@@ -236,7 +236,7 @@ async def test_the_recent_lines_leave_it_out_and_are_as_many(links, shown, asked
     store, ids = await _talk("zero", "first", "he is divorced", "third", "fourth")
     links = tuple(replace(link, messages=frozenset({ids["he is divorced"]})) for link in links)
     access, here = _access(links=links), _Here(ANNA, BEN, CARL)
-    window = QuoteWindow(audit=store, metrics=Metrics())
+    window = QuoteWindow(record_store=store, metrics=Metrics())
     window.closed = closed_lines(access.access, access._readers.lineage, here)  # type: ignore[arg-type]
     for read in (
         window.recent_for_window(conversation_id=FRIENDS, context_window=4, platform="signal",
@@ -250,7 +250,7 @@ async def test_the_recent_lines_leave_it_out_and_are_as_many(links, shown, asked
 
 async def test_lines_are_left_out_wholly_when_nobody_can_tell_which_are_closed() -> None:
     store, _ = await _talk("one", "two")
-    window = QuoteWindow(audit=store, metrics=Metrics())
+    window = QuoteWindow(record_store=store, metrics=Metrics())
 
     async def down(platform: str, conversation_id: str) -> frozenset[int]:
         raise OSError("down")

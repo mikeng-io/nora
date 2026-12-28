@@ -23,9 +23,9 @@ from nora.config import ModelRoute
 from nora.domain.graph_registration import aggregate_graph_id
 from nora.domain.lineage import ROW, Lineage, unresolved
 from nora.engagement.self_presence import PresenceReader
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.infra.sql.written_language import SqlWrittenLanguage
 from nora.instructions.dreamer import DreamerInstructions

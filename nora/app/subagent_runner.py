@@ -111,7 +111,7 @@ class SubagentRunner:
         brief = request.payload
         if not isinstance(brief, SubagentBrief):
             return SubagentOutcome(failure_reason="error")
-        # The launching turn's id on every log line and audit row this job writes, in THIS
+        # The launching turn's id on every log line and message row this job writes, in THIS
         # task's context only.
         bind_tag_id(request.tag_id or "")
         trace = {

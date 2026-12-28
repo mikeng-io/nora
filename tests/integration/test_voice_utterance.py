@@ -63,7 +63,7 @@ class _Door:
             enabled=True, mode=mode, account_key="account")))
         room_of = {GUILD: f"{GUILD}/{ROOM}"}.get
         deps = SimpleNamespace(
-            registry=AdapterRegistry(adapters={}, identities={}), audit=FakeRecordStore(),
+            registry=AdapterRegistry(adapters={}, identities={}), record_store=FakeRecordStore(),
             doctrine_store=None, bridge_runtime=SimpleNamespace(store=self.store),
             woken_utterances=wire.woken(cfg, self.store, _hand_on, room_of), voice_events=None)
         self.app = build_private_door(

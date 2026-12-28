@@ -27,7 +27,6 @@ from nora.domain.media_join import MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import NORA_ACT, NORA_ACT_OUTCOME
 from nora.infra.sql.engine import create_sql_engine
@@ -38,6 +37,7 @@ from nora.infra.sql.item_registration import (
 )
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.owed_readings import SqlOwedReadings
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES, ROOM_HOLD
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -205,7 +205,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         **(graph_tools or {}))
     media = SqlMediaObjectStore(world.engine) if custody else None
     _, engagement, background = build_offline_pipeline(
-        world.cfg, adapter=platform or sink, audit=store, access=access,
+        world.cfg, adapter=platform or sink, record_store=store, access=access,
         doctrine_store=world.doctrine, runner=model, metrics=metrics,
         room_policy=world.policy, tool_registry=registry,
         portal_lines=lines or SqlTranscriptHistory(world.engine), graph=graph,
@@ -213,7 +213,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         media_join=MediaJoin(
             store=media, screen=lambda _: None, metrics=metrics) if media else None)
     ingest = IngestPipeline(
-        audit=store, policy=TriggerTextPolicy(world.cfg.engagement.trigger.text),
+        record_store=store, policy=TriggerTextPolicy(world.cfg.engagement.trigger.text),
         allowlist=world.policy, access=access, metrics=metrics, spawn=background.spawn,
         blobs=custody and custody.blobs, media_store=media,
         transcriber=custody and custody.transcriber,

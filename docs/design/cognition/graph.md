@@ -50,10 +50,9 @@ An **inferred** row carries how it was reached and how strongly it is held:
   explanation);
 - confidence **low**, **medium** or **high**.
 
-An abduced value leaves Nora as a question, never as a settled fact. A
-frequency or routine rests on a computed aggregate, not on one memorable item.
-A perception reading — what an image, voice note or video shows — is inferred.
-Nora's own words are observed as her act; they ground only that she said them.
+An abduced value leaves Nora as a question, never as a settled fact. A frequency or routine rests on a computed aggregate, not
+on one memorable item. A perception reading — what an image, voice note or video shows — is inferred. Nora's own words are
+observed as her act; they ground only that she said them.
 
 **Citation rules.** An inferred row cites only observed or computed rows; a
 claim may *guide* a search for another, but it never supports it. A computed
@@ -62,35 +61,41 @@ rests-on edges of the intentions it evaluates; never from a claim's content.
 A committed row may rest on rows of any basis, because resting is what makes
 its reasons reconsiderable.
 
-**Edges take a basis by the same rule.** An edge recorded with an item
-(authored by, replied to) is observed; an edge code derives (co-located with,
-closed by) is computed; an edge Nora judges (likes, knows) is inferred; an
-edge from her own decision (rests on, serves) is committed.
+**Edges take a basis by the same rule.** An edge recorded with an item (carries) is observed; an edge code derives (closed by, at,
+part of) is computed; an edge Nora judges (draws on) is inferred; an edge from her own decision (rests on, serves) is committed.
 
 Three edge families never stand in for each other:
 
 | edge | from → to | is evidence |
 |---|---|---|
 | **cites** | a row → the observed or computed rows it rests on | yes, the only evidence |
-| **about** | a row → the entities it concerns | no: an index for retrieval |
+| **about** | a row → what it concerns: an entity, an episode, a matter | no: an index for retrieval |
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
 
-An `about` edge is a retrieval index. It is computed with the row it indexes
-when code derives it from that row's identity pointers, and inferred when the
-model declares a subject: with a new row, or later in orient's link from an
-existing item or exchange to an entity that already exists. Each stage's basis
-rule governs the row and its evidential and premise edges (`cites`, `draws on`,
-`rests on`, `serves`).
+An `about` edge is a retrieval index. It is computed with the row it indexes when code derives it from that row's identity
+pointers, and inferred when the model declares a subject: with a new row, or later in orient's link from an existing item or
+exchange to a row that already exists. Each stage's basis rule governs the row and its evidential and premise edges (`cites`,
+`draws on`, `rests on`, `serves`).
 
-**Support and dependency stay apart.** `cites` is evidential support: it gives
-a claim its strength and must trace to observed or computed rows. `draws on` is
-inferential dependency: claim B built on claim A's premise. It is recorded so
-revision can follow the chain, and it adds no strength. When a row is revised,
-retired or contradicted, every claim that draws on it and every intention that
-rests on it is due for reconsideration.
+**Support and dependency stay apart.** `cites` is evidential support: it gives a claim its strength and must trace to observed
+or computed rows. `draws on` is inferential dependency: claim B built on claim A's premise. It is recorded so revision can
+follow the chain, and it adds no strength. When a row is revised, retired or contradicted, every claim that draws on it and
+every intention that rests on it is due for reconsideration.
 
-The edge vocabulary is closed and reviewed: each type names its legal
-endpoint kinds. A new meaning is a reviewed edge type, never a new store.
+**The graph is only as good as its edges to every kind of entity.** Where all end at people and rooms, no matter leads to another.
+
+- **What a row names is an edge and not only a word or a field**, for every source alike: a talk, a picture, a post, a game, a
+  stay. What names it for certain, such as a game or a saved place, code joins; what people or a picture name, Nora joins with
+  `about`, once it is particular or comes again.
+- **Two edges say where an episode lies, and code derives both**: **at**, from an episode to its place, and **part of**, from a
+  talk, a picture or an episode to the larger episode it lies in, by who and when. Each carries the limits of both its ends
+  and is made again with its episode, so none outlives it.
+- **What one thing has to do with another is a claim about both**: that the question about the photo came of the dinner, or that
+  two delays have one cause. It is short, cites what shows it, can be wrong, and is a step of the [walk](retrieval.md#the-walk)
+  like any row.
+
+The edge vocabulary is closed and reviewed: each type names its legal endpoint kinds. A new meaning is a reviewed edge type, never a
+new store.
 
 ## Scope
 
@@ -144,19 +149,15 @@ row inspectable.
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
-Registered [identities](../identity/README.md),
-rooms, units and Nora have code-resolved pointers to their identity and
-[resource](../identity/resources.md) records;
-no model proposes, merges or retires those canonical records. Each unit has its
-own graph pointer to a canonical identity, preserving that unit's disclosure
-boundary. A sender code cannot resolve stays unresolved on the item. Other
-entities are inferred and exist only as endpoints of admitted, evidenced edges:
-a new inferred entity is admitted with a claim about it that cites the items or
-exchanges naming it, and only then can `about` edges reach it. The exception is a thing a platform names by a stable key (a game's or a track's id),
-which code resolves when an item carries that key. A chat mention links to that
-entity by an inferred `about` edge; a judged sameness is a claim, never a merge
-of the code-resolved entity. A graph entity or inferred same-as claim never
-establishes account ownership.
+Registered [identities](../identity/README.md), rooms, units and Nora have code-resolved pointers to their identity and
+[resource](../identity/resources.md) records; no model proposes, merges or retires those canonical records. Each unit has its own
+graph pointer to a canonical identity, preserving that unit's disclosure boundary. A sender code cannot resolve stays unresolved on
+the item. Other entities are inferred and exist only as endpoints of admitted, evidenced edges: a new inferred entity cites the
+items or exchanges naming it, takes its limits from them, and is admitted with the first claim or edge that needs it; an
+[acquaintance](acquaintances.md) always with a claim. The exception is a thing a platform names by a stable key (a game's, a track's
+or a saved place's id), which code resolves when an item carries that key. A chat mention links to that entity by an inferred
+`about` edge; a judged sameness is a claim, never a merge of the code-resolved entity. A graph entity or inferred same-as claim
+never establishes account ownership.
 
 ### Intentions
 
@@ -287,7 +288,7 @@ presentation.
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |
 | commitment | achieve intention owed to a person |
-| decision | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
+| decision of Nora's own | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
 | event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |
 | topic | entity, with the claims about it |

@@ -32,13 +32,13 @@ from nora.app.bridge_queue import StreamReader, stream_name
 from nora.config_reload import LivePolicy
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.domain.observations import Observation, SourceScope
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.observations import (
     SqlObservationStore,
     relink_arriving_targets,
     resolve_target_message_id,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     BRIDGE_WORK,
     MESSAGES,
@@ -346,10 +346,10 @@ async def test_an_observation_from_a_private_chat_is_never_stored_even_in_a_list
 
 async def test_target_uniqueness_is_measured_after_author_filtering(bridge):
     store, _, _ = bridge
-    audit = SqlRecordStore(store._engine)
+    record_store = SqlRecordStore(store._engine)
 
     async def put(sender, mid):
-        return await audit.append(message=NormalizedMessage(
+        return await record_store.append(message=NormalizedMessage(
             platform=PLATFORM, conversation_id=CONV, conversation_type="group",
             sender_id=sender, sender_name=None, timestamp=7200,
             body="generated target", raw={},

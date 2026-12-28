@@ -825,7 +825,7 @@ async def test_otp_send_end_to_end_same_pending_row_redacted(bridge_app):
     from nora.domain.audience import ONE_TIME_CODE
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.obs.metrics import Metrics
 
     bridge, client, daemon = bridge_app
@@ -875,7 +875,7 @@ async def test_live_invocation_bound_by_deliverer_record_first(bridge_app):
     from nora.doctrine.loader import Doctrine
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.obs.metrics import Metrics
 
     bridge, client, daemon = bridge_app
@@ -924,7 +924,7 @@ async def test_uncertain_send_reaches_deliverer_as_uncertain(bridge_app):
     from nora.doctrine.loader import Doctrine
     from nora.domain.ports import ConversationTarget
     from nora.engagement.stages import deliver
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.obs.metrics import Metrics
 
     bridge, client, daemon = bridge_app

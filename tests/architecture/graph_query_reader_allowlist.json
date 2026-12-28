@@ -628,7 +628,7 @@
     "proof": "Finds the native row being replaced and verifies whether the previous graph id retains another live placement before retirement."
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore._newest",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
@@ -637,7 +637,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.append_edit",
     "fingerprint": "5dfd277b4e165e297d59",
     "count": 1,
@@ -656,7 +656,7 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.append_reaction",
     "fingerprint": "14b9f39d2eedb2f26096",
     "count": 1,
@@ -675,7 +675,7 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.by_ids",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
@@ -684,7 +684,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.by_ids",
     "fingerprint": "e020e0cffde8c351573a",
     "count": 1,
@@ -693,7 +693,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.depth_to",
     "fingerprint": "ae064a69400466976c26",
     "count": 1,
@@ -705,7 +705,7 @@
     "replacement_reason": "Count depth through the same visibility predicate as recent, bounded by an optional replay instant."
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.external_file_rows",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
@@ -714,7 +714,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.find_edited",
     "fingerprint": "0aa71d1bac86493d63bc",
     "count": 1,
@@ -733,7 +733,7 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.find_edited",
     "fingerprint": "6c5fcc5ed556ad64cd79",
     "count": 1,
@@ -752,7 +752,7 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.find_edited",
     "fingerprint": "7e4b6b85f301ba577e2a",
     "count": 1,
@@ -762,7 +762,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.find_edited",
     "fingerprint": "d7c0098b7157312798ca",
     "count": 1,
@@ -774,7 +774,7 @@
     "replacement_reason": "Read the raw record's tag-everyone flag under the same visible-parent guard as the text."
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.media_rows",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
@@ -783,7 +783,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.quoted_ts_of",
     "fingerprint": "325272930469fbbfcb1e",
     "count": 1,
@@ -794,7 +794,7 @@
     "replaces": "0cb178cbad5c1f2b3063"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.quoted_ts_of",
     "fingerprint": "982974e068bcb13980c9",
     "count": 1,
@@ -813,7 +813,7 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.room_activity",
     "fingerprint": "7f21613c9c995daf36fa",
     "count": 1,
@@ -823,7 +823,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.since",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
@@ -832,7 +832,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.since_including_nora",
     "fingerprint": "43d11fa0f89f771fd8b0",
     "count": 1,
@@ -841,7 +841,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.stats",
     "fingerprint": "8fb95571ccb9be50e8d6",
     "count": 1,
@@ -854,7 +854,7 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.unattributed",
     "fingerprint": "b3dc1707df792fc5e6c8",
     "count": 1,
@@ -867,7 +867,7 @@
     "proof": "The guarded adoption input carries its unit for the same scoped media decision."
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "0fdba511863f292022f1",
     "count": 1,
@@ -876,7 +876,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "4fef497d4ff5cd9d6cee",
     "count": 1,
@@ -885,7 +885,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "53a1ab0f1100d01f894b",
     "count": 1,
@@ -894,7 +894,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "7d57731ed54ca713c598",
     "count": 1,
@@ -903,7 +903,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "8a31f980a3b521c3ea49",
     "count": 1,
@@ -912,7 +912,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "9da0186cd702e396e7a4",
     "count": 1,
@@ -921,7 +921,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "b724d0d2c9ac21c0595a",
     "count": 1,
@@ -930,7 +930,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "df2999a0d22d4a27605f",
     "count": 1,
@@ -939,7 +939,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "dffa6175ac75a12016d4",
     "count": 1,
@@ -948,7 +948,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "reaction_states",
     "fingerprint": "f7db15184d3498ed25fd",
     "count": 1,
@@ -957,7 +957,7 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "transcript_select",
     "fingerprint": "3a56719af32f556073d9",
     "count": 1,
@@ -970,7 +970,7 @@
     "proof": "The attachment kind match uses the shared current media revocation predicate."
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "transcript_select",
     "fingerprint": "975579c931935fb0a302",
     "count": 1,
@@ -987,7 +987,7 @@
     }
   },
   {
-    "module": "nora.infra.sql.audit",
+    "module": "nora.infra.sql.record_store",
     "symbol": "transcript_select",
     "fingerprint": "c1f97fff363c39c1841d",
     "count": 1,

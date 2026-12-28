@@ -736,7 +736,7 @@ async def test_transcript_search_reads_whole_history_and_honours_hide_and_forget
 
 
 async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenario):
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.infra.sql.schema import MESSAGES
     from tests.infra.test_item_registration import _Writer
 
@@ -765,7 +765,7 @@ async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenar
 
 
 async def test_literal_message_search_applies_sender_date_edit_and_delete(scenario):
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from tests.infra.test_item_registration import _Writer
 
     store = SqlRecordStore(scenario.engine, registration=_registration())

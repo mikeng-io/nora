@@ -68,7 +68,7 @@ async def test_a_reaction_to_a_closed_message_does_not_say_what_it_was_to(
         return frozenset({said})
 
     assembler = wired._assembler(audit, observed)
-    assembler._quote_window = QuoteWindow(audit=audit, metrics=Metrics())
+    assembler._quote_window = QuoteWindow(record_store=audit, metrics=Metrics())
     assembler._quote_window.closed = closed
     prompt = wired._prompt(await assembler.assemble(request=wired._request()))
     assert "target_unresolved" in prompt and "divorced" not in prompt

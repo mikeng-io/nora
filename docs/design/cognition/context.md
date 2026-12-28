@@ -34,7 +34,7 @@ bounds. Passes differ only in those.
 
 | block | presents |
 |---|---|
-| **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, then each person present — in its [parts](claims.md); the block reports how the read went |
+| **profiles**, one `profile` per subject among the anchors | the claims about that entity — Nora, the room, the unit, each person present, and whatever else the pass is about, such as a place, a project or a game — in its [parts](claims.md); the block reports how the read went |
 | **relations** | [what is between](relations.md) the people who will hear her, those and what it is about, and Nora |
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **in_mind** | Nora's own desires, and the desires, predictions and open questions [near what came in](reflection.md#notice); in every pass that speaks or thinks |
@@ -151,7 +151,7 @@ cannot be taken for the other.
 ## Choosing what is shown
 
 Code prefetches from anchors it can resolve without interpreting meaning: the
-message, what it quotes, its people, its room. Right now is among it,
+message, what it quotes, its people, its room, what it names. Right now is among it,
 so a pass can relate a request to where they are without being asked to
 look. A reference code cannot resolve — "that place we went last month" — is
 the model's to pull. No separate model

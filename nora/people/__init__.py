@@ -116,6 +116,7 @@ from nora.people.app.provider_sign_in import ProviderSignIn as ProviderSignIn
 from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
 from nora.people.app.registry_compare import registry_differences as registry_differences
+from nora.people.app.registry_follow import RegistryFollower as RegistryFollower
 from nora.people.app.registry_import import import_registry as import_registry
 from nora.people.app.registry_operations import RegistryOperations as RegistryOperations
 from nora.people.app.registry_reads import RegistryReads as RegistryReads

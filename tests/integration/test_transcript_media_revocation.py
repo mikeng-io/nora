@@ -12,7 +12,6 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import FORGET_REQUEST
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -28,6 +27,7 @@ from nora.infra.sql.migrations_runner import (
     head_revision,
     prepare_graph_query_schema,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.obs.metrics import Metrics
@@ -68,12 +68,12 @@ async def _append(store, offset, text, attachments, *, room="g1"):
     return row
 
 
-def _tools(persons, audit, index, blobs, vision, room_id):
+def _tools(persons, record_store, index, blobs, vision, room_id):
     metrics = Metrics()
     join = MediaJoin(store=index, screen=lambda _: None, metrics=metrics)
     room = Room(platform="signal", conversation_id=room_id, roster_source=None, persons=persons)
     return {spec.name: spec.call for spec in build_tool_specs(
-        store=audit, conversation_id=room_id, conversation_type="group", persons=persons,
+        store=record_store, conversation_id=room_id, conversation_type="group", persons=persons,
         deliverer=SinkSender(), metrics=metrics, room=room,
         media_join=join, media_store=index, blob_store=blobs, supplied_unit=_ROOMS[room_id],
         clock=lambda: transcript.NOW, vision_source=vision, describe_models={"image": "test"},
@@ -89,7 +89,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
     async with AsyncExitStack() as stack:
         engine = create_sql_engine(clean_pg_url)
         stack.push_async_callback(engine.dispose)
-        audit = SqlRecordStore(engine, registration=registration)
+        record_store = SqlRecordStore(engine, registration=registration)
         media = SqlMediaObjectStore(engine)
         blobs = FakeBlobStore()
         vision = CountingVision()
@@ -99,12 +99,13 @@ async def test_transcript_erases_only_revoked_custody_markers(
                 source="inbound", description="Generated media reading", created_at_ms=100,
             ))
             blobs.blobs[blob.sha256] = RED_PNG
-        source = await _append(audit, 0, "Original attachment", (_REVOKED,), room="source-room")
-        first_message = await _append(audit, 1, "Some parent text", (_REVOKED, _VISIBLE))
-        await _append(audit, 2, "Keep this caption", (_REVOKED,))
-        await _append(audit, 3, "Missing ordinary media", (_MISSING,))
-        await _append(audit, 4, "Control unit", (_REVOKED,), room="g2")
-        primary = _tools(persons, audit, media, blobs, vision, "g1")
+        source = await _append(
+            record_store, 0, "Original attachment", (_REVOKED,), room="source-room")
+        first_message = await _append(record_store, 1, "Some parent text", (_REVOKED, _VISIBLE))
+        await _append(record_store, 2, "Keep this caption", (_REVOKED,))
+        await _append(record_store, 3, "Missing ordinary media", (_MISSING,))
+        await _append(record_store, 4, "Control unit", (_REVOKED,), room="g2")
+        primary = _tools(persons, record_store, media, blobs, vision, "g1")
         before = await primary["transcript_read"](kind="all")
         assert _REVOKED.handle in str(before) and _VISIBLE.handle in str(before)
         assert (await primary["media_fetch"](code=_REVOKED.handle))["status"] == "ok"
@@ -114,7 +115,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
                 MESSAGES.c.id == source,
             ))
         if write == "hide":
-            await audit.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
+            await record_store.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
         else:
             await SqlMemoryIntake(engine, registration, SqlCognitiveGraph(engine)).forget(
                 unit="friends", author="miles", targets=(target_graph,), at=cut,
@@ -127,14 +128,14 @@ async def test_transcript_erases_only_revoked_custody_markers(
             )
             target = create_sql_engine(url)
             stack.push_async_callback(target.dispose)
-            audit, media = SqlRecordStore(target), SqlMediaObjectStore(target)
+            record_store, media = SqlRecordStore(target), SqlMediaObjectStore(target)
         else:
             target = engine
 
-        primary = _tools(persons, audit, media, blobs, vision, "g1")
+        primary = _tools(persons, record_store, media, blobs, vision, "g1")
         refused = await primary["media_fetch"](code=_REVOKED.handle)
         assert refused["status"] == "nothing_found" and _REVOKED.handle not in str(refused)
-        hidden_source = _tools(persons, audit, media, blobs, vision, "source-room")
+        hidden_source = _tools(persons, record_store, media, blobs, vision, "source-room")
         refused = await hidden_source["media_fetch"](code=_REVOKED.handle)
         assert refused["status"] == "nothing_found" and _REVOKED.handle not in str(refused)
         fresh = await primary["media_fetch"](code=_REVOKED.handle, question="What is in it?")
@@ -159,7 +160,7 @@ async def test_transcript_erases_only_revoked_custody_markers(
             await evidence_at(evidence_subject, at=cut, media=(_REVOKED.sha256,))
         assert _REVOKED.sha256 not in str(denied.value)
 
-        control = _tools(persons, audit, media, blobs, vision, "g2")
+        control = _tools(persons, record_store, media, blobs, vision, "g2")
         intact = await control["transcript_read"](kind="all")
         assert _REVOKED.handle in str(intact)
         assert (await control["media_fetch"](code=_REVOKED.handle))["status"] == "ok"
@@ -186,9 +187,9 @@ async def test_transcript_erases_only_revoked_custody_markers(
 async def test_media_preparation_repairs_an_unindexed_hide(pg_url, persons):
     engine = create_sql_engine(pg_url)
     try:
-        audit = SqlRecordStore(engine, registration=_registration(persons))
-        source = await _append(audit, 0, "Original", (_REVOKED,), room="source-room")
-        assert await audit.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
+        record_store = SqlRecordStore(engine, registration=_registration(persons))
+        source = await _append(record_store, 0, "Original", (_REVOKED,), room="source-room")
+        assert await record_store.hide_message(message_id=source, now_ms=transcript._at(24, 18, 5))
         async with engine.begin() as conn:
             await conn.exec_driver_sql("DELETE FROM graph_media_revocation")
         await asyncio.to_thread(prepare_graph_query_schema, pg_url, reader_indexes=True)
@@ -205,7 +206,7 @@ async def test_media_preparation_repairs_an_unindexed_hide(pg_url, persons):
 async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, persons):
     engine = create_sql_engine(clean_pg_url)
     try:
-        audit = SqlRecordStore(engine, registration=_registration(persons))
+        record_store = SqlRecordStore(engine, registration=_registration(persons))
         media = SqlMediaObjectStore(engine)
         scoped = media.for_audience("friends")
         digests = (_REVOKED.sha256, _VISIBLE.sha256)
@@ -214,8 +215,8 @@ async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, perso
                 sha256=blob.sha256, media_type=blob.media_type, size=blob.size,
                 source="generated", description="Overlay fixture", created_at_ms=100,
             ))
-        message = await _append(audit, 1, "Keep this caption", (_REVOKED, _VISIBLE))
-        tools = _tools(persons, audit, media, FakeBlobStore(), CountingVision(), "g1")
+        message = await _append(record_store, 1, "Keep this caption", (_REVOKED, _VISIBLE))
+        tools = _tools(persons, record_store, media, FakeBlobStore(), CountingVision(), "g1")
         assert set((await scoped.lookup(sha256s=digests)).objects) == set(digests)
         assert _REVOKED.handle in str(await tools["transcript_read"](kind="all"))
         async with engine.begin() as conn:

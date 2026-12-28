@@ -56,7 +56,7 @@ class LinkCarry:
         # appended when missing, until a sent message carries them.
         self._attached: list[str] = []
         # Media code hands the room with this turn's message (a finished video clip's bytes),
-        # with the custody handles its audit row records: carried until a message holding them
+        # with the custody handles its message row records: carried until a message holding them
         # is sent.
         self._media: list[OutboundAttachment] = []
         self._media_blobs: list[MediaBlob] = []
@@ -142,7 +142,7 @@ class LinkCarry:
 
     def scrub(self, text: str) -> str:
         """`text` with the document links no tool handed her removed, and nothing added: for the
-        copy of a reply that is recorded rather than sent (a GIF caption, its audit row)."""
+        copy of a reply that is recorded rather than sent (a GIF caption, its message row)."""
         if not text or self._doc_pattern is None:
             return text
         return self._remove_documents(text, self._doc_pattern)[0]

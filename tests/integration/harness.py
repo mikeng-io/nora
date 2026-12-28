@@ -36,9 +36,9 @@ from nora.domain.models import DeliveryStatus
 from nora.domain.ports import RecordStore, RosterSource
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.slots import ConversationSlots
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
@@ -421,7 +421,7 @@ async def build_handler(
         (doctrine_copy_dir / "core" / "constraints.md").write_text("not valid doctrine content\n")
 
     dispatcher, engagement, background = build_offline_pipeline(
-        cfg, adapter=adapter, audit=store,
+        cfg, adapter=adapter, record_store=store,
         access=IdentityAccess.for_files(persons, permissive_policy()),
         doctrine_store=doctrine_store, runner=runner, metrics=metrics,
         # Missing roster data is unavailable; generated membership is required for mentions.

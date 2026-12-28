@@ -20,6 +20,7 @@ from nora.config import ProviderConfig
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.owed_readings import SqlOwedReadings
+from nora.infra.sql.registry_rows import SqlRegistryRecord
 from nora.platform.instagram.media import InstagramMediaSource
 from tests.builders import override_config
 from tests.fakes import StaticTranscriptGraph
@@ -43,6 +44,15 @@ async def test_the_dreamer_runtime_is_built_when_it_is_on(cfg):
     )
 
     assert deps.dreamer_runtime is not None
+
+
+@pytest.mark.parametrize("replayed", [False, True])
+async def test_a_start_has_the_rows_follow_the_file_and_a_replay_does_not(cfg, replayed):
+    clock = {"clock": lambda: datetime(2026, 1, 1, tzinfo=UTC)} if replayed else {}
+    cfg.policy_file.write_text(_HOME_POLICY)
+    deps = await build_dependencies(cfg, **clock)
+    rows = await SqlRegistryRecord(deps.record_store._engine).read()
+    assert {unit.key for unit in rows.units} == (set() if replayed else {"friends", "wedding"})
 
 
 async def test_what_a_change_is_held_to_is_what_a_start_builds(cfg, monkeypatch, tmp_path):
@@ -494,7 +504,7 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     own = TranscriptRow(1, "self", "PreviousLabel", 1, "I checked the venue", True,
                         DeliveryStatus.SENT, None)
     tools = {t.name: t.call for t in registry.specs(
-        store=deps.audit, conversation_id="g1", conversation_type="group",
+        store=deps.record_store, conversation_id="g1", conversation_type="group",
         persons=deps.persons, deliverer=None, metrics=deps.metrics,
         room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=deps.persons), transcript=(own,),
@@ -513,7 +523,7 @@ async def test_every_loop_waits_on_the_nudges_its_databases_commits_send(cfg, mo
         "otp.enabled": True, "compute.enabled": True, "subagent.enabled": True,
     }))
     try:
-        nudges = nudges_of(deps.audit._engine)
+        nudges = nudges_of(deps.record_store._engine)
         (jobs,) = _spawned(deps, "ComputeJobPoller.run")
         pauses = {
             WorkKind.DUE_TIME: deps.graph_observe._pause,
@@ -571,7 +581,7 @@ async def test_an_intention_made_in_a_room_ends_at_its_deadline(cfg):
     """Not while the room is being spoken in; the observer finds it under the slots' own key."""
     deps = await build_dependencies(cfg)
     try:
-        engine = deps.audit._engine
+        engine = deps.record_store._engine
         await intention(
             SimpleNamespace(graph=SqlCognitiveGraph(engine)), "due", unit="nora",
             origin_room="signal:g1", deadline=datetime(2026, 11, 1, 13, tzinfo=UTC),

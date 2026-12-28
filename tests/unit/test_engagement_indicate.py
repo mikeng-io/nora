@@ -271,7 +271,7 @@ async def test_a_platform_with_no_message_handle_still_reacts():
 async def test_no_progress_mark_is_tried_where_telegram_would_refuse_it(durable):
     adapter = _ReactingAdapter()
     adapter.platform = "telegram"
-    pipeline, metrics, _audit, background = _build_pipeline(adapter=adapter)
+    pipeline, metrics, _record_store, background = _build_pipeline(adapter=adapter)
 
     request = _request(replace(_tag(), platform="telegram"))
     if durable:
