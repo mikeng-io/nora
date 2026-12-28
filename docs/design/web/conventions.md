@@ -13,22 +13,30 @@ links:
 
 One rule for each thing that two pages could do differently. Each has a number, so that a fault can name it.
 
-`portal/src/conventions.test.ts` holds, over the built-in sample, A1 to A5, W1 to W3, T2, S7 and what an
-accessibility checker can judge without laying a page out. What a page breaks today is listed in
-`portal/src/conventions.red.ts` with the part of the work that repairs it: a fault that is not listed fails,
-and so does an entry that no page shows any more. Contrast, size, what covers what, and the other rules
-here are judged in review until a test of their own holds them.
+Over the built-in sample, `portal/src/conventions.test.ts` holds A1 to A5, W1 to W3, T2, S7 and what an
+accessibility checker can judge without laying a page out, and `conventions.browser.ts` holds contrast and
+accessible names in a real browser. `conventions.red.ts` beside them lists each thing that breaks a rule, by
+name: one that is not listed fails, and so does a listed one that no page shows any more. The other rules are
+judged in review.
+
+Two things break a rule and stay. A table inside a document that somebody wrote is that person's words. The
+privacy and terms texts change only with their next real change of text.
 
 ## Addresses
 
 - **A1** A collection is a plural noun, or one that has no plural, and one thing is `/<collection>/<id>`. No verbs.
 - **A2** An id is short, opaque, lower case and needs no escaping: no type in front, no hash, no internal key.
-  One function makes the address of a thing from its kind and id.
+  One function makes the address of a thing from its kind and id. Lower-case letters, digits, hyphens and
+  strokes are all an address holds, with one exception: the address made from the name of a thing outside
+  Nora, as of a model's price, may keep that name's dots and underscores, and carry a short sum of the whole
+  name after `~`. Such a name is not Nora's to shorten, no two names may come to one address, and the address
+  has to be worked out from the name alone, without a list.
 - **A3** One thing has one address, on every width.
 - **A4** What narrows or orders a list is a query. What is one thing is never a query. The address of one thing
   does not carry the filter of its list; the way back does.
 - **A5** One name for one thing in address, menu, heading and API. An [old address leads on](README.md#getting-around)
-  for good, also one that stands in a chat.
+  for good, also one that stands in a chat. What she did and what was changed is the Audit log, at
+  `/panel/audit-log`; a file is under `/files`, whoever sent it.
 
 ## Words
 
@@ -88,11 +96,14 @@ here are judged in review until a test of their own holds them.
   what somebody has to look at. For how a thing stands: Works, Slow, Needs you, Down, Off, Not checked. For
   what is over: Done, Partly, Failed, Nothing to do, Running, Not known.
 - **S2** In a list by days the time of day; "ago" only for whether something is alive, never in a column with
-  dates. The whole date on hover and touch. A length of time in the unit a person would say.
+  dates. The whole date on hover and touch, and the instant in a form a machine reads. A length of time in the
+  unit a person would say.
 - **S3** Three figures and a short unit in text and cards, all figures in the table that is there for them.
-  None, not known and does not apply are three different things.
+  Money with its currency, and "under US$0.01" below a cent. None, not known and does not apply are three
+  different things.
 - **S4** An empty place says what will stand there and what brings it, with the one step that does; a search
   without a match offers "Clear".
 - **S5** What can't be shown is said once for each cause, with what it means and "Try again".
-- **S6** The page's name stands at once. What was shown stays while it is read again.
+- **S6** The page's name stands at once, and after a second of waiting the shape of that page. What was shown
+  stays while it is read again.
 - **S7** Every page has one first-level heading and one main region, also one that is not there or can't be read.
