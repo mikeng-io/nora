@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.80](https://github.com/mikeng-io/nora/compare/v8.0.79...v8.0.80) (2026-12-28)
+
+
+### Bug Fixes
+
+* **memory:** drop the old tables in one short moment and their history afterwards ([730e51f](https://github.com/mikeng-io/nora/commit/730e51f9291fdd2ab8a5e843e9f6f69ebd635264))
+* **memory:** let only the main process take the old history, and count changed rows ([7264158](https://github.com/mikeng-io/nora/commit/72641581664c26d245799d200cd0ebb79ee55e63))
+* **scripts:** leave no restored copy behind when nobody reads the backup's answer ([1ed2400](https://github.com/mikeng-io/nora/commit/1ed2400212bf6a124eeabb5ccd8a27c84266e4c5))
+
 ## [8.0.79](https://github.com/mikeng-io/nora/compare/v8.0.78...v8.0.79) (2026-12-28)
 
 
