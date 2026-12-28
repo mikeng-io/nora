@@ -168,6 +168,8 @@ ENGINE_SQL_OWNERS = (
             "newest_room_items",
             "preceding_verdict_ids",
             "preceding_gathering_ids",
+            # Whether a chat that may change hands holds a private word: yes or no alone.
+            "private_line_said",
         )
     }
     | {
