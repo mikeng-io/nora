@@ -45,7 +45,7 @@ app, documents and jobs. Other documents say how; none may say otherwise.
    is known it stays there, else nobody is shown it. When Nora cannot tell who is present, she
    takes it that somebody is who may not know.
 10. **What belongs to the unit is open to the unit, and to nobody else**: what was given to the
-    whole unit, such as a saved place, a member's post, where somebody is or what they play as
+    whole unit, such as a place a member saved, a member's post, where somebody is or what they play as
     far as they let it be seen, or a document somebody shared with it. It is used only where
     everybody is known and in the unit. A **guest** is anybody there who is not: an account Nora
     cannot place, or somebody of no room of the unit, human or bot. One guest closes it in that
@@ -66,7 +66,7 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 ## One check
 
 Every record's **sources** can be told from it: the room it was written in, every room it was made
-from, what of the unit it rests on, and whose location or play that is. Every search, call, note, page and message asks one question
+from, or the unit it was given to. It also says whose location or play it rests on. Every search, call, note, page and message asks one question
 before anything is shown:
 
 > Is everybody here among the people of each source?
@@ -86,21 +86,8 @@ before anything is shown:
   private chat too. Whoever joins gains it.
 - It is code, never an instruction to Nora to keep something to herself.
 - No feature answers this question for itself: everything asks **Clearance**, on the one
-  [read path](system/read-path.md). Nothing lifts its answer.
-
-## Stricter limits
-
-These narrow the answer further, for everybody or for a page. There are no others, and a feature adds none
-of its own.
-
-| what | who may be shown it | why |
-|---|---|---|
-| what was forgotten, hidden or deleted | nobody | it was asked for |
-| somebody's posts, play, location or face, where they opted out or do not share | nobody they do not share it with, and nothing made from it | it is theirs to give |
-| a note that the one it is about disputes | nobody, until a new one no longer says it | it is about them |
-| what Nora concluded about somebody else | in talk, where it fits; not laid out on another member's page | a page would be a file on a person |
-| what Nora keeps for her own work, such as a note from one turn to her next | Nora alone | it says how she works and tells nobody anything |
-| what the operator needs to run her | the operator, without anybody's words | it is about the machine |
+  [read path](system/read-path.md). A part may be stricter, with its reason and a test, such as what a
+  person asked her to forget. None may be more open.
 
 ## What it means
 

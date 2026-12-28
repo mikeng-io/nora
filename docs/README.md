@@ -97,7 +97,7 @@
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/system/README.md](design/system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect |
 | design | [design/system/connections.md](design/system/connections.md) | what an instance is connected to outside: its accounts and providers, how their credentials are kept, and how a new instance is set up |
-| design | [design/system/read-path.md](design/system/read-path.md) | the read path: the one way from a question to anything Nora holds, and how the golden principles are applied on it |
+| design | [design/system/read-path.md](design/system/read-path.md) | the read path: how everything that shows what Nora holds asks Clearance first, and is checked by it again |
 | design | [design/system/settings.md](design/system/settings.md) | where each fact about how an instance is set up is held, and how a setting is declared and changed |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/live-call.md](design/voice/live-call.md) | the live call: one person talking with Nora aloud, in one open pass of the engagement loop |

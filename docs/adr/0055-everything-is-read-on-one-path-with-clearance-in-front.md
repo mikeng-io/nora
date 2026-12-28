@@ -31,7 +31,8 @@ where somebody was in a group with location off, or before a stranger, where a n
 ## Decision
 
 1. **One [read path](../design/system/read-path.md).** Whoever asks names the readers. **Clearance** turns them into what
-   those may be shown. The query engine searches only within it. A store opens through one adapter.
+   those may be shown. The graph query engine searches only within it. Every other store keeps its own
+   adapter, which takes a clearance to open.
 2. **Clearance is a part of its own, before the engine**, and knows no database. The engine knows no rule.
 3. **It is asked again after the search**, record by record, as a guard that should never find anything, and
    once more before something leaves for another place.
@@ -46,7 +47,7 @@ where somebody was in a group with location off, or before a stranger, where a n
 - A new way to search, or a new store, brings no rule of its own.
 - **Worse: a single unregistered guest closes a group's location, play and saved places for everybody** for as
   long as they are there. Until then such a group was served.
-- **Worse: every read pays for the second asking**, and a fault in it turns an answer into *could not look*.
+- **Worse: every read pays for the second asking**, and a fault it finds makes the answer *partial*.
 - **Worse: until every part has moved, two ways stand side by side.** Each part drops its own rule in the change
   that moves it.
 
@@ -55,6 +56,9 @@ where somebody was in a group with location off, or before a stranger, where a n
 - **Repairing each finding where it was found.** The next part would drift again.
 - **Only filtering what a search returns.** What may not be shown would push out what may, and *nothing found* would
   be untrue.
+- **One query engine for every store, and one closed list of every limit.** Both were in the first text. Each repair of it broke
+  another case, because a live position is not searched like a graph and each part has limits of its own. A part may be stricter, never
+  more open.
 - **A rule product, or row security in the database alone.** Twelve rules that are the same for every unit need
   no language of their own, and the database cannot judge a provider's live answer or a message about to leave.
 - **Keeping unknown people allowed for location.** The operator chose the stricter rule, knowing its price.
