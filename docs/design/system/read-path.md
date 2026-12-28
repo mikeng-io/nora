@@ -70,6 +70,9 @@ search. It works inside the search all the same: it hands over conditions, and t
 - What depends on a list of people that could not be read is *unavailable*, never *nothing*. The place's own records still answer,
   except what tells of an acquaintance who is linked to somebody: who is there decides that.
 
+**Clearance is asked on the way in as well.** The [write engine](../cognition/write-engine.md#clearance-on-the-way-in) asks the same part what a
+proposal, or what a person asks for, may rest on, and keeps the sources by which it is judged here.
+
 ## The guard
 
 It should never find anything, because the search kept to the clearance. It is there for an index that is behind, a

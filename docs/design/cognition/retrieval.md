@@ -1,7 +1,9 @@
 ---
 class: design
 subject: "one read semantics for prefetch and read tools"
-owns: []
+owns:
+  - walk: "going from several rows at once along their edges, the nearest first, and bringing back what was reached together with the way that led there"
+  - nearness: "how strongly the graph joins a row to where a walk started; it says what is looked at first and never that it matters"
 area: cognition
 links:
   - {to: docs/design/cognition/README.md, rel: uses}
@@ -22,12 +24,43 @@ everything it may see.
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
 | **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the [search index](storage.md#access), and scans the scope for the terms the read names as exact; each hit is resolved along its revision chain to its current revision, inside the scope |
-| **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
+| **walk** | code | follows edges from all seeds together ([the walk](#the-walk)) by endpoint and type, checking each edge and endpoint against the scope, bounded in rows, edges and working time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
 | **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
 Prefetch is retrieval with code-chosen anchors; a read tool is retrieval with
 model-chosen anchors. Both return the same shape.
+
+## The walk
+
+A list answers what is asked. A walk also finds what nobody asked for, because ways that start apart can meet.
+
+- **It starts from two sides at once**: from what is going on, and from what the graph holds of Nora's mind: her open intentions, what
+  others owe, the wants that grew and what she expects. What lies between the two is where something can be done. Her
+  [first wants](cycle.md#where-her-wants-come-from) are doctrine and start no walk; with them she reads what it brings.
+- **It starts from, passes and ends at any entity**: a person, a place, a project, a game, a matter. A way from one place by a dish to
+  another place needs nobody on it.
+- **What belongs here is direct, indirect or related**: something names it, several hints together point to it, or it is joined to what
+  was found that way. This is no mechanism, it is what a graph is.
+- **The nearest comes first, never ring by ring.** A way through something with few edges says more than one through a person who is
+  joined to everything; several ways to one row bring it nearer; a rare hint says more than one that fits every day.
+- **Time makes things fade and cuts nothing off.** What mattered for a day is far within days, a talk within months, and what comes again is near again. What is
+  open, wanted or still holds does not fade.
+- **It has no fixed number of steps or days.** What bounds it is the work one walk may do; whoever needs more walks again from where
+  they are.
+- **Everything is worked out within the reader's own scope**, how busy a row is too, so no nearness and no gap tells of something kept
+  back. Edges are counted only up to a bound: beyond it a row is simply busy.
+- **Each row comes back with the way that led to it**, by the kinds of its edges, and the walk says what it left out. The way is the
+  reason: "the photo" is a word, "asked for after both dinners" is a thought.
+
+| who | decides |
+|---|---|
+| **[Clearance](../system/read-path.md)** | what is there at all for this reader |
+| **code** | what is near, by one rule for every kind of row and every reader, set by measuring |
+| **Nora** | what matters, and whether and from where to walk on |
+
+**What the ways mean is not computed.** That two people never met and both like the same thing, or that something comes after every
+dinner, is there for Nora to see, and [emerges](emergence.md) from true edges and good ways.
 
 ## What the index holds
 
@@ -108,7 +141,7 @@ Prefetch brings back the [area](cycle.md#the-area) the pass's input lands in: ne
 and by time. Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
-- **called, proactive, wake**: the input, its room, its people, the
+- **called, proactive, wake**: the input, its room, its people and every other entity code can tell that it names, the
   open intentions they touch, the most recently settled ones and the entities the
   presentations need. A wake on a verdict adds the earlier verdicts of the same
   class; a wake on a pass's [leftovers](loop.md#what-a-pass-leaves) anchors
@@ -121,6 +154,8 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   a [gathering](reflection.md#gather). Its area is searched with the words of what came in; what has none, such as an
   arrival, by its people, place and time. [Looking around](reflection.md#looking-around) starts from a view of how
   things stand and not from a search, and what is taken up from it is an anchor like any other.
+- **what is in mind** in each of these: every open intention, and everything others owe, that names somebody, something, a place or a day
+  that is here now is brought whatever else is; no promise waits for a lucky walk.
 - **review**: the rows due for verification or grading and a bounded window
   of later evidence about each.
 
