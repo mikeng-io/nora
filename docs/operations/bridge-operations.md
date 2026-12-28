@@ -23,24 +23,41 @@ Default **no automatic stream trimming** for this small installation. This is th
 
 ## What a bridge keeps, and its first clearing
 
-A bridge lets go of its journal lines and files [seven days after Nora has finished with
+A bridge lets go of a journal line and its files [seven days after they came in, once Nora has finished with
 them](../design/platform/README.md#what-a-bridge-keeps). It looks a minute after its start and then once a day, and says in
 its log what it cleared. An installation that has its bridges from before this release is asked first, because the
 bridge may hold the only copy of a file that Nora could not store:
 
-1. The bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
+1. Give the bridges' login its new rights, `+xinfo|groups` and `+xpending`. No release creates Redis anew, and until it is,
+   each bridge that uses the queue says `nothing is cleared for now` and no more. Do it once by hand, with the Compose files
+   of the release. Bridges keep what arrives in those seconds and hand it over afterwards:
+
+   ```bash
+   docker compose up -d --no-deps redis
+   ```
+
+   The logins of [added agents](instances.md) lie in Redis' volume and are written anew when their agent takes the release:
+   nothing is to be done for them by hand.
+2. The bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
    start. Until then nothing goes from any bridge, neither a file nor a line of a journal.
-2. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
+3. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
 
    ```bash
    docker exec nora uv run --no-sync python -m nora bridges only-copies
    ```
 
-   A file counts where Nora's store has none of the same bytes, whoever sent it and whenever it came; a message, where
-   her database has no record that it arrived. What is older than seven days is what a clearing can take for good.
-   Those `she recorded as stored, in other bytes` are most likely pictures whose metadata was taken off by an earlier version.
-   It fails where a place is missing or cannot be read, and then the count is not whole.
-3. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
+   It looks at every file in the folders, whoever sent it and whenever it came. One that Nora's store has in the same bytes,
+   or with a picture's metadata taken off, is hers. Of the others it tells apart:
+
+   - `arrived, and Nora could not store them`: an arrival names the file. This is the only copy.
+   - `can't be placed`: nothing in the database tells of it. It may be what Nora sent herself, or what came before she kept
+     arrivals. Take it for an only copy.
+   - `in other bytes`: the message says that she stored it, and her store has that file.
+   - `nowhere`: it arrived, and neither she nor the bridge has it. No clearing changes that.
+
+   A message counts where her database has no record that it arrived. What is older than seven days is what a clearing can
+   take for good. It fails where a place is missing or cannot be read, and then the count is not whole.
+4. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
 
    ```bash
    (
@@ -59,24 +76,18 @@ bridge may hold the only copy of a file that Nora could not store:
 
    Go on only after `RESTORED AND THE SAME`. Remove `tried` afterwards and keep `bridges.tar` like any
    [backup](backup-and-upgrade.md#what-belongs-to-the-set): it holds what people sent.
-4. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
+5. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
 
    ```bash
    touch state/bridge/signal/journal/clearing-allowed
    ```
 
-   To stop it, take the file away: no clearing begins any more. One that has begun ends first, within moments; `docker stop` of
+   To stop it, take the file away: no clearing begins any more, also not after a restart. One that has begun ends first, within moments; `docker stop` of
    that bridge ends it at once. What is gone comes back only out of the copy.
 
 `arrivals older than seven days stay` in the log means that Nora is not known to have finished with some: look at the
-pending entries of the queue. `nothing is cleared for now` names a fault, and it is tried again every ten minutes. Right after an
-upgrade it means that Redis still runs with the rights from before: a bridge's login needs `+xinfo|groups` and `+xpending`.
-No release creates Redis anew, so do it once by hand, with the Compose files of the release. Bridges keep what arrives in
-those seconds and hand it over afterwards:
-
-```bash
-docker compose up -d --no-deps redis
-```
+pending entries of the queue. `nothing is cleared for now` names a fault, and it is tried again every ten minutes.
+`NoRoom` in it, from Instagram's bridge `no_room=true`, is a disk without room for a second journal: the files went, the journal stays as it is.
 
 ## Aggregates with actual callsites
 

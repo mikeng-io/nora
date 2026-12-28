@@ -2,8 +2,8 @@
  * is handed over, in the format of `nora/platform/bridge/journal.py` and by its rules. Which records
  * there are says `plan`: `envelope`, `enqueued`, `receipted`, `ambiguous` and `probe`. */
 import {
-  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, statSync,
-  writeSync,
+  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, rmSync,
+  statSync, statfsSync, writeSync,
 } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +19,9 @@ export class JournalError extends Error {
 const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
 /** How many records wait in memory at most; beyond that one is refused. */
 const MOST_HELD = 10_000;
+
+/** What a copy of the journal has to leave free on its disk, for what arrives meanwhile. */
+const LEFT_FREE = 16 * 1024 * 1024;
 
 function encodeRecord(record) {
   const payload = Buffer.from(JSON.stringify(record), 'utf8');
@@ -168,6 +171,11 @@ export class Journal {
     return { records: records.length, work, pendingEnqueues, pendingReceipts };
   }
 
+  get #shorter() { return `${this.path}.shorter`; }
+
+  /** Take away a copy that did not become the journal, also one that a stop in the middle left. */
+  dropLeftover() { rmSync(this.#shorter, { force: true }); }
+
   /** Take the lines at the places `gone` out of `count` lines read before. All is copied beside the
    * others' work; only what was added meanwhile and the change of names hold them up. False, and
    * nothing changed, where the file is not what was written to it, as after a failed write. */
@@ -177,24 +185,32 @@ export class Journal {
     const data = (await readFile(this.path)).subarray(0, upto);
     const { records, ends, damage } = wholeLines(data);
     if (damage !== null || records.length < count) throw new JournalError('the journal is not the one that was read');
-    const tmp = `${this.path}.shorter`;
+    const tmp = this.#shorter;
     const kept = ends.map((end, i) => (gone.has(i) ? null : data.subarray(i ? ends[i - 1] : 0, end))).filter(Boolean);
-    const file = await open(tmp, 'w');
-    try {
-      await file.writeFile(Buffer.concat(kept));
-      await file.sync();
-    } finally {
-      await file.close();
+    const { bavail, bsize } = statfsSync(path.dirname(this.path));
+    if (bavail * bsize < kept.reduce((sum, line) => sum + line.length, LEFT_FREE)) {
+      throw Object.assign(new JournalError('the disk has no room for a copy of the journal'), { code: 'NoRoom' });
     }
-    if (this.#end < upto || statSync(this.path).size !== this.#end) return false;
-    const fd = openSync(tmp, 'a');
     try {
-      writeAll(fd, readFileSync(this.path).subarray(upto));
-      fsyncSync(fd);
+      const file = await open(tmp, 'w');
+      try {
+        await file.writeFile(Buffer.concat(kept));
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      if (this.#end < upto || statSync(this.path).size !== this.#end) return false;
+      const fd = openSync(tmp, 'a');
+      try {
+        writeAll(fd, readFileSync(this.path).subarray(upto));
+        fsyncSync(fd);
+      } finally {
+        closeSync(fd);
+      }
+      renameSync(tmp, this.path);
     } finally {
-      closeSync(fd);
+      this.dropLeftover(); // it may fill the disk; where it became the journal there is none
     }
-    renameSync(tmp, this.path);
     this.#end = statSync(this.path).size;
     try {
       const dir = openSync(path.dirname(this.path), 'r');

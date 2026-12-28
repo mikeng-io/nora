@@ -9,6 +9,7 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 import zlib
 from bisect import bisect_left
 from collections.abc import Awaitable, Callable, Collection
@@ -24,8 +25,16 @@ JOURNAL_RETRY_SECONDS = 10.0
 MOST_HELD = 10_000
 
 
+#: What a copy of the journal has to leave free on its disk, for what arrives meanwhile.
+LEFT_FREE = 16 * 1024 * 1024
+
+
 class JournalError(RuntimeError):
     """Capture is durably broken — the supervising bridge must stop upstream."""
+
+
+class NoRoomError(JournalError):
+    """A copy of the journal would fill its disk. Capture goes on."""
 
 
 def _transition_of(
@@ -67,6 +76,11 @@ class ShorterJournal:
     path: Path
     upto: int
     gone: tuple[int, ...]
+
+    def drop(self) -> None:
+        """Take it away wherever it did not become the journal: it may fill the disk."""
+        with contextlib.suppress(OSError):
+            self.path.unlink(missing_ok=True)
 
     def gone_before(self, place: int) -> int:
         return bisect_left(self.gone, place)
@@ -205,12 +219,23 @@ class Journal:
             raise JournalError("journal is not whole; nothing is taken out of it")
         return records, ends
 
+    def _shorter(self, upto: int = 0, gone: Collection[int] = ()) -> ShorterJournal:
+        return ShorterJournal(
+            self._path.with_name(self._path.name + ".shorter"), upto, tuple(sorted(gone)))
+
+    def drop_leftover(self) -> None:
+        """Take away the copy that a stop in the middle left."""
+        self._shorter().drop()
+
     def without(self, gone: Collection[int], ends: list[int]) -> ShorterJournal:
         """Write the copy that lacks the lines `gone`; the journal stays as it is."""
         out = set(gone)
-        shorter = ShorterJournal(
-            self._path.with_name(self._path.name + ".shorter"), ends[-1], tuple(sorted(out)))
+        shorter = self._shorter(ends[-1], out)
+        size = sum(end - start for i, (start, end) in enumerate(
+            zip([0, *ends], ends, strict=False)) if i not in out)
         try:
+            if shutil.disk_usage(self._path.parent).free < size + LEFT_FREE:
+                raise NoRoomError("the disk has no room for a copy of the journal")
             with self._path.open("rb") as fh, shorter.path.open("wb") as new:
                 for i, (start, end) in enumerate(zip([0, *ends], ends, strict=False)):
                     line = fh.read(end - start)
@@ -218,8 +243,11 @@ class Journal:
                         new.write(line)
                 new.flush()
                 os.fsync(new.fileno())
-        except OSError as exc:
-            raise JournalError(f"journal copy failed: {type(exc).__name__}") from exc
+        except BaseException as exc:
+            shorter.drop()
+            if isinstance(exc, OSError):
+                raise JournalError(f"journal copy failed: {type(exc).__name__}") from exc
+            raise
         return shorter
 
     def put_in_place(self, shorter: ShorterJournal) -> None:
@@ -238,6 +266,8 @@ class Journal:
             replace_durably(shorter.path, self._path)
         except OSError as exc:
             raise JournalError(f"journal not shortened: {type(exc).__name__}") from exc
+        finally:
+            shorter.drop()
         self._end, self._transitions = now, None
 
 

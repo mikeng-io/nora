@@ -301,8 +301,82 @@ func TestAJournalThatHoldsInMemoryIsNotShortened(t *testing.T) {
 	if err := w.journal.Without(map[int]bool{0: true}, ends); err == nil {
 		t.Fatal("what waits in memory would be written twice")
 	}
-	if _, _, upto, _ := w.journal.Lines(); upto != 0 {
+	if _, _, upto, _ := w.journal.Lines(); upto != -1 {
 		t.Fatal("it is read as if it were whole")
+	}
+}
+
+func TestACopyThatDoesNotBecomeTheJournalLeavesNothing(t *testing.T) {
+	sync, free := syncFile, freeOn
+	fail := func(*os.File) error { return errors.New("made up") }
+	for fault, breaks := range map[string]func(w *clearingWorld){
+		"no room":     func(*clearingWorld) { freeOn = func(string) (int64, error) { return leftFree - 1, nil } },
+		"in the copy": func(*clearingWorld) { syncFile = fail },
+		"in its last part": func(*clearingWorld) {
+			syncFile = func(f *os.File) error { syncFile = fail; return f.Sync() }
+		},
+		"held meanwhile": func(w *clearingWorld) {
+			syncFile = func(f *os.File) error { w.journal.unwritable = true; return f.Sync() }
+		},
+	} {
+		t.Run(fault, func(t *testing.T) {
+			defer func() { syncFile, freeOn = sync, free }()
+			w := newClearingWorld(t)
+			w.message("old", 9, "10-0")
+			w.allow()
+			before, _ := os.ReadFile(w.journal.path)
+			breaks(w)
+			if done, err := w.clearing().once(context.Background()); done || err == nil {
+				t.Fatal(done, err)
+			}
+			if after, _ := os.ReadFile(w.journal.path); string(after) != string(before) {
+				t.Error("the journal changed")
+			}
+			if _, err := os.Stat(w.journal.shorter()); err == nil {
+				t.Error("the copy is still there")
+			}
+			if entries, _ := os.ReadDir(w.custody.dir); len(entries) != 0 {
+				t.Error("on a full disk the files make the room")
+			}
+		})
+	}
+}
+
+func TestACopyThatAStopLeftGoesAtTheStart(t *testing.T) {
+	w := newClearingWorld(t)
+	if err := os.WriteFile(w.journal.shorter(), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w.clearing()
+	if _, err := os.Stat(w.journal.shorter()); err == nil {
+		t.Fatal("it is still there")
+	}
+}
+
+func TestALeaveTakenBackIsNotGivenAgainByAStart(t *testing.T) {
+	w := newClearingWorld(t)
+	c := w.clearing()
+	if done, err := c.once(context.Background()); !done || err != nil {
+		t.Fatal(done, err)
+	}
+	if err := os.Remove(c.allowed); err != nil {
+		t.Fatal(err)
+	}
+	again := w.clearing()
+	if done, err := again.once(context.Background()); done || err != nil || again.isAllowed() {
+		t.Fatal(done, err)
+	}
+}
+
+func TestFilesGoWhereTheJournalIsEmpty(t *testing.T) {
+	w := newClearingWorld(t)
+	w.file("what-nora-sent", 9)
+	w.allow()
+	if done, err := w.clearing().once(context.Background()); !done || err != nil {
+		t.Fatal(done, err)
+	}
+	if _, _, files, _ := w.left(); len(files) != 0 {
+		t.Fatal(files)
 	}
 }
 

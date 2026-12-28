@@ -1,5 +1,4 @@
-/** What this bridge keeps of what it captured, and for how long: until Nora has finished with it and
- * seven days more. The rule is that of `nora/platform/bridge/clearing.py`, from the same cases. */
+/** What this bridge captured goes seven days after it came in, once Nora has finished with it. The rule is that of `nora/platform/bridge/clearing.py`, from the same cases. */
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -10,6 +9,9 @@ const FIRST_LOOK_MS = 60_000;
 const LOOK_MS = 600_000;
 /** Beside the journal. Whoever runs Nora makes it to allow the first clearing of what is there. */
 export const ALLOWED = 'clearing-allowed';
+/** This one it makes itself once it was allowed. A leave that somebody took back is not given again at
+ * the next start, even where the bridge holds nothing. */
+export const BEGUN = 'clearing-begun';
 
 const place = (entry) => String(entry).split('-').map(BigInt);
 
@@ -62,8 +64,10 @@ export class Clearing {
   constructor({ journal, producer, attachments, log = () => {}, now = Date.now }) {
     Object.assign(this, { journal, producer, attachments, log, now });
     this.allowed = path.join(path.dirname(journal.path), ALLOWED);
+    this.begun = path.join(path.dirname(journal.path), BEGUN);
+    journal.dropLeftover();
     // Asked before anything is captured: a new installation holds nothing anybody could miss.
-    this.fresh = !existsSync(this.allowed) && this.#holdsNothing();
+    this.fresh = !existsSync(this.allowed) && !existsSync(this.begun) && this.#holdsNothing();
   }
 
   #holdsNothing() {
@@ -76,7 +80,8 @@ export class Clearing {
   start({ firstLookMs = FIRST_LOOK_MS } = {}) {
     let clearedAt = null;
     const look = async () => {
-      if (clearedAt === null || this.now() - clearedAt >= DAY_MS) {
+      const due = clearedAt === null || this.now() - clearedAt >= DAY_MS;
+      if (due && (!this.#told.waits || existsSync(this.allowed))) {
         try {
           if (await this.once()) clearedAt = this.now();
           this.#told.fault = false;
@@ -111,11 +116,13 @@ export class Clearing {
       this.#told.waits = true;
       return false;
     }
-    if (gone.size && !(await this.journal.without(gone, records.length))) return false;
+    // The files first: on a full disk they make the room that a copy of the journal needs.
     for (const [nth, { key }] of spare.entries()) {
       this.attachments.release(key, limitMs);
       if (nth % 20 === 19) await new Promise(setImmediate);
     }
+    writeFileSync(this.begun, '');
+    if (gone.size && !(await this.journal.without(gone, records.length))) return false;
     if (gone.size || spare.length) {
       this.log(`cleared ${gone.size} journal lines and ${spare.length} files (${bytes} bytes) older than seven days`);
     }

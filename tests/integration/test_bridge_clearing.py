@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.__main__ import build_parser
 from nora.app import bridges_cli
+from nora.app.bridges_cli import Files, Slot
 from nora.domain.media import (
     HANDLE_CHARS,
     MediaRef,
@@ -164,7 +165,7 @@ async def store(clean_pg_url: str) -> Any:
 
 async def _arrival(
     store: SqlBridgeStore, name: str, files: list[str], stored: list[bool] | None, *,
-    platform: str = "signal",
+    platform: str = "signal", more: dict[str, Any] | None = None,
 ) -> None:
     async with store._engine.begin() as conn:
         event, _ = await store.register_event(
@@ -172,7 +173,8 @@ async def _arrival(
             source_digest=canonical_digest(name), kind="message", stream="s", stream_id=name,
             conversation_id="room", conversation_type="group", sender_id="sender",
             received_ms=1, queued_ms=1, time_quality="upstream", admission_rev=1,
-            payload={"envelope": {"message": {"media": [{"platform_id": key} for key in files]}}})
+            payload={"envelope": {
+                "message": {"media": [{"platform_id": key} for key in files]}, **(more or {})}})
         if stored is not None:
             labels = (label_for(MediaRef(platform_id="x", media_type="image/jpeg")),) * len(stored)
             words = body_with_handles(placeholder_suffix(labels), labels, tuple(
@@ -198,28 +200,60 @@ def _photo() -> bytes:
     return out.getvalue()
 
 
-async def test_a_file_is_counted_that_nora_has_in_no_form(tmp_path: Path) -> None:
-    ours, theirs = tmp_path / "bridge", tmp_path / "client"
-    photo = _photo()
-    held = {hashlib.sha256(b"stored").hexdigest(),
-            hashlib.sha256(strip_exif(photo, "image/jpeg")).hexdigest()}
-    assert hashlib.sha256(photo).hexdigest() not in held
-    _file(ours / "stored", b"stored", 100)
-    _file(ours / "photo", photo, 100)
-    _file(ours / "recorded.bin", b"stored in other bytes", 100)
-    _file(ours / "recorded.json", b"a note of the bridge", 100)
-    _file(ours / "sent by nobody known", b"1234", 100)
-    _file(theirs / "the same.jpg", b"1234", 20)
-    _file(ours / "new", b"12", 1)
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
+
+async def _count(folders: tuple[Path, ...], slots: list[Slot], held: set[str]) -> Files:
     async def has(sha256: str) -> bool:
         return sha256 in held
 
-    found = await bridges_cli.count_files(
-        (ours, theirs), recorded={"recorded"}, has=has, now=NOW)
+    noted = {*held, "abcdef" + "0" * 58}  # she took a note of it, and the file is gone
+    return await bridges_cli.count_files(folders, slots=slots, noted=noted, has=has, now=NOW)
 
-    assert (found.hers, found.recorded, found.unread) == (2, 1, 0)
-    assert found.only == {"7 to 30 days": [1, 4], "under 7 days": [1, 2]}
+
+async def test_every_file_of_a_folder_is_hers_lost_or_not_to_be_placed(tmp_path: Path) -> None:
+    ours, theirs = tmp_path / "bridge", tmp_path / "client"
+    photo, other = _photo(), _digest(b"as an earlier version stored it")
+    held = {_digest(b"stored"), _digest(strip_exif(photo, "image/jpeg")), other}
+    assert _digest(photo) not in held
+    _file(ours / "stored", b"stored", 100)
+    _file(ours / "photo", photo, 100)
+    _file(ours / "changed.bin", b"stored in other bytes", 100)
+    _file(ours / "changed.json", b"a note of the bridge", 100)
+    _file(ours / "said to be stored", b"but it is not there", 40)
+    _file(ours / "lost", b"1234", 100)
+    _file(theirs / "the same.jpg", b"1234", 20)
+    _file(ours / "nobody knows it", b"12", 1)
+
+    found = await _count((ours, theirs), [
+        Slot(frozenset({"changed"}), other[:HANDLE_CHARS]),
+        Slot(frozenset({"said to be stored"}), "abcdef"),
+        Slot(frozenset({"of the platform", "lost"}), ""),
+        Slot(frozenset({"never fetched"}), ""), Slot(frozenset({"stored"}), ""),
+    ], held)
+
+    assert (found.hers, found.changed, found.nowhere, found.unread) == (2, 1, 1, 0)
+    assert found.lost == {"7 to 30 days": [1, 4], "30 to 90 days": [1, 19]}
+    assert found.unplaced == {"under 7 days": [1, 2]}
+
+
+async def test_an_attachment_is_known_by_its_place_and_by_every_name_it_had(store) -> None:
+    await _arrival(store, "two", ["first", "second"], [True, False])
+    await _arrival(store, "again", ["first"], [True])
+    await _arrival(store, "never recorded", ["third"], None)
+    # As Instagram's bridge once told it: Nora asked for the first name, the file has the others.
+    await _arrival(store, "other name", [], [False], more={"message": {"media": [
+        {"platform_id": "of-instagram", "attachment_key": "att-1"}]},
+        "attachments": [{"key": "att-1"}]})
+    await _arrival(store, "only beside", [], None, more={"attachments": [{"key": "att-2"}]})
+
+    slots = [(sorted(slot.names), bool(slot.handle)) for _, *said in
+             await store.arrivals_with_files() for slot in bridges_cli.slots_of(*said)]
+
+    assert sorted(slots) == [
+        (["att-1", "of-instagram"], False), (["att-2"], False), (["first"], True),
+        (["first"], True), (["second"], False), (["third"], False)]
 
 
 def test_a_message_is_counted_that_nora_has_no_record_of(tmp_path: Path) -> None:
@@ -236,17 +270,8 @@ def test_a_message_is_counted_that_nora_has_no_record_of(tmp_path: Path) -> None
     found = bridges_cli.count_messages(journal, known={canonical_digest("known")}, now=NOW)
 
     assert (found.hers, found.unread) == (1, 1)
-    assert {age: count for age, (count, _) in found.only.items()} == {
+    assert {age: count for age, (count, _) in found.lost.items()} == {
         "over 90 days": 1, "30 to 90 days": 1}
-
-
-async def test_only_what_nora_recorded_as_stored_whole_counts_as_recorded(store) -> None:
-    await _arrival(store, "stored", ["a"], [True])
-    await _arrival(store, "lost", ["b"], [False])
-    await _arrival(store, "one of two lost", ["c", "d"], [True, False])
-    await _arrival(store, "never recorded", ["e"], None)
-    assert bridges_cli.stored_keys(await store.arrivals_with_files()) == {("signal", "a")}
-    assert len(await store.arrivals()) == 4
 
 
 def test_the_count_looks_where_the_bridges_keep_their_files() -> None:
@@ -274,6 +299,7 @@ async def _command(*words: str) -> int:
 async def test_the_command_counts_changes_nothing_and_fails_where_a_place_is_missing(
         store, clean_pg_url, example_config_path, tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.setenv("DATABASE_URL", clean_pg_url)
+    await _arrival(store, "lost", ["a"], [False])
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     config = example_config_path.read_text()
     assert 'data_dir = "~/workspace/nora/data"' in config
@@ -292,9 +318,11 @@ async def test_the_command_counts_changes_nothing_and_fails_where_a_place_is_mis
     assert await _command(*words) == 1
     said = capsys.readouterr().out
     assert "signal: NOT COUNTED WHOLE, 1 of its places are not there" in said
-    assert ("signal, files that only its bridge has: under 7 days 1 (0.0 MB), 7 to 30 days 0 "
-            "(0.0 MB), 30 to 90 days 0 (0.0 MB), over 90 days 1 (0.0 MB); Nora has 1") in said
-    assert "b.jpg" not in said
+    assert said.splitlines()[1:] == [
+        "signal, files only its bridge has:",
+        "  arrived, and Nora could not store them: 1 (under 7 days: 1, 0.0 MB)",
+        "  can't be placed: 1 (over 90 days: 1, 0.0 MB)",
+        "  Nora has 1 others, and 0 in other bytes; 0 that arrived are nowhere"]
     assert {path: path.stat().st_mtime_ns for path in state.rglob("*")} == before
 
     (state / "bridge/signal/journal").mkdir()

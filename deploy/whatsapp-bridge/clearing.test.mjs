@@ -1,7 +1,9 @@
 /** What the bridge lets go of, from the cases all three languages share. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import promises from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -91,6 +93,50 @@ test('nothing goes before the first clearing is allowed, or once that is taken b
   assert.deepEqual([w.ids(), w.files()], [['old too'], ['gone too', 'too new to go']]);
 }));
 
+const full = () => { throw Object.assign(new Error('made up'), { code: 'ENOSPC' }); };
+for (const [fault, breaks] of Object.entries({
+  'no room': (t) => t.mock.method(fs, 'statfsSync', () => ({ bavail: 16 * 1024 * 1024 - 1, bsize: 1 })),
+  'in the copy': (t) => {
+    const { open } = promises;
+    t.mock.method(promises, 'open', async (...args) => {
+      const file = await open(...args);
+      return { writeFile: (data) => file.writeFile(data), sync: full, close: () => file.close() };
+    });
+  },
+  'in its last part': (t) => t.mock.method(fs, 'fsyncSync', full),
+})) {
+  test(`a copy that does not become the journal leaves nothing: ${fault}`, (t) => world(async (w) => {
+    w.message('old', 9, '10-0', ['gone']);
+    w.file('gone', 9);
+    w.allow();
+    const before = readFileSync(w.journal.path);
+    breaks(t);
+    syncBuiltinESMExports();
+    try {
+      await assert.rejects(w.clearing().once());
+    } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
+    assert.deepEqual(readFileSync(w.journal.path), before);
+    assert.equal(existsSync(`${w.journal.path}.shorter`), false);
+    assert.deepEqual(w.files(), [], 'on a full disk the files make the room');
+    w.message('new', 0, '51-0');
+    assert.equal(await w.clearing().once(), true);
+    assert.deepEqual(w.ids(), ['new']);
+  }));
+}
+
+test('a copy that a stop left goes at the start', () => world(async (w) => {
+  writeFileSync(`${w.journal.path}.shorter`, 'half');
+  w.clearing();
+  assert.equal(existsSync(`${w.journal.path}.shorter`), false);
+}));
+
+test('a leave taken back is not given again by a start', () => world(async (w) => {
+  assert.equal(await w.clearing().once(), true);
+  rmSync(path.join(w.dir, ALLOWED));
+  assert.equal(await w.clearing().once(), false);
+  assert.equal(existsSync(path.join(w.dir, ALLOWED)), false);
+}));
+
 test('a new installation clears by itself', () => world(async (w) => {
   const clearing = w.clearing();
   w.message('old', 9, '10-0', ['gone']);
@@ -128,7 +174,7 @@ test('once started it clears by itself, and the bridge starts it', () => world(a
   w.file('gone', 9);
   w.allow();
   w.clearing().start({ firstLookMs: 1 });
-  for (let i = 0; i < 500 && w.files().length; i++) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  for (let i = 0; i < 500 && (w.files().length || w.ids().length); i++) await new Promise((resolve) => { setTimeout(resolve, 10); });
   assert.deepEqual([w.ids(), w.files()], [[], []]);
   assert.match(readFileSync(new URL('./bridge.js', import.meta.url), 'utf8'),
     /new Clearing\(\{ journal, producer, attachments, log \}\)\.start\(\);/);

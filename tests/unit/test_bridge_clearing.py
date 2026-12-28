@@ -5,15 +5,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import json
 import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from nora.platform.bridge import journal as journal_module
 from nora.platform.bridge.clearing import (
     ALLOWED,
     DAY_SECONDS,
@@ -25,7 +28,7 @@ from nora.platform.bridge.clearing import (
 )
 from nora.platform.bridge.envelope import Envelope, canonical_digest
 from nora.platform.bridge.intake import IntakeProducer, IntakeSpool
-from nora.platform.bridge.journal import Journal
+from nora.platform.bridge.journal import Journal, JournalError
 from nora.platform.bridge.service import JournalPublisher
 
 CASES = json.loads((Path(__file__).parents[1] / "fixtures" / "bridge_clearing.json").read_text())
@@ -256,6 +259,64 @@ async def test_a_file_that_comes_again_stays(world, monkeypatch) -> None:
     async with world.publishing():
         assert await clearing.once()
     assert again.exists()
+
+
+def _fails(*_: Any) -> None:
+    raise OSError(errno.ENOSPC, "made up")
+
+
+@pytest.mark.parametrize("fault", ["no room", "in the copy", "in its last part", "nobody takes it"])
+async def test_a_copy_that_does_not_become_the_journal_leaves_nothing(
+        world, monkeypatch, caplog, fault) -> None:
+    world.journal.append({"envelope": _envelope("old", days=9, files=("gone",))})
+    old = world.file("gone", days=9)
+    world.allow()
+    before = world.path.read_bytes()
+    clearing = world.clearing()
+    if fault == "no room":
+        monkeypatch.setattr(journal_module.shutil, "disk_usage",
+                            lambda _: SimpleNamespace(free=journal_module.LEFT_FREE - 1))
+    elif fault == "nobody takes it":
+        monkeypatch.setattr("nora.platform.bridge.clearing.PLACE_SECONDS", 0.01)
+
+        async def never(_: Any) -> None:
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(world.publisher, "shorten", never)
+    else:
+        at = "without" if fault == "in the copy" else "put_in_place"
+        real = getattr(Journal, at)
+
+        def failing(*args: Any) -> Any:
+            with monkeypatch.context() as patch:
+                patch.setattr(journal_module.os, "fsync", _fails)
+                return real(*args)
+
+        monkeypatch.setattr(Journal, at, failing)
+    async with world.publishing():
+        with pytest.raises((JournalError, TimeoutError)):
+            await clearing.once()
+        assert world.path.read_bytes() == before
+        assert not list(world.path.parent.glob("*.shorter"))
+        assert not old.exists(), "on a full disk the files make the room"
+        world.journal.append({"envelope": _envelope("new", days=0)})
+
+
+async def test_a_copy_that_a_stop_left_goes_at_the_start(world) -> None:
+    left = world.path.with_name(world.path.name + ".shorter")
+    left.write_bytes(b"half")
+    world.clearing()
+    assert not left.exists()
+
+
+async def test_a_leave_taken_back_is_not_given_again_by_a_start(world) -> None:
+    world.journal.probe()
+    async with world.publishing():
+        assert await world.clearing().once()
+        (world.path.parent / ALLOWED).unlink()
+        assert world.names() == []
+        assert not await world.clearing().once()
+    assert not (world.path.parent / ALLOWED).exists()
 
 
 async def test_a_journal_that_does_not_take_lines_is_left_alone(world) -> None:

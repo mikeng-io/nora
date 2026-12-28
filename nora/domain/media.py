@@ -685,6 +685,18 @@ def body_with_handles(
     return body[: len(body) - len(old)] + placeholder_suffix(labels, handles)
 
 
+_ANY_PLACEHOLDER = (
+    r"\[(?:" + "|".join(re.escape(x) for x in sorted(LABELS, key=len, reverse=True))
+    + r")(?: ([0-9a-f]{" + str(HANDLE_CHARS) + r"}))?\]")
+
+
+def handles_at_the_end(body: str, count: int) -> tuple[str, ...] | None:
+    """What `body_with_handles` wrote for each of `count` attachments, in their order, empty for one
+    that was not stored. None where the body does not end with as many."""
+    found = re.search(r"(?:^|\s)" + " ".join([_ANY_PLACEHOLDER] * count) + r"\Z", body)
+    return None if found is None else tuple(handle or "" for handle in found.groups())
+
+
 @dataclass(frozen=True)
 class VideoReadingKey:
     """Key video readings by content, provider and model because a gateway may drop video while

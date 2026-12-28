@@ -32,6 +32,7 @@ from .schema import (
     BRIDGE_EVENT,
     BRIDGE_EVENT_ALIAS,
     BRIDGE_WORK,
+    MEDIA_OBJECTS,
     ROOM_HOLD,
 )
 
@@ -247,15 +248,25 @@ class SqlBridgeStore:
                 sa.select(BRIDGE_EVENT.c.platform, BRIDGE_EVENT.c.source_digest))
             return frozenset((platform, digest) for platform, digest in rows)
 
-    async def arrivals_with_files(self) -> list[tuple[str, list[dict[str, Any]], str]]:
-        """Of each arrival with files: its platform, what its bridge said of them, and the words it
-        was recorded with, which name each file Nora stored; empty where it was not recorded."""
-        files = BRIDGE_EVENT.c.payload[("envelope", "message", "media")]
+    async def arrivals_with_files(
+        self,
+    ) -> list[tuple[str, list[dict[str, Any]], list[dict[str, Any]], str]]:
+        """Of each arrival with files: its platform, what its bridge said of them in the message and
+        beside it, and the words it was recorded with; empty where it was not recorded."""
+        payload = BRIDGE_EVENT.c.payload
+        inside, outside = ("envelope", "message", "media"), ("envelope", "attachments")
         words = BRIDGE_EVENT.c.payload[("handoff", "message", "body")].astext
         async with self._engine.connect() as conn:
-            rows = await conn.execute(sa.select(BRIDGE_EVENT.c.platform, files, words).where(
-                sa.func.jsonb_typeof(files) == "array", files != sa.cast([], pg.JSONB)))
-            return [(platform, media, body or "") for platform, media, body in rows]
+            rows = await conn.execute(sa.select(
+                BRIDGE_EVENT.c.platform, payload[inside], payload[outside], words).where(sa.or_(
+                    payload[(*inside, "0")].is_not(None), payload[(*outside, "0")].is_not(None))))
+            return [(platform, media or [], others or [], body or "")
+                    for platform, media, others, body in rows]
+
+    async def stored_files(self) -> frozenset[str]:
+        """The digest of every file Nora ever took a note of storing."""
+        async with self._engine.connect() as conn:
+            return frozenset(await conn.scalars(sa.select(MEDIA_OBJECTS.c.sha256)))
 
     async def event_open_work(self, conn: AsyncConnection,
                               event_id: str) -> list[BridgeWork]:

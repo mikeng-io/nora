@@ -180,18 +180,20 @@ subject; this bundle owns only the handoff.
 
 ## What a bridge keeps
 
-A bridge is the way of what people write, never its archive. What it captured stays until Nora
-has finished with it and seven days more, for whoever has to look into a fault. Then its line leaves the
+A bridge is the way of what people write, never its archive. What it captured goes seven days after
+it came in, once Nora has finished with it; the days are for whoever has to look into a fault. Then its line leaves the
 journal, and with it each file that no remaining line names: what people sent, what Nora sent, and
 what the platform's own client downloaded.
 
 - **Finished** is told by the hand-over and never guessed: the queue entry is acknowledged, or over
   `intake` the event is handed over and its record is over. Whatever is not known to be finished stays,
   however old, with its files, and the bridge's log says so once. An event set aside keeps its files too.
-- Nothing waits for the clearing. A fault in it leaves everything where it is, and it is tried again.
+- Nothing waits for the clearing. A fault in it leaves the journal as it was, and it is tried again. The files go first,
+  for a shorter journal is written beside the old one and needs room. Without room it is not begun, and a copy that did
+  not become the journal is taken away, so the clearing never fills the disk that messages arrive on.
 - An installation from before it holds what may be the only copy of a file Nora could not store. There
   the first clearing waits until whoever runs her allows it; from then on, and in a new installation from the
-  start, it goes by itself.
+  start, it goes by itself. A leave taken back stays so, also after a restart.
 - A restart therefore sends no more than the last week again. What a reaction or a title was before that is
   forgotten: a late repeat of it is recognised by the queue or recorded once more, never as something new to answer.
 

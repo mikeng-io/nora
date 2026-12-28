@@ -1,11 +1,11 @@
 package bridge
 
-// What this bridge keeps of what it captured, and for how long: until Nora has finished with it and
-// seven days more. The rule is that of nora/platform/bridge/clearing.py, from the same cases.
+// What this bridge captured goes seven days after it came in, once Nora has finished with it. The rule is that of nora/platform/bridge/clearing.py, from the same cases.
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,6 +22,9 @@ const (
 	// clearingAllowed lies beside the journal. Whoever runs Nora makes it to allow the first clearing
 	// of what is there.
 	clearingAllowed = "clearing-allowed"
+	// clearingBegun it makes itself once it was allowed. A leave that somebody took back is not given
+	// again at the next start, even where the bridge holds nothing.
+	clearingBegun = "clearing-begun"
 )
 
 // firstLook leaves the hand-over after a start its time.
@@ -40,6 +43,7 @@ type clearing struct {
 	custody *Custody
 	now     func() time.Time
 	allowed string
+	begun   string
 	// fresh is asked before anything is captured: a new installation holds nothing anybody could miss.
 	fresh                                bool
 	toldWaits, toldFault, toldUnfinished bool
@@ -47,8 +51,11 @@ type clearing struct {
 
 func newClearing(j *Journal, q follower, c *Custody) *clearing {
 	cl := &clearing{journal: j, queue: q, custody: c, now: time.Now,
-		allowed: filepath.Join(filepath.Dir(j.path), clearingAllowed)}
-	cl.fresh = !cl.isAllowed() && cl.holdsNothing()
+		allowed: filepath.Join(filepath.Dir(j.path), clearingAllowed),
+		begun:   filepath.Join(filepath.Dir(j.path), clearingBegun)}
+	j.dropLeftover()
+	_, err := os.Stat(cl.begun)
+	cl.fresh = !cl.isAllowed() && err != nil && cl.holdsNothing()
 	return cl
 }
 
@@ -84,7 +91,8 @@ func (c *clearing) run(ctx context.Context) {
 		}
 		done, err := c.once(ctx)
 		if err != nil && !c.toldFault {
-			slog.Warn("nothing is cleared for now; it is tried again", "error", errClass(err))
+			slog.Warn("nothing is cleared for now; it is tried again", "error", errClass(err),
+				"no_room", errors.Is(err, errNoRoom))
 		}
 		c.toldFault = err != nil
 		if done {
@@ -107,7 +115,7 @@ func (c *clearing) once(ctx context.Context) (done bool, err error) {
 		return false, err
 	}
 	records, ends, upto, err := c.journal.Lines()
-	if err != nil || upto == 0 {
+	if err != nil || upto < 0 {
 		return false, err
 	}
 	gone, kept, unfinished := sortLines(records, given, waiting, limit.UnixMilli())
@@ -132,13 +140,17 @@ func (c *clearing) once(ctx context.Context) (done bool, err error) {
 		c.toldWaits = true
 		return false, nil
 	}
-	if len(gone) > 0 {
-		if err := c.journal.Without(gone, ends); err != nil {
+	// The files first: on a full disk they make the room that a copy of the journal needs.
+	for _, file := range spare {
+		if err := c.custody.release(file, limit); err != nil {
 			return false, err
 		}
 	}
-	for _, file := range spare {
-		if err := c.custody.release(file, limit); err != nil {
+	if err := os.WriteFile(c.begun, nil, 0o600); err != nil {
+		return false, err
+	}
+	if len(gone) > 0 {
+		if err := c.journal.Without(gone, ends); err != nil {
 			return false, err
 		}
 	}

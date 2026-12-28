@@ -13,10 +13,11 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
+from typing import Any
 
 from nora.app.file_store import files_client, media_cipher
 from nora.config import Config
-from nora.domain.media import placeholders_in, sniff_media_type
+from nora.domain.media import HANDLE_CHARS, handles_at_the_end, sniff_media_type
 from nora.infra.blobs.filesystem import FilesystemBlobStore
 from nora.infra.blobs.rustfs import RustfsBlobStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -43,22 +44,38 @@ _FOLDERS: Mapping[str, tuple[str, ...]] = MappingProxyType({
 Has = Callable[[str], Awaitable[bool]]
 
 
-@dataclass
-class Found:
-    """Of one bridge's files or messages: how many only it has, with their bytes, by age."""
+#: How many, with their bytes, by age.
+Ages = dict[str, list[int]]
 
-    only: dict[str, list[int]] = field(default_factory=dict)
+
+def _add(ages: Ages, at: float, now: float, size: int) -> None:
+    days = (now - at) / _DAY
+    held = ages.setdefault(
+        next((name for most, name in _AGES if days < most), _OLDEST), [0, 0])
+    held[0] += 1
+    held[1] += size
+
+
+@dataclass
+class Files:
+    """Of the files in one bridge's folders: which Nora has, and which only the bridge."""
+
     hers: int = 0
-    # Nora recorded that she stored them, and her store has no file of the same bytes.
-    recorded: int = 0
+    # Nora has it in other bytes, as the message it came with says.
+    changed: int = 0
+    # Only here: an arrival names it, or nothing does.
+    lost: Ages = field(default_factory=dict)
+    unplaced: Ages = field(default_factory=dict)
+    # Arrived, and neither here nor with her.
+    nowhere: int = 0
     unread: int = 0
 
-    def add(self, at: float, now: float, size: int) -> None:
-        days = (now - at) / _DAY
-        age = next((name for most, name in _AGES if days < most), _OLDEST)
-        held = self.only.setdefault(age, [0, 0])
-        held[0] += 1
-        held[1] += size
+
+@dataclass
+class Messages:
+    hers: int = 0
+    lost: Ages = field(default_factory=dict)
+    unread: int = 0
 
 
 @dataclass
@@ -70,13 +87,32 @@ class _File:
     stripped: str
 
 
-def stored_keys(
-    arrivals: Iterable[tuple[str, list[dict[str, object]], str]],
-) -> frozenset[tuple[str, str]]:
-    """The files of arrivals of which Nora recorded that she stored every one."""
+@dataclass(frozen=True)
+class Slot:
+    """An attachment of an arrival: every name its bridge gave it, and the beginning of the digest
+    Nora stored it under, empty where she did not."""
+
+    names: frozenset[str]
+    handle: str
+
+
+def slots_of(
+    media: list[dict[str, Any]], beside: list[dict[str, Any]], words: str,
+) -> Iterable[Slot]:
+    """The attachments of one arrival. A bridge named its own file in the message, beside it or in
+    both, and Instagram's once under another name than the one Nora asked for."""
+    together = len(beside) == len(media)
+    handles = handles_at_the_end(words, len(media)) or ("",) * len(media)
+    for at, one in enumerate(media):
+        yield Slot(_names(one, *(beside[at:at + 1] if together else ())), handles[at])
+    if not together:
+        yield from (Slot(_names(one), "") for one in beside)
+
+
+def _names(*said: dict[str, Any]) -> frozenset[str]:
     return frozenset(
-        (platform, str(one.get("platform_id") or "")) for platform, media, words in arrivals
-        if len(placeholders_in(words)) >= len(media) for one in media)
+        str(one[name]) for one in said for name in ("platform_id", "attachment_key", "key")
+        if one.get(name))
 
 
 def _files_in(folders: Iterable[Path]) -> tuple[dict[str, _File], int]:
@@ -105,24 +141,46 @@ def _files_in(folders: Iterable[Path]) -> tuple[dict[str, _File], int]:
 
 
 async def count_files(
-    folders: Iterable[Path], *, recorded: Collection[str], has: Has, now: float,
-) -> Found:
-    files, unread = await asyncio.to_thread(_files_in, folders)
-    found = Found(unread=unread)
-    for digest, one in files.items():
+    folders: Iterable[Path], *, slots: Collection[Slot], noted: Collection[str], has: Has,
+    now: float,
+) -> Files:
+    """Every file is looked for in Nora's store by its bytes, and only then by what an arrival says
+    of it; one that nothing tells of is counted as such, never left out."""
+    held, unread = await asyncio.to_thread(_files_in, folders)
+    handles: dict[str, set[str]] = {}
+    for slot in slots:
+        for name in slot.names:
+            handles.setdefault(name, set()).add(slot.handle)
+    digests: dict[str, list[str]] = {}
+    for digest in noted:
+        digests.setdefault(digest[:HANDLE_CHARS], []).append(digest)
+
+    async def stored(names: Iterable[str]) -> bool:
+        for handle in {one for name in names for one in handles.get(name, ()) if one}:
+            for digest in digests.get(handle, ()):
+                if await has(digest):
+                    return True
+        return False
+
+    found = Files(unread=unread)
+    for digest, one in held.items():
         if await has(digest) or (one.stripped != digest and await has(one.stripped)):
             found.hers += 1
-        elif one.names & set(recorded):
-            found.recorded += 1
+        elif await stored(one.names):
+            found.changed += 1
         else:
-            found.add(one.at, now, one.size)
+            _add(found.lost if one.names & handles.keys() else found.unplaced,
+                 one.at, now, one.size)
+    here = {name for one in held.values() for name in one.names}
+    for names in {slot.names for slot in slots if not slot.handle}:
+        found.nowhere += not names & here and not await stored(names)
     return found
 
 
-def count_messages(journal: Path, *, known: Collection[str], now: float) -> Found:
-    """The journal's arrivals that Nora has no record of. All bridges write one line for each
-    record, its length and its checksum before it."""
-    found, seen = Found(), set[str]()
+def count_messages(journal: Path, *, known: Collection[str], now: float) -> Messages:
+    """The journal's arrivals, and which of them Nora has no record of. All bridges write one line
+    for each record, its length and its checksum before it."""
+    found, seen = Messages(), set[str]()
     for line in journal.read_bytes().split(b"\n")[:-1]:
         try:
             envelope = json.loads(line.split(b" ", 2)[2]).get("envelope")
@@ -139,18 +197,17 @@ def count_messages(journal: Path, *, known: Collection[str], now: float) -> Foun
         if digest in known:
             found.hers += 1
         else:
-            found.add(at, now, len(line))
+            _add(found.lost, at, now, len(line))
     return found
 
 
-def _said(platform: str, what: str, found: Found) -> str:
-    ages = [name for _, name in _AGES] + [_OLDEST]
-    only = ", ".join(f"{age} {count} ({size / 1e6:.1f} MB)" for age in ages
-                     for count, size in [found.only.get(age, [0, 0])])
-    return (f"{platform}, {what} that only its bridge has: {only}; Nora has {found.hers}"
-            + (f"; {found.recorded} she recorded as stored, in other bytes"
-               if found.recorded else "")
-            + (f"; {found.unread} COULD NOT BE READ" if found.unread else ""))
+def _by_age(ages: Ages) -> str:
+    if not ages:
+        return "0"
+    names = [*(name for _, name in _AGES), _OLDEST]
+    return f"{sum(count for count, _ in ages.values())} (" + ", ".join(
+        f"{name}: {ages[name][0]}, {ages[name][1] / 1e6:.1f} MB"
+        for name in names if name in ages) + ")"
 
 
 async def tell(cfg: Config, url: str, state: Path) -> int:
@@ -160,8 +217,8 @@ async def tell(cfg: Config, url: str, state: Path) -> int:
         opened.push_async_callback(engine.dispose)
         has = _her_store(cfg, opened)
         store = SqlBridgeStore(engine)
-        recorded, known = stored_keys(await store.arrivals_with_files()), await store.arrivals()
-        enabled = bridge_platforms(cfg.platforms)
+        arrivals, noted = await store.arrivals_with_files(), await store.stored_files()
+        known, enabled = await store.arrivals(), bridge_platforms(cfg.platforms)
         for platform, places in _FOLDERS.items():
             journal = state / "bridge" / platform / "journal" / f"{platform}.jsonl"
             folders = [state / place for place in places]
@@ -171,16 +228,27 @@ async def tell(cfg: Config, url: str, state: Path) -> int:
                 print(f"{platform}: NOT COUNTED WHOLE, {len(missing)} of its places are not there")
             if any(folder.exists() for folder in folders):
                 files = await count_files(
-                    [folder for folder in folders if folder.exists()], has=has, now=now,
-                    recorded={key for name, key in recorded if name == platform})
-                print(_said(platform, "files", files))
+                    [folder for folder in folders if folder.exists()], noted=noted, has=has,
+                    now=now, slots=[
+                        slot for name, media, beside, words in arrivals if name == platform
+                        for slot in slots_of(media, beside, words)])
+                print(f"{platform}, files only its bridge has:\n"
+                      f"  arrived, and Nora could not store them: {_by_age(files.lost)}\n"
+                      f"  can't be placed: {_by_age(files.unplaced)}\n"
+                      f"  Nora has {files.hers} others, and {files.changed} in other bytes; "
+                      f"{files.nowhere} that arrived are nowhere")
                 whole = whole and not files.unread
+                if files.unread:
+                    print(f"  {files.unread} COULD NOT BE READ")
             if journal.exists():
                 messages = await asyncio.to_thread(
                     count_messages, journal, now=now,
                     known={digest for name, digest in known if name == platform})
-                print(_said(platform, "messages", messages))
+                print(f"{platform}, messages only its bridge has: {_by_age(messages.lost)}\n"
+                      f"  Nora has a record of {messages.hers} others")
                 whole = whole and not messages.unread
+                if messages.unread:
+                    print(f"  {messages.unread} lines COULD NOT BE READ")
     return 0 if whole else 1
 
 

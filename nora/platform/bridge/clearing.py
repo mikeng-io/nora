@@ -1,5 +1,5 @@
-"""A bridge keeps what it captured until Nora has finished with it and seven days more. The rule is
-here; the bridges that are not Python follow it from the same cases
+"""What a bridge captured goes seven days after it came in, once Nora has finished with it. The rule
+is here; the bridges that are not Python follow it from the same cases
 (`tests/fixtures/bridge_clearing.json`)."""
 
 from __future__ import annotations
@@ -31,6 +31,9 @@ LOOK_SECONDS = 600.0
 PLACE_SECONDS = 300.0
 #: Beside the journal. Whoever runs Nora makes it to allow the first clearing of what is there.
 ALLOWED = "clearing-allowed"
+#: This one it makes itself once it was allowed. A leave that somebody took back is not given again
+#: at the next start, even where the bridge holds nothing.
+BEGUN = "clearing-begun"
 
 Captured = tuple[int, Mapping[str, Any]]
 #: Of captured lines (place, envelope), the places of those Nora has finished with.
@@ -104,8 +107,11 @@ class Clearing:
         self._finished, self._folders, self._set_aside = finished, tuple(folders), set_aside
         self._now, self._sleep = now, sleep
         self._allowed = journal_path.with_name(ALLOWED)
+        self._begun = journal_path.with_name(BEGUN)
+        journal.drop_leftover()
         # Asked before anything is captured: a new installation holds nothing anybody could miss.
-        self._new = not self._allowed.exists() and self._holds_nothing()
+        self._new = not self._allowed.exists() and not self._begun.exists() and (
+            self._holds_nothing())
         self._told_waiting = self._told_fault = False
         self._told_unfinished = 0
 
@@ -154,14 +160,19 @@ class Clearing:
                     "files (%d bytes) older than seven days", len(lines.gone), len(spare), size)
             self._told_waiting = True
             return False
-        if lines.gone:
-            shorter = await asyncio.to_thread(self._journal.without, lines.gone, lines.ends)
-            await asyncio.wait_for(self._publisher.shorten(shorter), PLACE_SECONDS)
+        # The files first: on a full disk they make the room that a copy of the journal needs.
         for nth, (path, _) in enumerate(spare):
             if path.stat().st_mtime < limit:  # looked at again: the same file may have come anew
                 path.unlink()
             if nth % 20 == 19:
                 await asyncio.sleep(0)
+        self._begun.touch()
+        if lines.gone:
+            shorter = await asyncio.to_thread(self._journal.without, lines.gone, lines.ends)
+            try:
+                await asyncio.wait_for(self._publisher.shorten(shorter), PLACE_SECONDS)
+            finally:
+                shorter.drop()
         if lines.gone or spare:
             log.info("cleared %d journal lines and %d files (%d bytes) older than seven days",
                      len(lines.gone), len(spare), size)
