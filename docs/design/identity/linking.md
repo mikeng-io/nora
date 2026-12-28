@@ -193,6 +193,5 @@ by a passkey added through it included, also while the sign-in service is away. 
 alias and historical authors remain, no earlier permission state is restored, and
 no data is split. Splitting history is a separate, explicitly scoped operation.
 
-While an unlinked account is still in a room, also one whose claim was undone, that room's
-[member list](registration.md#roster-synchronisation) stops: it stays as last taken until the
-account is linked again or leaves.
+While an unlinked account is still in a room, also one whose claim was undone, it counts there as
+[somebody unknown](registration.md#roster-synchronisation), until it is linked again or leaves.

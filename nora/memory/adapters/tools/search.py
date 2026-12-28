@@ -181,7 +181,7 @@ class GraphReadTools:
         ):
             raise RetrievalUnavailableError("reading_room_unavailable")
         if (
-            not resolved.whole_unit and room.persons is None
+            not resolved.whole_unit and room.persons is None and not room.unnamed
             and not self._access.is_file_backend
         ):
             raise RetrievalUnavailableError("access_view_unavailable")
@@ -205,8 +205,8 @@ class GraphReadTools:
                 or not here.is_room(conversation_id) or not view.available):
             raise RetrievalUnavailableError("person_lookup_unavailable")
         matches = tuple(p for p in view.people if p.person_id == name) or view.find(name)
-        if here.persons is not None:
-            members = {target.canonical(member) for member in here.persons}
+        if here.persons is not None or here.unnamed:
+            members = {target.canonical(member) for member in here.persons or here.in_room}
             matches = tuple(p for p in matches if target.canonical(p.person_id) in members)
         return matches
 
