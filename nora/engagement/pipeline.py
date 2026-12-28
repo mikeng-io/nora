@@ -427,7 +427,7 @@ class EngagementPipeline:
                                      disposition=disposition, again=again,
                                      steps=(again.calls, *step_watch.begin(adapter, self._spawn)))
                 if disposition is not None:
-                    disposition["value"] = again.disposition(
+                    disposition["value"] = await again.settle(
                         disposition.get("value", "handler_error"))
                 if again.permit.refused and not again.waits:
                     await indicate.take_back(indicator)

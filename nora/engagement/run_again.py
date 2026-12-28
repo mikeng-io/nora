@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 
 from nora.agent.lasting_calls import NOT_RECORDED, LastingCalls
 from nora.agent.reply_access import ACCESS_UNAVAILABLE, TIMED_OUT, UNANSWERED, ReplyAccess
+from nora.domain.room_hold import CURRENT_HOLD
 from nora.memory import ActRefused
 
 from .stages import deliver
@@ -72,7 +73,22 @@ class RunAgain:
     @property
     def put_off(self) -> bool:
         """Whether the run was only interrupted, so that nothing of it is kept as an outcome."""
-        return self.waits or (self.cut_off and self.left_nothing)
+        return self.waits or self.unheard or (self.cut_off and self.left_nothing)
+
+    @property
+    def unheard(self) -> bool:
+        """Whether her hold on the room ran out before anything of the run was begun outside: what
+        speaks says so on the hold just before it asks the platform."""
+        hold = CURRENT_HOLD.get()
+        return (self._durable and hold is not None and hold.lost and not hold.spoke
+                and not self.calls.any and self.disposition(self._ended) in ("vetoed", *_FAILED))
+
+    async def settle(self, ended: str) -> str:
+        """The run's disposition. What was kept before a send that never left is taken back, for
+        the next run to read."""
+        if self._begun and self._note is not None and self.unheard:
+            await self._note(True)
+        return self.disposition(ended)
 
     @property
     def owed(self) -> bool:

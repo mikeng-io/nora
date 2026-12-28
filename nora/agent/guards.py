@@ -4,6 +4,7 @@ are per-invocation by construction rather than by bookkeeping.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping
@@ -14,6 +15,7 @@ from ..documents.drawn import as_drawn
 from ..domain.actions import ActionOwner, NeverSentError
 from ..domain.audience import NOTICE_AUDIENCES, ONE_TIME_CODE
 from ..domain.cards import card_lines, card_texts, read_card
+from ..domain.kept import kept
 from ..domain.lineage import PORTAL
 from ..domain.media import MediaBlob
 from ..domain.models import (
@@ -346,7 +348,7 @@ class Deliverer(PollActs):
             await self._on_delivered.prepare_reaction()
             async def react():
                 if self._hold_lapsed():
-                    return SendResult(ok=False)
+                    return SendResult(ok=False, never_left=True)
                 return await self._adapter.react(
                     target=self._target, emoji=emoji, to_author=quote.author_id,
                     to_timestamp=quote.ts, to_message_id=quote.platform_message_id or "",
@@ -409,6 +411,23 @@ class Deliverer(PollActs):
         if self.unsent is not None and answers and arrived:
             self.unsent.answered()
         return result.ok
+
+    async def _record_outcome(self, row_id: int, result: SendResult, *, stopped: bool) -> None:
+        try:
+            await self._store.set_delivery_outcome(
+                row_id=row_id,
+                status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
+                        if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
+                        if stopped else DeliveryStatus.FAILED),
+                ts=result.timestamp,          # the platform's stamp, not ours
+                # Save a handle for edits, reactions and quotes only on confirmed sends
+                # because failures and uncertain sends cannot establish an ID.
+                platform_message_id=result.platform_message_id if result.ok else None,
+                platform_message_ids=(tuple(result.platform_message_ids)
+                                      if result.ok else None),
+            )
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("delivery_status update failed", error)
 
     async def deliver(
         self, text: str, *, source: str = "tool", fulfils: bool = True,
@@ -528,9 +547,9 @@ class Deliverer(PollActs):
                                     attachments, outbound.text)
                 if self._target.platform == PORTAL else None)
         try:                                                   # record-first
-            row_id = line.row_id if line else await self._store.append(
+            row_id = line.row_id if line else await kept(self._store.append(
                 message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
-            )
+            ), self._never_left)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("audit_write_failed; staying silent", error)
             self._metrics.inc(
@@ -553,7 +572,8 @@ class Deliverer(PollActs):
                 nonlocal told
                 if self._hold_lapsed():
                     # A line's act stays open under its handle: the turn run again writes it.
-                    return SendResult(ok=False, uncertain=line is not None)
+                    return SendResult(ok=False, uncertain=line is not None,
+                                      never_left=line is None)
                 told = SendResult(ok=False, uncertain=True)
                 told = await (line.record() if line else adapter.send(
                     target=self._target, text=outbound.text,
@@ -573,6 +593,10 @@ class Deliverer(PollActs):
                     author=None if turn else self._target.conversation_id,
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
+        except asyncio.CancelledError:
+            if line is None and not told.ok and not told.uncertain:  # nobody was asked
+                await self._never_left(row_id)
+            raise
         except ActRefused as refusal:
             act_refusal = str(refusal)
             result = SendResult(ok=False)
@@ -582,22 +606,8 @@ class Deliverer(PollActs):
             never = isinstance(error, NeverSentError) and not told.ok
             result = SendResult(ok=False) if never else told
 
-        try:
-            if line is None:
-                await self._store.set_delivery_outcome(
-                    row_id=row_id,
-                    status=(DeliveryStatus.SENT if result.ok else DeliveryStatus.UNCERTAIN
-                            if getattr(result, "uncertain", False) else DeliveryStatus.WITHHELD
-                            if act_refusal == STOPPED else DeliveryStatus.FAILED),
-                    ts=result.timestamp,          # the platform's stamp, not ours
-                    # Save a handle for edits, reactions and quotes only on confirmed sends
-                    # because failures and uncertain sends cannot establish an ID.
-                    platform_message_id=result.platform_message_id if result.ok else None,
-                    platform_message_ids=(tuple(result.platform_message_ids)
-                                          if result.ok else None),
-                )
-        except Exception as error:  # noqa: BLE001 — logged by _log_failure
-            self._log_failure("delivery_status update failed", error)
+        if line is None:
+            await self._record_outcome(row_id, result, stopped=act_refusal == STOPPED)
 
         if result.ok:
             self._sent_message_ids.append(line.row_id if line else row_id)

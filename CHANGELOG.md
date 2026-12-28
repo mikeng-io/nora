@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.74](https://github.com/mikeng-io/nora/compare/v8.0.73...v8.0.74) (2026-12-28)
+
+
+### Features
+
+* **memory:** find what lies near the meaning of a question, and say so ([2758157](https://github.com/mikeng-io/nora/commit/275815783a41a7c3a4dfbf0d3739b2221a84cf4c))
+
+
+### Bug Fixes
+
+* **memory:** the words of a question and its meaning take no place from each other ([e2a0379](https://github.com/mikeng-io/nora/commit/e2a03793a46ff3d055d5ee4dc051b3845593091a))
+* **people:** find somebody by their first name where only the full one is known ([7e5812c](https://github.com/mikeng-io/nora/commit/7e5812cfd711b04c3082faa198ada93bbcaa24b8))
+* **people:** never tell people apart by an internal id ([9effa66](https://github.com/mikeng-io/nora/commit/9effa6698a9b9c370a221e25db1f05733a5b56e1))
+* **people:** take a part of a name only to read, and only of who may be named ([d826ff0](https://github.com/mikeng-io/nora/commit/d826ff090f986e16688fc946e8e746a226e09373))
+
 ## [8.0.73](https://github.com/mikeng-io/nora/compare/v8.0.72...v8.0.73) (2026-12-28)
 
 

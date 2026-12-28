@@ -13,7 +13,6 @@ import sqlalchemy as sa
 
 from nora.agent.reply_access import ReplyAccess
 from nora.engagement.pipeline import EngagementPipeline
-from nora.engagement.slots import RoomHold
 from nora.engagement.stages import indicate
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.platform.bridge.client import BridgeAdapter
@@ -273,21 +272,3 @@ async def test_a_send_that_is_recorded_while_access_is_asked_leaves_no_warning(
     monkeypatch.setattr(ReplyAccess, "ask", ask_meanwhile)
     await scene.look()
     assert (len(asked), scene.bridge.seen) == (1, [EYES, f"-{EYES}"])
-
-
-async def test_a_reply_refused_for_a_lost_hold_shows_that_nothing_comes(scenes, monkeypatch):
-    scene = await scenes("group", (ANSWER,))
-    scene.model.hold.set()
-    confirm = RoomHold.confirm
-
-    async def then_stalls(self: Any) -> bool:
-        confirmed = await confirm(self)
-        self._valid_until = 0.0
-        return confirmed
-
-    with monkeypatch.context() as stalled:
-        stalled.setattr(RoomHold, "confirm", then_stalls)
-        await scene.look()
-    assert scene.bridge.seen == [EYES]
-    await scene.look_again()
-    assert (scene.bridge.seen, (await scene.row())["state"]) == (CLOSED, "uncertain")

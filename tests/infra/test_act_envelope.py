@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import pytest
 import sqlalchemy as sa
 from mcp.types import Tool
+from sqlalchemy.ext.asyncio import create_async_engine
 from strands.tools.mcp.mcp_agent_tool import MCPAgentTool
 
 from nora.agent.mcp import MCPClient, McpMount, aggregate_budgeted_tools, build_mcp_tools
@@ -28,7 +29,7 @@ from nora.infra.sql.schema import COMPUTER_EVENTS
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.act_scope import act_pass
 from nora.memory.app.acts import ActEnvelope, ActInvocation
-from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
+from nora.memory.domain.acts import NEVER_LEFT, Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.admission_proposals import PassContext
 from nora.persons import Persons
 from nora.platform.discord.bridge_app import DiscordBridge
@@ -107,6 +108,96 @@ async def test_act_commits_before_the_call_and_refuses_its_identity_twice(acts, 
         )
     assert outcome["act_id"] == act.identity.id
     assert outcome["verdict"] == "done"
+
+
+async def test_an_act_that_never_left_is_begun_once_more_and_no_third_time(acts):
+    envelope, engine = acts
+    act, begun = _act(), []
+
+    async def lapses(_key):
+        return ActInvocation(None, Outcome("failed", NEVER_LEFT))
+
+    async def dies(_key):
+        begun.append(1)
+        raise asyncio.CancelledError
+
+    await envelope.invoke(act, lapses)
+    with pytest.raises(asyncio.CancelledError):
+        await envelope.invoke(act, dies)
+    assert await envelope.invoke(act, dies) is None  # nobody knows what became of the second
+    assert len(begun) == 1 and len(await _rows(engine, NORA_ACT)) == 1
+
+
+@pytest.mark.parametrize("outcome", [
+    Outcome("done"), Outcome("failed"), Outcome("failed", {"reason": "cancelled"}),
+    Outcome("uncertain")])
+async def test_only_an_act_that_never_left_is_begun_again(acts, outcome):
+    envelope, _ = acts
+
+    async def ends(_key):
+        return ActInvocation(True, outcome)
+
+    assert await envelope.invoke(_act(), ends) is not None
+    assert await envelope.invoke(_act(), ends) is None
+
+
+async def test_two_that_begin_an_act_again_at_once_are_told_apart(acts):
+    envelope, _ = acts
+    act = _act()
+
+    async def lapses(_key):
+        return ActInvocation(None, Outcome("failed", NEVER_LEFT))
+
+    async def sends(_key):
+        return ActInvocation(True, Outcome("done"))
+
+    await envelope.invoke(act, lapses)
+    both = await asyncio.gather(envelope.invoke(act, sends), envelope.invoke(act, sends))
+    assert sorted(found is None for found in both) == [False, True]
+
+
+@pytest.mark.parametrize("kind", ["delivery", "effect"])
+async def test_a_delivery_cancelled_while_it_is_kept_says_that_it_never_left(acts, kind):
+    """An effect keeps its doubt: whoever runs it again may not know what it did."""
+    envelope, _ = acts
+    store, act = envelope._store, replace(_act(), kind=kind)
+    real, kept = store.reserve, asyncio.Event()
+
+    async def reserve(asked):
+        ours = await real(asked)
+        kept.set()
+        await asyncio.sleep(0)
+        return ours
+
+    store.reserve = reserve
+    running = asyncio.ensure_future(envelope.invoke(act, AsyncMock()))
+    await kept.wait()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert (await store.latest(act)) == (
+        Outcome("failed", NEVER_LEFT) if kind == "delivery" else Outcome("uncertain"))
+
+
+async def test_an_act_of_another_is_not_said_to_have_never_left(acts):
+    envelope, _ = acts
+    store, act = envelope._store, _act()
+    assert await store.reserve(act)  # by a process that died with it
+    real, kept = store.reserve, asyncio.Event()
+
+    async def reserve(asked):
+        ours = await real(asked)
+        kept.set()
+        await asyncio.sleep(0)
+        return ours
+
+    store.reserve = reserve
+    running = asyncio.ensure_future(envelope.invoke(act, AsyncMock()))
+    await kept.wait()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    assert await store.latest(act) == Outcome("uncertain")
 
 
 async def test_a_new_ordinal_sends_identical_content_to_the_same_destination(acts):
@@ -442,3 +533,17 @@ async def test_timeout_settles_under_the_executor_guarantee(acts, guarantee, rea
         (act.identity.id, verdict)
         for verdict in (["uncertain"] if expected == "uncertain" else ["uncertain", expected])
     ]
+
+
+async def test_an_act_is_begun_again_on_the_connection_that_holds_its_lock(acts):
+    """A second one would wait for ever where every connection holds an act."""
+    envelope, _ = acts
+    store, act = envelope._store, _act()
+    await store.reserve(act)
+    await store.observe(act, Outcome("failed", NEVER_LEFT))
+    narrow = create_async_engine(store._engine.url, pool_size=1, max_overflow=0, pool_timeout=1)
+    narrow.update_execution_options(item_registration=store._registration)
+    try:
+        assert await SqlActStore(narrow, store._registration).reserve(act)
+    finally:
+        await narrow.dispose()

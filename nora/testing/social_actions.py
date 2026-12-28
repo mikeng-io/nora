@@ -25,7 +25,7 @@ from nora.domain.social_actions import (
     WriteCap,
     verify_action_token,
 )
-from nora.memory import Act, ActAuthority, Outcome
+from nora.memory import NEVER_LEFT, Act, ActAuthority, Outcome
 
 
 class FakeSocialActionAdapter:
@@ -152,7 +152,11 @@ class InMemoryActStore:
     async def reserve(self, act: Act) -> bool:
         act_id = act.identity.id
         if act_id in self.acts:
-            return False
+            rows = self.outcomes[act_id]
+            if not rows or rows[-1] != Outcome("failed", NEVER_LEFT):
+                return False
+            rows.append(Outcome("uncertain"))
+            return True
         self.acts[act_id] = act
         self.reserved_at[act_id] = self._clock()
         self.outcomes[act_id] = []
@@ -164,11 +168,12 @@ class InMemoryActStore:
             return None
         return rows[-1] if rows else Outcome("uncertain")
 
-    async def observe(self, act: Act, outcome: Outcome) -> None:
+    async def observe(self, act: Act, outcome: Outcome) -> bool:
         rows = self.outcomes[act.identity.id]
         if rows and (rows[-1].verdict != "uncertain" or outcome.verdict == "uncertain"):
-            return
+            return False
         rows.append(outcome)
+        return True
 
     async def by_key(self, executor: str, key: str) -> Act | None:
         return self._find(executor, lambda act: act.key == key)

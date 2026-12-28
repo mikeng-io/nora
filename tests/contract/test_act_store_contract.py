@@ -13,7 +13,7 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import ActStore
-from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
+from nora.memory.domain.acts import NEVER_LEFT, Act, ActAuthority, ActIdentity, Outcome
 from nora.memory.domain.admission_proposals import PassContext
 from nora.persons import Persons
 from nora.policy import Policy
@@ -85,16 +85,37 @@ async def test_an_uncertain_outcome_settles_once_and_a_settled_one_is_final(
 ) -> None:
     act = _act()
     await store.reserve(act)
-    for outcome, stands in (
-        (Outcome("uncertain", {"detail": "timeout"}), "uncertain"),
-        (Outcome("uncertain", {"detail": "later"}), "uncertain"),
-        (Outcome("done", {"reconciled": True}), "done"),
-        (Outcome("failed", {"late": True}), "done"),
+    for outcome, added, stands in (
+        (Outcome("uncertain", {"detail": "timeout"}), True, "uncertain"),
+        (Outcome("uncertain", {"detail": "later"}), False, "uncertain"),
+        (Outcome("done", {"reconciled": True}), True, "done"),
+        (Outcome("failed", {"late": True}), False, "done"),
     ):
-        await store.observe(act, outcome)
+        assert await store.observe(act, outcome) is added
         latest = await store.latest(act)
         assert latest is not None and latest.verdict == stands
     assert latest.result == {"reconciled": True}
+
+
+@pytest.mark.parametrize("outcome", [
+    Outcome("done"), Outcome("failed"), Outcome("failed", {"reason": "cancelled"}), None,
+    Outcome("done", NEVER_LEFT), Outcome("uncertain", NEVER_LEFT)])
+async def test_only_an_act_that_never_left_is_begun_again(store: ActStore, outcome: Any) -> None:
+    await store.reserve(_act())
+    if outcome is not None:
+        await store.observe(_act(), outcome)
+    assert await store.reserve(_act()) is False
+
+
+async def test_an_act_is_begun_again_each_time_it_never_left_and_is_in_doubt_meanwhile(
+    store: ActStore,
+) -> None:
+    await store.reserve(_act())
+    for _ in range(2):
+        assert await store.observe(_act(), Outcome("failed", NEVER_LEFT)) is True
+        assert await store.reserve(_act()) is True
+        assert await store.latest(_act()) == Outcome("uncertain")
+        assert await store.reserve(_act()) is False
 
 
 async def test_an_act_is_found_by_its_executors_key_or_destination(store: ActStore) -> None:

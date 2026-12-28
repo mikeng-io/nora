@@ -79,8 +79,8 @@ class SendResult:
     uncertain: bool = False
     platform_message_id: str | None = None
     platform_message_ids: tuple[str, ...] = ()
-    #: False when the platform has no such effect: refused before anything was sent.
-    supported: bool = True
+    supported: bool = True  # False when the platform has no such effect: nothing was sent
+    never_left: bool = False  # refused before anybody was asked, so it may be tried again
 
 
 @dataclass(frozen=True)
