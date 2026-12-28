@@ -2,12 +2,14 @@
 
 from collections.abc import Callable
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.proactive_fire import FireAgent, FireAssembler, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
+from nora.app.wake_rooms import hold_room
 from nora.config import HeartbeatConfig
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.work_nudges import nudges_of
@@ -19,7 +21,7 @@ def build_proactive(
     agent: FireAgent,
     assembler: FireAssembler,
 ) -> ProactivePoller:
-    claims = memory_wire.proactive_claims(engine)
+    claims = memory_wire.proactive_claims(engine, hold_room=partial(hold_room, room.policy))
     turn = ProactiveFire(
         room, agent, assembler,
         claims, memory_wire.act_envelope(engine),

@@ -34,6 +34,11 @@ DEFAULT_RULE = "default"
 OUTSIDE_SCOPE = "outside_reading_scope"
 
 
+def wake_lane(unit: str) -> str:
+    """What a wake of `unit` holds while it runs, so that there is one at a time."""
+    return f"wake:{unit}"
+
+
 @dataclass(frozen=True, slots=True)
 class WakeClosed:
     state: Literal["closed"] = "closed"
