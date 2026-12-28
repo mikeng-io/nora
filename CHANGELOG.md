@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.0.55](https://github.com/mikeng-io/nora/compare/v8.0.54...v8.0.55) (2026-12-28)
+
+
+### Bug Fixes
+
+* **engagement:** a stop late in a slow run is no run that failed late ([7a1a4d2](https://github.com/mikeng-io/nora/commit/7a1a4d21f4bd01b630797098f12153c735e03b4b))
+* **engagement:** answer a message after a restart when only her mark had left ([cc7125c](https://github.com/mikeng-io/nora/commit/cc7125c910a0ce0d80112f8d4786d51127994cf2))
+* **engagement:** end a turn that hung after one run, and pause between tries ([6ca3d94](https://github.com/mikeng-io/nora/commit/6ca3d94fa87420fbf078f78e73cf432620b00b52))
+* **engagement:** leave a deleted message unanswered, and end a late failure ([0924af8](https://github.com/mikeng-io/nora/commit/0924af86f2861d3897ea029d0d699dfd370623e6))
+* **engagement:** leave a forgotten web app message unanswered too ([d7e819e](https://github.com/mikeng-io/nora/commit/d7e819effe10112d3a35a8db7e27b36cf28c759a))
+* **engagement:** try a failed turn again, and never repeat what may last ([fc05c49](https://github.com/mikeng-io/nora/commit/fc05c49691d37412a79062d24c88750f556332a9))
+
 ## [8.0.54](https://github.com/mikeng-io/nora/compare/v8.0.53...v8.0.54) (2026-12-28)
 
 

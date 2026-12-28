@@ -1,6 +1,6 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date, datetime
 from functools import cache, lru_cache
 from typing import Any
@@ -10,6 +10,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.audience import NOTICE_AUDIENCES
+from nora.domain.first_account import PrivateChat
 from nora.domain.time_text import ZONE
 from nora.infra.sql.aggregate_revocations import aggregate_unavailable
 from nora.infra.sql.cognitive_graph_schema import (
@@ -333,6 +335,24 @@ async def recorded_room_kinds(
         (platform, ref): frozenset(found for found in (least, greatest) if found is not None)
         for platform, ref, least, greatest in await conn.execute(_kinds(len(rooms)), asked)
     }
+
+
+async def private_line_said(
+    conn: AsyncConnection, chat: PrivateChat, holder: Collection[str], own: Collection[str],
+) -> bool:
+    """Whether a private line that reads may see was said in this chat or with its account's
+    `holder`, and not with one of `own`, in whatever unit. A fixed notice, as a code is, is no
+    word with anybody. One boolean leaves the read."""
+    said = MESSAGES.c
+    notice = sa.and_(said.is_nora == 1, sa.or_(*(
+        sa.func.coalesce(said.raw_json, "").contains(f'"source": "{audience}"', autoescape=True)
+        for audience in NOTICE_AUDIENCES)))
+    rooms = {chat.conversation_id, *(one.value for one in chat.identifiers)}
+    return await conn.scalar(sa.select(said.id).where(
+        said.platform == chat.platform, said.conversation_type == "dm",
+        sa.or_(said.conversation_id.in_(sorted(rooms)), said.direct_owner.in_(sorted(holder))),
+        sa.func.coalesce(said.direct_owner, "").not_in(sorted(own)),
+        sa.not_(notice), said.hidden_at.is_(None), graph_visible(MESSAGES)).limit(1)) is not None
 
 
 async def deed_ids_serving(

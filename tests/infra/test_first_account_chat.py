@@ -24,6 +24,7 @@ from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.ports import AdapterHealth, SendResult
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.otp import SqlOtpStore
@@ -262,6 +263,29 @@ async def test_private_words_under_another_address_of_the_account_count_too(worl
         await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.body == "a private word").values(
             direct_owner=await world.holder_of(PHONE)))
     assert (await world.claim(ada, code))["reason"] == "account_taken"
+
+
+@pytest.mark.parametrize("unit", [None, "unit-a"], ids=["unregistered", "registered"])
+@pytest.mark.parametrize("gone", ["stands", "hidden", "forgotten"])
+async def test_a_private_word_that_is_hidden_or_forgotten_is_no_obstacle(world, unit, gone):
+    await world.noticed(PHONE)
+    row = await world.records.append(
+        message=_line("a private word"), is_nora=True, delivery_status=DeliveryStatus.SENT)
+    async with world.engine.begin() as conn:
+        if unit is not None:
+            await conn.execute(sa.insert(REGISTRY).values(
+                id="item:private", unit=unit, kind="item"))
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == row).values(
+                unit=unit, graph_id="item:private", origin_room=NUMBER, exposure="internal"))
+        if gone == "forgotten":
+            await conn.execute(sa.insert(GRAPH_RESTORE_REVOCATION).values(
+                unit=unit or "", key_kind="messages", key_value=str(row)))
+    if gone == "hidden":
+        assert await world.records.hide_message(message_id=row, now_ms=1_700_000_000_001)
+    ada, code = await _asked(world)
+    said = await world.claim(ada, code)
+    assert (said["outcome"], said["reason"]) == (
+        ("rejected", "account_taken") if gone == "stands" else ("complete", None))
 
 
 async def test_her_codes_and_the_claimers_own_words_are_no_obstacle(world):

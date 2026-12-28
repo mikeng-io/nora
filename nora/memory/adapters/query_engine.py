@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import datetime
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.domain.first_account import PrivateChat
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_member import (
     MemberAccess,
@@ -22,6 +23,7 @@ from nora.memory.adapters.query_engine_member import (
     member_read,
     member_scope,
 )
+from nora.memory.adapters.query_engine_ranges import private_line_said
 from nora.memory.adapters.query_engine_session import SqlGraphRead, _Audience
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.app.read_turns import ReadTurns
@@ -237,6 +239,17 @@ async def open_mechanical_graph(
 ) -> AsyncIterator[SqlGraphRead]:
     async with _unit_session(engine, unit, "mechanical", time, budget, transaction) as session:
         yield session
+
+
+async def talked_privately(
+    engine: AsyncEngine, chat: PrivateChat, holder: Collection[str], own: Collection[str],
+) -> bool:
+    """`private_line_said` on a snapshot of its own. Raises when it cannot be read."""
+    try:
+        async with _read_snapshot(engine) as conn:
+            return await private_line_said(conn, chat, holder, own)
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        raise RetrievalUnavailableError("snapshot_unavailable") from exc
 
 
 @asynccontextmanager

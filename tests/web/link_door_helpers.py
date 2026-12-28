@@ -32,8 +32,8 @@ from nora.domain.managed import (
     Verdict,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.sql.managed_claims import talked_privately
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.memory import talked_privately
 from nora.obs.metrics import Metrics
 from nora.people import AccountSessions, PortalLinks
 from nora.people.app.first_account import FirstAccountChecks

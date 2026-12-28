@@ -9,9 +9,8 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.audience import NOTICE_AUDIENCES
 from nora.domain.changes import management_notice
-from nora.domain.first_account import CLAIM_FIRST_ACCOUNT, PrivateChat
+from nora.domain.first_account import CLAIM_FIRST_ACCOUNT
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -23,11 +22,9 @@ from nora.domain.managed import (
     denied,
 )
 from nora.infra.sql.changes import publish
-from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.managed_registration import is_unique_violation
 from nora.infra.sql.managed_rows import _accounts_from, _operation_from
-from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_IDENTIFIER,
@@ -127,26 +124,6 @@ async def first_account_door(
             "WHERE platform = :platform OR platform IS NULL"), {"platform": platform})).all()
     waits = [datetime.fromisoformat(row.waits_until) for row in rows if row.waits_until]
     return max(waits, default=None), tuple(sorted(row.value for row in rows if row.value))
-
-
-async def talked_privately(
-    engine: AsyncEngine, chat: PrivateChat, holder: Collection[str], own: Collection[str],
-) -> bool:
-    """Whether a private line on record was said in this chat or with its account's `holder`, and
-    not with one of `own`. A fixed notice, as a code is, is no word with anybody."""
-    said = MESSAGES.c
-    notice = sa.and_(said.is_nora == 1, sa.or_(*(
-        sa.func.coalesce(said.raw_json, "").contains(f'"source": "{audience}"', autoescape=True)
-        for audience in NOTICE_AUDIENCES)))
-    rooms = {chat.conversation_id, *(one.value for one in chat.identifiers)}
-    async with engine.connect() as conn:
-        line = await conn.scalar(sa.select(said.id).where(
-            said.platform == chat.platform, said.conversation_type == "dm",
-            sa.or_(said.conversation_id.in_(sorted(rooms)),
-                   said.direct_owner.in_(sorted(holder))),
-            sa.func.coalesce(said.direct_owner, "").not_in(sorted(own)),
-            sa.not_(notice), graph_visible(MESSAGES)).limit(1))
-    return line is not None
 
 
 async def _claim(conn: AsyncConnection, person_id: str, account: ManagedAccount) -> str:
