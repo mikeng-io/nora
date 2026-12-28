@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "the story a reflection is given: everything that happened, from every source, composed into one account, and what Nora makes of it"
+subject: "the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it"
 owns:
   - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who, what has been going on, what happened, how it stands now, her own part, and what is not known"
   - orientation: "what Nora makes of a story: what is going on, why, and where it is heading"
@@ -39,8 +39,6 @@ they are. The examples are invented.
   and brings no block.
 - **What happened is one order of time**, never one list for what was said and another for what was done. Who came
   together or left together is one line.
-- **It covers what happened since the last reflection in full, and what came before in short**, as far back as
-  something in it began. A queue an hour before the last reflection explains the message after it.
 - **Something is unusual only against its own past**: a place somebody is every day says little, and the first time
   there says much.
 - **Code tells who, what, when, where, and as much of how as was recorded. Why is Nora's to find.** Nothing in the
@@ -49,9 +47,30 @@ they are. The examples are invented.
 - **It is composed afresh each time and kept nowhere.** The graph holds the events, and what she makes of
   them she writes as [claims](claims.md).
 
+## In each loop
+
+One composer builds it for both. They differ in what it is about and how much of it there is, never in how it is put
+together:
+
+| | reflection | engagement |
+|---|---|---|
+| **is about** | the unit, all its rooms | this room and the people in it |
+| **reaches back** | everything since the last reflection in full, what came before in short | the conversation, and what happened around it while it went on |
+| **may hold** | what the unit shares | what [this room may know](boundaries.md), cut before it is composed |
+| **is as long as** | understanding needs | an answer can wait for |
+| **the two questions** | thought through, one gathering at a time | answered in one go: what is going on, and what do I say or do, or do I stay silent? |
+
+- **It reaches back as far as something in it began.** A queue an hour before the last reflection explains the
+  message after it.
+- **In a conversation the [transcript](../conversation/README.md) is the line the story is told along**: every message stands
+  as it was written, and what happened around it stands between the messages at its time.
+- **What Nora answers comes last and stands alone**, so that the story explains it and never hides it.
+- **A story that is late or incomplete never holds up an answer.** She answers from what is there, and what is missing
+  is named as not known.
+
 ## Orientation
 
-Before anything else Nora finds out what is going on: what this is, who is in it, what has already happened
+Before anything else, in a reflection as in a conversation, Nora finds out what is going on: what this is, who is in it, what has already happened
 of it, and where it is heading. **Every older line is read again in the light of what came after it.** Then she
 answers [two questions](reflection.md#think): what happened, and why; and what should happen.
 

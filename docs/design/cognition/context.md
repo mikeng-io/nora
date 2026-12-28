@@ -39,7 +39,7 @@ bounds. Passes differ only in those.
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **in_mind** | Nora's own desires, and the desires, predictions and open questions [near what came in](reflection.md#notice); in every pass that speaks or thinks |
 | **how_things_stand** | when she [looks around](reflection.md#looking-around): what is different with the people and matters here, against its own past |
-| **story** | in a wake: [everything that happened, in one order of time](story.md), and how it stands now |
+| **story** | [everything that happened, in one order of time](story.md), and how it stands now: the unit's in a wake, this room's in a conversation |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance. A [live call](../voice/live-call.md#what-she-knows) begins without words to seed from, so there it is what is remembered since yesterday began |
 
@@ -81,7 +81,7 @@ from the anchor, then state (due, then open, then closed), then recency.
 
 **Order between blocks.** In engagement the stimulus is the last block.
 The deferred tool catalogue and member identities precede lessons and profiles.
-Intentions, situations and connected records precede working context, presence and conversation.
+Intentions, situations and connected records precede working context and the [story](story.md), which changes with every message.
 
 **One time format.** Every instant shown to the model uses local ISO 8601
 with a numeric offset and minute precision, without seconds. Tool time
@@ -104,8 +104,8 @@ and what is open; what happened; how it stands now; Nora's own part; what is not
 
 | | called | proactive | wake | review |
 |---|---|---|---|---|
-| floor | doctrine; the message and what it quotes or was [asked about](../web/chat.md#asking-about-what-is-on-screen); transcript; rooms; members; clock and presence; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; the destination’s document index; transcript; rooms; members; clock and presence; the tool catalogue | doctrine; clock; members of the whole unit; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
-| presentations | profiles, relations, in mind, intentions and situations, lessons, connected records | profiles, relations, in mind, intentions and situations, lessons, connected records | the story, with profiles, relations, in mind, intentions and situations as its parts; how things stand when she looks around; lessons with their handles; connected records | none |
+| floor | doctrine; the message and what it quotes or was [asked about](../web/chat.md#asking-about-what-is-on-screen); rooms; members; clock; spoken-turn framing; the tool catalogue; the room's computer, documents and sub-agent state | doctrine; the due intention, what it rests on and serves, and why now; the destination’s document index; rooms; members; clock; the tool catalogue | doctrine; clock; members of the whole unit; rooms; read scope; the affected rooms' document index; outcomes and corrections: corrections and closed response episodes past the lessons cursor | `due_for_review`, their current revisions, later evidence and source health |
+| presentations | the story of this room, its transcript in it; profiles, relations, in mind, intentions and situations, lessons, connected records | the story of the destination, its transcript in it; profiles, relations, in mind, intentions and situations, lessons, connected records | the story, with profiles, relations, in mind, intentions and situations as its parts; how things stand when she looks around; lessons with their handles; connected records | none |
 | pull | read tools | read tools | read tools | read tools |
 | settles on | its reply outcome | its reply outcome | its own commits | its grades and verdicts |
 
@@ -145,8 +145,8 @@ cannot be taken for the other.
 ## Choosing what is shown
 
 Code prefetches from anchors it can resolve without interpreting meaning: the
-message, what it quotes, its people, its room. Presence in the floor is the
-[presence](observation.md#aggregates) head of each person the pass concerns,
+message, what it quotes, its people, its room. How things stand now in the story
+holds the [presence](observation.md#aggregates) head of each person the pass concerns,
 so a pass can relate a request to where they are without being asked to
 look. A reference code cannot resolve — "that place we went last month" — is
 the model's to pull. No separate model
@@ -167,7 +167,8 @@ was wrong.
 | `lessons` | lessons |
 | `recalled`, `peer_history` | connected records |
 | `people_in_window` | profile and connected records for each speaker in the window: what is remembered about them, not who they are |
-| `members`, `presence`, `transcript`, `voice_and_text`, `quoted_message`, `asked_about`, `message_to_consider` | floor |
+| `presence`, `transcript` | the story |
+| `members`, `voice_and_text`, `quoted_message`, `asked_about`, `message_to_consider` | floor |
 | `computer`, `documents`, `subagents`, `tool_catalogue` | floor, owned by their own subjects |
 | Cognition's `changes`, `transcript` and the places and times together among `connected_records` | the story |
 | Cognition's `members`, `rooms`, `clock`, `what_you_can_read`, `documents`, `lesson_corrections`, `lesson_episodes` | floor of the wake pass |

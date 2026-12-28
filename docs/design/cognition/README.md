@@ -107,7 +107,7 @@ part is [emergence](emergence.md).
 | [relations](relations.md) | what is between people: how it is held, learned by trying, and comes to mind before she speaks |
 | [acquaintances](acquaintances.md) | people she knows of who are not registered: how one is held, who may know it, what happens when they join |
 | [expecting](expecting.md) | what a belief expects, how she finds out by herself that she was wrong, and how far a correction reaches |
-| [the story](story.md) | what a reflection is given: every source in one account, what it is made of, orientation, knowing and saying |
+| [the story](story.md) | what both loops are given: every source in one account, what it is made of, orientation, knowing and saying |
 | [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, settle; looking around by herself; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |

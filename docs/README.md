@@ -43,7 +43,7 @@
 | design | [design/cognition/relations.md](design/cognition/relations.md) | what is between people, as something Nora understands like she understands a person |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
-| design | [design/cognition/story.md](design/cognition/story.md) | the story a reflection is given: everything that happened, from every source, composed into one account, and what Nora makes of it |
+| design | [design/cognition/story.md](design/cognition/story.md) | the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
 | design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |
 | design | [design/computer/README.md](design/computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope |
