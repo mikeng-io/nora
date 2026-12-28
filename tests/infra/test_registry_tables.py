@@ -4,6 +4,8 @@ import asyncio
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from types import MappingProxyType, SimpleNamespace
+from urllib.parse import unquote
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -40,7 +42,14 @@ from tests.unit.registry_shape import (
 )
 
 DESK_KEY = f"discord/{CLUB}/{DESK}"
-TREE = sa.text("SELECT kind, key, parent_kind, parent_key FROM resource_tree")
+KEYS = """
+WITH keys AS (
+    SELECT id, slug AS key FROM resource WHERE slug IS NOT NULL
+    UNION ALL SELECT coalesce(space_id, room_id), platform || '/' || native_id
+      FROM platform_address WHERE use = 'space' OR is_main)
+"""
+TREE = sa.text(KEYS + "SELECT kind, own.key, parent_kind, up.key FROM resource_tree "  # noqa: S608 - constant
+               "JOIN keys own USING (id) JOIN keys up ON up.id = parent_id")
 HISTORY = sa.text(
     "SELECT count(*) FROM row_history WHERE table_name IN ('resource', 'unit', 'space', 'room', "
     "'platform_address', 'tool_permit', 'managed_operation')")
@@ -84,7 +93,8 @@ async def test_the_import_leaves_the_files_registry_and_twice_changes_nothing(en
     kinds = {"room": "group_room"}
     assert {(kinds.get(kind, kind), key, kinds.get(up, up), parent)
             for kind, key, up, parent in tree} == {
-        (held.address.kind.value, held.address.key, held.parent.kind.value, held.parent.key)
+        (held.address.kind.value, unquote(held.address.key), held.parent.kind.value,
+         unquote(held.parent.key))
         for held in file.registry.registered()
         if held.parent is not None and held.address.kind.value != "direct_room"}
 
@@ -148,14 +158,17 @@ async def test_a_change_names_its_operation_and_the_home_can_move(engine, tmp_pa
         "whatsapp/120360000000000001%40g.us"]
     async with engine.connect() as conn:
         touched = set(await conn.scalars(sa.text(
-            "SELECT key FROM resource WHERE operation_id = 'moved'")))
+            KEYS + "SELECT key FROM resource "  # noqa: S608 - constant text
+            "JOIN keys USING (id) JOIN managed_operation o "
+            "ON o.id = resource.operation_id WHERE o.operation_id = 'moved'")))
         # The instance is marked by every change: its mark is the registry's revision.
         assert touched == {"instance", "telegram/-1001000000002",
-                           "whatsapp/120360000000000001%40g.us",
+                           "whatsapp/120360000000000001@g.us",
                            f"discord/{CLUB}"}
         was = await conn.scalar(sa.text(
             "SELECT image->>'is_home' FROM row_history WHERE table_name = 'room' "
-            "AND image->>'key' = 'telegram/-1001000000002' AND superseded_at IS NOT NULL"))
+            "AND superseded_at IS NOT NULL AND image->>'id' = (SELECT room_id::text "
+            "FROM platform_address WHERE native_id = '-1001000000002')"))
         assert was == "true"
 
     def remove(rows):
@@ -190,8 +203,6 @@ MOVES = {
         rows, "rooms", of={BOARD: {"label": "Match day"}, MATCH: {"label": "Board"}}),
     "music": lambda rows: _with(rows, "addresses", of={
         f"{CLUB}/{MUSIC}": {"use": "excluded"}, f"{CLUB}/{BOTS}": {"use": "music"}}),
-    "main id": lambda rows: _with(rows, "addresses", of={
-        "-1001000000001": {"is_main": False}, "-4000001": {"is_main": True}}),
 }
 
 
@@ -337,85 +348,100 @@ async def test_a_file_that_is_not_there_is_not_called_invalid(engine, clean_pg_u
 
 
 BASE = """
-INSERT INTO managed_operation (operation_id, kind, state) VALUES ('o', 'generated', 'complete');
-INSERT INTO resource (kind, key, operation_id) VALUES ('instance', 'home', 'o'),
-  ('unit', 'u', 'o'), ('unit', 'v', 'o'), ('space', 'discord/1', 'o'), ('space', 'discord/2', 'o'),
-  ('room', 'signal/a', 'o'), ('room', 'signal/b', 'o'), ('room', 'discord/1/2', 'o'),
-  ('room', 'discord/1/3', 'o');
-INSERT INTO unit (key, is_primary) VALUES ('u', true), ('v', false);
-INSERT INTO space (key, unit_key, platform, native_id) VALUES ('discord/1', 'u', 'discord', '1');
-INSERT INTO room (key, unit_key, platform, label, location, ambient, is_home)
-  VALUES ('signal/a', 'u', 'signal', 'A', false, false, true);
-INSERT INTO room (key, unit_key, space_key, platform, is_voice)
-  VALUES ('discord/1/2', 'u', 'discord/1', 'discord', true);
-INSERT INTO platform_address (platform, native_id, use, room_key, is_main)
-  VALUES ('signal', 'a', 'room', 'signal/a', true);
-INSERT INTO platform_address (platform, native_id, use, space_key)
-  VALUES ('discord', '1/9', 'music', 'discord/1');
+INSERT INTO managed_operation (operation_id, kind, state, id)
+  VALUES ('o', 'generated', 'complete', '{o}');
+INSERT INTO resource (id, kind, slug, operation_id) VALUES ('{home}', 'instance', 'home', '{o}'),
+  ('{u}', 'unit', 'u', '{o}'), ('{v}', 'unit', 'v', '{o}');
+INSERT INTO resource (id, kind, operation_id) VALUES ('{club}', 'space', '{o}'),
+  ('{lab}', 'space', '{o}'), ('{a}', 'room', '{o}'), ('{b}', 'room', '{o}'),
+  ('{talk}', 'room', '{o}'), ('{den}', 'room', '{o}');
+INSERT INTO unit (id, is_primary) VALUES ('{u}', true), ('{v}', false);
+INSERT INTO space (id, unit_id, platform) VALUES ('{club}', '{u}', 'discord');
+INSERT INTO room (id, unit_id, platform, label, location, ambient, is_home)
+  VALUES ('{a}', '{u}', 'signal', 'A', false, false, true);
+INSERT INTO room (id, unit_id, space_id, platform, is_voice)
+  VALUES ('{talk}', '{u}', '{club}', 'discord', true);
+INSERT INTO platform_address (platform, native_id, use, space_id)
+  VALUES ('discord', '1', 'space', '{club}');
+INSERT INTO platform_address (platform, native_id, use, room_id, is_main)
+  VALUES ('discord', '1', 'room', '{talk}', true);
+INSERT INTO platform_address (platform, native_id, use, room_id, is_main)
+  VALUES ('signal', 'a', 'room', '{a}', true);
+INSERT INTO platform_address (platform, native_id, use, space_id)
+  VALUES ('discord', '1/9', 'music', '{club}');
 """
-ROOM = "INSERT INTO room (key, unit_key, space_key, platform, label, location, ambient, is_home, "\
+#: The ids of those rows, and one that is nobody's.
+ID = {name: str(UUID(int=n)) for n, name in enumerate(
+    ("o", "home", "u", "v", "club", "lab", "a", "b", "talk", "den", "none"), start=1)}
+ROOM = "INSERT INTO room (id, unit_id, space_id, platform, label, location, ambient, is_home, "\
     "is_voice, note) VALUES "
-ADDRESS = "INSERT INTO platform_address (platform, native_id, use, room_key, is_main, space_key) "\
+ADDRESS = "INSERT INTO platform_address (platform, native_id, use, room_id, is_main, space_id) "\
     "VALUES "
-PERMIT = "INSERT INTO tool_permit VALUES "
-RESOURCE = "INSERT INTO resource VALUES "
+PERMIT = "INSERT INTO tool_permit (resource_id, resource_kind, audience, tool_server, allowed, "\
+    "operation_id) VALUES "
+RESOURCE = "INSERT INTO resource (kind, slug, state, operation_id) VALUES "
 
 
 @pytest.mark.parametrize(("wrong", "rule"), [
-    (RESOURCE + "('instance', 'other', 'active', 'o')", "resource_one_instance"),
-    (RESOURCE + "('portal', 'x', 'active', 'o')", "ck_resource_kind"),
-    (RESOURCE + "('unit', ' x', 'active', 'o')", "ck_resource_key"),
-    (RESOURCE + "('unit', 'x', 'gone', 'o')", "ck_resource_state"),
-    (RESOURCE + "('unit', 'x', 'waiting', 'o')", "ck_resource_waiting"),
+    (RESOURCE + "('instance', 'other', 'active', '{o}')", "resource_one_instance"),
+    (RESOURCE + "('portal', 'x', 'active', '{o}')", "ck_resource_kind"),
+    (RESOURCE + "('unit', ' x', 'active', '{o}')", "ck_resource_slug"),
+    (RESOURCE + "('unit', '', 'active', '{o}')", "ck_resource_slug"),
+    (RESOURCE + "('unit', NULL, 'active', '{o}')", "ck_resource_has_slug"),
+    (RESOURCE + "('unit', 'u', 'active', '{o}')", "resource_kind_slug_key"),
+    (RESOURCE + "('unit', 'x', 'gone', '{o}')", "ck_resource_state"),
+    (RESOURCE + "('unit', 'x', 'waiting', '{o}')", "ck_resource_waiting"),
+    (RESOURCE + "('room', NULL, 'waiting', '{o}')", "ck_resource_waits_for"),
+    ("INSERT INTO resource (kind, state, waiting_since, waiting_for_id, operation_id) "
+     "VALUES ('room', 'waiting', now(), '{none}', '{o}')", "resource_waiting_for_fkey"),
     ("UPDATE resource SET state = 'retired' WHERE kind = 'instance'", "ck_resource_instance"),
-    (RESOURCE + "('unit', 'x', 'active', 'nobody')", "resource_operation_fkey"),
-    ("INSERT INTO unit (key) VALUES ('signal/b')", "unit_resource_fkey"),
-    ("UPDATE unit SET is_primary = true WHERE key = 'v'", "unit_one_primary"),
+    (RESOURCE + "('unit', 'x', 'active', '{none}')", "resource_operation_fkey"),
+    ("INSERT INTO unit (id) VALUES ('{b}')", "unit_resource_fkey"),
+    ("UPDATE unit SET is_primary = true WHERE id = '{v}'", "unit_one_primary"),
     ("UPDATE unit SET name = ' '", "ck_unit_name"),
-    ("DELETE FROM resource WHERE key = 'u'", "unit_resource_fkey"),
-    ("INSERT INTO space (key, unit_key, platform, native_id) "
-     "VALUES ('discord/2', 'u', 'discord', '1')", "space_native_id_key"),
-    ("INSERT INTO space (key, unit_key, platform, native_id) "
-     "VALUES ('discord/2', 'u', 'matrix', '2')", "chat_platform_check"),
-    ("INSERT INTO space (key, unit_key, platform, native_id) "
-     "VALUES ('discord/2', 'u', 'discord', '')", "ck_space_native_id"),
-    ("INSERT INTO space (key, unit_key, platform, native_id) "
-     "VALUES ('discord/2', 'u', 'discord', ' 2')", "ck_space_native_id"),
-    (ROOM + "('signal/b', 'u', NULL, 'signal', 'A', false, false, false, false, NULL)",
+    ("DELETE FROM resource WHERE slug = 'u'", "unit_resource_fkey"),
+    ("INSERT INTO space (id, unit_id, platform) VALUES ('{lab}', '{none}', 'discord')",
+     "space_unit_fkey"),
+    ("INSERT INTO space (id, unit_id, platform) VALUES ('{lab}', '{u}', 'matrix')",
+     "chat_platform_check"),
+    (ROOM + "('{b}', '{u}', NULL, 'signal', 'A', false, false, false, false, NULL)",
      "room_unit_label_key"),
-    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, true, false, NULL)",
+    (ROOM + "('{b}', '{u}', NULL, 'signal', 'B', false, false, true, false, NULL)",
      "room_one_home"),
-    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', NULL, false, false, false, NULL)",
+    (ROOM + "('{b}', '{u}', NULL, 'signal', 'B', NULL, false, false, false, NULL)",
      "ck_room_switches"),
-    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, false, true, NULL)",
+    (ROOM + "('{b}', '{u}', NULL, 'signal', 'B', false, false, false, true, NULL)",
      "ck_room_voice"),
-    (ROOM + "('signal/b', 'u', NULL, 'signal', 'B', false, false, false, false, "
+    (ROOM + "('{b}', '{u}', NULL, 'signal', 'B', false, false, false, false, "
      "repeat('x', 201))", "ck_room_note"),
-    (ROOM + "('discord/1/3', 'v', 'discord/1', 'discord', 'B', NULL, NULL, false, false, NULL)",
+    (ROOM + "('{den}', '{v}', '{club}', 'discord', 'B', NULL, NULL, false, false, NULL)",
      "room_space_fkey"),
-    (ROOM + "('discord/1/3', 'u', 'discord/1', 'signal', 'B', NULL, NULL, false, false, NULL)",
+    (ROOM + "('{den}', '{u}', '{club}', 'signal', 'B', NULL, NULL, false, false, NULL)",
      "room_space_fkey"),
-    (ROOM + "('discord/1/3', 'u', 'discord/1', 'discord', 'B', NULL, NULL, false, true, NULL)",
+    (ROOM + "('{den}', '{u}', '{club}', 'discord', 'B', NULL, NULL, false, true, NULL)",
      "room_one_voice"),
-    (ADDRESS + "('signal', 'a', 'room', 'signal/a', false, NULL)", "platform_address_pkey"),
-    (ADDRESS + "('signal', 'c', 'room', 'signal/a', true, NULL)", "address_one_main"),
-    (ADDRESS + "('signal', '', 'room', 'signal/a', false, NULL)", "ck_platform_address_native_id"),
-    (ADDRESS + "('signal', 'c ', 'room', 'signal/a', false, NULL)",
-     "ck_platform_address_native_id"),
-    (ADDRESS + "('telegram', 'c', 'room', 'signal/a', false, NULL)", "platform_address_room_fkey"),
+    (ADDRESS + "('signal', 'a', 'room', '{a}', false, NULL)", "platform_address_native_id_key"),
+    (ADDRESS + "('discord', '1', 'excluded', NULL, false, '{club}')",
+     "platform_address_native_id_key"),
+    (ADDRESS + "('discord', '2', 'space', NULL, false, '{club}')", "address_one_space"),
+    (ADDRESS + "('signal', 'c', 'room', '{a}', true, NULL)", "address_one_main"),
+    (ADDRESS + "('signal', '', 'room', '{a}', false, NULL)", "ck_platform_address_native_id"),
+    (ADDRESS + "('signal', 'c ', 'room', '{a}', false, NULL)", "ck_platform_address_native_id"),
+    (ADDRESS + "('telegram', 'c', 'room', '{a}', false, NULL)", "platform_address_room_fkey"),
     (ADDRESS + "('signal', 'c', 'room', NULL, false, NULL)", "ck_platform_address_"),
     (ADDRESS + "('discord', '1/8', 'excluded', NULL, false, NULL)", "ck_platform_address_space"),
-    (ADDRESS + "('discord', '1/8', 'excluded', NULL, true, 'discord/1')",
+    (ADDRESS + "('discord', '1/8', 'excluded', NULL, true, '{club}')",
      "ck_platform_address_main"),
-    (ADDRESS + "('discord', '1/8', 'music', NULL, false, 'discord/1')", "address_one_music"),
-    (PERMIT + "('room', 'signal/none', 'group', 'maps', true, 'o')", "tool_permit_resource_fkey"),
-    (PERMIT + "('room', 'signal/a', 'private', 'maps', true, 'o')", "ck_tool_permit_place"),
-    (PERMIT + "('unit', 'u', 'group', 'maps', true, 'o')", "ck_tool_permit_place"),
+    (ADDRESS + "('discord', '1/8', 'music', NULL, false, '{club}')", "address_one_music"),
+    (PERMIT + "('{none}', 'room', 'group', 'maps', true, '{o}')", "tool_permit_resource_fkey"),
+    (PERMIT + "('{u}', 'room', 'group', 'maps', true, '{o}')", "tool_permit_resource_fkey"),
+    (PERMIT + "('{a}', 'room', 'private', 'maps', true, '{o}')", "ck_tool_permit_place"),
+    (PERMIT + "('{u}', 'unit', 'group', 'maps', true, '{o}')", "ck_tool_permit_place"),
 ])
 async def test_the_tables_refuse_what_cannot_be(registry_base, wrong, rule):
     async with registry_base.connect() as conn:
         with pytest.raises(IntegrityError, match=rule):
-            await conn.execute(sa.text(wrong))
+            await conn.execute(sa.text(wrong.format(**ID)))
         await conn.rollback()
 
 
@@ -424,7 +450,7 @@ def registry_url(pg_module_url):
     async def fill():
         made = create_sql_engine(pg_module_url)
         async with made.begin() as conn:
-            for statement in BASE.split(";\n"):
+            for statement in BASE.format(**ID).split(";\n"):
                 if statement.strip():
                     await conn.execute(sa.text(statement))
         await made.dispose()
