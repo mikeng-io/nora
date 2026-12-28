@@ -127,6 +127,9 @@ or several side by side. Everything else on this page describes one instance.
 - **So one is added where Nora is deployed, by one command of that deployment**, which prints its [set-up
   link](connections.md#set-up-from-nothing). No door can do it, for whoever starts processes controls the host, and a page would
   have to know every deployment.
+- **The first agent is made ready once, by a command of its own, before another may be added.** Alone it may open every
+  part of the shared servers; beside another it has users of its own like the rest. That change only goes forward and may be
+  stopped anywhere. Adding, stopping or deleting one never stops or changes an agent that runs.
 - **All run one release**, and each brings its own database up to it.
 - **Taking one away stops it.** Deleting what it holds is a second act, which names it.
 

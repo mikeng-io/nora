@@ -371,7 +371,7 @@ class SqlObservationStore:
             else:
                 row_id = await registration.insert_once(
                     conn, OBS, stmt, platform=scope.platform, event_kind=obs.object_kind,
-                    unit=unit,
+                    unit=unit, stimulate=not obs.by_bot,
                     room=scope.conversation_id,
                     occurred_at=epoch_ms(obs.received_ms if obs.occurred_ms is None
                                          else obs.occurred_ms),

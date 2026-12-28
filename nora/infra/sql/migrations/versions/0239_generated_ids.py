@@ -11,7 +11,7 @@ from alembic import op
 from alembic.script import ScriptDirectory
 
 revision = "0239_generated_ids"
-down_revision = "0236_unnamed_on_lists"
+down_revision = "0237_history_kept_from_processes"
 branch_labels = None
 depends_on = None
 

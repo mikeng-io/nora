@@ -8,8 +8,8 @@ const may = (...actions: string[]) => (all: Place[]) => all.map((p) => (p.kind =
 test("everybody who looks after the whole of Nora is named with what they hold, and is changed where they were given it", async () => {
   await open("instance");
   expect(lines()).toEqual([
-    ["You", "All of it", "/panel/people"],
-    ["Theo", "Change how Nora works", "/panel/people"],
+    ["You", "All of it", "/panel/people/person-you"],
+    ["Theo", "Change how Nora works", "/panel/people/person-theo"],
     ["Let somebody else look after it", "Open somebody under People. What of Nora they look after stands there.", "/panel/people"],
   ]);
   expect(controls()).toHaveLength(0);

@@ -152,6 +152,18 @@ func TestQueueNamespaces(t *testing.T) {
 	}
 }
 
+func TestAnotherAgentsQueueKeepsToItsOwnPart(t *testing.T) {
+	t.Setenv("NORA_QUEUE_PREFIX", "nq-two:")
+	q, err := NewQueue("redis://localhost:6379/0", "instagram", "acct-9", "nora-v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	if q.stream != "nq-two:in:instagram:acct-9" || q.dedupe != "nq-two:dedupe:" || q.src != "nq-two:src:" {
+		t.Fatalf("keys = %q %q %q", q.stream, q.dedupe, q.src)
+	}
+}
+
 // --- journal ----------------------------------------------------------------
 
 func appendRec(t *testing.T, j *Journal, payload string) {
