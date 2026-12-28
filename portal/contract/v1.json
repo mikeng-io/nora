@@ -1200,7 +1200,7 @@
        }
       ],
       "default": null,
-      "description": "Whose it is, once the service said so and where it says so.",
+      "description": "Whose it is, once the service said so and where it says so. Told to who asked, and to who may say that it is meant while it waits for that.",
       "title": "Account"
      },
      "id": {
@@ -5738,6 +5738,11 @@
       "title": "At Host",
       "type": "boolean"
      },
+     "being_tried": {
+      "description": "Whether something that was given for it is being tried or waits for somebody to say that its account is meant. Until that ended nothing else can be given.",
+      "title": "Being Tried",
+      "type": "boolean"
+     },
      "bound": {
       "description": "Whether it is known which account it was, also after it was disconnected: only that one is taken back here.",
       "title": "Bound",
@@ -5843,7 +5848,7 @@
         "type": "null"
        }
       ],
-      "description": "The id of the operation that is making it now, for `GET management/operations/{id}`.",
+      "description": "The id of the operation that is making it now, for `GET management/operations/{id}`. Null also where the caller neither asked for it nor can do anything with it.",
       "title": "Trying"
      },
      "used": {
@@ -5878,6 +5883,7 @@
      "used",
      "at_host",
      "offers",
+     "being_tried",
      "trying",
      "revision"
     ],

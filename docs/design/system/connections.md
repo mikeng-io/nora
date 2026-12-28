@@ -60,6 +60,9 @@ connected to nothing. Each is made, paused and ended while she runs, from the
 - **It is tried before it counts.** Nora asks the service whose account it is and shows the answer. A new
   credential stands beside the working one until then, and takes its place only when it worked. One that fails is
   removed, and the old one was never interrupted.
+- **What was tried is told whole to who asked for it alone.** Of another's, whoever may go on with it or leave it is told how it
+  stands while it is tried, and whose account it is only while it waits for a yes that they may give. To everybody else who
+  may manage credentials something is being tried, and once it ended it reads as nothing found.
 - **What else the service must allow is said**: a permission that is off, or the link that invites her in.
 - **A code to scan** is sealed for the browser that asked, as in [linking
   again](../platform/whatsapp.md#linking-again), and is in no log.

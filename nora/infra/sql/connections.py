@@ -37,7 +37,7 @@ from nora.infra.sql.schema_credentials import (
     CREDENTIAL_EVENT,
     HOST_CONNECTION,
 )
-from nora.infra.sql.schema_managed import MANAGED_OPERATION
+from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_OPERATION
 
 __all__ = [
     "Attempt", "ConnectionDesk", "ConnectionFacts", "Given", "InUse", "SqlConnections",
@@ -93,15 +93,18 @@ class ConnectionFacts:
     attempt: Attempt | None = None
 
 
-_READ = (_O.operation_id, _O.kind, _O.actor, _O.created_at, _O.snapshot, _O.state, _O.outcome,
-         _O.detail, _O.steps, (_O.created_at < sa.func.now() - LONGEST).label("old"))
+#: Who asked, as the person they are now.
+_BY = sa.func.coalesce(sa.select(MANAGED_ALIAS.c.person_id).where(
+    MANAGED_ALIAS.c.former_person_id == _O.actor).scalar_subquery(), _O.actor)
+_READ = (_O.operation_id, _O.kind, _BY.label("person_id"), _O.created_at, _O.snapshot, _O.state,
+         _O.outcome, _O.detail, _O.steps, (_O.created_at < sa.func.now() - LONGEST).label("old"))
 
 
 def _attempt(row: Any) -> Attempt:
     steps = row.steps or {}
     account = steps.get("account")
     return Attempt(
-        row.operation_id, row.kind, str(row.snapshot.get("subject", "")), row.actor,
+        row.operation_id, row.kind, str(row.snapshot.get("subject", "")), row.person_id,
         row.created_at, row.snapshot, "" if row.state == "pending" else row.outcome,
         cast("ConnectionRefusal | None", row.detail or None), steps.get("now", "asked"),
         None if account is None else OutsideAccount(account["key"], account["name"]),

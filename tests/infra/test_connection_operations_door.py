@@ -80,7 +80,7 @@ class Nora:
     tried: list[str] = field(default_factory=list)
     fresh: dict[str, bool] = field(default_factory=lambda: {"is": True})
     world: Any = None
-    #: What happens between a read of the changes and its release.
+    #: What happens between a read of the changes, connections or an attempt and its release.
     meanwhile: Callable[[], Awaitable[Any]] = lambda: asyncio.sleep(0)
 
     async def sql(self, statement: str, **values: Any) -> list[Any]:
@@ -125,11 +125,13 @@ class Nora:
         body = await (await self.client.get(f"{OPERATIONS}/{id_}", headers=_h(person))).json()
         return dict(body["payload"])
 
-    async def done(self, asked: dict[str, Any]) -> tuple[str, str | None]:
+    async def done(
+        self, asked: dict[str, Any], person: str = EVERYTHING,
+    ) -> tuple[str, str | None]:
         """What became of it once the main process has had its turn."""
         assert asked["outcome"] == "pending", asked
         await self.main.once()
-        told = await self.told(asked["id"])
+        told = await self.told(asked["id"], person)
         return told["outcome"], told["reason"]
 
     async def connect_telegram(self) -> None:
@@ -195,7 +197,15 @@ async def nora(
     await world.add(*(_allow(person, action, INSTANCE) for person, action in (
         (MANAGER, Action.MANAGE_CREDENTIALS), (EVERYTHING, Action.MANAGE_CREDENTIALS),
         (EVERYTHING, Action.MANAGE_SETTINGS), (SETTER, Action.MANAGE_SETTINGS))))
-    who = who_connects(world.topology, world.authority)
+    of_connections = who_connects(world.topology, world.authority)
+
+    async def who(caller: Any, read: Callable[[Any], Awaitable[Any]]) -> Any:
+        async def _then(held: Any) -> Any:
+            found = await read(held)
+            await made.meanwhile()
+            return found
+        return await of_connections(caller, _then)
+
     of_settings = functools.partial(read_by_management, topology=world.topology,
                                     authority=world.authority, manages=manages_settings)
     of_changes = functools.partial(read_by_management, topology=world.topology,
@@ -252,7 +262,8 @@ async def test_a_key_is_given_tried_put_in_use_and_used(nora: Nora) -> None:
     assert (after["state"], after["offers"], after["account"]) == (
         "connected", ["replace", "pause", "disconnect"], None)
     assert after["credential"]["by"] == {"id": EVERYTHING, "name": "Wsadmin"}
-    assert after["credential"]["since"] and after["revision"] == given["id"]
+    assert after["credential"]["since"]
+    assert after["revision"] not in (before["revision"], given["id"])
 
 
 @pytest.mark.parametrize(("answer", "reason"), [
@@ -319,7 +330,9 @@ async def test_a_door_that_lies_about_the_right_still_connects_no_first_account(
             "jsonb_build_object('subject', 'telegram', 'trying', cast(:id AS text), "
             "'account', '@her_bot'))"), {"id": given["id"], "forged": forged})
     await nora.main.once()
-    assert (await nora.told(forged))["reason"] == "not_allowed"
+    assert [row[0] for row in await nora.sql(
+        "SELECT detail FROM managed_operation WHERE operation_id = :id", id=forged)] == [
+            "not_allowed"]
     assert (await nora.shown("telegram"))["state"] == "waiting"
 
 
@@ -360,7 +373,7 @@ async def test_another_account_is_refused_also_after_a_disconnect(nora: Nora) ->
     # The same one comes back by whoever may manage credentials, and nothing is asked again.
     assert (await nora.shown("telegram", MANAGER))["offers"] == ["connect"]
     back = await nora.give("telegram", VALUE, person=MANAGER)
-    assert await nora.done(back) == ("complete", None)
+    assert await nora.done(back, MANAGER) == ("complete", None)
 
 
 async def test_a_paused_one_is_handed_to_nobody_and_keeps_what_it_has(nora: Nora) -> None:

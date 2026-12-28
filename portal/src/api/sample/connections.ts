@@ -11,7 +11,7 @@ import { holds } from "./settings";
 import { announce, sampleState } from "./state";
 
 const { you, theo } = people;
-type Told = Omit<Connection, "revision" | "offers" | "trying">;
+type Told = Omit<Connection, "revision" | "offers" | "trying" | "being_tried">;
 const none = { account: null, bound: false, state: "not_set_up" as Standing, since: null, last_written_at: null, credential: null, used: true, at_host: false, asks: [] };
 const way = (id: string, kind: Connection["kind"], name: string, of: Connection["way"], more: Partial<Told> = {}): Told => ({ ...none, id, kind, name, way: of, ...(of === "paste" && { asks: kind === "chat" || kind === "posts" ? ["token"] : ["key"] }), ...more });
 const given = (hours: number, by: typeof you | null = you) => ({ since: ago(hours), by }), HELD = { since: null, by: null };
@@ -57,11 +57,13 @@ function offered({ id, state, way: by, at_host, bound, kind, credential }: Told)
   const gives: Offer[] = !going(id) && (!first || holdsAll()) ? [has ? "replace" : "connect"] : [];
   return has ? [...gives, state === "paused" ? "resume" : "pause", "disconnect"] : gives;
 }
+/** What tells one state of a connection from the next, as Nora makes it: 32 letters that say nothing. */
+const digest = (of: string) => [1, 2, 3, 4].map((n) => [...of].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16_777_619), 2_166_136_261 * n).toString(16).replace("-", "").padStart(8, "0")).join("");
 /** Of the providers of models those that she uses stand first, as Nora tells them. */
 const inOrder = (told: Told[]) => { const models = told.filter((c) => c.kind === "models"), at = told.indexOf(models[0]!); return [...told.slice(0, at), ...models.sort((a, b) => Number(b.used) - Number(a.used)), ...told.slice(at + models.length)]; };
 const all = (): Connection[] => inOrder(BASE().map((c) => ({ ...c, ...changed.get(c.id) }))).map((c) => {
   const on = going(c.id), state = on && c.state === "not_set_up" ? (on.state === "answered" ? "waiting" : "connecting") : c.state;
-  return { ...c, state, offers: offered(c), trying: on?.id ?? null, revision: `c${times.get(c.id) ?? 0}` };
+  return { ...c, state, offers: offered(c), being_tried: !!on, trying: on?.id ?? null, revision: digest(`${c.id} ${times.get(c.id) ?? 0}`) };
 });
 export const connections = () => ({ items: all(), complete: true });
 
