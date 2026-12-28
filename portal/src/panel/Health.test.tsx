@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import type { Standing } from "../api/panel";
-import { at, box, card, gone, main, open, press, sees, standing } from "./inTest";
+import { answering, at, box, card, gone, main, open, press, sees, standing } from "./inTest";
 
 let root: Root | undefined, page: HTMLElement;
 /** Health as everybody has it, outside of the control panel. */
@@ -85,6 +85,11 @@ describe("one fault", () => {
     await gone();
     for (const phone of [false, true]) { await everybody({ phone }); words.push(word(row(page, "platform.telegram"))); }
     expect(words.map((w) => w.split(", ")[0])).toEqual(Array(words.length).fill(is));
+  });
+  test("has the same word and reason on Overview once her connections can't be read, for her health tells of it too", async () => {
+    await answering(() => ({ connections: () => { throw new TypeError("no line"); } }));
+    await open("overview");
+    expect([text(main().querySelector(".cp-needs b")), text(main().querySelector(".cp-needs .small")), word(listed("Health", "WhatsApp"))]).toEqual(["WhatsApp needs you.", "What is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.", "Needs you"]);
   });
   test("has one reason on every page", async () => {
     await standing({ telegram: "needs_you" }, { parts: { "platform.telegram": ["unavailable", "signed_out"] } });
