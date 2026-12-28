@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.68](https://github.com/mikeng-io/nora/compare/v8.0.67...v8.0.68) (2026-12-28)
+
+
+### Bug Fixes
+
+* **cognition:** take Clearance back out of every read until Discord is right ([8effe5a](https://github.com/mikeng-io/nora/commit/8effe5a5b7b860be45fa2de26c03d0fc36537a6c))
+
 ## [8.0.67](https://github.com/mikeng-io/nora/compare/v8.0.66...v8.0.67) (2026-12-28)
 
 
