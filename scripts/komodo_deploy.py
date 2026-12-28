@@ -650,6 +650,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     release = release_model(prefix, 'portal-release-config') if door else {}
     portal = release.get(PORTAL_EXTENSION)
     if portal:
+        if (told := runtime / 'instances/.neighbours').is_dir():  # who else is here, to read
+            portal['services']['public-door']['volumes'].append(f'{told}:/app/instances:ro')
         added, options = portal_parts(
             release, manifest, door.get('portal_origin', ''),
             delivery.public_door_credentials(settings, delivery.source(runtime)), private,
@@ -715,6 +717,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     temporary.chmod(0o600)
     temporary.replace(marker)
     print('RECONCILE: owned services; explicit config reload if requested', flush=True)
+    verifier.finish(project, set(images))  # what a killed attempt left made and not started
     reconcile_services(prefix, images, reload)
     print('READBACK: exact service membership, image IDs, health and version', flush=True)
     verifier.verify_services(project, images, baseline=baseline)
@@ -742,14 +745,9 @@ def migrate_apart(prefix: list[str], values: dict[str, str]) -> None:
 
 def bring_the_others(manifest: dict, runtime: Path, project: str, *, well: bool) -> None:
     """The agents beside the first (scripts/instance), where this host has the program for them."""
-    if not Path(__file__).with_name('instance').is_dir():
-        return
-    others = importlib.import_module(f'{"scripts." if __package__ else ""}instance.beside')
-    compose = Path('compose.json')
-    if well:
-        others.keep_installed(runtime, project, Path(__file__).parent, compose)
-    if others.bring_added_agents(manifest, runtime, project, Path(__file__).parent, compose):
-        raise SystemExit('FAILED: an added agent is not on this release; the first is as told')
+    if Path(__file__).with_name('instance').is_dir():
+        importlib.import_module(f'{"scripts." if __package__ else ""}instance.beside').follow(
+            manifest, runtime, project, Path(__file__).parent, well=well)
 
 
 def main() -> None:

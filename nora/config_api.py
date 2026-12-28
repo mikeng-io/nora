@@ -120,14 +120,19 @@ class AppDiscordConfig(BaseModel):
         return value
 
 
-class OtherAgentConfig(BaseModel):
-    """`[api.instances.<id>]`: another agent of this installation, by what people call it and the
-    address of its web app. `nora instance` writes these; whoever looks after this one is told."""
+class AppConfig(BaseModel):
+    """One app that learns who somebody is, named by its client id: what people call it, the
+    address its page is at, the one address the issuer sends them back to, and how long it lets
+    them stay, which its client at the issuer must say too."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str = Field(min_length=1, max_length=64)
     url: str
+    redirect_url: str
+    # An hour is Hydra's own, so a client registered without one agrees with it.
+    stay_seconds: int = Field(default=3600, ge=300, le=86400)
+    discord: AppDiscordConfig | None = None
 
     @field_validator("name")
     @classmethod
@@ -136,7 +141,7 @@ class OtherAgentConfig(BaseModel):
             raise ValueError("name must not be blank")
         return value.strip()
 
-    @field_validator("url", "redirect_url", check_fields=False)
+    @field_validator("url", "redirect_url")
     @classmethod
     def _address(cls, value: str, info: ValidationInfo) -> str:
         parsed = urlsplit(value)
@@ -148,17 +153,6 @@ class OtherAgentConfig(BaseModel):
             raise ValueError(f"{info.field_name} must be an https URL without credentials "
                              "or fragment")
         return value
-
-
-class AppConfig(OtherAgentConfig):
-    """One app that learns who somebody is, named by its client id: what people call it, the
-    address its page is at, the one address the issuer sends them back to, and how long it lets
-    them stay, which its client at the issuer must say too."""
-
-    redirect_url: str
-    # An hour is Hydra's own, so a client registered without one agrees with it.
-    stay_seconds: int = Field(default=3600, ge=300, le=86400)
-    discord: AppDiscordConfig | None = None
 
 
 def _host_of(url: str) -> tuple[str | None, int]:
@@ -210,7 +204,6 @@ class ApiConfig(BaseModel):
     notifications: NotificationsConfig = NotificationsConfig()
     apps: dict[str, AppConfig] = Field(default_factory=dict)
     services: dict[str, ServiceConfig] = Field(default_factory=dict)
-    instances: dict[str, OtherAgentConfig] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _apps_can_be_told(self) -> ApiConfig:

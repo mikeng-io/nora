@@ -109,7 +109,8 @@ def management_routes(
         theirs = functools.partial(
             read_by_management, topology=topology, authority=authority, manages=manages_instance)
         routes.append(set_up_steps_route(steps, by_management=theirs))
-        routes.append(instances_route(steps.cfg.api.instances, by_management=theirs))
+        routes.append(instances_route(
+            by_management=theirs, own=steps.cfg.api.public.portal_origin))
     if connections is not None:
         if topology is None or authority is None:
             raise ValueError("connections, topology and authority go together")

@@ -1,60 +1,41 @@
 """An agent's part of the shared Redis: users that reach keys of its own prefix and no other.
 
-Redis reads its users from one file, which its start writes from the first agent's part and the
-files of this folder. A user of the server's own, whose password nobody outside is told, reads
-them again without a restart."""
+Redis reads its users from one file. Its start writes the first agent's into it, and adds those
+that lie in its volume where `.env` says so (docker-compose.yml, `NORA_ADDED_AGENTS`). A user of the
+server's own, whose password nobody outside is told, reads them again without a restart."""
 
 from __future__ import annotations
 
 import hashlib
 import re
-from pathlib import Path
-from typing import Any
 
 from .docker import StepError, docker, server
-from .record import FOLDER, Agent, Installation, RefusedError, write_private
+from .record import Agent, Installation, RefusedError
 
 ROLES = ("producer", "consumer", "inspector")
-#: Where the release's own start has written the first agent's users and not yet begun to serve.
-_BEFORE = "chown redis:redis /run/acl/users.acl &&"
+#: The line of `.env` with which Redis' start reads the added agents' users.
+SWITCH = "NORA_ADDED_AGENTS"
 _USER = re.compile(r'"user (nq-(?:producer|consumer|inspector)) on >\$\$\w+ ~nq:\* ([^"]+)"')
-_INSIDE = "/agents"
-#: The keeper reaches the added agents' keys, to count and delete them, and never the first one's.
-_GATHER = """\
-# Written by `nora instance`. It puts the users of every agent into Redis's one file.
-set -eu
-umask 077
-cd /run/acl
-[ "$1" != start ] || cp users.acl first
-[ -s keeper ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > keeper
-{ cat first
-  echo "user nq-keeper on >$(cat keeper) ~nq-* +acl|load +ping +scan +unlink +memory|usage"
-  cat /agents/*.acl 2>/dev/null || :; } > next
-chown redis:redis next
-mv next users.acl
-export REDISCLI_AUTH="$(cat keeper)"
-[ "$1" = start ] || redis-cli --user nq-keeper --no-auth-warning ACL LOAD
+#: It reaches the added agents' keys, to count and delete them, and never the first one's.
+_KEEPER = """\
+umask 077; mkdir -p /data/agents; cd /data/agents
+[ -s keeper.acl ] && exit
+head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > keeper
+echo "user nq-keeper on >$(cat keeper) ~nq-* +acl|load +ping +scan +unlink +memory|usage" > new
+mv new keeper.acl
 """
-
-
-def users_folder(home: Installation) -> Path:
-    return home.root / FOLDER / ".redis"
-
-
-def shared_part(home: Installation, redis: dict[str, Any]) -> dict[str, Any]:
-    """What the server's service is given on top of the release's, so that agents can be added."""
-    command = redis["entrypoint"][-1]
-    if command.count(_BEFORE) != 1:
-        raise RefusedError("this release starts Redis in a way that no agent can be added to")
-    return {"services": {"redis": {
-        "entrypoint": [*redis["entrypoint"][:-1],
-                       command.replace(_BEFORE, f"sh {_INSIDE}/gather start && {_BEFORE}")],
-        "volumes": [f"{users_folder(home)}:{_INSIDE}:ro"]}}}
-
-
-def write_gather(home: Installation) -> None:
-    users_folder(home).mkdir(mode=0o700, parents=True, exist_ok=True)
-    (users_folder(home) / "gather").write_text(_GATHER)
+#: Put a file of users in place, or take it away where none is given, and have the server read all
+#: again. One that it refuses would keep it from starting, so that one goes at once.
+_LOAD = """\
+set -eu; umask 077; cd /data/agents
+[ "$2" = none ] && rm -f "$1.acl" || { cat > new; mv new "$1.acl"; }
+gather() {
+  { grep -E '^user (default|nq-(producer|consumer|inspector)) ' /run/acl/users.acl
+    cat /data/agents/*.acl; } > /run/acl/next
+  chown redis:redis /run/acl/next; mv /run/acl/next /run/acl/users.acl
+  REDISCLI_AUTH=$(cat keeper) redis-cli --user nq-keeper --no-auth-warning ACL LOAD; }
+said=$(gather); echo "$said"; [ "$said" = OK ] || { rm -f "$1.acl"; gather > /dev/null; }
+"""
 
 
 class Queue:
@@ -62,13 +43,14 @@ class Queue:
         found = server(home.project, "redis")
         if found is None:
             raise RefusedError("Redis of this installation does not run")
-        self.container, self._home = found, home
+        self.container = found
 
     def shared(self) -> bool:
-        """Whether the server that runs can be given another agent's users."""
-        return docker("exec", self.container, "sh", "-c",
-                      "[ -s /run/acl/keeper ] && echo yes || echo no",
-                      step="ask Redis").strip() == "yes"
+        """Whether the server that runs has read the others' users."""
+        return self._keeper("cli PING 2>&1 || true").strip() == "PONG"
+
+    def make_keeper(self) -> None:
+        docker("exec", self.container, "sh", "-c", _KEEPER, step="make Redis' keeper")
 
     def allow(self, agent: Agent, passwords: dict[str, str], entrypoint: str) -> None:
         """Give the agent its users, with the same commands as the first one's of this release."""
@@ -78,16 +60,18 @@ class Queue:
         lines = "".join(
             f"user {agent.queue}-{role} on #{hashlib.sha256(passwords[role].encode()).hexdigest()} "
             f"~{agent.queue}:* {commands[f'nq-{role}']}\n" for role in ROLES)
-        path = users_folder(self._home) / f"{agent.name}.acl"
-        if path.exists() and path.read_text() == lines and self.opens(
+        there = docker("exec", self.container, "sh", "-c",
+                       f"cat /data/agents/{agent.name}.acl 2>/dev/null || true",
+                       step="read an agent's users")
+        if there == lines and self.opens(
                 f"{agent.queue}-inspector", passwords["inspector"], f"{agent.queue}:probe"):
             return
         agent.will_make(f"queue {agent.queue}")
-        write_private(path, lines)
-        self._load()
+        self._load(agent, lines)
 
-    def _load(self) -> None:
-        said = docker("exec", self.container, "sh", f"{_INSIDE}/gather", "again",
+    def _load(self, agent: Agent, lines: str | None) -> None:
+        said = docker("exec", "-i", self.container, "sh", "-c", _LOAD, "sh", agent.name,
+                      "none" if lines is None else "these", given=lines,
                       step="give Redis its users")
         if said.strip() != "OK":
             raise StepError("Redis did not take its users")
@@ -105,7 +89,7 @@ class Queue:
 
     def _keeper(self, script: str) -> str:
         return docker("exec", self.container, "sh", "-c",
-                      'export REDISCLI_AUTH=$(cat /run/acl/keeper); '
+                      'export REDISCLI_AUTH=$(cat /data/agents/keeper 2>/dev/null); '
                       'cli() { redis-cli --user nq-keeper --no-auth-warning "$@"; }; ' + script,
                       step="ask Redis for an agent's keys")
 
@@ -116,7 +100,6 @@ class Queue:
         """Take its users away first, so that nothing is written while its keys are deleted."""
         if f"queue {agent.queue}" not in agent.made:
             return
-        (users_folder(self._home) / f"{agent.name}.acl").unlink(missing_ok=True)
-        self._load()
+        self._load(agent, None)
         self._keeper(f"cli --scan --pattern '{agent.queue}:*' | "
                      "while read -r key; do cli UNLINK \"$key\" >/dev/null; done")

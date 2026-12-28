@@ -42,6 +42,8 @@ services:
     # the command name; there is no `xpending_range` command). Passwords
     # must stay URL-safe (the generated token_urlsafe charset): they land in
     # `user:pass@host` URLs and after `>` in these ACL lines.
+    # NORA_ADDED_AGENTS in .env, which `nora instance prepare` writes, adds the users of the agents
+    # beside the first; without it nothing of this differs (docs/operations/instances.md).
     entrypoint:
       - /bin/sh
       - -c
@@ -64,7 +66,7 @@ services:
         "user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +ping"
         "user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping"
         "user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping"
-        > /run/acl/users.acl &&
+        > /run/acl/users.acl &&${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&}
         chown redis:redis /run/acl/users.acl &&
         exec docker-entrypoint.sh redis-server
         --aclfile /run/acl/users.acl

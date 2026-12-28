@@ -83,6 +83,9 @@ the first, and a deployment on which one failed counts as failed. It needs the f
 wrapper without that folder deploys the first agent alone. `komodo_deploy.py`, `secret_delivery.py`,
 `verify-deploy.py`, `nora_host.py` and `instance/` are of one version, and `/app/host` of Nora's image has them.
 
+After [`nora instance prepare`](../../docs/operations/instances.md#make-the-first-agent-ready-once), it is a deployment
+that starts the first agent's processes on their own logins. It also starts what a killed deployment had made and not started.
+
 ## The call host
 
 A release also describes the [call host](../../docs/operations/configuration.md#live-calls) in the

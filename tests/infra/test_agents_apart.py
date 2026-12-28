@@ -58,14 +58,14 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Installation]:
     made = Installation(root=root, project=f"apart{secrets.token_hex(4)}", compose=COMPOSE,
                         control=root / "control")
     redis = yaml.safe_load(COMPOSE.read_text())["services"]["redis"]
-    queue.write_gather(made)
-    [_, _, start] = queue.shared_part(made, redis)["services"]["redis"]["entrypoint"]
+    # As Compose reads it once `.env` has the line.
+    start = re.sub(rf"\$\{{{queue.SWITCH}:\+(.*?;) \}} &&\}}", r"\1 } &&", redis["entrypoint"][-1])
+    assert start != redis["entrypoint"][-1]
     servers = [
         _server(made, "db", PG_IMAGE, ("/var/lib/postgresql", "size=1g"), {
             "POSTGRES_USER": "nora", "POSTGRES_DB": "nora", "POSTGRES_PASSWORD": "of-the-server"}),
         _server(made, "redis", redis["image"], ("/run/acl", "size=1m"), REDIS_ENV,
-                entrypoint=["sh", "-c", start.replace("$$", "$")]).with_volume_mapping(
-                    str(queue.users_folder(made)), "/agents", "ro"),
+                entrypoint=["sh", "-c", start.replace("$$", "$")]),
         _server(made, "rustfs", RUSTFS_IMAGE, ("/data", "uid=10001,gid=10001"), {
             "RUSTFS_ROOT_USER": "rootuser", "RUSTFS_ROOT_PASSWORD": "rootpass1"}),
     ]
@@ -73,6 +73,9 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Installation]:
         for one in servers:
             one.start()
         _until(lambda: Postgres(made).run("SELECT 1", database="nora"))
+        assert not Queue(made).shared()
+        Queue(made).make_keeper()
+        docker("restart", Queue(made).container, step="restart Redis")
         _until(lambda: Queue(made).shared() and Queue(made).opens(
             "nq-inspector", REDIS_ENV["NORA_REDIS_INSPECTOR_PASSWORD"], "nq:probe"))
         _until(lambda: Objects(made).there("nora-media") in (True, False))
@@ -144,20 +147,15 @@ def test_a_restored_database_lets_in_everybody_until_it_is_closed_and_then_no_ag
     assert postgres.opens("monitor", "of-monitor", "restored")
 
 
-def test_what_was_open_to_everybody_before_the_first_agent_was_closed_off_is_open_again(home, pair):
+def test_a_login_works_only_with_its_own_password_and_one_that_is_gone_not_at_all(home, pair):
+    """PostgreSQL's image asks nobody on 127.0.0.1 for a password, so any would do there."""
     postgres = Postgres(home)
-    postgres.run("CREATE DATABASE theirs; CREATE DATABASE gone; "
-                 "CREATE ROLE later LOGIN PASSWORD 'of-later'")
-    before = postgres.open_to_everybody()
-    assert {"theirs", "gone"} <= set(before) and "template0" not in before
-    postgres.close_all()
-    assert postgres.open_to_everybody() == []
-    postgres.run("DROP DATABASE gone; REVOKE CONNECT ON DATABASE theirs FROM later")
-    assert not postgres.opens("later", "of-later", "theirs")
-    postgres.open_again(["theirs", "gone"])
-    assert postgres.open_to_everybody() == ["theirs"]
-    assert postgres.opens("later", "of-later", "theirs")
-    postgres.run("DROP DATABASE theirs; DROP OWNED BY later; DROP ROLE later")
+    assert postgres.takes("monitor", "of-monitor", "nora")
+    assert not postgres.takes("monitor", "another", "nora")
+    assert not postgres.takes("nobody", "of-nobody", "nora")
+    assert not postgres.takes("monitor", "of-monitor", "nora_tim")
+    with pytest.raises(StepError):  # a wrong password is no proof that a database is closed
+        postgres.opens("monitor", "another", "nora_tim")
 
 
 def test_the_setup_of_ory_gives_no_agent_the_first_ones_database(home, pair):
@@ -384,6 +382,20 @@ def test_forgetting_one_queue_leaves_every_other_and_shuts_its_users_out(home, p
     assert said.strip() == "1"
 
 
+def test_users_that_redis_refuses_are_gone_at_once_and_it_starts_again_with_the_rest(home, pair):
+    shared, tim, bad = Queue(home), pair["tim"][0], _agent(home, "bad", 3)
+    passwords = _allow(home, tim)
+    try:
+        with pytest.raises(StepError, match="did not take"):
+            shared._load(bad, "user nq-bad-producer on +nosuchcommand\n")
+        docker("restart", shared.container, step="restart Redis")
+        _until(shared.shared)
+        assert shared.opens(f"{tim.queue}-producer", passwords["producer"], f"{tim.queue}:probe")
+        assert "bad" not in docker("exec", shared.container, "ls", "/data/agents", step="look")
+    finally:
+        (bad.folder / "instance.json").unlink()
+
+
 # --- the object store ---
 
 
@@ -398,22 +410,6 @@ def test_a_user_of_the_object_store_opens_its_own_bucket_and_no_other(home, pair
         assert {b for b in users if objects.opens(mine, password, b)} == {mine}
         assert objects._ask("PUT", f"/made-by-{mine}", user=(mine, password)) == "403"
         assert objects._ask("GET", "/rustfs/admin/v3/list-users", user=(mine, password)) == "403"
-
-
-def test_a_user_and_an_empty_bucket_go_and_one_that_holds_something_stays(home):
-    objects = Objects(home)
-    objects.make("nora-shown", "nora-shown", "of-the-shown-1")
-    objects._done(objects._ask("PUT", "/nora-shown/kept", "words"))
-    for _ in range(2):  # a way back that was stopped comes by again
-        objects.remove_user("nora-shown")
-        objects.remove_if_empty("nora-shown")
-    assert objects.count("nora-shown") == "1"
-    assert not objects.opens("nora-shown", "of-the-shown-1", "nora-shown")
-    objects.make("nora-empty", "nora-empty", "of-the-empty-1")
-    for _ in range(2):
-        objects.remove_user("nora-empty")
-        objects.remove_if_empty("nora-empty")
-    assert not objects.there("nora-empty")
 
 
 def test_a_bucket_that_was_there_is_not_taken_and_one_agents_goes_alone(home, pair):

@@ -1,13 +1,13 @@
 """Route declaration for `management` `instances`: the other agents of this installation, for
 whoever holds a management action on this one (docs/design/web/control-panel.md «The area»). It is
-told from the settings the door started with, and nothing is asked of another agent."""
+told from the file that `nora instance` keeps at the host, and nothing is asked of another agent."""
 
 from __future__ import annotations
 
+import json
 import logging
-from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
@@ -25,13 +25,12 @@ from nora.domain.api import (
 from nora.domain.managed import OutcomeStatus
 from nora.web.v1 import CollectionRoute
 
-if TYPE_CHECKING:
-    from nora.config_api import OtherAgentConfig
-
 log = logging.getLogger("nora.app.instances_api")
 
 _SOURCE = "management.instances"
 _SELF = Scope(kind=ScopeKind.SELF)
+#: Mounted into the door where the host has several agents (scripts/instance/neighbours.py).
+_HERE = Path("/app/instances/agents.json")
 
 
 class InstanceItem(BaseModel):
@@ -42,21 +41,29 @@ class InstanceItem(BaseModel):
     url: str = Field(description="Where its own web app is.")
 
 
+def _others(here: Path, own: str) -> tuple[InstanceItem, ...]:
+    """Every agent of the host but the one at `own`. A file that cannot be read raises."""
+    if not here.exists():
+        return ()
+    told = json.loads(here.read_text(encoding="utf-8"))
+    found = (InstanceItem(id=name, **told[name]) for name in sorted(told))
+    return tuple(one for one in found if one.url != own)
+
+
 def instances_route(
-    others: Mapping[str, OtherAgentConfig], *, by_management: ByManagement,
+    *, by_management: ByManagement, own: str, here: Path = _HERE,
 ) -> CollectionRoute[InstanceItem]:
-    """Declare `management` `instances`. `by_management` says who manages this instance; anybody
-    else is answered as if there were no other."""
+    """Declare `management` `instances`. `by_management` says who manages this instance, whose own
+    address is `own`; anybody else is answered as if there were no other."""
 
     async def _list(request: ReadRequest) -> Read[Page[InstanceItem]]:
         async def _read(theirs: bool) -> tuple[InstanceItem, ...] | None:
-            return tuple(InstanceItem(id=name, name=other.name, url=other.url)
-                         for name, other in sorted(others.items())) if theirs else None
+            return _others(here, own) if theirs else None
 
         observed_at = datetime.now(UTC)
         try:
             outcome, found = await by_management(request.caller, _read)
-        except Exception as exc:  # noqa: BLE001 — fail closed: who may be told is not known
+        except Exception as exc:  # noqa: BLE001 — fail closed: it is not known
             log.error("instances read unavailable: %s", type(exc).__name__)
             outcome, found = None, None
         if outcome is None or outcome.status is not OutcomeStatus.COMPLETE:

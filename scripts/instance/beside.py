@@ -10,8 +10,18 @@ from pathlib import Path
 from typing import Any
 
 from .cli import INSTALLED, INSTALLED_COMPOSE, bring_all, tell_failed
-from .record import FOLDER, Installation
+from .record import FOLDER, Installation, write_private
 from .release import Release
+
+
+def follow(manifest: dict[str, Any], root: Path, project: str, control: Path, *,
+           well: bool) -> None:
+    """After the first agent, which is `well` on this release or is not."""
+    compose = Path("compose.json")
+    if well:
+        keep_installed(root, project, control, compose)
+    if bring_added_agents(manifest, root, project, control, compose):
+        raise SystemExit("FAILED: an added agent is not on this release; the first is as told")
 
 
 def bring_added_agents(manifest: dict[str, Any], root: Path, project: str, control: Path,
@@ -32,9 +42,12 @@ def bring_added_agents(manifest: dict[str, Any], root: Path, project: str, contr
 
 
 def keep_installed(root: Path, project: str, control: Path, compose: Path) -> None:
-    """This host's folder and project, and the release that runs, whose file holds no credential."""
+    """This host's folder and project, and the release that runs, whose file holds no credential.
+    The release stands all the same where they cannot be written, so that is told and no more."""
     told = json.dumps({"root": str(root), "project": project})
-    for name, text in ((INSTALLED_COMPOSE, compose.read_text()), (INSTALLED, told)):
-        temporary = control / f".{name}.new"
-        temporary.write_text(text)
-        temporary.replace(control / name)
+    try:
+        write_private(control / INSTALLED_COMPOSE, compose.read_text())
+        write_private(control / INSTALLED, told)
+    except OSError as exc:
+        print(f"FAILED: {control} does not say which release runs ({type(exc).__name__}), so `nora "
+              "instance` goes by the one before", file=sys.stderr)

@@ -128,7 +128,7 @@ def test_failed_health_readback_preserves_the_previous_success_receipt(tmp_path,
     receipt = tmp_path / 'release-deploy.json'
     receipt.write_text('previous successful deployment')
     verifier = tmp_path / 'verify-deploy.py'
-    verifier.write_text('def containers_for_services(project, services):\n'
+    verifier.write_text('def finish(*_): pass\ndef containers_for_services(project, services):\n'
                         '    return []\n'
                         'def verify_services(project, images, *, baseline):\n'
                         '    assert project == "nora"\n'
@@ -259,7 +259,7 @@ def release_runtime(tmp_path, monkeypatch):
     (tmp_path / 'verify-deploy.py').write_text(
         'def _docker(*args):\n'
         '    raise SystemExit("PRIVATE_STDERR")\n'
-        'def containers_for_services(project, services):\n'
+        'def finish(*_): pass\ndef containers_for_services(project, services):\n'
         '    return [{"container_id": "retained", "restarts": 2}]\n'
         'def verify_services(project, images, *, baseline):\n'
         '    assert project == "nora" and "presence" in images\n'

@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -190,6 +191,29 @@ def containers_for_services(project: str, services: set[str]) -> list[dict]:
             "health": (c["State"].get("Health") or {}).get("Status", "none"),
         })
     return rows
+
+
+def finish(project: str, services: set[str]) -> list[str]:
+    """Start what Compose had made and not started when it was killed, in the place of the old one.
+    Its own next `up` may start nothing and say so to nobody, and leaves the new one another name
+    (5.5.0, 5.8.1). Until it runs, it alone tells that the service was meant to."""
+    begun = []
+    ours = ("ps", "-a", "--format", "{{.Names}}", "--filter",
+            f"label=com.docker.compose.project={project}", "--filter")
+    for name in _docker(*ours, "status=created").split():
+        [made] = json.loads(_docker("container", "inspect", name))
+        service = made["Config"]["Labels"].get("com.docker.compose.service")
+        if service not in services:
+            continue
+        for old in _docker(*ours, f"label=com.docker.compose.service={service}").split():
+            if old != name:
+                _docker("stop", old)
+                _docker("rm", old)
+        if (own := re.sub("^[0-9a-f]{12}_", "", name)) != name:
+            _docker("rename", name, own)
+        _docker("start", own)
+        begun.append(service)
+    return begun
 
 
 def service_errors(rows: list[dict], expected: dict[str, str],

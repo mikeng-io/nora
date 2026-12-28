@@ -4,19 +4,18 @@ it always did, then every other, each by itself."""
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts import komodo_deploy
-from scripts.instance import cli, share
+from scripts.instance import cli
 from scripts.instance.beside import keep_installed
 from scripts.instance.docker import StepError
-from scripts.instance.record import Agent, Installation, RefusedError
+from scripts.instance.record import Agent, Installation
 from tests.unit.test_installed_ory import DOCKER_CLI
-from tests.unit.test_portal_in_release import PROJECT, Host
+from tests.unit.test_portal_in_release import ON, PROJECT, Host
 
 OWNER = "postgresql+asyncpg://nora_owner:generated@db:5432/nora"
 
@@ -57,7 +56,6 @@ def brought(monkeypatch: pytest.MonkeyPatch) -> list[str]:
             raise StepError("start failed")
 
     monkeypatch.setattr(cli, "bring_up", bring_up)
-    monkeypatch.setattr(share, "keep_open", lambda *_: None)
     monkeypatch.setattr("scripts.instance.beside.Release", lambda home: type(
         "Release", (), {"called": "this one", "home": home})())
     return names
@@ -153,46 +151,6 @@ def test_a_release_that_failed_on_an_agent_is_not_tried_on_it_again_by_itself(ho
     assert brought == ["tim"]
 
 
-RELEASE = type("Release", (), {"model": {"services": {}}})()
-
-
-def _home(tmp_path: Path, **more: Any) -> Installation:
-    return Installation(root=tmp_path, project="nora", compose=tmp_path / "c", control=tmp_path,
-                        **more)
-
-
-@pytest.mark.parametrize("before", ["elsewhere", None])
-def test_on_a_host_with_releases_the_way_back_is_not_blocked_by_the_attempt_it_undoes(
-    tmp_path, monkeypatch, before,
-):
-    home = _home(tmp_path, manifest={"version": "v1"})
-    monkeypatch.delenv("NORA_RUNTIME_ROOT", raising=False)
-    if before:
-        monkeypatch.setenv("NORA_RUNTIME_ROOT", before)
-    attempt = tmp_path / "release-attempt.json"
-
-    def fails(*_: Any) -> None:
-        assert os.environ["NORA_RUNTIME_ROOT"] == str(tmp_path)
-        attempt.write_text("{}")
-        raise RuntimeError("not healthy")
-
-    monkeypatch.setitem(__import__("sys").modules, "komodo_deploy",
-                        type("wrapper", (), {"apply_release": staticmethod(fails)}))
-    with pytest.raises(RuntimeError):
-        cli.first_restart(home, RELEASE)()
-    assert not attempt.exists() and os.environ.get("NORA_RUNTIME_ROOT") == before
-    # One that a release left is the operator's to settle, before anything is changed.
-    attempt.write_text("{}")
-    with pytest.raises(RefusedError, match="not settled"):
-        cli.first_restart(home, RELEASE)
-    assert attempt.exists()
-    # One that this step left when it was killed is its own, and in nobody's way.
-    share.note(home).parent.mkdir()
-    share.note(home).write_text('{"restarting": true}')
-    with pytest.raises(RuntimeError, match="not healthy"):
-        cli.first_restart(home, RELEASE)()
-
-
 def test_the_installed_files_say_which_installation_and_release_this_is(tmp_path):
     compose = tmp_path / "compose.json"
     compose.write_text('{"services": {}}')
@@ -200,3 +158,41 @@ def test_the_installed_files_say_which_installation_and_release_this_is(tmp_path
     assert json.loads((tmp_path / cli.INSTALLED).read_text()) == {
         "root": str(tmp_path / "runtime"), "project": "nora"}
     assert (tmp_path / cli.INSTALLED_COMPOSE).read_text() == '{"services": {}}'
+
+
+def test_a_note_that_cannot_be_written_is_told_and_leaves_the_release_as_it_is(
+    tmp_path, monkeypatch, capsys,
+):
+    compose = tmp_path / "compose.json"
+    compose.write_text("{}")
+
+    def full(*_: Any, **__: Any) -> None:
+        raise OSError("no space")
+    monkeypatch.setattr("scripts.instance.beside.write_private", full)
+    keep_installed(tmp_path / "runtime", "nora", tmp_path, compose)
+    assert "does not say which release runs (OSError)" in capsys.readouterr().err
+
+
+@DOCKER_CLI
+@pytest.mark.parametrize("prepared", [False, True])
+def test_the_first_agents_door_can_tell_who_is_here_once_it_is_prepared(host, prepared):
+    host.configure(ON)
+    told = host.runtime / "instances/.neighbours"
+    if prepared:
+        told.mkdir(parents=True)
+    komodo_deploy.main()
+    door = host.models[-1]["services"]["public-door"]
+    mounts = [(one["source"], one["read_only"]) for one in door["volumes"]
+              if one["target"] == "/app/instances"]
+    assert mounts == ([(str(told), True)] if prepared else [])
+
+
+@DOCKER_CLI
+def test_what_a_killed_deployment_made_and_did_not_start_takes_its_place_first(host):
+    """Compose's next `up` may start nothing of it (seen on 5.5.0 and 5.8.1)."""
+    host.unstarted = ["0123456789ab_nora"]
+    komodo_deploy.main()
+    done = [command[1:] for stage, command in host.calls
+            if stage == "recreate" or command[1] in ("rename", "start")]
+    assert done[:2] == [["rename", "0123456789ab_nora", "nora"], ["start", "nora"]]
+    assert "up" in done[2]

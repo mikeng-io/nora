@@ -8,19 +8,26 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from nora.app.instances_api import _others
 from nora.config import load
-from nora.config_api import OtherAgentConfig
-from scripts.instance import cli, files, model, neighbours, queue, share
+from scripts.instance import cli, files, model, neighbours, prepare
 from scripts.instance import release as release_module
 from scripts.instance.docker import StepError
-from scripts.instance.record import Agent, Installation, RefusedError, check_name, write_private
+from scripts.instance.record import (
+    TOLD,
+    Agent,
+    Installation,
+    RefusedError,
+    check_name,
+    write_private,
+)
 from tests.unit.test_installed_ory import DOCKER_CLI
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -78,6 +85,7 @@ def test_every_name_in_the_model_is_the_agents_own(release, home, platforms):
                for name, one in made["networks"].items())
     outside = [mount.split(":")[0] for one in made["services"].values()
                for mount in one.get("volumes", []) if mount.startswith("/")]
+    outside.remove(str(home.neighbours))
     assert outside and all(source.startswith(f"{agent.folder}/") for source in outside)
     ports = [port for one in made["services"].values() for port in one.get("ports", [])]
     assert sorted(ports) == ["127.0.0.1:3402:8080", "127.0.0.1:9200:9100"]
@@ -200,21 +208,7 @@ def test_its_first_page_is_the_releases_own_with_its_name_and_its_words(home, mo
 # --- what the others are told, and the first agent's own files ---
 
 
-def _reads_as_the_release_does(_image: str, *words: str, step: str, options: Any) -> str:
-    """What `nora config validate` says of the other agents in a file, without the image."""
-    tried = Path(next(one for one in options if one.endswith(":ro")).split(":")[0])
-    others = tomllib.loads(tried.read_text()).get("api", {}).get("instances", {})
-    for one in others.values():
-        OtherAgentConfig.model_validate(one)
-    return ""
-
-
-def _host(home: Installation, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    restarted: list[str] = []
-    monkeypatch.setattr(neighbours, "server", lambda project, _service: f"{project} door")
-    monkeypatch.setattr(files, "in_image", _reads_as_the_release_does)
-    monkeypatch.setattr(neighbours, "docker",
-                        lambda *words, step: restarted.append(words[-1]))
+def _host(home: Installation) -> None:
     (home.root / "config.toml").write_text(
         '[api.public]\nenabled = true\nportal_origin = "https://first.example"\n# mine\n')
     for name, wanted in (("tim", "up"), ("bob", "stopped")):
@@ -222,62 +216,55 @@ def _host(home: Installation, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         agent.save()
         (agent.folder / "config.toml").write_text(f'[agent]\nname = "{name}"\n')
         (agent.folder / "seed.md").write_text(f'---\nname: {name} "the" 🐉 陳\n---\n')
-    return restarted
 
 
-def test_each_agent_is_told_the_others_that_run_and_only_their_names_and_addresses(
-    home, monkeypatch,
-):
-    restarted = _host(home, monkeypatch)
-    before = (home.root / "config.toml").read_text()
-    assert neighbours.tell_all(home, "image") == []
-    told = tomllib.loads((home.root / "config.toml").read_text())["api"]["instances"]
-    assert told == {"tim": {"name": 'tim "the" 🐉 陳', "url": "https://tim.example"}}
-    theirs = files.toml(home.folder("tim") / "config.toml")["api"]["instances"]
-    assert theirs == {"nora": {"name": "Nora", "url": "https://first.example"}}
-    assert "api" not in files.toml(home.folder("bob") / "config.toml")
-    assert sorted(restarted) == ["nora door", "nora-tim door"]
-    # Said again, nothing is written and nobody is restarted.
-    neighbours.tell_all(home, "image")
-    assert len(restarted) == 2
+def _told(home: Installation, own: str) -> list[tuple[str, str, str]]:
+    """As a public door reads the file."""
+    return [(one.id, one.name, one.url)
+            for one in _others(home.neighbours / "agents.json", own)]
+
+
+def test_each_agent_is_told_the_others_that_run_and_only_their_names_and_addresses(home):
+    _host(home)
+    before = {path: path.read_text() for path in home.root.rglob("config.toml")}
+    neighbours.tell_all(home)
+    tim = ("tim", 'tim "the" 🐉 陳', "https://tim.example")
+    first = ("nora", "Nora", "https://first.example")
+    assert _told(home, "https://first.example") == [tim]
+    assert _told(home, "https://tim.example") == [first]
     gone = home.agent("tim")
     gone.wanted = "stopped"
     gone.save()
-    neighbours.tell_all(home, "image")
-    assert (home.root / "config.toml").read_text() == before
+    neighbours.tell_all(home)
+    assert _told(home, "https://first.example") == []
+    assert {path: path.read_text() for path in home.root.rglob("config.toml")} == before
+
+
+def test_the_doors_read_the_file_though_the_folder_above_is_the_operators_alone(home):
+    _host(home)
+    neighbours.tell_all(home)
+    there = home.neighbours
+    assert there.stat().st_mode & 0o777 == 0o755
+    assert (there / "agents.json").stat().st_mode & 0o777 == 0o644
+
+
+@DOCKER_CLI
+def test_an_added_agents_door_has_the_file_and_nobody_else(release, home):
+    services = _render(release, _agent(home))["services"]
+    mount = f"{home.root}/instances/.neighbours:{TOLD}:ro"
+    assert [name for name, one in services.items() if mount in one.get("volumes", [])] == [
+        "public-door"]
 
 
 @pytest.mark.parametrize("name", ["", " ", "x" * 65, "a\tb", "a\x7fb"])
-def test_a_name_that_no_settings_take_never_reaches_a_file(home, monkeypatch, name):
-    _host(home, monkeypatch)
-    before = (home.root / "config.toml").read_text()
+def test_a_name_that_nobody_can_be_called_never_reaches_the_others(home, name):
+    _host(home)
     with pytest.raises(RefusedError):
         files.check_called(name)
     # The operator wrote it into the seed later: the others are told the name it has at the host.
     (home.folder("tim") / "seed.md").write_text(f"---\nname: {name}\n---\n")
-    neighbours.tell_all(home, "image")
-    told = tomllib.loads((home.root / "config.toml").read_text())["api"]["instances"]["tim"]
-    assert told["name"] == "tim" and before.rstrip() in (home.root / "config.toml").read_text()
-
-
-def test_settings_that_the_release_does_not_accept_never_replace_the_ones_that_run(
-    home, monkeypatch,
-):
-    restarted = _host(home, monkeypatch)
-    before = (home.root / "config.toml").read_text()
-
-    def refuses(*_: Any, **__: Any) -> str:
-        raise StepError("check the new settings failed")
-
-    monkeypatch.setattr(files, "in_image", refuses)
-    with pytest.raises(StepError):
-        neighbours.tell_all(home, "image")
-    monkeypatch.setattr(files, "in_image", _reads_as_the_release_does)
-    monkeypatch.setattr(files, "in_toml", json.dumps)  # an emoji in two halves, as JSON has it
-    with pytest.raises(ValueError):
-        neighbours.tell_all(home, "image")
-    assert (home.root / "config.toml").read_text() == before
-    assert not list(home.root.glob(".config*")) and "nora door" not in restarted
+    neighbours.tell_all(home)
+    assert _told(home, "https://first.example") == [("tim", "tim", "https://tim.example")]
 
 
 def test_every_secret_and_setting_is_read_back_before_it_stands(home, monkeypatch, tmp_path):
@@ -290,49 +277,84 @@ def test_every_secret_and_setting_is_read_back_before_it_stands(home, monkeypatc
     assert files.secrets_of(agent) == {"A": 'one "two" 🐉'}
 
 
-def test_the_first_agents_lines_go_in_and_out_of_its_file_and_leave_the_rest(home):
+def test_the_first_agents_lines_go_into_its_file_once_and_leave_the_rest(home):
     path = home.root / ".env"
     path.write_text("A=1\nB='two words'\n")
     path.chmod(0o640)
-    share._write_lines(home, {"NORA_MAIN_DATABASE_URL": "x"})
-    share._write_lines(home, {"NORA_MAIN_DATABASE_URL": "y"})
-    share._write_lines(home, {"NORA_FILES_USER": "z=1"})
-    assert "NORA_FILES_USER=z=1\nNORA_MAIN_DATABASE_URL=y\n" in path.read_text()
-    assert path.read_text().count("NORA_MAIN_DATABASE_URL") == 1
-    assert "NORA_MAIN_DATABASE_URL=y" in path.read_text() and path.stat().st_mode & 0o777 == 0o640
-    assert share._without_block(path.read_text()) == "A=1\nB='two words'\n"
+    prepare._write_lines(home, {"NORA_MAIN_DATABASE_URL": "x"})
+    path.write_text(path.read_text() + "C=3\n")
+    prepare._write_lines(home, {"NORA_MAIN_DATABASE_URL": "y"})
+    prepare._write_lines(home, {"NORA_FILES_USER": "z=1"})
+    text = path.read_text()
+    assert text.startswith("A=1\nB='two words'\n") and text.endswith("\nC=3\n")
+    assert "NORA_FILES_USER=z=1\nNORA_MAIN_DATABASE_URL=y\n" in text
+    assert text.count("NORA_MAIN_DATABASE_URL") == 1 and path.stat().st_mode & 0o777 == 0o640
+    written = path.stat().st_ino
+    prepare._write_lines(home, {"NORA_FILES_USER": "z=1"})
+    assert path.stat().st_ino == written
 
 
-def test_what_root_writes_for_a_release_stays_the_operators(tmp_path, monkeypatch):
+def test_what_root_writes_is_the_operators_and_follows_no_link(tmp_path, monkeypatch):
     given = []
     monkeypatch.setattr("os.geteuid", lambda: 0)
-    monkeypatch.setattr("os.chown", lambda path, uid, gid: given.append((path.name, uid, gid)))
+    monkeypatch.setattr("os.chown", lambda path, uid, gid, *, follow_symlinks: given.append(
+        (path.name, uid, gid, follow_symlinks)))
+    monkeypatch.setattr("os.fchown", lambda _file, uid, gid: given.append((uid, gid)))
     write_private(tmp_path / "failed" / "start.log", "words")
     mine = tmp_path.stat()
-    assert given == [("failed", mine.st_uid, mine.st_gid), (".start.log.new", mine.st_uid,
-                                                            mine.st_gid)]
+    assert given == [("failed", mine.st_uid, mine.st_gid, False), (mine.st_uid, mine.st_gid)]
     assert (tmp_path / "failed" / "start.log").stat().st_mode & 0o777 == 0o600
+    # Whoever may write in the folder laid a link at every name that could be guessed.
+    victim = tmp_path / "victim"
+    victim.write_text("as it was")
+    for name in ("start.log", ".start.log.new", ".start.log.tmp"):
+        (tmp_path / "failed" / name).unlink(missing_ok=True)
+        (tmp_path / "failed" / name).symlink_to(victim)
+    write_private(tmp_path / "failed" / "start.log", "other words")
+    assert victim.read_text() == "as it was"
+    assert (tmp_path / "failed" / "start.log").read_text() == "other words"
+
+
+def test_a_file_that_the_check_refuses_never_takes_the_place(tmp_path):
+    path = tmp_path / "kept"
+    write_private(path, "old")
+
+    def refuses(tried: Path) -> None:
+        assert tried.read_text() == "new"
+        raise StepError("no")
+    with pytest.raises(StepError):
+        write_private(path, "new", check=refuses)
+    assert path.read_text() == "old" and [one.name for one in tmp_path.iterdir()] == ["kept"]
 
 
 @pytest.mark.parametrize("address", [
     "http://tim.example", "https://tim.example/x", "https://", "https://u:p@tim.example",
     "https://first.example:8443", "https://bob.example", "tim.example"])
-def test_an_address_is_a_host_name_that_no_other_agent_has(home, monkeypatch, address):
-    _host(home, monkeypatch)
+def test_an_address_is_a_host_name_that_no_other_agent_has(home, address):
+    _host(home)
     with pytest.raises(RefusedError):
         cli.check_address(home, "tim", address)
     assert cli.check_address(home, "tim", "https://Tim.example/") == "https://tim.example"
 
 
 @DOCKER_CLI
-def test_redis_starts_with_the_first_agents_users_and_then_the_others(release, home):
-    redis = release["services"]["redis"]
-    part = queue.shared_part(home, redis)["services"]["redis"]
-    [*_, was], [*_, now] = redis["entrypoint"], part["entrypoint"]
-    assert now.replace("sh /agents/gather start && ", "") == was
-    assert now.index("users.acl") < now.index("/agents/gather") < now.index("redis-server")
-    with pytest.raises(RefusedError):
-        queue.shared_part(home, {"entrypoint": ["sh", "-c", "exec redis-server"]})
+def test_redis_starts_as_ever_until_the_first_agent_is_prepared(home):
+    """The words are in the Compose file for good, and only a line of `.env` lets them speak."""
+    def start(**given: str) -> str:
+        env = home.root / "env"
+        needed = re.findall(r"\$\{([A-Z_]+):?\?", (ROOT / "docker-compose.yml").read_text())
+        env.write_text("".join(f"{name}={value}\n" for name, value in {
+            **dict.fromkeys(needed, "x"), **given}.items()))
+        said = subprocess.run(  # noqa: S603 -- a fixed program
+            ["docker", "compose", "--project-directory", str(home.root), "--env-file", str(env),
+             "-f", str(ROOT / "docker-compose.yml"), "config", "--format", "json"],
+            capture_output=True, text=True, check=True).stdout
+        return json.loads(said)["services"]["redis"]["entrypoint"][-1]
+
+    alone, beside = start(), start(NORA_ADDED_AGENTS="1")
+    more = " { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&"
+    assert "/data/agents" not in alone and beside.replace(more, "") == alone
+    assert beside.index("user nq-inspector") < beside.index(more) < beside.index("chown redis")
 
 
 # --- where it is run ---

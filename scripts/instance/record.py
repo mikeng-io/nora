@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,9 @@ from typing import Any
 #: installations on one Docker may each have an agent of the same name.
 LABEL = "io.nora.instance"
 FOLDER = "instances"
+#: Where a door reads who else is here (nora/app/instances_api.py, scripts/komodo_deploy.py). The
+#: folder is mounted, for a file that is replaced would stay the old one inside.
+TOLD = "/app/instances"
 #: The bridges an added agent may have; its other parts are the same for every one.
 PLATFORMS = ("signal", "discord", "whatsapp", "instagram")
 _NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
@@ -51,6 +56,11 @@ class Installation:
 
     def folder(self, name: str) -> Path:
         return self.root / FOLDER / name
+
+    @property
+    def neighbours(self) -> Path:
+        """The folder of the one file that every agent's public door reads (`neighbours`)."""
+        return self.root / FOLDER / ".neighbours"
 
     def agents(self) -> list[Agent]:
         """Every added agent, by name. One whose record cannot be read stops the command."""
@@ -128,23 +138,29 @@ class Agent:
         return self.address.startswith("https://")
 
 
-def write_private(path: Path, text: str) -> None:
-    """Replace a file that its owner alone may read, whole or not at all."""
+def write_private(path: Path, text: str, *, mode: int = 0o600,
+                  check: Callable[[Path], None] | None = None) -> None:
+    """Replace a file whole or not at all, by one that `check` has read. Root may write here for an
+    operator, so it makes a file of a name that nobody could know, and follows no link."""
     if not path.parent.exists():
         path.parent.mkdir(mode=0o700, parents=True)
-        belongs_with_its_folder(path.parent)
-    temporary = path.with_name(f".{path.name}.new")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w") as file:
-        file.write(text)
-        file.flush()
-        os.fsync(file.fileno())
-    belongs_with_its_folder(temporary)
-    temporary.replace(path)
-
-
-def belongs_with_its_folder(path: Path) -> None:
-    """Where root brings a release, the operator still reads and replaces what it wrote."""
-    if os.geteuid() == 0:
-        folder = path.parent.stat()
-        os.chown(path, folder.st_uid, folder.st_gid)
+        if os.geteuid() == 0:
+            above = path.parent.parent.stat()
+            os.chown(path.parent, above.st_uid, above.st_gid, follow_symlinks=False)
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    made = Path(name)
+    try:
+        with os.fdopen(descriptor, "w") as file:
+            file.write(text)
+            file.flush()
+            if os.geteuid() == 0:  # the operator still reads and replaces what root wrote
+                folder = path.parent.stat()
+                os.fchown(file.fileno(), folder.st_uid, folder.st_gid)
+            os.fchmod(file.fileno(), mode)
+            os.fsync(file.fileno())
+        if check:
+            check(made)
+        made.replace(path)
+    except BaseException:
+        made.unlink(missing_ok=True)
+        raise

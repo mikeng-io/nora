@@ -6,34 +6,34 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import importlib
 import json
 import os
 import shutil
 import socket
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import files, model, neighbours, share
+from . import files, model, neighbours, prepare
 from .docker import StepError, docker, inspect, named, server
 from .objects import Objects
-from .postgres import PER_AGENT, Postgres
+from .postgres import Postgres
 from .queue import Queue
 from .record import (
     FOLDER,
     LABEL,
     PLATFORMS,
+    TOLD,
     Agent,
     Installation,
     RefusedError,
     check_name,
     write_private,
 )
-from .release import Release, bring_up, delivery, failed_before, migrate, runs, state, stop
+from .release import Release, bring_up, failed_before, migrate, runs, state, stop
 
 HERE = Path(__file__).resolve().parents[1]
 #: What the release wrapper leaves beside itself: the folder, the project and the release it runs.
@@ -90,55 +90,35 @@ def held(home: Installation) -> Iterator[None]:
         yield
 
 
-def first_restart(home: Installation, release: Release) -> Callable[[], None]:
-    """How the first agent's processes are made anew here: by the release wrapper, or by Compose."""
-    if home.manifest:
-        attempt = home.control / "release-attempt.json"
-        if attempt.exists() and not share.restarting(home):
-            raise RefusedError(f"a deployment failed here and is not settled ({attempt}): bring "
-                               "the first agent to a release first")
-
-        def by_the_wrapper() -> None:
-            kept = os.environ.get("NORA_RUNTIME_ROOT")
-            os.environ["NORA_RUNTIME_ROOT"] = str(home.root)
-            env = home.root / ".env"
-            attempt.unlink(missing_ok=True)  # one left by this step, when it was killed
-            try:
-                importlib.import_module("komodo_deploy").apply_release(
-                    ["docker", "compose", "-p", home.project, "-f", str(home.compose),
-                     *(("--env-file", str(env)) if env.exists() else ())],
-                    home.manifest, home.root, home.project)
-            except BaseException:
-                attempt.unlink(missing_ok=True)  # the way back is the same release once more
-                raise
-            finally:
-                os.environ.pop("NORA_RUNTIME_ROOT")
-                if kept is not None:
-                    os.environ["NORA_RUNTIME_ROOT"] = kept
-        return by_the_wrapper
-
-    def by_compose() -> None:
-        first_up(home, release)
-    return by_compose
-
-
-def first_up(home: Installation, release: Release) -> None:
-    """The first agent on a host without releases: a migration of its own where its schema has an
-    owner of its own, then every process of it that runs."""
-    kept = delivery.dotenv(home.root / ".env")
-    if address := kept.get("NORA_OWNER_DATABASE_URL"):
-        migrate(release.image, address, network=f"{home.project}_nora",
-                config=home.root / "config.toml", log=home.control / "failed")
-    shared_parts = {part for part, _ in model.SHARED.values()}
-    described = docker(*share.first_compose(home), "config", "--services",
-                       step="read the first agent's services", env=share.first_environment(home))
-    ran = share.unfinished(home).get("ran", [])
-    names = [name for name in described.split() if name not in shared_parts and
-             (name in ran or server(home.project, name))]
-    if names:
-        docker(*share.first_compose(home), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
-               *names, step="start the first agent anew", log=home.control / "failed", within=600,
-               env=share.first_environment(home))
+def prepare_first(home: Installation, args: argparse.Namespace) -> int:
+    """Make the first agent and the shared servers ready for others, or go on with it."""
+    release = Release(home)
+    if prepare.begun(home):
+        prepare.start_servers(home)
+        if not (left := prepare.missing(home)):
+            print("Everything is ready for another agent.")
+            return 0
+        print(f"Still to do: {'; '.join(left)}. PostgreSQL, Redis or what is named here starts "
+              "anew for it.", flush=True)
+    else:
+        prepare.refuse(home, release)
+        print(prepare.plan(home), end="", flush=True)
+        if others := prepare.others_as_superuser(home):
+            print(f"Also logged in as PostgreSQL's superuser: {', '.join(others)}. That can read "
+                  "every agent, and stays as it is.", flush=True)
+    agree("Go on", given=args.yes)
+    if prepare.prepare(home, release):
+        print("Everything is ready for another agent.")
+        if not home.manifest and not neighbours.read_by_the_first(home):
+            print(f"Mount {home.neighbours} at {TOLD} in the public door that "
+                  "you start yourself, so that it can tell who else is here.")
+        return 0
+    if not home.manifest:
+        raise StepError(f"not done yet: {'; '.join(prepare.missing(home))}")
+    print("Now deploy the release once, by `DeployStack`, and then run this command again. A "
+          "deployment that was cut short is settled first (deploy/komodo/README.md, «Failure and "
+          "recovery»).")
+    return 0
 
 
 def add(home: Installation, args: argparse.Namespace) -> int:
@@ -155,25 +135,12 @@ def add(home: Installation, args: argparse.Namespace) -> int:
         raise RefusedError(f"{agent.name} is at {agent.address}: people's passkeys belong to that "
                            "address, so it is not changed")
     release = Release(home)
-    share.settle(home, first_restart(home, release))
+    if left := prepare.missing(home, more=0 if known else 1):
+        raise RefusedError(f"this installation is not ready for another agent: {'; '.join(left)}. "
+                           "`nora instance prepare` makes it ready")
     if agent is None:
         check_free(home, args.name)
         check_room(home, platforms, anyway=args.anyway)
-        if not server(home.project, "nora"):
-            raise RefusedError("the first agent does not run; start it first")
-    if not share.shared(home):
-        print(share.plan(home), end="", flush=True)
-        if others := share.others_as_superuser(home):
-            print(f"Also logged in as PostgreSQL's superuser: {', '.join(others)}. That can read "
-                  "every agent, and stays as it is.", flush=True)
-        agree("Go on", given=args.yes)
-        share.share(home, release, first_restart(home, release))
-        print("The first agent is well again, on logins of its own.", flush=True)
-    elif agent is None and Postgres(home).room() < PER_AGENT:
-        print("PostgreSQL allows too few connections for one more agent. It starts anew once, for "
-              "every agent here: nobody is answered for about half a minute.", flush=True)
-        agree("Go on", given=args.yes)
-        share.more_connections(home)
     if agent is None:
         # On this machine alone, nothing stands between a browser and the port.
         port = urlsplit(address).port or 80 if address.startswith("http:") else 0
@@ -188,11 +155,9 @@ def add(home: Installation, args: argparse.Namespace) -> int:
     build(agent, release, called)
     try_the_others(agent)
     agent.reached("up")
-    by_hand = neighbours.tell_all(home, release.image)
+    neighbours.tell_all(home)
     print(f"{agent.name} runs." + (f" Lead {agent.address} to http://127.0.0.1:{agent.port} on "
                                    "this machine." if agent.secure else ""), flush=True)
-    for left in by_hand:
-        print(f"Restart {left} yourself, so that it tells of {agent.name}.")
     if files.toml(agent.folder / "config.toml")["judge"]["model"] == files.JUDGE:
         print(f"What {agent.name} learns is checked by a second model, and its settings name "
               f"{files.JUDGE}, which only your own provider may have. Until [judge] model in "
@@ -222,13 +187,13 @@ def build(agent: Agent, release: Release, called: str) -> None:
         agent.reached("its parts of the servers")
     print("Migrating its database and starting it", flush=True)
     # Their rights are on tables, so after a migration; and again where a lost server is made anew.
-    main = share.login_of(kept.get("NORA_MAIN_DATABASE_URL", ""))[0]
+    main = prepare.login_of(kept.get("NORA_MAIN_DATABASE_URL", ""))[0]
     if not main or not postgres.lets_in(main, agent.database):
         network = model.network(agent, "db")
         migrate(release.image, kept["NORA_OWNER_DATABASE_URL"], network=network,
                 config=agent.folder / "config.toml", log=agent.home.control / "failed")
         postgres.will_make_logins(agent)
-        logins = share.process_logins(
+        logins = prepare.process_logins(
             agent.home, release.image, postgres.address(agent.database), network=network,
             config=agent.folder / "config.toml")
         postgres.mark_logins(agent)
@@ -245,7 +210,7 @@ def try_the_others(agent: Agent) -> None:
     postgres.refuse_guests()
     others = [one for one in home.agents() if one.name != agent.name]
     databases = {"nora", "postgres", *(one.database for one in others)}
-    logins = dict(share.login_of(address) for name, address in kept.items()
+    logins = dict(prepare.login_of(address) for name, address in kept.items()
                   if name.endswith(("_DATABASE_URL", "_DSN")))
     opened = [f"{login} opens the database {database}" for login, password in logins.items()
               for database in sorted(databases) if postgres.opens(login, password, database)]
@@ -361,17 +326,15 @@ def up(home: Installation, args: argparse.Namespace) -> int:
                                f"--address {agent.address}` goes on")
         agent.wanted = "up"
         agent.save()
-        share.keep_open(home, release)
         bring_up(agent, release)
-        neighbours.tell_all(home, release.image)
+        neighbours.tell_all(home)
         print(f"{agent.name} is well")
         return 0
     if home.manifest:
         raise RefusedError("on this host the release wrapper brings every agent up; name one")
     failed = []
     try:
-        first_up(home, release)
-        share.well(home)
+        prepare.bring_up_first(home, release)
         print("nora is well", flush=True)
     except (StepError, RefusedError, RuntimeError) as exc:
         failed.append(f"nora: {exc}")
@@ -391,7 +354,6 @@ def bring_all(home: Installation, release: Release, *, again: bool = False) -> l
                           f"{agent.name}` tries it again")
             continue
         try:
-            share.keep_open(home, release)
             bring_up(agent, release)
             print(f"{agent.name} is well", flush=True)
         except Exception as exc:  # noqa: BLE001 -- one agent's fault is told and holds up no other
@@ -411,7 +373,7 @@ def halt(home: Installation, args: argparse.Namespace) -> int:
     agent.wanted = "stopped"
     agent.save()
     stop(agent)
-    neighbours.tell_all(home, Release(home).image)
+    neighbours.tell_all(home)
     print(f"{agent.name} is stopped and keeps all it holds. `nora instance up {agent.name}` starts "
           f"it, `nora instance delete {agent.name}` deletes what it holds.")
     return 0
@@ -443,12 +405,9 @@ def delete(home: Installation, args: argparse.Namespace) -> int:
     objects.forget(agent)
     for name in named("volume", f"label={LABEL}={agent.project}"):
         docker("volume", "rm", name, step="delete a volume")
-    image = Release(home).image
-    remove_folder(agent, image)
-    neighbours.tell_all(home, image)
-    left = "" if home.agents() else " No added agent is left; `nora instance alone` puts the " \
-        "first one back as it was."
-    print(f"{agent.name} is deleted.{left}")
+    remove_folder(agent, Release(home).image)
+    neighbours.tell_all(home)
+    print(f"{agent.name} is deleted.")
     return 0
 
 
@@ -458,19 +417,6 @@ def remove_folder(agent: Agent, image: str) -> None:
            "--entrypoint", "rm", image, "-rf", "/agent/data", "/agent/state",
            step="delete the folder")
     shutil.rmtree(agent.folder)
-
-
-def alone(home: Installation, args: argparse.Namespace) -> int:
-    """Put the first agent back as it was before another was added."""
-    if home.agents():
-        raise RefusedError("an added agent is still here: delete it first")
-    print("PostgreSQL, Redis and every process of the first agent start anew: nobody is answered "
-          "for about two minutes.", flush=True)
-    agree("Go on", given=args.yes)
-    release = Release(home)
-    share.undo(home, first_restart(home, release))
-    print("The first agent is as it was.")
-    return 0
 
 
 def run_inside(home: Installation, name: str | None, words: list[str]) -> int:
@@ -494,13 +440,16 @@ def parser() -> argparse.ArgumentParser:
     made.add_argument("--compose", type=Path, help="its Compose file; docker-compose.yml")
     acts = made.add_subparsers(dest="group").add_parser(
         "instance", help="the agents of this host").add_subparsers(dest="act", required=True)
+    ready = acts.add_parser("prepare", help="make the first agent and its servers ready for "
+                            "others, once; or go on where that stopped")
+    ready.add_argument("--yes", action="store_true", help="agree to what it starts anew")
+    ready.set_defaults(act=prepare_first)
     new = acts.add_parser("add", help="add an agent, or go on where adding it stopped")
     new.add_argument("name")
     new.add_argument("--address", required=True, help="where people will open it: https://…")
     new.add_argument("--called", help="what people call it; its name by default")
     new.add_argument("--with", dest="with_", metavar="PLATFORMS",
                      help="bridges it gets, such as discord,signal; also later")
-    new.add_argument("--yes", action="store_true", help="agree to what interrupts the first agent")
     new.add_argument("--anyway", action="store_true", help="with less memory or disk than advised")
     new.set_defaults(act=add)
     acts.add_parser("list", help="every agent, by what runs").set_defaults(act=show)
@@ -514,9 +463,6 @@ def parser() -> argparse.ArgumentParser:
     gone.add_argument("name")
     gone.add_argument("--confirm", metavar="NAME", help="its name again, instead of typing it")
     gone.set_defaults(act=delete)
-    back = acts.add_parser("alone", help="put the first agent back as it was before any other")
-    back.add_argument("--yes", action="store_true")
-    back.set_defaults(act=alone)
     return made
 
 

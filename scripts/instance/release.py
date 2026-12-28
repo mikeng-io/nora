@@ -6,10 +6,11 @@ import hashlib
 import importlib.util
 import json
 import tomllib
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import files, model, neighbours
+from . import files, model
 from .docker import StepError, docker, inspect, labelled, server
 from .postgres import Postgres
 from .queue import Queue
@@ -65,6 +66,8 @@ def bring_up(agent: Agent, release: Release) -> None:
     log = agent.home.control / "failed"
     files.write_seed(agent, release.image)
     files.let_nora_read(agent, release.image)
+    if not Queue(agent.home).shared():
+        raise RefusedError("Redis takes no other agent's users: `nora instance prepare` repairs it")
     model.make_networks(agent)
     Postgres(agent.home).close_all()  # a database made or restored since lets everybody in
     kept = files.secrets_of(agent)
@@ -85,6 +88,7 @@ def bring_up(agent: Agent, release: Release) -> None:
     write_private(made / "failed.json", json.dumps({"release": release.called}))
     _migrate(agent, prefix, release, log)
     running = model.services(agent)
+    finish(agent.project, running)
     docker(*prefix, "up", "-d", "--no-build", "--pull", "never", "--remove-orphans", "--wait",
            "--wait-timeout", str(_READY_SECONDS), *running, step="start", log=log,
            within=_READY_SECONDS + 120)
@@ -95,8 +99,8 @@ def bring_up(agent: Agent, release: Release) -> None:
 
 
 def _state_of_files(agent: Agent) -> str:
-    """Changes with what a process reads only as it starts. Who else is here is not among it."""
-    read = neighbours.own_part((agent.folder / "config.toml").read_text())
+    """Changes with what a process reads only as it starts."""
+    read = (agent.folder / "config.toml").read_text()
     return hashlib.sha256((read + model.seed_file(agent).read_text()).encode()).hexdigest()[:16]
 
 
@@ -156,6 +160,11 @@ def nora_at_database(image: str, address: str, *words: str, network: str, config
                           options=("--network", network, "-v", f"{config}:/app/config.toml:ro"))
 
 
+def finish(project: str, services: Iterable[str]) -> list[str]:
+    """Start what a killed run of Compose had made and not started."""
+    return _verifier().finish(project, set(services))
+
+
 def _verifier() -> Any:
     """`verify-deploy.py` beside this program, as the release wrapper uses it."""
     path = Path(__file__).resolve().parents[1] / "verify-deploy.py"
@@ -164,6 +173,7 @@ def _verifier() -> Any:
         raise StepError("the program that verifies a release is missing")
     found = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(found)
+    found._docker = lambda *words: docker(*words, step="look at the containers")
     return found
 
 

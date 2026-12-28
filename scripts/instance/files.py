@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import tomllib
@@ -50,21 +49,11 @@ def check_called(name: str) -> str:
     return name
 
 
-def replace_settings(
-    path: Path, text: str, told: dict[str, Any], *, in_place: bool = False,
-) -> None:
-    """Replace a file of settings, but only by one that reads as `told`, asked before the old one
-    goes. `in_place` is for one that a container holds open, which holds the file and no name."""
+def replace_settings(path: Path, text: str, told: dict[str, Any]) -> None:
+    """Replace a file of settings, but only by one that reads as `told`."""
     if tomllib.loads(text) != told:
         raise ValueError(f"{path.name} would not say what it should; it stays as it is")
-    if not in_place:
-        write_private(path, text)
-        return
-    with path.open("r+") as file:
-        file.write(text)
-        file.truncate()
-        file.flush()
-        os.fsync(file.fileno())
+    write_private(path, text)
 
 
 def secrets_of(agent: Agent) -> dict[str, str]:

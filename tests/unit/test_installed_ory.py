@@ -440,7 +440,7 @@ def transaction(release, tmp_path, monkeypatch):
     write_env(runtime / ".env", variables | ORY_SECRETS | ISSUER_SECRETS)
     monkeypatch.setattr(komodo_deploy, "__file__", str(tmp_path / "komodo_deploy.py"))
     (tmp_path / "verify-deploy.py").write_text(
-        "def containers_for_services(*args): return []\n"
+        "def finish(*args): pass\ndef containers_for_services(*args): return []\n"
         "def verify_services(*args, **kwargs): pass\n"
     )
     project = "ory-transaction"

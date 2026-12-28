@@ -354,7 +354,7 @@ nora instance up "$NAME"
 your copy of its `state/master-key` back. Without that key every credential given to it in the web app has to be given again.
 Its pictures are in the volume of the object store, which is [restored for all](#restore) together.
 
-**On a new server** restore the first agent, then unpack each folder without `instances/.shared.json`, put its master key back and run
+**On a new server** restore the first agent and run `nora instance prepare`. Then unpack each folder, put its master key back and run
 `nora instance add NAME --address ADDRESS` with the address in its `instance.json`. That makes its logins and empty databases. Then do the
 steps above.
 

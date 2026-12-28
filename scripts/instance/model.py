@@ -16,7 +16,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .docker import docker, inspect, labelled, named, server
-from .record import LABEL, Agent, Installation, RefusedError
+from .record import LABEL, TOLD, Agent, Installation, RefusedError
 
 #: What an added agent runs, besides the bridges chosen for it.
 CORE = ("nora", "public-door", "portal", "portal-relay", "kratos", "keto")
@@ -277,6 +277,8 @@ def _volumes(agent: Agent, name: str, given: list[Any]) -> list[str]:
         found.append(f"{agent.folder / inside}:{target}")
     if name in ("nora", "public-door"):
         found.append(f"{seed_file(agent)}:/app/nora/doctrine/core/identity.md:ro")
+    if name == "public-door":
+        found.append(f"{agent.home.neighbours}:{TOLD}:ro")
     return found
 
 

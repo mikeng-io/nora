@@ -148,20 +148,6 @@ class Postgres:
             for database in homes.databases) + "COMMIT;", step="close the databases")
         self.refuse_guests()
 
-    def open_to_everybody(self) -> list[str]:
-        """The databases that any login may connect to, as PostgreSQL makes one."""
-        return self.run("""
-            SELECT datname FROM pg_database d WHERE datallowconn AND EXISTS (
-                SELECT 1 FROM aclexplode(coalesce(datacl, acldefault('d', datdba))) given
-                 WHERE given.grantee = 0 AND given.privilege_type = 'CONNECT') ORDER BY 1
-        """).splitlines()
-
-    def open_again(self, databases: list[str]) -> None:
-        """Undo `close_all` for what `open_to_everybody` named, once no agent is left."""
-        there = set(self.run("SELECT datname FROM pg_database").splitlines())
-        self.run("".join(f"GRANT CONNECT ON DATABASE {quoted(name)} TO PUBLIC;"
-                         for name in databases if name in there), step="open the databases again")
-
     def refuse_guests(self) -> None:
         """Ask the server of every login and every database who gets in where it is not at home."""
         homes = Homes(self)
@@ -171,10 +157,8 @@ class Postgres:
 
     def room(self) -> int:
         """How many connections the server allows beyond what its agents may hold."""
-        allowed, agents = self.run(
-            "SELECT current_setting('max_connections')::int; SELECT count(*) FROM pg_database "
-            f"WHERE shobj_description(oid, 'pg_database') LIKE '{MARK}%'").split()
-        return int(allowed) - (int(agents) // (1 + len(ORY)) + 1) * PER_AGENT
+        allowed = int(self.run("SELECT current_setting('max_connections')"))
+        return allowed - (len(self.home.agents()) + 1) * PER_AGENT
 
     def make(self, agent: Agent, passwords: dict[str, str]) -> None:
         """Make the agent's owner, its Ory logins and their databases, each only where it is not
@@ -261,17 +245,28 @@ class Postgres:
         return self.run(f"SELECT has_database_privilege(oid, '{database}', 'CONNECT') "
                         f"FROM pg_roles WHERE rolname = '{login}'").strip() == "t"
 
+    def _tried(self, login: str, password: str, database: str) -> str:
+        """The server's answer to a login."""
+        # It asks nobody on 127.0.0.1 for a password, so this goes by the container's own address.
+        return docker(
+            "exec", "-e", "PGPASSWORD", self.container, "sh", "-c",
+            'psql -X -q -A -t -h "$(hostname -i | cut -d" " -f1)" -U "$1" -d "$2" -c "SELECT 1" '
+            "2>&1 || true", "psql", login, database, env={"PGPASSWORD": password},
+            step="try a login").strip()
+
     def opens(self, login: str, password: str, database: str) -> bool:
         """Whether a login gets into a database. Anything but a plain refusal is no answer."""
-        answer = docker(
-            "exec", "-e", "PGPASSWORD", self.container, "sh", "-c",
-            'psql -X -q -A -t -h 127.0.0.1 -U "$1" -d "$2" -c "SELECT 1" 2>&1 || true', "psql",
-            login, database, env={"PGPASSWORD": password}, step="try a login").strip()
+        answer = self._tried(login, password, database)
         if answer == "1":
             return True
         if "permission denied for database" in answer:
             return False
         raise StepError("trying a login: the server gave neither way in nor a refusal")
+
+    def takes(self, login: str, password: str, database: str) -> bool:
+        """The same of a login that may be gone, or have another password by now."""
+        return ("password authentication failed" not in self._tried(login, password, database)
+                and self.opens(login, password, database))
 
     def sizes(self, agent: Agent) -> dict[str, str]:
         rows = self.run("SELECT datname || '|' || pg_size_pretty(pg_database_size(oid)) "

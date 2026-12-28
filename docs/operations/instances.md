@@ -3,7 +3,7 @@ class: operations
 subject: how another agent is added beside the first on one host, looked after, stopped and deleted
 owns:
   - "added agent: an instance made by `nora instance add`, whose folder is `instances/<name>/` of the runtime root and is its only register"
-  - "opening: the one time that the first agent is closed off from others and the shared servers are made ready for them"
+  - "preparing: the one time that the first agent is given logins of its own and the shared servers are made ready for others"
 links:
   - {to: docs/design/system/README.md, rel: uses}
   - {to: docs/operations/configuration.md, rel: uses}
@@ -18,12 +18,12 @@ A host with one agent has nothing to do here: nothing of it changes until somebo
 
 | command | does |
 |---|---|
+| `nora instance prepare` | [makes the first agent ready](#make-the-first-agent-ready-once) for others, once |
 | `nora instance add tim --address https://tim.example` | adds one and prints its [set-up link](../design/system/connections.md#set-up-from-nothing); run again after a stop half way, it goes on |
 | `nora instance list` | every agent with its address, by what runs |
 | `nora instance up [tim]` | brings one, or every one, to the release that is installed |
 | `nora instance stop tim` | stops one; it keeps all it holds |
 | `nora instance delete tim` | lists what a stopped one holds, asks for its name and deletes it; in a script, `--confirm tim` |
-| `nora instance alone` | puts the first agent back as it was, once no other is left |
 | `nora --instance tim setup` | any other command of Nora, in that agent's container; without `--instance`, in the first one's |
 
 ## The program
@@ -49,7 +49,7 @@ there could not do by hand. It needs Python 3.11.
   mkdir -m 700 ~/workspace/nora/instances
   ```
 
-  Then do two things more, or `add` refuses or the next release leaves the added agents behind:
+  Then do two things more, or `prepare` refuses or the next release leaves the added agents behind:
 
   1. Periphery sees the runtime root read-only. Give it `instances/` to write, as its
      [example](../../deploy/komodo/periphery.override.example.yml) says.
@@ -71,37 +71,39 @@ there could not do by hand. It needs Python 3.11.
 
 `--with discord,signal` gives it bridges, now or by the same command later. `--called` is what people call it.
 
-## The first time
+## Make the first agent ready, once
 
-Today every process of the first agent is PostgreSQL's superuser and the object store's root, which could read any other
-agent. So the first `add` changes that agent once. It says so and asks before it begins:
+Every process of the first agent is PostgreSQL's superuser and the object store's root until you change that, and could
+read any other agent. `nora instance prepare` changes it. Do it days before the first `add`, and see that she is well on it.
 
-1. It makes the new logins, tries each, resolves the settings with them and starts Redis in the new way beside the running
-   one. What fails here has stopped nothing, and is taken away.
-2. PostgreSQL and Redis start anew, then the first agent's processes. In a trial of a whole release host her web app was
-   away for about 16 seconds in all and Nora for about as long; the command says two minutes, to be on the safe side.
-3. If the first agent does not come back well, all of it is put back.
+- **It says what it will do and asks.** It refuses, with nothing changed, while one of her processes is not well or would
+  keep a server's own password.
+- **What stops:** PostgreSQL and Redis start anew, for some seconds each, then her own processes. With Compose alone the command
+  starts those too. On a release host it ends with a request: run `DeployStack`, then the same command once more.
+- **What stays:** names, networks, volumes, data and addresses. One marked block in `.env` is new, the server allows 360
+  connections, enough for three agents, and Redis reads the other agents' users as it starts.
+- Logins that you [made yourself](configuration.md#a-database-login-for-each-process) are used and stay.
 
-It leaves one marked block in `.env` and keeps names, networks, volumes, data and addresses. PostgreSQL allows 360
-connections from then on, enough for three agents. Each further one starts PostgreSQL anew once, and says so first.
-Logins that you [made yourself](configuration.md#a-database-login-for-each-process) stay.
+**It only goes forward, and may be stopped anywhere.** Both logins work until all is done, so run the same command again:
 
-### Stopped in the middle
-
-Whatever stops it, a lost connection or the host itself, there is one way back, and it looks at what is there. Run the
-same `add` again: it puts the first agent back, then begins anew. Or run `nora instance alone`, which only puts it back.
-
-| stopped while | the first agent then | what the way back takes away |
+| stopped, or failed | the first agent | do |
 |---|---|---|
-| it makes and tries the new logins | runs, on its old logins | the logins, the store's user, the schema's owner |
-| PostgreSQL or Redis starts anew | runs, and waits for the server | also the number of connections and Redis' new start |
-| its processes are replaced | **may be down, all of it** | also the lines in `.env`; every process that ran starts again |
-| it waits for them to be well | runs, on its new logins | the same |
-| it is on the way back | as in the row where the way back is | goes on with it |
+| it refused before anything | runs, untouched | mend what it names, run it again |
+| the logins are made, `.env` has no block | runs on the old ones | run it again |
+| `.env` has the block, PostgreSQL or Redis was starting anew | runs; the server may be down | run it again |
+| her processes were being replaced, Compose alone | **some or all may be down** | run it again |
+| her processes were being replaced by a deployment | **some or all may be down** | [settle the attempt](../../deploy/komodo/README.md#failure-and-recovery), `DeployStack`, run it again |
+| it says that everything is ready | runs on the new ones | `nora instance add` |
 
-`instances/.shared.json` notes what ran before and is the last thing to go. Do not delete it by hand.
+Run it again too when `add` says that something is missing, such as connections for a fourth agent. That starts PostgreSQL
+anew for all.
 
-**What you start yourself with the superuser's address** can still read every agent. The command names what is logged in that way.
+**The way back** is two steps, while no added agent is there. Take the marked block out of `.env`. Then start her processes anew: `DeployStack`,
+or with Compose alone `nora instance up`. The unused logins, the connections and Redis do no harm and stay. A login
+that you make later has to be given `CONNECT` on its database, which nobody has by itself any more.
+
+**What you start yourself with the superuser's address** can still read every agent. The command names what is logged in that
+way. A public door that you start yourself needs `instances/.neighbours` mounted at `/app/instances` to tell who else is here.
 
 ## What an added agent has
 
@@ -126,17 +128,17 @@ One that fails is told and holds up no other, and the deployment then counts as 
 not tried on that release again until you ask with `nora instance up <name>`; what its step said is in
 `failed/` beside the wrapper, or in `instances/.control/failed/`, and may hold secrets.
 
-**A release older than these agents** knows nothing of them and refuses the settings they added to the first one. Before you
-go back to one, delete the added agents and run `nora instance alone`.
+**A release older than `prepare`** knows neither the added agents nor the login of the object store. Before you go back to one,
+delete the added agents and take [the way back](#make-the-first-agent-ready-once).
 
-**The migration is a step of its own** for an added agent always, and for the first one from the first `add` on. Its schema
+**The migration is a step of its own** for an added agent always, and for the first one once it is prepared. Its schema
 belongs to a login that no process has: `nora_owner`, or `nora_tim_owner`.
 
 | host | how the first agent's schema is migrated |
 |---|---|
-| one agent, either kind | Nora does it as she starts, as before |
-| more than one, releases | the wrapper runs `nora migrate` with `NORA_OWNER_DATABASE_URL` before it replaces anything |
-| more than one, Compose alone | `nora instance up` does it; use that in place of `docker compose up` after a build |
+| not prepared, either kind | Nora does it as she starts, as before |
+| prepared, releases | the wrapper runs `nora migrate` with `NORA_OWNER_DATABASE_URL` before it replaces anything |
+| prepared, Compose alone | `nora instance up` does it; use that in place of `docker compose up` after a build |
 
 A migration that needs an extension PostgreSQL trusts to a superuser alone fails for such an owner: make the extension in
 each database by hand first.
