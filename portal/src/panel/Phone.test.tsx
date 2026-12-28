@@ -306,6 +306,8 @@ test("the audit log is a list for each day that leads to the page of each thing,
   const time = /^\d\d:\d\d/, told = (what: string) => lines(main()).find(([name]) => name!.startsWith(what))!.slice(1);
   expect(told("Looked back at 14 new messages")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · Learned 6 things, planned 1\.$/), ""]);
   expect(told("Didn't answer a message.")).toEqual([expect.stringMatching(/^\d\d:\d\d, Book circle · no answer from the model$/), "Failed"]);
+  // Its name says already that she was restarted, so here stands what it was at.
+  expect(told("Interrupted when Nora restarted.")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · She was looking back at 12 new messages and 1 post\. Checked her memory\.$/), "Failed"]);
   expect(told("Set “Effort”")).toEqual([expect.stringMatching(/^\d\d:\d\d, Ines$/), ""]);
   expect([...main().querySelectorAll(".cp-entry")].every((e) => time.test(e.querySelector("[data-slot=item-description]")!.textContent!))).toBe(true);
   const links = [...main().querySelectorAll<HTMLAnchorElement>(".cp-entry a")].map((a) => a.getAttribute("href")!);

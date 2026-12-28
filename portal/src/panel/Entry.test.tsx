@@ -67,16 +67,35 @@ test("what is not known of a pass is said, and never told as none", async () => 
   expect([head()[0], head()[2], facts()["What was new"]]).toEqual(["Started on a message. How it ended isn't known.", "Not known", "Not known"]);
 });
 
-test("those that failed the same way right before it are listed, as far as the list that led there has them", async () => {
-  const of = (id: string, day: number) => ({ id, began_at: `2026-12-${day}T08:00:00Z`, unit: "place-books", unit_name: "Book circle", kind: "answer", occasion: "called", rule: null, outcome: "failed", seconds: 4, tools: [], sent: null, models: [], trace_id: null, took_up: null, looks: [], kept: { claims: 0, intentions: 0 }, reason: "provider_error", taken_up_again: null });
-  const real = (url: URL) => (url.pathname.endsWith("/passes") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items: [of("wake:a", 27), of("wake:b", 26), of("wake:c", 25)], complete: true, next_cursor: null } })) : null), before = () => [...main().querySelectorAll(".log-before a")].map((a) => a.getAttribute("href"));
-  const { client } = await open("audit-log", { real });
+test("whatever word of Nora's this version doesn't know is told as that on the page of one too, with no code name and nothing told as done", async () => {
+  const { passes } = await sample(), wrote = passes({}, null).items.find((x) => x.tools.includes("document_revise"))!, of = "comet" as never;
+  await answering((real) => ({ pass: (id: string) => { const all = real.pass(id)!; return { ...all, sendings: [{ at: all.began_at, platform: null, verdict: of }], acts: [{ at: all.began_at, act: of, state: of }], calls: all.calls.map((c) => ({ ...c, outcome: of })), uses: [
+    { at: all.began_at, tool: "one", kind: of, does: of, state: of, seconds: null, result_size: { unit: of, amount: 7 }, error: null }, { at: all.began_at, tool: "two", kind: of, does: "looks" as const, state: "failed" as const, seconds: null, result_size: null, error: of }] }; } }));
+  await at(`pass-${wrote.id}`);
+  expect([facts()["Also did"], facts().Sent]).toEqual(["Something this version has no name for Not known", "Sent a message elsewhere Not known"]);
+  expect(steps().flatMap((s) => s.uses.map((u) => [s.says[0], ...u]))).toEqual([["Used another tool", "one", "at the start", "Not known"], ["Checked something else", "two", "at the start", "Failed"]]);
+  expect([main().querySelector(".log-steps > li > .st")!.textContent, main().textContent!.includes("comet")]).toEqual(["Not known", false]);
   await gone();
-  await open("audit-log", { item: "pass-wake:a", real, read: client });
-  expect(before()).toEqual(["/panel/audit-log/pass-wake%3Ab", "/panel/audit-log/pass-wake%3Ac"]);
+  vi.resetModules();
+  await open("audit-log", { item: "change-x", real: ofConnection({ change: "comet", name: null, field: "comet" }) });
+  expect([head()[0], head()[2], now(), facts(), main().textContent!.includes("comet")]).toEqual(["Changed something that this version has no name for.", "Not known", undefined, { "What changed": "Something this version has no name for" }, false]);
+});
+
+test("a pass that called no model has no line for models, and one model that two answered for is told twice without a fault", async () => {
+  const faults = vi.spyOn(console, "error"), { passes } = await sample(), { id } = passes({}, null).items[0]!, model = { name: "talker", served_model: "talker-1", calls: 1, input_tokens: 10, output_tokens: 1 };
+  await answering((real) => ({ pass: (of: string) => ({ ...real.pass(of)!, models: of === id ? [] : [model, { ...model, served_model: "talker-2" }], looks: [{ kind: "web" as const, count: 1 }, { kind: "comet" as never, count: 1 }, { kind: "stars" as never, count: 2 }] }) }));
+  await at(`pass-${id}`);
+  expect([facts().Models, facts().Checked]).toEqual([undefined, "the web, oncesomething else, 3 times"]);
   await gone();
-  await open("audit-log", { item: "pass-wake:c", real, read: client });
-  expect(before()).toEqual([]);
+  await at(`pass-${passes({}, null).items[1]!.id}`);
+  expect(facts().Models).toContain("talker answered by talker-1 1 call, 10 in, 1 outtalker answered by talker-2");
+  expect(faults.mock.calls.filter(([said]) => String(said).includes("key"))).toEqual([]);
+});
+
+test("whoever may manage her settings alone is led to no connection that they could do nothing about", async () => {
+  const { passes } = await sample(), failed = passes({ outcome: "failed", kind: "answer" }, null).items[0]!;
+  await open("audit-log", { item: `pass-${failed.id}`, places: (all) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_settings"] as never } : { ...x, actions: [] as never })) });
+  expect([head()[0], main().querySelector(".log-more ~ p .cp-go")]).toEqual(["Didn't answer a message.", null]);
 });
 
 test("its parts are what the whole says, and a call without an answer has nothing counted that nobody told", async () => {
@@ -157,7 +176,7 @@ const ofConnection = (more: object) => (url: URL) => (url.pathname.endsWith("/co
 
 test("a change of a connection says what was done with which, how it ended and why, and leads to it", async () => {
   for (const [more, says] of [
-    [{}, ["Added a key for Telegram.", "Done"]], [{ change: "credential_replaced", outcome: "running" }, ["Replaced the key for Telegram.", "Under way"]], [{ change: "connected" }, ["Connected Telegram.", "Done"]],
+    [{}, ["Added a key for Telegram.", "Done"]], [{ change: "credential_replaced", outcome: "running" }, ["Started to replace the key for Telegram.", "Under way"]], [{ change: "connected" }, ["Connected Telegram.", "Done"]],
     [{ change: "paused" }, ["Paused Telegram.", "Done"]], [{ change: "resumed" }, ["Resumed Telegram.", "Done"]], [{ change: "disconnected" }, ["Disconnected Telegram.", "Done"]],
     [{ outcome: "failed", reason: "no_answer" }, ["Couldn't add a key for Telegram.", "Failed: Telegram didn't answer, so nothing was changed."]],
     // What to do about it now is said with the connection, for this was some time ago.

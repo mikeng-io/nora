@@ -281,7 +281,7 @@ export const shared = inEach({
     "page.rooms": "群组与聊天室",
     "page.connections": "连接",
     "page.behaviour": "行为",
-    "page.audit-log": "审核日志",
+    "page.audit-log": "审计日志",
     "page.usage": "用量",
     "page.health": "运行状况",
     "page.instance": "这个 Nora",

@@ -136,14 +136,18 @@ const USUAL: [keyof typeof GROUPS, Counts][] = [["friends", { answered: 19, refl
 export function counts(length: Length): PassCounts {
   const today = calendarDay(nowMs()), days = Array.from({ length: 2 * length }, (_, i) => today - 2 * length + 1 + i), asked = days.slice(length);
   const on = (usual: Counts, day: number) => Object.fromEntries(DID.map((did, i) => [did, sampleState.anew ? 0 : Math.round(usual[did] * much(day) * (did === "answered" && day < asked[0]! ? 0.86 : 1) + ((day * 7 + i * 5) % 9) / 10 - 0.4)])) as Counts;
-  const sum = (all: Counts[]) => Object.fromEntries(DID.map((did) => [did, all.reduce((n, c) => n + c[did], 0)])) as Counts, whole = sum(asked.flatMap((day) => USUAL.map(([, usual]) => on(usual, day)))), beats = CLOCK.reduce((a, b) => a + b, 0);
+  // Today is counted from the very rows that the list has, and the days before are as usual.
+  const rows = passed().filter((x) => calendarDay(Date.parse(x.began_at)) === today), ended = { answer: "answered", reflection: "reflected", own: "own" } as const;
+  const inRows = (unit: string) => rows.filter((x) => x.unit === unit).reduce<Counts>((n, { kind, outcome }) => { const did = outcome === "failed" || outcome === "silent" ? outcome : outcome === "done" && kind ? ended[kind] : null; return did ? { ...n, [did]: n[did] + 1 } : n; }, { answered: 0, reflected: 0, own: 0, silent: 0, failed: 0 });
+  const of = ([group, usual]: (typeof USUAL)[number], day: number) => (day === today ? inRows(GROUPS[group].id) : on(usual, day));
+  const sum = (all: Counts[]) => Object.fromEntries(DID.map((did) => [did, all.reduce((n, c) => n + c[did], 0)])) as Counts, whole = sum(asked.flatMap((day) => USUAL.map((one) => of(one, day)))), beats = CLOCK.reduce((a, b) => a + b, 0);
   // Each of them is given its hour one after the other, so that the hours together are the days together.
   const gone: Counts = { answered: 0, reflected: 0, own: 0, silent: 0, failed: 0 };
   let share = 0;
   const hours = CLOCK.map((beat, hour) => { share += beat; return { hour, ...(Object.fromEntries(DID.map((did) => { const upTo = Math.round((whole[did] * share) / beats), here = upTo - gone[did]; gone[did] = upTo; return [did, here]; })) as Counts) }; });
   return {
-    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
-    units: (sampleState.anew ? [] : USUAL).map(([group, usual]) => ({ unit: GROUPS[group].id, unit_name: GROUPS[group].name, ...sum(asked.map((day) => on(usual, day))) })),
+    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map((one) => of(one, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
+    units: (sampleState.anew ? [] : USUAL).map((one) => ({ unit: GROUPS[one[0]].id, unit_name: GROUPS[one[0]].name, ...sum(asked.map((day) => of(one, day))) })),
     ...(sampleState.anew ? { middle_seconds: null, middle_seconds_before: null, uncounted: 0 } : { middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2 }), uncounted_before: 0,
   };
 }

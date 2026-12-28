@@ -410,6 +410,6 @@ test("a change that failed or is not over is not told as done among the last one
   const items = [one("1", { outcome: "failed", reason: "turned_away" }), one("2", { outcome: "running" }), one("3", {}), one("4", { change: "disconnected", outcome: "failed", reason: "no_answer" })];
   await open("overview", { real: (url) => (url.pathname.endsWith("/configuration-changes") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items, order: "at desc", complete: true, next_cursor: null } })) : null) });
   expect([...main().querySelectorAll(".cp-lately li")].map((li) => [li.querySelector("a")!.textContent, li.querySelector(".st")?.textContent])).toEqual([
-    ["Couldn't replace the key for Telegram.", "Failed"], ["Replaced the key for Telegram.", "Under way"], ["Replaced the key for Telegram.", undefined], ["Couldn't disconnect Telegram.", "Failed"],
+    ["Couldn't replace the key for Telegram.", "Failed"], ["Started to replace the key for Telegram.", "Under way"], ["Replaced the key for Telegram.", undefined], ["Couldn't disconnect Telegram.", "Failed"],
   ]);
 });
