@@ -36,12 +36,12 @@ export function useRegistry(drafts = false) {
 /** What is given on a group for all that is in it, in the words of People. */
 const given = (all: Shared[]) => listed(all.map((action) => (action === "speak" ? t("manage.given.talk") : action === "view" ? t("manage.given.look") : keepName(action as never))));
 /** What follows from a change besides, one sentence for each. `unit` is the group it is in afterwards and `was` the one it leaves. */
-function follows({ new_people: news, others_can_join: others, gained, lost, anyone_loses: anyone, listed_people_lose: listed, reminders, home_room: home, room_count: rooms, history_stays: history }: Effects, unit: string, was: string): string[] {
+function follows({ new_people: news, others_can_join: others, gained, lost, anyone_loses: anyone, listed_people_lose: listed, home_room: home, room_count: rooms, history_stays: history }: Effects, unit: string, was: string): string[] {
   return [
     history && p("rooms.also.history", { unit: was }), rooms > 0 && pn("rooms.also.rooms", rooms),
     news === null ? p("rooms.also.untold", { unit }) : news > 0 && pn("rooms.also.new", news, { unit }),
     others === null ? p("rooms.also.joinUntold") : others && p("rooms.also.join"), gained.length > 0 && p("rooms.also.gained", { unit, what: given(gained) }), lost.length > 0 && p("rooms.also.lost", { unit: was, what: given(lost) }),
-    ...anyone.map((action) => p(`rooms.also.${action}`)), listed > 0 && pn("rooms.also.listed", listed), reminders > 0 && pn("rooms.also.reminders", reminders), home && p("rooms.also.home", { unit: was }),
+    ...anyone.map((action) => p(`rooms.also.${action}`)), listed > 0 && pn("rooms.also.listed", listed), home && p("rooms.also.home", { unit: was }),
   ].filter((line) => line !== false);
 }
 

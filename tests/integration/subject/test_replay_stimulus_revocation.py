@@ -17,7 +17,7 @@ from nora.infra.sql.schema import BRIDGE_EVENT, MESSAGES
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import Envelope, message_to_dict
 from nora.subject.sandbox import sandbox_database
-from tests.integration.eval_clone_support import seed_legacy_hidden_message
+from tests.integration.eval_clone_support import seed_hidden_message
 from tests.integration.subject.eval_runner_support import CUT_MS, ROOM
 from tests.integration.subject.test_eval_index_restore import UNIT, _deferred_forget
 
@@ -58,7 +58,9 @@ async def test_replay_reads_current_authority_before_releasing_input(pg_url, ref
             await read_replay(clone, anchor, replay, revocation_authority_url=authority)
 
 
-async def test_replay_refuses_an_empty_unit_legacy_attachment_key(pg_url, empty_pg_url):
+async def test_replay_refuses_an_attachment_withdrawn_with_a_message_of_no_unit(
+    pg_url, empty_pg_url,
+):
     digest = "b" * 64
     ts = CUT_MS + 1
     message = NormalizedMessage(
@@ -96,7 +98,7 @@ async def test_replay_refuses_an_empty_unit_legacy_attachment_key(pg_url, empty_
     anchor, replay = Anchor(*ROOM, CUT_MS), Replay(2)
     before = await read_replay(pg_url, anchor, replay, revocation_authority_url=pg_url)
     assert before.attachments == ({"sha256": digest},)
-    await seed_legacy_hidden_message(empty_pg_url, 1, attachment=digest)
+    await seed_hidden_message(empty_pg_url, 1, attachment=digest)
     overlay = await capture_restore_revocations(empty_pg_url)
     assert ("", "media_objects", digest) in overlay.keys
     assert not overlay.revokes_native("messages", "2", unit=UNIT)

@@ -18,7 +18,6 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, GRAPH_SEARCH, RE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
-    CULTURE_REVISION,
     EVENTS,
     EXTRACTION,
     EXTRACTION_ATTEMPT,
@@ -35,6 +34,7 @@ from nora.infra.sql.schema import (
     ROW_HISTORY,
     SOCIAL_POLL,
 )
+from nora.infra.sql.schema_documents import DOCUMENTS
 from nora.infra.sql.snapshot_at import seed
 from nora.memory import wire
 from nora.subject import sandbox_registration
@@ -92,10 +92,10 @@ async def registered_trial(
                                          THEN CAST(:later AS timestamptz) END
                  WHERE table_name = 'messages'
             """), {"at": T1, "later": LATER, "future": str(future)})
-            await conn.execute(sa.insert(CULTURE_REVISION), [
-                {"culture_key": "generated", "body": body, "established_by": "generated",
-                 "recorded_at": at, "written_at": int(at.timestamp() * 1000)}
-                for at, body in ((T1, "earlier revision"), (LATER, "later revision"))
+            await conn.execute(sa.insert(DOCUMENTS), [
+                {"id": uuid4(), "platform": ROOM[0], "conversation_id": ROOM[1],
+                 "created_by": author, "recorded_at": at}
+                for at, author in ((T1, "earlier"), (LATER, "later"))
             ])
         template_url = await stack.enter_async_context(
             sandbox_database(clean_pg_url, template=pg_template),
@@ -150,9 +150,7 @@ async def test_rewind_removes_later_sources_and_restores_a_prior_image(registere
         assert await conn.scalar(sa.text(
             "SELECT count(*) FROM row_history WHERE table_name = 'messages'"
         )) == 2
-        assert (await conn.scalars(sa.select(CULTURE_REVISION.c.body))).all() == [
-            "earlier revision",
-        ]
+        assert (await conn.scalars(sa.select(DOCUMENTS.c.created_by))).all() == ["earlier"]
         exchange_text = await conn.scalar(sa.text(
             "SELECT text FROM graph_search WHERE table_name = 'graph_exchange' "
             "AND text LIKE '%earlier body%'"
@@ -629,10 +627,7 @@ async def test_moment_survey_reports_both_gates_and_drops_its_chain(
         ))
 
 
-@pytest.mark.parametrize("has_history", [True, False], ids=["restored", "refused"])
-async def test_rewind_restores_retired_extraction_and_keeps_its_attempt(
-    registered_trial, tmp_path, has_history,
-):
+async def test_rewind_refuses_an_update_it_has_no_earlier_image_of(registered_trial, tmp_path):
     url, trial, _, _ = registered_trial
     async with trial.begin() as conn:
         parent = await conn.scalar(sa.insert(EXTRACTION).values(
@@ -642,31 +637,22 @@ async def test_rewind_restores_retired_extraction_and_keeps_its_attempt(
         attempt = await conn.scalar(sa.insert(EXTRACTION_ATTEMPT).values(
             extraction_id=parent, attempt=1, model="generated", started_at=T1,
         ).returning(EXTRACTION_ATTEMPT.c.id))
-        if has_history:
-            await conn.execute(sa.update(ROW_HISTORY).where(
-                ROW_HISTORY.c.table_name.in_(("extraction", "extraction_attempt")),
-            ).values(recorded_at=T1))
         await conn.execute(sa.update(EXTRACTION).where(EXTRACTION.c.id == parent).values(
             retired_at=LATER, state="retired",
         ))
 
-    if has_history:
+    with (
+        evidence_run(tmp_path) as evidence,
+        pytest.raises(EvidenceError, match=r"unreverted updates \(extraction=1\)"),
+    ):
         await trim_trial(url, BEFORE_MS, T2)
-        expected = (None, "pending")
-    else:
-        with (
-            evidence_run(tmp_path) as evidence,
-            pytest.raises(EvidenceError, match=r"unreverted updates \(extraction=1\)"),
-        ):
-            await trim_trial(url, BEFORE_MS, T2)
-        [gate] = [row for row in read_events(evidence.path) if row["kind"] == "trial.cut"]
-        assert gate["status"] == "ERROR"
-        assert gate["unreverted_updates"] == {"extraction": 1}
-        expected = (LATER, "retired")
+    [gate] = [row for row in read_events(evidence.path) if row["kind"] == "trial.cut"]
+    assert gate["status"] == "ERROR"
+    assert gate["unreverted_updates"] == {"extraction": 1}
     async with trial.connect() as conn:
         assert (await conn.execute(sa.select(
             EXTRACTION.c.retired_at, EXTRACTION.c.state,
-        ).where(EXTRACTION.c.id == parent))).one() == expected
+        ).where(EXTRACTION.c.id == parent))).one() == (LATER, "retired")
         assert await conn.scalar(sa.select(EXTRACTION_ATTEMPT.c.extraction_id).where(
             EXTRACTION_ATTEMPT.c.id == attempt,
         )) == parent

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from nora.agent.room import Room, RoomView
+from nora.agent.room import Room, RoomView, tell_apart, who_is_meant
+from nora.domain.models import PersonRef
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
 
@@ -220,6 +221,46 @@ async def test_two_people_sharing_a_nickname_come_back_as_both(persons, tmp_path
         members=(frozenset({"+85211111111"}), frozenset({"+85222222222"})),
     ).members()
     assert {p.person_id for p in view.find("阿星")} == {"a", "b"}
+
+
+_VALE, _PIKE, _HO = (PersonRef("a", "Rowan Vale"), PersonRef("b", "Rowan Pike"),
+                  PersonRef("c", "G", aliases=("Gale Ho",)))
+_LEE = PersonRef("e", "Mary Lee Tse")
+
+
+@pytest.mark.parametrize(("name", "found"), [
+    ("gale", (_HO,)), ("Ho", (_HO,)), ("Mary Lee", (_LEE,)), ("Mary Tse", ()),
+    ("Rowan", (_VALE, _PIKE)), ("rowan pike", (_PIKE,)), ("Row", ()), ("Rowan Ho", ()),
+    ("Gale Ho is here", ()),
+])
+def test_a_first_name_finds_whoever_is_known_only_by_a_full_one(name, found):
+    assert who_is_meant((_VALE, _PIKE, _HO, _LEE), name) == found
+
+
+def test_a_whole_name_goes_before_a_part_of_another():
+    alone, junior = PersonRef("d", "Rowan"), PersonRef("f", "Rowan Pike Jr")
+    assert who_is_meant((_PIKE, alone), "Rowan") == (alone,)
+    assert who_is_meant((_PIKE, junior), "Rowan  Pike") == (_PIKE,)
+
+
+def test_what_acts_on_somebody_finds_them_by_a_whole_name_only():
+    view = RoomView(available=True, people=(_LEE,))
+    assert (view.find("Lee"), view.find("mary lee tse")) == ((), (_LEE,))
+
+
+async def test_an_account_name_goes_before_a_part_of_a_name(persons):
+    tagged = PersonRef("d", "Quill", aliases=("@rowan",))
+    room = _room(persons, members=())
+    assert await room.find(RoomView(True, (tagged, _PIKE)), "@rowan") == (tagged,)
+    assert await room.find(RoomView(True, (_LEE, _PIKE)), "@rowan") == (_PIKE,)
+
+
+def test_two_known_by_one_name_each_are_told_apart_by_it():
+    both = (_VALE, _PIKE)
+    assert tell_apart(both, both, by_id=False) == ["Rowan Vale", "Rowan Pike"]
+    nameless = PersonRef("id-1", "id-1", aliases=("Rowan",))
+    assert tell_apart((nameless,), (nameless, _LEE), by_id=False) == ["Rowan"]
+    assert tell_apart((nameless,), (nameless, PersonRef("g", "Rowan")), by_id=False) == [None]
 
 
 async def test_an_empty_name_matches_nobody(persons):

@@ -121,6 +121,17 @@ async def test_oneself_and_somebody_who_shares_are_told_by_place_with_the_age(
     assert "lat" not in told and "lng" not in told
 
 
+async def test_somebody_is_found_there_by_their_first_name_and_two_are_asked_about(
+    world: World,
+) -> None:
+    await world.bindings.set_display_name(person_id="bob", display_name="Bob Stone")
+    assert (await _tools(world)["location_read"](person="Bob"))["person"] == "Bob Stone"
+
+    await world.bindings.set_display_name(person_id="alice", display_name="Bob Reed")
+    told = await _tools(world)["location_read"](person="Bob")
+    assert (told["status"], sorted(told["could_be"])) == ("ambiguous", ["Bob Reed", "Bob Stone"])
+
+
 async def test_yesterday_is_told_from_the_stays_and_trips_of_the_map(world: World) -> None:
     home = await world.place("alice", kind="home", label="Home", saved_in="c1", saved_id="p1")
     await world.stay("alice", hour(1), hour(9), place=home)
