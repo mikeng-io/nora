@@ -244,7 +244,8 @@ class TelegramBridge:
             if (isinstance(me, dict) and isinstance(me.get("id"), int)
                     and isinstance(me.get("username"), str)):
                 names = {me["username"], *(me.get("active_usernames") or ())}
-                self.me = BotSelf(me["id"], frozenset(str(n).lower() for n in names if n))
+                self.me = BotSelf(me["id"], frozenset(str(n).lower() for n in names if n),
+                                  me["username"] or None)
                 self.privacy_mode = not bool(me.get("can_read_all_group_messages"))
                 self.state = "called"
                 return True
@@ -364,7 +365,7 @@ class TelegramBridge:
         if self.me is None or self.state == "token_refused":  # signed out: nobody's account now
             return None
         own = str(self.me.user_id)
-        return [OwnAccountItem(id=own, name=None, accounts=[own])]
+        return [OwnAccountItem(id=own, name=self.me.username, accounts=[own])]
 
     async def rooms(self, query: PlatformRoomsQuery) -> Sequence[PlatformRoomItem] | None:
         """A group's title. A chat the bot cannot see is no room of its."""

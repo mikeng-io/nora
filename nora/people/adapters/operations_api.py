@@ -262,11 +262,12 @@ class SubjectProofItem(BaseModel):
 
 
 class ReachedAtItem(BaseModel):
-    """One platform on which Nora can be written to in private, and her account there where it
-    is known."""
+    """One platform on which Nora can be written to in private."""
 
     platform: str
-    account: str | None = None
+    account: str | None = Field(None, description=(
+        "What opens a chat with her: her number on Signal and WhatsApp, else her public name. "
+        "None where her own bridge can't tell it now."))
 
 
 class ClaimedAccountItem(BaseModel):
@@ -300,6 +301,10 @@ class ManagementOperationItem(BaseModel):
         "once that is over."))] = None
     #: `await_account`: where she can be written to, while the wait lasts.
     reach: list[ReachedAtItem] | None = None
+    makes_codes: Annotated[bool | None, Field(description=(
+        "`await_account`: whether this Nora gives codes at all, False without the key she makes "
+        "them with. None where she did not answer in time, and with it no `account` is told."
+        ))] = None
     #: `claim_account`: whose chat the code came from, whatever became of a right one.
     account: ClaimedAccountItem | None = None
     #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
@@ -327,6 +332,7 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "code": record.code,
         "until": record.until,
         "reach": None if record.reach is None else [vars(one) for one in record.reach],
+        "makes_codes": record.makes_codes,
         "account": None if record.account is None else vars(record.account),
         "recorded_at": record.recorded_at,
         "still": None if record.still is None else list(record.still),

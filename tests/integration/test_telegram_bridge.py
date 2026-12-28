@@ -22,6 +22,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_reader import StreamReader
+from nora.app.own_reach import reached_at
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundQuote
@@ -552,6 +553,18 @@ async def _registry(client: TestClient) -> AdapterRegistry:
             enabled=True, mode="bridge", base_url=str(client.make_url("")).rstrip("/"))),
         metrics=Metrics(), bridge_credentials={"telegram": CREDENTIAL}, sleep=_fast,
         clock=lambda: float(next(ticks)))
+
+
+async def test_nora_tells_where_to_write_to_her_by_what_her_bot_is_called_now(world):
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _until(lambda: bridge.state == "reading")
+    registry = await _registry(await world.client(bridge))
+    await registry.recover("telegram", sleep=_fast)
+    assert await reached_at(registry) == {"telegram": "nora_test_bot"}
+    bridge.state = "token_refused"
+    assert await reached_at(registry) == {"telegram": None}, "whose bot it was is told as hers"
+    await registry.adapters["telegram"].close()
 
 
 async def test_an_unreachable_telegram_degrades_this_platform_only(world):

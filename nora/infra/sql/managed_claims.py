@@ -21,6 +21,7 @@ from nora.domain.managed import (
     complete,
     denied,
 )
+from nora.domain.registry_rows import CHAT_PLATFORMS
 from nora.infra.sql.changes import publish
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.managed_registration import is_unique_violation
@@ -135,7 +136,8 @@ async def _claim(conn: AsyncConnection, person_id: str, account: ManagedAccount)
     if claimer is None or claimer.lifecycle != PersonLifecycle.ACTIVE.value:
         raise _ClaimRefusedError("person-changed")
     if await conn.scalar(sa.select(sa.exists().where(
-            held.person_id == person_id, held.state == AccountState.BOUND.value))):
+            held.person_id == person_id, held.state == AccountState.BOUND.value,
+            held.platform.in_(sorted(CHAT_PLATFORMS))))):
         raise _ClaimRefusedError("account-held")
     owned = (await conn.execute(sa.select(MANAGED_IDENTIFIER).where(
         _named_by(account.identifiers)))).all()

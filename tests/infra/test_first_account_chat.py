@@ -9,13 +9,16 @@ import re
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
 from nora.app.first_account_chat import FirstAccountChat, private_chat
 from nora.app.link_notices import DirectNotices
+from nora.app.own_reach import say_where, say_where_forever
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.audience import NOTICE_AUDIENCES
 from nora.domain.identity import Identifier
@@ -302,6 +305,38 @@ async def test_her_codes_and_the_claimers_own_words_are_no_obstacle(world):
     assert await world.arrives(_said(ts=1_700_000_000_950)) == "link_step"
     again = CODE.findall(world.signal.sent[-1][1])[0]
     assert (await world.claim(ada, again))["outcome"] == "complete"
+
+
+async def test_the_running_nora_answers_each_wait_once_with_where_she_is(world, caplog):
+    class Bridge:
+        answering, asked = None, 0
+
+        async def own_address(self) -> str:
+            self.asked += 1
+            return "+15550199999"
+
+    bridge, world.found_at = Bridge(), None  # the process that holds the platforms, not the door
+    deps = SimpleNamespace(link_holder=world.holder, registry=SimpleNamespace(
+        adapters={"signal": bridge}, states={"signal": "live"}, is_live=lambda _: True))
+    looks = 0
+
+    async def pause(_seconds: float) -> None:
+        nonlocal looks
+        looks += 1
+        if looks == 3:
+            raise asyncio.CancelledError
+
+    await say_where(deps)
+    assert bridge.asked == 0, "nobody waits, and a bridge was asked"
+    ada, op_id = await world.newcomer("ada"), str(uuid4())
+    assert (await world.do(ada, "await_account", op_id=op_id))["makes_codes"] is None
+    with pytest.raises(asyncio.CancelledError):
+        await say_where_forever(deps, sleep=pause)
+    said = await world.do(ada, "await_account", op_id=op_id)
+    assert (said["makes_codes"], said["reach"]) == (
+        True, [{"platform": "signal", "account": "+15550199999"}])
+    assert bridge.asked == 1
+    assert "+15550199999" not in caplog.text
 
 
 class _Delivery:
