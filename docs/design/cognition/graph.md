@@ -92,7 +92,7 @@ step from everybody, and no matter leads to another.
 - **Two edges say where an episode lies, and code derives both**: **at**, from an episode to its place, and **part of**, from a
   talk, a picture or an episode to the larger episode it lies in, by who and when. Each carries the limits of both its ends.
 - **What one thing has to do with another is a claim about both**: that the question about the photo came of the dinner, or that
-  a picture shows a pizza. It is short, cites what shows it, can be wrong, and is a step of the [walk](retrieval.md#the-walk)
+  two delays have one cause. It is short, cites what shows it, can be wrong, and is a step of the [walk](retrieval.md#the-walk)
   like any row.
 
 The edge vocabulary is closed and reviewed: each type names its legal endpoint kinds. A new meaning is a reviewed edge type, never a
