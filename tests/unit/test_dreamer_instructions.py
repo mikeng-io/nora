@@ -431,3 +431,10 @@ def test_every_shipped_objective_is_declared_native():
     )
 
 
+def test_the_wake_learns_how_each_shared_room_talks_and_never_from_a_private_chat():
+    """Nothing but these words makes her hold it, or keeps a room's manner to that room's words."""
+    wake = DreamerInstructions(SHIPPED, strict=True, metrics=Metrics()).for_objective("wake").text
+    [rule] = [line for line in wake.splitlines() if line.startswith("- **How people talk.**")]
+    for part in ("one trait about each shared room", "Link it to the room and to the unit",
+                 "only on what was said in that room, never on a private chat"):
+        assert part in rule

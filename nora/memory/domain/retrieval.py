@@ -122,6 +122,19 @@ class RetrievalAnchors:
     person_ids: tuple[str, ...] = ()
     sender_ids: tuple[str, ...] = ()
     include_settled: bool = False
+    #: Whoever searches named the time, which is a question of its own.
+    by_time: bool = False
+
+    @property
+    def asks(self) -> bool:
+        """Whether this selects rows of its time by themselves, with words or without."""
+        return bool(self.query or self.exact_terms or self.kind or self.sender_ids or self.by_time)
+
+    @property
+    def only_time(self) -> bool:
+        """Whether it names a time and perhaps a person, but neither words nor a kind."""
+        return self.by_time and not (
+            self.query or self.exact_terms or self.kind or self.sender_ids)
 
 
 @dataclass(frozen=True, slots=True)

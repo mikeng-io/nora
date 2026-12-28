@@ -2074,16 +2074,6 @@
     "proof": "The independent retention sweep and its maintenance command prune by policy. Turn/wake/replay/evidence reads probe the distinct coverage metadata rather than running this pruning scan."
   },
   {
-    "module": "nora.infra.sql.managed_claims",
-    "symbol": "talked_privately",
-    "fingerprint": "4ab14ff9796040a734f1",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Whether one private chat, or its account's holder, has a private line on record; one yes or no is returned.",
-    "guard": "guarded",
-    "reachable_from": null
-  },
-  {
     "module": "nora.infra.sql.memory_graph",
     "symbol": "SqlMemoryGraph.walk",
     "fingerprint": "1513a403e1d2bd6e4d34",

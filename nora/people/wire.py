@@ -411,7 +411,7 @@ def holder_links(
     """Share one managed graph for requests, private views, decisions and exact unlink. Without
     Signal delivery, challenges remain visible only through the holder's own authenticated view.
     A first account is claimed only where `engine` tells who turned recognition off."""
-    from nora.infra.sql.managed_claims import talked_privately
+    from nora.memory import talked_privately
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.app.first_account import FirstAccountChecks
     from nora.people.app.holder_link import HolderLinkService
