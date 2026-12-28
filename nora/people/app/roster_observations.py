@@ -5,10 +5,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from nora.domain.identity import Identifier
 from nora.domain.managed import (
     ManagedError,
     Outcome,
     OutcomeStatus,
+    PersonLifecycle,
     SourceObservation,
     complete,
     unavailable,
@@ -16,6 +18,15 @@ from nora.domain.managed import (
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Operation, RosterSync
 from nora.people.app.managed_ops import _effect_digest, _op_snapshot, _ReplayOp
+
+
+async def listed_owner(bindings: BindingStore, ident: Identifier) -> tuple[str | None, bool]:
+    """Who holds a listed account, and whether they count: a suspended owner stays, uncounted."""
+    account = await bindings.account_for(ident.platform, ident.kind, ident.value)
+    if account is None:
+        return None, False
+    lifecycle = await bindings.person_lifecycle(account.person_id)
+    return account.person_id, lifecycle is PersonLifecycle.ACTIVE
 
 
 async def accept(bindings: BindingStore, op: Operation, payload: RosterSync) -> Outcome | None:
@@ -38,8 +49,7 @@ async def accept(bindings: BindingStore, op: Operation, payload: RosterSync) -> 
             return unavailable("observation-conflict")
         unnamed = 0
         for ident in payload.members:
-            unnamed += await bindings.account_for(
-                ident.platform, ident.kind, ident.value) is None
+            unnamed += not (await listed_owner(bindings, ident))[1]
         # It will stand for what this list last said, and until it is in force it says no less.
         raised: int | None = unnamed
         for said in (mark, *await _since(bindings, mark)):
