@@ -342,7 +342,7 @@ async def test_due_turn_reads_only_shared_destination_and_rechecks_policy(scenar
         room_ids=ids, is_person=answering(lambda p: p == PERSON), shared_room=shared,
     )
     index = DocumentsContextReader(store=store, room_ids=ids, clock=lambda: NOW,
-                                   metrics=Metrics(), shared_room=shared)
+                                   metrics=Metrics(), shared_room=shared, timeout=60)
     docs = [await service.publish(platform="signal", conversation_id=cid, person_id=PERSON,
                                   raw=_doc(title), written_by="tag")
             for cid, title in [(alias, "Shared itinerary"), (OTHER_ROOM, "Elsewhere")]]

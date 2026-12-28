@@ -1764,13 +1764,13 @@ async def test_a_timeout_after_the_messages_went_out_is_counted_as_partial():
     """`invocation_failed` names the cause honestly rather than borrowing a
     `limit_*` label, which would aim the next investigation at the token
     budget — DEC-25's argument, applied to this counter."""
-    adapter = _FakeAdapter()
-    metrics = Metrics()
+    adapter, metrics = _FakeAdapter(), Metrics()
     pipeline, _, _, background = _build_pipeline(
         adapter=adapter, metrics=metrics, tool_registry=_RaisedCap(3),
         runner=_HangsAfterReplying(_multi_turns("一", "二")), timeout_seconds=0.05,
     )
-    await pipeline.run(_request())
+    with SkippedTime():
+        await pipeline.run(_request())
     await _drain(background)
 
     assert adapter.texts == ["一", "二"]

@@ -64,7 +64,7 @@ def _reader(store, *, now=NOW, **kw):
             frozenset({"g-docs", ALIAS}) if cid in {"g-docs", ALIAS} else frozenset({cid})
         ),
         clock=lambda: now, metrics=kw.pop("metrics", Metrics()),
-        rooms_of=kw.pop("rooms_of", _names(ROOM)), **kw,
+        rooms_of=kw.pop("rooms_of", _names(ROOM)), timeout=kw.pop("timeout", 60.0), **kw,
     )
 
 

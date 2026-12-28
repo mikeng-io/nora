@@ -645,14 +645,14 @@ def limits_end_once(monkeypatch: Any, module: Any, there: asyncio.Event) -> list
     the machine is before that. Gives the limits it asked for."""
     asked: list[float | None] = []
 
-    def timeout(limit: float | None) -> asyncio.Timeout:
+    def limited(limit: float | None) -> asyncio.Timeout:
         asked.append(limit)
         return _EndsOnce(there)
 
-    async def wait_for(work: Awaitable[Any], limit: float | None) -> Any:
-        async with timeout(limit):
+    async def wait_for(work: Awaitable[Any], timeout: float | None) -> Any:  # noqa: ASYNC109
+        async with limited(timeout):
             return await work
 
     monkeypatch.setattr(module, "asyncio", SimpleNamespace(
-        **{**vars(asyncio), "timeout": timeout, "wait_for": wait_for}))
+        **{**vars(asyncio), "timeout": limited, "wait_for": wait_for}))
     return asked

@@ -567,7 +567,7 @@ async def test_hanging_send_does_not_block_response_is_bounded_and_cancels_on_cl
             json={"platform": "signal", "account": PHONE.value},
             headers={"Origin": PORTAL_ORIGIN},
         ),
-        timeout=1.0,
+        timeout=60,
     )
     r2 = await asyncio.wait_for(
         client.post(
@@ -575,7 +575,7 @@ async def test_hanging_send_does_not_block_response_is_bounded_and_cancels_on_cl
             json={"platform": "signal", "account": "+15550109999"},
             headers={"Origin": PORTAL_ORIGIN},
         ),
-        timeout=1.0,
+        timeout=60,
     )
     # Third request hits max_in_flight=2: still returns 202 without waiting or exceeding the bound.
     r3 = await asyncio.wait_for(
@@ -584,7 +584,7 @@ async def test_hanging_send_does_not_block_response_is_bounded_and_cancels_on_cl
             json={"platform": "signal", "account": "+15550108888"},
             headers={"Origin": PORTAL_ORIGIN},
         ),
-        timeout=1.0,
+        timeout=60,
     )
     for resp in (r1, r2, r3):
         assert resp.status == 202

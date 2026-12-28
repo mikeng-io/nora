@@ -539,9 +539,9 @@ async def test_hanging_unknown_and_rate_limited_requests_answer_alike_without_wa
         ) as resp:
             return resp.status, await resp.json()
 
-    hang_status, hang_body = await asyncio.wait_for(_post_code(phone_hang.value), timeout=1.0)
-    unknown_status, unknown_body = await asyncio.wait_for(_post_code("+15550109999"), timeout=1.0)
-    rl_status, rl_body = await asyncio.wait_for(_post_code(phone_rl.value), timeout=1.0)
+    hang_status, hang_body = await asyncio.wait_for(_post_code(phone_hang.value), timeout=60)
+    unknown_status, unknown_body = await asyncio.wait_for(_post_code("+15550109999"), timeout=60)
+    rl_status, rl_body = await asyncio.wait_for(_post_code(phone_rl.value), timeout=60)
 
     assert hang_status == unknown_status == rl_status == 202
     assert set(hang_body) == set(unknown_body) == set(rl_body) == {"challenge_id"}

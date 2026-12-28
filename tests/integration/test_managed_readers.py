@@ -153,6 +153,7 @@ async def test_a_pass_of_her_own_reads_the_documents_of_a_room_its_people_share(
 ) -> None:
     made = await managed.filed_document()
     documents = managed.deps.wake_poller._runner._rooms._documents  # type: ignore[union-attr]
+    documents._timeout = 60.0
     session = DocumentAuthority(UNIT, frozenset({("signal", ROOM)}), session_id=1)
 
     async def listed() -> tuple[list[str], bool]:

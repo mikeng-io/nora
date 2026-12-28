@@ -5,7 +5,9 @@ import asyncio
 import pytest
 from aiohttp import web
 
+from nora.platform.discord import roster
 from nora.platform.discord.roster import DiscordRoster
+from tests.fakes import limits_end_once
 
 GUILD = "100000000000000203"
 START = 100000000000001000
@@ -18,7 +20,7 @@ def rows(count):
 @pytest.fixture
 async def api(aiohttp_server):
     state = {"rows": rows(1125), "calls": [], "second_status": 200,
-             "second_body": None, "pause": None}
+             "second_body": None, "pause": None, "reached": asyncio.Event()}
 
     async def members(request):
         assert request.headers["Authorization"] == "Bot generated-token"
@@ -28,6 +30,7 @@ async def api(aiohttp_server):
         state["calls"].append(after)
         if after:
             if state["pause"] is not None:
+                state["reached"].set()
                 await state["pause"].wait()
             if state["second_status"] != 200:
                 return web.json_response({"message": "generated-error"},
@@ -96,11 +99,12 @@ async def test_malformed_or_regressing_later_page_cannot_remove_missing_people(a
     assert state["calls"] == [0, START + 999]
 
 
-async def test_a_timed_out_second_page_refuses_the_whole_roster(api):
+async def test_a_timed_out_second_page_refuses_the_whole_roster(api, monkeypatch):
     server, state = api
+    limits_end_once(monkeypatch, roster, state["reached"])
     state["pause"] = asyncio.Event()
     rows_read = await DiscordRoster(
-        "generated-token", base_url=str(server.make_url("")), timeout_seconds=0.3,
+        "generated-token", base_url=str(server.make_url("")), timeout_seconds=60,
     ).guild_members(GUILD)
     assert rows_read is None
     assert state["calls"] == [0, START + 999]
