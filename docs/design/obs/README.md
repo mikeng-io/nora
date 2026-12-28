@@ -7,7 +7,7 @@ owns:
   - silent failure: "Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room"
 area: obs
 links:
-  - {to: docs/design/obs/activity.md, rel: uses}
+  - {to: docs/design/obs/audit-log.md, rel: uses}
   - {to: docs/design/cognition/execution.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/web/control-panel.md, rel: uses}
@@ -32,15 +32,15 @@ Two stores answer two kinds of question, and only the first is part of Nora.
 | | her own record | telemetry |
 |---|---|---|
 | answers | what did she do, who changed what, what did it cost | why was it slow, what broke inside, what did a model see |
-| held in | her database, whole, for as long as the instance [says](../system/settings.md); changes for as long as [the release says](../system/settings.md#a-change) | any backend that takes OpenTelemetry, for as long as that keeps it, perhaps thinned |
+| held in | her database, whole, for as long as the instance [says](../system/settings.md); the [audit log](audit-log.md) 13 months | any backend that takes OpenTelemetry, for as long as that keeps it, perhaps thinned |
 | read by | the [control panel](../web/control-panel.md) and the API | whoever operates her, in that backend |
 | without it | she does not run | everything she does and every page still works |
 
 - **No page asks a telemetry backend for anything.** So Nora needs none, and no key to a store with every
   prompt stands near the door. Where the operator named a trace viewer, a pass leads to it by a link.
-- **What happened is told by one [activity record](activity.md)** and by no other table. What she did, who changed what, who signed in
-  and what a process did by itself are entries in it, so there is no audit log beside it and no trail of a module's own.
-- **Each model call leaves a [usage record](activity.md)** with its entry, made from the measurement its span carries, so the two cannot
+- **What happened is told by one [audit log](audit-log.md)** and by no other table. What she did, who changed what, who signed in
+  and what a process did by itself are entries in it, and no module has a trail of its own.
+- **Each model call leaves a [usage record](audit-log.md)** with its entry, made from the measurement its span carries, so the two cannot
   count differently. What a provider did not tell is unknown, never zero.
 - **Cost is worked out when it is read**, from the usage and the model's price at that time. A model with no price is
   *not priced*.
