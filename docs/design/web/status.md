@@ -60,6 +60,8 @@ So a part shows them only what is about Nora and about no person.
   fault shows at all says that somebody did, and its beginning says since when.
 - **Where people are** can be refused because of what one of them did, and a time beside it would point
   at who. That she cannot see it now is no secret.
+- **Of her model alone everyone is told why** nothing is known of it yet or that nobody has chosen one, for both are
+  about her and no person.
 - **The days before** tell when the host was off and when she could not see.
 - **The page says to whoever may manage that others see less.** To anybody else it says nothing of
   a part they are not shown: asked for by name, it is one that does not exist. This page, and not
@@ -130,14 +132,18 @@ the model.
 - **What counts is a turn that ended without an answer because the model failed.** An answer she did
   not want to give, one that was cut short and a tool that failed are answers of the model. A request
   that was turned down for what is in it says nothing either way, or one person's message could make
-  the page say that she is down. So a gateway that begins to turn down everything as a faulty request
-  goes on reading as working.
+  the page say that she is down. A few providers turn a wrong key or an account in arrears away in the same
+  form. That counts where a code of theirs names it, and never by their words. So a gateway that begins to turn
+  down everything as a faulty request, or a provider that tells the two apart in words alone, goes on reading as working.
 - **One failure is not an outage.** She tries again by herself. It is down when a few minutes after the
   first failure no answer has come. It works again at the first answer. When nobody else asks, one
   person's message that failed is enough for everyone to see that she is down.
 - **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
-  was. Only after a start nothing is known until she asks for the first time, however long that takes. While she
-  takes messages that is no fault and has no mark: it is said that the first message will show whether it answers.
+  was. Only after a start nothing is known until she asks for the first time, however long that takes. That
+  nothing was asked yet is a reason of its own, recorded from the start on. It is no fault and has no mark: it is said that the first
+  message will show whether it answers. It ends with the first call that is answered or fails.
+- **While nobody has chosen a model it is down, and for that reason**, from the start on and whether or not anybody
+  wrote.
 - **When it began is told in whole minutes**, for at that moment somebody was waiting for an answer.
   It does not say who, or where. Somebody who keeps watching can tell about when a message went
   unanswered and when one was answered again, never whose or where.

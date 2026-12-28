@@ -7,13 +7,15 @@ import asyncio
 from collections.abc import AsyncIterable
 from typing import Any
 
+import openai
 import pytest
+from aiohttp import web
 from strands.types.exceptions import (
     ContextWindowOverflowException,
     ModelThrottledException,
 )
 
-from nora.agent.factory import RetryPolicy
+from nora.agent.factory import RetryPolicy, connect
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.app.agent_runner import LiveAgentRunner
@@ -23,7 +25,8 @@ from nora.obs.metrics import Metrics
 from tests.fakes import FakeClock, FixedModelSource
 from tests.unit.test_agent_runner_follow_up import LIMITS, _ctx, _doctrine, _ScriptedModel
 
-ANSWERS, FAILS = (True, None), "since"
+ANSWERS, FAILS, UNKNOWN = ("up", None), "since", ("unknown", None)
+NOT_ASKED = ("not_asked", None)
 SEND, SAY = ("tool", "message_send"), ("text", "done")
 
 
@@ -68,7 +71,7 @@ class _Turn:
         """What is known once a failure is old enough to tell."""
         self.clock.advance(PATIENCE_SECONDS)
         known = self.answers.known()
-        return FAILS if known and known[0] is False else known
+        return FAILS if known and known[0] == "down" else known
 
     async def run(self, *script: tuple[str, Any], tool_fails: bool = False,
                   model: _Model | None = None) -> _Model:
@@ -122,7 +125,53 @@ async def test_a_request_turned_down_for_what_is_in_it_changes_nothing(turn, err
     elif before == "fails":
         await _ends_in_error(turn, ("error", _Status(503)))
     await _ends_in_error(turn, *[("error", error)] * 4)
-    assert turn.said() == {"nothing": None, "answers": ANSWERS, "fails": FAILS}[before]
+    assert turn.said() == {"nothing": UNKNOWN, "answers": ANSWERS, "fails": FAILS}[before]
+
+
+#: As the providers answer: a wrong key at Google and at xAI, an account in arrears at Alibaba.
+_GOOGLE = {"code": 400, "message": "generated", "status": "INVALID_ARGUMENT"}
+_WRONG_KEY = {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID",
+              "domain": "googleapis.com"}
+
+
+@pytest.mark.parametrize(("body", "said"), [
+    ([{"error": {**_GOOGLE, "details": [_WRONG_KEY]}}], FAILS),
+    ({"error": {"message": "generated", "type": "Arrearage", "code": "Arrearage"}}, FAILS),
+    ([{"error": {**_GOOGLE, "details": [{"reason": "FIELD_INVALID"}, "generated"]}}], UNKNOWN),
+    ({"error": {"message": "API_KEY_INVALID Arrearage", "code": "invalid_value"}}, UNKNOWN),
+    ({"code": "Client specified an invalid argument", "error": "Incorrect API key"}, UNKNOWN),
+    ("API_KEY_INVALID", UNKNOWN), (None, UNKNOWN),
+], ids=["google_key", "arrears", "google_other", "its_words", "xai_key", "no_object", "nothing"])
+async def test_a_400_counts_where_its_code_says_that_it_is_the_key_or_the_account(
+    turn, aiohttp_server, body, said,
+):
+    async def refuses(_request: web.Request) -> web.Response:
+        return web.json_response(body, status=400)
+
+    app = web.Application()
+    app.router.add_post("/v1/chat/completions", refuses)
+    client: Any = connect(address=str((await aiohttp_server(app)).make_url("/v1")),
+                          api_key="generated", timeout_seconds=30)
+    async with client:
+        with pytest.raises(openai.BadRequestError) as refused:
+            await client.chat.completions.create(
+                model="generated", messages=[{"role": "user", "content": "x"}], stream=True)
+    await _ends_in_error(turn, ("error", refused.value))
+    assert turn.said() == said
+
+
+async def test_the_first_call_that_goes_wrong_ends_that_nothing_was_asked(turn):
+    model = _Model([("error", ModelThrottledException("busy")), ("hangs", "")])
+    assert turn.answers.known() == NOT_ASKED
+    model.entered = asyncio.Event()
+    running = asyncio.ensure_future(turn.run(model=model))
+    async with asyncio.timeout(60):  # only ends a hang
+        while len(model.seen) < 1 or not model.entered.is_set():  # noqa: ASYNC110
+            await asyncio.sleep(0)
+    assert turn.answers.known() == UNKNOWN, "the turn goes on trying"
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
 
 
 async def test_a_call_repeated_inside_the_turn_until_it_is_answered_is_an_answer(turn):
@@ -132,7 +181,7 @@ async def test_a_call_repeated_inside_the_turn_until_it_is_answered_is_an_answer
 
 
 @pytest.mark.parametrize(("then", "said"), [
-    (("error", _Status(400)), None), (("stops", "max_tokens"), ANSWERS),
+    (("error", _Status(400)), UNKNOWN), (("stops", "max_tokens"), ANSWERS),
 ], ids=["turned_down", "cut_short"])
 async def test_how_the_last_call_of_a_turn_went_is_what_counts(turn, then, said):
     await _ends_in_error(turn, ("error", ModelThrottledException("busy")), then)
@@ -169,12 +218,12 @@ async def test_a_failure_after_the_person_was_answered_left_nobody_waiting(turn)
             tools=[], guard=_Answered(conversation_id="summons:1", budgets={},
                                       terminal=frozenset(), metrics=Metrics()),
             ctx=_ctx(), trace_attributes={})
-    assert turn.said() is None
+    assert turn.said() == UNKNOWN
 
 
 @pytest.mark.parametrize(("script", "seconds", "said"), [
     ((("hangs", ""),), 0, FAILS),
-    ((("hangs", ""),), 3_600, None),
+    ((("hangs", ""),), 3_600, NOT_ASKED),
     ((("tool", "message_send"), ("hangs", "")), 0, ANSWERS),
 ], ids=["out_of_time", "stopped_from_outside", "out_of_time_after_an_answer"])
 async def test_a_turn_cut_off_while_it_waits_for_the_model(turn, script, seconds, said):
@@ -200,8 +249,7 @@ async def test_an_outage_began_at_the_first_failing_call_of_the_first_failing_tu
         with pytest.raises(ModelThrottledException):
             await turn.run(model=model)
         assert len(model.seen) == 2
-    answering, since = turn.answers.known()
-    assert (answering, since) == (False, first + 70)
+    assert turn.answers.known() == ("down", first + 70)
 
 
 async def test_a_call_that_she_was_not_allowed_to_make_says_nothing(turn):
@@ -219,4 +267,4 @@ async def test_a_call_that_she_was_not_allowed_to_make_says_nothing(turn):
         guard=_Stops(conversation_id="summons:1", budgets={}, terminal=frozenset(),
                      metrics=Metrics()),
         ctx=_ctx(), trace_attributes={})
-    assert model.seen == [] and turn.said() is None
+    assert model.seen == [] and turn.said() == NOT_ASKED

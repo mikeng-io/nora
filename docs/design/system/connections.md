@@ -27,17 +27,23 @@ connected to nothing. Each is made, paused and ended while she runs, from the
 |---|---|---|
 | **not set up** | it has no account or credential | somebody connects it |
 | **waiting for you** | a step is open that only a person can do, such as scanning a code | that step, before it lapses |
-| **connecting** | it has what it needs and has not answered yet | itself |
+| **connecting** | it is being tried, or has not answered yet in the minutes after a start or a change | itself |
 | **connected** | the service answered for the account that was meant | |
+| **down** | it has what it needs and does not answer | itself, or what its reason names |
 | **needs you** | the service turned the account away | somebody connects it again |
 | **paused** | somebody stopped it, and it keeps its account | somebody goes on with it |
+| **unwatched** | it is set up at the host, and nothing asks the service how it is | nothing has to |
+| **unknown** | a part of Status watches it and can't tell right now | itself, or what Status says of that part |
 
 - **Not set up is not a fault.** Its process waits, is healthy and says what is missing. It stops nothing else
   and does not appear on [Status](../web/status.md).
-- **What is lost with the network is not lost for good.** A connection that dropped is *connecting*, and
-  [liveness](../platform/liveness.md) says how it comes back. While [Status](../web/status.md#what-a-part-can-be) has it down
-  its row says that, with the same reason, for one thing is not told in two ways. Only while something new is being
-  tried, and for the first minutes after a credential was given, it stays *connecting*, for what Status has then is of before.
+- **What is lost with the network is not lost for good.** [Liveness](../platform/liveness.md) says how a connection that
+  dropped comes back. While [Status](../web/status.md#what-a-part-can-be) has it down its row says that, with the same reason,
+  for one thing is not told in two ways.
+- **What nothing watches is no fault and no claim.** A key in the host's file for maps, search or a second provider of models
+  was tried by nobody here, and nobody asks only to find out. So it is not said to work, and nobody is needed for it.
+- **It names the part of Status that tells of it.** Whether her model answers is told of the provider that answers people. That no
+  model is chosen yet is said of her, and not of a provider whose key works.
 - **Pausing keeps the session or the token. Disconnecting removes it**, and asks first, because making it anew can
   need the phone it came from. Neither touches what Nora remembers, her rooms or anybody's access.
 - **One account for each service, and a chat platform's stays the one it was.** People's [sign-in

@@ -26,15 +26,27 @@ def answers(clock: FakeClock) -> ModelAnswers:
     return ModelAnswers(clock)
 
 
-def test_nothing_is_known_before_the_first_call(answers, clock):
+def test_before_the_first_call_ends_it_is_known_that_none_did(answers, clock):
     clock.advance(86_400)
-    assert answers.known() is None
+    assert answers.known() == ("not_asked", None)
+    answers.went_wrong()
+    assert answers.known() == ("unknown", None)
+    answers.answered()
+    assert answers.known() == ("up", None)
+
+
+def test_without_a_model_nothing_else_is_said(clock):
+    answers = ModelAnswers(clock, has_model=False)
+    assert answers.known() == ("no_model", None)
+    answers.failed(clock())
+    clock.advance(86_400)
+    assert answers.known() == ("no_model", None)
 
 
 def test_an_answer_stands_however_long_nobody_asks(answers, clock):
     answers.answered()
     clock.advance(86_400)
-    assert answers.known() == (True, None)
+    assert answers.known() == ("up", None)
 
 
 def test_she_is_down_when_no_answer_came_for_minutes_after_the_first_failure(answers, clock):
@@ -45,9 +57,9 @@ def test_she_is_down_when_no_answer_came_for_minutes_after_the_first_failure(ans
         clock.advance(PATIENCE_SECONDS / 3 - 1)
         assert answers.known() is None
     clock.t = first + PATIENCE_SECONDS
-    assert answers.known() == (False, first)
+    assert answers.known() == ("down", first)
     clock.advance(86_400)
-    assert answers.known() == (False, first)
+    assert answers.known() == ("down", first)
 
 
 def test_the_first_failing_call_is_the_beginning_whichever_turn_ends_first(answers, clock):
@@ -56,20 +68,20 @@ def test_the_first_failing_call_is_the_beginning_whichever_turn_ends_first(answe
     answers.failed(clock())
     answers.failed(first)
     clock.t = first + PATIENCE_SECONDS
-    assert answers.known() == (False, first)
+    assert answers.known() == ("down", first)
 
 
 def test_the_first_answer_ends_it_and_the_next_failure_begins_anew(answers, clock):
     answers.failed(clock())
     clock.advance(600)
     answers.answered()
-    assert answers.known() == (True, None)
+    assert answers.known() == ("up", None)
     clock.advance(600)
     again = clock()
     answers.failed(again)
     assert answers.known() is None
     clock.advance(PATIENCE_SECONDS)
-    assert answers.known() == (False, again)
+    assert answers.known() == ("down", again)
 
 
 def test_a_turn_that_gives_up_late_does_not_undo_an_answer_that_came_since(answers, clock):
@@ -78,9 +90,9 @@ def test_a_turn_that_gives_up_late_does_not_undo_an_answer_that_came_since(answe
     answers.answered()
     clock.t = began + 50
     answers.failed(began + 1)
-    assert answers.known() == (True, None)
+    assert answers.known() == ("up", None)
     clock.advance(86_400)
-    assert answers.known() == (True, None)
+    assert answers.known() == ("up", None)
 
 
 async def test_what_is_known_is_recorded_each_minute_and_an_outage_from_when_it_began(
@@ -95,10 +107,10 @@ async def test_what_is_known_is_recorded_each_minute_and_an_outage_from_when_it_
             clock.advance(10)
 
     await samples(600)
-    assert log.rows == [], "nothing is known, so nothing is claimed"
+    assert log.outcomes("model") == ["not_asked"] * 10
     answers.answered()
     await samples(3_600)
-    assert len(log.rows) == 60 and set(log.outcomes("model")) == {"up"}
+    assert log.outcomes("model")[10:] == ["up"] * 60
 
     failed_at = clock()
     answers.failed(failed_at)
@@ -119,6 +131,21 @@ async def test_an_outage_without_a_reading_before_it_is_dated_too(answers, clock
     clock.advance(PATIENCE_SECONDS)
     await record_model(answers, recorder)
     assert [row.at_ms for row in log.rows] == [(FULL_MINUTE + 60) * 1000]
+
+
+async def test_the_first_failure_ends_not_asked_and_an_outage_is_still_dated_from_it(
+    answers, clock,
+):
+    log = InMemorySourceHealthLog()
+    recorder = AdapterHealthRecorder(log=log, metrics=Metrics(), clock=clock)
+    await record_model(answers, recorder)
+    failed_at = clock()
+    answers.failed(failed_at)
+    for _ in range(int(PATIENCE_SECONDS) // 10 + 1):
+        clock.advance(10)
+        await record_model(answers, recorder)
+    assert log.outcomes("model") == ["not_asked", "unknown", "down"]
+    assert log.rows[-1].at_ms == (FULL_MINUTE + 60) * 1000, "the full minute after the failure"
 
 
 def test_an_outage_is_recorded_before_the_last_good_reading_lapses(example_config):

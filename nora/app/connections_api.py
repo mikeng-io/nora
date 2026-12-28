@@ -8,7 +8,7 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
@@ -28,12 +28,12 @@ from nora.domain.api import (
 from nora.domain.connections import KnownService, Offer, ServiceUse, Standing, Way
 from nora.domain.credentials import MasterKeyError
 from nora.domain.managed import Outcome
-from nora.domain.source_health import PartNow
+from nora.domain.source_health import FaultReason, PartNow
 from nora.infra.credentials import PublicHalf
 from nora.infra.sql.connections import NEVER, Attempt, ConnectionFacts, SqlConnections
 from nora.infra.sql.credentials import CredentialDoor
 from nora.infra.sql.settings import Stored
-from nora.infra.sql.setup_reads import SqlSetupReads
+from nora.infra.sql.setup_reads import Running, SqlSetupReads
 from nora.people import Reach
 from nora.policy import Policy
 from nora.web.v1 import CollectionRoute, PersonRef
@@ -46,6 +46,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("nora.app.connections_api")
 
 _SOURCE = "management.connections"
+#: How long one may take to answer after a start or a change before it is said to be down.
+_COMES = timedelta(minutes=3)
 
 
 def manages_credentials(reach: Reach) -> bool:
@@ -102,9 +104,19 @@ class OutsideConnection(BaseModel):
         "only that one is taken back here.")
     state: Standing = Field(
         description="`waiting` for somebody to say that the account is meant. `connecting` while "
-        "it has not answered. `needs_you` where the service turned the account away. `unknown` "
-        "where nothing tells.")
+        "it is being tried, and for minutes after a start or a change while it has not answered. "
+        "`not_working` where it is down since. `needs_you` where the service turned the account "
+        "away. `unwatched` where the host's file holds the key and nothing asks the service how it "
+        "is: no fault, and no claim that it works. `unknown` where `health_part` can't tell now.")
     since: datetime | None
+    reason: FaultReason | None = Field(
+        description="Why it is `not_working` or `needs_you`, and `not_asked` where it is "
+        "`unknown` because Nora has asked nothing there since she started: the same that "
+        "`system/health` says of `health_part`. Null where that does not say, and else.")
+    health_part: str | None = Field(
+        description="The part of `system/health` that tells of it. `model` is on the provider of "
+        "the model that answers people, and on none where that one is not listed here, such as "
+        "one on Bedrock. Null where no part does.")
     last_written_at: datetime | None = Field(
         description="When anybody but Nora last wrote in a group there, never in private.")
     credential: CredentialInUse | None = Field(description="Null while there is none.")
@@ -145,14 +157,17 @@ class Connections:
 
     async def known(self) -> Sequence[KnownService]:
         """The services as the running Nora uses them."""
-        running = await self.messages.running()
+        return self._used_by(await self.messages.running())
+
+    def _used_by(self, running: Running | None) -> Sequence[KnownService]:
         return self.services(None if running is None else running.settings)
 
     async def items(
         self, at: datetime, *, person: str | None, everything: bool,
     ) -> list[OutsideConnection]:
         """How each stands, with what `person`, who holds `everything` or less, may do."""
-        services, facts = await self.known(), await self.reads.connection_facts()
+        running, facts = await self.messages.running(), await self.reads.connection_facts()
+        services = self._used_by(running)
         recorded = {part.id: part for part in self.health.parts}
         states = await self.health.stands_since(
             [recorded[s.part] for s in services if s.part in recorded], at)
@@ -167,15 +182,18 @@ class Connections:
         found = []
         for service in services:
             fact = facts.get(service.id, ConnectionFacts())
-            state, since = _standing(
-                fact, *states.get(service.part or "", (None, None)))
+            state, since, reason = _standing(
+                fact, *states.get(service.part or "", (None, None)), at=at,
+                started=None if running is None else running.started_at)
             found.append(OutsideConnection(
                 id=service.id, kind=service.use, name=service.name, way=service.way,
                 asks=list(service.asks), account=fact.account_name,
                 bound=service.names_account and (
                     fact.at_host or fact.account_key is not None),
                 being_tried=fact.attempt is not None,
-                state=state, since=since, used=service.enabled, at_host=fact.at_host,
+                state=state, since=since, reason=reason,
+                health_part=service.part if service.part in recorded else None,
+                used=service.enabled, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
                 credential=_credential(fact, names),
                 offers=offers_of(
@@ -218,24 +236,34 @@ def _credential(fact: ConnectionFacts, names: Mapping[str, str]) -> CredentialIn
 
 
 def _standing(
-    fact: ConnectionFacts, now: PartNow | None, since: datetime | None,
-) -> tuple[Standing, datetime | None]:
+    fact: ConnectionFacts, now: PartNow | None, since: datetime | None, *, at: datetime,
+    started: datetime | None,
+) -> tuple[Standing, datetime | None, FaultReason | None]:
+    """How it stands, since when and why; `started` is when Nora did."""
     if fact.given is None and not fact.at_host:
         if fact.attempt is None:
-            return "not_set_up", None
+            return "not_set_up", None, None
         waiting = fact.attempt.state == "answered"
-        return ("waiting" if waiting else "connecting"), fact.attempt.asked_at
+        return ("waiting" if waiting else "connecting"), fact.attempt.asked_at, None
     if fact.paused:
-        return "paused", fact.changed_at
-    if now is None:
+        return "paused", fact.changed_at, None
+    if now is None or now.reason == "no_model":  # that none is chosen is no word on the provider
         # It was tried when it was given, and nothing watches it since; at the host nobody tried.
-        return ("unknown", None) if fact.given is None else ("connected", fact.given.since)
+        return ("unwatched", None, None) if fact.given is None else (
+            "connected", fact.given.since, None)
     if now.state in ("ok", "degraded"):
-        return "connected", since
-    if now.state == "unavailable":
-        turned_away = now.reason in ("signed_out", "refused")
-        return ("needs_you" if turned_away else "connecting"), since
-    return "unknown", None
+        return "connected", since, None
+    if now.reason in ("signed_out", "refused"):
+        return "needs_you", since, now.reason
+    if now.reason == "not_asked":
+        return "unknown", None, now.reason
+    given = None if fact.given is None else fact.given.since
+    begun = max((one for one in (started, fact.changed_at, given) if one is not None),
+                default=None)
+    if begun is not None and at - begun < _COMES:
+        return "connecting", begun, None
+    return ("not_working", since, now.reason) if now.state == "unavailable" else (
+        "unknown", None, None)
 
 
 def revision_of(fact: ConnectionFacts) -> str:

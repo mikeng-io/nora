@@ -86,6 +86,7 @@ export const en = {
   "state.paused": "Paused",
   "state.partly": "Partly connected",
   "state.not_working": "Down",
+  "state.unwatched": "Set up on her own machine",
   "state.unknown": "Not known",
 
   "ways.chat": "Where people reach her",

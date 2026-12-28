@@ -386,7 +386,7 @@ test("a code that another page asked for is not drawn here, for its key is held 
 /* as Nora serves them herself: her first release of it takes keys and Telegram's token, and leaves phones and sign-ins to her own machine */
 
 type Outside = Schemas["OutsideConnection"];
-const plain: Outside = { id: "", kind: "chat", name: "", way: "paste", asks: [], account: null, bound: false, state: "unknown", since: null, last_written_at: null, credential: null, used: true, at_host: false, being_tried: false, offers: [], trying: null, revision: "" };
+const plain: Outside = { id: "", kind: "chat", name: "", way: "paste", asks: [], account: null, bound: false, state: "unknown", since: null, last_written_at: null, credential: null, used: true, at_host: false, being_tried: false, offers: [], trying: null, revision: "", reason: null, health_part: null };
 const HELD = { at_host: true, bound: true, credential: { since: null, by: null } };
 const SERVED: Outside[] = [
   { ...plain, id: "telegram", name: "Telegram", asks: ["token"], bound: true, account: "@nora_bot", state: "connected", since: "2026-12-20T08:00:00Z", credential: { since: "2026-12-20T08:00:00Z", by: { id: "person-theo", name: "Theo" } }, offers: ["replace", "pause", "disconnect"], revision: "r1" },

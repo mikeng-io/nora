@@ -29,7 +29,7 @@ export function Is({ mood, mark: Mark = mood === "ok" ? Check : mood === "bad" ?
   return <span className={mood === "ok" ? "st sent" : mood === "bad" ? "st refused" : "st soft"}><Mark aria-hidden="true" />{children}</span>;
 }
 const STANDS: Record<Standing, [Mood, LucideIcon?]> = {
-  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound], yet: ["soft"],
+  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound], unwatched: ["soft", KeyRound], yet: ["soft"],
 };
 export function Stands({ state }: { state: Standing }) {
   const [mood, mark] = STANDS[state];
