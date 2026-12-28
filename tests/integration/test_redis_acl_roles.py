@@ -1,14 +1,8 @@
-"""Redis ACL roles — the `users.acl` lines docker-compose.yml's redis
-entrypoint writes, exercised against a real server.
+"""The queue's Redis as docker-compose.yml starts it: its ACL roles, and what it keeps.
 
-The compose lines are the artifact under test: they are parsed out of
-docker-compose.yml and applied verbatim (generated passwords substituted for
-the `$$ENV` placeholders) via `ACL SETUSER`, so an invalid modifier like the
-`+xpending_range` that broke boot is a red here, and every grant is the one
-the deployed process actually authenticates under. `secrets.token_urlsafe`
-passwords are used throughout — the charset .env.example mandates — so URL
-userinfo and ACL `>`-syntax parsing are exercised together.
-"""
+The image, the entrypoint and the environment are the compose service's own, with
+`secrets.token_urlsafe` passwords in place of the ones from `.env`, so an ACL line Redis refuses
+stops the server here as it would on a host."""
 from __future__ import annotations
 
 import dataclasses
@@ -18,7 +12,9 @@ from pathlib import Path
 
 import pytest
 import redis.asyncio as aioredis
-from testcontainers.redis import RedisContainer
+import yaml
+from testcontainers.core.container import DockerContainer
+from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from nora.platform.bridge.envelope import Envelope
 from scripts.ci_images import image_for_ci
@@ -41,17 +37,26 @@ def _env(event_id: str, *, account: str, conv: str, source: str) -> Envelope:
         message={"id": event_id, "body": "hello"})
 
 
-def _acl_lines() -> dict[str, str]:
-    """`user <name> on >$$VAR <grants>` lines from the redis entrypoint —
-    returned with a GENERATED password substituted for the `$$VAR`."""
-    text = COMPOSE.read_text()
-    out = {}
-    for name, var in ROLE_VARS.items():
-        m = re.search(rf'"user {name} on >\$\${var} ([^"]+)"', text)
-        assert m, f"no `user {name}` ACL line in docker-compose.yml"
-        out[name] = f"{name} on >{secrets.token_urlsafe(32)} {m.group(1)}"
-    assert "'user default off'" in text, "default user must be OFF"
-    return out
+def _ready(starts: int = 1) -> LogMessageWaitStrategy:
+    return LogMessageWaitStrategy("Ready to accept connections", times=starts)
+
+
+def _compose_redis(passwords: dict[str, str], **kwargs) -> DockerContainer:
+    service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["redis"]
+    [acl_directory] = service["tmpfs"]
+    # As Compose reads it: no agent beside the first, and `$$` for the shell's own `$`.
+    start = [re.sub(r"\$\{NORA_ADDED_AGENTS:\+.*?; \} &&\}", "", part).replace("$$", "$")
+             for part in service["entrypoint"]]
+    return (DockerContainer(image_for_ci(service["image"]))
+            .with_exposed_ports(6379).waiting_for(_ready()).with_tmpfs_mount(acl_directory)
+            .with_envs(**{ROLE_VARS[name]: pw for name, pw in passwords.items()})
+            .with_kwargs(entrypoint=start, **kwargs))
+
+
+def _urls(container: DockerContainer, passwords: dict[str, str]) -> dict[str, str]:
+    at = f"{container.get_container_host_ip()}:{container.get_exposed_port(6379)}/0"
+    return {"nobody": f"redis://{at}",
+            **{name: f"redis://{name}:{pw}@{at}" for name, pw in passwords.items()}}
 
 
 def test_entrypoint_refuses_unsafe_password_charset():
@@ -68,26 +73,14 @@ def test_entrypoint_refuses_unsafe_password_charset():
 
 
 @pytest.fixture(scope="module")
-def acl_redis():
-    """Disposable Redis with the real compose ACLs loaded."""
-    with RedisContainer(image_for_ci("redis:7.4-alpine")) as c:
-        def cli(*a):
-            return c.exec(["redis-cli", *[str(x) for x in a]])
-        creds = {}
-        for name, spec in _acl_lines().items():
-            tokens = spec.split()
-            pw = tokens[2].removeprefix(">")
-            creds[name] = pw
-            rc, out = cli("ACL", "SETUSER", *tokens)
-            assert rc == 0, f"compose ACL line for {name} rejected: {out}"
-        # LAST: `default off` ends unauthenticated access — any earlier and
-        # the management connection itself is locked out. Boot order in the
-        # aclfile has no such constraint.
-        rc, out = cli("ACL", "SETUSER", "default", "off")
-        assert rc == 0, out
-        host = c.get_container_host_ip()
-        port = c.get_exposed_port(6379)
-        yield {n: f"redis://{n}:{pw}@{host}:{port}/0" for n, pw in creds.items()}
+def passwords() -> dict[str, str]:
+    return {name: secrets.token_urlsafe(32) for name in ROLE_VARS}
+
+
+@pytest.fixture(scope="module")
+def acl_redis(passwords):
+    with _compose_redis(passwords) as container:
+        yield _urls(container, passwords)
 
 
 async def _probe(url: str, fn):
@@ -218,12 +211,63 @@ async def test_inspector_read_only(acl_redis):
     assert await _probe(acl_redis["nq-inspector"], run) == ["DENIED", "DENIED"]
 
 
-async def test_default_user_is_off(acl_redis):
-    url = acl_redis["nq-producer"]
-    anon = aioredis.from_url(re.sub(r"nq-producer:[^@]+@", "default:x@",
-                                   url))
-    try:
-        with pytest.raises(aioredis.AuthenticationError):
-            await anon.ping()
-    finally:
-        await anon.aclose()
+async def test_nobody_signs_in_as_default_and_without_a_login_nothing_is_allowed(acl_redis):
+    async def answers(client):
+        said = []
+        for command in (("AUTH", "default", ""), ("AUTH", "default", "x"), ("AUTH", ""),
+                        ("PING",), ("XLEN", "nq:in:signal:acl1"), ("CONFIG", "GET", "*"),
+                        ("ACL", "LIST"), ("EVAL", "return 1", "0")):
+            try:
+                said.append((command, await client.execute_command(*command)))
+            except aioredis.RedisError as refused:
+                said.append(type(refused).__name__)
+        return said
+
+    assert await _probe(acl_redis["nobody"], answers) == ["AuthenticationError"] * 8
+    assert await _probe(acl_redis["nq-inspector"], lambda client: client.ping())
+
+
+async def test_what_waits_and_its_duplicate_marks_survive_every_new_start(passwords):
+    """Redis loads its file as `default`, so without rights there it refuses what a script wrote."""
+    from nora.platform.bridge.queue import StreamProducer, dedupe_key, ensure_group, src_key
+
+    stream = "nq:in:signal:kept"
+    events = [_env(f"v1:kept-{n}", account="kept", conv="room-5", source=f"src-{n}")
+              for n in range(3)]
+
+    async def hand_over(client):
+        return [await StreamProducer(client, stream).enqueue(event) for event in events]
+
+    async def take_two(client):
+        await ensure_group(client, stream)
+        [[_, taken]] = await client.xreadgroup("nora-v1", "reader-1", {stream: ">"}, count=2)
+        await client.xack(stream, "nora-v1", taken[0][0])
+
+    async def held(client):
+        [group] = await client.xinfo_groups(stream)
+        return (
+            await client.xrange(stream),
+            [entry["message_id"] for entry in
+             await client.xpending_range(stream, "nora-v1", "-", "+", 10)],
+            group["last-delivered-id"],
+            [await client.get(key) for event in events
+             for key in (dedupe_key(event.event_id), src_key(stream, event.source_key))])
+
+    with _compose_redis(passwords) as first:
+        handed = await _probe(_urls(first, passwords)["nq-producer"], hand_over)
+        await _probe(_urls(first, passwords)["nq-consumer"], take_two)
+        before = await _probe(_urls(first, passwords)["nq-inspector"], held)
+        ids = [sid.encode() for sid, _ in handed]
+        assert ([sid for sid, _ in before[0]], before[1], before[2]) == (ids, [ids[1]], ids[1])
+        assert None not in before[3]
+
+        first.get_wrapped_container().restart()
+        _ready(starts=2).wait_until_ready(first)
+        assert await _probe(_urls(first, passwords)["nq-inspector"], held) == before
+
+        first.get_wrapped_container().stop()
+        with _compose_redis(
+                passwords, volumes_from=[first.get_wrapped_container().id]) as made_again:
+            urls = _urls(made_again, passwords)
+            assert await _probe(urls["nq-inspector"], held) == before
+            assert await _probe(urls["nq-producer"], hand_over) == handed

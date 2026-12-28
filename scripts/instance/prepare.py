@@ -108,9 +108,13 @@ def refuse(home: Installation, release: Release) -> None:
     if "NORA_FILES_USER" not in json.dumps(services) or SWITCH not in json.dumps(services["redis"]):
         raise RefusedError("this release cannot make room for another agent: bring the "
                            "installation to a newer one first")
-    if inspect("container", Queue(home).container)[0]["Config"]["Image"] != services["redis"][
-            "image"]:
+    redis = inspect("container", Queue(home).container)[0]["Config"]
+    if redis["Image"] != services["redis"]["image"]:
         raise RefusedError("Redis here is not the one of this release: bring it up to date first")
+    if "'user default off'" in " ".join(redis["Entrypoint"] or ()):
+        # It is started anew below, and would then bring back what its earlier starts left out.
+        raise RefusedError("Redis here has no rights to load its own file: do the steps of "
+                           "docs/operations/bridge-operations.md for it first")
     if not server(home.project, "nora"):
         raise RefusedError("the first agent does not run; start it first")
     if ill := _not_well(home):
