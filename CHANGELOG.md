@@ -1,5 +1,50 @@
 # Changelog
 
+## [8.0.57](https://github.com/mikeng-io/nora/compare/v8.0.56...v8.0.57) (2026-12-28)
+
+
+### Features
+
+* **bridges:** take the one command of a first account from anybody while somebody waits ([fb53edb](https://github.com/mikeng-io/nora/commit/fb53edb45f190959ef23f0a98c6981b81cdfeab4))
+* **identity:** answer a first account's steps in its private chat and tell who manages ([4066fa6](https://github.com/mikeng-io/nora/commit/4066fa676bf6cd90ab4726ab85a9667857bb60a7))
+* **identity:** claim a first account with a code from a private chat ([eca8e19](https://github.com/mikeng-io/nora/commit/eca8e191fd0a337da30b2f8a60e054a6b03a1ea5))
+
+
+### Bug Fixes
+
+* **identity:** ask the query engine whether a chat holds private words ([5466951](https://github.com/mikeng-io/nora/commit/54669518f9366fed3c102ee00a7ef2db1b90e335))
+* **identity:** repair what the reviews of a first account found ([a008b39](https://github.com/mikeng-io/nora/commit/a008b398f2ca4acd7695277ad0e30169204a9547))
+* **identity:** take the change of the member list out of a first account ([10ce3cd](https://github.com/mikeng-io/nora/commit/10ce3cdf64319380bf804a3ecf0c824a40ba33c5))
+
+## [8.0.56](https://github.com/mikeng-io/nora/compare/v8.0.55...v8.0.56) (2026-12-28)
+
+
+### Features
+
+* **memory:** Nora learns how the people of each shared room talk ([768d90b](https://github.com/mikeng-io/nora/commit/768d90b4b2cd1c44e0d5eb8d46f21256351cc14c))
+* **web:** a price of one's own can be taken back where there is no list price ([8eb4612](https://github.com/mikeng-io/nora/commit/8eb46124e87a4f15a787a7a7bfcaf324c880999f))
+* **web:** every reason why her model gives no answer has its way out ([fb5b1cd](https://github.com/mikeng-io/nora/commit/fb5b1cd3ca79f3a69ebac4e71bc8c86af1ba66d8))
+* **web:** tell each connection and her model by what Nora says of them ([578021e](https://github.com/mikeng-io/nora/commit/578021e5f15fd9bf1816532e54e198f62f759674))
+
+
+### Bug Fixes
+
+* **calls:** a call opens on the caller's last day and takes its tone from the profiles ([d998ceb](https://github.com/mikeng-io/nora/commit/d998cebb2a563f0ca8ee27d3962e22089487e05e))
+* **health:** a key at the host that nothing watches has a state of its own ([58b3385](https://github.com/mikeng-io/nora/commit/58b33851da7e05970dbdb020064cdf4793652ff3))
+* **health:** a new key ends what was said of the one before it ([1b74177](https://github.com/mikeng-io/nora/commit/1b74177458b91e441d503751e86837025c344794))
+* **health:** one message alone never says that her key was turned away ([cef9684](https://github.com/mikeng-io/nora/commit/cef968427b0babf63c95e0f2d9dabe0685e72648))
+* **health:** say that her model's key was turned away, and that she has none ([86f8dcf](https://github.com/mikeng-io/nora/commit/86f8dcf29fa3079b69c751e9d27fb28731db357f))
+* **health:** tell how her model and each connection are after a start ([76bdc21](https://github.com/mikeng-io/nora/commit/76bdc21952428bfdd86cf6ed10874ff78f0e706c))
+* **memory:** Nora finds a short word that stands inside a sentence without spaces ([fbd2b97](https://github.com/mikeng-io/nora/commit/fbd2b978d5e96fae2e0daa6c90b8c4a606262c87))
+* **memory:** Nora finds what she remembers of a day, and of anybody by name in a private chat ([20dab93](https://github.com/mikeng-io/nora/commit/20dab93c15d6b7b2c68b014ac0188a048d56b585))
+* **memory:** ask who may know a row before it takes a place in a search ([26ccc7d](https://github.com/mikeng-io/nora/commit/26ccc7d1ce444807e87c1f8761866377d9be9603))
+* **web:** a chart of days that cost nothing keeps its axis ([46f0659](https://github.com/mikeng-io/nora/commit/46f0659bbf60d56a1168c55fac40d7798e425692))
+* **web:** a start is no fault, and one part has one state everywhere ([88a5750](https://github.com/mikeng-io/nora/commit/88a5750dc2d3da9c1d12a40c0e4b4ddd0401ae2e))
+* **web:** have words for a connection that nothing watches ([eb3df4c](https://github.com/mikeng-io/nora/commit/eb3df4cc7939db9728a46989d98c2bfb511c3ad9))
+* **web:** have words for the two new reasons, and the two new fields ([6eb37cc](https://github.com/mikeng-io/nora/commit/6eb37cc11f78c7db59b6be5a35df1e4ecfc3a573))
+* **web:** the calm sentence after a start hides no fault ([8c96674](https://github.com/mikeng-io/nora/commit/8c96674ff480e1cc6a99a3589c3aea612e02bd29))
+* **web:** the panel has room for its round buttons, long names and small sums ([95b18a1](https://github.com/mikeng-io/nora/commit/95b18a1986e2579ad6afee6165092d3c5bdc4f85))
+
 ## [8.0.55](https://github.com/mikeng-io/nora/compare/v8.0.54...v8.0.55) (2026-12-28)
 
 
