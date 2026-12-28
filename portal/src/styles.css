@@ -1680,9 +1680,9 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .request h3 { display: flex; gap: 10px; font: 600 15px/1.4 var(--body); }
 .request ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; }
 
-/* whether Nora may learn a face: a row in the page that can be put aside, or in its place under You */
-.faceask { width: min(896px, 100% - 64px); margin: calc(24px + var(--off)) auto 0; padding: 16px 20px 18px; border: 1px solid var(--p7); border-radius: 16px; background: var(--raised); animation: enters .4s var(--in) backwards; }
-.frame .main > .faceask:not([hidden]) + .in { padding-top: 24px; }
+/* whether Nora may learn a face: a labelled region at the foot of the page that can be put aside, or in its place under You */
+.faceask { width: min(896px, 100% - 64px); margin: 0 auto 64px; padding: 16px 20px 18px; border: 1px solid var(--p7); border-radius: 16px; background: var(--raised); }
+.frame .main > .in:has(+ .faceask:not([hidden])) { padding-bottom: 24px; }
 .faceask[data-under] { visibility: hidden; }
 .faceask header { display: flex; align-items: center; gap: 10px; }
 .faceask header > .i { color: var(--soft); }
@@ -1696,9 +1696,8 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .faceask .yesno { max-width: 340px; }
 .yesno :is(.b, [data-slot=button]) { min-height: 44px; }
-@media (min-width: 1100px) and (max-width: 1330px) { .frame.solo .main > .faceask { margin-top: calc(72px + var(--off)); } }
 @media (max-width: 1099px) { .faceask { width: calc(100% - 48px); } }
-@media (max-width: 759px) { .faceask { width: calc(100% - 32px); margin-top: calc(16px + var(--off)); padding: 14px 16px 16px; } .faceask .yesno { max-width: none; } }
+@media (max-width: 759px) { .faceask { width: calc(100% - 32px); margin-bottom: calc(96px + env(safe-area-inset-bottom)); padding: 14px 16px 16px; } .faceask .yesno { max-width: none; } }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }

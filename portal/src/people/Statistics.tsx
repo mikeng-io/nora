@@ -5,7 +5,7 @@ import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { useWeek } from "../circle/data";
 import { signal } from "../circle/signal";
-import { listed, parts, t, type MessageKey } from "../i18n";
+import { parts, t, type MessageKey } from "../i18n";
 import { OneOf } from "../shell/OneOf";
 import { Avatar, useNames } from "../shell/people";
 import { store } from "../shell/store";
@@ -45,17 +45,9 @@ export function Statistics({ person }: { person: string }) {
       {read.isPending && <Waiting what={t("stat.title")} many={4} />}
       {read.data && !found && <p className="soft">{t("circle.noMovement")}</p>}
       {found && <Figures key={days} read={found} />}
-      {read.data?.payload?.complete === false && <p className="small soft">{partlyLine(found)}</p>}
+      {read.data?.payload?.complete === false && <p className="small soft">{t("stat.partly")}</p>}
     </section>
   );
-}
-
-/** Names the days with no record when the span could only be read in part. */
-function partlyLine(read: Read | undefined): string {
-  const missing = read?.days.filter((d) => (d.home_seconds ?? 0) + d.away_seconds + d.travel_seconds === 0) ?? [];
-  if (!missing.length) return t("stat.partly");
-  if (missing.length > 5) return t("stat.partlyMany", { count: missing.length });
-  return t("stat.partlyDays", { days: listed(missing.map((d) => dayLabel(onDay(dayOfDate(d.date), 720)))) });
 }
 
 function Figures({ read }: { read: Read }) {

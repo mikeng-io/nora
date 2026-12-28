@@ -141,7 +141,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
-    whole: { late: [["The music"], ["Played"]], nothing: ["Nothing is playingAdd the first song"], unread: ["The music"] },
+    whole: { late: [["The music"], ["Played"]], nothing: [], unread: ["The music"] },
     parts: { late: [["Played"]], nothing: [], unread: ["Played"] },
   },
   {

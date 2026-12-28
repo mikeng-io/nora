@@ -66,16 +66,11 @@ function Group({ unit }: { unit: string }) {
       <div className="mus-said">
         <ReadNotice error={read.error} what={t("read.music")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
         {read.isPending && <Waiting what={t("read.music")} like="page" many={4} />}
-        {read.data && !list && (
-          <Nothing>
-            <p>{t("music.nothing")}</p>
-            <button className="b pri" style={{ marginTop: 12 }} onClick={() => document.getElementById(SEARCH)?.focus()}><Plus className="i" aria-hidden="true" />{t("music.addFirst")}</button>
-          </Nothing>
-        )}
+        {read.data && !list && <Nothing><p>{t("music.nothing")}</p></Nothing>}
         <p className="sr" role="status"><span key={times}>{said}</span></p>
       </div>
       {/* Adding is what most people come for, so on a phone it is what they meet first. */}
-      {(list || read.data) && <Finder unit={unit} add={addIn(search)} busy={!!list?.now} failure={search.failure} />}
+      {list && <Finder unit={unit} add={addIn(search)} busy={!!list.now} failure={search.failure} />}
       <section className="mus-now" aria-label={t("music.now")}>
         {list && <Deck music={list} told={read.dataUpdatedAt} say={say} reread={reread} />}
       </section>
