@@ -553,8 +553,8 @@ services:
       # requires (`:?`) whenever this compose file runs at all — reusing them
       # here costs a deployment that already runs `rustfs` no new secret,
       # only new wiring.
-      - RUSTFS_ROOT_USER=${RUSTFS_ROOT_USER:-}
-      - RUSTFS_ROOT_PASSWORD=${RUSTFS_ROOT_PASSWORD:-}
+      - RUSTFS_ROOT_USER=${NORA_FILES_USER:-${RUSTFS_ROOT_USER:-}}
+      - RUSTFS_ROOT_PASSWORD=${NORA_FILES_PASSWORD:-${RUSTFS_ROOT_PASSWORD:-}}
       #   NORA_COMPUTER_TOKEN   — computerd's bearer token ([computer].token_env,
       #   docs/design/computer/sandbox.md, DEC-243). Nora refuses to start with
       #   [computer] enabled and this empty: it was missing here on
@@ -1402,8 +1402,8 @@ x-nora-portal:
       # What the door reads and nothing else. The wrapper adds the names config.toml gives them.
       environment:
         DATABASE_URL: ${NORA_DOOR_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
-        RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
-        RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
+        RUSTFS_ROOT_USER: ${NORA_FILES_USER:-${RUSTFS_ROOT_USER:-}}
+        RUSTFS_ROOT_PASSWORD: ${NORA_FILES_PASSWORD:-${RUSTFS_ROOT_PASSWORD:-}}
         MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
         NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
         AUTH_TELEGRAM_ID: ${AUTH_TELEGRAM_ID:-}
@@ -1768,14 +1768,20 @@ x-nora-ory:
         BEGIN;
         ALTER DATABASE kratos OWNER TO kratos;
         ALTER DATABASE keto OWNER TO keto;
+        -- Before everybody loses it: each login that has it keeps it, but for those of another
+        -- agent of this server (scripts/instance), whose databases carry its name.
+        SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
+          FROM pg_roles
+         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
+           AND has_database_privilege(oid, 'nora', 'CONNECT')
+           AND NOT EXISTS (SELECT 1 FROM pg_database added
+                            WHERE shobj_description(added.oid, 'pg_database') LIKE 'nora instance %'
+                              AND starts_with(rolname || '_', added.datname || '_'))
+        \gexec
         REVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;
         REVOKE CONNECT ON DATABASE nora FROM kratos, keto;
         REVOKE CONNECT ON DATABASE kratos FROM keto;
         REVOKE CONNECT ON DATABASE keto FROM kratos;
-        SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
-          FROM pg_roles
-         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
-        \gexec
         COMMIT;
         SQL
 

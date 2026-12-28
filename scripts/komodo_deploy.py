@@ -84,10 +84,12 @@ class CommandError(RuntimeError):
         super().__init__(f'{stage} failed (exit {returncode}); {detail}')
 
 
-def run(command: list[str], *, stage: str, output: bool = False) -> str:
+def run(command: list[str], *, stage: str, output: bool = False,
+        env: dict[str, str] | None = None) -> str:
     # Capture subprocess output: Compose config and validation errors can quote secrets.
     result = subprocess.run(  # noqa: S603 -- validated Compose argv, no shell
-        command, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        command, stdin=subprocess.DEVNULL, capture_output=True, check=False,
+        env=None if env is None else {**os.environ, **env})
     if result.returncode:
         diagnostic = None
         try:
@@ -698,6 +700,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
+    migrate_apart(prefix, delivery.source(runtime))
     teardown_switched_off(project, portal=portal, issuer=issuer, social=social, ory=ory,
                           live_call=live_call)
     if ory:
@@ -730,6 +733,20 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     print(f'VERIFIED: deployed {manifest["version"]}; receipt recorded on host')
 
 
+def migrate_apart(prefix: list[str], values: dict[str, str]) -> None:
+    """Where the schema has its own owner (`nora instance`), no process of hers can migrate."""
+    if owner := values.get('NORA_OWNER_DATABASE_URL'):
+        run([*prefix, 'run', '--rm', '-T', '--no-deps', '-e', 'DATABASE_URL', 'nora',
+             '--config', 'config.toml', 'migrate'], stage='migrate', env={'DATABASE_URL': owner})
+
+
+def beside():
+    """The program for the agents beside the first, or None on a host that has only this file."""
+    if not Path(__file__).with_name('instance').is_dir():
+        return None
+    return importlib.import_module(f'{"scripts." if __package__ else ""}instance.beside')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime-root', type=Path, required=True)
@@ -753,7 +770,19 @@ def main() -> None:
                             '/run/nora-deploy.lock',  # same host inode; non-sticky parent
                             sys.executable, __file__, *sys.argv[1:]], env)
     manifest = json.loads(Path('release.json').read_text())
-    apply_release(prefix, manifest, args.runtime_root, args.project)
+    fault: BaseException | None = None
+    others, here = beside(), (Path(__file__).parent, Path('compose.json'))
+    try:
+        apply_release(prefix, manifest, args.runtime_root, args.project)
+        if others:
+            others.keep_installed(args.runtime_root, args.project, *here)
+    except (Exception, SystemExit) as exc:  # noqa: BLE001 -- told once the others had their turn
+        fault = exc
+    behind = others and others.bring_added_agents(manifest, args.runtime_root, args.project, *here)
+    if fault is not None:
+        raise fault
+    if behind:
+        raise RuntimeError('an added agent is not on this release')
 
 
 if __name__ == '__main__':
