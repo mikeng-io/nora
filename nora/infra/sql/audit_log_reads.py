@@ -67,7 +67,7 @@ class SqlAuditReads:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = reading(engine)
 
-    async def entries(
+    async def logged_entries(
         self, viewer: Viewer, *, limit: int, before: UUID | None = None,
         kinds: Collection[str] = (), status: str | None = None, unit: str | None = None,
         since: datetime | None = None, until: datetime | None = None,
@@ -84,7 +84,7 @@ class SqlAuditReads:
         async with self._engine.connect() as conn:
             return await self._told(conn, viewer, *which, limit=limit)
 
-    async def entry(
+    async def logged_entry(
         self, viewer: Viewer, id_: UUID,
     ) -> tuple[LoggedEntry, list[LoggedEntry]] | None:
         """One entry and its parts in the order of time. None where there is none to see."""
@@ -95,7 +95,7 @@ class SqlAuditReads:
             parts = await self._told(conn, viewer, _A.parent_id == id_, limit=_PARTS)
         return found[0], parts[::-1]
 
-    async def of_pass(self, viewer: Viewer, pass_id: str) -> LoggedEntry | None:
+    async def logged_pass(self, viewer: Viewer, pass_id: str) -> LoggedEntry | None:
         """The last entry of the pass that her memory knows by `pass_id`."""
         async with self._engine.connect() as conn:
             found = await self._told(conn, viewer, _A.pass_id == pass_id, limit=1)

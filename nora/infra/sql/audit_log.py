@@ -70,7 +70,7 @@ class SqlAuditLog:
             index_elements=[SERVICE_INSTANCE.c.id],
             set_={"last_sign_at": sa.func.clock_timestamp()}))
 
-    async def stop(self) -> None:
+    async def end_run(self) -> None:
         """Say that this run ended in order, and close what it leaves open."""
         async with self._engine.begin() as conn:
             await self._sign(conn)

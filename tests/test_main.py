@@ -414,7 +414,6 @@ async def test_the_prune_sweep_actually_prunes(clean_pg_url, monkeypatch):
 async def _swept_stores(env, monkeypatch) -> list[str]:
     """Which stores `App.run()` spawns a sweep for, whether or not a sweep works."""
     import asyncio
-    import contextlib
 
     import nora.__main__ as main_module
 
@@ -742,8 +741,7 @@ class _Drafts:
 
 
 class _AuditLog:
-    async def give_signs(self) -> None:
-        return None
+    async def give_signs(self) -> None: ...
 
 
 @pytest.mark.parametrize("loop", [
@@ -791,8 +789,7 @@ def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_hol
     deps = SimpleNamespace(
         background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
         health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
-        audit_log=None,
-        proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
+        audit_log=None, proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="file"))
     live = SimpleNamespace(changes=changes, value_of={"heartbeat.enabled": False}.get,

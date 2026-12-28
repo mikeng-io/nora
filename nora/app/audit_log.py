@@ -34,7 +34,7 @@ class _Store(Protocol):
 
     async def sign(self) -> None: ...
 
-    async def stop(self) -> None: ...
+    async def end_run(self) -> None: ...
 
     async def close_left(self) -> int: ...
 
@@ -62,7 +62,7 @@ class AuditLogRecord:
             trace_id, span_id = current_span_ids()
             if trace_id and span_id:
                 entry = replace(entry, trace_id=trace_id, span_id=span_id)
-        if entry.ending is None:
+        if entry.pass_id is not None:  # its span; a tool's may be the same one
             annotate(**{"nora.audit_log.entry": str(entry.id)})
         self._note(Written(entry, ending=self._told(entry.ending)))
 
@@ -150,7 +150,7 @@ class AuditLogRecord:
         await self._write()
         try:
             async with asyncio.timeout(_WRITE_SECONDS):
-                await self._store.stop()
+                await self._store.end_run()
         except Exception as exc:  # noqa: BLE001 — a later process closes what this one left
             log.error("the end of this process was not written: %s", type(exc).__name__)
 

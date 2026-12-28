@@ -35,7 +35,7 @@ def _record_db(pg_module_url: str) -> str:
 @pytest.fixture(params=["sql", "fake"])
 async def store(request):
     if request.param == "sql":
-        engine = create_sql_engine(request.getfixturevalue("_audit_db"))
+        engine = create_sql_engine(request.getfixturevalue("_record_db"))
         s: RecordStore = SqlRecordStore(engine)
     else:
         s = FakeRecordStore()

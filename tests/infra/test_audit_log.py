@@ -7,19 +7,24 @@ import asyncio
 import inspect
 import json
 from collections.abc import AsyncIterator
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
+from opentelemetry import trace
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
+from nora.agent.telemetry import protect_strands_telemetry
 from nora.app.audit_log import start_audit_log
 from nora.app.runtime import BackgroundTasks
 from nora.app.usage import start_usage
 from nora.domain.audit_log import AuditKind, Place, begin, happened, new_id
 from nora.domain.usage import measured, usage_of_unit
+from nora.engagement.pipeline import _settle_turn_pass
 from nora.infra.sql.audit_log import NO_SIGN_FOR, SqlAuditLog
 from nora.infra.sql.audit_log_reads import LoggedEntry, SqlAuditReads, Viewer
 from nora.infra.sql.engine import create_sql_engine
@@ -31,8 +36,10 @@ from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_retrieval_scope import UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_usage_record import untraced as untraced
 from tests.infra.test_wake_runner import WakeModel, _stored_message, claim, observation, runner
 from tests.process_logins import own_logins
+from tests.unit.test_signoz_telemetry import _strands_provider as _strands_provider
 
 OP, HOME, OURS, THEIRS, ROOM = (UUID(int=0x7000_8000_0000_0000_0000 + n) for n in range(5))
 OUR, THEIR = Viewer(frozenset({"ours"})), Viewer(frozenset({"theirs"}))
@@ -63,11 +70,11 @@ class Logged:
 
     async def seen(self, viewer: Viewer = OPERATOR, **which: Any) -> list[LoggedEntry]:
         await self.background.drain()
-        return await self.reads.entries(viewer, limit=100, **which)
+        return await self.reads.logged_entries(viewer, limit=100, **which)
 
     async def story(self, viewer: Viewer = OPERATOR) -> tuple[LoggedEntry, list[LoggedEntry]]:
         [entry] = await self.seen(viewer)
-        found = await self.reads.entry(viewer, entry.id)
+        found = await self.reads.logged_entry(viewer, entry.id)
         assert found is not None
         return found
 
@@ -126,6 +133,15 @@ async def test_a_pass_is_one_entry_with_its_tools_and_calls_and_none_of_the_word
     assert not logged.lost()
 
 
+async def test_a_pass_and_its_span_name_each_other(logged, _strands_provider):
+    with trace.get_tracer("made-up").start_as_current_span("turn"), a_pass():
+        await use_tool()
+    [entry] = await logged.seen()
+    [span] = _strands_provider.get_finished_spans()
+    assert span.attributes["nora.audit_log.entry"] == str(entry.id)
+    assert entry.trace_id == format(span.context.trace_id, "032x")
+
+
 async def test_a_pass_is_told_while_it_goes_on_and_its_end_is_added(logged):
     with a_pass():
         begin_pass_tool({"toolUseId": "1", "name": "web_search", "input": {}})
@@ -150,6 +166,22 @@ async def test_a_pass_says_how_it_ended(logged, word, ended):
     assert (entry.status, entry.status_code) == ended
 
 
+@pytest.mark.parametrize(("reason", "put_off", "called", "ended"), [
+    (None, False, True, ("success", None)), (None, False, False, ("success", "silent")),
+    ("handler_error", False, True, ("failure", "error")),
+    ("llm_error", False, True, ("failure", "provider")),
+    ("cancelled", True, True, ("failure", "stopped")),
+    ("veto", True, True, ("failure", "access_unread"))])
+async def test_an_answer_is_told_as_its_turn_ended(logged, reason, put_off, called, ended):
+    turn = ExitStack()
+    turn.enter_context(a_pass())
+    await _settle_turn_pass(
+        failure_reason=reason, act_scope=turn, tag_id="t", put_off=put_off,
+        handle=SimpleNamespace(deliverer=SimpleNamespace(called=called)))
+    [entry] = await logged.seen()
+    assert (entry.status, entry.status_code) == ended
+
+
 @pytest.mark.parametrize(("error", "reason"), [
     (TimeoutError("words"), "timeout"), (asyncio.CancelledError(), "stopped"),
     (ValueError("words"), "error")])
@@ -162,8 +194,11 @@ async def test_a_pass_that_breaks_names_the_error_and_closes_its_tool(logged, er
     assert (tool.status, tool.status_code) == ("failure", "stopped")
 
 
-async def test_a_reflection_says_what_woke_it_what_it_saw_and_what_came_of_it(scenario):
+async def test_a_reflection_says_what_woke_it_what_it_saw_and_what_came_of_it(
+    scenario, untraced,
+):
     logged = Logged(scenario.engine)
+    protect_strands_telemetry()
     await _stored_message(scenario, "said", "The dinner is on Friday.")
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.text(
@@ -229,9 +264,9 @@ async def test_where_nobody_keeps_a_log_everything_goes_on():
 
 #: Every reading there is, each asked for an entry of `ours` that it would tell.
 READINGS = {
-    "entries": lambda reads, viewer, entry: reads.entries(viewer, limit=9, unit="ours"),
-    "entry": lambda reads, viewer, entry: reads.entry(viewer, entry.id),
-    "of_pass": lambda reads, viewer, entry: reads.of_pass(viewer, "p1"),
+    "logged_entries": lambda reads, viewer, entry: reads.logged_entries(viewer, limit=9),
+    "logged_entry": lambda reads, viewer, entry: reads.logged_entry(viewer, entry.id),
+    "logged_pass": lambda reads, viewer, entry: reads.logged_pass(viewer, "p1"),
 }
 
 
@@ -259,7 +294,7 @@ async def test_what_belongs_to_no_unit_is_told_to_who_looks_after_the_instance(l
     entries = await logged.seen(Viewer(instance=True))
     assert [(entry.kind, entry.unit) for entry in entries] == [
         ("pass.answer", None), ("garden.watered", None)]
-    assert len((await logged.reads.entry(OPERATOR, entries[0].id))[1]) == 1
+    assert len((await logged.reads.logged_entry(OPERATOR, entries[0].id))[1]) == 1
     assert not logged.lost() and not logged.lost("audit_log_whole")
 
 
@@ -348,7 +383,7 @@ async def test_a_run_that_stops_leaves_nothing_open_and_the_next_release_is_name
     await logged.record.close()
     later = SqlAuditLog(logged.engine, "nora", "9.9.9")
     await later.sign()
-    [left] = await logged.reads.entries(OPERATOR, limit=9)
+    [left] = await logged.reads.logged_entries(OPERATOR, limit=9)
     assert (left.status, left.status_code, left.next_version) == ("failure", "restart", "9.9.9")
     with pytest.raises(GeneratorExit):
         entry.gen.throw(GeneratorExit)

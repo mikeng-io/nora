@@ -654,15 +654,16 @@ class FirePath:
                 reasoning_watch=handle.reasoning_watch,
                 tag_message=tag_message, ctx=ctx,
                 platform=occasion.platform, deliverer=handle.deliverer,
-                proactive=proactive,
-                audience=audience,
+                proactive=proactive, audience=audience,
             )
             completed = failure is None
             await record_pass_failure(
                 timed_out=failure == FAILED_TIMEOUT,
                 veto=handle.deliverer.called and not handle.deliverer.attempted,
                 or_else="llm_error" if failure is not None else
-                None if proactive or handle.deliverer.delivered else "no_send_call",
+                None if handle.deliverer.delivered else
+                stop_reason if stop_reason in deliver.BUDGET_STOP_REASONS else
+                None if proactive else "no_send_call",
             )
             if not handle.deliverer.delivered:
                 if failure is not None:
@@ -691,8 +692,7 @@ class FirePath:
                 self._metrics.inc("nora_proactive_spoke_total", platform=occasion.platform)
                 await self._determined(
                     occasion, ctx, verdict="spoke",
-                    texts=handle.deliverer.sent_texts,
-                    stop_reason=stop_reason,
+                    texts=handle.deliverer.sent_texts, stop_reason=stop_reason,
                 )
             return SENT
         except Exception:
@@ -833,9 +833,7 @@ class FirePath:
         # call.
         if failure is None and not deliverer.delivered and not deliverer.called:
             if proactive and stop_reason not in deliver.BUDGET_STOP_REASONS:
-                self._metrics.inc(
-                    "nora_proactive_silence_total", platform=platform,
-                )
+                self._metrics.inc("nora_proactive_silence_total", platform=platform)
             else:
                 # Distinguish missing send calls from budget exhaustion for required
                 # deliveries.
