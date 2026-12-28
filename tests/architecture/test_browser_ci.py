@@ -42,9 +42,11 @@ def test_the_browser_job_runs_the_named_module_on_pr_heads():
     assert node["with"]["node-version"] == "24.22.1"
     # The web app's check takes the same Chromium, so its library is pinned to the same release.
     web = next(s for s in steps if s.get("name") == "Web app conventions in the browser")
-    assert web["run"].split("\n")[:2] == ["npm ci --prefix portal", "npm run check:browser --prefix portal"]
+    assert web["run"].split("\n")[:2] == [
+        "npm ci --prefix portal", "npm run check:browser --prefix portal"]
     assert "if" not in web
     assert names.index(install["name"]) < names.index(web["name"])
     root = Path(__file__).resolve().parents[2]
-    pinned = json.loads((root / "portal/package.json").read_text())["devDependencies"]["playwright-core"]
+    packages = json.loads((root / "portal/package.json").read_text())["devDependencies"]
+    pinned = packages["playwright-core"]
     assert f"playwright@{pinned} install" in (root / "scripts/ci-chromium.sh").read_text()
