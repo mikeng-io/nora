@@ -2,8 +2,8 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, test } from "vitest";
-import type { Standing } from "../api/panel";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Offer, Standing } from "../api/panel";
 import { answering, at, box, card, gone, main, open, press, sees, standing } from "./inTest";
 
 /** Waits until her accounts were read. Her health is known by then from the mark in the menu, so the page is drawn before they are asked for, and that nothing is being read says not yet that they were. */
@@ -170,6 +170,24 @@ describe("what only somebody can mend", () => {
     expect([ways(page), ways(row(page, "platform.whatsapp"))]).toEqual([[again], [again]]);
     await accounts((await open("health")).client);
     expect(ways(main())).toEqual([again, again]);
+  });
+  test("is there for a phone that Nora offers to link again, on every page, and for none that she does not offer it of", async () => {
+    // As she serves it today: the host holds the phone, and to link it again is all that she offers.
+    const serving = async (offers: Offer[]) => { vi.resetModules(); await answering(({ connections }) => ({ connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "whatsapp" ? { ...c, at_host: true, offers } : c)) }; } })); };
+    const everywhere = async () => {
+      const said: number[] = [];
+      for (const phone of [false, true]) { await everybody({ phone }); said.push(ways(row(page, "platform.whatsapp")).length); await leave(); }
+      await accounts((await open("health")).client);
+      said.push(ways(row(main(), "platform.whatsapp")).length);
+      await open("connections", { item: "whatsapp" });
+      said.push(main().querySelectorAll(".again button").length);
+      await gone();
+      return said;
+    };
+    await serving(["relink"]);
+    expect(await everywhere()).toEqual([1, 1, 1, 1]);
+    await serving([]);
+    expect(await everywhere()).toEqual([0, 0, 0, 0]);
   });
   test("is offered to nobody who could not do it", async () => {
     const client = await everybody({ keys: false }), asked = client.getQueryCache().getAll().filter((x) => x.queryKey.includes("connections") && x.state.status !== "pending");

@@ -6144,7 +6144,8 @@
         "replace",
         "pause",
         "resume",
-        "disconnect"
+        "disconnect",
+        "relink"
        ],
        "type": "string"
       },

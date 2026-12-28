@@ -402,7 +402,7 @@ const HELD = { at_host: true, bound: true, credential: { since: null, by: null }
 const SERVED: Outside[] = [
   { ...plain, id: "telegram", name: "Telegram", asks: ["token"], bound: true, account: "@nora_bot", state: "connected", since: "2026-12-20T08:00:00Z", credential: { since: "2026-12-20T08:00:00Z", by: { id: "person-theo", name: "Theo" } }, offers: ["replace", "pause", "disconnect"], revision: "r1" },
   { ...plain, ...HELD, id: "discord", name: "Discord", asks: ["token"], state: "connected", since: "2026-12-20T08:00:00Z" },
-  { ...plain, ...HELD, id: "whatsapp", name: "WhatsApp", way: "scan", account: "… 5530", state: "needs_you", since: "2026-12-28T05:00:00Z" },
+  { ...plain, ...HELD, id: "whatsapp", name: "WhatsApp", way: "scan", account: "… 5530", state: "needs_you", since: "2026-12-28T05:00:00Z", offers: ["relink"] },
   { ...plain, ...HELD, id: "signal", name: "Signal", way: "scan", state: "connected", since: "2026-12-20T08:00:00Z" },
   { ...plain, id: "instagram", name: "Instagram", way: "host", state: "not_set_up", used: false },
   { ...plain, id: "models.openrouter", kind: "models", name: "openrouter", asks: ["key"], state: "connected", credential: { since: "2026-12-20T08:00:00Z", by: null }, offers: ["replace", "pause", "disconnect"] },
