@@ -13,6 +13,9 @@ from nora.memory.domain.admission_proposals import PassContext
 ActKind = Literal["delivery", "effect", "delegation"]
 Guarantee = Literal["idempotent_effect", "read_back", "unknown"]
 Verdict = Literal["done", "failed", "uncertain"]
+#: The result of a delivery that failed before its destination was asked, so that the same act may
+#: be begun once more.
+NEVER_LEFT = "never_left"
 
 
 @dataclass(frozen=True, slots=True)

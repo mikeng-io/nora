@@ -1,5 +1,5 @@
-"""The `management` operation `relink`: whoever looks after the primary unit has WhatsApp linked
-again with a code that only their own browser can open (docs/design/web/manage.md)."""
+"""The `management` operation `relink`: whoever may manage credentials has WhatsApp linked again
+with a code that only their own browser can open (docs/design/platform/whatsapp.md)."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def relink_operations_route(
     store: SqlRelinks, *, by_management: ByManagement, fresh_proof: FreshProofCheck,
 ) -> OperationRoute:
     """Declare `relink` beside people's kinds on `POST /v1/management/operations`.
-    `by_management` says who looks after the primary unit; nobody else has it."""
+    `by_management` says who may manage credentials; nobody else has it."""
 
     def _answer(
         outcome: OperationOutcome, payload: RelinkItem | None = None,
