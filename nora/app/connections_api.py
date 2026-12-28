@@ -4,17 +4,18 @@ part of one is in any answer."""
 
 from __future__ import annotations
 
+import hashlib
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
 from nora.app.known_services import known_services
 from nora.app.setup_api import PersonNames, SetupReads
-from nora.app.status_api import ByManagement, RecordedHealth, refused_to_manage
+from nora.app.status_api import RecordedHealth, read_of_held
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.api import (
     Caller,
@@ -22,17 +23,14 @@ from nora.domain.api import (
     ContractName,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
-    Scope,
-    ScopeKind,
 )
 from nora.domain.connections import KnownService, Offer, ServiceUse, Standing, Way
 from nora.domain.credentials import MasterKeyError
-from nora.domain.managed import OutcomeStatus
+from nora.domain.managed import Outcome
 from nora.domain.source_health import PartNow
 from nora.infra.credentials import PublicHalf
-from nora.infra.sql.connections import Attempt, ConnectionFacts, SqlConnections
+from nora.infra.sql.connections import NEVER, Attempt, ConnectionFacts, SqlConnections
 from nora.infra.sql.credentials import CredentialDoor
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.people import Reach
@@ -61,12 +59,19 @@ def manages_everything(reach: Reach) -> bool:
                for item in reach.resources)
 
 
-@dataclass(frozen=True)
-class WhoConnects:
-    """Who may manage credentials, and who may also choose a first account."""
+#: What somebody holds of a connection's rights: *manage credentials*, or every management action,
+#: which a first account takes.
+Held = Literal["credentials", "everything"]
+#: Runs a read that is told what the caller holds, None for nothing, and asks again before anything
+#: is released. It is one question, so that nothing changes between two.
+WhoConnects = Callable[
+    [Caller, Callable[[Held | None], Awaitable[Any]]], Awaitable[tuple[Outcome, Any | None]]]
 
-    credentials: ByManagement
-    everything: ByManagement
+
+def held_of(reach: Reach) -> Held | None:
+    if not manages_credentials(reach):
+        return None
+    return "everything" if manages_everything(reach) else "credentials"
 
 
 class CredentialInUse(BaseModel):
@@ -170,7 +175,7 @@ class Connections:
                     service, fact, everything=everything, seals=self.reads.seals),
                 trying=None if (attempt := open_attempt_for(
                     service, fact, person=person, everything=everything)) is None else attempt.id,
-                revision=fact.revision))
+                revision=revision_of(fact)))
         return found
 
 
@@ -225,6 +230,13 @@ def _standing(
     return "unknown", None
 
 
+def revision_of(fact: ConnectionFacts) -> str:
+    """What is told of the last change of one, which is not that operation's own id: it may be of
+    an attempt that is not the reader's."""
+    return fact.revision if fact.revision == NEVER else hashlib.sha256(
+        fact.revision.encode()).hexdigest()[:32]
+
+
 def _is_first(service: KnownService, fact: ConnectionFacts) -> bool:
     """Whether an account given now would be its first, which takes every management action."""
     return service.names_account and fact.account_key is None
@@ -262,30 +274,15 @@ def connections_route(
     """Declare `management` `connections`. Anybody who may not manage credentials is answered as
     if there were none."""
 
-    async def _found(caller: Caller, at: datetime) -> list[OutsideConnection] | None:
-        everything = await refused_to_manage(caller, who.everything) is None
-
-        async def _read(theirs: bool) -> list[OutsideConnection]:
-            return await connections.items(
-                at, person=caller.person_id, everything=everything) if theirs else []
-
-        outcome, items = await who.credentials(caller, _read)
-        return items if outcome.status is OutcomeStatus.COMPLETE else None
-
     async def _list(request: ReadRequest) -> Read[Page[OutsideConnection]]:
-        observed_at, scope = connections.clock(), Scope(kind=ScopeKind.SELF)
-        try:
-            items = await _found(request.caller, observed_at)
-        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
-            log.error("connections unavailable: %s", type(exc).__name__)
-            items = None
-        if items is None:
-            return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at,
-                        source=_SOURCE, scope=scope, failed_sources=(_SOURCE,), complete=False)
-        return Read(
-            outcome=ReadOutcome.OK if items else ReadOutcome.NOTHING_FOUND,
-            payload=Page(items=tuple(items), order="declared") if items else None,
-            observed_at=observed_at, source=_SOURCE, scope=scope)
+        async def _items(held: Held) -> Page[OutsideConnection] | None:
+            items = await connections.items(
+                connections.clock(), person=request.caller.person_id,
+                everything=held == "everything")
+            return Page(items=tuple(items), order="declared") if items else None
+
+        return await read_of_held(request, _SOURCE, _items, by_management=who,
+                                  clock=connections.clock, log=log)
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="connections", stable_name="connections",

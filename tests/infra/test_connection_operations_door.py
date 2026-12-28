@@ -80,7 +80,7 @@ class Nora:
     tried: list[str] = field(default_factory=list)
     fresh: dict[str, bool] = field(default_factory=lambda: {"is": True})
     world: Any = None
-    #: What happens between a read of the changes and its release.
+    #: What happens between a read of the changes, connections or an attempt and its release.
     meanwhile: Callable[[], Awaitable[Any]] = lambda: asyncio.sleep(0)
 
     async def sql(self, statement: str, **values: Any) -> list[Any]:
@@ -197,7 +197,15 @@ async def nora(
     await world.add(*(_allow(person, action, INSTANCE) for person, action in (
         (MANAGER, Action.MANAGE_CREDENTIALS), (EVERYTHING, Action.MANAGE_CREDENTIALS),
         (EVERYTHING, Action.MANAGE_SETTINGS), (SETTER, Action.MANAGE_SETTINGS))))
-    who = who_connects(world.topology, world.authority)
+    of_connections = who_connects(world.topology, world.authority)
+
+    async def who(caller: Any, read: Callable[[Any], Awaitable[Any]]) -> Any:
+        async def _then(held: Any) -> Any:
+            found = await read(held)
+            await made.meanwhile()
+            return found
+        return await of_connections(caller, _then)
+
     of_settings = functools.partial(read_by_management, topology=world.topology,
                                     authority=world.authority, manages=manages_settings)
     of_changes = functools.partial(read_by_management, topology=world.topology,
@@ -254,7 +262,8 @@ async def test_a_key_is_given_tried_put_in_use_and_used(nora: Nora) -> None:
     assert (after["state"], after["offers"], after["account"]) == (
         "connected", ["replace", "pause", "disconnect"], None)
     assert after["credential"]["by"] == {"id": EVERYTHING, "name": "Wsadmin"}
-    assert after["credential"]["since"] and after["revision"] == given["id"]
+    assert after["credential"]["since"]
+    assert after["revision"] not in (before["revision"], given["id"])
 
 
 @pytest.mark.parametrize(("answer", "reason"), [

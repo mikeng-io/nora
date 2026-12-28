@@ -10,8 +10,7 @@ from nora.app.connections_api import (
     Connections,
     WhoConnects,
     connections_route,
-    manages_credentials,
-    manages_everything,
+    held_of,
 )
 from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.prices_api import DoorPrices, prices_route
@@ -46,10 +45,9 @@ from nora.web.v1 import CollectionRoute
 
 
 def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
-    """Who may manage credentials here, and who may choose a first account."""
-    asked = functools.partial(read_by_management, topology=topology, authority=authority)
-    return WhoConnects(credentials=functools.partial(asked, manages=manages_credentials),
-                       everything=functools.partial(asked, manages=manages_everything))
+    """What somebody may do with connections here."""
+    return functools.partial(
+        read_by_management, topology=topology, authority=authority, manages=held_of)
 
 
 def management_routes(

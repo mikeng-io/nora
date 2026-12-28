@@ -60,6 +60,7 @@ async def test_a_first_account_is_told_to_who_may_accept_it_and_only_while_it_wa
         for person in (MANAGER, HELPER):
             assert await read(nora, given["id"], person) is None
             assert await tried(nora, "telegram", person) == (True, None)
+            assert given["id"] not in json.dumps(await nora.shown("telegram", person))
         await nora.main.once()
     accepted = await nora.ask("accept_account", "telegram", person=SECOND, trying=given["id"],
                               account=HERS.name)
@@ -135,3 +136,76 @@ async def test_who_may_manage_none_reads_not_even_their_own(nora: Nora) -> None:
     await nora.world.add(replace(
         _allow(MANAGER, Action.MANAGE_CREDENTIALS, INSTANCE), effect=Effect.DENY))
     assert await read(nora, given["id"], MANAGER) is None
+
+
+async def test_who_was_joined_into_another_person_keeps_their_own_attempt(nora: Nora) -> None:
+    nora.answers[VALUE] = Tried("works", HERS)
+    given = await nora.give("telegram", VALUE)
+    await nora.main.once()
+    await nora.sql("INSERT INTO managed_person (person_id, display_name) "
+                   "VALUES (:id, 'Generated')", id=MANAGER)
+    await nora.sql("INSERT INTO managed_alias (former_person_id, person_id) "
+                   "VALUES (:former, :id)", former=EVERYTHING, id=MANAGER)
+    assert await tried(nora, "telegram", MANAGER) == (True, given["id"])
+    for outcome in ("pending", "rejected"):
+        found = await read(nora, given["id"], MANAGER)
+        assert found is not None and (found["outcome"], found["account"]) == (outcome, HERS.name)
+        await nora.done(await nora.ask("leave_connecting", "telegram", person=MANAGER,
+                                       trying=given["id"]), MANAGER)
+    assert await read(nora, given["id"], HELPER) is None
+
+
+@pytest.mark.parametrize("path", ["connections", "operations"])
+@pytest.mark.parametrize("lost", [Action.DELEGATE, Action.MANAGE_CREDENTIALS])
+async def test_who_loses_one_action_while_it_is_read_is_told_nothing(nora, path, lost) -> None:
+    nora.answers[VALUE] = Tried("works", HERS)
+    given = await nora.give("telegram", VALUE)
+    await nora.main.once()
+    asked = path if path == "connections" else f"{path}/{given['id']}"
+    before = json.dumps(await nora.read(asked, SECOND))
+    assert given["id"] in before
+
+    async def _denied() -> None:
+        await nora.world.add(replace(_allow(SECOND, lost, INSTANCE), effect=Effect.DENY))
+
+    nora.meanwhile = _denied
+    body = await nora.read(asked, SECOND)
+    assert (body["outcome"], body["payload"]) == ("unavailable", None)
+    after = json.dumps(await nora.read(asked, SECOND))
+    assert HERS.name not in after and given["id"] not in after
+
+
+@pytest.mark.parametrize("path", ["connections", "operations"])
+async def test_nothing_is_looked_up_for_who_may_not_or_cannot_be_told(
+    nora, path, monkeypatch,
+) -> None:
+    given = await nora.give("tavily", VALUE)
+    looked: list[str] = []
+    for name in ("attempt_of", "connection_facts"):
+        read = getattr(nora.connections.reads, name)
+
+        def _spied(*of: Any, name: str = name, read: Any = read) -> Any:
+            looked.append(name)
+            return read(*of)
+
+        monkeypatch.setattr(nora.connections.reads, name, _spied)
+    asked = path if path == "connections" else f"{path}/{given['id']}"
+    assert (await nora.read(asked, "bob"))["outcome"] == "nothing_found"
+    monkeypatch.setattr(nora.world.authority, "check_many", _broken)
+    assert (await nora.read(asked, EVERYTHING))["outcome"] == "unavailable"
+    assert looked == []
+    monkeypatch.undo()
+
+
+async def test_the_account_is_told_only_in_the_state_that_waits_for_a_yes(nora: Nora) -> None:
+    given = await nora.give("telegram", VALUE)
+    # A writer that would leave it there while the service is asked once more.
+    await nora.sql("UPDATE managed_operation SET steps = cast(:steps AS jsonb) "
+                   "WHERE operation_id = :id", id=given["id"], steps=json.dumps(
+                       {"now": "trying", "account": {"key": HERS.key, "name": HERS.name}}))
+    found = await read(nora, given["id"], SECOND)
+    assert found is not None and (found["state"], found["account"]) == ("trying", None)
+
+
+async def _broken(*_: Any) -> Any:
+    raise RuntimeError("generated")
