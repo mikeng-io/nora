@@ -1,0 +1,188 @@
+# ruff: noqa: S608 — every table and column name comes from the declarations, never from input
+"""One made-up row in every table of the schema for each of several units, so that a test of what
+belongs to a unit covers a table from the day it is added."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import uuid
+from dataclasses import dataclass
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from nora.domain.computer import computer_unit_scope
+from nora.infra.sql.history import HISTORY_TABLES
+from nora.infra.sql.unit_tables import ERASED, LOOSENED
+
+#: Whose words, wherever a column says who somebody is: the same people are in every unit.
+PERSON = "person-of-all"
+_PEOPLE = {"person_id", "person", "subject_id", "sender_id", "created_by", "requester_person_id"}
+#: Tables whose rows outlive the unit, so that no words in them are its own.
+_SHARED = {"source_health", "model_call", "managed_operation", "config_revision"}
+SHARED_WORDS = "words-of-nobody"
+_AT = "2026-01-02T03:04:05+00:00"
+
+
+def sha(word: str) -> str:
+    return hashlib.sha256(word.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class MadeUnit:
+    """What a made-up unit is called, and all that its rows say. `at` tells rows of it apart."""
+
+    key: str
+    at: int
+
+    @property
+    def chat(self) -> str:
+        return f"chat-{self.key}"
+
+    @property
+    def words(self) -> str:
+        return f"words-of-{self.key}"
+
+    @property
+    def guild(self) -> str:
+        return f"guild-{self.key}"
+
+    @property
+    def picture(self) -> str:
+        return sha(f"picture-{self.key}")
+
+    def marks(self) -> tuple[str, ...]:
+        """No text of any table may have one of these once the unit is erased."""
+        return (f'"{self.key}"', self.chat, self.words, self.guild, self.picture,
+                str(uuid.uuid5(uuid.NAMESPACE_URL, self.key)))
+
+    def value(self, table: str, column: str, kind: str) -> Any:
+        """What stands in one column, by its name first and else by its type."""
+        named = _named(self, table, column)
+        if named is not None:
+            return named
+        if kind in ("text", "varchar", "bpchar"):
+            if column in _PEOPLE:
+                return PERSON
+            if table in _SHARED:
+                return SHARED_WORDS
+            return self.picture if "sha256" in column or column == "blob_key" else self.words
+        if kind == "uuid":
+            return str(uuid.uuid5(uuid.NAMESPACE_URL, self.key))
+        if kind in ("int4", "int8", "int2", "numeric", "float8", "float4"):
+            return self.at
+        if kind in ("_text", "_int4", "_int8", "_uuid"):
+            return [self.value(table, "", kind[1:])]
+        if kind in ("jsonb", "json"):
+            return {} if table in _SHARED else {
+                "words": self.words, "room": f"signal:{self.chat}"}
+        return {"bool": False, "timestamptz": _AT, "date": _AT[:10], "bytea": "\\x00",
+                "chat_platform": "signal", "timestamp": _AT[:19]}.get(kind)
+
+
+def _named(unit: MadeUnit, table: str, column: str) -> Any:
+    if table == "managed_operation" and column in ("snapshot", "detail"):
+        return unit.words if column == "detail" else {
+            "scope": {"kind": "unit", "id": unit.key}, "nickname": unit.words}
+    if table == "bridge_action" and column == "request":
+        return {"room": unit.chat, "text": unit.words}
+    if table == "source_health" and column == "registrations":
+        return {unit.key: "id-of-nobody"}
+    if table == "revision_blob" and column == "content":
+        return f'[[conversations]]\nid = "{unit.chat}"\nunit = "{unit.key}" # {unit.words}'
+    if (table, column) in (("space", "native_id"), ("platform_address", "native_id")):
+        return unit.guild if table == "space" else unit.chat
+    if (table, column) in (("config_revision", "content_sha256"), ("revision_blob", "sha256")):
+        return sha(f"settings-{unit.key}")
+    if (table, column) == ("instagram_summons", "message_id"):
+        return unit.at
+    if (table, column) in (("unit_place", "id"), ("place_operation", "subject")):
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, unit.key))
+    if table == "resource" and column == "kind":
+        return "unit"
+    if table in ("resource", "unit") and column == "key":
+        return unit.key
+    if column in ("room", "origin_room"):
+        return f"signal:{unit.chat}"
+    if table in ("culture", "culture_revision") and column in ("key", "culture_key"):
+        return f"{unit.key}#unit"
+    if column == "operation_id" and not table.startswith("computer"):
+        return f"operation-{unit.at}"
+    if column == "scope" and table.startswith(("computer", "browser")):
+        return computer_unit_scope(unit.key)
+    if column == "work":
+        return unit.key
+    return {
+        "unit": unit.key, "unit_id": unit.key, "unit_key": unit.key, "scope_id": unit.key,
+        "scope_kind": "unit", "resource_kind": "unit", "resource_key": unit.key,
+        "units": [unit.key], "platform": "signal", "source_platform": "signal",
+        "conversation_id": unit.chat, "source_conversation_id": unit.chat, "chat_id": unit.chat,
+        "guild_id": unit.guild, "conversation_type": "group",
+        "media_json": json.dumps([{"sha256": unit.picture}]), "content_sha256": unit.picture,
+        "original_sha256": unit.picture,
+    }.get(column)
+
+
+async def _columns(conn: AsyncConnection) -> dict[str, list[tuple[str, str, str]]]:
+    found: dict[str, list[tuple[str, str, str]]] = {}
+    for table, column, kind, spelled in await conn.execute(sa.text(
+            "SELECT c.relname, a.attname, t.typname, format_type(a.atttypid, a.atttypmod) "
+            "FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
+            "JOIN pg_type t ON t.oid = a.atttypid WHERE c.relkind = 'r' "
+            "AND c.relnamespace = 'public'::regnamespace AND a.attnum > 0 "
+            "AND NOT a.attisdropped AND a.attgenerated = '' ORDER BY c.relname, a.attnum")):
+        found.setdefault(table, []).append((column, kind, spelled))
+    return found
+
+
+def _numbers(spelled: str) -> str:
+    return json.dumps([0.5] * int(spelled.partition("(")[2].rstrip(")")))
+
+
+async def _insert(
+    conn: AsyncConnection, table: str, columns: list[tuple[str, str, str]], row: dict[str, Any],
+) -> None:
+    given = {name: row[name] for name, _, _ in columns if row.get(name) is not None}
+    names = ", ".join(f'"{name}"' for name in given)
+    await conn.execute(sa.text(
+        f"INSERT INTO {table} ({names}) OVERRIDING SYSTEM VALUE SELECT {names} "
+        f"FROM jsonb_populate_record(NULL::{table}, CAST(:row AS jsonb))"),
+        {"row": json.dumps(given)})
+
+
+async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
+    """Write the rows. The checks of single columns are dropped first: the words are made up."""
+    async with engine.begin() as conn:
+        checks = (await conn.execute(sa.text(
+            "SELECT conrelid::regclass::text, conname FROM pg_constraint WHERE contype = 'c' "
+            "AND conrelid <> 0 AND connamespace = 'public'::regnamespace"))).all()
+        for table, name in checks:
+            await conn.execute(sa.text(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"'))
+        # No trigger may add rows of its own, and a row may stand before the one it points at.
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        columns = await _columns(conn)
+        for table, has in columns.items():
+            if table in ("alembic_version", "row_history", "unit_erasure"):
+                continue
+            await conn.execute(sa.text(f"DELETE FROM {table}"))
+            each = table in {*ERASED, *LOOSENED, "config_revision"}
+            for whose in units if each else [MadeUnit("nobody", 90)]:
+                await _insert(conn, table, has, {
+                    name: _numbers(spelled) if kind in ("vector", "halfvec")
+                    else whose.value(table, name, kind) for name, kind, spelled in has})
+        for table in HISTORY_TABLES:
+            for op, until in (("insert", "now()"), ("update", "NULL")):
+                await conn.execute(sa.text(
+                    "INSERT INTO row_history (table_name, row_key, op, image, recorded_at, "
+                    f"superseded_at) SELECT '{table}', jsonb_build_object('at', t.ctid::text), "
+                    f"'{op}', to_jsonb(t), now(), {until} FROM {table} t"))
+
+
+async def everything(engine: AsyncEngine) -> dict[str, list[str]]:
+    """Every row of every table as text, in one order."""
+    async with engine.connect() as conn:
+        tables = list(await _columns(conn))
+        return {table: sorted(await conn.scalars(sa.text(
+            f"SELECT to_jsonb(t)::text FROM {table} t"))) for table in tables}

@@ -1,6 +1,6 @@
 """Store blobs by content. Check all references before deletion because an audit record can
-still need bytes no media row names. Only a story frame's bytes are ever deleted, and only when
-no other row names them; every other blob is kept.
+still need bytes no media row names. Bytes go when they are due, as a story frame's are, or with
+the unit whose rows alone name them; every other blob is kept.
 """
 
 from nora.infra.blobs.filesystem import FilesystemBlobStore

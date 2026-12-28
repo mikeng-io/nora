@@ -4,6 +4,8 @@ receipt. Keep Lua semantics aligned across JavaScript and Go bridges."""
 from __future__ import annotations
 
 import json
+from collections.abc import AsyncIterator, Collection
+from typing import Any
 
 import redis.asyncio as aioredis
 
@@ -31,6 +33,8 @@ return {id, ARGV[2]}
 DEDUPE_PREFIX = "nq:dedupe:"
 SRC_PREFIX = "nq:src:"
 CONSUMER_GROUP = "nora-v1"
+#: One stream for each platform and account.
+STREAM_PREFIX = "nq:in:"
 
 
 def dedupe_key(event_id: str) -> str:
@@ -78,3 +82,39 @@ async def ensure_group(client: aioredis.Redis, stream: str, group: str = CONSUME
     except aioredis.ResponseError as exc:
         if "BUSYGROUP" not in str(exc):
             raise
+
+
+async def _entries_of(client: aioredis.Redis, rooms: Collection[str]) -> AsyncIterator[
+        tuple[str, list[Any]]]:
+    """The entries of these rooms (`platform:conversation`) in every stream, page by page."""
+    async for name in client.scan_iter(f"{STREAM_PREFIX}*"):
+        stream = name.decode() if isinstance(name, bytes) else name
+        after = "-"
+        while page := await client.xrange(stream, min=after, count=500):
+            found = []
+            for entry_id, fields in page:
+                try:
+                    said = json.loads((fields or {}).get(b"e") or (fields or {}).get("e") or "")
+                    room = f"{said['platform']}:{said['conversation_id']}"
+                except (ValueError, KeyError, TypeError):
+                    continue  # it is set aside unread, and names no room
+                if room in rooms:
+                    found.append(entry_id)
+            yield stream, found
+            last = page[-1][0]
+            after = f"({last.decode() if isinstance(last, bytes) else last}"
+
+
+async def held_of_rooms(client: aioredis.Redis, rooms: Collection[str]) -> int:
+    """How many entries of these rooms the streams hold, taken or not."""
+    return sum([len(found) async for _, found in _entries_of(client, frozenset(rooms))])
+
+
+async def forget_rooms(client: aioredis.Redis, rooms: Collection[str]) -> int:
+    """Delete them. That each arrived stays known by its id alone, so that a bridge which sends its
+    journal again brings none of them back."""
+    gone = 0
+    async for stream, found in _entries_of(client, frozenset(rooms)):
+        if found:
+            gone += int(await client.xdel(stream, *found))
+    return gone

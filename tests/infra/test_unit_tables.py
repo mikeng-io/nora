@@ -1,0 +1,112 @@
+"""Each table says what of a unit it keeps, so that erasing one can forget none."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+import sqlalchemy as sa
+
+from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.history import HISTORY_TABLES
+from nora.infra.sql.unit_erasure import Erasing, SqlUnitErasure
+from nora.infra.sql.unit_tables import BY_HASH, ERASED, LOOSENED, NOTHING, STAYS, WHOLE
+
+pytestmark = pytest.mark.asyncio
+
+#: A column called so says whose a row is, or in which room it was written.
+_TELLING = {
+    "unit", "units", "unit_id", "unit_key", "conversation_id", "chat_id", "origin_room", "room",
+    "rooms", "scope_id", "guild_id", "lineage", "space_key", "room_key", "scope",
+}
+#: Refusals that no unit's rows meet.
+_NEVER_A_UNITS = {"credential_event", "managed_operation"}
+
+
+@pytest.fixture
+async def rows(clean_pg_url: str):
+    engine = create_sql_engine(clean_pg_url)
+
+    async def read(query: str) -> list[tuple]:
+        async with engine.connect() as conn:
+            return [tuple(row) for row in await conn.execute(sa.text(query))]
+
+    read.engine = engine  # type: ignore[attr-defined]
+    yield read
+    await engine.dispose()
+
+
+async def _columns(rows) -> dict[str, set[str]]:
+    found: dict[str, set[str]] = {}
+    for table, column in await rows(
+            "SELECT c.relname, a.attname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid "
+            "WHERE c.relkind IN ('r', 'p') AND c.relnamespace = 'public'::regnamespace "
+            "AND a.attnum > 0 AND NOT a.attisdropped"):
+        found.setdefault(table, set()).add(column)
+    return found
+
+
+async def test_every_table_of_the_schema_is_declared_once(rows) -> None:
+    groups = {"erased or loosened": {*ERASED, *LOOSENED}, "by hash": set(BY_HASH),
+              "stays": set(STAYS), "nothing": set(NOTHING)}
+    tables = set(await _columns(rows))
+    declared = set().union(*groups.values())
+    assert not tables - declared, "say in unit_tables what of a unit these keep"
+    assert not declared - tables, "declared, but no such table"
+    twice = [t for t in tables if sum(t in group for group in groups.values()) > 1]
+    assert not twice
+
+
+async def test_a_table_that_says_whose_its_rows_are_is_erased(rows) -> None:
+    columns = await _columns(rows)
+    assert not {table for table in NOTHING if columns[table] & _TELLING}
+    assert not {table for table, has in columns.items()
+                if has & {"unit", "unit_id", "unit_key"} and table not in {*ERASED, *LOOSENED}
+                and table not in {"unit_erasure", "row_history"}}
+
+
+async def test_what_points_at_a_row_goes_before_it(rows) -> None:
+    order = list(ERASED)
+    keys = await rows(
+        "SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint "
+        "WHERE contype = 'f' AND connamespace = 'public'::regnamespace")
+    late = {(child, parent) for child, parent in keys
+            if parent in ERASED and child in ERASED and child != parent
+            and order.index(child) > order.index(parent)}
+    assert not late
+    # A row that stays may point at none that goes.
+    assert not {(child, parent) for child, parent in keys
+                if parent in ERASED and child not in ERASED}
+    assert {child for child, parent in keys if child == parent and child in ERASED} == WHOLE
+
+
+async def test_a_row_is_known_through_another_only_while_that_one_is_there() -> None:
+    order = list(ERASED)
+    for table, held in ERASED.items():
+        read = {parent for _, parent, _ in held.through} | (
+            {"memory_node"} if "memory_node" in held.own else set())
+        for parent in read:
+            assert order.index(table) < order.index(parent), (table, parent)
+
+
+async def test_every_deletion_that_is_refused_is_one_an_erasing_may_do(rows) -> None:
+    refusing = {table for table, body in await rows(
+        "SELECT t.tgrelid::regclass::text, p.prosrc FROM pg_trigger t "
+        "JOIN pg_proc p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal "
+        "AND (t.tgtype & 8) = 8 AND (t.tgtype & 2) = 2 AND p.prosrc LIKE '%RAISE EXCEPTION%' "
+        "AND p.prosrc NOT LIKE '%nora_erasing(%'")}
+    assert refusing <= _NEVER_A_UNITS
+
+
+async def test_every_condition_finds_rows_and_their_versions(rows) -> None:
+    erasing = Erasing("one", ("one",), ("signal:g",), ("g",), ("s",))
+    assert await SqlUnitErasure(rows.engine).count(erasing) == {}
+
+
+async def test_no_condition_reads_a_column_that_is_not_there(rows) -> None:
+    # Of a version a missing column is only empty, so Postgres itself would say nothing.
+    columns = await _columns(rows)
+    for table in {*ERASED, *LOOSENED} & set(HISTORY_TABLES):
+        for held in filter(None, (ERASED.get(table), table in LOOSENED and LOOSENED[table].where)):
+            read = set(re.findall(r"\b[tj]\.(\w+)", held.own)) | {own for own, _, _ in held.through}
+            assert read <= columns[table], table

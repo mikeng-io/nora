@@ -372,6 +372,7 @@ NOT_RESTORED: dict[str, str] = {
     "portal_open": "which portals are looked at now; a row lapses within seconds",
     "face_operation": "written with the two above, so a restore keeps what it keeps of them",
     "face_weighed": "which posts were compared; one that a restore brings back is compared again",
+    "unit_erasure": "an erasing under way; a restore never goes on with one",
 
 }
 

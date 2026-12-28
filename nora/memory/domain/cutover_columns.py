@@ -228,5 +228,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("tool_call_log", "tool_input"): _NATIVE_LOG,
     ("tool_call_log", "tool_result"): _NATIVE_LOG,
     ("tool_call_log", "act_id"): "FK to nora_act.id (act primary key), not registry.id",
+    **{("unit_erasure", column): "what names a unit being erased, never a graph id"
+       for column in ("names", "rooms", "chats", "guilds", "hashes")},
     ("watch_result", "content_hash"): "SHA-256 digest of watched page content",
 })

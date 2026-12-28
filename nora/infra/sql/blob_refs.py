@@ -299,11 +299,11 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
 
 async def held_elsewhere(
     conn: AsyncConnection, shas: Iterable[str], *,
-    letting_go: Iterable[tuple[str, str]] = (),
+    letting_go: Iterable[tuple[str, str]] = (), made_from: bool = True,
 ) -> set[str]:
-    """The keys among `shas` that some row still names, other than the social
-    items `letting_go` (`(network, item_id)` pairs) whose bytes the caller is
-    deleting. A key absent from the answer is named by nothing else."""
+    """The keys among `shas` that some row still names, other than the social items `letting_go`
+    (`(network, item_id)`) whose bytes the caller deletes. Without `made_from`, what only
+    describes the bytes counts for nobody."""
     wanted = sorted(set(shas))
     if not wanted:
         return set()
@@ -333,7 +333,6 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(MESSAGES.c.media_json.contains(k), sa.and_(
             MESSAGES.c.platform == PORTAL,
             MESSAGES.c.raw_json.contains('"sha256": "' + k + '"')))),
-        sa.exists().where(STICKER_INDEX.c.sha256 == k),
         sa.exists().where(sa.or_(
             text(ev.c.request).contains(k), text(ev.c.result).contains(k),
             text(ev.c.output_ref).contains(k),
@@ -344,12 +343,15 @@ async def held_elsewhere(
         sa.exists().where(sa.or_(MUSIC_SOUNDS.c.blob_key == k, MUSIC_SOUNDS.c.sha256 == k)),
         sa.exists().where(sa.or_(FILE_UPLOADS.c.sha256 == k, FILE_UPLOADS.c.read_sha256 == k),
                           FILE_UPLOADS.c.begun_at > sa.func.clock_timestamp() - KEPT),
-        sa.exists().where(SMALL_COPY.c.small_sha256 == k, SMALL_COPY.c.state == "kept"),
         sa.exists().where(k == sa.any_(DOCUMENT_REVISION.c.media)),
-        sa.exists().where(
-            MEDIA_OBJECTS.c.sha256 == k, MEDIA_OBJECTS.c.source != SOCIAL_MEDIA_SOURCE,
-        ),
         others,
+        *((
+            sa.exists().where(STICKER_INDEX.c.sha256 == k),
+            sa.exists().where(SMALL_COPY.c.small_sha256 == k, SMALL_COPY.c.state == "kept"),
+            sa.exists().where(
+                MEDIA_OBJECTS.c.sha256 == k, MEDIA_OBJECTS.c.source != SOCIAL_MEDIA_SOURCE,
+            ),
+        ) if made_from else ()),
     )
     rows = await conn.execute(sa.select(k).select_from(keys).where(held))
     return set(rows.scalars())
