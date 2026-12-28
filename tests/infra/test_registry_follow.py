@@ -319,7 +319,7 @@ def test_no_module_takes_the_rows_for_an_answer():
         "app/registry_cli.py", "app/composition_runtime.py",  # the import, and what follows
         "infra/sql/schema_registry.py", "domain/registry_rows.py",  # what the tables and rows are
         # These only list tables by name: for their history, a copy, and an eval's clock.
-        "infra/sql/history.py", "memory/domain/cutover_rules.py", "memory/domain/registration.py",
+        "infra/sql/history.py", "memory/domain/registration.py",
         "subject/trial_time_gate.py",
     }
 

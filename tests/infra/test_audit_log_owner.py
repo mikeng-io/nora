@@ -4,7 +4,7 @@ made and owned by a login that is no superuser, and each process writes by a log
 from __future__ import annotations
 
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 import sqlalchemy as sa
@@ -22,6 +22,7 @@ from scripts.instance import prepare
 from scripts.instance.postgres import Postgres, checked_with, new_password, owner
 from scripts.instance.record import Installation
 from tests.conftest import PG_IMAGE
+from tests.infra.old_tables import up_to_the_drop
 from tests.infra.test_agents_apart import COMPOSE, _agent, _databases, _until
 from tests.infra.test_audit_log import NORA, OURS, ROWS, SAYS, Logged, a_pass, use_tool
 
@@ -69,24 +70,29 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
                            f"{container.get_exposed_port(5432)}")
 
 
-def _added(server: Server) -> tuple[str, str, dict[str, str]]:
+def added(
+    server: Server, name: str = "ora", *, migrate: Callable[[str], None] = run_migrations,
+) -> tuple[str, str, dict[str, str]]:
     """As `nora instance add` makes one: the owner migrates, and its processes' logins follow."""
-    agent = _agent(server.home, "ora")
+    agent = _agent(server.home, name)
     passwords = _databases(server.home, agent)
-    run_migrations(server.at(agent.database, owner(agent), passwords[owner(agent)]))
-    return agent.database, owner(agent), make_process_logins(server.at(agent.database))
+    migrate(server.at(agent.database, owner(agent), passwords[owner(agent)]))
+    return (agent.database, passwords[owner(agent)],
+            make_process_logins(server.at(agent.database)))
 
 
-def _prepared(server: Server, *, upgraded: bool) -> tuple[str, str, dict[str, str]]:
-    """The first agent as `prepare` leaves it; `upgraded`: before a release brings the log."""
+def prepared(server: Server, *, at: str | None = None) -> tuple[str, str, dict[str, str]]:
+    """The first agent as `prepare` leaves it; `at`: before a release brings what came since."""
     database, password = "nora", new_password()
-    if upgraded:
+    if at is not None:
         server.postgres.run("DROP DATABASE nora WITH (FORCE)")
         server.postgres.run("CREATE DATABASE nora")
-    run_migrations(server.at(database))
+        up_to_the_drop(server.at(database))
+    else:
+        run_migrations(server.at(database))
     logins = make_process_logins(server.at(database), renew=True)
-    if upgraded:
-        command.downgrade(alembic_config(server.at(database)), BEFORE)
+    if at is not None:
+        command.downgrade(alembic_config(server.at(database)), at)
     server.postgres.run(f"""
         SELECT 'CREATE ROLE nora_owner' WHERE to_regrole('nora_owner') IS NULL \\gexec
         ALTER ROLE nora_owner LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS
@@ -99,15 +105,17 @@ def _prepared(server: Server, *, upgraded: bool) -> tuple[str, str, dict[str, st
         ALTER DEFAULT PRIVILEGES FOR ROLE nora_owner IN SCHEMA public
             GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nora_process;
     """, database=database)
-    run_migrations(server.at(database, "nora_owner", password))
-    return database, "nora_owner", logins
+    return database, password, logins
 
 
 @pytest.mark.parametrize("host", ["added agent", "prepared after it", "prepared before it"])
 async def test_the_log_works_where_its_owner_is_no_superuser(server, clean_pg_url, host):
-    database, owned_by, logins = (
-        _added(server) if host == "added agent"
-        else _prepared(server, upgraded=host == "prepared before it"))
+    if host == "added agent":
+        owned_by, (database, _, logins) = "nora_ora_owner", added(server)
+    else:
+        owned_by, (database, password, logins) = "nora_owner", prepared(
+            server, at=BEFORE if host == "prepared before it" else None)
+        run_migrations(server.at(database, owned_by, password))
     superuser, usual = create_sql_engine(server.at(database)), create_sql_engine(clean_pg_url)
     engines = {process: create_sql_engine(address) for process, address in logins.items()}
     everything = Logged(superuser)
