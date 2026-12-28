@@ -1,8 +1,9 @@
 ---
 class: design
-subject: "status, the place that says whether every part of Nora works, what a fault means for people, and since when"
+subject: "Health, the place that says whether every part of Nora works, what a fault means for people, and since when"
 owns:
-  - status place: "the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down or cannot be checked"
+  - health place: "the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down, needs somebody or cannot be checked"
+  - way to stand: "one of the six words, each with its mark, that every page of the portal has for how something is now: works, slow, needs you, down, off, not checked"
   - interruption: "a recorded stretch of time in which a part of Nora was slow or down"
 area: web
 links:
@@ -13,7 +14,7 @@ links:
   - {to: docs/design/api/contracts.md, rel: uses}
 ---
 
-# Status
+# Health
 
 When Nora stays silent, the people around her cannot tell whether she chose to or could not
 hear them. They find that out here, without knowing what she is built of.
@@ -26,7 +27,7 @@ it](#who-sees-what).
 
 One sentence: that every part on the page works, or what does not, the worst first, and then it leads
 to the row of that part and opens it. Where the worst is one part alone, what that means for people
-stands right below. While nobody checks whether her model answers, it says that too, for it decides
+stands right below, with [the way to mend it](#one-answer-everywhere) for whoever can. While nobody checks whether her model answers, it says that too, for it decides
 whether she can. Then every part, in the groups people think in and not in the ones she is deployed in:
 
 | group | parts |
@@ -78,10 +79,12 @@ So a part shows them only what is about Nora and about no person.
 | **works** | it was checked and answered as it should | its thread runs whole to her |
 | **slow** | it answers, and late or only in part | its thread hangs slack |
 | **down** | it was checked and did not do its work | its thread is cut |
-| **not to be checked** | nobody can say, for its last sign of life is too old | a dotted thread |
+| **needs you** | it is down until somebody lets her in again: its account was signed out, or its key turned away | its thread is cut |
+| **not checked** | nobody can say, for its last sign of life is too old | a dotted thread |
 
 Where the page is too narrow for the threads to run to her, each part keeps the end of its own, drawn
-the same way.
+the same way. On a phone there are none: the parts are [rows that open](control-panel.md#on-a-phone), first what does not
+work, each with why, and then the rest. How each stands is said below its name there, where nothing lies over it.
 
 - **It shows what Nora recorded**: every change of state, and in between a sign of life whatever the
   state is, so silence means that nobody recorded. The page asks nothing of a bridge itself, so
@@ -110,6 +113,25 @@ the same way.
   that one is named; where it is not, the page says what the fault means and guesses no reason.
 - **The page cannot tell of an outage of its own way to her.** When she does not answer, that is
   what it says, over what it last knew and how old that is.
+
+## One answer everywhere
+
+How she is, is told on this page, on the first page of the [control panel](control-panel.md#pages), beside her connections and in the
+menu. Whoever goes from one to the other finds the same.
+
+- **How anything stands is one of six words**, each with its mark: works, slow, needs you, down, off, not checked. What more there is to
+  say, such as that it is connecting or that somebody paused it, stands beside the word and never in its place.
+- **One fault has one word and one reason**, wherever it is told. Of a part that a
+  [connection](../system/connections.md#how-one-stands) tells of as well, both say the same.
+- **Whichever knows more is believed.** That an account is slow is known here alone. That it is being tried just now, so that what was
+  recorded is of before that, or that its key is missing or paused, is known to the connection, and this page follows it for whoever may
+  see her connections.
+- **There is one count of what works**: of all parts that whoever asks is told of. No page leaves out those that it tells of elsewhere,
+  or it would come to another number.
+- **Red is only what somebody has to look at**: what is down, and what needs somebody.
+- **What only somebody can mend has the way there beside it**, called by what is done: connect again, give a new key. It is offered to
+  whoever may change her accounts, and not where that is done at the host.
+- **To whoever is not told why, it is down.** Nothing is asked of somebody who can do nothing about it.
 
 ## Connected is not answering
 
@@ -213,7 +235,7 @@ Nothing can be restarted or switched here. That is the operator's, on the host.
   write to a person, or to pair a phone again.
 - **For everyone, and not only for whoever may manage.** Anybody may be waiting for an answer, and
   it is most of the people around her who cannot ask somebody else.
-- **One page that shows less, not two.** The words, the order and the threads are the same, so what one
+- **One page that shows less, not two.** It has one name and looks the same in the portal and in the control panel. The words, the order and the threads are the same, so what one
   person tells another about it is true of both.
 - **Threads that run to her**, because the question is not whether a service is up but whether it
   reaches her. One look shows which one is cut.
