@@ -7,6 +7,7 @@ server is joined on the first request; a test on `FakeRecordStore` pays nothing 
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 import time
 import urllib.error
@@ -554,6 +555,17 @@ def eval_host_lock_is_this_test_s(
         monkeypatch.delenv(name, raising=False)
     with after_import((SANDBOX_LOCK,), isolate_lock):
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A run that ends by a failure can leave its environment open. Whoever retires it, a later
+    test or the garbage collector, writes this test's variables back in the middle of another.
+    So it is retired here, before `monkeypatch` puts the variables back."""
+    yield
+    left = getattr(socket.socket.connect, "_nora_eval_environment", None)
+    if left is not None and left._released():
+        left._unwind_guard()
 
 
 @pytest.fixture(scope="session", autouse=True)
