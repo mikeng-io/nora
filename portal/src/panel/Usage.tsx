@@ -15,7 +15,7 @@ import { Choice, counted, Head, Is, jobName, money, part, tokensOf, told } from 
 import { NotYet } from "./NotYet";
 import { WentTo } from "./Overview";
 import { Prices } from "./Price";
-import { against, amountOf, incomplete, monthsTo, spent } from "./used";
+import { against, amountOf, incomplete, monthsTo, muchMissing, spent } from "./used";
 import { useView } from "./view";
 import { p, pn } from "./words";
 
@@ -55,8 +55,9 @@ export function UsagePage() {
           {apart}
           <Prices />
         </>;
+        const lacking = sum.cost.length > 0 && sum.unpriced + sum.untold > 0;
         const sums = <>
-          <Sum name="cost" title={cost} of={amount(sum)} lacks={sum.cost.length > 0 && sum.unpriced + sum.untold > 0} says={[sum.unpriced + sum.untold > 0 && p("use.notWhole")]} />
+          <Sum name="cost" title={cost} of={amount(sum)} lacks={lacking} says={[lacking && p("use.notWhole")]} />
           <Sum name="tokens" title={p("use.tokens")} of={told(tokensOf(sum))} lacks={sum.untold > 0 && sum.untold < sum.calls} says={[!!sum.input && sum.cached !== null && p("use.cachedShare", { share: part(sum.cached, sum.input) }), sum.untold > 0 && pn("use.untold", sum.untold), p("use.token")]} />
           <Sum name="calls" title={p("use.calls")} of={counted(sum.calls)} wrong={sum.failed > 0 && <Is mood="soft" mark={TriangleAlert}>{pn("use.failed", sum.failed)}</Is>} says={[sum.failed > 0 && pn("use.failed", sum.failed)]} />
         </>;
@@ -77,18 +78,22 @@ export function UsagePage() {
   );
 }
 
-/** The month in words: what it cost, how that stands to the month before, and what most of it went to. What can't be said of it is left out. */
+/** The month in words: what it cost, how that stands to the month before, and what most of it went to. What can't be said of it is left out, and of a cost that nobody knows nothing is said. */
 function Said({ month, each }: { month: string; each: UsageItem[] }) {
   const today = dateOfDay(calendarDay(nowMs())), running = today.startsWith(month), prior = monthsTo(dayOfDate(`${month}-01`) - 1, 1)[0]!;
   const before = useQuery(panel.usage(prior, "day")), jobs = useQuery(panel.usage(month, "job"));
   if (!before.isFetched || !jobs.isFetched) return null;
   const sum = spent(each), one = amountOf(sum), name = monthAlone().format(inMonth(month));
-  if (!sum.cost.length) return <p className="cp-said">{p("use.said.unknown", { month: name })}</p>;
+  if (!sum.cost.length) return null;
+  const when = running ? "soFar" : "whole", cost = sum.cost.map((c) => money(c.amount, c.currency)).join(" + ");
+  // Where much is left out, what is there is only the least that was spent, and no part of it is told.
+  if (muchMissing(sum)) return <p className="cp-said">{p(`use.said.${when}AtLeast`, { month: name, cost })}</p>;
   const by = before.error ? null : against(each, inGroups(before.data?.payload?.items ?? []), running ? Number(today.slice(8)) : null);
-  const how = by === null ? "" : Math.abs(by) < 0.1 ? "Same" : by > 0 ? "More" : "Less";
-  const first = p(`use.said.${running ? "soFar" : "whole"}${how}`, { month: name, cost: sum.cost.map((c) => money(c.amount, c.currency)).join(" + "), ...(by !== null && { before: monthAlone().format(inMonth(prior)), share: part(Math.abs(by), 1) }) });
+  const how = by === null ? null : Math.abs(by) < 0.1 ? "Same" : by > 0 ? "More" : "Less", beside: Record<string, string> = by === null ? {} : { before: monthAlone().format(inMonth(prior)), share: part(Math.abs(by), 1) };
+  // While a month runs its sum has today in it and the comparison does not, so each is said by itself.
+  const said = [p(running || !how ? `use.said.${when}` : `use.said.whole${how}`, { month: name, cost, ...beside }), running && how && p(`use.said.until${how}`, beside)];
   const took = one?.amount && !jobs.error ? inGroups(jobs.data?.payload?.items ?? []).flatMap((i) => { const of = amountOf(spent([i])); return of?.currency === one.currency ? [{ job: i.value!, amount: of.amount }] : []; }).sort((a, b) => b.amount - a.amount) : [];
-  return <p className="cp-said">{sentences([first, took.length > 1 && p("use.said.job", { job: jobName(took[0]!.job), share: part(took[0]!.amount, one!.amount) })])}</p>;
+  return <p className="cp-said">{sentences([...said, took.length > 1 && p("use.said.job", { job: jobName(took[0]!.job), share: part(took[0]!.amount, one!.amount) })])}</p>;
 }
 
 /** Which model took how much of the tokens. It is read once it is to be seen, and so is the month split. */
@@ -115,7 +120,7 @@ const Took = ({ label, name, cost, rows, newest = false, alone = false }: { labe
     <DataTable label={label} alone={alone} rows={rows} columns={columns(name, cost, newest)} id={(r) => r.id}
       says={(r) => incomplete(r.spent) && <span className="small">{p("bar.lacks")}</span>}
       short={(r) => ({ says: parts([pn("did.calls", r.spent.calls, { count: counted(r.spent.calls) }), incomplete(r.spent) && p("bar.lacks")]), value: amount(r.spent) })} />
-    {rows.some((r) => r.spent.unpriced + r.spent.untold > 0) && <p className="cp-price small soft">{p("use.notWhole")}</p>}
+    {rows.some((r) => incomplete(r.spent)) && <p className="cp-price small soft">{p("use.notWhole")}</p>}
   </>
 );
 

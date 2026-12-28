@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowLeft, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
@@ -19,8 +19,8 @@ import { Head, Is, rate } from "./parts";
 import { useCameFrom } from "./view";
 import { p } from "./words";
 
-/** Where one model's price is. `among`: all that are listed, so that two never come to one address. */
-export const addressOfPrice = (model: string, among?: string[]) => `/panel/prices/${priceName(model, among)}`;
+/** Where one model's price is. */
+export const addressOfPrice = (model: string) => `/panel/prices/${priceName(model)}`;
 const PARTS = ["input", "cached", "output"] as const;
 const costs = (of: Rates) => PARTS.map((part) => rate(of[part], of.currency));
 const free = (of: Rates) => PARTS.every((part) => Number(of[part]) === 0);
@@ -42,8 +42,7 @@ export function Prices() {
   return (
     <Box size={12} title={p("price.title")} note={p("price.per")}>
       <Shown read={read} what={p("read.prices")} high={180} none={p("price.none")}>{({ items }) => {
-        const all = items.map((x) => x.id);
-        return <DataTable alone label={p("price.title")} columns={columns} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id))} id={(of) => of.id} to={(of) => addressOfPrice(of.id, all)} short={(of) => ({ says: of.price && inShort(of.price), value: <Source of={of} /> })} />;
+        return <DataTable alone label={p("price.title")} columns={columns} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id))} id={(of) => of.id} to={(of) => addressOfPrice(of.id)} short={(of) => ({ says: of.price && inShort(of.price), value: <Source of={of} /> })} />;
       }}</Shown>
       <p className="cp-price small soft">{p("use.priceNote")}</p>
     </Box>
@@ -54,7 +53,10 @@ export function Prices() {
 const Back = () => <Link to={"/panel/usage" as never} search={useCameFrom("/panel/usage") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.usage")}</Link>;
 /** One model's price at its own address: what holds, what its maker lists, and what is to hold instead. */
 export function PricePage({ model }: { model: string }) {
-  const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], all = items.map((x) => x.id), one = items.find((x) => priceName(x.id, all) === model) ?? items.find((x) => priceName(x.set_as) === model);
+  const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => priceName(x.id) === model);
+  // The log knows a price by the name that it stands under, which may be no model of the list: that leads on to one that has it, and what is saved there goes to the name that is shown.
+  const under = one ? undefined : items.find((x) => priceName(x.set_as) === model);
+  if (under) return <Navigate to={addressOfPrice(under.id) as never} replace />;
   if (!one) return <><Back /><Head title={p("price.title")} /><Held read={read} what={p("read.prices")} many={3}>{() => <p className="soft">{p("price.unknown")}</p>}</Held></>;
   const { listed, price, own, set_as: as } = one, now = kindOf(one), asOf = Date.parse(read.data!.when);
   return (

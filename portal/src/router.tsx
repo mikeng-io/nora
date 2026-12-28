@@ -231,7 +231,7 @@ const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntr
 const panel = createRoute({ ...ofPanel, ...viewed, path: "/panel", component: () => <PanelPage page="overview" /> });
 // A price has an address of its own, and is a page of Usage.
 const PageOfPanel = ({ page, item }: { page: string; item?: string }) => { const at = page === "prices" ? "usage" : page; return <PanelPage key={at} page={PAGES.find((p) => p === at && p !== "overview")} item={item} />; };
-const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", component: () => <PageOfPanel {...panelPage.useParams()} /> });
+const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", /* The prices stand on Usage, and have no page of their own. */ beforeLoad: ({ params }) => { if (params.page === "prices") throw redirect({ to: "/panel/$page", params: { page: "usage" }, search: true, replace: true } as never); }, component: () => <PageOfPanel {...panelPage.useParams()} /> });
 /** One thing of a page, such as a connection or something she did. */
 const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", /* Where a price was before, by the model's own name. */ beforeLoad: ({ params }) => { if (params.page === "usage") throw redirect({ to: "/panel/$page/$item", params: { page: "prices", item: priceName(params.item!) }, search: true, replace: true } as never); }, component: () => <PageOfPanel {...panelItem.useParams()} /> });
 const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });

@@ -4,9 +4,11 @@ export const PAGES = ["overview", "people", "rooms", "connections", "behaviour",
 export const VIEWS = ["over", "kind", "group", "outcome", "day", "by", "find", "who", "sort", "platform", "month", "split", "show", "days", "page"] as const;
 export type PageName = (typeof PAGES)[number];
 
-const plain = (model: string) => model.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-/** What a model's price is called in its address. Its own name may hold a stroke, a dot or capitals, and an address none of them. Where two of `among` come to the same, the later has a number. */
-export function priceName(model: string, among: string[] = []): string {
-  const name = plain(model) || "model", same = among.filter((x) => plain(x) === plain(model)).sort((a, b) => Number(b === name) - Number(a === name) || (a < b ? -1 : 1)), at = same.indexOf(model);
-  return at > 0 ? `${name}--${at + 1}` : name;
+/** A short sum of a whole name (FNV-1a), to tell apart names that read alike. */
+const sum = (text: string) => new TextEncoder().encode(text).reduce((all, byte) => Math.imul(all ^ byte, 16777619) >>> 0, 2166136261).toString(16).padStart(8, "0");
+/** What a model's price is called in its address, by its own name and nothing else. A name that is plain there stands as it is. Any other, with a stroke or a capital in it, keeps what reads of it and has a sum of the whole name behind a `~`, which no plain name holds: so no two names come to one address. */
+export function priceName(model: string): string {
+  // Of dots alone it would be a step in the address and no name.
+  if (/^[a-z0-9._-]+$/.test(model) && !/^\.+$/.test(model)) return model;
+  return `${model.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "")}~${sum(model)}`;
 }

@@ -95,11 +95,11 @@ test("a month that was used in private rooms alone tells their sum, and one with
 
 test("the page begins with what the month cost, against the month before by the same day, and what most of it went to", async () => {
   await open("usage", { until: ".cp-said" });
-  expect(said()).toMatch(/^December so far cost US\$\d+\.\d\d, about as much as November by this day\. Reflecting took \d+% of it\.$/);
+  expect(said()).toMatch(/^December so far cost US\$\d+\.\d\d\. Until yesterday it was about as much as November by then\. Reflecting took \d+% of it\.$/);
   // It stands above the figures that it is made of.
   expect(main().querySelector(".cp-said")!.compareDocumentPosition(main().querySelector(".cp-figures")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await choose("Month", "November 2026");
-  await sees(() => expect(said()).toMatch(/^November cost US\$\d+\.\d\d, about as much as October\. Reflecting took \d+% of it\.$/));
+  await sees(() => expect(said()).toMatch(/^November cost US\$\d+\.\d\d, about as much a day as October\. Reflecting took \d+% of it\.$/));
 });
 
 test("a month is held against the one before only where that one was recorded", async () => {
@@ -116,6 +116,32 @@ test("how one month stands to the one before is told of days that both have, and
   expect(against([day(1, "5")], before, null)).toBeCloseTo(-0.5);
   // Recorded only from the third day on, a tenth of the calls without a price, two currencies, and no full day yet.
   expect([against([day(1, "1")], [day(3, "8")], null), against([day(1, "1", { calls_without_price: 10 })], before, null), against([day(1, "1", { costs: [{ currency: "EUR", amount: "1", list_price: true }] })], before, null), against([day(1, "1")], before, 1)]).toEqual([null, null, null, null]);
+});
+
+test("of two whole months it is what a day cost that is compared, and no day is held against one that the earlier month never had", async () => {
+  const { against } = await import("./used");
+  const day = (date: string, amount: string) => ({ id: date, value: date, calls: 100, failed_calls: 0, input_tokens: 1, cached_tokens: 0, output_tokens: 1, calls_without_tokens: 0, calls_without_price: 0, costs: [{ currency: "USD", amount, list_price: true }] }) as never;
+  // March took as much a day as February, and by the raw sum a ninth more.
+  expect(against([day("2027-03-01", "31")], [day("2027-02-01", "28")], null)).toBeCloseTo(0);
+  const march = [day("2027-03-01", "28")], february = [day("2027-02-01", "28")];
+  expect([against(march, february, 29), against(march, february, 30), against(march, february, 31)]).toEqual([0, null, null]);
+});
+
+/** The sample with a part of every row's calls left out of the cost. */
+const unpriced = (share: number) => answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_tokens: 0, calls_without_price: Math.ceil(i.calls * share), costs: share < 1 ? [{ currency: "USD", amount: "0.2", list_price: false }] : [] })) }; } }));
+
+test("where a tenth of the calls or more are left out, the cost is said as the least and no part of it is told", async () => {
+  await unpriced(0.2);
+  await open("usage", { until: ".cp-said" });
+  expect(said()).toMatch(/^December so far cost at least US\$\d+\.\d\d\.$/);
+  await choose("Month", "November 2026");
+  await sees(() => expect(said()).toMatch(/^November cost at least US\$\d+\.\d\d\.$/));
+});
+
+test("where nobody knows any of the cost, nothing is said of it and no part of it is said to be missing", async () => {
+  await unpriced(1);
+  await open("usage", { until: ".dt" });
+  expect([said(), main().textContent!.includes("Some of it is missing"), main().textContent!.includes("Incomplete")]).toEqual([undefined, false, false]);
 });
 
 test("what a sum leaves out is said by one word, once in its row, and why is said once", async () => {

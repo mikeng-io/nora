@@ -228,7 +228,7 @@ test("all that was set stands beside it with from when it counts, and what count
 test("a change of a price leads to its page by the name that it was set under", async () => {
   await setAtHost();
   await open("usage", { item: "talker-large-1209" });
-  expect(main().querySelector("h1")!.textContent).toBe("talker-large");
+  expect(main().querySelector("[data-sent]")?.getAttribute("data-sent")).toBe("/panel/prices/talker-large");
 });
 
 test("a change of a price says from what to what, and for which calls", async () => {
@@ -325,20 +325,37 @@ test("a later price is taken back also of a model that has no price now, and it 
   expect(sent).toEqual([expect.objectContaining({ kind: "unset_price", subject: "looker-1", revision: "before" })]);
 });
 
-test("the address of a price needs no escaping, whatever a model is called, and no two share one", async () => {
-  const { addressOfPrice } = await import("./Price");
-  const all = ["openrouter/deepseek/DeepSeek-V4.1-Flash", "maker/model:free", "anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4.5", "claude-sonnet-4-5", "@cf/meta/llama_3", "模型"];
-  const addresses = all.map((model) => addressOfPrice(model, all));
-  for (const address of addresses) expect(address).toMatch(/^\/panel\/prices\/[a-z0-9-]+$/);
-  expect(new Set(addresses).size).toBe(all.length);
-  expect([addressOfPrice("maker/Model-4.1:free"), addressOfPrice("claude-sonnet-4-5", all), addressOfPrice("claude-sonnet-4.5", all)]).toEqual(["/panel/prices/maker-model-4-1-free", "/panel/prices/claude-sonnet-4-5", "/panel/prices/claude-sonnet-4-5--2"]);
+test("the address of a price is worked out from the model's name alone, and no two names share one", async () => {
+  const { priceName } = await import("./names");
+  for (const plain of ["talker-large", "claude-sonnet-4.5", "claude-sonnet-4-5", "llama_3"]) expect(priceName(plain)).toBe(plain);
+  const others = ["openrouter/deepseek/DeepSeek-V4.1-Flash", "maker/model:free", "maker/model-free", "Maker/model:free", "@cf/meta/llama_3", "模型", "机型", ".", ".."];
+  for (const name of others) expect(priceName(name)).toMatch(/^[a-z0-9._-]*~[0-9a-f]{8}$/);
+  expect(priceName("maker/Model-4.1:free")).toMatch(/^maker-model-4\.1-free~[0-9a-f]{8}$/);
+  // Also not by a plain name that reads like another one's address.
+  const all = [...others, "maker-model-free", priceName("maker/model-free").replace("~", "-")];
+  expect(new Set(all.map(priceName)).size).toBe(all.length);
 });
 
-test("a model with a stroke in its name has its price at that address, and each of two that read alike has its own", async () => {
-  await answering(({ prices }) => ({ prices: () => { const all = prices(), one = all.items.find((x) => x.id === "talker-large")!; return { ...all, items: [...all.items, ...["maker/Talker.2", "maker-talker-2"].map((id) => ({ ...one, id, set_as: id }))] }; } }));
-  await open("usage", { item: "maker-talker-2" });
-  expect(main().querySelector("h1")!.textContent).toBe("maker-talker-2");
+/** The sample with more models beside its own, each a copy of one that has a list price. */
+const andAlso = (...more: [id: string, setAs: string][]) => answering(({ prices }) => ({ prices: () => { const all = prices(), one = all.items.find((x) => x.id === "talker-large")!; return { ...all, items: [...all.items, ...more.map(([id, set_as]) => ({ ...one, id, set_as, revision: `${id}/0` }))] }; } }));
+const heading = () => main().querySelector("h1")!.textContent;
+
+test("a page opens a model only at its own address, never the nearest one, and what is saved there goes to the name shown", async () => {
+  await andAlso(["maker/Talker.2", "maker/Talker.2"], ["maker-talker.2", "maker-talker.2"]);
+  const { priceName } = await import("./names");
+  await open("usage", { item: "maker-talker.2" });
+  expect(heading()).toBe("maker-talker.2");
+  for (const near of ["maker-talker-2", "maker-talker.2~00000000", "Maker-Talker.2"]) {
+    await gone();
+    await open("usage", { item: near });
+    expect([near, heading(), main().textContent!.includes("none has a price here")]).toEqual([near, "What each model costs", true]);
+  }
   await gone();
-  await open("usage", { item: "maker-talker-2--2" });
-  expect(main().querySelector("h1")!.textContent).toBe("maker/Talker.2");
+  await open("usage", { item: priceName("maker/Talker.2") });
+  expect(heading()).toBe("maker/Talker.2");
+  await proven();
+  const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
+  await press(radio("Nothing, for a flat plan"));
+  await save();
+  await sees(() => expect(post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: object }).body)).toEqual([expect.objectContaining({ kind: "set_price", subject: "maker/Talker.2" })]));
 });

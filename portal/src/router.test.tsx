@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "./api/cache";
 import { talk } from "./conversation/state";
+import { priceName } from "./panel/names";
 import { router } from "./router";
 import { onceDone } from "./testWait";
 
@@ -47,7 +48,7 @@ test("an address of the portal before this one leads on, and one that never was 
 
 test("a price has an address under its own collection, is a page of Usage, and where it stood before leads on", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  for (const [to, now] of [["/panel/usage/talker-large", "/panel/prices/talker-large"], ["/panel/usage/maker%2FModel-4.1", "/panel/prices/maker-model-4-1"], ["/panel/prices/talker-large", "/panel/prices/talker-large"]]) {
+  for (const [to, now] of [["/panel/usage/talker-large", "/panel/prices/talker-large"], ["/panel/usage/maker%2FModel-4.1", `/panel/prices/${priceName("maker/Model-4.1")}`], ["/panel/prices", "/panel/usage"], ["/panel/prices/talker-large", "/panel/prices/talker-large"]] as const) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([location.pathname, box.querySelector(".cp-menu [aria-current]")?.textContent]).toEqual([now, "Usage"])), SLOW);
   }
