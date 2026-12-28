@@ -101,7 +101,7 @@ async def test_a_message_stopped_before_it_was_asked_for_leaves_no_row_open(stor
 
 
 @SAYS
-async def test_a_stop_stays_a_stop_where_its_row_cannot_be_closed(store, doctrine, says):
+async def test_a_stop_stays_a_stop_where_its_row_cannot_be_closed(store, doctrine, says, caplog):
     acts = _Acts(hangs=True)
     deliverer, _ = _bound(store, doctrine, acts, alive=True)
     closing = AsyncMock(side_effect=OSError("the store is away"))
@@ -113,6 +113,7 @@ async def test_a_stop_stays_a_stop_where_its_row_cannot_be_closed(store, doctrin
     with pytest.raises(asyncio.CancelledError):
         await running
     closing.assert_awaited_once()
+    assert "a message that never left stays open" in caplog.text
 
 
 @SAYS

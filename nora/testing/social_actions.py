@@ -153,7 +153,7 @@ class InMemoryActStore:
         act_id = act.identity.id
         if act_id in self.acts:
             rows = self.outcomes[act_id]
-            if not rows or rows[-1].result != NEVER_LEFT:
+            if not rows or rows[-1] != Outcome("failed", NEVER_LEFT):
                 return False
             rows.append(Outcome("uncertain"))
             return True

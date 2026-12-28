@@ -85,20 +85,21 @@ async def test_an_uncertain_outcome_settles_once_and_a_settled_one_is_final(
 ) -> None:
     act = _act()
     await store.reserve(act)
-    for outcome, stands in (
-        (Outcome("uncertain", {"detail": "timeout"}), "uncertain"),
-        (Outcome("uncertain", {"detail": "later"}), "uncertain"),
-        (Outcome("done", {"reconciled": True}), "done"),
-        (Outcome("failed", {"late": True}), "done"),
+    for outcome, added, stands in (
+        (Outcome("uncertain", {"detail": "timeout"}), True, "uncertain"),
+        (Outcome("uncertain", {"detail": "later"}), False, "uncertain"),
+        (Outcome("done", {"reconciled": True}), True, "done"),
+        (Outcome("failed", {"late": True}), False, "done"),
     ):
-        await store.observe(act, outcome)
+        assert await store.observe(act, outcome) is added
         latest = await store.latest(act)
         assert latest is not None and latest.verdict == stands
     assert latest.result == {"reconciled": True}
 
 
 @pytest.mark.parametrize("outcome", [
-    Outcome("done"), Outcome("failed"), Outcome("failed", {"reason": "cancelled"}), None])
+    Outcome("done"), Outcome("failed"), Outcome("failed", {"reason": "cancelled"}), None,
+    Outcome("done", NEVER_LEFT), Outcome("uncertain", NEVER_LEFT)])
 async def test_only_an_act_that_never_left_is_begun_again(store: ActStore, outcome: Any) -> None:
     await store.reserve(_act())
     if outcome is not None:

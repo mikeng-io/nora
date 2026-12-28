@@ -167,8 +167,7 @@ class SqlActStore:
                     return False
                 raise LookupError(act.identity.id)
             if again:
-                last = await self.latest(act, on=conn)
-                if last is None or last.result != NEVER_LEFT:
+                if await self.latest(act, on=conn) != Outcome("failed", NEVER_LEFT):
                     return False
             else:
                 latest = (await conn.execute(
