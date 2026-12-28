@@ -273,13 +273,14 @@ const pageOf = ({ pathname, search }: { pathname: string; search: { version?: nu
 /** Where on it a page was left, in px. */
 export const placeOf = (page: { pathname: string; search: object }) => left.get(pageOf(page)) ?? 0;
 history.scrollRestoration = "manual";
-let turned = false;
+let turned = false, leafed = false;
 router.history.subscribe(({ action }) => { turned = action.type === "PUSH"; });
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
   left.set(pageOf(fromLocation), scrollY);
-  // Turned to by its button a page of a table is read from its top, and by the browser's way back from where it was left.
-  if (turned && fromLocation.pathname === toLocation.pathname && (fromLocation.search as { page?: number }).page !== (toLocation.search as { page?: number }).page) left.delete(pageOf(toLocation));
+  // Turned to by its button a page of a table is read from the top of that table, and by the browser's way back from where it was left.
+  leafed = turned && fromLocation.pathname === toLocation.pathname && (fromLocation.search as { page?: number }).page !== (toLocation.search as { page?: number }).page;
+  if (leafed) left.delete(pageOf(toLocation));
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
   if (fromLocation.pathname !== "/pictures" || toLocation.pathname !== "/pictures") return;
   // Whoever narrows the wall under their eyes stays where they are; a name on an opened picture leads to the top of another wall.
@@ -294,7 +295,8 @@ router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
   const own = !went && document.activeElement !== document.body;
   went = false;
   if (!fromLocation) return putBack();
-  scrollTo(0, placeOf(toLocation));
+  const table = leafed ? document.querySelector("[data-in-address]") : null;
+  if (table) table.scrollIntoView({ block: "start" }); else scrollTo(0, placeOf(toLocation));
   // Where it was left before the app was loaded anew, only the browser's step still knows.
   if (!left.has(pageOf(toLocation))) putBack();
   if (toLocation.pathname !== fromLocation.pathname && !own) arrive();
