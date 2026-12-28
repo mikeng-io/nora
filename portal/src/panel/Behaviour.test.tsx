@@ -151,16 +151,16 @@ test("a provider without a key is told as one before it is chosen, with the way 
   await proven();
   await choose("Model provider", "anthropic no key yet");
   const asks = () => row("Model provider").querySelector(".cp-ask");
-  expect([asks()!.textContent, asks()!.querySelector("a")!.getAttribute("href")]).toEqual([expect.stringContaining("She has no key for anthropic yet. Once this counts she gets no answer there."), "/panel/connections/models.anthropic"]);
+  expect([asks()!.textContent, asks()!.querySelector("a")!.getAttribute("href")]).toEqual([expect.stringContaining("She has no key for anthropic yet. Once this counts she gets no answer there."), "/panel/connections/anthropic"]);
   await save("Model provider");
   await sees(() => expect(holds("Model provider")).toContain("Saved"));
   await gone();
   // What that made of it is told wherever it needs somebody.
   await open("connections");
-  expect([...main().querySelectorAll(".cp-way")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["anthropic", "Needs you"]]);
+  expect([...main().querySelectorAll("tbody tr")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["Anthropic", "Needs you"]]);
   await gone();
   await open("overview", { until: ".cp-needs" });
-  expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toContain("anthropic has no key.");
+  expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toContain("Anthropic has no key.");
 });
 
 test("whoever may not see her keys is told that this is not theirs to know, and not that there is one", async () => {

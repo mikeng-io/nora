@@ -143,7 +143,7 @@ test("after a start in a quiet house nothing is said to be wrong, and nothing to
   await standing({ "models.openrouter": "unknown" }, { parts: { model: ["unknown", "not_asked"] } });
   await open("overview");
   expect([how(), needs()]).toEqual([[FRESH, "soft"], []]);
-  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("openrouter"))!;
+  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("OpenRouter"))!;
   expect([way.querySelector(".st")!.textContent, way.querySelector(".st")!.className]).toEqual(["Not checked", "st soft"]);
   expect(health()).toContain("Her AI modelNot checked");
 });
@@ -183,13 +183,13 @@ test("a key of her model's provider that is turned away is why she can't answer,
   await standing({ "models.openrouter": "needs_you" }, { parts: { model: ["unavailable", "refused"] } });
   await open("overview");
   expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, main().querySelector(".cp-needs a")!.getAttribute("href")]).toEqual([
-    ["Nora can't answer anybody right now.", "bad"], ["openrouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/models.openrouter",
+    ["Nora can't answer anybody right now.", "bad"], ["OpenRouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/openrouter",
   ]);
   expect(health()).toContain("Her AI modelNeeds you");
 });
 
 test("a model without a key, or whose key is paused, is one row that leads to where that is mended", async () => {
-  const rows = () => [...main().querySelectorAll(".cp-needs a")].map((a) => [a.querySelector("b")!.textContent, a.querySelector(".small")!.textContent, a.getAttribute("href")]), CANT = "Whatever she hears, she can't answer.", at = "/panel/connections/models.openrouter", stand = () => [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("openrouter"))!.querySelector(".st")!.textContent;
+  const rows = () => [...main().querySelectorAll(".cp-needs a")].map((a) => [a.querySelector("b")!.textContent, a.querySelector(".small")!.textContent, a.getAttribute("href")]), CANT = "Whatever she hears, she can't answer.", at = "/panel/connections/openrouter", stand = () => [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("OpenRouter"))!.querySelector(".st")!.textContent;
   const as = async (state: string) => {
     await standing({ whatsapp: "connected", "models.openrouter": state, "models.anthropic": "not_set_up" }, { parts: { model: "unavailable" } });
     await answering(({ connections, steps }) => ({
@@ -199,11 +199,11 @@ test("a model without a key, or whose key is paused, is one row that leads to wh
     await open("overview");
   };
   await as("not_set_up");
-  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter has no key.", CANT, at]]]);
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["OpenRouter has no key.", CANT, at]]]);
   expect([stand(), health()[0]]).toEqual(["Needs you", "Her AI modelNeeds you"]);
   await gone();
   await as("paused");
-  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["OpenRouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
   expect([stand(), health()[0]]).toEqual(["Needs you, paused", "Her AI modelNeeds you"]);
 });
 

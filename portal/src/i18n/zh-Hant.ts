@@ -1739,7 +1739,7 @@ export const hant: Catalogue = {
   "manage.nora.feature.gallery.note": "一頁來自帖文和聊天室的相片，所有人都有。各人只會看到自己可以看的。",
   "manage.nora.feature.on": "{when}開啟",
   "manage.nora.feature.off": "{when}關閉",
-  "manage.link.go": "重新連結",
+  "manage.link.go": "重新連接",
   "manage.link.anew": "再試一次",
   "manage.link.stop": "停止",
   "manage.link.picture": "用 WhatsApp 掃描的 QR code",
