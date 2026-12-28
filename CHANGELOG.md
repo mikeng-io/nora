@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.0.62](https://github.com/mikeng-io/nora/compare/v8.0.61...v8.0.62) (2026-12-28)
+
+
+### Bug Fixes
+
+* **identity:** a list that names no platform opens no room by its id ([297252e](https://github.com/mikeng-io/nora/commit/297252ef46a29b269ac8a0ea8ed2c5e356a751f8))
+* **identity:** a member list goes on while one on it is nobody ([0652a8d](https://github.com/mikeng-io/nora/commit/0652a8d1e7cae8fb98667cb3843eec810522332d))
+* **identity:** keep room lists moving past suspended members ([10f4bc6](https://github.com/mikeng-io/nora/commit/10f4bc6e8e0b63b16c1cf71571bd779c6d967b50))
+* **identity:** take nothing from a suspended person still on a list ([8192fe5](https://github.com/mikeng-io/nora/commit/8192fe59a9f1abc15b9b9300ff40a6935080114a))
+* **identity:** the newest list of a collection stands for its earlier ones ([deb255b](https://github.com/mikeng-io/nora/commit/deb255b719c367abc78504223812b1dfb3adc2c6))
+* **portal:** carry the open phone chat sheet across an update reload and guard playing voice notes ([30242a9](https://github.com/mikeng-io/nora/commit/30242a952c4f0614e26092231bdf47da3a1a7eae))
+* **portal:** take a newer version on the first return and with an idle phone chat sheet ([e8a302c](https://github.com/mikeng-io/nora/commit/e8a302c3cf96e4bd4bbdc7953232c68e43a73961))
+
+## [8.0.61](https://github.com/mikeng-io/nora/compare/v8.0.60...v8.0.61) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bridges:** say in the log why an act is in doubt ([c622320](https://github.com/mikeng-io/nora/commit/c622320b5674fb4604d4f001cb5014dae8784632))
+* **engagement:** close her mark before the turn ends ([1a56323](https://github.com/mikeng-io/nora/commit/1a563232b459d69288465c9c7093ff668f251d71))
+* **portal:** draw the panel's charts again only for new numbers ([d2cc9fe](https://github.com/mikeng-io/nora/commit/d2cc9fe6e91cccfee542758ae845d68c62dd8733))
+
 ## [8.0.60](https://github.com/mikeng-io/nora/compare/v8.0.59...v8.0.60) (2026-12-28)
 
 

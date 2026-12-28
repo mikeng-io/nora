@@ -58,7 +58,7 @@ function Keepers({ top, rooms }: { top: Place; rooms: boolean }) {
       <h2>{p("instance.keepers")}</h2>
       <Held read={read} what={t("read.keepers")} many={2}>{() => (
         <ul className="cp-acts">
-          {who.map(({ person, holds }) => <li key={person.id}><span className="cp-who"><Avatar person={person} /><span><b>{names([person])}</b><span className="small soft">{of(holds)}</span></span></span><Link to={"/panel/people" as never} search={{ who: person.id } as never} hash="instance" className="cp-go">{p("instance.change")}<span className="sr">{` ${names([person])}`}</span><ArrowRight className="i" aria-hidden="true" /></Link></li>)}
+          {who.map(({ person, holds }) => <li key={person.id}><span className="cp-who"><Avatar person={person} /><span><b>{names([person])}</b><span className="small soft">{of(holds)}</span></span></span><Link to={`/panel/people/${encodeURIComponent(person.id)}` as never} hash="instance" className="cp-go">{p("instance.change")}<span className="sr">{` ${names([person])}`}</span><ArrowRight className="i" aria-hidden="true" /></Link></li>)}
           <li><div><b>{p("instance.give")}</b><span className="small soft">{p("instance.giveNote")}</span></div><Link to={"/panel/people" as never} className="cp-go">{p("page.people")}<ArrowRight className="i" aria-hidden="true" /></Link></li>
         </ul>
       )}</Held>

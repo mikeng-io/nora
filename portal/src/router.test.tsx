@@ -105,6 +105,24 @@ test("the control panel has a menu of its own, opens with the conversation close
   await vi.waitFor(() => onceDone(() => expect(rail()).toContain("Threads")), SLOW);
 }, 60_000);
 
+test("at a desk a person opens on the board at their own address, which stands as it is, and the old one leads there", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const go = (to: string) => act(async () => void (await router.navigate({ to: to as never })));
+  const soul = (name: string) => [...box.querySelectorAll(".soul")].find((r) => r.querySelector("b")?.textContent === name)!;
+  const opened = () => [...box.querySelectorAll(".soul [aria-expanded=true]")].map((b) => b.closest(".soul")!.querySelector("b")!.textContent);
+  await go("/panel/people");
+  await vi.waitFor(() => onceDone(() => expect(soul("Ada")).toBeDefined()), SLOW);
+  const board = box.querySelector("table")!;
+  await act(async () => soul("Ada").querySelector("button")!.click());
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, opened()]).toEqual(["/panel/people/person-ada", ["Ada"]])), SLOW);
+  // The same board, not one drawn anew: what was scrolled to and folded open stays.
+  expect(box.querySelector("table")).toBe(board);
+  await act(async () => soul("Ada").querySelector("button")!.click());
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, opened()]).toEqual(["/panel/people", []])), SLOW);
+  await go("/panel/people?who=person-theo");
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, opened()]).toEqual(["/panel/people/person-theo", ["Theo"]])), SLOW);
+}, 60_000);
+
 test("what a page does not take from its address never reaches it", async () => {
   for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/you?view=x", "view"]] as const) {
     const matches = router.matchRoutes(router.parseLocation({ href: to, pathname: to.split("?")[0]!, search: `?${to.split("?")[1]}`, hash: "", state: {} as never }));

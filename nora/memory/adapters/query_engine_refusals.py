@@ -56,7 +56,9 @@ def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
     origin = image.get("origin_room")
     entries = tuple(Lineage.from_json(image.get("lineage"), origin=origin).entries())
     kinds = {entry.kind for entry in entries}
-    if audience.target.unknown_members or (PLAY in kinds and scope.unsettled):
+    refs = tuple(ref for ref in (origin, *(entry.origin for entry in entries)) if ref)
+    if audience.target.unknown_members or (PLAY in kinds and scope.unsettled) or (
+            _rests_on_unnamed(audience, refs, kinds)):
         return True
     if not scope.whole_unit and (
         live is None or not live.available or live.degraded or live.unnamed > 0
@@ -65,8 +67,20 @@ def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
         return True
     return any(
         ref not in scope.room_keys and _unsettled(ref, scope.unsettled)
-        for ref in (origin, *(entry.origin for entry in entries)) if ref
+        for ref in refs
     )
+
+
+def _rests_on_unnamed(audience: _Audience, refs: tuple[str, ...], kinds: set[str]) -> bool:
+    """Whether a room with somebody unknown on its list could change the answer."""
+    # Such a room is the one that is read, one the row is from, or one whose people are counted.
+    unnamed = [room for room in audience.target.rooms if room.unnamed]
+    if audience.scope.whole_unit:
+        return bool(unnamed) and PLAY in kinds
+    here = audience.target.room
+    return (here is not None and here.unnamed) or any(
+        not (refs or audience.scope.unit_present) or any(room.is_room(ref) for ref in refs)
+        for room in unnamed)
 
 
 def _unsettled(ref: str, unsettled: frozenset[str]) -> bool:

@@ -7,6 +7,7 @@ server is joined on the first request; a test on `FakeRecordStore` pays nothing 
 from __future__ import annotations
 
 import asyncio
+import socket
 import threading
 import time
 import urllib.error
@@ -26,6 +27,8 @@ from testcontainers.redis import RedisContainer
 
 from scripts.ci_images import image_for_ci
 from scripts.ci_shards import NAMED_TEST_FILES
+from tests import hang_guard
+from tests.infra import postgres_servers
 from tests.infra.postgres_servers import PgAdmin, PgServers, copy_database
 from tests.isolation_hooks import (
     OBTAIN,
@@ -48,6 +51,16 @@ def _span_export_threads() -> set[threading.Thread]:
             if thread.name == "OtelBatchSpanRecordProcessor"}
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Name the run's PostgreSQL servers; each starts when a test first needs it."""
+    config.pluginmanager.register(hang_guard)
+    config.stash[_PG_SERVERS] = postgres_servers.this_run = PgServers(image_for_ci(PG_IMAGE))
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    config.stash[_PG_SERVERS].close()
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item: pytest.Item) -> None:
     item.stash[_SPAN_EXPORT_THREADS] = _span_export_threads()
@@ -64,8 +77,8 @@ def pytest_runtest_teardown(item: pytest.Item) -> Iterator[None]:
         if leaked := _span_export_threads() - before:
             threads = ", ".join(sorted(thread.name for thread in leaked))
             faults.append(f"OpenTelemetry span export thread still alive after teardown: {threads}")
-        servers = item.config.stash.get(_PG_SERVERS, None)
-        if servers is not None and servers.guard is not None:
+        servers = item.config.stash[_PG_SERVERS]
+        if servers.guard is not None:
             # The refusal raised too, but the code under test may have handled it.
             faults += servers.guard.take()
         if faults:
@@ -254,13 +267,8 @@ def exported_spans(monkeypatch) -> Iterator[Any]:
 
 
 @pytest.fixture(scope="session")
-def _pg_servers(pytestconfig: pytest.Config) -> Iterator[PgServers]:
-    servers = PgServers(image_for_ci(PG_IMAGE))
-    pytestconfig.stash[_PG_SERVERS] = servers
-    try:
-        yield servers
-    finally:
-        servers.close()
+def _pg_servers(pytestconfig: pytest.Config) -> PgServers:
+    return pytestconfig.stash[_PG_SERVERS]
 
 
 # The server fixtures are per module because the choice of server is; the servers and
@@ -340,15 +348,7 @@ def rustfs_client(rustfs_container: DockerContainer) -> Any:
 
 @pytest.fixture(scope="module")
 def pg_admin(_pg_container: Any, _pg_servers: PgServers) -> PgAdmin:
-    return PgAdmin(
-        host=_pg_container.get_container_host_ip(),
-        port=int(_pg_container.get_exposed_port(5432)),
-        user=_pg_container.username,
-        password=_pg_container.password,
-        maintenance_db=_pg_container.dbname,
-        container_id=_pg_container.get_wrapped_container().id,
-        run=_pg_servers.run,
-    )
+    return _pg_servers.admin(_pg_container)
 
 
 @pytest.fixture(scope="module")
@@ -557,6 +557,17 @@ def eval_host_lock_is_this_test_s(
         monkeypatch.delenv(name, raising=False)
     with after_import((SANDBOX_LOCK,), isolate_lock):
         yield
+
+
+@pytest.fixture(autouse=True)
+def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A run that ends by a failure can leave its environment open. The next test to open one
+    retires it, and writes this test's variables back in the middle of its own. So it is retired
+    here, before `monkeypatch` puts the variables back."""
+    yield
+    left = getattr(socket.socket.connect, "_nora_eval_environment", None)
+    if left is not None and left._released():
+        left._unwind_guard()
 
 
 @pytest.fixture(scope="session", autouse=True)

@@ -152,14 +152,17 @@ class AdmissionIdentity:
         target = await self._lineage.read_room(platform=platform, conversation_id=room_id)
         if target.room is None or target.room.unit != unit:
             return None
-        people = target.room.persons
+        people, unnamed = target.room.persons, 0
+        if target.room.unnamed:
+            people, unnamed = target.room.in_room, 1
         if destination.is_dm:
             holder = await self._access.direct_holder(platform, room_id)
             if holder is None:
                 return None
-            people = frozenset({holder})
+            people, unnamed = frozenset({holder}), 0
             target = replace(target, room=replace(target.room, persons=people, present=people))
-        return target.with_live(LiveRoom(people) if people is not None else None)
+        return target.with_live(
+            LiveRoom(people, unnamed) if people is not None else None)
 
     async def circles_around(self, unit: str, room: str) -> dict[str, frozenset[str]]:
         """The location circles that hold everyone of a room, each with every id of its people:

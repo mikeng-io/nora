@@ -93,7 +93,7 @@ async def _nobody_knows(_action: Any) -> ActionReply:
 
 @pytest.mark.parametrize("cut", [False, True], ids=["the bridge says so", "cut off"])
 async def test_a_send_in_doubt_over_the_contract_is_repeated_by_neither_code_nor_recovery(
-    cut: bool, monkeypatch: pytest.MonkeyPatch,
+    cut: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The whole turn: she ends with her answer in words, so code sends it for her."""
     monkeypatch.setattr(client, "_AWAY_SECONDS", 0.0)
@@ -117,6 +117,8 @@ async def test_a_send_in_doubt_over_the_contract_is_repeated_by_neither_code_nor
     assert _made(metrics, "in_doubt") == 1 and trace.outcome != "recovered"
     assert metrics.get("nora_recovered_replies_total") == 0
     assert row.delivery_status is DeliveryStatus.UNCERTAIN
+    # Whoever looks for the reason finds which call broke off, and how.
+    assert cut is any("its record is asked: POST: " in said for said in caplog.messages)
 
 
 async def test_an_act_that_the_bridge_did_not_attempt_is_asked_again(

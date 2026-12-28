@@ -22,6 +22,7 @@ from nora.domain.lineage import (
     UNRESOLVED,
     Lineage,
     LineageEntry,
+    LineageSnapshot,
     RenderRoom,
     RoomFacts,
     message,
@@ -38,6 +39,8 @@ from nora.memory.domain.retrieval import (
     RetrievalScope,
     RetrievalUnavailableError,
 )
+
+_NOTHING_ASKED = LineageSnapshot({}, {}, (), {})
 
 
 class RetrievalAccess:
@@ -108,8 +111,8 @@ class RetrievalAccess:
 
     async def _unit_audiences(
         self, rooms: Iterable[RoomFacts], dm_rooms: frozenset[str], target: RenderRoom,
-    ) -> tuple[frozenset[str], frozenset[str], bool]:
-        """The unit's shared rooms: who may be told of play, who shares documents, any unknown."""
+    ) -> tuple[frozenset[str], frozenset[str], LineageSnapshot]:
+        """The unit's shared rooms: who may be told of play, who shares documents, and the read."""
         shared = tuple(r for r in rooms if room_key(r.platform, r.primary_id) not in dm_rooms)
         if self.access.is_file_backend:
             people = {
@@ -122,17 +125,17 @@ class RetrievalAccess:
             }
             return frozenset(
                 people | {alias for p in people for alias in self.access.former_ids_for(p)}
-            ), self._document_rooms(shared), False
+            ), self._document_rooms(shared), _NOTHING_ASKED
         if not shared:
-            return frozenset(), frozenset(), False
+            return frozenset(), frozenset(), _NOTHING_ASKED
         scopes = tuple(
             Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in shared
         )
         snapshot = await self.access.lineage_snapshot(scopes)
         people = {
             person
-            for members in snapshot.present.values()
-            if len(members) > 1
+            for room, members in snapshot.present.items()
+            if snapshot.members[room] is not None and len(members) > 1
             for person in members
         }
         return frozenset(
@@ -140,7 +143,7 @@ class RetrievalAccess:
             | {former for former, canonical in snapshot.aliases.items() if canonical in people}
         ), self._document_rooms(
             replace(r, persons=snapshot.members[scope.id])
-            for r, scope in zip(shared, scopes, strict=True)), snapshot.unknown
+            for r, scope in zip(shared, scopes, strict=True)), snapshot
 
     def _audience(self, target: RenderRoom, concerns: frozenset[str]) -> frozenset[str]:
         people = concerns
@@ -183,9 +186,11 @@ class RetrievalAccess:
                 # This view has no human audience.
                 facts = RoomFacts("", frozenset(), unit, frozenset())
                 target = RenderRoom(facts, rooms=rooms, mode="on")
-                play_audience, documents, unknown = await self._unit_audiences(
+                play_audience, documents, snapshot = await self._unit_audiences(
                     rooms, dm_rooms, target)
-                target = replace(target, unknown_members=unknown)
+                target = replace(target, unknown_members=snapshot.unknown, rooms=tuple(
+                    replace(r, unnamed=room_scope_id(r.platform, r.primary_id) in snapshot.unnamed)
+                    for r in rooms))
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
                     search_rooms=frozenset(keys) - dm_rooms, search_dm_rooms=dm_rooms,
@@ -200,7 +205,8 @@ class RetrievalAccess:
             if (
                 here is None or not here.unit
                 or (room.expected_unit is not None and room.expected_unit != here.unit)
-                or (here.persons is None and (rendered.live is None or not rendered.live.available))
+                or (here.persons is None and not here.unnamed
+                    and (rendered.live is None or not rendered.live.available))
             ):
                 raise RetrievalUnavailableError("reading_room_unavailable")
             rooms = tuple(r for r in rendered.rooms if r.unit == here.unit and r.platform != PORTAL)

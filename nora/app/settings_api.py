@@ -94,6 +94,7 @@ class SettingItem(BaseModel):
     """One declared choice of how she behaves."""
 
     id: str = Field(description="Its name in the declaration, such as `llm.reasoning_effort`.")
+    slug: str = Field(description="Its short name, as an address holds it: `reasoning-effort`.")
     area: Literal["thinks", "does", "speaks", "keeps"] = Field(
         description="The question it stands under: how she thinks, what she may do, when she "
         "speaks unasked, what she keeps.")
@@ -232,7 +233,7 @@ class DoorSettings:
         ran = held if applies == "at_once" or started is None else started.get(one.name)
         choices = (tuple(self.cfg.providers) if one.name == "llm.provider" else one.choices)
         return SettingItem.model_validate({
-            "id": one.name, "area": one.area, "kind": one.kind,
+            "id": one.name, "slug": one.slug, "area": one.area, "kind": one.kind,
             "words": {language: {
                 "name": said.name, "about": said.about, "choices": dict(said.choices),
                 "unit": said.unit} for language, said in one.words.items()},
