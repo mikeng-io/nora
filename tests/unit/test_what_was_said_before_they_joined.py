@@ -12,7 +12,12 @@ from nora.agent.clearance import closed_lines
 from nora.agent.lineage import section_permits
 from nora.agent.room import RoomView
 from nora.agent.toolkit.transcript import _read_window
-from nora.domain.acquaintances import AcquaintanceLink, closed_to
+from nora.domain.acquaintances import (
+    AcquaintanceLink,
+    LinksNotRead,
+    LinksUnreadError,
+    closed_to,
+)
 from nora.domain.clearance import before_in
 from nora.domain.lineage import (
     ACQUAINTANCE,
@@ -143,9 +148,20 @@ def test_where_anyone_may_look_everybody_she_knows_is_among_the_readers() -> Non
 
 
 async def test_when_links_cannot_be_read_only_what_tells_of_somebody_is_closed() -> None:
+    """Any line may be one that a closed note cites, so none is shown either."""
     assert await _open_to(links=None, **NOTE) == set()
-    for known in ({"origin": F}, {"origin": F, "source": "messages", "record": CITED}):
-        assert await _open_to(links=None, **known) == ALL
+    assert await _open_to(links=None, origin=F) == ALL
+    for source in ("messages", "message_edit", "media_item", "graph_exchange"):
+        assert await _open_to(links=None, origin=F, source=source, record="any") == set()
+
+
+@pytest.mark.parametrize("live", [
+    None, LiveRoom(frozenset({ANNA}), available=False), LiveRoom(frozenset({ANNA}), degraded=True),
+], ids=["not asked", "not read", "read in part"])
+def test_when_nobody_can_tell_who_is_there_he_may_be(live) -> None:
+    here = RoomFacts("signal", frozenset({GAMES}), UNIT, frozenset({ANNA, BEN}), primary_id=GAMES)
+    before = before_in(RenderRoom(here, rooms=(here,), live=live, links=(IS_CARL,)))
+    assert before.acquaintances == {KNOWN} and before.messages == {7}
 
 
 @pytest.mark.parametrize("lineage", [
@@ -242,6 +258,16 @@ async def test_lines_are_left_out_wholly_when_nobody_can_tell_which_are_closed()
     window.closed = down
     assert await window.recent_for_window(
         conversation_id=FRIENDS, context_window=4, platform="signal", stage="fire_context") == ()
+
+
+async def test_which_lines_are_closed_is_not_answered_when_the_links_are_not_read() -> None:
+    access = _access(links=None)
+    closed = closed_lines(access.access, access._readers.lineage, _Here(ANNA))  # type: ignore[arg-type]
+    with pytest.raises(LinksUnreadError):
+        await closed("signal", FRIENDS)
+    for links in (None, LinksNotRead()):
+        with pytest.raises(LinksUnreadError):
+            closed_to(links, frozenset({ANNA})).closed_lines()
 
 
 async def test_a_web_chat_and_a_room_nobody_listed_are_asked_nothing() -> None:

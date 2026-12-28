@@ -671,8 +671,9 @@ def _gone(row: GraphRow) -> bool:
 async def _structure(read: SqlGraphRead, ids: tuple[str, ...]) -> tuple[GraphRow, ...]:
     size = _ANCHOR_BUDGET.anchors
     pages = (ids[at:at + size] for at in range(0, len(ids), size))
-    return tuple([row for page in pages
-                  for row in _records(await read.open_rows(page, projection="structure"))])
+    opened = [await read.open_rows(page, projection="structure") for page in pages]
+    return tuple([row for page in opened
+                  for row in (page.values if page.rows_withheld else _records(page))])
 
 
 def _opened(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:

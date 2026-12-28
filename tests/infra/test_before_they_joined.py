@@ -16,9 +16,17 @@ from nora.domain.lineage import ACQUAINTANCE, PORTAL, ROW, Lineage, LineageEntry
 from nora.domain.lineage import message as said_in
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
 from nora.memory.adapters.query_engine_search import lexical_ids
+from nora.memory.adapters.retrieval_store import SqlRetrieval
+from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.app.holdings import HOLDING_BUDGET
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
-from nora.memory.domain.retrieval import ReadingRoom
+from nora.memory.app.retrieval import RetrievalService
+from nora.memory.domain.query_engine import LINKS_UNREAD, GraphReadBudget, GraphReadTime
+from nora.memory.domain.retrieval import (
+    ReadingRoom,
+    RetrievalAnchors,
+    RetrievalBounds,
+    RetrievalUnavailableError,
+)
 from nora.memory.wire import graph_query_engine, tell_acquaintances
 from nora.persons import Persons
 from nora.policy import Policy
@@ -213,7 +221,7 @@ async def test_a_link_with_one_end_and_one_of_another_unit_say_nothing(world) ->
     assert await _access(world).acquaintance_links("another-unit") == ()
 
 
-async def test_links_that_cannot_be_read_make_the_answer_partial_and_never_nothing(world) -> None:
+async def test_a_row_nobody_could_look_at_is_left_out_and_said_to_be(world) -> None:
     engine = _engine(world)
 
     async def down(_: str) -> tuple[AcquaintanceLink, ...]:
@@ -224,6 +232,94 @@ async def test_links_that_cannot_be_read_make_the_answer_partial_and_never_nothi
             THE_ROOM, frozenset(), GraphReadTime(datetime.now(UTC)), BUDGET) as read:
         told = await read.open_rows(("claim:plan",), projection="structure")
         kept = await read.open_rows(("claim:note", "claim:plan"), projection="structure")
-    assert told.status == "ok" and kept.status == "partial"
-    assert kept.stop is not None and kept.stop.bound == "acquaintances"
-    assert [found.graph_id for found in kept.values] == ["claim:plan"]
+        said = await read.open_rows(("msg:any-other",), projection="structure")
+        again = await read.open_rows(("claim:plan",), projection="structure")
+    assert told.status == again.status == "ok", "another read of the same session is whole"
+    for found, shown in ((kept, ["claim:plan"]), (said, [])):
+        assert found.rows_withheld and found.cause == LINKS_UNREAD
+        assert [row.graph_id for row in found.values] == shown
+
+
+async def _down(_: str) -> tuple[AcquaintanceLink, ...]:
+    raise OSError("down")
+
+
+async def test_a_search_that_could_not_look_says_so(world) -> None:
+    """It finds what is open, and never says that there is nothing."""
+    engine = _engine(world)
+    engine._access.access.acquaintance_links = _down
+    service = RetrievalService(SqlRetrieval(
+        world.engine, engine._access.access, engine._access._lineage, None), None)
+    now = datetime.now(UTC)
+    bounds = RetrievalBounds(1, 8, 20, ago(days=7), now)
+    for asked in (RetrievalAnchors(query="divorced"), RetrievalAnchors(exact_terms=("divorced",)),
+                  RetrievalAnchors(kind="message", exact_terms=("divorced",))):
+        found = await service.search(THE_ROOM, asked, bounds, concerns=frozenset(), as_of=None,
+                                     already_shown=frozenset(), now=now)
+        assert (found.status, found.cause, found.rows) == ("partial", LINKS_UNREAD, ()), asked
+        assert found.coverage != "complete" and found.match_count is None
+    # Also where only what is walked to was left out.
+    for ids in (("claim:plan", "claim:note"), ("claim:plan",), ("claim:note",)):
+        walked = await service.retrieve(
+            THE_ROOM, RetrievalAnchors(graph_ids=ids), bounds, now=now)
+        assert (walked.status, walked.cause) == ("partial", LINKS_UNREAD)
+        assert {found.graph_id for found in walked.rows} == {"claim:plan"} & set(ids)
+
+
+async def test_a_page_that_could_not_look_shows_the_rest_and_says_so(world) -> None:
+    access = _access(world)
+    access.acquaintance_links = _down
+    async with _Graph(world, access).engine.open_member(
+            UNIT, B, GraphReadTime(datetime.now(UTC)), HOLDING_BUDGET) as read:
+        page = await read.open_holdings(None, 50)
+    assert page.rows_withheld and page.cause == LINKS_UNREAD
+    assert "claim:plan" in {found.graph_id for found in page.values}
+    assert not CLOSED & {found.graph_id for found in page.values}
+
+
+async def _on_the_claims_page(scenario: Any, viewer: str, access: IdentityAccess) -> dict[str, Any]:
+    claims = SqlSubjectClaims(scenario.engine, access)
+    return {told["id"]: told["evidence"] for told in await claims.read(
+        unit=UNIT, viewer=viewer, viewer_rooms={("signal", ROOM)})}
+
+
+async def test_the_claims_about_him_are_closed_to_him_and_so_is_what_they_cite(world) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).values(identities=[A, B]))
+    access = _access(world)
+    for viewer in (A, B):
+        told = await _on_the_claims_page(world, viewer, access)
+        assert {"claim:note", "claim:worry", "claim:plan"} <= set(told)
+        assert [cited["text"] for cited in told["claim:plan"]] == ["he is newly divorced"]
+    await _link(world)
+    assert await _on_the_claims_page(world, B, access) == {"claim:plan": []}
+    assert await _on_the_claims_page(world, A, access) == told
+    access.acquaintance_links = _down
+    with pytest.raises(RetrievalUnavailableError):
+        await _on_the_claims_page(world, B, access)
+    access.acquaintance_links = None
+    with pytest.raises(RetrievalUnavailableError):
+        await _on_the_claims_page(world, B, access)
+    # Where no claim tells of anybody, a message that one cites may still be closed.
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id != "claim:plan").values(
+            identities=[A]))
+    assert set(await _on_the_claims_page(world, B, access)) == {"claim:plan"}
+    access.acquaintance_links = _down
+    with pytest.raises(RetrievalUnavailableError):
+        await _on_the_claims_page(world, B, access)
+
+
+async def test_a_link_that_was_revoked_closes_nothing(world) -> None:
+    await _link(world)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "INSERT INTO graph_claim_revocation (unit, graph_id) VALUES (:unit, :link)"),
+            {"unit": UNIT, "link": LINK})
+    assert await _links(world) == ()
+
+
+async def test_what_a_promise_rests_on_is_closed_like_what_a_note_cites(world) -> None:
+    await edge(world, "intention:made", "exchange:any-other", "rests_on")
+    await _link(world)
+    assert await _told(world, THE_ROOM, {"exchange:any-other", "msg:any-other"}) == set()

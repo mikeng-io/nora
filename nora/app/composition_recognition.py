@@ -78,11 +78,13 @@ def with_member_lists(access: Any, rosters: Any, registry: Any) -> Any:
 
 
 def close_lines(
-    quote_window: Any, access: Any, rosters: Any, registry: Any, lineage: Any,
+    readers: Any, access: Any, rosters: Any, registry: Any, lineage: Any,
 ) -> Any:
-    """`lineage`, by which the recent lines of a room now leave out what is closed to somebody
-    there."""
-    quote_window.closed = closed_lines(access, lineage, _who_is_there(access, rosters, registry))
+    """`lineage`, by which `readers` of a room's recent lines now leave out what is closed to
+    somebody there."""
+    closed = closed_lines(access, lineage, _who_is_there(access, rosters, registry))
+    for reader in readers:
+        reader.closed = closed
     return lineage
 
 

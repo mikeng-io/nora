@@ -29,7 +29,7 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
-from nora.memory.adapters.query_engine_refusals import tells_of_somebody
+from nora.memory.adapters.query_engine_refusals import hides_somebody
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse, read_contents
@@ -57,6 +57,7 @@ from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     EntityGraphKey,
     GraphEdge,
     GraphReadBudget,
@@ -114,8 +115,7 @@ class SqlGraphRead:
         self._social: dict[str, bool] = {}
         self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
-        #: A row was kept back because nobody could look which acquaintance is whom.
-        self._links_missed = False
+        self._links_missed = 0  # Rows left out while nobody could look who is whom.
 
     def reuse_retrieval_work(self) -> None:
         if self._time.system_at is None:
@@ -125,6 +125,10 @@ class SqlGraphRead:
     @property
     def unit(self) -> str:
         return self._unit
+
+    @property
+    def left_out(self) -> str | None:
+        return LINKS_UNREAD if self._links_missed else None
 
     def shows_origin(self, origin: str | None) -> bool:
         """A row grounded in a private chat shows only in its holder's own ones."""
@@ -250,7 +254,7 @@ class SqlGraphRead:
         requested = tuple(dict.fromkeys(islice(graph_ids, cap)))
         if not requested:
             return GraphReadResult("ok")
-        started = monotonic()
+        started, missed = monotonic(), self._links_missed
         deadline = asyncio.timeout_at(self._deadline)
         try:
             async with deadline:
@@ -269,8 +273,8 @@ class SqlGraphRead:
         if len(graph_ids) > cap:
             bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
             return GraphReadResult("partial", selected, GraphStop("open", bound))
-        if self._links_missed:
-            return GraphReadResult("partial", selected, GraphStop("open", "acquaintances"))
+        if self._links_missed > missed:
+            return GraphReadResult("unavailable", selected, cause=LINKS_UNREAD)
         return GraphReadResult("ok", selected)
 
     async def resolve_rows(
@@ -433,8 +437,6 @@ class SqlGraphRead:
             stop = GraphStop(operation, "rows")
         else:
             stop = None
-        if stop is None and self._links_missed:
-            stop = GraphStop(operation, "acquaintances")
         return GraphReadResult(
             "ok" if stop is None else "partial", visible[:self._budget.rows], stop,
             outside_seed_window=outside,
@@ -731,7 +733,7 @@ class SqlGraphRead:
             return False
         if scope.clearance is None:
             return False
-        self._links_missed |= scope.clearance.before.unread and tells_of_somebody(image)
+        self._links_missed += hides_somebody(scope.clearance.before, route.source, image)
         return scope.clearance.permits(
             image.get("lineage"), origin=image.get("origin_room"), source=route.source,
             pointer=image.get("pointer_kind") is not None, record=route.graph_id,

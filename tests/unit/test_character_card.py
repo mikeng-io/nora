@@ -3,8 +3,10 @@ from dataclasses import replace
 
 import pytest
 
+from nora.agent.room import RoomView
 from nora.domain.character_card import format_card
 from nora.domain.profile import AddOp, Said, parse_ops
+from nora.persons import PersonRef
 from tests.unit.test_profile_rules import (
     CITABLE,
     HUMAN,
@@ -129,9 +131,7 @@ async def test_existing_room_flag_and_disclosure_guard_filter_stored_location(lo
     target = RenderRoom(room=facts, circles=(frozenset({"p-kit"}),))
     class ScopedRoom:
         async def scope(self):
-            from types import SimpleNamespace
-            return SimpleNamespace(people=[SimpleNamespace(person_id="p-kit")],
-                unnamed=0, available=True, degraded=False)
+            return RoomView(True, (PersonRef("p-kit", "Kit"),))
     room = ScopedRoom()
     public = replace(line, id="public", location=False)
     result = await profile_lines_for((line, public), target, room)
@@ -196,8 +196,6 @@ def test_slot_contract_has_no_arbitrary_extra_fields():
 
 
 async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
-    from types import SimpleNamespace
-
     from nora.agent.lineage import profile_lines_for
     from nora.domain.lineage import RenderRoom, RoomFacts
     from nora.domain.memory_index import IndexedNode, MemoryScope, in_scope
@@ -209,8 +207,7 @@ async def test_collective_location_uses_cited_subjects_not_the_viewer_roster():
                   citable=replace(CITABLE, sources=refs)).inserts
     class Room:
         async def scope(self):
-            return SimpleNamespace(people=[SimpleNamespace(person_id="p-lee")],
-                                   unnamed=0, available=True, degraded=False)
+            return RoomView(True, (PersonRef("p-lee", "Lee"),))
     target = RenderRoom(room=RoomFacts("signal", frozenset({"room-a"}), "u1",
         frozenset({"p-lee"}), location=True), circles=(frozenset({"p-lee"}),))
     assert not await profile_lines_for((line,), target, Room())

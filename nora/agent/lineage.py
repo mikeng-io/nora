@@ -10,7 +10,13 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
 
-from ..domain.acquaintances import AcquaintanceLink
+from ..domain.acquaintances import (
+    AcquaintanceLink,
+    Before,
+    LinksNotRead,
+    LinksUnreadError,
+    closed_to,
+)
 from ..domain.clearance import before_in
 from ..domain.lineage import (
     ACQUAINTANCE,
@@ -51,7 +57,9 @@ __all__ = [
     "PREDICATES",
     "LineagePolicy",
     "entry_permits",
+    "held_before",
     "links_in",
+    "records_closed_to",
     "section_permits",
 ]
 
@@ -163,8 +171,10 @@ def section_permits(
     return all(entry_permits(e, target, origin=origin) for e in listed)
 
 
-async def links_in(access: Any, unit: str) -> tuple[AcquaintanceLink, ...] | None:
-    """Which acquaintance is whom in `unit`; None when nobody could look."""
+async def links_in(
+    access: Any, unit: str,
+) -> tuple[AcquaintanceLink, ...] | LinksNotRead | None:
+    """Which acquaintance is whom in `unit`; None where nothing here can look."""
     read = getattr(access, "acquaintance_links", None)
     if read is None:
         return None
@@ -172,7 +182,24 @@ async def links_in(access: Any, unit: str) -> tuple[AcquaintanceLink, ...] | Non
         return tuple(await read(unit))
     except Exception as exc:  # noqa: BLE001 - what tells of an acquaintance is closed then
         log.error("acquaintance links were not read: %s", type(exc).__name__)
-        return None
+        return LinksNotRead()
+
+
+async def held_before(access: Any, unit: str, person: str) -> Before:
+    """What was held in `unit` of one person before they joined, for the pages they alone look at.
+    Raises when it cannot be told who they are."""
+    ids = (person,) if access is None else await access.identity_ids(person)
+    if ids is None:
+        raise LookupError("nobody is known by this id")
+    return closed_to(await links_in(access, unit), frozenset((person, *ids)))
+
+
+async def records_closed_to(access: Any, person: str, units: Iterable[str]) -> frozenset[str]:
+    """The graph ids that are closed to one person in `units`. Raises when nobody could look."""
+    found = [await held_before(access, unit, person) for unit in sorted(units)]
+    if any(before.unread for before in found):
+        raise LinksUnreadError
+    return frozenset[str]().union(*(before.records for before in found))
 
 
 @dataclass(frozen=True)

@@ -10,7 +10,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
-from nora.domain.acquaintances import AcquaintanceLink
+from nora.domain.acquaintances import AcquaintanceLink, LinksNotRead
 from nora.domain.rollup import room_key
 
 __all__ = [
@@ -334,8 +334,8 @@ class RenderRoom:
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
     unknown_members: bool = False  # some room's members could not be read just now
     circles_unread: bool = False  # nor who shares where they are
-    #: Which acquaintance is whom in this unit; None is unread.
-    links: tuple[AcquaintanceLink, ...] | None = field(default=None, repr=False)
+    #: Which acquaintance is whom in this unit; None where nothing here can tell.
+    links: tuple[AcquaintanceLink, ...] | LinksNotRead | None = field(default=None, repr=False)
 
     def canonical(self, person_id: str) -> str:
         return self.aliases.get(person_id, person_id)

@@ -507,8 +507,8 @@ async def _compose_dependencies(
         browser_manager=browser_manager, cfg=cfg, computer=computer,
         model_client_for=model_client_for, route_model=route_model,
     ).browser
-    lineage = close_lines(quote_window, access, rosters, registry, _people_wire.lineage(
-        allowlist, cfg, persons_view, access=access).lineage)
+    lineage = close_lines((quote_window, document_service), access, rosters, registry,
+        _people_wire.lineage(allowlist, cfg, persons_view, access=access).lineage)
     _models_runner = build_runner(cfg=cfg, metrics=metrics, models=models, tier=tier,
                                   learned=_memory_wire.learned_skills(engine, access, lineage),
                                   answers=_runtime_tasks.model_answers)

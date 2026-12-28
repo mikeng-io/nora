@@ -95,7 +95,8 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.dispatcher is not None
     assert deps.access.tells_faces.__module__ == "nora.agent.face_names", "else no chat is told"
     assert deps.access.acquaintance_links is not None, "else what tells of one is closed to all"
-    assert deps.assembler._quote_window.closed.__module__ == "nora.agent.clearance"
+    for reader in (deps.assembler._quote_window, deps.document_service):
+        assert reader.closed.__module__ == "nora.agent.clearance", "else no line is closed to it"
 
 
 async def test_the_trigger_phrase_engages_by_default(cfg):

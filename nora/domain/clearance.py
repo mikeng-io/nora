@@ -83,7 +83,7 @@ class Clearance:
         lineage = Lineage.from_json(raw, origin=origin)
         entries = tuple(lineage.entries())
         if not self.before.permits(
-                (e.subject for e in entries if e.kind == ACQUAINTANCE), record):
+                (e.subject for e in entries if e.kind == ACQUAINTANCE), record, source):
             return False
         entries = tuple(e for e in entries if e.kind != ACQUAINTANCE)
         if not isinstance(raw, list | tuple | dict | None) or any(
@@ -155,8 +155,9 @@ def before_in(target: RenderRoom) -> Before:
         return closed_to(target.links, frozenset())
     told = live is not None and live.available and not live.degraded
     accounts = live.accounts if live is not None and told else None
-    # Where anyone may look, that is everybody Nora knows.
-    people = None if here.persons is None and not here.unnamed else _known(here, target)
+    # Where anyone may look, or nobody could tell who is there, that is everybody Nora knows.
+    people = (None if not told or (here.persons is None and not here.unnamed)
+              else _known(here, target))
     if people is not None and live is not None:
         people |= frozenset(map(target.canonical, live.person_ids))
     return closed_to(

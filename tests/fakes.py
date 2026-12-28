@@ -165,6 +165,11 @@ class FakeClock:
         self.t += seconds
 
 
+async def nobody_is_linked(_unit: str) -> tuple[Any, ...]:
+    """`IdentityAccess.acquaintance_links` of a graph that knows no acquaintance who joined."""
+    return ()
+
+
 async def settle(rounds: int = 60) -> None:
     """Let every ready task run until the loop has nothing left to do at this instant."""
     for _ in range(rounds):

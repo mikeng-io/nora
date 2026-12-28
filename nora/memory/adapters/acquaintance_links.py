@@ -62,7 +62,8 @@ async def _ends(conn: AsyncConnection, unit: str) -> Iterable[Any]:
         .where(CLAIM.c.unit == unit, CLAIM.c.state == "live",
                CLAIM.c.part == "fact", CLAIM.c.attribute == SAME_PERSON,
                CLAIM.c.confidence.in_(_LIKELY),
-               sa.or_(CLAIM.c.valid_to.is_(None), CLAIM.c.valid_to > datetime.now(UTC)))
+               sa.or_(CLAIM.c.valid_to.is_(None), CLAIM.c.valid_to > datetime.now(UTC)),
+               ~sa.func.nora_graph_revoked(CLAIM.c.unit, CLAIM.c.id))
         # There are few or none, which the planner does not know: it would begin at every entity.
         .cte("links").prefix_with("MATERIALIZED", dialect="postgresql")
     )
@@ -126,7 +127,8 @@ async def _records(
         ),
         cited AS MATERIALIZED (
             SELECT DISTINCT told.who, edge.dst_id AS id FROM told
-            JOIN edge ON edge.unit = :unit AND edge.src_id = told.id AND edge.type = 'cites'
+            JOIN edge ON edge.unit = :unit AND edge.src_id = told.id
+                AND edge.type IN ('cites', 'rests_on')
         ),
         said AS MATERIALIZED (
             SELECT cited.who, m.graph_id, m.id FROM cited
@@ -142,6 +144,8 @@ async def _records(
                 JOIN messages m ON m.id = i.message_id AND m.unit = :unit
         )
         SELECT who, id AS record, NULL::bigint AS message FROM told
+        UNION SELECT cited.who, x.graph_id, NULL FROM cited
+            JOIN graph_exchange x ON x.unit = :unit AND x.graph_id = cited.id
         UNION SELECT who, graph_id, id FROM said
         UNION SELECT said.who, e.graph_id, NULL FROM said
             JOIN message_edit e ON e.message_id = said.id AND e.graph_id IS NOT NULL

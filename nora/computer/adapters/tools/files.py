@@ -54,7 +54,7 @@ def _make_file_fetch(deps):
             google_account=deps.google_account,
             metrics=deps.metrics,
             store=deps.store,
-            _now_ms=deps._now_ms,
+            _now_ms=deps._now_ms, closed_lines=deps.closed_lines,
             room=deps.room, bound_conversation_id=deps.bound_conversation_id,
         )
         k_, _, v_ = await _file_fetch__resolve_ref(c)
@@ -117,7 +117,7 @@ async def _file_fetch__resolve_ref(c):
     else:
         c.found = await resolve_file_code(
             c.store, code=c.code, platform=c.room.platform,
-            conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
+            conversation_id=c.bound_conversation_id, now_ms=c._now_ms(), closed=c.closed_lines
         )
         if c.found.status == "unavailable":
             _record(c.metrics, "file_fetch", "unavailable", reason="store")

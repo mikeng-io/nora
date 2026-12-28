@@ -63,16 +63,17 @@ def closed_lines(
     access: IdentityAccess, lineage: LineagePolicy, room_for: Callable[[str, str], Room],
 ) -> Callable[[str, str], Awaitable[frozenset[int]]]:
     """Which lines of a room's own talk were said of somebody there before they joined, by
-    platform and room. Who is there is asked only in a unit where Nora has connected somebody."""
+    platform and room. Who is there is asked only in a unit where Nora has connected somebody. It
+    raises when the links cannot be read, for then any line may be one."""
     readers = Readers(access, lineage)
 
     async def closed(platform: str, conversation_id: str) -> frozenset[int]:
         unit = readers.lineage.unit_of(platform, conversation_id)
-        if platform == PORTAL or unit is None or not await links_in(access, unit):
+        if platform == PORTAL or unit is None or await links_in(access, unit) == ():
             return frozenset()  # A web chat's lines are its holder's own.
         live = (await room_for(platform, conversation_id).scope()).live()
         _, clearance = await readers.clearance_for(platform, conversation_id, live)
-        return clearance.before.messages
+        return clearance.before.closed_lines()
 
     return closed
 

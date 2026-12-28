@@ -21,7 +21,7 @@ ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
-                    "breadth", "acquaintances"]
+                    "breadth"]
 #: `shape` is what a row is, when and whose, without its words: a member's range asks for it.
 ReadProjection = Literal["structure", "shape", "content"]
 OutsideSeedWindow = Literal["none", "witness", "unproved"]
@@ -100,8 +100,11 @@ class GraphStop:
 _Row = TypeVar("_Row")
 
 
-#: Causes that omit only their own row's payload: the read's other rows still hold.
-ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked")
+#: A row was left out because nobody could look which acquaintance is whom.
+LINKS_UNREAD = "acquaintance_links_unread"
+
+#: Causes that omit only their own row or its payload: the read's other rows still hold.
+ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked", LINKS_UNREAD)
 
 
 @dataclass(frozen=True, slots=True)

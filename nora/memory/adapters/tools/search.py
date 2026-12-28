@@ -261,6 +261,7 @@ class GraphReadTools:
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:
                     exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
+                    scan_complete = scan_complete and not read.left_out
                     selected = exact[: bounds.rows]
                     rows = await load_selected(
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
@@ -273,7 +274,7 @@ class GraphReadTools:
                 "partial" if not output_complete else
                 "ok" if rows else "nothing_found",
                 bounds, rows,
-                cause="aggregate_input_revoked" if missing else None,
+                cause="aggregate_input_revoked" if missing else read.left_out,
                 match_count=count if output_complete else None,
                 match_count_at_least=None if output_complete else count,
                 coverage=coverage,

@@ -25,7 +25,7 @@ def first_by_ts(rows: Iterable[TranscriptRow]) -> dict[int, TranscriptRow]:
     return out
 
 
-async def _nothing_closed(platform: str, conversation_id: str) -> frozenset[int]:
+async def nothing_closed(platform: str, conversation_id: str) -> frozenset[int]:
     return frozenset()
 
 
@@ -48,7 +48,7 @@ class QuoteWindow:
         self._quote_window_multiplier = quote_window_multiplier
         #: The ids of a room's lines that are closed to somebody in it, by platform and room; set
         #: by whoever can tell who is there. A read of it that fails leaves the window empty.
-        self.closed: Callable[[str, str], Awaitable[frozenset[int]]] = _nothing_closed
+        self.closed: Callable[[str, str], Awaitable[frozenset[int]]] = nothing_closed
 
     async def recent_for_quote(
         self,

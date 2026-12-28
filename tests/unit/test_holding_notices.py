@@ -214,3 +214,9 @@ def test_a_change_that_tells_of_the_viewer_before_they_joined_is_told_to_nobody_
     was, now = HoldingsView({UNIT: SCOPE}), HoldingsView({UNIT: joined})
     assert now.lost_since(was) and not was.lost_since(now), "their pages let go of it"
     assert was.gained_since(now), "and have it again when the link is taken back"
+    for before in (Before(unread=True), Before(unread=True, lines_unread=True),
+                   Before(records=frozenset({"claim:note"}))):
+        less = HoldingsView({UNIT: replace(SCOPE, before=before)})
+        assert less.lost_since(was) and not was.lost_since(less)
+    failed = HoldingsView({UNIT: replace(SCOPE, before=Before(unread=True, lines_unread=True))})
+    assert failed.lost_since(HoldingsView({UNIT: replace(SCOPE, before=Before(unread=True))}))
