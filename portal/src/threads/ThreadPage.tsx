@@ -78,10 +78,11 @@ export function ThreadPage({ id }: { id: string }) {
         {t("threads.title")}
       </Link>
       {missing ? (
-        <NotThere>{t("thread.notThere")}</NotThere>
+        <NotThere title={t("thread.notThere")} />
       ) : !head ? (
         // It has no name until it is read.
         <>
+          {thread.error && <h1>{t("read.thread")}</h1>}
           <ReadNotice error={thread.error} what={t("read.thread")} shownAt={thread.data ? thread.dataUpdatedAt : undefined} />
           {thread.isPending && <Waiting what={t("read.thread")} like="page" many={4} />}
         </>

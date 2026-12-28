@@ -614,6 +614,13 @@ async def publish_pass(
         await queue_recovery(conn, unit, pass_id, proactive, now)
 
 
+async def slot_held(
+    conn: AsyncConnection, room: str, unit: str, hold_room: HoldRoom | None,
+) -> bool:
+    """Whether a process holds the slot that `unit` speaks through in `room`."""
+    return await room_held(conn, (hold_room and hold_room(room, unit)) or room)
+
+
 async def _still_running(
     conn: AsyncConnection, unit: str, pass_id: str, hold_room: HoldRoom | None,
 ) -> bool:
@@ -623,7 +630,7 @@ async def _still_running(
         return await room_held(conn, call_hold(person))
     rooms = {item.room for item in items if item.occasion == "called" and item.room is not None}
     for room in rooms:
-        if await room_held(conn, (hold_room and hold_room(room, unit)) or room):
+        if await slot_held(conn, room, unit, hold_room):
             return True
     return False
 

@@ -139,31 +139,13 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "run_logged sudo apt-get update" in baseline_script
     assert "grep -q 'packages.microsoft.com'" in baseline_script
     assert "apt_variants_configured" in baseline_script
-    assert "apt-cache policy redis-server" in installer
-    assert "apt-cache policy redis-server | awk" not in installer
-    assert "apt-cache policy redis-server exited" in installer
-    assert "redis-server apt candidate" in installer
-    assert "APT_BASELINE_OPTIONS" not in installer
-    assert "APT::Architecture-Variants=" not in installer
-    assert "log_command apt-cache" in installer
-    assert "run_logged sudo apt-get" in installer
-    assert "add-apt-repository -y universe" in installer
-    assert "/etc/apt/sources.list.d/ubuntu.sources" in installer
-    assert "/etc/apt/sources.list" in installer
-    assert "archive.ubuntu.com" in installer
-    assert "VERSION_CODENAME" in installer
-    assert "Components: main universe" in installer
-    assert re.search(r"redis:7\.4-bookworm@sha256:[0-9a-f]{64}", installer)
-    assert "docker create" in installer and "docker cp" in installer
-    assert "redis-server --version" in installer
-    assert "install path succeeded" in installer
-    assert "for attempt in 1 2 3" in installer
-    assert "apt-get install -y redis-server" in installer
+    assert "apt" not in installer  # A slow package server held one machine in fifty up.
+    assert "scripts.ci_images ref redis:7.4-bookworm" in installer
     assert browser["if"] == full["if"]
     assert names.index(browser["name"]) < names.index(full["name"])
     assert browser["run"].strip() == "bash scripts/ci-chromium.sh --with-deps"
     assert "if targets == 'ALL'" in full["run"]
     assert "--ignore" not in full["run"] and "continue-on-error" not in full
-    assert "&& 90 || 5" in job["timeout-minutes"]
+    assert "&& 90 || 8" in job["timeout-minutes"]
     assert job["env"]["NORA_TEST_MAX_WORKERS"] == "4"
     assert not any(s.get("name") == full["name"] for s in jobs["contracts"]["steps"])

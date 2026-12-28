@@ -6,6 +6,7 @@ import { TracerProvider, BatchSpanProcessor } from '@opentelemetry/sdk-trace';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
 import { ATTR_SERVICE_NAME } from '@opentelemetry/semantic-conventions';
+import { agentOf } from './obs.js';
 
 // W3C traceparent: version (not ff), 32-hex trace id, 16-hex span id, flags.
 // All-zero ids are spec-invalid — a zero context is not a link.
@@ -115,6 +116,7 @@ export function initTracing({ serviceName, endpoint, exporter, env } = {}) {
       [ATTR_SERVICE_NAME]: serviceName || env?.OTEL_SERVICE_NAME || 'whatsapp-bridge',
       ...((env || process.env).OTEL_SERVICE_VERSION
         ? { 'service.version': (env || process.env).OTEL_SERVICE_VERSION } : {}),
+      ...agentOf(env),
     }),
     spanProcessors: [new BatchSpanProcessor({ exporter: exporter || new OTLPTraceExporter({ url }) })],
   });

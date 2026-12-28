@@ -132,6 +132,7 @@ def test_workflow_join_and_trust_boundary():
     bridge = jobs["whatsapp-bridge"]
     assert "fromJSON(needs.classify.outputs.plan)['whatsapp-bridge']" in bridge["if"]
     assert [step["run"] for step in bridge["steps"] if "run" in step] == [
+        "pkill -9 '^git' || true",
         "npm ci --prefix deploy/whatsapp-bridge", "npm test --prefix deploy/whatsapp-bridge",
         "npm ci --prefix deploy/voice-sidecar", "npm test --prefix deploy/voice-sidecar",
         "uv run python -m scripts.pytest_gate --listed-skips "
@@ -509,7 +510,7 @@ _SERVICE_JOBS = {"ory", "ory-journey", "browser", "graph-reader-pins"}
 @pytest.mark.parametrize(("path", "selected"), [
     ("docs/operations/runbook.md", set()),
     ("deploy/ory/README.md", set()),
-    ("portal/src/main.tsx", set()),
+    ("portal/src/main.tsx", {"browser"}),  # the web app's check in a real browser
     ("tests/unit/test_blocks.py", set()),
     ("nora/agent/guards.py", {"graph-reader-pins"}),
     ("evals/run.py", {"graph-reader-pins"}),

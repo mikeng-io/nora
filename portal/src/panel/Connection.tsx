@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Eye, EyeOff, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Link, Navigate } from "@tanstack/react-router";
+import { ArrowRight, ArrowUpRight, Check, Eye, EyeOff, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@portal/ui/input-group";
@@ -15,35 +15,40 @@ import { secure } from "../shell/secure";
 import { withProof } from "../shell/proof";
 import { sentences } from "../status/words";
 import { Held } from "../threads/ReadNotice";
-import { age, clock } from "../time";
+import { nowMs } from "../now";
+import { age, calendarDay, clock } from "../time";
 import { settle, useActHere } from "../you/keyboard";
 import { useChange } from "./change";
 import { answers, useConnections } from "./connected";
-import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut, yetOf } from "./Connections";
+import { atHost, givenAs, knownKind, MarkOf, nameOfWay, purposeOf, sinceAs, whyOut, yetOf } from "./Connections";
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
+import { WayBack } from "./WayBack";
+import { addressOfWay, slugOfWay } from "./wayAddress";
 import { p } from "./words";
 
 /** One connection at its own address: how it stands, and whatever can be done with it. */
 export function Connection({ told, id }: { told: Parameters<typeof useConnections>[0]; id: string }) {
-  const read = useConnections(told), way = read.items.find((c) => c.id === id);
+  const read = useConnections(told), way = read.items.find((c) => slugOfWay(c.id) === id);
   if (way) return <One key={id} way={way} all={read.items} everything={told.everything} others={read.others} />;
+  // Her own name for one was its address once, and a provider's way back after a sign-in may still use it.
+  if (read.items.some((c) => c.id === id)) return <Navigate to={addressOfWay(id) as never} search={true as never} hash={true} state={true} replace viewTransition={false} />;
   return <><Back /><Head title={p("page.connections")} /><Held read={read} what={p("read.connections")} many={3}>{() => <p className="soft">{p("con.unknown")}</p>}</Held></>;
 }
-const Back = () => <Link to={"/panel/connections" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.connections")}</Link>;
+const Back = () => <WayBack to="connections" />;
 
 /** One that this page asked for. `key`: what opens its code, held by this page alone. */
 type Own = { id: string; key?: CryptoKey; /** Where she would have somebody sign in, which no browser should open. */ unsafe?: string };
 function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
-  const { state, kind, account, since, last_written_at: last } = way;
-  const facts: [string, ReactNode][] = [
-    [p("ways.since"), since && clock(since)], [p("ways.account"), account ?? (way.bound ? p("con.bound") : null)], [p(way.asks[0] === "token" ? "con.token" : "ways.key"), givenAs(way)], [p("ways.wrote"), kind === "chat" && last && age(last)],
+  const { kind, account, since, last_written_at: last } = way;
+  const so = sinceAs(way), facts: [string, ReactNode][] = [
+    [p(so === "other" ? "ways.since" : `con.sinceName.${so}`), since && clock(since)], [p("ways.account"), account ?? (way.bound ? p("con.bound") : null)], [p(way.asks[0] === "token" ? "con.token" : "ways.key"), givenAs(way)], [p("ways.wrote"), kind === "chat" && last && age(last)],
   ];
   return (
     <>
       <Back />
-      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><Title>{nameOfWay(way)}</Title><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
+      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><Title>{nameOfWay(way)}</Title><p className="soft">{purposeOf(way)}</p></div><Stands way={way} /></div>
       <div className="cp-one-way">
         <Connect way={way} all={all} {...asks} />
         {facts.some(([, is]) => is) && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && last && <p className="small soft">{p("ways.private")}</p>}</aside>}
@@ -54,13 +59,20 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
 
 /** Of who asks: whether they hold every management action, which a first account asks for, and whether her accounts and keys are somebody else's to look after. */
 type Asks = { everything: boolean; others?: boolean };
+/** What the page of a chat that no longer lets her in begins with: what happened and when, then the one reason that every page gives, which says what comes of it and what mends it. */
+function letGo(way: Way, others: boolean) {
+  const { since } = way, name = nameOfWay(way), happened = since ? p(calendarDay(Date.parse(since)) === calendarDay(nowMs()) ? "con.out.today" : "con.out.then", { name, when: clock(since) }) : p("con.out", { name });
+  return sentences([happened, whyOut(way), !others && atHost(way)]);
+}
+
 /** Makes one, follows how that goes, and does whatever else can be done with it. */
 export function Connect({ way, all, everything, others = false }: { way: Way; all: Way[] } & Asks) {
-  const { offers, state, at_host: atHost, kind, lacks = [] } = way, name = nameOfWay(way), why = state !== "waiting" && whyOut(way);
+  const { offers, state, at_host: held, kind, lacks = [] } = way, name = nameOfWay(way);
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), /* The last one that ended here. The list may tell of it for a moment longer. */ [past, setPast] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== past) setSeen(way.trying);
   const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), behind = !!past && way.trying === past, /* Somebody else tries something, and these can do nothing with it. */ apart = way.being_tried && !way.trying && !trying, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && way.id === "whatsapp" && !gives && state !== "not_set_up";
+  const why = state !== "waiting" && (kind === "chat" && state === "needs_you" ? letGo(way, others) : whyOut(way));
   const ended = (how: Connecting | null) => { if (how) did.current = true; setPast(trying); setSaid(how); setOwn(null); setSeen(null); setGiving(!!how && how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
@@ -71,19 +83,19 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
       {said && <Ended how={said} way={way} />}
       {why && !trying && !said && <p className="note bad"><span>{why}</span></p>}
       {(state === "yet" || state === "unwatched") && !trying && <p className="note"><span>{p(state === "yet" ? yetOf(way) : "con.unwatched")}</span></p>}
-      {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
+      {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "model-provider" : "search-service"}` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
       {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
       {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
       {again && <LinkAgain out={state === "needs_you"} />}
       {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
-      {!offers.length && !trying && !behind && !apart && (!again || others) && <p className="soft">{p(others ? "ways.others" : atHost && way.way !== "scan" ? "con.heldAtHost" : wants && way.way !== "host" && kind === "chat" && !way.bound && !everything ? "con.everyAction" : "con.doneAtHost")}</p>}
+      {!offers.length && !trying && !behind && !apart && (!again || others) && <p className="soft">{p(others ? "ways.others" : held && way.way !== "scan" ? "con.heldAtHost" : wants && way.way !== "host" && kind === "chat" && !way.bound && !everything ? "con.everyAction" : "con.doneAtHost")}</p>}
       {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}
     </div>
   );
 }
 
-const stops = (way: Way) => (answers(way) ? p("con.stops.talking") : p(`con.stops.${way.kind}`, { name: nameOfWay(way) }));
+const stops = (way: Way) => (answers(way) ? p("con.stops.talking") : p(`con.stops.${knownKind(way.kind) ? way.kind : "other"}`, { name: nameOfWay(way) }));
 
 /** What can be done with one that is there. What ends something is asked once more, with what stops, what stays and what it takes to come back. */
 function Does({ way, all, onDo, onReplace }: { way: Way; all: Way[]; onDo: () => void; onReplace: (() => void) | undefined }) {
@@ -95,7 +107,7 @@ function Does({ way, all, onDo, onReplace }: { way: Way; all: Way[]; onDo: () =>
     <>
       {(onReplace || offers.some((o) => o === "resume" || o === "pause" || o === "disconnect")) && <ul className="cp-acts">
         {offers.includes("resume") && <Act name={p("con.do.resume")} note={p("con.do.resumeNote")}><Button disabled={busy} onClick={() => void to("resume_connection")}>{p("con.do.resumeGo")}</Button></Act>}
-        {onReplace && <Act name={p(way.way === "scan" ? "con.do.relink" : way.way === "sign_in" ? "con.do.sign" : `con.do.replace.${told}`)} note={p("con.do.replaceNote")}><Button variant="outline" disabled={busy} onClick={onReplace}>{p(way.way === "scan" ? "con.do.relinkGo" : way.way === "sign_in" ? "con.do.signGo" : "con.do.replaceGo")}</Button></Act>}
+        {onReplace && <Act name={p(way.way === "scan" || way.way === "sign_in" ? "con.again" : `con.do.replace.${told}`)} note={p("con.do.replaceNote")}><Button variant="outline" disabled={busy} onClick={onReplace}>{p(way.way === "scan" || way.way === "sign_in" ? "con.again" : "con.do.replaceGo")}</Button></Act>}
         {offers.includes("pause") && <Act name={p("con.do.pause")} note={p("con.do.pauseNote")}><Sure name={p("con.do.pauseGo")} busy={busy} title={p("con.sure.pause", { name })} go={p("con.do.pauseGo")} onSure={() => void to("pause_connection")} all={[[p("con.sure.stops"), sentences([stops(way), last && p("con.sure.last")])], [p("con.sure.stays"), p("con.sure.paused")]]} /></Act>}
         {offers.includes("disconnect") && <Act name={p("con.do.end")} note={p("con.do.endNote")}><Sure bad name={p("con.do.endGo")} busy={busy} title={p("con.sure.end", { name })} go={p("con.do.endGo")} onSure={() => void to("disconnect")} all={[[p("con.sure.stops"), sentences([stops(way), last && p("con.sure.last")])], [p("con.sure.stays"), p(way.kind === "chat" ? "con.sure.keptChat" : "con.sure.kept")], [p("con.sure.back"), back]]} /></Act>}
       </ul>}
@@ -144,7 +156,7 @@ function Give({ way, onLeave, ...on }: Beginning) {
   };
   return (
     <form ref={form} className="cp-give" autoComplete="off" onSubmit={(e) => void give(e)} onKeyDown={(e) => { if (e.key === "Escape") onLeave?.(); }}>
-      <h2>{p(replaces ? `con.do.replace.${told}` : "con.give", { name })}</h2>
+      <h2>{p(!replaces ? "con.give" : way.kind === "chat" && needs(way.state) ? "con.again" : `con.do.replace.${told}`, { name })}</h2>
       {way.kind === "chat" || way.kind === "posts" ? <ol>{(["1", "2", "3"] as const).map((n) => <li key={n}>{p(id === "telegram" || id === "discord" ? `con.how.${id}.${n}` : `con.how.other.${n}`, { name })}{n === "1" && SOURCE[id] && <> <a href={SOURCE[id]} target="_blank" rel="noreferrer">{p(id === "telegram" ? "con.how.telegram.go" : "con.how.discord.go")}<ArrowUpRight className="i" aria-hidden="true" /></a></>}</li>)}</ol> : <p>{id === "models" ? p("con.how.anyKey") : p("con.how.key", { name })}</p>}
       {way.kind === "chat" && !way.bound && <p className="note"><span>{p("con.first")}</span></p>}
       {asks.map((ask) => (
@@ -165,7 +177,7 @@ function Give({ way, onLeave, ...on }: Beginning) {
 }
 /** One that a phone scans or that somebody signs in to at the provider. */
 function Elsewhere({ way, onLeave, onBegun, onSaid }: Beginning) {
-  const name = nameOfWay(way), scan = way.way === "scan", [away, setAway] = useState(false), { go, busy, failure } = useBegin({ onSaid, onBegun });
+  const name = nameOfWay(way), scan = way.way === "scan", /* One that she had is connected again, whatever it takes. */ again = way.offers.includes("replace") || needs(way.state), [away, setAway] = useState(false), { go, busy, failure } = useBegin({ onSaid, onBegun });
   const start = async () => {
     if (scan) { const { own, key } = await makeKey(); return void (await go({ kind: "link_account", subject: way.id, key, revision: way.revision }, own)); }
     const url = (await go({ kind: "sign_in_there", subject: way.id, revision: way.revision }))?.url;
@@ -173,7 +185,7 @@ function Elsewhere({ way, onLeave, onBegun, onSaid }: Beginning) {
   };
   return (
     <div className="cp-give">
-      <h2>{p(scan ? "con.scan" : "con.sign", { name })}</h2>
+      <h2>{p(again ? "con.again" : scan ? "con.give" : "con.sign", { name })}</h2>
       <p>{p(scan ? "con.scanNote" : "con.signNote", { name })}</p>
       {way.kind === "chat" && !way.bound && <p className="note"><span>{p("con.first")}</span></p>}
       {failure}

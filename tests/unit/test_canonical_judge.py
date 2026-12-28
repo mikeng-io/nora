@@ -16,7 +16,7 @@ from evals.projection_schema import EvidenceItem as E
 from evals.projection_schema import Projection
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.run_budget_transport import bounded_http_client
-from tests.fakes import ends
+from tests.hang_guard import ends
 
 
 def projection(**changes):

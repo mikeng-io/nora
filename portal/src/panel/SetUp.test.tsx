@@ -6,7 +6,7 @@ import { answering, button, choose, gone, main, menu, open, press, proven, sees,
 const sample = async () => ({ ...(await import("../api/sample/begin")), state: (await import("../api/sample/state")).sampleState });
 /** A Nora who is new, as the page behind the set-up link leaves her. */
 async function anew() { await proven(); (await sample()).beginSession({ secret: "x", ceremony: "c", credential: {} } as never); }
-const NAMES = ["Your passkey", "A model", "A group", "A chat account for Nora", "Your own chat account", "A room", "Her first answer"];
+const NAMES = ["Your passkey", "A model", "A second model", "A group", "A chat account for Nora", "Your own chat account", "A room", "Her first answer"];
 const states = () => Object.fromEntries([...main().querySelectorAll(".cp-steps > li")].map((li) => [li.querySelector(".cp-step b, .cp-over")!.textContent, li.querySelector(".cp-step .st")!.textContent]));
 const now = () => main().querySelector("[aria-current=step]"), doing = () => main().querySelector(".cp-doing")!, on = () => now()?.querySelector(".cp-over")?.textContent;
 const left = () => main().querySelector(".cp-left")!.textContent;
@@ -19,10 +19,10 @@ async function having(more: Partial<Record<Step["id"], Step["state"]>>, atHost: 
 test("a new Nora's steps stand in their order, the first that is left is open, and whoever comes back goes on there", async () => {
   await anew();
   await open("set-up");
-  expect([Object.keys(states()), on(), left()]).toEqual([NAMES, "A model", "6 steps are left."]);
+  expect([Object.keys(states()), on(), left()]).toEqual([NAMES, "A model", "7 steps are left."]);
   expect(main().querySelectorAll(".cp-doing")).toHaveLength(1);
   // Each has an address of its own, whether it is the next one or not.
-  expect([...main().querySelectorAll(".cp-over")].map((a) => a.getAttribute("href"))).toEqual(["model", "group", "account", "own_account", "room", "answer"].map((s) => `/panel/set-up/${s}`));
+  expect([...main().querySelectorAll(".cp-over")].map((a) => a.getAttribute("href"))).toEqual(["model", "second_model", "group", "account", "own_account", "room", "answer"].map((s) => `/panel/set-up/${s.replace("_", "-")}`));
 });
 
 test("a step can be opened out of its turn at its own address, and one that is done opens none", async () => {
@@ -75,7 +75,7 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await press(button(doing(), "It's mine"));
   await passed("Your own chat account", "A room", "2 steps are left.");
   // It is said in the room itself, so nobody has to look for its id.
-  expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends unit");
+  expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends group");
 }, 30_000);
 
 test("the sample says where she is written to as Nora does: once for each wait, by what opens a chat there, and of one platform not at first", async () => {
@@ -92,14 +92,14 @@ test("a step that is put aside is asked for no more and says so, and is found ag
   await anew();
   await open("set-up", { item: "own_account" });
   await press(button(doing(), "Put it aside"));
-  await sees(() => expect([states()["Your own chat account"], left()]).toEqual(["Put aside", "Put aside: Your own chat account. 5 steps are left."]));
+  await sees(() => expect([states()["Your own chat account"], left()]).toEqual(["Put aside", "Put aside: Your own chat account. 6 steps are left."]));
   // The next one is open now, though the address is still that of the one before, which opens when it is asked for.
   expect([on(), document.activeElement?.textContent]).toEqual(["A model", "A model"]);
   await press([...main().querySelectorAll(".cp-over")].find((a) => a.textContent === "Your own chat account"));
-  expect([on(), left(), button(doing(), "Take it up again")?.disabled]).toEqual(["Your own chat account", "5 steps are left.", false]);
+  expect([on(), left(), button(doing(), "Take it up again")?.disabled]).toEqual(["Your own chat account", "6 steps are left.", false]);
   await gone();
   await open("instance");
-  const again = [...main().querySelectorAll("a")].find((a) => a.getAttribute("href") === "/panel/set-up/own_account");
+  const again = [...main().querySelectorAll("a")].find((a) => a.getAttribute("href") === "/panel/set-up/own-account");
   expect(again?.textContent).toBe("Take it up again Your own chat account");
   expect(again?.closest("li")!.querySelector(".soft")!.textContent).toBe("Nora doesn't know yet which chat account is yours.");
   // What runs here is told to whoever looks after her, also while there is no group yet.
@@ -156,7 +156,7 @@ test("a Nora who has a model and whose key is paused is not said to start anew",
     connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "models.openrouter" ? { ...c, state: "paused" } : c)) }; },
   }));
   await open("set-up");
-  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
+  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Needs you, paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
 });
 
 test("what is written to her before she has a model waits for one, and is answered once she runs with it", async () => {
@@ -174,7 +174,7 @@ test("a step that is done elsewhere, in a chat or by somebody else, is seen with
   await anew();
   const { client } = await open("set-up", { item: "own_account" }), read = () => client.getQueryState(["managed", "places"])!.dataUpdatedAt, before = read();
   (await sample()).state.claimed = true;
-  await sees(() => expect([states()["Your own chat account"], left()]).toEqual(["Done", "Done: Your own chat account. 5 steps are left."]));
+  await sees(() => expect([states()["Your own chat account"], left()]).toEqual(["Done", "Done: Your own chat account. 6 steps are left."]));
   // Whatever did it may have changed the rest as well.
   await sees(() => expect(read()).toBeGreaterThan(before));
 });
@@ -199,17 +199,18 @@ test.each<[Step["id"], string[]]>([["model", ["manage_settings"]], ["account", [
 });
 
 test("each step that is left says what isn't possible until then, and one that is done says nothing of it", async () => {
-  await having({ model: "open", account: "aside", answer: "open" });
+  await having({ model: "open", second_model: "open", account: "aside", answer: "open" });
   await open("set-up");
   const notes = [...main().querySelectorAll(".cp-steps > li")].map((li) => [li.querySelector(".cp-step b, .cp-over")!.textContent, li.querySelector(".cp-step .soft:not(.st)")?.textContent]);
   expect(Object.fromEntries(notes)).toMatchObject({
     "Your passkey": undefined, "A model": "She thinks with it. Until then this isn't possible: getting an answer from her.",
+    "A second model": "It checks what she learns before she keeps it. Until then this isn't possible: keeping what has to be checked first.",
     "A chat account for Nora": "Where people write to her. Until then this isn't possible: writing to her in private, telling her which chat account is yours, having her in a group chat.",
     "Her first answer": "Write something to her. Once she answers, everything it takes is there.",
   });
 });
 
-test.each<Step["id"]>(["group", "own_account", "room", "model", "account"])("the step of %s that nothing here does yet says where it is done, asks for nothing and can only wait", async (id) => {
+test.each<Step["id"]>(["group", "own_account", "room", "model", "second_model", "account"])("the step of %s that nothing here does yet says where it is done, asks for nothing and can only wait", async (id) => {
   await having({ [id]: "open" }, [id]);
   await open("set-up");
   expect([doing().querySelector("p")!.textContent, doing().querySelectorAll("p").length, [...doing().querySelectorAll("button, input, a")].map((x) => x.textContent)]).toEqual(["The web app can't do this yet. It is done with the files on her own machine, and this page sees it then.", 1, ["Put it aside"]]);

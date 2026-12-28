@@ -1,6 +1,6 @@
 [project]
 name = "nora"
-version = "8.0.62"
+version = "8.0.65"
 description = "A self-hosted, sessionless social AI agent with memory and background cognition"
 requires-python = ">=3.11"
 dependencies = [
@@ -186,9 +186,13 @@ line-length = 100
 target-version = "py311"
 
 [tool.ruff.lint]
-# TID is deliberately omitted: relative imports inside nora/ are house style.
+# Of TID only the banned calls (TID251): relative imports inside nora/ are house style.
 select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", "RUF",
-          "G004"]  # an error report sends a log line's wording and leaves its values out
+          "G004",  # an error report sends a log line's wording and leaves its values out
+          "TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"sys.addaudithook".msg = "It can't be taken out again: what it raises later ends the test worker. Patch the call instead."
 
 [tool.ruff.lint.per-file-ignores]
 # Test-only allowances: S101 tests assert; S104/S311 fixtures bind all interfaces
@@ -206,6 +210,10 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", 
 "evals/**" = ["S101"]
 # It starts the fixed programs of its own image, found by that image's PATH.
 "deploy/accounts-sandbox/accountsd.py" = ["S603", "S607"]
+# It gives PostgreSQL whole statements through psql, which binds nothing. Every name in them is made
+# from an agent's checked one (`check_name`, `quoted`), and no value comes from outside.
+"scripts/instance/postgres.py" = ["S608"]
+"scripts/instance/share.py" = ["S608"]
 # nora/testing/** is the test doubles' home — same assertion style as tests/,
 # and its generated corpora carry the same punctuation test data does.
 "nora/testing/**" = ["S101", "RUF001"]

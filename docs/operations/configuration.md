@@ -238,6 +238,9 @@ service refuses to start (`managed presence requires explicit circle selection`)
 
 ## The database connection
 
+Nora needs **PostgreSQL 18 or newer**; Compose brings it. On an older server she does not start, changes nothing and
+says so, and the release before still runs with that database.
+
 An installation that says nothing migrates at every start, keeps connections in a
 pool and does not check who the server is. Three settings change that.
 
@@ -402,9 +405,10 @@ Going back is taking the line out.
 `--renew` makes new passwords for all of them. Both need the owner's address: once `nora` has a login of its own, add
 `-e DATABASE_URL=<the owner's address>` after `exec`.
 
-- **`NORA_MAIN_DATABASE_URL` needs a migration step of its own.** With it Nora cannot migrate at her start. Run
-  `nora migrate` with the owner's address before each release that has a migration, or she does not start. The release wrapper
-  has no such step, so on a host that updates by itself leave this line out.
+- **`NORA_MAIN_DATABASE_URL` needs a migration step of its own.** With it Nora cannot migrate at her start. Put the
+  owner's address beside it as `NORA_OWNER_DATABASE_URL`: the release wrapper then migrates with it before it replaces
+  anything, and with Compose alone [`nora instance up`](instances.md#releases) does. No process is given that line. Without it, leave
+  `NORA_MAIN_DATABASE_URL` out.
 - The other processes cannot migrate either. After a release with a migration they restart until `nora` has done it.
 - Commands that repair or import the graph need the owner's address.
 

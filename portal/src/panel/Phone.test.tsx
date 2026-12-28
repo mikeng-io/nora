@@ -20,13 +20,13 @@ test("the foot says which page of which Nora is open, and holds the search and t
   await press(button(foot(), "Go to a page, setting, room or connection"));
   expect((await import("../shell/Jump")).jump.get()).toBe(true);
   await press(foot().querySelector("[aria-haspopup=menu]"));
-  expect(texts(foot().querySelectorAll("[role=menuitem]"))).toEqual(["Back to the portal", "Overview", "People", "Groups and rooms", "Connections", "Behaviour (open now)", "Activity", "Usage", expect.stringMatching(/^Health/), "This instance", "Set up", expect.stringMatching(/^Fern/), "Nora"]);
+  expect(texts(foot().querySelectorAll("[role=menuitem]"))).toEqual(["Back to the web app", "Overview", "People", "Groups and rooms", "Connections", "Behaviour (open now)", "Audit log", "Usage", expect.stringMatching(/^Health/), "This Nora", "Set up", expect.stringMatching(/^Fern/), "Nora"]);
 });
 
 test("on one thing of a page the foot has its name, and all of that is the way back to the page", async () => {
   await open("connections", { ...phone, item: "whatsapp" });
   const back = foot().querySelector("a")!;
-  expect([main().querySelector("h1")!.textContent, back.querySelector("b")!.textContent, back.querySelector("small")!.textContent, back.getAttribute("href"), back.getAttribute("aria-label")]).toEqual(["WhatsApp", "WhatsApp", "Connections", "/panel/connections", "Back to Connections"]);
+  expect([main().querySelector("h1")!.textContent, back.querySelector("b")!.textContent, back.querySelector("small")!.textContent, back.getAttribute("href"), back.querySelector(".sr")!.textContent]).toEqual(["WhatsApp", "WhatsApp", "Connections", "/panel/connections", "Back"]);
 });
 
 test("nothing of a page ends under the foot, and none of it is as low as a finger can't hit", () => {
@@ -35,7 +35,7 @@ test("nothing of a page ends under the foot, and none of it is as low as a finge
   expect(px(/\.frame\.solo \.main > \.in\.cp, \.in\.cp \{[^}]*calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)/)).toBeGreaterThan(high);
   // What the keyboard comes to is scrolled clear of it too.
   expect(px(/scroll-padding-block: 16px calc\((\d+)px/)).toBeGreaterThan(high);
-  for (const of of [/\.cp-entry:is\(\[data-slot\]\) \{[^}]*min-height: (\d+)px/, /\[data-slot=collapsible-trigger\] \{[^}]*min-height: (\d+)px/, /\.cp-bar > \.ib \{[^}]*height: (\d+)px/, /\.cp-any \.cp-way-of, \.cp-turn \{[^}]*min-height: (\d+)px/, /\.cp-inside \.cp-entry \{[^}]*min-height: (\d+)px/, /\.cp-doing > div:not\(\.cp-another\)\) > \[data-slot=button\] \{[^}]*height: (\d+)px/, /:not\(\[data-open\]\) \.cp-step \{[^}]*min-height: (\d+)px/]) expect(px(of)).toBeGreaterThanOrEqual(44);
+  for (const of of [/\.cp-entry:is\(\[data-slot\]\) \{[^}]*min-height: (\d+)px/, /\[data-slot=collapsible-trigger\] \{[^}]*min-height: (\d+)px/, /\.cp-bar > \.ib \{[^}]*height: (\d+)px/, /\.cp-any \.cp-way-of, \.cp-turn \{[^}]*min-height: (\d+)px/, /\.cp-server-head\) \.cp-entry \{[^}]*min-height: (\d+)px/, /\.cp-doing > div:not\(\.cp-another\)\) > \[data-slot=button\] \{[^}]*height: (\d+)px/, /:not\(\[data-open\]\) \.cp-step \{[^}]*min-height: (\d+)px/]) expect(px(of)).toBeGreaterThanOrEqual(44);
 });
 
 test("the Overview says how she is, what needs somebody and three numbers, and has one line for each of the rest", async () => {
@@ -43,7 +43,7 @@ test("the Overview says how she is, what needs somebody and three numbers, and h
   const [how, needs, tiles, folds] = [".cp-how", ".cp-needs", ".cp-tiles", ".cp-folds"].map((s) => main().querySelector(s)!);
   for (const [a, b] of [[how, needs], [needs, tiles], [tiles, folds]] as const) expect(a!.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(texts(tiles!.querySelectorAll("h3"))).toEqual(["Messages answered", "Time to answer", "Cost at list price"]);
-  expect(texts(folds!.querySelectorAll("h2"))).toEqual(["Connections1 needs a look", "Health5 of 7 work", expect.stringMatching(/^What she did\d+ failed$/), expect.stringMatching(/^When she is busy\d\d:00–\d\d:00$/), "What it went to", "Groups2", expect.stringMatching(/^Last changes/)]);
+  expect(texts(folds!.querySelectorAll("h2"))).toEqual(["Connections1 needs a look", "Health11 of 14 parts work", expect.stringMatching(/^What she did\d+ failed$/), expect.stringMatching(/^When she is busy\d\d:00–\d\d:00$/), "What it went to", "Groups2", expect.stringMatching(/^Last changes/)]);
   // No list, no chart and none of their tables until one is asked for.
   expect(main().querySelectorAll(".cp-folds :is(ul, ol, table, .cp-chart)")).toHaveLength(0);
 });
@@ -54,7 +54,7 @@ test("a line of the Overview unfolds to all that its card has, reads only then, 
   await open("overview", { ...phone, until: ".cp-fold" });
   expect(asked).not.toContain("job");
   await press(fold("What it went to").querySelector("h2 button"));
-  await sees(() => expect(fold("What it went to").textContent).toContain("Reflecting"));
+  await sees(() => expect(fold("What it went to").textContent).toContain("Reflection"));
   expect(asked).toContain("job");
   expect(fold("What it went to").querySelector(".cp-go")!.getAttribute("href")).toBe("/panel/usage");
   await gone();
@@ -118,7 +118,7 @@ test("a number opens to what it is of, how it was before and the page that has a
   expect(main().querySelector(".cp-tiles")!.textContent).not.toContain("full days");
   await press(button(main(), "Messages answered"));
   await sees(() => expect(below()?.textContent).toContain("in 13 full days"));
-  expect([below()!.querySelector("h2")!.textContent, below()!.textContent!.includes("Private rooms, and work for no single group"), below()!.querySelector(".cp-go")!.getAttribute("href")]).toEqual(["Messages answered", true, "/panel/activity"]);
+  expect([below()!.querySelector("h2")!.textContent, below()!.textContent!.includes("Private rooms, and work for no single group"), below()!.querySelector(".cp-go")!.getAttribute("href")]).toEqual(["Messages answered", true, "/panel/audit-log"]);
 });
 
 test("a setting is one row with its name and value, and opens to what it does, who set it and the way back to the default", async () => {
@@ -202,8 +202,9 @@ test("one person has the page to themselves: what they may, place by place, unde
 });
 
 test("where there is room for the board, the address of one person opens their row in it", async () => {
-  await open("people", { item: "person-ada", until: "[data-sent]" });
-  expect(main().querySelector("[data-sent]")!.getAttribute("data-sent")).toBe("/panel/people");
+  await open("people", { item: "person-ada", until: ".where" });
+  const opened_ = [...main().querySelectorAll(".soul [aria-expanded=true]")].map((b) => b.closest(".soul")!.querySelector("b")!.textContent);
+  expect([opened_, main().querySelector("[data-sent]")]).toEqual([["Ada"], null]);
 });
 
 test("what is looked for among the settings leaves the rows that fit", async () => {
@@ -223,33 +224,34 @@ const line = (name: string, within: Element = main()) => [...within.querySelecto
 
 test("rooms are a list with what she does in each in words, a server with its own below it, and adding one comes after them", async () => {
   await open("rooms", { ...phone, until: ".cp-lines" });
-  const { "Sunday hikers": loose, "Crag club": server, "Add a room": more } = lists();
+  const { "Sunday hikers": loose, "Add a room": more } = lists(), server = main().querySelector(".cp-part:has(.cp-server-head)")!;
   expect(main().querySelector(".rooms, .columns, .cp-lead")).toBeNull();
   expect(lines(loose!)).toEqual(expect.arrayContaining([["Sunday hikers", "Takes in everything, may tell where people are, writes by herself", ""], ["Kyoto in March", "Takes in what is said to her", ""], ["Sunday table", "", "Waits for a sign"]]));
-  expect(names(server!)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
+  expect([server.querySelector("h2 a")!.textContent, names(server)]).toEqual(["Crag club", ["#general", "#topos", "#lifts", "#summer-trip"]]);
   expect(names(more!)).toEqual(["Add a room", "Add a group", "Change this group"]);
-  expect(server!.compareDocumentPosition(more!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(server.compareDocumentPosition(more!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test("a list is narrowed from below, and its button says by how many", async () => {
   await open("rooms", { ...phone, until: ".cp-lines" });
   expect(main().querySelector("[role=combobox]")).toBeNull();
-  await press(button(main(), "Filters"));
+  await press(button(main(), "Filters and order"));
   await sees(() => expect(below()).not.toBeNull());
   await choose("Service", "Discord", below()!);
-  // By itself a room says which server it is in.
-  await vi.waitFor(() => expect(lines(main().querySelector(".cp-lines")!)[0]).toEqual(["#general", "Crag club, Takes in everything", ""]));
+  // Narrowed, a room stays below its server, which says whose it is once.
+  await vi.waitFor(() => expect(lines(main().querySelector(".cp-lines")!)[0]).toEqual(["#general", "Takes in everything", ""]));
   await press(button(below()!, "Close"));
   await sees(() => expect(below()).toBeNull());
-  await press(button(main(), "Filters (1)"));
+  await press(button(main(), "Filters and order (1)"));
   await press(button(below()!, "Clear filters"));
   await vi.waitFor(() => expect(names(main())).toContain("Flat 12"));
 });
 
 test("a few rooms have no filters, and can be put in order all the same", async () => {
   await open("rooms", { ...phone, until: ".cp-lines", places: (all) => all.filter((x) => x.kind !== "room" || ["room-hikers", "room-flat", "room-kyoto"].includes(x.id)) });
-  expect([button(main(), "Filters"), main().querySelector("input[type=search]"), main().querySelectorAll("[role=combobox]").length]).toEqual([undefined, null, 1]);
-  await choose("Order", "Room");
+  expect([main().querySelector("input[type=search]"), main().querySelectorAll("[role=combobox]").length]).toEqual([null, 0]);
+  await press(button(main(), "Order")!);
+  await choose("Order", "Room", below()!);
   const rooms = names(main().querySelector(".cp-lines")!);
   expect([rooms.length > 1, rooms]).toEqual([true, rooms.toSorted((a, b) => a!.localeCompare(b!))]);
 });
@@ -290,45 +292,56 @@ test("connections begin with those that need somebody, each with why, and none o
   await open("connections", { ...phone, until: ".cp-lines" });
   const all = lists();
   expect(Object.keys(all)).toEqual(["1 needs a look", "Where people reach her", "What she works with", "Not connected"]);
-  expect(lines(all["1 needs a look"]!)).toEqual([["WhatsApp", "Needs youThe service no longer lets her in, so nobody there can reach her.", ""]]);
+  expect(lines(all["1 needs a look"]!)).toEqual([["WhatsApp", "Needs youWhat is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out. Connect it again to have it back.", ""]]);
   expect(names(main()).filter((n) => n === "WhatsApp")).toHaveLength(1);
-  expect(lines(all["Where people reach her"]!)).toContainEqual(["Discord", expect.stringMatching(/^Last message: .* ago$/), "Connected"]);
+  expect(lines(all["Where people reach her"]!)).toContainEqual(["Discord", expect.stringMatching(/^Last message: .* ago$/), "Works"]);
   // Its account and its key stand at its own page.
   expect(main().textContent).not.toMatch(/nora_sample_bot|Given/);
-  await choose("Order", "Service");
-  await vi.waitFor(() => expect(Object.keys(lists())).toEqual(["Where people reach her", "What she works with", "Not connected"]));
+  await press(button(main(), "Order")!);
+  await choose("Order", "Service", below()!);
+  // Put in another order they are one list.
+  await vi.waitFor(() => expect([main().querySelectorAll(".cp-lines").length, names(main())]).toEqual([1, names(main()).toSorted((a, b) => a!.localeCompare(b!))]));
 });
 
-test("activity is a list for each day that leads to the page of each thing, and says of what was done only if it wasn't", async () => {
-  await open("activity", { ...phone, until: ".cp-lines" });
-  expect([Object.keys(lists())[0], main().querySelector(".cp-row, table")]).toEqual(["Today", null]);
-  const all = [...main().querySelectorAll(".cp-entry")], of = (href: RegExp) => all.filter((e) => href.test(e.querySelector("a")?.getAttribute("href") ?? ""));
-  expect(of(/activity\/pass-/).length).toBeGreaterThan(5);
-  expect(of(/activity\/pass-/).every((e) => e.querySelector(".cp-worth")?.textContent)).toBe(true);
-  expect(lines(of(/activity\/change-/)[0]!.parentElement!)).toEqual([["Changed a setting: Effort", expect.stringMatching(/^\d\d:\d\d, by Ines, Default to Medium$/), ""]]);
-  // There is no more to tell of an act, so it opens nothing.
-  const act = line("Revised a document");
-  expect([act.querySelector("a, button"), act.querySelector("[data-slot=item-actions]")]).toEqual([null, null]);
-  await press(button(main(), "Failed only"));
-  await vi.waitFor(() => expect(new Set(lines(main()).map(([, , is]) => is))).toEqual(new Set(["Failed"])));
-  await press(button(main(), "Filters (1)"));
-  await sees(() => expect([...below()!.querySelectorAll("[role=combobox]")].map((c) => c.getAttribute("aria-label"))).toEqual(["Kind", "Group", "Result", "Day", "Changed by"]));
+test("the audit log is a list for each day that leads to the page of each thing, tells what came of it and says how it ended only if something is to be said of that", async () => {
+  await open("audit-log", { ...phone, until: ".cp-lines" });
+  expect([Object.keys(lists())[0], main().querySelector("table")]).toEqual(["Today", null]);
+  const time = /^\d\d:\d\d/, told = (what: string) => lines(main()).find(([name]) => name!.startsWith(what))!.slice(1);
+  expect(told("Looked back at 14 new messages")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · Learned 6 things, planned 1\.$/), ""]);
+  expect(told("Didn't answer a message.")).toEqual([expect.stringMatching(/^\d\d:\d\d, Book circle · no answer from the model$/), "Failed"]);
+  // Its name says already that she was restarted, so here stands what it was at.
+  expect(told("Interrupted when Nora restarted.")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · She was looking back at 12 new messages and 1 post\. Checked her memory\.$/), "Failed"]);
+  expect(told("Set “Effort”")).toEqual([expect.stringMatching(/^\d\d:\d\d, Ines$/), ""]);
+  expect([...main().querySelectorAll(".cp-entry")].every((e) => time.test(e.querySelector("[data-slot=item-description]")!.textContent!))).toBe(true);
+  const links = [...main().querySelectorAll<HTMLAnchorElement>(".cp-entry a")].map((a) => a.getAttribute("href")!);
+  expect([links.filter((x) => x.includes("audit-log/pass-")).length > 5, links.some((x) => x.includes("audit-log/change-"))]).toEqual([true, true]);
+  // Of an act there is no page, so what there is to tell of it opens from below.
+  await press(line("Revised a document.").querySelector("button"));
+  await sees(() => expect(below()!.textContent).toMatch(/Where.*Friends.*Who.*Nora/));
+  await press(button(below()!, "Close"));
+  await press(button(main(), "Filters"));
+  await sees(() => expect([...below()!.querySelectorAll("[role=combobox]")].map((c) => c.getAttribute("aria-label"))).toEqual(["Result", "Kind", "Group", "Who", "Day"]));
 });
 
-test("one pass begins with what it came to, and its order follows", async () => {
-  await open("activity", { ...phone, until: ".cp-lines a" });
+test("one pass begins with what happened and what came of it, and how it went is folded below", async () => {
+  await open("audit-log", { ...phone, until: ".cp-lines a" });
   const href = main().querySelector(".cp-lines a[href*=pass-]")!.getAttribute("href")!;
   await gone();
-  await open("activity", { ...phone, item: decodeURIComponent(href.split("/").at(-1)!), until: ".cp-order" });
-  expect(main().querySelector("aside")!.compareDocumentPosition(main().querySelector(".cp-order")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await open("audit-log", { ...phone, item: decodeURIComponent(href.split("/").at(-1)!), until: ".log-fold" });
+  const order = ["h1", ".log-more", ".log-parts", ".log-fold"].map((x) => main().querySelector(x)!);
+  expect(order.slice(1).every((x, i) => order[i]!.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(main().querySelector(".log-steps")).toBeNull();
 });
 
 test("usage is three numbers and a line for each of the rest, and what is folded is read once it is unfolded", async () => {
   const asked: string[] = [];
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { asked.push(of[1]); return usage(...of); } }));
   await open("usage", { ...phone, until: ".cp-fold" });
-  expect([texts(main().querySelectorAll(".cp-tile h3")), texts(main().querySelectorAll(".cp-fold h2 span:first-child"))]).toEqual([["Cost at list price", "Tokens", "Calls"], ["Each day", "By model", "By job, model, group or day", "Private rooms", "What each model costs"]]);
-  expect([new Set(asked), main().querySelector("table, ul, .cp-chart")]).toEqual([new Set(["day"]), null]);
+  expect([texts(main().querySelectorAll(".cp-tile h3")), texts(main().querySelectorAll(".cp-fold h2 span:first-child"))]).toEqual([["Cost at list price", "Tokens", "Calls"], ["Each day", "Tokens by model", "By job, model, group or day", "Private rooms", "What each model costs"]]);
+  // The sentence on top is in sight, so what it is made of is read: each day, and the jobs.
+  expect([new Set(asked), main().querySelector("table, ul, .cp-chart")]).toEqual([new Set(["day", "job"]), null]);
+  // Under the name of the page no step of its headings is left out.
+  expect([...main().querySelectorAll("h1, h2, h3")].slice(0, 3).map((h) => h.tagName)).toEqual(["H1", "H2", "H3"]);
   await press(button(main(), "Tokens"));
   await sees(() => expect(below()?.textContent).toMatch(/came from the cache.*about four letters/));
   await press(button(below()!, "Close"));
@@ -346,7 +359,7 @@ test("what a model costs is a row that leads to its own page", async () => {
   const prices = fold("What each model costs");
   await press(prices.querySelector("h2 button"));
   await sees(() => expect(lines(prices)).toContainEqual(["talker-large", expect.stringMatching(/US\$1\.10 · US\$0\.11 · US\$4\.40/), "List price"]));
-  expect(line("talker-large", prices).querySelector("a")!.getAttribute("href")).toBe("/panel/usage/talker-large");
+  expect(line("talker-large", prices).querySelector("a")!.getAttribute("href")).toBe("/panel/prices/talker-large");
 });
 
 test("health begins with what does not work and why, and reads the days before of the rest only when one is opened", async () => {
@@ -355,8 +368,8 @@ test("health begins with what does not work and why, and reads the days before o
   vi.resetModules();
   await open("health", { ...phone, until: ".cp-lines" });
   const [off, rest] = [...main().querySelectorAll(".cp-lines")];
-  expect([main().querySelector(".cp-how")!.textContent, main().querySelector(".weft"), names(off!), main().querySelector(".cp-part h2")!.textContent]).toEqual(["WhatsApp is down.", null, ["WhatsApp", "File storage", "Her computer"], "11 of 14 work"]);
-  expect(lines(off!)[0]![1]).toMatch(/^Down for \d+ hours?What is written on WhatsApp doesn't reach her/);
+  expect([main().querySelector(".cp-how")!.textContent, main().querySelector(".weft"), names(off!), main().querySelector(".cp-part h2")!.textContent]).toEqual(["WhatsApp needs you.", null, ["WhatsApp", "File storage", "Her computer"], "11 of 14 parts work"]);
+  expect(lines(off!)[0]![1]).toMatch(/^Needs you, down for \d+ hours?What is written on WhatsApp doesn't reach her/);
   expect(names(rest!)).toHaveLength(11);
   expect(asked.toSorted()).toEqual(["computer", "files", "platform.whatsapp"]);
   await row(line("Signal", rest!));
@@ -378,7 +391,10 @@ test("a step of the set-up has no page of its own, so the foot leads back to non
 /* what somebody may, place by place */
 
 const place = (name: string) => line(name, main().querySelector(".person1")!);
-const opened = async (name: string) => { await press(place(name).querySelector(".cp-over")); await sees(() => expect(below()).not.toBeNull()); };
+const opened = async (name: string) => {
+  for (const show of main().querySelectorAll(".cp-alike button")) await press(show);
+  await press(place(name).querySelector(".cp-over")); await sees(() => expect(below()).not.toBeNull());
+};
 const picks = (name: string) => press([...below()!.querySelectorAll("label")].find((l) => l.textContent!.startsWith(name))!.querySelector("[role=radio]"));
 const picked = () => below()!.querySelector("[role=radio][aria-checked=true]")?.closest("label")!.textContent;
 

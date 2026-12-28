@@ -7,7 +7,7 @@ import { people } from "./common";
 import { record } from "./record";
 
 const usd = (input: string, cached: string, output: string): Rates => ({ currency: "USD", input, cached, output });
-const LISTED: Record<string, Rates | null> = { "hearer-2": usd("0.2", "0.2", "0.2"), "looker-1": null, "talker-large": usd("1.1", "0.11", "4.4"), "thinker-small": usd("0.3", "0.03", "1.2") };
+const LISTED: Record<string, Rates | null> = { "hearer/2": usd("0.2", "0.2", "0.2"), "looker-1": null, "talker-large": usd("1.1", "0.11", "4.4"), "thinker-small": usd("0.3", "0.03", "1.2") };
 /** What was set for a model, the latest first. */
 const own = new Map<string, Price["own"]>();
 const from = ({ since }: Price["own"][number]) => (since ? Date.parse(since) : -Infinity);

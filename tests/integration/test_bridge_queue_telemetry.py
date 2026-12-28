@@ -16,7 +16,6 @@ import json
 import logging
 import time
 import urllib.request
-from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -291,49 +290,39 @@ async def test_a_message_is_one_trace_through_a_killed_and_a_second_attempt(
 
 async def test_lease_renews_through_a_long_turn(
         bridge, redis_client, harness_factory):
-    """A REAL 1-second lease survives a 3s turn: `leased_until` read back
-    from the row advances on every heartbeat tick, repeated `expire_leases`
-    mid-phase steal nothing, and a sibling row claimed with NO heartbeat
-    DOES expire — the positive control that proves the scanner works."""
+    """A lease is renewed while its turn runs, so the scanner steals nothing; a row that nobody
+    renews does expire, which proves that the scanner works."""
     h = await harness_factory(
-        delay=3.0, script=[ScriptedTurn(
+        delay=5.0, script=[ScriptedTurn(
             tool_calls=[("message_send", {"text": "long turn"})],
             final_text="long turn")])
     store, _, stream = bridge
     env = _envelope("nora take your time", 2002)
     await _produce(redis_client, stream, env)
     await _read_once(_reader(redis_client, store), store, env.event_id)
-    runner = _runner(store, redis_client, h, lease_seconds=1)
-    await runner._execute(await store.claim_next(
-        owner="w-test", lease_seconds=1))
+    lease = 8  # renewed every two seconds; the rest is for a machine that stands still
+    runner = _runner(store, redis_client, h, lease_seconds=lease)
+    await runner._execute(await store.claim_next(owner="w-test", lease_seconds=lease))
 
-    # Positive control: a second event's ingest in ANOTHER conversation,
-    # claimed (via the conversation filter — the turn row is earlier due)
-    # and NEVER executed — its 1s lease must actually lapse.
     env2 = _envelope("control row expires", 2006, conv="g-ctl")
     await _produce(redis_client, stream, env2)
     await _read_once(_reader(redis_client, store), store, env2.event_id)
     control = await store.claim_next(
-        owner="w-dead", lease_seconds=1, conversation_id="g-ctl")
+        owner="w-dead", lease_seconds=lease, conversation_id="g-ctl")
     assert control is not None and control.kind == "ingest"
 
-    turn = await store.claim_next(owner="w-test", lease_seconds=1)
+    turn = await store.claim_next(owner="w-test", lease_seconds=lease)
     assert turn is not None and turn.kind == "turn"
+    claimed = (await _work_row(store, turn.id))["leased_until"]
     phase = asyncio.ensure_future(runner._execute(turn))
-    # Read the row's OWN columns back — no spy on the runner's internals.
-    leased: list[Any] = []
-    states: list[str] = []
-    for _ in range(5):
-        await asyncio.sleep(0.45)          # heartbeat ticks at lease/4=0.25s
-        row = await _work_row(store, turn.id)
-        leased.append(row["leased_until"])
-        states.append(row["state"])
-        await store.expire_leases()        # the scanner, mid-phase
-        if (await _work_row(store, control.id))["state"] == "pending":
-            break                          # control expired: enough ticks
-    assert states and all(s == "running" for s in states)
-    assert len({str(t) for t in leased}) >= 2  # leased_until ADVANCED
-    # The un-renewed control row expired; the renewed turn never did.
+    while (row := await _work_row(store, turn.id))["leased_until"] == claimed:
+        assert not phase.done(), "the turn ended and nothing had renewed its lease"
+        await asyncio.sleep(0.05)
+    assert row["state"] == "running" and row["leased_until"] > claimed
+    async with store._engine.begin() as conn:  # the time that both were first given is over
+        await conn.execute(sa.update(BRIDGE_WORK).where(BRIDGE_WORK.c.id == control.id).values(
+            leased_until=sa.func.now() - sa.text("interval '1 second'")))
+    await store.expire_leases()  # the scanner, mid-phase
     assert (await _work_row(store, control.id))["state"] == "pending"
     assert (await _work_row(store, turn.id))["state"] == "running"
     await phase

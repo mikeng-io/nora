@@ -71,6 +71,7 @@
 | design | [design/media/reading.md](design/media/reading.md) | the media read lane, windows, coverage, timeouts and cancellation |
 | design | [design/media/recognition.md](design/media/recognition.md) | recognition, naming the people and things a held picture shows, learned from pictures Nora already holds |
 | design | [design/obs/README.md](design/obs/README.md) | observability, the evidence a claim about a turn is re-derived from |
+| design | [design/obs/audit-log.md](design/obs/audit-log.md) | the audit log, the one place that says what happened, who did it and how it ended |
 | design | [design/platform/README.md](design/platform/README.md) | the platform layer: bridges, how their events are handed over to Nora, admission, durable capture and one outbound contract |
 | design | [design/platform/administration.md](design/platform/administration.md) | a platform's own operations: the table that admits them, how they are forwarded and how Nora finds them |
 | design | [design/platform/discord.md](design/platform/discord.md) | how Discord joins Nora through a gateway bot owned by the discord bridge |
@@ -106,6 +107,7 @@
 | design | [design/web/cards.md](design/web/cards.md) | cards: the interactive part of Nora's message, the offers she makes on them and the drafts a person approves |
 | design | [design/web/chat.md](design/web/chat.md) | the conversation with Nora in the portal: the person's portal room, files sent in it, asking about what is on screen, progress and notifications |
 | design | [design/web/control-panel.md](design/web/control-panel.md) | the control panel, the area of the portal from which an instance is set up, connected, tuned and looked over |
+| design | [design/web/conventions.md](design/web/conventions.md) | how every page of the web app names, addresses and presents things |
 | design | [design/web/gallery.md](design/web/gallery.md) | the gallery, the pictures a person may see and who and what Nora recognised in them |
 | design | [design/web/graph.md](design/web/graph.md) | the graph place: what Nora holds for one person, drawn as cloth and thread along time, and how one thing in it is told |
 | design | [design/web/host-proofs.md](design/web/host-proofs.md) | strong proofs at the host: what whoever runs Nora does with a person's passkeys that the portal cannot do safely |
@@ -113,7 +115,7 @@
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
-| design | [design/web/status.md](design/web/status.md) | status, the place that says whether every part of Nora works, what a fault means for people, and since when |
+| design | [design/web/status.md](design/web/status.md) | Health, the place that says whether every part of Nora works, what a fault means for people, and since when |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
 | design | [design/web/world.md](design/web/world.md) | the world, a shared 3D place that is a presentation of what Nora holds |
@@ -187,6 +189,7 @@
 | operations | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) | signing Nora's own provider account in for read-only file access |
 | operations | [operations/github.md](operations/github.md) | how the GitHub repository, its Actions, security features and review bots are run |
 | operations | [operations/install.md](operations/install.md) | what works for installing Nora today and what blocks a clean-host first install |
+| operations | [operations/instances.md](operations/instances.md) | how another agent is added beside the first on one host, looked after, stopped and deleted |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews and media |

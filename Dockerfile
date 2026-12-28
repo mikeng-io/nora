@@ -29,6 +29,10 @@ COPY nora/ ./nora/
 COPY plugins/ ./plugins/
 COPY evals/ ./evals/
 COPY scripts/check_version_stamp.py ./scripts/
+# What a host runs beside Docker: the release wrapper and `nora instance`. Nothing in the image does;
+# docs/operations/instances.md says how a host takes the files of the release it runs.
+COPY scripts/nora_host.py scripts/komodo_deploy.py scripts/secret_delivery.py scripts/verify-deploy.py ./host/
+COPY scripts/instance/ ./host/instance/
 COPY config.example.toml identity.example.toml alembic.ini ./
 
 # The version Nora reports is baked HERE and nowhere else. `nora/version.json`

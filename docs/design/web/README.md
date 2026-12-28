@@ -27,8 +27,7 @@ no group conversation, and nobody needs it to be answered by her.
 
 It adds no memory, no loop and no model. It reads the
 [graph's presentations](../cognition/graph.md#presentations) for one person, and
-what a person does in it is that person's own recorded act. Its look is
-[appearance](../appearance/README.md), desk register.
+what a person does in it is that person's own recorded act. Its look is [appearance](../appearance/README.md), desk register.
 
 ## Parts
 
@@ -50,7 +49,7 @@ what a person does in it is that person's own recorded act. Its look is
 | **each [app](../api/callers.md#apps) that the instance names** | no page here: its name in the menu leads straight to it, in a new tab |
 | **You** | your page in two views. The first is a profile of what Nora believes about you: facts by their [attribute](../cognition/claims.md#the-label), likes and habits, what is going on with its time and each matter's [parts](../cognition/claims.md#one-matter-one-situation) inside it, and guesses apart from them all. Each opens to its summary, her own note, how sure she is, the sources [you may see](../cognition/claims.md#disputes-deletion-and-decay), and what you can do about it. The second is yours to control: where she knows you, which is your accounts, and how the [first](../identity/linking.md#the-first-account) is claimed, one more of yours is [linked](../identity/linking.md#in-the-portal) or one is unlinked; how you get in, which is your signed-in devices, your passkeys, your authenticator app and the outside clients you allowed; and what she may do, which is social reading and [recognition](../media/recognition.md). Above both is your picture, a face worked out from your id until you choose its colour, shape, eyes and mouth. Whoever may see you sees it, and your colour is your line on the map |
 | **Control panel** | for those allowed a management action, everything that administers this Nora, in an [area of its own](control-panel.md) |
-| **Status** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([status](status.md)) |
+| **Health** | whether each part of Nora works, for everyone signed in, with more of it for whoever may manage ([health](status.md)) |
 
 A document and a file keep the address Nora gave for them, for as long as they are held: links
 to them are already in people's chats. Nora's links name a document by its
@@ -74,7 +73,7 @@ can read without signing in.
 **Nora's own page is about somebody, and is no catalogue.** It shows, in this order, how she is and
 what she does next for the one who looks; what she can do, in the few groups that people think in;
 what she learned with the people here, under the rooms of the group she learned it in; what was written for her;
-and the ways on to You and Status. One thread runs through all of it, from her rosette to those ways.
+and the ways on to You and Health. One thread runs through all of it, from her rosette to those ways.
 What she learned is told large, by when she does it, with a knot on the thread for each time it rests on.
 A group and a skill that comes with Nora have the portal's own words. What a group is made of, and a
 plugin's skill, are told in the words Nora serves, never by the name the code has for them. Nobody
@@ -178,7 +177,7 @@ in: the portal translates nobody.
 
 Every hour, date and day in the portal is the group's own: it is told in the zone that
 [the instance](../api/contracts.md) names, wherever the device is, so that a thread, a document
-and a chat never give two times for one dinner. A list is parted, a day of the map or of Status
+and a chat never give two times for one dinner. A list is parted, a day of the map or of Health
 begins and an age in days is counted by that same calendar. An hour or a day that somebody
 picks is meant there too.
 
@@ -294,7 +293,8 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [gallery](gallery.md) | the pictures a person may see, who and what is named in them, and putting a name right |
 | [graph](graph.md) | what Nora holds as one picture along time, how a row is read in it, how one thing is told |
 | [control panel](control-panel.md), [manage](manage.md) | administering an instance: its pages and who sees each; what was given to whom in a unit and how that is changed |
-| [status](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
+| [conventions](conventions.md) | how every page names, addresses and presents things |
+| [health](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
 | [sign-in](sign-in.md), [strong proofs at the host](host-proofs.md) | ways in, the session, fresh proof, what happens when sign-in is down, and what only the host can do |
 | [world](world.md), [venue](venue.md) | the shared 3D place and its first building |

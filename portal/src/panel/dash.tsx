@@ -7,6 +7,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import { Skeleton } from "@portal/ui/skeleton";
 import { t } from "../i18n";
+import { onPhone } from "../shell/phone";
 import { store } from "../shell/store";
 import { Held } from "../threads/ReadNotice";
 import { writtenDay } from "../time";
@@ -52,9 +53,12 @@ export function Box({ title, page, note, size, beside, lately, brief, children }
   );
 }
 
-/** What a read holds, or for this part alone why it can't be shown, and until then its shape. `high`: about how high it will be, in px. */
-export function Shown<T>({ high, read: made, ...rest }: { high: number; read: ComponentProps<typeof Held<T>>["read"] & { isFetched?: boolean } } & Omit<ComponentProps<typeof Held<T>>, "read">) {
+/** That something can't be read, where why is said elsewhere. */
+export const Missing = () => <Is mood="soft" mark={CircleQuestionMark}>{p("bar.unread")}</Is>;
+/** What a read holds, or for this part alone why it can't be shown, and until then its shape. `high`: about how high it will be, in px. `told`: that why stands above already, once for all that is made of the same read. */
+export function Shown<T>({ high, told = false, read: made, ...rest }: { high: number; told?: boolean; read: ComponentProps<typeof Held<T>>["read"] & { isFetched?: boolean } } & Omit<ComponentProps<typeof Held<T>>, "read">) {
   const { what } = rest, read = { ...made, error: useSteady({ ...made, isFetched: made.isFetched ?? true }).error };
+  if (told && read.error) return read.data ? <Held read={{ ...read, error: null }} {...rest} /> : <p className="cp-missing"><Missing /></p>;
   return !read.data && !read.error ? <><span className="sr">{t("read.coming", { what })}</span><Skeleton aria-hidden="true" style={{ height: high }} /></> : <Held read={read} {...rest} />;
 }
 
@@ -66,7 +70,7 @@ function Changed({ now, before, slower }: Change) {
   return <Badge variant="secondary">{!same && <Arrow aria-hidden="true" />}{same ? p("dash.same") : p(slower ? (by > 0 ? "dash.longer" : "dash.shorter") : by > 0 ? "dash.more" : "dash.less", { share: part(Math.abs(by), 1) })}</Badge>;
 }
 
-/** That a number is not all of what it is called after. Why is said where it opens. */
+/** That a number is not all of what it is called after. Why is said behind it. */
 export const Lacks = () => <Is mood="soft" mark={CircleQuestionMark}>{p("bar.lacks")}</Is>;
 /** One figure on a phone: its number, with what is wrong with it where something is, and from below what it is made of. */
 export function Tile({ name, title, of, to, wrong, children }: { /** What it is called in the address. */ name: string; title: string; /** What it is made of. */ of: ReactNode; /** The page that has all of it, where that is another. */ to?: PageName; wrong?: ReactNode; children: ReactNode }) {
@@ -88,12 +92,14 @@ export function Figure({ name, title, page, children }: { name: string; title: s
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };
 /** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `lacks`: whether some of it is missing, which `more` says why. `line`: how it went, where no chart shows that. */
 Figure.Told = function Told({ value, change, says, more, lacks = false, line }: { value: ReactNode; change: Change | null; says: string | null; more?: ReactNode; lacks?: boolean; line?: Line }) {
+  const phone = onPhone.use();
   if (useContext(InShort)) return <><p className="cp-figure">{value}</p>{change && <p className="cp-change small"><Changed {...change} /></p>}{lacks && <p className="cp-wrong small"><Lacks /></p>}</>;
   return (
     <>
       <p className="cp-figure">{value}</p>
       <p className="cp-change small">{says && <span>{says}</span>}{change ? <Changed {...change} /> : <span className="soft">{p("dash.noBefore")}</span>}</p>
-      {more && <p className="small soft">{more}</p>}
+      {/* That it is not whole is one word, and why stands behind it. From below there is room for both. */}
+      {more && (lacks && !phone ? <details className="cp-why"><summary><Lacks /><ChevronDown className="i turn" aria-hidden="true" /></summary><p className="small soft">{more}</p></details> : <p className="small soft">{more}</p>)}
       {line?.days.some(([, v]) => v) && (
         <>
           <div className="cp-spark" aria-hidden="true"><Suspense><LateSpark values={line.days.map(([, v]) => v)} /></Suspense></div>
@@ -107,7 +113,8 @@ Figure.Told = function Told({ value, change, says, more, lacks = false, line }: 
 /** The numbers of a chart, which it is read as by whoever does not see it. `open`: anybody can have them shown. */
 function Numbers({ label, first, rows, series, say, open }: { label: string; first: string; rows: Row[]; series: Series[]; say: (n: number) => string; open: boolean }) {
   const table = (
-    <table aria-label={label}>
+    <table>
+      <caption className="sr">{label}</caption>
       <thead><tr><th scope="col">{first}</th>{series.map((s) => <th scope="col" key={s.id}>{s.name}</th>)}</tr></thead>
       <tbody>{rows.map((r, i) => <tr key={i}><th scope="row">{r.sofar ? r.long : r.label}</th>{series.map((s) => { const n = r[s.id]; return <td key={s.id}>{typeof n === "number" ? say(n) : p("use.unknown")}</td>; })}</tr>)}</tbody>
     </table>

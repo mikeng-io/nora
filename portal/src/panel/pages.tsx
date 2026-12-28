@@ -13,10 +13,12 @@ import { useSteady } from "./steady";
 const icon = (I: LucideIcon) => <I className="i" aria-hidden="true" />;
 export const ICONS: Record<PageName, ReactNode> = {
   overview: icon(Gauge), people: icon(UsersRound), rooms: icon(MessagesSquare), connections: icon(Cable), behaviour: icon(SlidersHorizontal),
-  activity: icon(Activity), usage: icon(ChartNoAxesColumn), health: <Reaching />, instance: icon(Server), "set-up": icon(ListChecks),
+  "audit-log": icon(Activity), usage: icon(ChartNoAxesColumn), health: <Reaching />, instance: icon(Server), "set-up": icon(ListChecks),
 };
 /** Where a page of the panel is. */
 export const addressOf = (page: PageName) => (page === "overview" ? "/panel" : `/panel/${page}`);
+/** Where one step of the first set-up is. An address has hyphens where a step's id has a low line. */
+export const addressOfStep = (id: string) => `/panel/set-up/${id.replace("_", "-")}`;
 
 /** The instance itself, the one top of all places. */
 const isInstance = ({ kind }: Place) => kind === "instance";
@@ -47,7 +49,7 @@ export function usePages() {
   const named = settings || keys, any = holds || !!setup || fails;
   const opens: Record<PageName, boolean> = {
     overview: any, instance: any, people: places.length > 0, rooms: places.length > 0, health: places.length > 0,
-    connections: keys || !!setup?.connections.length || (fails && !named), behaviour: settings || !!setup?.features.length || (fails && !named), activity: settings || keys, usage: settings,
+    connections: keys || !!setup?.connections.length || (fails && !named), behaviour: settings || !!setup?.features.length || (fails && !named), "audit-log": settings || keys, usage: settings,
     "set-up": !!steps.data?.payload?.items.some((s) => s.state === "open"),
   };
   // One that failed and is asked again was answered before: were it waited for anew, the page that asks would come and go without end.

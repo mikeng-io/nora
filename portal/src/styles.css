@@ -1220,7 +1220,7 @@ a.ev:hover { background: var(--p4); }
 .doc, .card { overflow-wrap: break-word; }
 .doc { --pad: clamp(18px, 5.4cqi, 44px); --hole: var(--raised); display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; padding: var(--pad); font-size: 16px; }
 .bk-head > p { margin-top: 12px; font-size: 18px; line-height: 1.45; color: var(--soft); }
-.doc h1 { font-size: clamp(34px, 7.4cqi, 56px); line-height: 1.12; letter-spacing: calc(-.035em * var(--tight)); }
+.doc h1, .doc .bk-title { font-family: var(--display); font-weight: 650; font-size: clamp(34px, 7.4cqi, 56px); line-height: 1.12; letter-spacing: calc(-.035em * var(--tight)); text-wrap: balance; overflow-wrap: anywhere; min-width: 0; }
 .bk-head.covered { position: relative; isolation: isolate; display: flow-root; min-height: clamp(250px, 40cqi, 330px); margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 0; padding: var(--pad); }
 .covered > :is(img, .bk-gone) { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; border: 0; border-radius: 0; }
 /* The picture fades into the paper behind the title, so that the words are read on any picture. */
@@ -1230,10 +1230,11 @@ a.ev:hover { background: var(--p4); }
 .covered > p { color: var(--ink); }
 .bk-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
 .doc > .bk-section { padding-top: 26px; border-top: 1px solid var(--p6); }
+.bk-heading { font-family: var(--display); font-weight: 600; letter-spacing: calc(-.015em * var(--tight)); line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; min-width: 0; }
 .bk-section > :is(h2, h3, h4, h5, h6):focus { outline: 0; }
-.bk-section > h2 { font-size: 25px; letter-spacing: calc(-.02em * var(--tight)); scroll-margin-top: 24px; }
-.bk-section > h3 { font-size: 19px; } .bk-section > :is(h4, h5, h6) { font-size: 16px; }
-.bk-section > :is(h2, h3, h4, h5, h6) + p.soft { margin-top: -14px; }
+.bk-section > :is(h2, .bk-heading[data-level="2"]) { font-size: 25px; letter-spacing: calc(-.02em * var(--tight)); scroll-margin-top: 24px; }
+.bk-section > :is(h3, .bk-heading[data-level="3"]) { font-size: 19px; } .bk-section > :is(h4, h5, h6, .bk-heading[data-level="4"], .bk-heading[data-level="5"], .bk-heading[data-level="6"]) { font-size: 16px; }
+.bk-section > :is(h2, h3, h4, h5, h6, .bk-heading) + p.soft { margin-top: -14px; }
 .doc > section { scroll-margin-top: calc(16px + var(--off)); }
 /* What is far away is not laid out until it comes near; what it holds stays findable and is read out. */
 .doc > :not(section, header), .bk-section > :not(section, h2, h3, h4, h5, h6) { content-visibility: auto; contain-intrinsic-size: auto 180px; overflow-clip-margin: 24px; }
@@ -1242,8 +1243,8 @@ a.ev:hover { background: var(--p4); }
 .bk-panel, .bk-cell { container-type: inline-size; min-width: 0; display: grid; align-content: start; }
 .bk-panel { padding: 14px 16px; border: 1px solid var(--p6); border-radius: 16px; background: var(--surface); }
 .bk-panel .bk-section, .bk-cell .bk-section { gap: 12px; }
-.bk-panel .bk-section > :is(h2, h3, h4) { font-size: 17px; letter-spacing: 0; }
-.bk-panel .bk-section > :is(h2, h3, h4) + p.soft { margin-top: -10px; font-size: 14px; }
+.bk-panel .bk-section > :is(h2, h3, h4, .bk-heading) { font-size: 17px; letter-spacing: 0; }
+.bk-panel .bk-section > :is(h2, h3, h4, .bk-heading) + p.soft { margin-top: -10px; font-size: 14px; }
 /* Figures alone are one line of them, not a row of boxes. */
 .bk-grid:has(> .bk-panel):not(:has(> .bk-panel > :not(.bk-figure))) { gap: 0; clip-path: inset(0 0 0 1px); border-block: 1px solid var(--p6); grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, 100% / var(--cols))), 1fr)); }
 /* The line is drawn out to the left by one cell's padding, so that the first of every row starts where the words do. */
@@ -1679,12 +1680,13 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .request h3 { display: flex; gap: 10px; font: 600 15px/1.4 var(--body); }
 .request ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; }
 
-/* whether Nora may learn a face: over the foot of a page, or in its place under You */
-.faceask { position: sticky; z-index: 5; bottom: 20px; width: min(460px, 100% - 32px); max-height: calc(100dvh - 104px); margin: 24px 20px 20px auto; padding: 18px 20px 20px; overflow-y: auto; border: 1px solid var(--p7); border-radius: 20px; background: var(--raised); box-shadow: var(--shadow); animation: enters .4s var(--in) backwards; }
+/* whether Nora may learn a face: a labelled region at the foot of the page that can be put aside, or in its place under You */
+.faceask { width: min(896px, 100% - 64px); margin: 0 auto 64px; padding: 16px 20px 18px; border: 1px solid var(--p7); border-radius: 16px; background: var(--raised); }
+.frame .main > .in:has(+ .faceask:not([hidden])) { padding-bottom: 24px; }
 .faceask[data-under] { visibility: hidden; }
 .faceask header { display: flex; align-items: center; gap: 10px; }
 .faceask header > .i { color: var(--soft); }
-.faceask h2 { flex: 1; font-size: 18px; line-height: 1.25; }
+.faceask h2 { flex: 1; font-size: 17px; line-height: 1.25; }
 .faceask .ib { margin: -8px -10px -8px 0; }
 :is(.faceask, .faceq) p { margin-top: 8px; font-size: 14px; line-height: 1.5; }
 :is(.faceask, .faceq) p.small { font-size: 13px; }
@@ -1692,17 +1694,10 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .faceq { margin-top: 14px; }
 .pane .faceq h3 { font-weight: 600; }
 .yesno { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.faceask .yesno { max-width: 340px; }
 .yesno :is(.b, [data-slot=button]) { min-height: 44px; }
-@media (max-width: 639px) { .faceask { bottom: calc(84px + env(safe-area-inset-bottom)); margin: 0 16px calc(84px + env(safe-area-inset-bottom)); } }
-/* What the keyboard comes to is brought above it. */
-:root[data-asks] { scroll-padding-bottom: 340px; }
-@media (max-width: 639px) { :root[data-asks] { scroll-padding-bottom: calc(430px + env(safe-area-inset-bottom)); } }
-/* On a short screen, or one drawn very large, it takes the lower half at most and is scrolled in itself. */
-@media (max-height: 600px) {
-  .faceask { bottom: 8px; max-height: 50dvh; margin-bottom: 8px; }
-  :root[data-asks] { scroll-padding-bottom: calc(50dvh + 16px); }
-}
-@media (max-height: 600px) and (max-width: 639px) { .faceask { width: auto; margin: 0 88px 8px 8px; padding: 12px 14px 14px; } }
+@media (max-width: 1099px) { .faceask { width: calc(100% - 48px); } }
+@media (max-width: 759px) { .faceask { width: calc(100% - 32px); margin-bottom: calc(96px + env(safe-area-inset-bottom)); padding: 14px 16px 16px; } .faceask .yesno { max-width: none; } }
 
 /* sign-in */
 .gate { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
@@ -2375,7 +2370,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .leaf .paper .tacked > div { height: 48px; }
 .docsheet > .tacked { padding: clamp(18px, 5.4cqi, 44px); }
 /* A thread with nothing on it, and one that was cut. */
-.nothing { display: grid; justify-items: start; gap: 12px; padding: 24px 0; } .log > .nothing { margin: auto; justify-items: center; text-align: center; }
+.nothing { display: grid; justify-items: start; gap: 12px; padding: 24px 0; } .nothing h1 { font-size: 22px; } .log > .nothing { margin: auto; justify-items: center; text-align: center; }
 .leaf .paper > .nocopy { display: grid; justify-items: center; padding-top: 228px; } .nocopy svg { width: 192px; height: 72px; color: var(--p8); }
 .nothing:not(.begins) > svg { width: 96px; height: 36px; } .nothing:not(.begins) > svg path, .nocopy path { stroke: var(--p8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -2590,11 +2585,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .placed [data-stands=talk] [aria-pressed=true] .i, .placed [data-stands=speak] [aria-pressed=true] .i { color: var(--copper-t); fill: color-mix(in oklab, currentColor 22%, transparent); }
 .placed [data-stands=look] [aria-pressed=true] .i { color: var(--copper-t); }
 .placed [data-stands=shut] [aria-pressed=true] .i { color: var(--bad); }
-.key { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-.key ul { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--soft); }
-.key li { display: inline-flex; align-items: center; gap: 5px; }
-.key .i { width: 14px; height: 14px; }
-.key [data-choice=shut] .i { color: var(--bad); }
 .where .leave, .person1 .leave { margin-top: 10px; }
 .accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .accounts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--p4); font-size: 13px; }
@@ -2816,10 +2806,10 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .stat-key li { display: flex; align-items: center; gap: 6px; }
 .stat-key i { width: 9px; height: 9px; border-radius: 3px; }
 .stat b { font-weight: 600; font-variant-numeric: tabular-nums; }
-.stat-bars { display: grid; gap: 10px; }
-.stat-bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; font-size: 14px; }
+.stat-bars { display: grid; gap: 4px; }
+.stat-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; font-size: 14px; color: inherit; }
+a.stat-bar:hover { background: var(--p4); }
 .stat-bars span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stat-bars a { color: inherit; }
 .stat-bars i { grid-column: 1 / -1; height: 8px; border-radius: 0 4px 4px 0; background: var(--home); }
 .stat-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; margin: 20px 0 0; }
 .stat-facts dt { font-size: 13px; color: var(--soft); }

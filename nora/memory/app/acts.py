@@ -102,11 +102,16 @@ class ActEnvelope:
     async def record_tool(
         self, authority: ActAuthority, ordinal: int,
         tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
+        seconds: float | None = None,
     ) -> None:
-        """`native`: the tool is Nora's own, so its name may be said in a deed."""
+        """`native`: the tool is Nora's own, so its name may be said in a deed. `seconds`: how long
+        it took, where that was measured."""
         name = tool_use.get("name", "")
         arguments = tool_use.get("input", {})
         texts = authored_text(without_reasoning(result))
+        measured: dict[str, float | int] = {}
+        if seconds is not None:
+            measured["seconds"] = round(seconds, 3)
         if name.startswith("document_"):
             arguments = _document_reference(arguments)
             receipts = []
@@ -125,13 +130,17 @@ class ActEnvelope:
             # The arguments catch a refused, empty, cancelled or crashed read with no story result.
             arguments = {}
             receipts = [json.dumps(STORY_RECEIPT)]
+            measured = {}
         else:
             receipts = [self._tool_text(text) for text in texts]
+            if texts:  # a picture is not measured, nor what the pass keeps no word of
+                measured["bytes"] = sum(len(text.encode()) for text in texts)
         content = {
             "tool": name,
             "native": native,
             "arguments": without_reasoning(arguments),
             "status": status,
+            **measured,
             "result": receipts,
         }
         await self._store.append_pass(

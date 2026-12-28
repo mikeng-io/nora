@@ -13,7 +13,7 @@ from typing import Any, Protocol
 import httpx
 
 from nora.domain.ports import SpeakResult
-from nora.domain.usage import measured
+from nora.domain.usage import Measured, measured
 
 log = logging.getLogger("nora.speech")
 
@@ -141,12 +141,9 @@ class MiniMaxTtsSpeaker:
 
     async def _measured(self, host: str, body: dict[str, Any]) -> SpeakResult:
         with measured("speaking", self._model) as call:
-            result = await self._attempt(host, body)
-            if result.reason == "error":
-                call.refused()
-        return result
+            return await self._attempt(host, body, call)
 
-    async def _attempt(self, host: str, body: dict[str, Any]) -> SpeakResult:
+    async def _attempt(self, host: str, body: dict[str, Any], call: Measured) -> SpeakResult:
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout, transport=self._transport,
@@ -164,11 +161,13 @@ class MiniMaxTtsSpeaker:
         except httpx.HTTPError as exc:
             raise _TransportError("error") from exc
         if response.status_code != 200:
+            call.refused(response.status_code)
             log.warning("tts refused (http %s)", response.status_code)
             return SpeakResult(available=False, reason="error")
         payload: Any = response.json()
         base: Any = (payload or {}).get("base_resp") or {}
         if base.get("status_code", 0) != 0:
+            call.refused(response.status_code)
             # The vendor's own refusal (auth, quota, an unknown voice) — the
             # call reached the server, so the fallback host would refuse
             # identically; do not retry it.
@@ -186,6 +185,7 @@ class MiniMaxTtsSpeaker:
         try:
             audio = bytes.fromhex(hex_audio)
         except ValueError:
+            call.refused(response.status_code)
             log.warning("tts returned audio that is not valid hex")
             return SpeakResult(available=False, reason="error")
         if not audio:

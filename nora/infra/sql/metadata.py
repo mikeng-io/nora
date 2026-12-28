@@ -7,3 +7,8 @@ matter which module an importer reaches first.
 import sqlalchemy as sa
 
 METADATA = sa.MetaData()
+
+
+def generated_id() -> sa.TextClause:
+    """The default of a primary key that nobody chooses. Later ones are greater."""
+    return sa.text("uuidv7()")

@@ -23,6 +23,7 @@ the keys in the settings. Take it together, prove it, and restore it together.
 |---|---|---|
 | database `nora` | `db` (volume `db-data`) | messages, memory, people and access |
 | databases `kratos`, `keto`, `hydra` ([Ory](ory.md), when installed) | the same `db` | sign-in, permissions, connected apps |
+| databases `nora_<name>…` of [each added agent](instances.md) | the same `db` | all that agent knows, its people and their sign-in |
 | roles of the database server | the same `db`, as "globals" | a new server refuses the dumps: they name owners it does not have |
 | object store | `rustfs:/data` | every picture and file |
 | `config.toml`, `identity.toml`, `policy.toml`, `.env`, `secret.toml`, `compose.d/` | the installation directory | settings, people, trust, credentials and overlays |
@@ -30,6 +31,7 @@ the keys in the settings. Take it together, prove it, and restore it together.
 | Kratos' cipher and Hydra's system secret and pairwise salt | the same | Ory's data cannot be decrypted; with another salt every person is a stranger to every app |
 | `state/` | the installation directory | Signal, WhatsApp and Instagram sign-ins, bridge journals, rotating logins |
 | `state/master-key`, with [`[custody]`](configuration.md#credentials-given-while-she-runs) | the installation directory; **not in this set**: keep a copy where the dumps are not | every credential given in the web app has to be given again |
+| `instances/`, one folder for each added agent | the installation directory; each `state/master-key` in it is **not in this set** either | that agent's settings, credentials, sign-ins and name |
 | `data/`, or your `NORA_DATA_HOST_ROOT` | the installation directory, or that path | Nora's local files |
 | audio controller (when Discord voice is installed) | `voice-sidecar:/var/lib/audio-controller` | which voice channels to return to |
 | social write state (when installed) | `nora-social-write:/app/data` | a halt is lifted, spent tokens and the day's count start again |
@@ -77,8 +79,9 @@ skipped; exit code 4 means that there is none. The database stays up.
 
 ```bash
 if [ -d "$HOME/.local/state/nora-computer" ]; then "$RUNTIME/deploy/computer/nora-computer" backup || [ $? = 4 ]; fi
-docker ps --no-trunc --filter label=com.docker.compose.project=nora \
-  --format '{{.ID}} {{.Label "com.docker.compose.service"}}' > "$BACKUP/running.txt"
+for of in com.docker.compose.project=nora io.nora.instance; do
+  docker ps --no-trunc --filter label=$of --format '{{.ID}} {{.Label "com.docker.compose.service"}}'
+done > "$BACKUP/running.txt"
 systemctl --user list-units --state=active,activating,reloading --plain --no-legend 'nora-computer*' |
   awk '{print $1}' > "$BACKUP/units.txt"
 xargs -r systemctl --user stop < "$BACKUP/units.txt"
@@ -91,16 +94,17 @@ With scoped computers, archive each as [its guide](../../deploy/computer/README.
 
 ```bash
 databases=$(docker exec nora-db-1 psql -U nora -d postgres -XAtc \
-  "SELECT datname FROM pg_database WHERE datname IN ('nora', 'kratos', 'keto', 'hydra')")
+  "SELECT datname FROM pg_database WHERE datname IN ('nora', 'kratos', 'keto', 'hydra')
+     OR shobj_description(oid, 'pg_database') LIKE 'nora instance %'")
 for d in $databases; do
   docker exec nora-db-1 pg_dump -U nora -d "$d" -Fc > "$BACKUP/$d.dump"
 done
 docker exec nora-db-1 pg_dumpall -U nora --globals-only > "$BACKUP/globals.sql"
 settings=()
-for f in .env config.toml identity.toml policy.toml secret.toml compose.d; do
+for f in .env config.toml identity.toml policy.toml secret.toml compose.d instances; do
   if [ -e "$RUNTIME/$f" ]; then settings+=("$f"); fi
 done
-tar -C "$RUNTIME" -cf "$BACKUP/settings.tar" "${settings[@]}"
+tar -C "$RUNTIME" --exclude='instances/*/state/master-key*' -cf "$BACKUP/settings.tar" "${settings[@]}"
 tar -C "$RUNTIME" --exclude='state/master-key*' -cf "$BACKUP/state.tar" state
 tar -C "$DATA" -cf "$BACKUP/data.tar" .
 for v in rustfs:/data voice-sidecar:/var/lib/audio-controller nora-social-write:/app/data; do
@@ -112,7 +116,7 @@ docker ps -a --no-trunc --filter label=com.docker.compose.project=nora \
   --format '{{.Label "com.docker.compose.service"}} {{.Image}}' > "$BACKUP/images.txt"
 ```
 
-Copy `state/` whole but for the master key, which with a dump opens every credential in it. Single files out of `state/signal-cli/` can lose the Signal device registration.
+Copy `state/` whole but for the master key of each agent, which with a dump opens every credential in it. Single files out of `state/signal-cli/` can lose the Signal device registration.
 
 **4. Prove it.** Read every dump and archive to its end; `pg_restore --list` reads only the table of contents and
 passes a dump that was cut off. Then restore into a throwaway server.
@@ -128,7 +132,9 @@ docker exec -i nora-rehearsal psql -U nora -d postgres -q < "$BACKUP/globals.sql
 "$RUNTIME/scripts/restore_database.sh" rehearsal --container nora-rehearsal --dump "$BACKUP/nora.dump" < /dev/null
 for d in $databases; do
   if [ "$d" = nora ]; then continue; fi
-  docker exec nora-rehearsal createdb -U nora -O "$d" "$d"
+  owner=$(docker exec nora-rehearsal psql -U nora -d postgres -XAtc \
+    "SELECT max(rolname) FROM pg_roles WHERE rolname IN ('$d', '${d}_owner')")
+  docker exec nora-rehearsal createdb -U nora -O "$owner" "$d"
   docker exec -i nora-rehearsal pg_restore -U nora -d "$d" --exit-on-error < "$BACKUP/$d.dump"
 done
 docker rm -fv nora-rehearsal > /dev/null
@@ -241,13 +247,21 @@ for d in kratos keto hydra; do
 done
 ```
 
+Where the first agent has [an owner of its own](instances.md#releases), it needs its right on the new database again:
+
+```bash
+docker exec nora-db-1 psql -U nora -d nora -Xqc "GRANT CONNECT, CREATE ON DATABASE nora TO nora_owner"
+```
+
+An added agent has [its own steps](#restore-an-added-agent), once the first one is well.
+
 **4. Settings and local files.** The settings are unpacked beside the installation and copied in place, because
 containers hold on to the file itself.
 
 ```bash
 rm -rf "$ASIDE/unpacked"
 mkdir "$ASIDE/unpacked"
-tar -C "$ASIDE/unpacked" -xf "$BACKUP/settings.tar"
+tar -C "$ASIDE/unpacked" --exclude=instances -xf "$BACKUP/settings.tar"
 cp -R "$ASIDE/unpacked/." "$RUNTIME/"
 find "$DATA" -mindepth 1 -delete
 tar -C "$DATA" -xf "$BACKUP/data.tar"
@@ -306,6 +320,44 @@ recovery](runbook.md#managed-identity-activation-and-recovery). To take back a s
 and keep the current logins ([credential
 recovery](configuration.md#secret-free-functional-readback-and-recovery)).
 
+### Restore an added agent
+
+One agent can be restored alone, at the release that made the set, while the others run. `NAME` is its name, `BACKUP` the
+set. First put its present databases aside, and its folder.
+
+```bash
+set -euo pipefail
+umask 077
+RUNTIME="$HOME/workspace/nora"
+NAME=tim
+D="nora_${NAME//-/_}"
+BACKUP="$HOME/backups/nora-20260101T000000Z"
+ASIDE="$HOME/backups/$NAME-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$ASIDE"
+nora instance stop "$NAME"
+for d in "$D" "${D}_kratos" "${D}_keto" "${D}_hydra"; do docker exec nora-db-1 pg_dump -U nora -d "$d" -Fc > "$ASIDE/$d.dump"; done
+cp -Rp "$RUNTIME/instances/$NAME" "$ASIDE/folder"
+```
+
+**Its databases.** Each is emptied and filled, so it keeps its owner, its limit and who may open it.
+
+```bash
+for d in "$D" "${D}_kratos" "${D}_keto" "${D}_hydra"; do
+  docker exec nora-db-1 psql -U nora -d "$d" -XqAtc \
+    "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner"
+  docker exec -i nora-db-1 pg_restore -U nora -d "$d" --exit-on-error < "$BACKUP/$d.dump"
+done
+nora instance up "$NAME"
+```
+
+**Its folder**, only when it is lost or damaged: unpack `instances/$NAME` of `settings.tar` in its place, before `up`, and put
+your copy of its `state/master-key` back. Without that key every credential given to it in the web app has to be given again.
+Its pictures are in the volume of the object store, which is [restored for all](#restore) together.
+
+**On a new server** restore the first agent and run `nora instance prepare`. Then unpack each folder, put its master key back and run
+`nora instance add NAME --address ADDRESS` with the address in its `instance.json`. That makes its logins and empty databases. Then do the
+steps above.
+
 ### What the restore script does
 
 `scripts/restore_database.sh` makes the restored database ready as `nora_restoring` and only then, in one
@@ -351,8 +403,13 @@ A new release can migrate the database, and there is no way back from that but a
 may want to undo,** disable `nora-release-poll` before the release is published, take and prove a backup, then
 run `DeployStack`.
 
-Three upgrades need extra care before deploying:
+Five upgrades need extra care before deploying:
 
+- **With a PostgreSQL of your own that is older than 18:** upgrade the server first. The least version is **18**. On an
+  older one the new release looks before it changes anything, says what it needs and does not start, and the release before
+  still runs with that database. The PostgreSQL that comes with Compose is new enough.
+- **A Redis from before its `default` user could load its file:** without [these steps](bridge-operations.md#before-redis-first-starts-with-its-loading-rights)
+  the first `docker compose up -d` can have Nora answer messages that are days old.
 - **Protocol changes between Nora and bridges/voice:** follow the stop/replace order in [bridge operations](bridge-operations.md#replacing-the-bridges-together-with-nora).
 - **`signal-cli` upgrades:** its store can migrate one way. Take and prove a backup first.
 - **From a release with workspaces:** the [instance](../design/identity/resources.md) is the top of the tree, and

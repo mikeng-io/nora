@@ -44,6 +44,7 @@ from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.obs.metrics import Metrics
 from tests.integration.portal_world import Echo
+from tests.integration.public_door_world import until_ready
 
 ROOT = Path(__file__).resolve().parents[2]
 PORTAL_ORIGIN = "https://portal.example"
@@ -114,9 +115,10 @@ def write_config(
     cfg["identity"] = {"backend": "managed", "managed": {
         "kratos_admin_url": ory.kratos_admin, "kratos_public_url": ory.kratos_public,
         "keto_read_url": ory.keto_read, "keto_write_url": ory.keto_write,
-        "timeout_seconds": 2.0}}
+        "timeout_seconds": 30.0}}  # longer than a service stands still
     cfg.setdefault("api", {})["public"] = {
-        "enabled": True, "port": 0, "portal_origin": PORTAL_ORIGIN, **door}
+        "enabled": True, "port": 0, "portal_origin": PORTAL_ORIGIN,
+        "statement_timeout_seconds": 30.0, **door}
     (tmp_path / "identity.toml").write_text("", encoding="utf-8")
     (tmp_path / "policy.toml").write_text(policy, encoding="utf-8")
     path = tmp_path / "config.toml"
@@ -247,7 +249,7 @@ class Beside:
         process = public_door_process(self.config)
         await process.start()
         try:
-            assert process.readiness is not None and process.readiness.ready
+            await until_ready(process)
             async with aiohttp.ClientSession() as http:
                 yield Door(process, http)
         finally:

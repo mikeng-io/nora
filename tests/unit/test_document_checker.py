@@ -21,7 +21,7 @@ import pytest
 
 from nora.documents import check as checker
 from nora.documents.check import MAX_BYTES, MAX_FINDINGS, Checked, _markdown, check_document
-from tests.fakes import ends
+from tests.hang_guard import ends
 
 CORPUS: dict[str, Any] = json.loads(
     (Path(checker.__file__).with_name("corpus.json")).read_text(encoding="utf-8")

@@ -12,7 +12,7 @@ import { onPhone } from "../shell/phone";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { Line, Lines } from "./Line";
-import type { useSetup } from "./pages";
+import { addressOfStep, type useSetup } from "./pages";
 import { Facts, Head } from "./parts";
 import { aboutStep } from "./SetUp";
 import { p } from "./words";
@@ -30,10 +30,10 @@ export function Instance({ told, places, aside }: { told: ReturnType<typeof useS
         <section><h2>{t("manage.nora.parts")}</h2><Facts all={[[t("manage.nora.on"), named(true)], [t("manage.nora.off"), named(false)], [t("manage.nora.plugins"), setup.plugins.length > 0 && listed(setup.plugins)]]} /></section>
       </div> : <Held read={told} what={t("read.setup")} many={4}>{() => null}</Held>}
       {/* Its page is not in the menu any more, so this is where they are found again. */}
-      {aside.length > 0 && (phone ? <Lines title={p("instance.aside")}>{aside.map((one) => <li key={one.id}><Line to={`/panel/set-up/${one.id}`} name={p(`step.${one.id}`)} says={aboutStep(one)} /></li>)}</Lines> :
+      {aside.length > 0 && (phone ? <Lines title={p("instance.aside")}>{aside.map((one) => <li key={one.id}><Line to={addressOfStep(one.id)} name={p(`step.${one.id}`)} says={aboutStep(one)} /></li>)}</Lines> :
         <section className="blk">
           <h2>{p("instance.aside")}</h2>
-          <ul className="cp-acts">{aside.map((one) => <li key={one.id}><div><b>{p(`step.${one.id}`)}</b><span className="small soft">{aboutStep(one)}</span></div><Link to={`/panel/set-up/${one.id}` as never} className="cp-go">{p("step.takeUp")}<span className="sr"> {p(`step.${one.id}`)}</span><ArrowRight className="i" aria-hidden="true" /></Link></li>)}</ul>
+          <ul className="cp-acts">{aside.map((one) => <li key={one.id}><div><b>{p(`step.${one.id}`)}</b><span className="small soft">{aboutStep(one)}</span></div><Link to={addressOfStep(one.id) as never} className="cp-go">{p("step.takeUp")}<span className="sr"> {p(`step.${one.id}`)}</span><ArrowRight className="i" aria-hidden="true" /></Link></li>)}</ul>
         </section>
       )}
       <p className="small soft">{p("instance.atHost")}</p>
@@ -58,7 +58,7 @@ function Keepers({ top, rooms }: { top: Place; rooms: boolean }) {
       <h2>{p("instance.keepers")}</h2>
       <Held read={read} what={t("read.keepers")} many={2}>{() => (
         <ul className="cp-acts">
-          {who.map(({ person, holds }) => <li key={person.id}><span className="cp-who"><Avatar person={person} /><span><b>{names([person])}</b><span className="small soft">{of(holds)}</span></span></span><Link to={"/panel/people" as never} search={{ who: person.id } as never} hash="instance" className="cp-go">{p("instance.change")}<span className="sr">{` ${names([person])}`}</span><ArrowRight className="i" aria-hidden="true" /></Link></li>)}
+          {who.map(({ person, holds }) => <li key={person.id}><span className="cp-who"><Avatar person={person} /><span><b>{names([person])}</b><span className="small soft">{of(holds)}</span></span></span><Link to={`/panel/people/${encodeURIComponent(person.id)}` as never} hash="instance" className="cp-go">{p("instance.change")}<span className="sr">{` ${names([person])}`}</span><ArrowRight className="i" aria-hidden="true" /></Link></li>)}
           <li><div><b>{p("instance.give")}</b><span className="small soft">{p("instance.giveNote")}</span></div><Link to={"/panel/people" as never} className="cp-go">{p("page.people")}<ArrowRight className="i" aria-hidden="true" /></Link></li>
         </ul>
       )}</Held>
