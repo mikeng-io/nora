@@ -13,7 +13,7 @@ vi.mock("./Usage", async () => {
   const { DataTable } = await import("./DataTable");
   type File = { id: string; size: number };
   const files = Array.from({ length: 60 }, (_, i): File => ({ id: `f${i + 1}`, size: i }));
-  return { UsagePage: () => <><h1>Files</h1><DataTable<File> label="Files" rows={files} columns={[{ id: "name", name: "File", cell: (f) => f.id }, { id: "size", name: "KB", cell: (f) => f.size, number: true, by: (f) => f.size }]} id={(f) => f.id} to={(f) => `/panel/prices/${f.id}`} short={(f) => ({ value: f.size })} /></> };
+  return { UsagePage: () => <><h1>Files</h1><DataTable<File> alone label="Newest" rows={[]} columns={[{ id: "name", name: "File", cell: (f) => f.id }]} id={(f) => f.id} short={() => ({})} /><DataTable<File> label="Files" rows={files} columns={[{ id: "name", name: "File", cell: (f) => f.id }, { id: "size", name: "KB", cell: (f) => f.size, number: true, by: (f) => f.size }]} id={(f) => f.id} to={(f) => `/panel/prices/${f.id}`} short={(f) => ({ value: f.size })} /></> };
 });
 
 let box: HTMLElement, root: Root;
@@ -27,6 +27,7 @@ const here = () => location.pathname + location.search;
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", scrolled);
+  Element.prototype.scrollIntoView = function () { scrolled(this.querySelector("caption")?.textContent); };
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
@@ -51,13 +52,13 @@ test("a page that is turned to is a step, so the way back leads to the page befo
   expect(here()).toBe("/settings");
 }, 30_000);
 
-test("a page that is turned to begins at its top each time, and the way back leads to where one was", async () => {
+test("a page that is turned to begins at the top of its table each time, however much stands above that, and the way back leads to where one was", async () => {
   await go("/panel/usage");
   await sees(() => expect(first()).toBe("f1"));
   const at = async (y: number, does: () => Promise<unknown>, shows: string) => { vi.stubGlobal("scrollY", y); scrolled.mockClear(); await does(); await sees(() => expect(first()).toBe(shows)); return scrolled.mock.calls.at(-1); };
-  expect(await at(1_800, () => turn("Next"), "f26")).toEqual([0, 0]);
+  expect(await at(1_800, () => turn("Next"), "f26")).toEqual(["Files"]);
   expect(await at(1_500, back, "f1")).toEqual([0, 1_800]);
-  expect(await at(1_800, () => turn("Next"), "f26")).toEqual([0, 0]);
+  expect(await at(1_800, () => turn("Next"), "f26")).toEqual(["Files"]);
 }, 30_000);
 
 test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its own, and the way back leads to the list as it was (on a phone: %s)", async (phone, link) => {
@@ -89,17 +90,21 @@ test.each([["/panel/rooms?platform=telegram", "Kyoto in March"], ["/panel/connec
   await sees(() => expect(here()).toBe(list));
 }, 30_000);
 
-test.each([["kind=change", null], ["outcome=failed", ".cp-one .cp-go"]])("one thing of Activity has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen, opens) => {
-  await go(`/panel/activity?${chosen}`);
-  await sees(() => expect(main().querySelector(".cp-row:not(.cp-heads)")).not.toBeNull());
-  // A pass unfolds first, and leads on from there.
-  if (opens) await press(main().querySelector(".cp-row:not(.cp-heads)"));
-  await sees(() => expect(main().querySelector(opens ?? ".cp-row .cp-over")).not.toBeNull());
-  await press(main().querySelector(opens ?? ".cp-row .cp-over"));
+test.each(["kind=change", "outcome=failed"])("one thing of the audit log has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen) => {
+  await go(`/panel/audit-log?${chosen}`);
+  await sees(() => expect(main().querySelector("tbody th a")).not.toBeNull());
+  await press(main().querySelector("tbody th a"));
   await sees(() => expect(main().querySelector(".cp-back-to")).not.toBeNull());
-  expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/activity\/(pass|change)-/), ""]);
+  expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/audit-log\/(pass|change)-/), ""]);
   await press(main().querySelector(".cp-back-to"));
-  await sees(() => expect(here()).toBe(`/panel/activity?${chosen}`));
+  await sees(() => expect(here()).toBe(`/panel/audit-log?${chosen}`));
+}, 30_000);
+
+test("what was kept of the old address leads on, with what was chosen there and for one thing too", async () => {
+  await go("/panel/activity?outcome=failed");
+  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log?outcome=failed", "Audit log"]));
+  await go("/panel/activity/change-c7");
+  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log/change-c7", "Replaced the key for Google Maps."]));
 }, 30_000);
 
 test.each(["place-friends", "new-group", "new"])("the way back from what the head of the rooms leads to keeps the list as it was chosen: %s", async (to) => {

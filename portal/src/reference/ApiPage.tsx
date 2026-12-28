@@ -34,6 +34,7 @@ export default function ApiPage() {
       </div>
       {!data && <ReadNotice error={error} what={t("read.contract")} />}
       {!data && !error && <Waiting what={t("read.contract")} many={6} />}
+      {data && <h2 className="sr">{t("api.groups")}</h2>}
       <div ref={box} lang="en" />
     </div>
   );

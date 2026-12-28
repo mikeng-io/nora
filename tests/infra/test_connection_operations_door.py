@@ -60,7 +60,9 @@ from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 CONNECTIONS, OPERATIONS = "/v1/management/connections", "/v1/management/operations"
 VALUE, OTHER = "planted-credential-5b1e77", "planted-credential-9c40d2"
-HERS, ANOTHER = OutsideAccount("7001", "@her_bot"), OutsideAccount("7002", "@other_bot")
+# As long as a real one: a random id has four given digits in it now and then.
+HERS = OutsideAccount("7001700170", "@her_bot")
+ANOTHER = OutsideAccount("7002700270", "@other_bot")
 #: Who may only manage credentials, who holds every action, and who manages settings but no
 #: credentials.
 MANAGER, EVERYTHING, SETTER = "members", "wsadmin", "unitadmin"
@@ -544,7 +546,7 @@ async def test_the_door_can_ask_and_can_neither_settle_nor_ask_anything_else(nor
         "DELETE FROM managed_operation WHERE kind = 'give_credential'",
         "DELETE FROM row_history",
         "SELECT 1 FROM credential",
-        "UPDATE connection SET account_key = '7002'",
+        "UPDATE connection SET account_key = '7002700270'",
         "INSERT INTO host_connection (service) VALUES ('telegram')",
         "SELECT nora_ask_connection('x', 'grant_admin', 'alice', '{}')",
     ):

@@ -345,7 +345,8 @@ export async function sampleFetch(input: Request): Promise<Response> {
     const answer = await answered(() => handle(match, input, url));
     const how = demo.answers.get();
     if (!answer.ok || how === "now" || how === "late") return answer;
-    return how === "nothing" ? json(nothing()) : json({ outcome: "unavailable", when: new Date().toISOString(), payload: null }, 503);
+    if (how === "nothing") return json(url.pathname === "/v1/music/lists" ? sampleMusic.empty(url.searchParams.get("unit")!) : nothing());
+    return json({ outcome: "unavailable", when: new Date().toISOString(), payload: null }, 503);
   }
   return json({ error: "not in the sample" }, 404);
 }

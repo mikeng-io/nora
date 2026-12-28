@@ -1,6 +1,6 @@
 import { inEach } from "./in-each";
 
-/** The words of This instance. */
+/** The words of This Nora. */
 export const instance = inEach({
   en: {
     "instance.keepers": "Who looks after it",

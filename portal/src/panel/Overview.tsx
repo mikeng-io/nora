@@ -16,7 +16,8 @@ import { meaning } from "../status/why";
 import { nameOf, saying, sentences } from "../status/words";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, calendarDay, clock } from "../time";
-import { addressOfDeed, ChangeLine, Ended, whoOf } from "./Activity";
+import { addressOfEntry } from "./AuditLog";
+import { ChangeLine, Ended, wentWell, whoOf } from "./told";
 import type { Row, Series } from "./charts";
 import { answers, besideWays, useConnections } from "./connected";
 import { addressOfWay, atHost, MarkOf, nameOfWay, whyOut } from "./Connections";
@@ -39,9 +40,9 @@ export function Overview({ places, told, pages, steps }: { places: Place[]; told
   const { setup } = told, has = (page: PageName) => pages.includes(page), there = places.filter((x) => !x.retired && isHere(x)), groups = pn("overview.groups", there.filter((x) => x.kind === "unit").length), rooms = pn("overview.rooms", there.filter((x) => x.kind === "room").length);
   const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), changes = useChanges(whoseChanges(places)), now = useNow(), today = calendarDay(now), room = useRef<HTMLDivElement>(null), wide = useWide(room), phone = onPhone.use();
   // Until all of them have answered once nothing is said, and what lies below waits with it: it would be pushed down by what comes.
-  const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || (has("activity") && !changes.isFetched) || !steps.isFetched;
+  const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || (has("audit-log") && !changes.isFetched) || !steps.isFetched;
   // The last changes stand beside how she is where there is room for three, and else come last: read, heard and walked through in that same order.
-  const lately = has("activity") && !(changes.error instanceof Unserved) && <Lately read={changes} />;
+  const lately = has("audit-log") && !(changes.error instanceof Unserved) && <Lately read={changes} />;
   // What this Nora has no route for is no fault of hers, and nothing is said of it here. Its own page does.
   const unserved = (error: unknown) => error instanceof Unserved, every = steps.data?.payload?.items ?? (unserved(steps.error) ? [] : null), telling = has("connections") && !unserved(ways.error);
   return (
@@ -220,11 +221,11 @@ function Figures({ length }: Of) {
   const did = useQuery(panel.counts(length)), taken = useDays(length);
   return (
     <div className={useContext(InShort) ? "cp-tiles" : "cp-figures"}>
-      <Figure name="answered" title={p("dash.answered")} page="activity"><Shown told read={did} what={p("read.counts")} high={120}>{({ days }: PassCounts) => {
+      <Figure name="answered" title={p("dash.answered")} page="audit-log"><Shown told read={did} what={p("read.counts")} high={120}>{({ days }: PassCounts) => {
         const sum = (some: Counts[]) => some.reduce((n, d) => n + d.answered, 0), change = compared(days, length, sum), whole = full(days, length);
         return <Figure.Told value={whole.length ? counted(sum(whole)) : <span className="soft">{p("use.unknown")}</span>} change={change} says={covers(whole.length, change && counted(change.before))} line={{ label: p("dash.answered"), days: whole.map((d) => [d.date, d.answered]), say: counted }} />;
       }}</Shown></Figure>
-      <Figure name="took" title={p("dash.took")} page="activity"><Shown told read={did} what={p("read.counts")} high={120}>{({ days, middle_seconds: now, middle_seconds_before: before }: PassCounts) => (
+      <Figure name="took" title={p("dash.took")} page="audit-log"><Shown told read={did} what={p("read.counts")} high={120}>{({ days, middle_seconds: now, middle_seconds_before: before }: PassCounts) => (
         <Figure.Told value={now === null ? <span className="soft">{p("use.unknown")}</span> : took(now)} change={now && before ? { now, before, slower: true } : null} says={before ? pn("dash.before", Math.min(length, days.length - length), { before: took(before) }) : null} more={now !== null && p("dash.half")}
           line={{ label: p("dash.took"), days: full(days, length).map((d) => [d.date, d.middle_seconds]), say: took }} />
       )}</Shown></Figure>
@@ -253,7 +254,7 @@ const SHOWS = ["did", "tokens", "cost"] as const;
 function Does({ length }: Of) {
   const [view, show] = useView(), by = SHOWS.find((x) => x === view.show) ?? "did", read = useSteady(useQuery(panel.counts(length))), failed = read.data?.payload?.days.slice(-length).reduce((n, d) => n + d.failed, 0);
   return (
-    <Box size={8} title={p("dash.what")} brief={briefly(read, () => !!failed && p("bar.failed", { count: failed }))} page={by === "did" ? "activity" : "usage"} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ show: to === "did" ? undefined : to })} items={SHOWS.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
+    <Box size={8} title={p("dash.what")} brief={briefly(read, () => !!failed && p("bar.failed", { count: failed }))} page={by === "did" ? "audit-log" : "usage"} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ show: to === "did" ? undefined : to })} items={SHOWS.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
       {by === "did" ? <ByKind length={length} /> : <Taken length={length} by={by} />}
     </Box>
   );
@@ -266,7 +267,7 @@ function ByKind({ length }: Of) {
       const asked = days.slice(-length);
       if (!asked.some(all)) return <p className="soft">{p("dash.idle")}</p>;
       const failed = asked.reduce((n, d) => n + d.failed, 0), rows = asked.map((d): Row => ({ ...d, ...named(d.date) }));
-      return <><Bars open label={p("dash.what")} first={p("use.split.day")} high={HIGH} rows={rows} every={evenly(rows)} series={kinds()} say={counted} />{(failed > 0 || uncounted > 0) && <p className="small soft">{failed > 0 && <>{pn("dash.failed", failed)} <Link to={addressOf("activity") as never} search={{ outcome: "failed" } as never} className="cp-go">{p("dash.seeFailed")}<ArrowRight className="i" aria-hidden="true" /></Link></>} {uncounted > 0 && pn("dash.uncounted", uncounted)}</p>}</>;
+      return <><Bars open label={p("dash.what")} first={p("use.split.day")} high={HIGH} rows={rows} every={evenly(rows)} series={kinds()} say={counted} />{(failed > 0 || uncounted > 0) && <p className="small soft">{failed > 0 && <>{pn("dash.failed", failed)} <Link to={addressOf("audit-log") as never} search={{ outcome: "failed" } as never} className="cp-go">{p("dash.seeFailed")}<ArrowRight className="i" aria-hidden="true" /></Link></>} {uncounted > 0 && pn("dash.uncounted", uncounted)}</p>}</>;
     }}</Shown>
   );
 }
@@ -280,7 +281,7 @@ function Hours({ length }: Of) {
   // Over as many days as there are, for her record may be younger than what was asked for.
   const over = Math.max(1, Math.min(length, read.data?.payload?.days.length ?? length));
   return (
-    <Box size={4} title={p("dash.hours")} page="activity" note={most && all(most) > 0 && p("dash.average", { from: oClock(most.hour), to: oClock(most.hour + 1) })} brief={briefly(read, () => most && all(most) > 0 && `${oClock(most.hour)}–${oClock(most.hour + 1)}`)}>
+    <Box size={4} title={p("dash.hours")} page="audit-log" note={most && all(most) > 0 && p("dash.average", { from: oClock(most.hour), to: oClock(most.hour + 1) })} brief={briefly(read, () => most && all(most) > 0 && `${oClock(most.hour)}–${oClock(most.hour + 1)}`)}>
       <Shown told read={read} what={p("read.counts")} high={HIGH + 40}>{() => (most && all(most)
         ? <Bars open label={p("dash.hours")} first={p("dash.hour")} high={HIGH} rows={hours.map((h): Row => ({ label: oClock(h.hour), times: Math.round((10 * all(h)) / over) / 10 }))} series={[{ id: "times", name: p("dash.perDay"), colour: "var(--c-1)" }]} say={counted} broken every={[0, 6, 12, 18].map(oClock)} />
         : <p className="soft">{p("dash.idle")}</p>)}</Shown>
@@ -316,7 +317,7 @@ export function WentTo({ items, by, most = MOST, said = false }: { items: UsageI
 function Groups({ length }: Of) {
   const read = useSteady(useQuery(panel.counts(length)));
   return (
-    <Box size={6} title={p("dash.groups")} page="activity" brief={briefly(read, () => read.data?.payload && counted(read.data.payload.units.length))}>
+    <Box size={6} title={p("dash.groups")} page="audit-log" brief={briefly(read, () => read.data?.payload && counted(read.data.payload.units.length))}>
       <Shown told read={read} what={p("read.counts")} high={190}>{({ units }: PassCounts) => (units.length ? (
         <>
           <Bars across open label={p("dash.groups")} first={p("use.split.unit")} high={40 + 44 * Math.min(MOST, units.length)} rows={units.slice(0, MOST).map((u): Row => ({ ...u, label: u.unit_name }))} series={kinds()} say={counted} />
@@ -333,8 +334,8 @@ const useChanges = (whose: Whose | null) => useSteady(useInfiniteQuery({ ...pane
 function Lately({ read }: { read: ReturnType<typeof useChanges> }) {
   const first = read.data?.pages[0];
   return (
-    <Box size={6} title={p("overview.changes")} page="activity" lately brief={briefly({ ...read, data: first }, () => { const last = first?.payload?.items[0]; return last && parts([clock(last.at), whoOf(last)]); })}><Shown read={{ ...read, data: first }} what={p("read.changed")} high={260}>{({ items }) => (
-      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><Link to={addressOfDeed(c) as never} className="cp-over"><ChangeLine of={c} /></Link><span className="small soft">{clock(c.at)} · {whoOf(c)}</span>{/* By its name alone each would be taken for done. */ c.outcome !== "done" && <Ended row={c} />}</li>)}</ol>
+    <Box size={6} title={p("overview.changes")} page="audit-log" lately brief={briefly({ ...read, data: first }, () => { const last = first?.payload?.items[0]; return last && parts([clock(last.at), whoOf(last)]); })}><Shown read={{ ...read, data: first }} what={p("read.changed")} high={260}>{({ items }) => (
+      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><Link to={addressOfEntry(c) as never} className="cp-over"><ChangeLine of={c} /></Link><span className="small soft">{clock(c.at)} · {whoOf(c)}</span>{/* By its name alone each would be taken for done. */ !wentWell(c) && <Ended row={c} />}</li>)}</ol>
     )}</Shown></Box>
   );
 }

@@ -20,7 +20,7 @@ const PLACES: Place[] = [
   { to: "/circle", label: "nav.circle", icon: icon(UsersRound), under: ["/people/", "/rooms/", "/pictures"] },
   { to: "/graph", label: "nav.graph", icon: <Arches />, under: [] },
   { to: "/music", label: "nav.music", icon: icon(Music2), under: [] },
-  { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/artifacts/"] },
+  { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files/"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/panel", label: "nav.panel", icon: icon(SlidersHorizontal), under: ["/panel/"] },
   { to: "/health", label: "nav.health", icon: <Reaching />, under: [] },

@@ -572,7 +572,7 @@
   "internal_docstrings": 1
  },
  "tests/integration/test_latency.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
@@ -593,8 +593,7 @@
   "internal_docstrings": 5
  },
  "tests/integration/test_redis_acl_roles.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/integration/test_rollup_builds.py": {
   "comment_blocks": 2,

@@ -48,9 +48,10 @@ export function RoomPage({ id }: { id: string }) {
         <ChevronLeft className="i" aria-hidden="true" />
         {t("nav.circle")}
       </Link>
+      {!r && room.error && <h1>{t("read.room")}</h1>}
       <ReadNotice error={room.error} what={t("read.room")} />
       {room.isPending && !r && <Waiting what={t("read.room")} like="page" many={4} />}
-      {room.data?.outcome === "nothing_found" && <NotThere>{t("room.notThere")}</NotThere>}
+      {room.data?.outcome === "nothing_found" && <NotThere title={t("room.notThere")} />}
       {r && (
         <>
           <div className="top">

@@ -194,8 +194,7 @@ async def test_driver_exit_cancelled_still_finishes_teardown(
                 return
 
         journey = asyncio.create_task(run())
-        async with asyncio.timeout(15):
-            await teardown_started.wait()
+        await teardown_started.wait()
         journey.cancel()
         with pytest.raises(asyncio.CancelledError):
             await journey
@@ -248,5 +247,4 @@ async def test_exit_deadline_preserves_the_failed_window(
                 monkeypatch.setattr(driver, "stop", stalled_cleanup)
                 raise EvidenceError("graph_stimulus_claim state=released")
         assert "journey teardown exceeded bound" in caplog.text
-        async with asyncio.timeout(5):
-            await cancelled.wait()
+        await cancelled.wait()

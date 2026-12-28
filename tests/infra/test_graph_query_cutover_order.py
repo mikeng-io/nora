@@ -140,6 +140,10 @@ async def _reset_backfill_case(engine, statements):
             await conn.exec_driver_sql(statement)
 
 
+def _retries(caplog):
+    return [r for r in caplog.records if getattr(r, "online_ddl_step", None)]
+
+
 @pytest.mark.parametrize("step", tuple(_PREPARATION_STEPS))
 async def test_online_backfill_retries_same_work(pg_url, caplog, step, record_property):
     engine = create_sql_engine(pg_url)
@@ -156,10 +160,15 @@ async def test_online_backfill_retries_same_work(pg_url, caplog, step, record_pr
             await holder.exec_driver_sql(lock)
             acquired = monotonic()
             pid = await holder.scalar(sa.text("SELECT pg_backend_pid()"))
+            caplog.clear()  # the first run met no lock of this test
             backfill = asyncio.create_task(run(engine))
             queued = False
             async with engine.connect() as observer:
-                while monotonic() - acquired < 2:
+                # Until it met the lock; how soon it does is the machine's.
+                while not _retries(caplog) or (step == "search visibility" and not queued):
+                    if backfill.done():
+                        await backfill  # its own error says more
+                        pytest.fail("it ended without meeting the lock")
                     async with observer.begin():
                         queued |= bool(await observer.scalar(sa.text("""
                             SELECT EXISTS (
@@ -178,8 +187,7 @@ async def test_online_backfill_retries_same_work(pg_url, caplog, step, record_pr
             assert not queued, step
         if step == "search visibility":
             assert queued
-        retries = [r for r in caplog.records if getattr(r, "online_ddl_step", None)]
-        assert retries
+        retries = _retries(caplog)
         record_property("backfill_retry_sqlstates", [r.online_lock_sqlstate for r in retries])
         assert await _backfill_output(engine, result) == expected
     finally:

@@ -5,7 +5,7 @@ export const shared = inEach({
   en: {
     "panel": "Control panel",
     "menu": "Pages of the control panel",
-    "back": "Back to the portal",
+    "back": "Back to the web app",
     "nothing": "You look after nothing here.",
 
     "page.overview": "Overview",
@@ -13,15 +13,15 @@ export const shared = inEach({
     "page.rooms": "Groups and rooms",
     "page.connections": "Connections",
     "page.behaviour": "Behaviour",
-    "page.activity": "Activity",
+    "page.audit-log": "Audit log",
     "page.usage": "Usage",
     "page.health": "Health",
-    "page.instance": "This instance",
+    "page.instance": "This Nora",
     "page.set-up": "Set up",
 
     "lede.connections": "The accounts and providers she uses, and how each stands.",
     "lede.behaviour": "Which models she uses, what she may do and when she writes by herself.",
-    "lede.activity": "What she did and who changed what. It never shows what was said, and private rooms aren't in it.",
+    "lede.audit-log": "What she did and who changed what. It never shows what was said, and private rooms aren't in it.",
     "lede.usage": "What it took, counted by Nora herself.",
     "lede.instance": "Who looks after this Nora, and what runs on it.",
     "lede.set-up": "What is still missing, and what it keeps from working.",
@@ -126,7 +126,7 @@ export const shared = inEach({
   hant: {
     "panel": "控制台",
     "menu": "控制台的頁面",
-    "back": "返回主頁",
+    "back": "返回網頁版",
     "nothing": "你沒有需要打理的地方。",
 
     "page.overview": "概覽",
@@ -134,7 +134,7 @@ export const shared = inEach({
     "page.rooms": "群組與聊天室",
     "page.connections": "連接",
     "page.behaviour": "行為",
-    "page.activity": "活動",
+    "page.audit-log": "稽核記錄",
     "page.usage": "用量",
     "page.health": "運作狀況",
     "page.instance": "這個 Nora",
@@ -142,7 +142,7 @@ export const shared = inEach({
 
     "lede.connections": "她使用的帳戶和服務，以及各自的狀況。",
     "lede.behaviour": "她用哪些模型、可以做甚麼，以及甚麼時候主動發言。",
-    "lede.activity": "她做過甚麼，誰更改過甚麼。這裏不會顯示說過的話，也不包括私人聊天室。",
+    "lede.audit-log": "她做過甚麼，誰更改過甚麼。這裏不會顯示說過的話，也不包括私人聊天室。",
     "lede.usage": "用了多少，由 Nora 自己計算。",
     "lede.instance": "誰在打理這個 Nora，以及上面運行的東西。",
     "lede.set-up": "還欠甚麼，以及因此有甚麼用不到。",
@@ -247,7 +247,7 @@ export const shared = inEach({
   hans: {
     "panel": "控制台",
     "menu": "控制台的页面",
-    "back": "返回主页",
+    "back": "返回网页版",
     "nothing": "你没有需要打理的地方。",
 
     "page.overview": "概览",
@@ -255,7 +255,7 @@ export const shared = inEach({
     "page.rooms": "群组与聊天室",
     "page.connections": "连接",
     "page.behaviour": "行为",
-    "page.activity": "活动",
+    "page.audit-log": "审计日志",
     "page.usage": "用量",
     "page.health": "运行状况",
     "page.instance": "这个 Nora",
@@ -263,7 +263,7 @@ export const shared = inEach({
 
     "lede.connections": "她使用的账户和服务，以及各自的状况。",
     "lede.behaviour": "她用哪些模型、可以做什么，以及什么时候主动发言。",
-    "lede.activity": "她做过什么，谁更改过什么。这里不会显示说过的话，也不包括私人聊天室。",
+    "lede.audit-log": "她做过什么，谁更改过什么。这里不会显示说过的话，也不包括私人聊天室。",
     "lede.usage": "用了多少，由 Nora 自己计算。",
     "lede.instance": "谁在打理这个 Nora，以及上面运行的东西。",
     "lede.set-up": "还缺什么，以及因此有什么用不了。",

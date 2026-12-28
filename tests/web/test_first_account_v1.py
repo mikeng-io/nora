@@ -413,7 +413,7 @@ async def test_two_accounts_in_one_chat_are_not_one_to_claim(world):
 
 
 #: Each list is read later than the one before.
-_READ = itertools.count(int(time.time() * 1000))
+_LATER = itertools.count()
 
 
 async def _listed(world: FirstWorld, *members: set[Identifier]) -> OutcomeStatus:
@@ -425,7 +425,7 @@ async def _listed(world: FirstWorld, *members: set[Identifier]) -> OutcomeStatus
                 ActorKind.SERVICE, service_id="synthetic", sources=frozenset({"signal"})),
             scope=UNIT, collection="a-group",
             members=[ObservedMember(frozenset(member), "person") for member in members],
-            complete_roster=True, observed_ms=next(_READ))).status
+            complete_roster=True, observed_ms=int(time.time() * 1000) + next(_LATER))).status
 
 
 async def _unknown_on_lists(world) -> list[bool]:
