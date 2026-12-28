@@ -13,8 +13,8 @@ import time
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0242_before_the_graph"
-down_revision = "0241_audit_log"
+revision = "0243_before_the_graph"
+down_revision = "0242_longer_room_notes"
 branch_labels = None
 depends_on = None
 

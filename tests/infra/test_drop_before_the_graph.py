@@ -28,7 +28,7 @@ from nora.infra.sql.migrations_runner import alembic_config, run_migrations
 from tests.infra.old_tables import BEFORE
 from tests.process_logins import own_logins
 
-DROP = importlib.import_module("nora.infra.sql.migrations.versions.0242_before_the_graph")
+DROP = importlib.import_module("nora.infra.sql.migrations.versions.0243_before_the_graph")
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "back_up_old_tables.sh"
 _REMINDER = sa.text("""
     INSERT INTO reminders (id, requester_person_id, platform, conversation_id, conversation_type,
