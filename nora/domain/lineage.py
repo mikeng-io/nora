@@ -326,11 +326,6 @@ class RenderRoom:
     def canonical(self, person_id: str) -> str:
         return self.aliases.get(person_id, person_id)
 
-    @property
-    def unnamed_members(self) -> bool:
-        """Whether some room's member list holds somebody who is nobody Nora knows."""
-        return any(room.unnamed for room in self.rooms)
-
     def with_live(self, live: LiveRoom | None) -> RenderRoom:
         return RenderRoom(
             room=self.room, rooms=self.rooms, circles=self.circles,

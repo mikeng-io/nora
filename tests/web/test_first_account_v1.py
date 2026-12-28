@@ -428,6 +428,10 @@ async def _listed(world: FirstWorld, *members: set[Identifier]) -> OutcomeStatus
             complete_roster=True, observed_ms=next(_READ))).status
 
 
+async def _unknown_on_lists(world) -> list[bool]:
+    return [mark.unnamed != 0 for mark in await world.bindings.member_list_marks()]
+
+
 OTHER = Identifier("signal", "uuid", "c0000001-0000-4000-8000-000000000009")
 
 
@@ -459,7 +463,7 @@ async def test_a_claim_that_was_undone_is_somebody_unknown_until_it_is_claimed_o
     """The list goes on, and says that one on it is nobody; of whoever left, nothing stays."""
     third = Identifier("signal", "uuid", "c0000001-0000-4000-8000-000000000008")
     assert await _listed(world, {NEW}, {OTHER}, {third}) is OutcomeStatus.COMPLETE
-    assert await world.bindings.lists_with_unnamed() == ()
+    assert await _unknown_on_lists(world) == [False]
     ada = await world.newcomer("ada")
     await world.do(ada, "await_account")
     chat = PrivateChat("signal", PHONE.value, frozenset({NEW}))
@@ -470,17 +474,17 @@ async def test_a_claim_that_was_undone_is_somebody_unknown_until_it_is_claimed_o
     assert {held.person_id for held in await world.bindings.members_of(UNIT)
             if any(source.startswith("sync:") for source in held.sources)} == {
                 await world.holder_of(OTHER)}
-    assert [bool(mark.unnamed) for mark in await world.bindings.lists_with_unnamed()] == [True]
+    assert await _unknown_on_lists(world) == [True]
     assert await world.holder_of(NEW) is None, "a list gave an unlinked account to somebody"
     if ends == "left":
         assert await _listed(world, {OTHER}) is OutcomeStatus.COMPLETE
-        assert await world.bindings.lists_with_unnamed() == ()
+        assert await _unknown_on_lists(world) == [False]
         return
     ada = await world.sign_in("ada", None, passkey=True)
     await world.do(ada, "await_account")
     assert (await world.claim(ada, await world.code(chat)))["outcome"] == "complete"
     assert await _listed(world, told, {OTHER}) is OutcomeStatus.COMPLETE
-    assert await world.bindings.lists_with_unnamed() == ()
+    assert await _unknown_on_lists(world) == [False]
 
 
 async def test_a_claim_by_the_wrong_person_is_undone_in_the_chat_and_claimed_anew(world):

@@ -26,7 +26,7 @@ def _observation(row: Any) -> SourceObservation:
         service=row.service, collection=row.collection,
         scope=_scope_from(row.scope_kind, row.scope_id),
         observed_ms=row.observed_ms, operation_id=row.operation_id, effect=row.effect,
-        unnamed=row.unnamed,
+        unnamed=row.unnamed, platform=row.platform,
     )
 
 
@@ -47,11 +47,9 @@ async def observation_for(
         return None if row is None else _observation(row)
 
 
-async def marks_with_unnamed(engine: Any) -> tuple[SourceObservation, ...]:
-    unnamed = MANAGED_OBSERVATION.c.unnamed
+async def every_mark(engine: Any) -> tuple[SourceObservation, ...]:
     async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(MANAGED_OBSERVATION).where(
-            sa.or_(unnamed.is_(None), unnamed > 0)))).fetchall()
+        rows = (await conn.execute(sa.select(MANAGED_OBSERVATION))).fetchall()
     return tuple(_observation(row) for row in rows)
 
 
@@ -70,6 +68,7 @@ async def record_observation(
                 operation_id=observation.operation_id,
                 effect=observation.effect,
                 unnamed=observation.unnamed,
+                platform=observation.platform,
             )
             .on_conflict_do_update(
                 index_elements=[
@@ -80,6 +79,7 @@ async def record_observation(
                     "operation_id": observation.operation_id,
                     "effect": observation.effect,
                     "unnamed": observation.unnamed,
+                    "platform": observation.platform,
                     "updated_at": sa.func.now(),
                 },
             )

@@ -328,6 +328,12 @@ class AuthorityService:
             return refuse
         return await roster_observations.accept(self._bindings, op, payload)
 
+    async def list_stopped(self, op: Operation, payload: RosterSync, unnamed: int) -> None:
+        """Keep that so many on a list nobody could take over are unknown. The caller holds
+        `bindings.mutation()`; a list that proves nothing tells nothing here either."""
+        if unnamed and self._observation_refusal(payload) is None:
+            await roster_observations.stopped(self._bindings, op, payload, unnamed)
+
     def _observation_refusal(self, payload: RosterSync) -> Outcome | None:
         if not self._freshness.instant(payload.observed_ms):
             return unavailable(

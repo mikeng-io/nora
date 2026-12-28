@@ -14,11 +14,12 @@ def _observation(
     observed_ms: int, *, service: str = "generated-bridge",
     collection: str = "generated-guild", scope: Scope = ROOM,
     operation_id: str = "generated-op", effect: str = "generated-effect",
-    unnamed: int | None = None,
+    unnamed: int | None = None, platform: str | None = None,
 ) -> SourceObservation:
     return SourceObservation(
         service=service, collection=collection, scope=scope, observed_ms=observed_ms,
-        operation_id=operation_id, effect=effect, unnamed=unnamed)
+        operation_id=operation_id, effect=effect, unnamed=unnamed,
+        platform=platform)
 
 
 async def test_an_observation_mark_round_trips_per_source(store: _Store):
@@ -79,13 +80,16 @@ async def test_recording_an_observation_replaces_the_mark_whole(store: _Store):
         2_000, operation_id="generated-op-2", effect="second")
 
 
-async def test_a_list_with_somebody_unknown_or_no_count_is_told_until_it_has_none(store: _Store):
-    for collection, unnamed in (("none", 0), ("some", 2), ("not counted", None)):
-        await store.record_observation(_observation(
-            1_000, collection=collection, unnamed=unnamed))
-    told = {mark.collection: mark for mark in await store.lists_with_unnamed()}
-    assert told == {name: _observation(1_000, collection=name, unnamed=count)
-                    for name, count in (("some", 2), ("not counted", None))}
-    for collection in told:
-        await store.record_observation(_observation(2_000, collection=collection, unnamed=0))
-    assert await store.lists_with_unnamed() == ()
+async def test_every_mark_is_told_with_its_count_and_platform(store: _Store):
+    assert await store.member_list_marks() == ()
+    told = {(collection, scope): _observation(
+        1_000, collection=collection, scope=scope, unnamed=unnamed, platform=platform)
+        for collection, scope, unnamed, platform in (
+            ("one", ROOM, 0, "signal"), ("one", Scope(ScopeKind.UNIT, "unit-a"), 2, None),
+            ("two", ROOM, None, "discord"))}
+    for mark in told.values():
+        await store.record_observation(mark)
+    assert {(m.collection, m.scope): m for m in await store.member_list_marks()} == told
+    later = _observation(2_000, collection="two", unnamed=0, platform="telegram")
+    await store.record_observation(later)
+    assert later in await store.member_list_marks()

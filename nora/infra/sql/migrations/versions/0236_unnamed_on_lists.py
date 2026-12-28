@@ -13,10 +13,10 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("""
-        ALTER TABLE managed_observation ADD COLUMN unnamed integer;
+        ALTER TABLE managed_observation ADD COLUMN unnamed integer, ADD COLUMN platform text;
         ALTER TABLE managed_observation
             ADD CONSTRAINT ck_managed_observation_unnamed CHECK (unnamed >= 0)""")
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE managed_observation DROP COLUMN unnamed")
+    op.execute("ALTER TABLE managed_observation DROP COLUMN unnamed, DROP COLUMN platform")

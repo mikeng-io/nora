@@ -323,6 +323,8 @@ MANAGED_OBSERVATION = sa.Table(
               server_default=sa.func.now()),
     # How many listed identifiers name nobody; null where it was not counted, which is not zero.
     sa.Column("unnamed", sa.Integer),
+    # Whose accounts it lists: a collection's id is only its platform's own.
+    sa.Column("platform", sa.Text),
     sa.CheckConstraint(
         "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_observation_scope_kind"),

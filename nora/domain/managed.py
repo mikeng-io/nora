@@ -461,6 +461,8 @@ class SourceObservation:
     effect: str
     #: How many of the listed identifiers name nobody. None: not counted, or not wholly known.
     unnamed: int | None = None
+    #: Whose accounts it lists, because two platforms may have one id. None: not kept, or several.
+    platform: str | None = None
 
     def __post_init__(self) -> None:
         _nonblank("service", self.service)

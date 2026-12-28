@@ -40,14 +40,28 @@ async def rooms_with_unnamed(
 ) -> frozenset[Scope]:
     """Those of `rooms` whose own member list, or their server's, holds somebody who is nobody
     Nora knows, or was never counted."""
-    marks = await bindings.lists_with_unnamed()
-    return frozenset([room for room in rooms for mark in marks
-                      if await _lists(topology, mark, room)])
+    marks = await bindings.member_list_marks()
+    closed = set()
+    for mark in marks:
+        if mark.unnamed == 0:
+            continue
+        # Read since for another scope, one source's list says of the same room who is on it now.
+        newer = [later for later in marks if later.unnamed == 0
+                 and (later.service, later.collection) == (mark.service, mark.collection)
+                 and later.observed_ms > mark.observed_ms]
+        for room in rooms:
+            if await _lists(topology, mark, room, unplaced=True) and not any(
+                    [await _lists(topology, later, room, unplaced=False) for later in newer]):
+                closed.add(room)
+    return frozenset(closed)
 
 
-async def _lists(topology: TopologySource, mark: SourceObservation, room: Scope) -> bool:
-    chat = room.id.partition("/")[2]
-    if mark.collection in (chat, chat.partition("/")[0]):
+async def _lists(
+    topology: TopologySource, mark: SourceObservation, room: Scope, *, unplaced: bool,
+) -> bool:
+    platform, _, chat = room.id.partition("/")
+    if (mark.platform in (None, platform)
+            and mark.collection in (chat, chat.partition("/")[0])):
         return True  # It was read of this room or of its server, wherever it lets people in.
     if mark.scope.kind is ScopeKind.SPACE:
         return room.id.startswith(f"{mark.scope.id}/")
@@ -56,8 +70,8 @@ async def _lists(topology: TopologySource, mark: SourceObservation, room: Scope)
     try:
         return mark.scope == room or (
             await topology.address_of(mark.scope) == await topology.address_of(room))
-    except Exception:  # noqa: BLE001 - a room that cannot be placed now may be this one
-        return True
+    except Exception:  # noqa: BLE001 - it may be this room: the caller says what that means
+        return unplaced
 
 
 async def on_any_list(bindings: BindingStore, topology: TopologySource, canonical: str) -> bool:

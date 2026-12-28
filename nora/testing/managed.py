@@ -80,7 +80,7 @@ class FakeBindingStore(FakeFirstAccounts, BindingStore):
         self.aliases: dict[str, str] = {}
         self.operations: dict[str, OperationRecord] = {}
         self.scoped_names: dict[tuple[str, Scope], tuple[str, str]] = {}
-        self.observations: dict[tuple[str, str, Scope], SourceObservation] = {}
+        self.marks: dict[tuple[str, str, Scope], SourceObservation] = {}
         self.sign_ins_ended: dict[str, int] = {}
         self.announced: list[str] = []
         self.down = False
@@ -614,16 +614,16 @@ class FakeBindingStore(FakeFirstAccounts, BindingStore):
             self, *, service: str, collection: str,
             scope: Scope) -> SourceObservation | None:
         self._up()
-        return self.observations.get((service, collection, scope))
+        return self.marks.get((service, collection, scope))
 
-    async def lists_with_unnamed(self) -> tuple[SourceObservation, ...]:
+    async def member_list_marks(self) -> tuple[SourceObservation, ...]:
         self._up()
-        return tuple(o for o in self.observations.values() if o.unnamed != 0)
+        return tuple(self.marks.values())
 
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         self._up()
         o = observation
-        self.observations[(o.service, o.collection, o.scope)] = o
+        self.marks[(o.service, o.collection, o.scope)] = o
         return complete()
 
     async def aclose(self) -> None:

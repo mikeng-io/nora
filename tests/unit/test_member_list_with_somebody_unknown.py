@@ -78,7 +78,8 @@ class _World:
             for platform, chat in ROOMS), mode="on", _access=self.access)
         self.lineage, self.reader = lineage, RetrievalAccess(self.access, lineage)
 
-    async def listed(self, *who: str, scope=None, collection="friends", whole=True, also=()):
+    async def listed(self, *who: str, scope=None, collection="friends", whole=True, also=(),
+                     at=None):
         """One new read of a member list."""
         platform = "discord" if collection == "guild" else "signal"
         of = self.services
@@ -88,8 +89,9 @@ class _World:
                 actor=Actor(ActorKind.SERVICE, service_id="bridge", sources=frozenset({platform})),
                 collection=collection, complete_roster=whole,
                 members=[ObservedMember(frozenset({_on(one, platform)})) for one in who]
-                + [ObservedMember(group) for group in also],
-                observed_ms=int(time.time() * 1000) - 5000 + next(_READ))).status
+                + [ObservedMember(group, "person" if group else "unknown") for group in also],
+                observed_ms=int(time.time() * 1000) - 5000 + next(_READ) if at is None else at)
+                ).status
 
     async def id(self, who: str, platform: str = "signal") -> str:
         account = _on(who, platform)
@@ -161,10 +163,141 @@ async def test_an_entry_that_names_an_unlinked_and_a_linked_account_still_stops_
     assert await world.listed("anna", also=[frozenset({_on("carl"), _on("ben")})]) is (
         OutcomeStatus.INCOMPLETE)
     assert ben in {m.person_id for m in await world.bindings.members_of(_scope(FRIENDS))}
+    assert not await world.known() and await world.known(GAMES)
+    await world.listed("anna", "ben")
+    assert await world.known()
+
+
+@pytest.mark.parametrize("entry", [frozenset(), frozenset({_on("anna"), _on("ben")})],
+                         ids=["names nobody", "names two people"])
+async def test_a_list_that_stops_before_it_is_accepted_still_tells_of_who_is_unknown(world, entry):
+    assert await world.listed("anna", also=[entry]) is not OutcomeStatus.COMPLETE
+    assert not await world.known()
+    assert await world.listed("anna", "ben", "carl") is OutcomeStatus.COMPLETE
+    assert await world.known()
+
+
+async def test_a_first_list_that_stops_closes_its_room_and_can_be_accepted_later():
+    world = _World()
+    mixed = [frozenset({_on("anna"), _on("ben")})]
+    await world.listed("anna", "ben", scope=_scope(GAMES), collection="games")
+    at = int(time.time() * 1000)
+    assert await world.listed(also=mixed, at=at) is OutcomeStatus.INCOMPLETE
+    assert not await world.known() and await world.known(GAMES)
+    assert await world.listed("anna", "ben", at=at) is OutcomeStatus.COMPLETE
+    assert await world.known()
+
+
+async def test_a_list_that_is_older_undated_or_from_the_future_says_nothing_by_stopping(world):
+    mixed = [frozenset({_on("anna"), _on("ben")})]
+    now = int(time.time() * 1000)
+    for at in (now - 50_000, 0, now + 86_400_000):
+        assert await world.listed(also=mixed, at=at) is OutcomeStatus.INCOMPLETE
+        assert await world.known()
+
+
+async def test_an_earlier_list_that_is_finished_later_lowers_nothing_said_since(world):
+    change, down = world.statements.change, True
+
+    async def fails(**asked):
+        return Outcome(OutcomeStatus.UNAVAILABLE, "down") if down else await change(**asked)
+
+    world.statements.change = fails
+    assert await world.listed("anna", "ben") is not OutcomeStatus.COMPLETE
+    down = False
+    await world.listed("anna", also=[frozenset({_on("anna"), _on("ben")})])
+    assert not await world.known()
+    assert await world.services.authority.reconcile()
+    assert not await world.known(), "an older list took back what a newer one told"
+
+
+async def _on_the_server(world, *who, scope, whole=True):
+    return await world.listed(*who, scope=scope, collection="guild", whole=whole)
+
+
+@pytest.mark.parametrize("before", [1, None], ids=["somebody unknown", "never counted"])
+async def test_a_rule_that_was_given_another_scope_leaves_no_room_closed(world, before):
+    await _on_the_server(world, "anna", scope=UNIT)
+    old = next(key for key, mark in world.bindings.marks.items() if mark.scope == UNIT)
+    world.bindings.marks[old] = replace(world.bindings.marks[old], unnamed=before)
+    assert not await world.known(LOUNGE)
+
+    await _on_the_server(world, "anna", scope=SERVER, whole=False)
+    assert not await world.known(LOUNGE), "a partial list is no count of all"
+    await _on_the_server(world, "anna", scope=SERVER)
+    assert await world.known(LOUNGE) and await world.known(HALL)
+
+
+async def test_a_newer_list_opens_nothing_that_another_list_still_closes(world):
+    await _on_the_server(world, "anna", scope=UNIT)
+    (key, mark), = [(k, m) for k, m in world.bindings.marks.items() if m.scope == UNIT]
+    others = {
+        "another service": replace(mark, service="another"),
+        "another list": replace(mark, collection="by another name", scope=SERVER),
+        "read last": replace(mark, observed_ms=mark.observed_ms + 60_000),
+        "read at once": mark,
+    }
+    for name, other in others.items():
+        later = mark.observed_ms if name == "read at once" else mark.observed_ms + 1
+        world.bindings.marks = {
+            "closes": replace(other, unnamed=1, operation_id="other"),
+            key: replace(mark, scope=SERVER, observed_ms=later, unnamed=0)}
+        assert not await world.known(LOUNGE), name
+    # One name for the lists of two rooms: what is read of one says nothing of the other.
+    world.bindings.marks = {
+        room: replace(mark, platform="signal", collection="members", scope=_scope(room),
+                      observed_ms=mark.observed_ms + at, unnamed=unnamed)
+        for at, (room, unnamed) in enumerate(((FRIENDS, 1), (GAMES, 0)))}
+    assert not await world.known() and await world.known(GAMES)
+
+
+async def test_a_newer_list_that_may_be_of_this_room_does_not_open_it(world):
+    mark = next(iter(world.bindings.marks.values()))
+    world.bindings.marks = {
+        "closes": replace(mark, collection="members", unnamed=1),
+        "unplaced": replace(mark, collection="members", unnamed=0,
+                            scope=_scope(GAMES), observed_ms=mark.observed_ms + 1)}
+    world.topology.address_of = None
+    asked = [_scope(FRIENDS)]
+    assert await rooms_with_unnamed(world.bindings, world.topology, asked) == set(asked)
+
+
+async def test_what_another_scope_was_told_since_holds_until_the_next_list_is_in_force(world):
+    await _on_the_server(world, "anna", "eve", scope=SERVER)
+    await _on_the_server(world, "anna", "eve", scope=UNIT)
+    await world.unlink("eve", "discord")
+    await _on_the_server(world, "anna", "eve", scope=UNIT)
+    world.grants.down = True
+    assert await _on_the_server(world, "anna", scope=SERVER) is OutcomeStatus.INCOMPLETE
+    world.grants.down = False
+    await world.services.authority.publish()
+    assert not await world.known(LOUNGE), "a list that isn't in force stood for a newer one"
+    await _on_the_server(world, "anna", scope=SERVER, whole=False)
+    assert not await world.known(LOUNGE), "a partial list stood for a whole one"
+    await _on_the_server(world, "anna", scope=SERVER)
+    assert await world.known(LOUNGE)
+    # The list for one scope stops, while the one for the other was read since and had nobody.
+    await _on_the_server(world, "anna", scope=UNIT)
+    both = frozenset({_on("anna", "discord"), _on("eve", "discord")})
+    await world.listed("anna", scope=SERVER, collection="guild", also=[both])
+    assert not await world.known(LOUNGE), "the list that was read before stood for the stopped one"
+
+
+async def test_the_same_id_on_another_platform_is_another_room(world):
+    mark = next(iter(world.bindings.marks.values()))
+    for platform, closed in (("telegram", set()), ("signal", {FRIENDS}), (None, {FRIENDS})):
+        world.bindings.marks = {"one": replace(
+            mark, scope=UNIT, collection="friends", unnamed=1, platform=platform)}
+        assert {room for room in ROOMS if not await world.known(room)} == closed
+    world.bindings.marks = {}
+    await _on_the_server(world, "anna", scope=UNIT)
+    assert [m.platform for m in await world.bindings.member_list_marks()] == ["discord"]
+    await _on_the_server(world, scope=UNIT)
+    assert [m.platform for m in await world.bindings.member_list_marks()] == ["discord"]
 
 
 async def test_a_list_from_before_the_count_is_not_taken_as_one_without_anybody_unknown(world):
-    marks = world.bindings.observations
+    marks = world.bindings.marks
     for key, mark in list(marks.items()):
         marks[key] = replace(mark, unnamed=None)
     assert not await world.known() and not await world.known(GAMES)
@@ -194,10 +327,10 @@ async def test_somebody_unknown_on_a_server_closes_its_rooms_and_no_other(
 
 
 async def test_a_list_counts_for_its_server_or_room_by_whatever_name_it_was_read(world):
-    mark = next(iter(world.bindings.observations.values()))
+    mark = next(iter(world.bindings.marks.values()))
     for scope, closed in ((SERVER, {LOUNGE, HALL}),
                           (Scope(ScopeKind.ROOM, "signal/friends-before"), {FRIENDS})):
-        world.bindings.observations = {
+        world.bindings.marks = {
             "one": replace(mark, scope=scope, collection="by another name", unnamed=1)}
         assert {room for room in ROOMS if not await world.known(room)} == closed
     # A room that nobody can place now may be the one on the list.
@@ -312,17 +445,35 @@ async def test_documents_of_the_room_are_found_nowhere(unknown):
     assert await shared(UNIT.id, *GAMES)
 
 
+async def _waits(world, reading, *, origin=None, entries=()) -> bool:
+    """Whether a row that is refused there is refused only for now."""
+    target, scope, _ = await world.reader.authority(reading, frozenset(), None)
+    return _may_recover(SimpleNamespace(target=target, scope=scope, reading=reading), {
+        "origin_room": origin, "lineage": Lineage.of({ROW: entries}).to_json() if entries else {}})
+
+
 async def test_a_thought_about_the_unit_counts_nobody_by_that_room_and_waits(unknown):
     await unknown.listed("anna", scope=_scope(GAMES), collection="games")
     whole = ReadingRoom("", "", expected_unit=UNIT.id, whole_unit=True)
-    target, scope, _ = await unknown.reader.authority(whole, frozenset(), None)
+    _, scope, _ = await unknown.reader.authority(whole, frozenset(), None)
     assert scope.play_audience == frozenset()
-    audience = SimpleNamespace(target=target, scope=scope, reading=whole)
-    row = {"lineage": {}, "origin_room": "signal:friends"}
-    assert _may_recover(audience, row), "it was taken as refused for good"
+    played = [LineageEntry("play", await unknown.id("ben"))]
+    assert await _waits(unknown, whole, entries=played), "it was taken as refused for good"
+    assert not await _waits(unknown, whole, origin="signal:friends"), "no room decides this one"
     await unknown.listed("anna", "ben")
-    target, scope, _ = await unknown.reader.authority(whole, frozenset(), None)
-    assert not _may_recover(SimpleNamespace(target=target, scope=scope, reading=whole), row)
+    assert not await _waits(unknown, whole, entries=played)
+
+
+async def test_a_refused_row_waits_only_where_the_room_with_somebody_unknown_decides(unknown):
+    known = LiveRoom(frozenset({await unknown.id("anna"), await unknown.id("ben")}))
+    here, there = ReadingRoom(*GAMES, known), ReadingRoom(*FRIENDS, known)
+    assert await _waits(unknown, here, origin="signal:friends")
+    assert await _waits(unknown, here, entries=[message("signal:games"), message("signal:friends")])
+    assert not await _waits(unknown, here, origin="discord:guild/hall")
+    assert await _waits(unknown, there, origin="discord:guild/hall"), "who reads isn't known"
+    assert not await _waits(unknown, here), "everybody here is of the unit all the same"
+    guest = ReadingRoom(*GAMES, LiveRoom(known.person_ids | {"known only from friends"}))
+    assert await _waits(unknown, guest), "the guest may be of the unit by that room"
 
 
 async def test_the_room_itself_can_still_be_read_and_searched(unknown):

@@ -763,8 +763,8 @@ class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts):
         return await managed_observations.observation_for(
             self._engine, service=service, collection=collection, scope=scope)
 
-    async def lists_with_unnamed(self) -> tuple[SourceObservation, ...]:
-        return await managed_observations.marks_with_unnamed(self._reads)
+    async def member_list_marks(self) -> tuple[SourceObservation, ...]:
+        return await managed_observations.every_mark(self._reads)
 
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         return await managed_observations.record_observation(self._engine, observation)

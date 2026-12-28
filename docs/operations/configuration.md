@@ -199,6 +199,38 @@ Production authority handoff requires operator approval and a validated data
 handoff, in addition to configuration. Follow the
 [managed activation and recovery prerequisites](runbook.md#managed-identity-activation-and-recovery).
 
+### A member list that is read no more
+
+A rule under `[[identity.onboarding.collections]]` reads one member list again and again. After a rule is taken
+away, what its list gave stays: its people keep the room, and a room with somebody unknown on that list stays
+[closed to what was said elsewhere](../design/identity/registration.md#roster-synchronisation). A rule that only got
+another `scope` needs nothing for the rooms that the new scope still covers.
+
+To take the list away, send it once more, empty and whole, as the service that read it. Do it while the service still
+stands in `[identity.provisioning]` with that scope and no rule reads the list. Everybody who was let in by this list
+alone loses the room at once; whoever was let in by hand stays. `scope`, `collection` and `platform` are those of the
+rule, and `audience` is `room` for a room:
+
+```bash
+curl -sS http://127.0.0.1:9100/app/v1/management/rosters \
+  -H "Authorization: Bearer $NORA_COMMUNITY_PROVISIONING_TOKEN" -H 'Content-Type: application/json' -d '{
+    "operation_id": "take-away-'"$(date +%s)"'", "platform": "discord", "collection": "123456789012345678",
+    "scope": {"kind": "unit", "id": "generated-unit"}, "audience": "collection",
+    "members": [], "complete": true, "observed_ms": '"$(date +%s)"'000}'
+```
+
+`complete` is the answer once it is done.
+
+Which lists there are, and which was read last long ago, is told by this read. `unnamed` is how many on it are unknown;
+it is empty until the list was counted:
+
+```bash
+docker exec nora-db-1 psql -U nora -d nora -c "SELECT service, collection, scope_kind, scope_id, unnamed, updated_at
+  FROM managed_observation ORDER BY updated_at"
+```
+
+### The circles of the presence service
+
 Under managed identity with `[presence] enabled = true`, set `[presence] managed_circle_ids`
 to the circles the presence service should track. When it is empty, the presence
 service refuses to start (`managed presence requires explicit circle selection`).
