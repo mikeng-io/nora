@@ -980,9 +980,11 @@ a.site:hover { border-color: var(--p8); }
 .card:empty { display: none; }
 .st.sent { color: var(--ok); } .st.refused { color: var(--bad); }
 .working .bub { display: grid; gap: 6px; padding: 12px 14px 10px; color: var(--petal); }
-.working canvas { width: 232px; height: 40px; }
-.stepword { color: var(--ink); font-weight: 500; white-space: pre; }
-.stepword > span { display: inline-block; white-space: pre; animation: lifts 1.5s calc(var(--n) * 55ms) ease-in-out infinite; }
+.working canvas { width: 232px; max-width: 100%; height: 40px; }
+.stepword { color: var(--ink); font-weight: 500; }
+/* Each letter moves by itself, so a word is held together. */
+.stepword > span { display: inline-block; }
+.stepword > span > span { display: inline-block; animation: lifts 1.5s calc(var(--n) * 55ms) ease-in-out infinite; }
 @keyframes fades { 50% { opacity: .5; } }
 @keyframes lifts { 0%, 45%, 100% { transform: none; opacity: .62; } 18% { transform: translateY(-3px); opacity: 1; } }
 @property --come { syntax: "<percentage>"; inherits: false; initial-value: 130%; }
@@ -2307,7 +2309,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   *, ::before, ::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
     animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important;
   }
-  .stepword { animation: fades 1.8s ease-in-out infinite !important; }
+  .stepword:has(> span) { animation: fades 1.8s ease-in-out infinite !important; }
 }
 
 /* What is still to come, drawn by react-loading-skeleton in the colours of the page. It shows itself after a moment. */

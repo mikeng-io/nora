@@ -77,3 +77,10 @@ test("a name that a component gives has a rule, so that one which goes with a pa
   // These two are only names.
   expect(given.filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(css + panel)).sort()).toEqual(["settings"]);
 });
+
+test("what Nora says of her waiting ends its lines where the chat does, like all else in it", () => {
+  const held = rules(css).filter(({ of }) => of.some((x) => /\.(stepword|working|bub|m|log|talkin)(?![\w-])/.test(x))).filter(({ sets }) => /white-space:\s*(pre|nowrap)\s*(;|$|\})/.test(sets));
+  expect(held.map(({ of }) => of.join())).toEqual([]);
+  // One that is a whole sentence may stand for long, so it is still also where nothing else moves but this.
+  expect([...css.matchAll(/([^{}\n]*\.stepword[^{}]*)\{[^}]*animation: fades/g)].map(([, of]) => of!.trim())).toEqual([".stepword:has(> span)"]);
+});

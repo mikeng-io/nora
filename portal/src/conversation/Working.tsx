@@ -36,6 +36,12 @@ function useSteady({ step, of }: Doing): Step {
   return shown.step;
 }
 
+/** The words of a step with where each begins: a line ends between two of them, and never inside one. A sign of Chinese is one by itself. */
+function inWords(text: string): [word: string, from: number][] {
+  let from = 0;
+  return (text.match(/\p{Script=Han}|[^\s\p{Script=Han}]+|\s+/gu) ?? []).map((word) => { const at = from; from += [...word].length; return [word, at]; });
+}
+
 /** What she is doing about what was said, before her words are there: her thread at work, and the step in words. */
 export function Working(told: Doing) {
   const step = useSteady(told);
@@ -99,7 +105,7 @@ export function Working(told: Doing) {
         <span className="sr" role="status">{t(`talk.step.${general}`)}</span>
         {step !== general && <span className="sr">{words}</span>}
         <canvas ref={canvas} aria-hidden="true" />
-        <span key={step} className="stepword" aria-hidden="true">{[...words].map((c, i) => <span key={i} style={{ "--n": i } as React.CSSProperties}>{c}</span>)}</span>
+        <span key={step} className="stepword" aria-hidden="true">{step === "noModel" ? words : inWords(words).map(([word, from]) => (word.trim() ? <span key={from}>{[...word].map((c, i) => <span key={i} style={{ "--n": from + i } as React.CSSProperties}>{c}</span>)}</span> : word))}</span>
       </div>
     </div>
   );
