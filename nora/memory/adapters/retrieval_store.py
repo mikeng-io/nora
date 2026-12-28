@@ -35,6 +35,7 @@ from nora.memory.domain.query_engine import (
     SeedWindow,
 )
 from nora.memory.domain.retrieval import (
+    NEAR_ROWS,
     RETRIEVAL_TIMEOUT_SECONDS,
     Candidates,
     FreshCandidates,
@@ -50,8 +51,6 @@ from nora.memory.domain.retrieval import (
 from nora.memory.domain.sightings import SIGHTING_PART
 from nora.memory.domain.skill_admission import SKILL_PART
 
-#: The places of what lies near a query's meaning, however much its words found.
-_NEAR_ROWS = 5
 _INACTIVE = frozenset({"retired", "ended", "superseded", "merged", "tombstoned"})
 
 
@@ -152,12 +151,11 @@ class _EngineRetrieval:
             raw = [row for row in primary.values() if row.kind == "item"]
         exact_ids = {row.graph_id for row in exact}
         # Reserve the exact rows before ranking optional suggestions into remaining slots.
-        near = near[:max(0, limit - len(exact))]
-        optional = max(0, limit - len(exact) - len(near))
+        optional = max(0, limit - len(exact))
         prioritized = tuple(row for row in (*derived, *raw) if row.graph_id in exact_ids)
         extra = tuple(row for row in (*derived, *raw) if row.graph_id not in exact_ids)[:optional]
         picked = tuple(sorted((*prioritized, *extra), key=lambda row: order[row.kind]))[:limit]
-        self._claim_keys.update(row.graph_id for row in (*picked, *near) if row.kind == "claim")
+        self._claim_keys.update(row.graph_id for row in picked if row.kind == "claim")
         returned_exact = len({row.graph_id for row in exact} & {row.graph_id for row in picked})
         return SearchMatches(
             tuple(row.graph_id for row in picked),
@@ -175,17 +173,24 @@ class _EngineRetrieval:
         found: tuple[GraphRow, ...],
     ) -> tuple[tuple[GraphRow, ...], str | None]:
         """What no word of the query found and lies near its meaning, the nearest first."""
-        if vector is None or self._model is None or request.kind == "message" or request.sender_ids:
+        if vector is None or self._model is None:
             return (), None
+        # What the words found stands without the meaning, and the read says what it lacks.
         try:
             embedding = await vector
         except Exception as exc:
             if not found:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return (), "query_embedding_failed"
-        return await ranked_matches(
-            self._read, request, _NEAR_ROWS, model=self._model, embedding=embedding,
-            besides=tuple(row.graph_id for row in found)), None
+        try:
+            async with self._read._conn.begin_nested():
+                return await ranked_matches(
+                    self._read, request, NEAR_ROWS, model=self._model, embedding=embedding,
+                    besides=tuple(row.graph_id for row in found)), None
+        except RetrievalUnavailableError as exc:
+            if not found:
+                raise
+            return (), str(exc)
 
     async def recent_settled(self) -> Candidates:
         read = self._read

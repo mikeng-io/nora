@@ -211,7 +211,11 @@ class RetrievalService:
             )
         try:
             deadline = asyncio.get_running_loop().time() + _EMBED_SECONDS
-            async with self.asking(request.query, deadline) as asked, self._reader.open_retrieval(
+            # Messages are found by their words alone.
+            by_words = request.kind == "message" or request.sender_ids
+            async with self.asking(
+                "" if by_words else request.query, deadline,
+            ) as asked, self._reader.open_retrieval(
                 room, concerns, as_of, bounds, now, held=held,
             ) as graph:
                 matches = await graph.search_matches(request, asked.vector)
@@ -222,10 +226,10 @@ class RetrievalService:
                     if walk.distances and request.kind in (None, "claim") and not request.sender_ids
                     else None
                 )
-                walk.collect(Candidates(matches.near), 0)
                 if fresh is not None:
                     walk.collect(Candidates(tuple(key for key, _ in fresh.links)), 1)
-                rows = await graph.load(walk.distances, already_shown)
+                near = dict.fromkeys((k for k in matches.near if k not in walk.distances), 0)
+                rows = await graph.load(walk.distances | near, already_shown)
         except RetrievalUnavailableError as exc:
             return RetrievalResult("unavailable", bounds, cause=str(exc))
         if matches.unavailable_inputs and not rows:
@@ -248,7 +252,7 @@ class RetrievalService:
             match_count=matches.exact_count if matches.count_complete else None,
             match_count_at_least=matches.exact_count if not matches.count_complete else None,
             coverage=coverage,
-            raw_fallback=matches.raw_fallback, near=frozenset(matches.near),
+            raw_fallback=matches.raw_fallback, near=frozenset(near),
         )
 
     async def read_claims(

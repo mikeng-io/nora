@@ -104,6 +104,10 @@ class RetrievalBounds:
             raise ValueError("invalid graph ceiling")
 
 
+#: The places of what only a query's meaning found, beside the bound of rows: neither what its
+#: words found nor what is new about that loses a place to them, or takes one.
+NEAR_ROWS = 5
+
 ClaimShare = Literal["profiles", "situations", "lessons", "skills"]
 #: Each block's claims and their part of the row bound: no block's claims take another's places.
 #: Together they stay within the two bounds of rows one load opens.

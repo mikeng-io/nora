@@ -4,19 +4,28 @@ named so, takes no place from what the words found, and answers only if whoever 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
 import math
+from collections import Counter
+from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from tests.infra.test_graph_read_tools import specs
+from nora.memory.adapters import query_engine_matches, retrieval_store
+from nora.memory.domain.pass_declarations import declaration
+from nora.memory.domain.retrieval import NEAR_ROWS
+from tests.infra.test_graph_read_tools import NOW, specs
 from tests.infra.test_retrieval_scope import (
+    AT,
     OTHER,
     OTHER_ROOM,
+    PERSON,
     scenario,  # noqa: F401
+    write_edge,
 )
 
 MODEL = "generated-model"
+ROWS = declaration("called").bounds(NOW).rows
 QUESTION = "generated barbecue gathering"
 NEAR = "Found by a near meaning and not by the words"
 
@@ -72,6 +81,28 @@ async def test_what_the_words_found_stands_beside_what_is_near(scenario):
     assert "claim:words" not in result["note"].partition(NEAR)[2]
 
 
+async def test_neither_takes_the_others_places(scenario):
+    for turn in range(ROWS):
+        await _claim(scenario, f"claim:words-{turn}", 0.9, QUESTION)
+    for turn in range(NEAR_ROWS):
+        await _claim(scenario, f"claim:near-{turn}", 0.1)
+    found = Counter(key.partition("-")[0] for key in _keys(await _search(scenario)))
+    assert found == {"claim:words": ROWS, "claim:near": NEAR_ROWS}
+
+
+async def test_what_is_new_about_a_match_keeps_its_place(scenario):
+    for turn in range(ROWS - 1):
+        await _claim(scenario, f"claim:words-{turn}", 0.9, QUESTION)
+    for turn in range(NEAR_ROWS):
+        await _claim(scenario, f"claim:near-{turn}", 0.1)
+    await scenario.entity("entity:topic")
+    await scenario.item("item:new", at=AT + timedelta(hours=1))
+    for source in ("claim:words-0", "item:new"):
+        await write_edge(scenario, source, "entity:topic", "about")
+    found = _keys(await _search(scenario))
+    assert "item:new" in found and len(found) == ROWS + NEAR_ROWS
+
+
 async def test_what_both_found_is_no_near_row(scenario):
     await _claim(scenario, "claim:both", 0.1, QUESTION)
     result = await _search(scenario)
@@ -107,8 +138,26 @@ async def test_without_the_meaning_the_words_still_answer_and_it_is_said(scenari
     assert (result["status"], _keys(result)) == ("partial", ["claim:words"])
 
 
-@pytest.mark.parametrize("asked", [{"kind": "message"}, {"query": "", "kind": "claim"}])
+async def test_a_failed_look_for_the_meaning_leaves_what_the_words_found(scenario, monkeypatch):
+    real = retrieval_store.ranked_matches
+
+    async def broken(read, *asked, embedding=None, **more):
+        if embedding is None:
+            return await real(read, *asked, **more)
+        async with query_engine_matches._scan(read, "ranked_scan"):
+            await read._conn.execute(sa.text("SELECT 1 / 0"))
+
+    monkeypatch.setattr(retrieval_store, "ranked_matches", broken)
+    assert (await _search(scenario))["status"] == "unavailable"
+    await _claim(scenario, "claim:words", 0.9, QUESTION)
+    result = await _search(scenario)
+    assert (result["status"], _keys(result)) == ("partial", ["claim:words"])
+
+
+@pytest.mark.parametrize("asked", [
+    {"kind": "message"}, {"sender": PERSON}, {"query": "", "kind": "claim"}])
 async def test_a_search_of_messages_or_without_words_asks_for_no_meaning(scenario, asked):
     await _claim(scenario, "claim:near", 0.2)
-    result = await _search(scenario, _Embedder(ConnectionError("down")), **asked)
-    assert "query_embedding_failed" not in str(result) and NEAR not in result["note"]
+    embedder = _Embedder()
+    result = await _search(scenario, embedder, **asked)
+    assert embedder.asked == 0 and NEAR not in result["note"]
