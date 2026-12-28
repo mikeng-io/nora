@@ -26,6 +26,8 @@ def tell_all(home: Installation) -> None:
     first = files.toml(home.root / "config.toml").get("api", {}).get("public", {})
     if first.get("enabled") is True and "portal_origin" in first:
         here["nora"] = {"name": "Nora", "url": first["portal_origin"]}
+    if os.path.lexists(home.neighbours):
+        _let_the_doors_in(home)  # refuses a link before anything is written through it
     write_private(home.neighbours / "agents.json", json.dumps(here, ensure_ascii=False), mode=0o644)
     _let_the_doors_in(home)
 

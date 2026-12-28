@@ -184,6 +184,8 @@ def containers_for_services(project: str, services: set[str]) -> list[dict]:
         service = labels.get("com.docker.compose.service")
         if labels.get("com.docker.compose.project") != project or service not in services:
             continue
+        if labels.get("com.docker.compose.oneoff") == "True":  # `compose run`, for one command
+            continue
         rows.append({
             "service": service, "container_id": c["Id"], "image_id": c["Image"],
             "running": c["State"]["Running"], "restarts": c["RestartCount"],

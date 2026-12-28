@@ -258,6 +258,7 @@ def test_a_link_in_the_place_of_that_folder_opens_nothing_else_to_everybody(home
     with pytest.raises(RefusedError, match="not a folder of its own"):
         neighbours.tell_all(home)
     assert private.stat().st_mode & 0o777 == 0o700
+    assert list(private.iterdir()) == []
 
 
 @pytest.mark.parametrize(("answer", "taken"), [
