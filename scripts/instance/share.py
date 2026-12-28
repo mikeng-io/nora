@@ -1,9 +1,7 @@
-"""Open the shared servers to a second agent, once, and close the first one's own door behind it.
-
-An installation with one agent never gets here. Before, its processes log in as PostgreSQL's
-superuser and the object store's root, which could read any other agent. After, each has a login of
-its own, and its schema an owner who is no superuser and whom no process uses. `undo` puts all of
-it back."""
+"""Open the shared servers to a second agent, once, and close the first one's own door behind it:
+its processes were PostgreSQL's superuser and the object store's root. It can be stopped anywhere.
+So `undo` is the one way back for every such place: it looks at what is there and what runs, never
+at how far a run got, and takes nothing away that a process still uses."""
 
 from __future__ import annotations
 
@@ -15,7 +13,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from . import files, model, queue
-from .docker import StepError, docker, inspect, named, server
+from .docker import StepError, docker, inspect, labelled, named, server
 from .objects import Objects
 from .postgres import PER_AGENT, PROCESSES, Postgres, checked_with, new_password, quoted
 from .record import FOLDER, Installation, RefusedError, write_private
@@ -30,7 +28,9 @@ CONNECTIONS = 3 * PER_AGENT
 _PROCESSES = {"nora": "MAIN", "public-door": "DOOR", "presence": "PRESENCE",
               "analytics": "ANALYTICS", "signal-bridge": "SIGNAL_BRIDGE",
               "discord-bridge": "DISCORD_BRIDGE", "whatsapp-bridge": "WHATSAPP_BRIDGE",
-              "instagram-bridge": "INSTAGRAM_BRIDGE"}
+              "instagram-bridge": "INSTAGRAM_BRIDGE", "telegram-bridge": "TELEGRAM_BRIDGE"}
+#: The servers themselves. Nothing else that runs may hold a server's own password.
+_SERVERS = ("db", "rustfs")
 #: Everything in `public` that has an owner of its own and belongs to no extension.
 _OWNED = """
 SELECT format('ALTER %s %s OWNER TO {to}', kind, name) FROM (
@@ -86,43 +86,95 @@ This is the first agent added here, so the one that runs is changed once:
 
 def share(home: Installation, release: Any, restart: Callable[[], None]) -> None:
     """Do it, or put all of it back. `restart` replaces the first agent's processes."""
-    server_, objects = Postgres(home), Objects(home)
+    postgres, objects = Postgres(home), Objects(home)
     if "NORA_FILES_USER" not in json.dumps(release.model):
         raise RefusedError("this release cannot give the first agent a login of its own at the "
                            "object store: bring the installation to a newer one first")
-    if note(home).exists():  # stopped half way: what was before is in the note
-        before = json.loads(note(home).read_text())
-    else:
-        before = {"logins": _made_by_hand(home, server_), "done": False, "connections": server_.run(
-            "SELECT setting FROM pg_settings WHERE name = 'max_connections' AND "
-            "source = 'configuration file' AND sourcefile LIKE '%auto.conf'").strip()}
+    if note(home).exists():
+        print("An earlier try did not finish: putting the first agent back first.", flush=True)
+        undo(home, restart)
+    before = {"done": False, "logins": _made_by_hand(home, postgres),
+              "bucket": objects.there(_bucket(home)), "connections": postgres.run(
+                  "SELECT setting FROM pg_settings WHERE name = 'max_connections' AND "
+                  "source = 'configuration file' AND sourcefile LIKE '%auto.conf'").strip()}
     write_private(note(home), json.dumps(before))
     try:
-        lines = _prepare(home, release, server_, objects, before)
-        _try_settings(home, server_, lines)
+        lines = _prepare(home, release, postgres, objects, before)
+        _try_settings(home, postgres, lines)
         start = _try_redis(home, release)
-    except BaseException as exc:
-        try:
-            _put_back(home, server_, objects, before)
-            note(home).unlink()
-        except Exception as second:  # noqa: BLE001 -- the first fault is what has to be told
-            raise StepError(f"{exc}. What was prepared could not be taken away ({second}): `nora "
-                            "instance alone` does it") from exc
-        raise
-    try:
-        _restart_servers(home, server_, start)
+        _restart_servers(home, postgres, start)
         _write_lines(home, lines)
-        restart()
+        _restarted(home, restart)
         well(home)
         _closed(home)
+        write_private(note(home), json.dumps({**before, "done": True}))
     except BaseException as exc:
         try:
-            undo(home, release, restart)
+            undo(home, restart)
         except Exception as second:  # noqa: BLE001 -- both are told
-            raise StepError(f"{exc}. PUTTING IT BACK FAILED TOO ({second}): run `nora instance "
-                            "alone` again") from exc
+            raise StepError(f"{exc}. PUTTING IT BACK FAILED TOO ({second}): `nora instance alone` "
+                            "goes on with it") from exc
         raise StepError(f"{exc}. The first agent is as it was before") from exc
-    write_private(note(home), json.dumps({**before, "done": True}))
+
+
+def undo(home: Installation, restart: Callable[[], None]) -> None:
+    """The one way back, from wherever a run stopped, this one too. The note goes last."""
+    if not note(home).exists():
+        raise RefusedError("the first agent is as it always was")
+    before = json.loads(note(home).read_text())
+    postgres, objects = Postgres(home), Objects(home)
+    _take_lines_out(home)
+    if _on_new_logins(home, before):
+        _restarted(home, restart)
+        if left := _on_new_logins(home, before):
+            raise StepError(f"{', '.join(left)} still uses a login that was made for it")
+    _give_schema(postgres, postgres.superuser, "pg_database_owner")
+    for login in _made_logins(before):
+        postgres.run(f"SELECT s FROM unnest(ARRAY['DROP OWNED BY {quoted(login)}', "
+                     f"'DROP ROLE {quoted(login)}']) s WHERE to_regrole('{login}') IS NOT NULL "
+                     "\\gexec", database="nora", step="remove a login")
+    objects.remove_user(_bucket(home))
+    if not before.get("bucket", True):
+        objects.remove_if_empty(_bucket(home))
+    now = postgres.run("SELECT current_setting('max_connections')").strip()
+    postgres.run("ALTER SYSTEM RESET max_connections" if not before["connections"] else
+                 f"ALTER SYSTEM SET max_connections = {int(before['connections'])}")
+    if now != (before["connections"] or postgres.run(
+            "SELECT boot_val FROM pg_settings WHERE name = 'max_connections'").strip()):
+        _restart_postgres(postgres)
+    if queue.Queue(home).shared():
+        _recreate_redis(home, None)
+    well(home)
+    note(home).unlink()
+
+
+def _restarted(home: Installation, restart: Callable[[], None]) -> None:
+    """Replace the processes, and note meanwhile that a deployment that stops here is this one."""
+    kept = json.loads(note(home).read_text())
+    write_private(note(home), json.dumps({**kept, "restarting": True}))
+    restart()
+    write_private(note(home), json.dumps(kept))
+
+
+def restarting(home: Installation) -> bool:
+    return note(home).exists() and bool(json.loads(note(home).read_text()).get("restarting"))
+
+
+def _bucket(home: Installation) -> str:
+    """Also where it keeps no files there: its processes hold the store's root password anyway."""
+    media = files.toml(home.root / "config.toml").get("media", {})
+    return str(media.get("rustfs", {}).get("bucket", "nora-media"))
+
+
+def _made_logins(before: dict[str, Any]) -> list[str]:
+    return [OWNER, *([] if before["logins"] else [f"nora_{process}" for process in PROCESSES])]
+
+
+def _on_new_logins(home: Installation, before: dict[str, Any]) -> list[str]:
+    """Which running services have a login that was made here, by their own environment."""
+    marks = [*(f"//{login}:" for login in _made_logins(before)), f"_USER={_bucket(home)}\n"]
+    return sorted(name for name, environment in _running(home).items()
+                  if any(mark in environment for mark in marks))
 
 
 def _made_by_hand(home: Installation, postgres: Postgres) -> bool:
@@ -165,7 +217,7 @@ def _prepare(home: Installation, release: Any, postgres: Postgres, objects: Obje
              before: dict[str, Any]) -> dict[str, str]:
     """Make and try all the first agent is given. What runs notices nothing of it."""
     config = home.root / "config.toml"
-    bucket = files.toml(config).get("media", {}).get("rustfs", {}).get("bucket", "nora-media")
+    bucket = _bucket(home)
     owner, asked_with = new_password(), new_password()
     postgres.close_all()
     postgres.run(f"""
@@ -173,6 +225,7 @@ def _prepare(home: Installation, release: Any, postgres: Postgres, objects: Obje
         ALTER ROLE {OWNER} LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS
             PASSWORD '{checked_with(owner)}';
         GRANT CONNECT, CREATE ON DATABASE nora TO {OWNER};
+        GRANT SET ON PARAMETER deadlock_timeout TO {OWNER};
     """, database="nora", step="make the schema's owner")
     _give_schema(postgres, OWNER, OWNER)
     lines: dict[str, str] = {}
@@ -189,11 +242,10 @@ def _prepare(home: Installation, release: Any, postgres: Postgres, objects: Obje
             config=config)
     lines["NORA_OWNER_DATABASE_URL"] = (
         f"postgresql+asyncpg://{OWNER}:{owner}@db:5432/nora")
-    if files.toml(config).get("media", {}).get("rustfs", {}).get("enabled"):
-        objects.make(bucket, bucket, asked_with)
-        lines |= {"NORA_FILES_USER": bucket, "NORA_FILES_PASSWORD": asked_with}
-        if not objects.opens(bucket, asked_with, bucket):
-            raise StepError("the first agent's new user of the object store cannot open its bucket")
+    objects.make(bucket, bucket, asked_with)
+    lines |= {"NORA_FILES_USER": bucket, "NORA_FILES_PASSWORD": asked_with}
+    if not objects.opens(bucket, asked_with, bucket):
+        raise StepError("the first agent's new user of the object store cannot open its bucket")
     for name, address in lines.items():
         if name.endswith("_DATABASE_URL"):
             login, password = login_of(address)
@@ -203,10 +255,22 @@ def _prepare(home: Installation, release: Any, postgres: Postgres, objects: Obje
 
 
 def _try_settings(home: Installation, postgres: Postgres, lines: dict[str, str]) -> None:
-    """See in the resolved model that no process would still be PostgreSQL's superuser."""
+    """See in the resolved model that nothing would still hold a server's own password."""
     resolved = json.loads(docker(
         *first_compose(home), "config", "--format", "json", step="read the first agent's settings",
         log=home.control / "failed", env={**first_environment(home), **lines}))
+    described = {**resolved["services"], **{
+        name: service for part, more in resolved.items() if part.startswith("x-nora-")
+        for name, service in more.get("services", {}).items()}}
+    passwords = _own_passwords(home)
+    for name in _holders(home, passwords):
+        given = (described.get(name) or {}).get("environment")
+        if given is None or any(
+                one in str(value) for value in given.values() for one in passwords):
+            raise RefusedError(
+                f"{name} holds a server's own password and would keep it, which opens every "
+                "agent: its container or its address comes from a file of yours. Give it a login "
+                "of its own there, or stop it")
     superuser = postgres.superuser
     for name in set(_PROCESSES) & set(resolved["services"]):
         address = (resolved["services"][name].get("environment") or {}).get("DATABASE_URL")
@@ -261,6 +325,8 @@ def _restart_servers(home: Installation, postgres: Postgres, part: dict[str, Any
     if allowed < CONNECTIONS:
         postgres.run(f"ALTER SYSTEM SET max_connections = {CONNECTIONS}")
         _restart_postgres(postgres)
+        if int(postgres.run("SELECT current_setting('max_connections')")) < CONNECTIONS:
+            raise StepError("PostgreSQL is started with a max_connections of its own; take it out")
     _recreate_redis(home, part)
 
 
@@ -286,6 +352,9 @@ def _restart_postgres(postgres: Postgres) -> None:
 
 def keep_open(home: Installation, release: Any) -> None:
     """Somebody who made Redis anew by hand made it as the release has it, without the others."""
+    if not shared(home):
+        raise RefusedError("the first agent is not closed off from the others: `nora instance add` "
+                           "of one of them does it")
     if not queue.Queue(home).shared():
         _recreate_redis(home, _try_redis(home, release))
         for agent in home.agents():
@@ -355,7 +424,27 @@ def _write_lines(home: Installation, lines: dict[str, str]) -> None:
     lines = {**dict(one.split("=", 1) for one in kept), **lines}
     block = "\n".join([_BEGIN, *(f"{name}={value}" for name, value in sorted(lines.items())), _END])
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    write_private(path, f"{text.rstrip()}\n\n{block}\n")
+    was = delivery.dotenv(path)
+    tried = path.with_name(".env.tried")
+    write_private(tried, f"{text.rstrip()}\n\n{block}\n")
+    try:
+        if delivery.dotenv(tried) != {**was, **lines}:
+            raise StepError(f"{path} would not say what it should; it stays as it is")
+        tried.replace(path)
+    finally:
+        tried.unlink(missing_ok=True)
+    path.chmod(mode)
+
+
+def _take_lines_out(home: Installation) -> None:
+    path = home.root / ".env"
+    if not path.exists() or _BEGIN not in path.read_text():
+        return
+    mode, text = path.stat().st_mode & 0o777, _without_block(path.read_text())
+    if not text.strip():
+        path.unlink()
+        return
+    write_private(path, text)
     path.chmod(mode)
 
 
@@ -379,16 +468,33 @@ def well(home: Installation, within: float = 300) -> None:
         time.sleep(3)
 
 
+def _own_passwords(home: Installation) -> list[str]:
+    """What the servers themselves were made with. Each opens every agent."""
+    asked = {"db": "POSTGRES_PASSWORD", "rustfs": "RUSTFS_ROOT_PASSWORD"}
+    return [docker("exec", found, "printenv", asked[service],
+                   step=f"read {service}'s own password").rstrip("\n")
+            for service in _SERVERS if (found := server(home.project, service))]
+
+
+def _running(home: Installation) -> dict[str, str]:
+    """The environment of every running service of the first agent's project but the servers."""
+    found = labelled("container", f"com.docker.compose.project={home.project}")
+    rows = [(row["Config"]["Labels"].get("com.docker.compose.service", row["Name"]), row)
+            for row in inspect("container", *found) if row["State"]["Running"]]
+    return {name: "\n".join([*(row["Config"]["Env"] or []), ""]) for name, row in rows
+            if name not in _SERVERS}
+
+
+def _holders(home: Installation, passwords: list[str]) -> list[str]:
+    return sorted(name for name, environment in _running(home).items()
+                  if any(one in environment for one in passwords))
+
+
 def _closed(home: Installation) -> None:
-    """Read back that no process of the first agent holds a server's own password any more."""
-    roots = {docker("exec", server(home.project, service) or service, "printenv", name,
-                    step=f"read {service}'s own password").rstrip("\n")
-             for service, name in (("db", "POSTGRES_PASSWORD"), ("rustfs", "RUSTFS_ROOT_PASSWORD"))}
-    for name in _PROCESSES:
-        for row in inspect("container", *filter(None, [server(home.project, name)])):
-            if any(root in value for root in roots for value in row["Config"]["Env"]):
-                raise StepError(f"{name} of the first agent still has a server's own password. "
-                                "The release may be older than this program")
+    """Read back that nothing of the first agent holds a server's own password any more."""
+    if left := _holders(home, _own_passwords(home)):
+        raise StepError(f"{', '.join(left)} of the first agent still has a server's own password. "
+                        "The release may be older than this program")
 
 
 def others_as_superuser(home: Installation) -> list[str]:
@@ -401,45 +507,3 @@ def others_as_superuser(home: Installation) -> list[str]:
         "SELECT DISTINCT host(client_addr) FROM pg_stat_activity WHERE usename = current_user "
         "AND backend_type = 'client backend' AND client_addr IS NOT NULL").split()
         if one not in ours]
-
-
-def undo(home: Installation, release: Any, restart: Callable[[], None]) -> None:
-    """Put the first agent back as it was. No added agent may be left."""
-    if home.agents():
-        raise RefusedError("an added agent is still here: delete it first")
-    if not note(home).exists():
-        raise RefusedError("the first agent is as it always was")
-    postgres, objects = Postgres(home), Objects(home)
-    before = json.loads(note(home).read_text())
-    path = home.root / ".env"
-    if path.exists() and _BEGIN in path.read_text():
-        mode, text = path.stat().st_mode & 0o777, _without_block(path.read_text())
-        write_private(path, text)
-        path.chmod(mode)
-        if not text.strip():
-            path.unlink()
-    restart()  # as the superuser again, who may do all that the logins could
-    _put_back(home, postgres, objects, before)
-    now = postgres.run("SELECT current_setting('max_connections')").strip()
-    postgres.run("ALTER SYSTEM RESET max_connections" if not before["connections"] else
-                 f"ALTER SYSTEM SET max_connections = {int(before['connections'])}")
-    if now != (before["connections"] or "100"):
-        _restart_postgres(postgres)
-    if queue.Queue(home).shared():
-        _recreate_redis(home, None)
-    well(home)
-    note(home).unlink()
-
-
-def _put_back(home: Installation, postgres: Postgres, objects: Objects,
-              before: dict[str, Any]) -> None:
-    """All but what each database lets in, which stays as narrow as it became."""
-    _give_schema(postgres, postgres.superuser, "pg_database_owner")
-    mine = [] if before["logins"] else [f"nora_{process}" for process in PROCESSES]
-    for login in (OWNER, *mine):
-        postgres.run(f"SELECT s FROM unnest(ARRAY['DROP OWNED BY {quoted(login)}', "
-                     f"'DROP ROLE {quoted(login)}']) s WHERE to_regrole('{login}') IS NOT NULL "
-                     "\\gexec", database="nora", step="remove a login")
-    rustfs = files.toml(home.root / "config.toml").get("media", {}).get("rustfs", {})
-    if rustfs.get("enabled"):
-        objects.remove_user(rustfs.get("bucket", "nora-media"))

@@ -19,11 +19,20 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import files, model, neighbours, share
-from .docker import StepError, docker, named, server
+from .docker import StepError, docker, inspect, named, server
 from .objects import Objects
 from .postgres import PER_AGENT, Postgres
 from .queue import Queue
-from .record import FOLDER, LABEL, PLATFORMS, Agent, Installation, RefusedError, check_name
+from .record import (
+    FOLDER,
+    LABEL,
+    PLATFORMS,
+    Agent,
+    Installation,
+    RefusedError,
+    check_name,
+    write_private,
+)
 from .release import Release, bring_up, delivery, failed_before, migrate, runs, state, stop
 
 HERE = Path(__file__).resolve().parents[1]
@@ -38,11 +47,17 @@ _NORA = "/app/.venv/bin/nora"
 def installation(root: Path | None, project: str | None, compose: Path | None) -> Installation:
     """The installation this program stands in: a release host's, else the checkout around it."""
     kept = HERE / INSTALLED
-    if kept.exists() and root is None:
+    if kept.exists():
         told = json.loads(kept.read_text())
+        if (root and root.resolve() != Path(told["root"]).resolve()) or compose or (
+                project not in (None, told["project"])):
+            raise RefusedError(f"this program is of the installation in {told['root']}")
         return Installation(root=Path(told["root"]), project=told["project"],
                             compose=HERE / INSTALLED_COMPOSE, control=HERE,
                             manifest=json.loads((HERE / "release-deploy.json").read_text()))
+    if (HERE / "release-deploy.json").exists():
+        raise RefusedError("this host takes releases, and none was deployed since this program "
+                           "was put here: deploy once, then it knows the installation")
     found = (root or HERE.parent).resolve()
     chosen = compose or found / "docker-compose.yml"
     if not chosen.exists():
@@ -54,10 +69,20 @@ def installation(root: Path | None, project: str | None, compose: Path | None) -
 @contextmanager
 def held(home: Installation) -> Iterator[None]:
     """One change at a time, a release's among them."""
+    needed = [home.root, *(one for one in (home.root / FOLDER, home.root / ".env", home.control)
+                           if one.exists())]
+    if closed := [str(one) for one in needed if not os.access(one, os.W_OK)]:
+        raise RefusedError(f"you may not write {', '.join(closed)}: run it as who may, on a "
+                           "release host with sudo")
+    main = None if home.manifest else server(home.project, "nora")
+    if main and "@sha256:" in inspect("container", main)[0]["Config"]["Image"]:
+        raise RefusedError("the first agent here came with a release: use the program that stands "
+                           "beside the release wrapper, with sudo")
     path = next((Path(one) for one in _LOCKS if home.manifest and Path(one).exists()),
                 home.root / FOLDER / ".lock")
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with path.open("a") as lock:
+    if not path.exists():
+        write_private(path, "")
+    with path.open() as lock:  # to read: root may not open another's file in /tmp to make it
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -69,13 +94,15 @@ def first_restart(home: Installation, release: Release) -> Callable[[], None]:
     """How the first agent's processes are made anew here: by the release wrapper, or by Compose."""
     if home.manifest:
         attempt = home.control / "release-attempt.json"
-        if attempt.exists():
+        if attempt.exists() and not share.restarting(home):
             raise RefusedError(f"a deployment failed here and is not settled ({attempt}): bring "
                                "the first agent to a release first")
 
         def by_the_wrapper() -> None:
+            kept = os.environ.get("NORA_RUNTIME_ROOT")
             os.environ["NORA_RUNTIME_ROOT"] = str(home.root)
             env = home.root / ".env"
+            attempt.unlink(missing_ok=True)  # one left by this step, when it was killed
             try:
                 importlib.import_module("komodo_deploy").apply_release(
                     ["docker", "compose", "-p", home.project, "-f", str(home.compose),
@@ -84,6 +111,10 @@ def first_restart(home: Installation, release: Release) -> Callable[[], None]:
             except BaseException:
                 attempt.unlink(missing_ok=True)  # the way back is the same release once more
                 raise
+            finally:
+                os.environ.pop("NORA_RUNTIME_ROOT")
+                if kept is not None:
+                    os.environ["NORA_RUNTIME_ROOT"] = kept
         return by_the_wrapper
 
     def by_compose() -> None:
@@ -99,7 +130,9 @@ def first_up(home: Installation, release: Release) -> None:
         migrate(release.image, address, network=f"{home.project}_nora",
                 config=home.root / "config.toml", log=home.control / "failed")
     shared_parts = {part for part, _ in model.SHARED.values()}
-    names = [name for name in release.model["services"]
+    described = docker(*share.first_compose(home), "config", "--services",
+                       step="read the first agent's services", env=share.first_environment(home))
+    names = [name for name in described.split()
              if name not in shared_parts and server(home.project, name)]
     if names:
         docker(*share.first_compose(home), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
@@ -112,6 +145,7 @@ def add(home: Installation, args: argparse.Namespace) -> int:
     address = check_address(home, args.name, args.address)
     known = (home.folder(args.name) / "instance.json").exists()
     platforms = [one for one in (args.with_ or "").split(",") if one]
+    called = files.check_called(args.called or args.name.replace("-", " ").title())
     if wrong := sorted(set(platforms) - set(PLATFORMS)):
         raise RefusedError(f"an added agent has no {', '.join(wrong)}; it may have "
                            f"{', '.join(PLATFORMS)}")
@@ -148,14 +182,25 @@ def add(home: Installation, args: argparse.Namespace) -> int:
     agent.platforms = [one for one in PLATFORMS if one in {*agent.platforms, *platforms}]
     agent.wanted = "up"
     agent.save()
-    build(agent, release, args.called or args.name.replace("-", " ").title())
+    before = agent.step
+    build(agent, release, called)
     try_the_others(agent)
     agent.reached("up")
-    by_hand = neighbours.tell_all(home)
+    by_hand = neighbours.tell_all(home, release.image)
     print(f"{agent.name} runs." + (f" Lead {agent.address} to http://127.0.0.1:{agent.port} on "
                                    "this machine." if agent.secure else ""), flush=True)
     for left in by_hand:
         print(f"Restart {left} yourself, so that it tells of {agent.name}.")
+    if files.toml(agent.folder / "config.toml")["judge"]["model"] == files.JUDGE:
+        print(f"What {agent.name} learns is checked by a second model, and its settings name "
+              f"{files.JUDGE}, which only your own provider may have. Until [judge] model in "
+              f"{agent.folder / 'config.toml'} is one that answers, {agent.name} learns nothing "
+              f"that has to be checked. `nora instance up {agent.name}` takes the change up.",
+              flush=True)
+    if before == "up":
+        print(f"`nora --instance {agent.name} setup` prints its set-up link while nobody looks "
+              "after it.")
+        return 0
     print("Whoever opens this link first looks after the new agent:", flush=True)
     return run_inside(home, agent.name, ["setup"])
 
@@ -168,7 +213,6 @@ def build(agent: Agent, release: Release, called: str) -> None:
     files.write_settings(agent, files.make_master_key(agent, release.image), called)
     print("Making its databases, its part of the queue and its bucket", flush=True)
     postgres = Postgres(agent.home)
-    postgres.close_all()
     postgres.make(agent, files.login_passwords(kept, agent))
     Objects(agent.home).make_for(agent, kept["NORA_FILES_PASSWORD"])
     model.make_networks(agent)
@@ -185,15 +229,18 @@ def build(agent: Agent, release: Release, called: str) -> None:
         logins = share.process_logins(
             agent.home, release.image, postgres.address(agent.database), network=network,
             config=agent.folder / "config.toml")
+        postgres.mark_logins(agent)
         files.keep_secrets(agent, **logins)
     bring_up(agent, release)
 
 
 def try_the_others(agent: Agent) -> None:
-    """Knock at every other agent's part with this one's own logins, and at this one's with
-    nothing. One that opens stops the command before anybody gets a link."""
+    """Ask PostgreSQL of every login and every database, in both directions, and knock at every
+    other agent's part with this one's own logins. One that opens stops the command before
+    anybody gets a link."""
     home, kept = agent.home, files.secrets_of(agent)
     postgres, objects, queue = Postgres(home), Objects(home), Queue(home)
+    postgres.refuse_guests()
     others = [one for one in home.agents() if one.name != agent.name]
     databases = {"nora", "postgres", *(one.database for one in others)}
     logins = dict(share.login_of(address) for name, address in kept.items()
@@ -288,11 +335,13 @@ def show(home: Installation, _args: argparse.Namespace) -> int:
     rows = [("nora (the first)", first.get("portal_origin", "no web app"),
              "runs" if main else "NOT RUNNING", "")]
     rows += [(agent.name, agent.address, state(agent), runs(agent)) for agent in home.agents()]
-    known = {agent.name for agent in home.agents()}
+    known = {agent.project for agent in home.agents()}
     strays = {one for one in docker(
         "ps", "-a", "--filter", f"label={LABEL}", "--format", f'{{{{.Label "{LABEL}"}}}}',
-        step="list the agents' containers").split() if one not in known}
-    rows += [(name, "?", "RUNS WITHOUT A RECORD here", "") for name in sorted(strays)]
+        step="list the agents' containers").split()
+        if one.startswith(f"{home.project}-") and one not in known}
+    rows += [(name.removeprefix(f"{home.project}-"), "?", "RUNS WITHOUT A RECORD here", "")
+             for name in sorted(strays)]
     for row in rows:
         print("  ".join(word.ljust(width) for word, width in zip(row, (18, 34, 24, 0),
                                                                  strict=True)).rstrip())
@@ -312,7 +361,7 @@ def up(home: Installation, args: argparse.Namespace) -> int:
         agent.save()
         share.keep_open(home, release)
         bring_up(agent, release)
-        neighbours.tell_all(home)
+        neighbours.tell_all(home, release.image)
         print(f"{agent.name} is well")
         return 0
     if home.manifest:
@@ -360,7 +409,7 @@ def halt(home: Installation, args: argparse.Namespace) -> int:
     agent.wanted = "stopped"
     agent.save()
     stop(agent)
-    neighbours.tell_all(home)
+    neighbours.tell_all(home, Release(home).image)
     print(f"{agent.name} is stopped and keeps all it holds. `nora instance up {agent.name}` starts "
           f"it, `nora instance delete {agent.name}` deletes what it holds.")
     return 0
@@ -390,10 +439,11 @@ def delete(home: Installation, args: argparse.Namespace) -> int:
     postgres.drop(agent)
     queue.forget(agent)
     objects.forget(agent)
-    for name in named("volume", f"label={LABEL}={agent.name}"):
+    for name in named("volume", f"label={LABEL}={agent.project}"):
         docker("volume", "rm", name, step="delete a volume")
-    remove_folder(agent, Release(home).image)
-    neighbours.tell_all(home)
+    image = Release(home).image
+    remove_folder(agent, image)
+    neighbours.tell_all(home, image)
     left = "" if home.agents() else " No added agent is left; `nora instance alone` puts the " \
         "first one back as it was."
     print(f"{agent.name} is deleted.{left}")
@@ -416,7 +466,7 @@ def alone(home: Installation, args: argparse.Namespace) -> int:
           "for about two minutes.", flush=True)
     agree("Go on", given=args.yes)
     release = Release(home)
-    share.undo(home, release, first_restart(home, release))
+    share.undo(home, first_restart(home, release))
     print("The first agent is as it was.")
     return 0
 
@@ -482,7 +532,7 @@ def main(words: list[str] | None = None) -> int:
             return int(show(home, known))
         with held(home):
             return int(known.act(home, known))
-    except (RefusedError, StepError) as exc:
+    except (RefusedError, StepError, ValueError) as exc:
         print(f"nora: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

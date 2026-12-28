@@ -1769,11 +1769,12 @@ x-nora-ory:
         ALTER DATABASE kratos OWNER TO kratos;
         ALTER DATABASE keto OWNER TO keto;
         -- Before everybody loses it: each login that has it keeps it, but for those of another
-        -- agent of this server (scripts/instance), whose databases carry its name.
+        -- agent of this server (scripts/instance): each has its mark, or the name of a database that has.
         SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
           FROM pg_roles
          WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
            AND has_database_privilege(oid, 'nora', 'CONNECT')
+           AND coalesce(shobj_description(oid, 'pg_authid'), '') NOT LIKE 'nora instance %'
            AND NOT EXISTS (SELECT 1 FROM pg_database added
                             WHERE shobj_description(added.oid, 'pg_database') LIKE 'nora instance %'
                               AND starts_with(rolname || '_', added.datname || '_'))

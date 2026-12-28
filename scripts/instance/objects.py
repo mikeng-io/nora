@@ -84,7 +84,11 @@ class Objects:
     def remove_user(self, user: str) -> None:
         if user in json.loads(self._read(f"{_ADMIN}/list-users")):
             self._done(self._ask("DELETE", f"{_ADMIN}/remove-user?accessKey={user}"))
-        self._done(self._ask("DELETE", f"{_ADMIN}/remove-canned-policy?name={user}"))
+        if user in json.loads(self._read(f"{_ADMIN}/list-canned-policies")):
+            self._done(self._ask("DELETE", f"{_ADMIN}/remove-canned-policy?name={user}"))
+
+    def remove_if_empty(self, bucket: str) -> None:
+        self._done(self._ask("DELETE", f"/{bucket}"), "404", "409")
 
     def forget(self, agent: Agent) -> None:
         if f"bucket {agent.bucket}" not in agent.made:

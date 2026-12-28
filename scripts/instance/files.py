@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 import tomllib
@@ -13,7 +14,7 @@ from .docker import docker, server
 from .model import seed_file
 from .postgres import new_password, owner, reader
 from .queue import ROLES
-from .record import Agent, write_private
+from .record import Agent, RefusedError, write_private
 
 #: Made in the release's own image, for only it knows their form.
 _IN_THE_IMAGE = """
@@ -23,6 +24,9 @@ from nora.web.v1.services import issue_service_credential
 pairs = [issue_service_credential() for _ in range(int(sys.argv[1]))]
 print(json.dumps({"pairs": pairs, "media": base64.b64encode(os.urandom(32)).decode()}))
 """
+#: The name of the second model until the operator gives one: Nora does not start without another
+#: than the one she thinks with.
+JUDGE = "nora-judge"
 _SEED = Path(__file__).with_name("seed.md")
 _ORY_SECRETS = {"ORY_KRATOS_SECRET_DEFAULT": 43, "ORY_KRATOS_SECRET_COOKIE": 43,
                 "ORY_KRATOS_SECRET_PAGINATION": 43, "ORY_KRATOS_SECRET_CIPHER": 32,
@@ -34,6 +38,35 @@ def toml(path: Path) -> dict[str, Any]:
     return tomllib.loads(path.read_text()) if path.exists() else {}
 
 
+def in_toml(text: str) -> str:
+    """A string as TOML takes it. JSON writes an emoji as two halves, which TOML refuses."""
+    return json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def check_called(name: str) -> str:
+    """What people call an agent, as every other agent's settings take it (nora/config_api.py)."""
+    if not name.strip() or name != name.strip() or len(name) > 64 or not name.isprintable():
+        raise RefusedError("what people call an agent is one line of at most 64 characters")
+    return name
+
+
+def replace_settings(
+    path: Path, text: str, told: dict[str, Any], *, in_place: bool = False,
+) -> None:
+    """Replace a file of settings, but only by one that reads as `told`, asked before the old one
+    goes. `in_place` is for one that a container holds open, which holds the file and no name."""
+    if tomllib.loads(text) != told:
+        raise ValueError(f"{path.name} would not say what it should; it stays as it is")
+    if not in_place:
+        write_private(path, text)
+        return
+    with path.open("r+") as file:
+        file.write(text)
+        file.truncate()
+        file.flush()
+        os.fsync(file.fileno())
+
+
 def secrets_of(agent: Agent) -> dict[str, str]:
     found: dict[str, str] = toml(agent.folder / "secret.toml").get("credentials", {})
     return found
@@ -41,8 +74,9 @@ def secrets_of(agent: Agent) -> dict[str, str]:
 
 def keep_secrets(agent: Agent, **added: str) -> dict[str, str]:
     kept = {**secrets_of(agent), **added}
-    write_private(agent.folder / "secret.toml", "[credentials]\n" + "".join(
-        f"{name} = {json.dumps(value)}\n" for name, value in sorted(kept.items())))
+    replace_settings(agent.folder / "secret.toml", "[credentials]\n" + "".join(
+        f"{name} = {in_toml(value)}\n" for name, value in sorted(kept.items())),
+        {"credentials": kept})
     return kept
 
 
@@ -152,7 +186,10 @@ def write_settings(agent: Agent, public_key: str, called: str) -> None:
         write_private(agent.folder / "seed.md", _SEED.read_text().replace("NAME", called))
     path = agent.folder / "config.toml"
     if not path.exists():
-        write_private(path, settings(agent, public_key, called))
+        text = settings(agent, public_key, called)
+        if tomllib.loads(text)["engagement"]["trigger"]["text"] != called.lower():
+            raise ValueError("the settings would not say what people call the agent")
+        write_private(path, text)
     told = path.read_text()
     for platform in agent.platforms:
         if platform == "signal":
@@ -161,13 +198,16 @@ def write_settings(agent: Agent, public_key: str, called: str) -> None:
         elif f"[platforms.{platform}]" not in told:
             told += _platform(agent, platform)
     if told != path.read_text():
+        read = tomllib.loads(told)["platforms"]
+        if missing := [one for one in agent.platforms if not read.get(one, {}).get("enabled")]:
+            raise ValueError(f"config.toml would not switch on {', '.join(missing)}")
         write_private(path, told)
 
 
 def settings(agent: Agent, public_key: str, called: str) -> str:
     """Only what has no default, or not this one. The release's own check says what is missing."""
     first = toml(agent.home.root / "config.toml").get("doctrine", {})
-    language = json.dumps(first.get("language_hint", "en"))
+    language = in_toml(first.get("language_hint", "en"))
 
     def helper(service: str, text: str) -> str:
         return text if server(agent.home.project, service) else ""
@@ -206,7 +246,7 @@ output_tokens = 12000
 policy = "trigger_text"
 
 [engagement.trigger]
-text = {json.dumps(called.lower())}
+text = {in_toml(called.lower())}
 min_interval_seconds = 5
 
 [store]
@@ -260,7 +300,7 @@ master_key_file = "/app/state/master-key"
 # It checks what she learns, and has to be another model than the one she thinks with. Until the
 # provider given to her has one by this name, nothing is learned from a check.
 [judge]
-model = "nora-judge"
+model = "{JUDGE}"
 
 [media]
 enabled = true
@@ -304,10 +344,11 @@ def write_seed(agent: Agent, image: str) -> None:
     `seed.md` in place of the release's. What that page has of law stays the release's."""
     page = docker("run", "--rm", "--network", "none", "--entrypoint", "cat", image,
                   "/app/nora/doctrine/core/identity.md", step="read the seed")
-    words, name = (agent.folder / "seed.md").read_text(), name_in_seed(agent)
+    words, name = (agent.folder / "seed.md").read_text(), check_called(name_in_seed(agent))
     who = re.sub(r"\A---\n.*?\n---\n", "", words, flags=re.DOTALL).strip()
-    page, names = re.subn(r"^display_name: .*$", lambda _: f"display_name: {json.dumps(name)}",
-                          page, count=1, flags=re.MULTILINE)
+    shown = f"display_name: {json.dumps(name, ensure_ascii=False)}"
+    page, names = re.subn(r"^display_name: .*$", lambda _: shown, page, count=1,
+                          flags=re.MULTILINE)
     page, said = re.subn(r"(?s)(^# Who you are\n\n).*?(?=\n# )", lambda m: f"{m[1]}{who}\n", page,
                          count=1, flags=re.MULTILINE)
     if not (names and said):

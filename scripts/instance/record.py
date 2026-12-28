@@ -10,7 +10,8 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-#: On every container, network and volume made for an added agent, with its name.
+#: On every container, network and volume made for an added agent, with its project: two
+#: installations on one Docker may each have an agent of the same name.
 LABEL = "io.nora.instance"
 FOLDER = "instances"
 #: The bridges an added agent may have; its other parts are the same for every one.
@@ -32,7 +33,7 @@ def check_name(name: str) -> str:
     if not _NAME.fullmatch(name) or len(name) > 20:
         raise RefusedError("a name is at most 20 small letters, digits and single hyphens, "
                            "and begins with a letter")
-    if name.split("-")[0] in _TAKEN:
+    if _TAKEN & set(name.split("-")):  # also at its end: `nora_tim_main` is a login of tim
         raise RefusedError(f"{name} would read as a part of the first agent; choose another name")
     return name
 

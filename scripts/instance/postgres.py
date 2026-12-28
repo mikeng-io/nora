@@ -9,7 +9,6 @@ import base64
 import hashlib
 import hmac
 import os
-import re
 import secrets
 
 from .docker import StepError, docker, server
@@ -32,10 +31,15 @@ _READABLE = ("managed_person", "managed_alias", "managed_identity_hold", "manage
              "managed_identifier", "managed_authority_block")
 
 
+#: What the server keeps with each database and each login of an added agent, before its name.
+MARK = "nora instance "
+
+
 def quoted(name: str) -> str:
-    if not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
-        raise ValueError("not a name made here")
-    return f'"{name}"'
+    """A name as SQL takes it, whoever made it."""
+    if not name or "\0" in name:
+        raise ValueError("not a name")
+    return '"' + name.replace('"', '""') + '"'
 
 
 def checked_with(password: str) -> str:
@@ -51,6 +55,52 @@ def checked_with(password: str) -> str:
         rounds, *(base64.b64encode(part).decode() for part in (salt, stored, server_key)))
 
 
+#: Where the first agent's logins are at home. Every other login without a mark is the operator's.
+_FIRST = {**dict.fromkeys(("nora_owner", "nora_access_reader",
+                           *(f"nora_{process}" for process in PROCESSES)), "nora"),
+          **{part: part for part in ORY}}
+
+
+def homes_of(database: str) -> dict[str, str]:
+    """Every login of an added agent, by the name of its database, with the one it opens."""
+    return {**{f"{database}_{end}": database for end in ("owner", "access", *PROCESSES)},
+            **{f"{database}_{part}": f"{database}_{part}" for part in ORY}}
+
+
+class Homes:
+    """Which login is at home in which database: by the agents' records, and for what has none by
+    the mark the server keeps with each login and each database of an added agent."""
+
+    def __init__(self, server: Postgres) -> None:
+        added = {name: at for agent in server.home.agents()
+                 for name, at in homes_of(agent.database).items()}
+        self._home = {**_FIRST, **added}
+        marked = [row.split("|", 1) for row in server.run(f"""
+            SELECT 'database', datname FROM pg_database
+             WHERE shobj_description(oid, 'pg_database') LIKE '{MARK}%'
+            UNION ALL SELECT 'login', rolname FROM pg_roles
+             WHERE shobj_description(oid, 'pg_authid') LIKE '{MARK}%'
+        """).splitlines()]
+        self._added = {*added.values(), *(name for kind, name in marked if kind == "database")}
+        # One left by an agent without a record is at home nowhere.
+        self._left = {name for kind, name in marked if kind == "login"} - set(self._home)
+        self.databases = server.run(
+            "SELECT datname FROM pg_database WHERE datname <> 'template0'").splitlines()
+        self.open = [tuple(row.split("|", 1)) for row in server.run("""
+            SELECT rolname || '|' || datname FROM pg_roles, pg_database
+             WHERE rolcanlogin AND NOT rolsuper AND datallowconn
+               AND has_database_privilege(pg_roles.oid, pg_database.oid, 'CONNECT')
+        """).splitlines()]
+
+    def of_added(self, database: str) -> bool:
+        return database in self._added
+
+    def may(self, login: str, database: str) -> bool:
+        if login in self._home:
+            return self._home[login] == database
+        return login not in self._left and database not in self._added
+
+
 class Postgres:
     """The installation's one server."""
 
@@ -58,7 +108,7 @@ class Postgres:
         found = server(home.project, "db")
         if found is None:
             raise RefusedError("PostgreSQL of this installation does not run")
-        self.container, self._log = found, home.control / "failed"
+        self.home, self.container, self._log = home, found, home.control / "failed"
 
     def run(self, sql: str, *, database: str = "postgres", step: str = "ask PostgreSQL") -> str:
         """Run statements in one connection, stop at the first that fails, and answer the rows."""
@@ -78,71 +128,94 @@ class Postgres:
         return f"postgresql+asyncpg://{self.superuser}:{password}@db:5432/{database}"
 
     def close_all(self) -> None:
-        """Take the right to connect from everybody, on every database of the server, and leave it
-        to each login that had it. A login made later has it nowhere but where it is given."""
-        self.run("""
-            SELECT format('GRANT CONNECT ON DATABASE %I TO %I', datname, rolname)
-              FROM pg_database CROSS JOIN pg_roles
-             WHERE datallowconn AND rolcanlogin AND NOT rolsuper
-               AND rolname NOT LIKE 'pg\\_%'
-               -- An added agent's was given its own databases and is never given one more here.
-               AND NOT EXISTS (SELECT 1 FROM pg_database added
-                                WHERE shobj_description(added.oid, 'pg_database')
-                                      LIKE 'nora instance %'
-                                  AND starts_with(rolname || '_', added.datname || '_'))
-               AND has_database_privilege(pg_roles.oid, pg_database.oid, 'CONNECT') \\gexec
-            SELECT format('REVOKE CONNECT ON DATABASE %I FROM PUBLIC', datname)
-              FROM pg_database WHERE datname <> 'template0' \\gexec
-        """, step="close the databases")
+        """Take the right to connect from everybody, and from each login of an agent wherever it
+        is not at home. A login that is no agent's keeps what it had, but on an added agent's
+        databases nobody else ever gets or keeps it."""
+        homes = Homes(self)
+        kept = [(login, database) for login, database in homes.open
+                if homes.may(login, database) and not homes.of_added(database)]
+        given = [tuple(row.split("|")) for row in self.run("""
+            SELECT DISTINCT rolname || '|' || datname FROM pg_database, aclexplode(datacl) given
+              JOIN pg_roles r ON r.oid = given.grantee
+             WHERE privilege_type = 'CONNECT' AND NOT r.rolsuper AND datdba <> r.oid
+        """).splitlines()]
+        self.run("BEGIN;" + "".join(
+            f"GRANT CONNECT ON DATABASE {quoted(database)} TO {quoted(login)};"
+            for login, database in kept) + "".join(
+            f"REVOKE CONNECT ON DATABASE {quoted(database)} FROM {quoted(role)};"
+            for role, database in given if not homes.may(role, database)) + "".join(
+            f"REVOKE CONNECT ON DATABASE {quoted(database)} FROM PUBLIC;"
+            for database in homes.databases) + "COMMIT;", step="close the databases")
+        self.refuse_guests()
+
+    def refuse_guests(self) -> None:
+        """Ask the server of every login and every database who gets in where it is not at home."""
+        homes = Homes(self)
+        if guests := [f"{login} opens the database {database}" for login, database in homes.open
+                      if not homes.may(login, database)]:
+            raise StepError(f"PostgreSQL is not closed off: {'; '.join(guests)}")
 
     def room(self) -> int:
         """How many connections the server allows beyond what its agents may hold."""
         allowed, agents = self.run(
             "SELECT current_setting('max_connections')::int; SELECT count(*) FROM pg_database "
-            "WHERE shobj_description(oid, 'pg_database') LIKE 'nora instance %'").split()
+            f"WHERE shobj_description(oid, 'pg_database') LIKE '{MARK}%'").split()
         return int(allowed) - (int(agents) // (1 + len(ORY)) + 1) * PER_AGENT
 
     def make(self, agent: Agent, passwords: dict[str, str]) -> None:
         """Make the agent's owner, its Ory logins and their databases, each only where it is not
         there. One that is there and is not this agent's stops it before anything is made."""
-        names = [agent.database, *(f"{agent.database}_{part}" for part in ORY)]
-        roles = [owner(agent), reader(agent), *names[1:]]
+        ory = [f"{agent.database}_{part}" for part in ORY]
+        roles = [owner(agent), reader(agent), *ory]
         self._refuse_strangers(agent)
-        agent.will_make(*(f"database {name}" for name in names), *(f"login {r}" for r in roles))
-        groups = "".join(f"""
+        agent.will_make(*(f"database {name}" for name in (agent.database, *ory)),
+                        *(f"login {role}" for role in roles))
+        self.run("".join(f"""
             SELECT 'CREATE ROLE {group} NOLOGIN' WHERE to_regrole('{group}') IS NULL \\gexec
-        """ for group in _GROUPS)
+        """ for group in _GROUPS), step="make the groups")
         # The owner migrates and nothing else, and a later migration may need a group of its own.
-        logins = "".join(f"""
+        # A login has its mark from the moment it is there.
+        self.run("BEGIN;" + "".join(f"""
             SELECT 'CREATE ROLE {quoted(role)}' WHERE to_regrole('{quoted(role)}') IS NULL \\gexec
             ALTER ROLE {quoted(role)} LOGIN NOSUPERUSER NOCREATEDB NOREPLICATION NOBYPASSRLS
                 {'CREATEROLE' if role == owner(agent) else 'NOCREATEROLE'}
                 PASSWORD '{checked_with(passwords[role])}';
-            COMMENT ON ROLE {quoted(role)} IS 'nora instance {agent.name}';
-        """ for role in roles)
-        databases = "".join(f"""
-            SELECT 'CREATE DATABASE {quoted(name)}' WHERE NOT EXISTS
-                (SELECT 1 FROM pg_database WHERE datname = '{name}') \\gexec
-            REVOKE CONNECT, TEMPORARY ON DATABASE {quoted(name)} FROM PUBLIC;
-            ALTER DATABASE {quoted(name)} OWNER TO {quoted(role)};
-            GRANT CONNECT ON DATABASE {quoted(name)} TO {quoted(role)};
-            ALTER DATABASE {quoted(name)} CONNECTION LIMIT {limit};
-            COMMENT ON DATABASE {quoted(name)} IS 'nora instance {agent.name}';
-        """ for name, role, limit in [
-            (names[0], owner(agent), NORA_CONNECTIONS),
-            *((name, name, ORY_CONNECTIONS) for name in names[1:])])
-        self.run(groups + logins + databases, step="make the databases")
+            COMMENT ON ROLE {quoted(role)} IS '{MARK}{agent.name}';
+        """ for role in roles) + f"""
+            GRANT SET ON PARAMETER deadlock_timeout TO {quoted(owner(agent))}; COMMIT;
+        """, step="make the logins")
+        for name in (agent.database, *ory):
+            self._make_database(agent, name)
+        self.close_all()  # one that was there may have let in others
+        self.run("CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;",
+                 database=agent.database, step="prepare the database")
+
+    def _make_database(self, agent: Agent, name: str) -> None:
+        """Nobody can connect to a new one before all that closes it stands, at once."""
+        ory = name != agent.database
+        opens = [name] if ory else [owner(agent), reader(agent)]
         self.run(f"""
-            CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;
-            GRANT CONNECT ON DATABASE {quoted(names[0])} TO {quoted(reader(agent))};
-        """, database=names[0], step="prepare the database")
+            SELECT 'CREATE DATABASE {quoted(name)} ALLOW_CONNECTIONS false' WHERE NOT EXISTS
+                (SELECT 1 FROM pg_database WHERE datname = '{name}') \\gexec
+        """, step="make a database")
+        self.run(f"""
+            BEGIN;
+            REVOKE CONNECT, TEMPORARY ON DATABASE {quoted(name)} FROM PUBLIC;
+            ALTER DATABASE {quoted(name)} OWNER TO {quoted(opens[0])};
+            GRANT CONNECT ON DATABASE {quoted(name)} TO {', '.join(map(quoted, opens))};
+            ALTER DATABASE {quoted(name)} CONNECTION LIMIT {
+                ORY_CONNECTIONS if ory else NORA_CONNECTIONS};
+            COMMENT ON DATABASE {quoted(name)} IS '{MARK}{agent.name}';
+            ALTER DATABASE {quoted(name)} ALLOW_CONNECTIONS true;
+            COMMIT;
+        """, step="close a database")
 
     def _refuse_strangers(self, agent: Agent) -> None:
+        homes = homes_of(agent.database)
+        listed = ", ".join(f"'{name}'" for name in {*homes, *homes.values()})
         strangers = self.run(f"""
-            SELECT 'database ' || datname FROM pg_database
-             WHERE starts_with(datname || '_', '{agent.database}_')
-            UNION ALL SELECT 'login ' || rolname FROM pg_roles
-             WHERE starts_with(rolname || '_', '{agent.database}_')
+            SELECT 'database ' || datname FROM pg_database WHERE datname IN ({listed})
+            UNION ALL SELECT 'login ' || rolname FROM pg_roles WHERE rolname IN ({listed})
         """).splitlines()
         if strangers := [one for one in strangers if one not in agent.made]:
             raise RefusedError(f"PostgreSQL has something by these names that is not this agent's: "
@@ -156,6 +229,18 @@ class Postgres:
         """What the bridges' access list reads, once the migrations have made it."""
         self.run("".join(f"GRANT SELECT ON public.{table} TO {quoted(reader(agent))};"
                          for table in _READABLE), database=agent.database, step="let the list read")
+
+    def mark_logins(self, agent: Agent) -> None:
+        """Mark what the release's command made. It was told this agent's database, so a login of
+        such a name that has a right on it is this agent's."""
+        logins = ", ".join(f"'{agent.database}_{process}'" for process in PROCESSES)
+        self.run(f"""
+            SELECT format('COMMENT ON ROLE %I IS %L', rolname, '{MARK}{agent.name}')
+              FROM pg_roles JOIN pg_database ON datname = '{agent.database}'
+             WHERE rolname IN ({logins}) AND shobj_description(pg_roles.oid, 'pg_authid') IS NULL
+               AND shobj_description(pg_database.oid, 'pg_database') = '{MARK}{agent.name}'
+               AND has_database_privilege(pg_roles.oid, pg_database.oid, 'CONNECT') \\gexec
+        """, step="mark the logins")
 
     def lets_in(self, login: str, database: str) -> bool:
         """Whether the server has the login and its right to connect, by its own books."""
@@ -177,27 +262,30 @@ class Postgres:
     def sizes(self, agent: Agent) -> dict[str, str]:
         rows = self.run("SELECT datname || '|' || pg_size_pretty(pg_database_size(oid)) "
                         "FROM pg_database WHERE shobj_description(oid, 'pg_database') = "
-                        f"'nora instance {agent.name}' ORDER BY datname").splitlines()
+                        f"'{MARK}{agent.name}' ORDER BY datname").splitlines()
         return dict(row.split("|", 1) for row in rows)
 
     def drop(self, agent: Agent) -> None:
         """Take away what the record names, and of that only what carries the agent's name."""
-        marked = f"= 'nora instance {agent.name}'"
+        marked = f"= '{MARK}{agent.name}'"
+        self.mark_logins(agent)  # while its database is there to say whose they are
         for kind, name in [one.split(" ", 1) for one in agent.made]:
             if kind == "database":
                 self.run(f"""
                     SELECT 'DROP DATABASE {quoted(name)} WITH (FORCE)' FROM pg_database
-                     WHERE datname = '{name}' AND shobj_description(oid, 'pg_database') {marked}
+                     WHERE datname = '{name}' AND (shobj_description(oid, 'pg_database') {marked}
+                        -- One that was made and never opened: a stop came between the two.
+                        OR shobj_description(oid, 'pg_database') IS NULL AND NOT datallowconn)
                     \\gexec
                 """, step="delete a database")
-        logins = [name for kind, name in (one.split(" ", 1) for one in agent.made)
-                  if kind == "login"]
-        for name in logins:  # `DROP OWNED` takes the rights a login was given on the server itself
-            self.run(f"""
-                SELECT s FROM pg_roles, unnest(ARRAY['DROP OWNED BY {quoted(name)}',
-                                                     'DROP ROLE {quoted(name)}']) s
-                 WHERE rolname = '{name}' AND NOT rolsuper \\gexec
-            """, step="delete a login")
+        for kind, name in [one.split(" ", 1) for one in agent.made]:
+            if kind == "login":  # `DROP OWNED` takes the rights it was given on the server itself
+                self.run(f"""
+                    SELECT s FROM pg_roles, unnest(ARRAY['DROP OWNED BY {quoted(name)}',
+                                                         'DROP ROLE {quoted(name)}']) s
+                     WHERE rolname = '{name}' AND NOT rolsuper
+                       AND shobj_description(oid, 'pg_authid') {marked} \\gexec
+                """, step="delete a login")
 
 
 def owner(agent: Agent) -> str:

@@ -4,8 +4,10 @@ nothing of the first agent in it. Compose reads the real file; no server is aske
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,10 @@ from typing import Any
 import pytest
 
 from nora.config import load
+from nora.config_api import OtherAgentConfig
 from scripts.instance import cli, files, model, neighbours, queue, share
+from scripts.instance import release as release_module
+from scripts.instance.docker import StepError
 from scripts.instance.record import Agent, Installation, RefusedError, check_name, write_private
 from tests.unit.test_installed_ory import DOCKER_CLI
 
@@ -47,7 +52,8 @@ def _render(release: dict[str, Any], agent: Agent, **named: set[str]) -> dict[st
 
 
 @pytest.mark.parametrize("name", ["", "Tim", "tim_two", "-tim", "tim-", "a--b", "x" * 21, "nora",
-                                  "db", "redis", "signal-two", "restoring", "kratos-x", "1tim"])
+                                  "db", "redis", "signal-two", "restoring", "kratos-x", "1tim",
+                                  "tim-main", "tim-owner"])
 def test_a_name_that_reads_as_a_part_of_the_first_agent_or_of_nothing_is_refused(name):
     with pytest.raises(RefusedError):
         check_name(name)
@@ -66,7 +72,7 @@ def test_every_name_in_the_model_is_the_agents_own(release, home, platforms):
                             *(["bridge-projection"] if platforms else [])}
     assert {one["container_name"] for one in running.values()} == {
         f"nora-tim-{name}" for name in running}
-    assert all(one["labels"]["io.nora.instance"] == "tim" for one in made["services"].values())
+    assert all(one["labels"]["io.nora.instance"] == "nora-tim" for one in made["services"].values())
     assert all(one == {"external": True, "name": f"nora-tim-{name}"}
                for name, one in made["networks"].items())
     outside = [mount.split(":")[0] for one in made["services"].values()
@@ -184,9 +190,19 @@ def test_its_first_page_is_the_releases_own_with_its_name_and_its_words(home, mo
 # --- what the others are told, and the first agent's own files ---
 
 
+def _reads_as_the_release_does(_image: str, *words: str, step: str, options: Any) -> str:
+    """What `nora config validate` says of the other agents in a file, without the image."""
+    tried = Path(next(one for one in options if one.endswith(":ro")).split(":")[0])
+    others = tomllib.loads(tried.read_text()).get("api", {}).get("instances", {})
+    for one in others.values():
+        OtherAgentConfig.model_validate(one)
+    return ""
+
+
 def _host(home: Installation, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     restarted: list[str] = []
     monkeypatch.setattr(neighbours, "server", lambda project, _service: f"{project} door")
+    monkeypatch.setattr(files, "in_image", _reads_as_the_release_does)
     monkeypatch.setattr(neighbours, "docker",
                         lambda *words, step: restarted.append(words[-1]))
     (home.root / "config.toml").write_text(
@@ -195,7 +211,7 @@ def _host(home: Installation, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         agent = _agent(home, name, step="up", wanted=wanted)
         agent.save()
         (agent.folder / "config.toml").write_text(f'[agent]\nname = "{name}"\n')
-        (agent.folder / "seed.md").write_text(f'---\nname: {name} "the" Great\n---\n')
+        (agent.folder / "seed.md").write_text(f'---\nname: {name} "the" 🐉 陳\n---\n')
     return restarted
 
 
@@ -204,21 +220,64 @@ def test_each_agent_is_told_the_others_that_run_and_only_their_names_and_address
 ):
     restarted = _host(home, monkeypatch)
     before = (home.root / "config.toml").read_text()
-    assert neighbours.tell_all(home) == []
+    assert neighbours.tell_all(home, "image") == []
     told = tomllib.loads((home.root / "config.toml").read_text())["api"]["instances"]
-    assert told == {"tim": {"name": 'tim "the" Great', "url": "https://tim.example"}}
+    assert told == {"tim": {"name": 'tim "the" 🐉 陳', "url": "https://tim.example"}}
     theirs = files.toml(home.folder("tim") / "config.toml")["api"]["instances"]
     assert theirs == {"nora": {"name": "Nora", "url": "https://first.example"}}
     assert "api" not in files.toml(home.folder("bob") / "config.toml")
     assert sorted(restarted) == ["nora door", "nora-tim door"]
     # Said again, nothing is written and nobody is restarted.
-    neighbours.tell_all(home)
+    neighbours.tell_all(home, "image")
     assert len(restarted) == 2
     gone = home.agent("tim")
     gone.wanted = "stopped"
     gone.save()
-    neighbours.tell_all(home)
+    neighbours.tell_all(home, "image")
     assert (home.root / "config.toml").read_text() == before
+
+
+@pytest.mark.parametrize("name", ["", " ", "x" * 65, "a\tb", "a\x7fb"])
+def test_a_name_that_no_settings_take_never_reaches_a_file(home, monkeypatch, name):
+    _host(home, monkeypatch)
+    before = (home.root / "config.toml").read_text()
+    with pytest.raises(RefusedError):
+        files.check_called(name)
+    # The operator wrote it into the seed later: the others are told the name it has at the host.
+    (home.folder("tim") / "seed.md").write_text(f"---\nname: {name}\n---\n")
+    neighbours.tell_all(home, "image")
+    told = tomllib.loads((home.root / "config.toml").read_text())["api"]["instances"]["tim"]
+    assert told["name"] == "tim" and before.rstrip() in (home.root / "config.toml").read_text()
+
+
+def test_settings_that_the_release_does_not_accept_never_replace_the_ones_that_run(
+    home, monkeypatch,
+):
+    restarted = _host(home, monkeypatch)
+    before = (home.root / "config.toml").read_text()
+
+    def refuses(*_: Any, **__: Any) -> str:
+        raise StepError("check the new settings failed")
+
+    monkeypatch.setattr(files, "in_image", refuses)
+    with pytest.raises(StepError):
+        neighbours.tell_all(home, "image")
+    monkeypatch.setattr(files, "in_image", _reads_as_the_release_does)
+    monkeypatch.setattr(files, "in_toml", json.dumps)  # an emoji in two halves, as JSON has it
+    with pytest.raises(ValueError):
+        neighbours.tell_all(home, "image")
+    assert (home.root / "config.toml").read_text() == before
+    assert not list(home.root.glob(".config*")) and "nora door" not in restarted
+
+
+def test_every_secret_and_setting_is_read_back_before_it_stands(home, monkeypatch, tmp_path):
+    agent = _agent(home)
+    files.keep_secrets(agent, A='one "two" 🐉')
+    assert files.secrets_of(agent) == {"A": 'one "two" 🐉'}
+    monkeypatch.setattr(files, "in_toml", lambda text: '"other"')
+    with pytest.raises(ValueError, match="stays as it is"):
+        files.keep_secrets(agent, A="two")
+    assert files.secrets_of(agent) == {"A": 'one "two" 🐉'}
 
 
 def test_the_first_agents_lines_go_in_and_out_of_its_file_and_leave_the_rest(home):
@@ -264,3 +323,81 @@ def test_redis_starts_with_the_first_agents_users_and_then_the_others(release, h
     assert now.index("users.acl") < now.index("/agents/gather") < now.index("redis-server")
     with pytest.raises(RefusedError):
         queue.shared_part(home, {"entrypoint": ["sh", "-c", "exec redis-server"]})
+
+
+# --- where it is run ---
+
+
+@pytest.fixture
+def program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The folder of a release host's wrapper, with the program and an installation beside it."""
+    control, root = tmp_path / "wrapper", tmp_path / "runtime"
+    control.mkdir(mode=0o700)
+    root.mkdir()
+    (root / "docker-compose.yml").write_text("services: {}\n")
+    (control / "release-deploy.json").write_text('{"version": "v1", "commit": "c"}')
+    (control / cli.INSTALLED).write_text(json.dumps({"root": str(root), "project": "nora"}))
+    monkeypatch.setattr(cli, "HERE", control)
+    return root
+
+
+def test_a_release_host_is_one_also_where_its_folder_is_named(program, tmp_path):
+    for named_root in (None, program):
+        found = cli.installation(named_root, None, None)
+        assert found.manifest == {"version": "v1", "commit": "c"}
+        assert (found.root, found.control) == (program, cli.HERE)
+    for other in ((tmp_path, None, None), (None, "else", None), (None, None, tmp_path / "c")):
+        with pytest.raises(RefusedError, match="is of the installation"):
+            cli.installation(*other)
+    (cli.HERE / cli.INSTALLED).unlink()
+    with pytest.raises(RefusedError, match="deploy once"):
+        cli.installation(program, None, None)
+
+
+def test_a_first_agent_that_came_with_a_release_is_not_changed_from_a_checkout(home, monkeypatch):
+    monkeypatch.setattr(cli, "server", lambda *_: "nora")
+    monkeypatch.setattr(cli, "inspect", lambda *_: [{"Config": {"Image": "r/nora@sha256:0"}}])
+    with pytest.raises(RefusedError, match="came with a release"), cli.held(home):
+        pass
+
+
+def test_whoever_may_not_write_what_it_changes_is_told_before_anything(
+    program, monkeypatch, tmp_path,
+):
+    home = cli.installation(None, None, None)
+    real = os.access
+    monkeypatch.setattr("os.access", lambda path, mode: path != cli.HERE and real(path, mode))
+    with pytest.raises(RefusedError, match="sudo"), cli.held(home):
+        pass
+
+
+def test_the_deploys_lock_is_only_read_for_it_may_be_somebody_elses(program, monkeypatch, tmp_path):
+    """In a sticky folder Linux refuses even root an `open` that could make the file, where another
+    owns it (fs.protected_regular). So none may ask to make it or to write it."""
+    lock = tmp_path / "nora-deploy.lock"
+    lock.write_text("")
+    lock.chmod(0o444)
+    monkeypatch.setattr(cli, "_LOCKS", ("/nowhere/lock", str(lock)))
+    asked = []
+    sys.addaudithook(lambda event, given: asked.append(given[2]) if watching and event == "open"
+                     and str(given[0]) == str(lock) else None)
+    watching = [1]
+    home = cli.installation(None, None, None)
+    with cli.held(home), pytest.raises(RefusedError, match="a deployment"), cli.held(home):
+        pass
+    watching.clear()
+    assert asked and not any(
+        flags & (os.O_CREAT | os.O_WRONLY | os.O_RDWR | os.O_APPEND) for flags in asked)
+    assert not (program / "instances" / ".lock").exists()
+
+
+def test_two_installations_on_one_docker_each_touch_only_their_own_agent(home, monkeypatch):
+    """Both have a `tim`. Docker is asked for what carries the whole name."""
+    asked: list[str] = []
+    monkeypatch.setattr(release_module, "labelled", lambda _kind, label: asked.append(label) or [])
+    monkeypatch.setattr(model, "labelled", lambda _kind, label: asked.append(label) or [])
+    other = Installation(root=home.root, project="second", compose=home.compose,
+                         control=home.control)
+    for one in (_agent(home), _agent(other)):
+        release_module.stop(one)
+    assert set(asked) == {"io.nora.instance=nora-tim", "io.nora.instance=second-tim"}

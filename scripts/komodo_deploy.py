@@ -740,11 +740,16 @@ def migrate_apart(prefix: list[str], values: dict[str, str]) -> None:
              '--config', 'config.toml', 'migrate'], stage='migrate', env={'DATABASE_URL': owner})
 
 
-def beside():
-    """The program for the agents beside the first, or None on a host that has only this file."""
+def bring_the_others(manifest: dict, runtime: Path, project: str, *, well: bool) -> None:
+    """The agents beside the first (scripts/instance), where this host has the program for them."""
     if not Path(__file__).with_name('instance').is_dir():
-        return None
-    return importlib.import_module(f'{"scripts." if __package__ else ""}instance.beside')
+        return
+    others = importlib.import_module(f'{"scripts." if __package__ else ""}instance.beside')
+    compose = Path('compose.json')
+    if well:
+        others.keep_installed(runtime, project, Path(__file__).parent, compose)
+    if others.bring_added_agents(manifest, runtime, project, Path(__file__).parent, compose):
+        raise RuntimeError('an added agent is not on this release')
 
 
 def main() -> None:
@@ -770,19 +775,15 @@ def main() -> None:
                             '/run/nora-deploy.lock',  # same host inode; non-sticky parent
                             sys.executable, __file__, *sys.argv[1:]], env)
     manifest = json.loads(Path('release.json').read_text())
-    fault: BaseException | None = None
-    others, here = beside(), (Path(__file__).parent, Path('compose.json'))
-    try:
-        apply_release(prefix, manifest, args.runtime_root, args.project)
-        if others:
-            others.keep_installed(args.runtime_root, args.project, *here)
-    except (Exception, SystemExit) as exc:  # noqa: BLE001 -- told once the others had their turn
-        fault = exc
-    behind = others and others.bring_added_agents(manifest, args.runtime_root, args.project, *here)
-    if fault is not None:
-        raise fault
-    if behind:
-        raise RuntimeError('an added agent is not on this release')
+    faults, where = [], (manifest, args.runtime_root, args.project)
+    for step in (lambda: apply_release(prefix, *where),
+                 lambda: bring_the_others(*where, well=not faults)):
+        try:
+            step()
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 -- told once all had their turn
+            faults.append(exc)
+    if faults:
+        raise faults[0]
 
 
 if __name__ == '__main__':

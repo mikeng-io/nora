@@ -169,14 +169,14 @@ def _verifier() -> Any:
 
 def stop(agent: Agent) -> None:
     """Remove the containers and networks. What the agent holds stays, and its volume."""
-    if containers := labelled("container", f"{LABEL}={agent.name}"):
+    if containers := labelled("container", f"{LABEL}={agent.project}"):
         docker("rm", "-fv", *containers, step="stop")
     model.remove_networks(agent)
 
 
 def state(agent: Agent) -> str:
     """How the agent stands by what runs, in a few words."""
-    rows = inspect("container", *labelled("container", f"{LABEL}={agent.name}"))
+    rows = inspect("container", *labelled("container", f"{LABEL}={agent.project}"))
     wanted = set(model.services(agent))
     health = {one["Config"]["Labels"].get("com.docker.compose.service"):
               (one["State"].get("Health") or {"Status": "healthy"})["Status"]

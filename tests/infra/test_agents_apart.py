@@ -20,7 +20,15 @@ from scripts.ci_images import image_for_ci
 from scripts.instance import model, queue
 from scripts.instance.docker import StepError, docker
 from scripts.instance.objects import Objects
-from scripts.instance.postgres import NORA_CONNECTIONS, Postgres, new_password, owner, reader
+from scripts.instance.postgres import (
+    NORA_CONNECTIONS,
+    PROCESSES,
+    Postgres,
+    homes_of,
+    new_password,
+    owner,
+    reader,
+)
 from scripts.instance.queue import ROLES, Queue
 from scripts.instance.record import Agent, Installation, RefusedError
 from tests.conftest import PG_IMAGE, RUSTFS_IMAGE
@@ -93,15 +101,16 @@ def _databases(home: Installation, agent: Agent) -> dict[str, str]:
     names = [owner(agent), reader(agent), *(f"{agent.database}_{ory}" for ory in
                                             ("kratos", "keto", "hydra"))]
     passwords = {name: new_password() for name in names}
-    postgres = Postgres(home)
-    postgres.close_all()
-    postgres.make(agent, passwords)
+    Postgres(home).make(agent, passwords)
     return passwords
 
 
 @pytest.fixture(scope="module")
 def pair(home: Installation) -> dict[str, tuple[Agent, dict[str, str]]]:
-    Postgres(home).run("CREATE DATABASE kratos; CREATE ROLE monitor LOGIN PASSWORD 'of-monitor'")
+    Postgres(home).run("""
+        CREATE DATABASE kratos; CREATE ROLE kratos LOGIN; CREATE ROLE monitor LOGIN PASSWORD
+        'of-monitor'; CREATE ROLE nora_process; CREATE ROLE nora_main LOGIN IN ROLE nora_process;
+    """)
     agents = [_agent(home, "tim", 0), _agent(home, "tim-two", 1)]
     return {agent.name: (agent, _databases(home, agent)) for agent in agents}
 
@@ -137,12 +146,10 @@ def test_a_restored_database_lets_in_everybody_until_it_is_closed_and_then_no_ag
 
 def test_the_setup_of_ory_gives_no_agent_the_first_ones_database(home, pair):
     """`ory-provision` runs with every release that has Ory, also while its database is open."""
-    ory = yaml.safe_load(COMPOSE.read_text())["x-nora-ory"]["configs"]["ory-provision"]["content"]
-    [grant] = re.findall(r"SELECT format\('GRANT CONNECT ON DATABASE nora TO.*?\\gexec", ory, re.S)
     postgres = Postgres(home)
     _, passwords = pair["tim"]
     postgres.run("GRANT CONNECT ON DATABASE nora TO PUBLIC")
-    postgres.run(grant)
+    postgres.run(_ory_provision())
     postgres.run("REVOKE CONNECT ON DATABASE nora FROM PUBLIC")
     assert not postgres.opens("nora_tim_owner", passwords["nora_tim_owner"], "nora")
     assert postgres.opens("monitor", "of-monitor", "nora")
@@ -154,11 +161,137 @@ def test_no_login_of_an_agent_is_more_than_a_login_and_its_databases_take_no_mor
     postgres = Postgres(home)
     assert postgres.run("SELECT rolname FROM pg_roles WHERE starts_with(rolname, 'nora_tim') AND "
                         "(rolsuper OR rolbypassrls OR rolcreatedb OR rolreplication)") == ""
+    # As the migrations of a superuser have it (nora/infra/sql/migrations_runner.py).
+    assert postgres.run("SELECT has_parameter_privilege('nora_tim_owner', 'deadlock_timeout', "
+                        "'SET')").strip() == "t"
     limits = dict(row.split("|") for row in postgres.run(
         "SELECT datname || '|' || datconnlimit FROM pg_database WHERE starts_with(datname, "
         "'nora_tim')").splitlines())
     assert limits["nora_tim"] == str(NORA_CONNECTIONS)
     assert limits["nora_tim_kratos"] == "10"
+
+
+def _guests(home: Installation) -> set[tuple[str, str]]:
+    """Every login where it is not at home, by the server and without the program's own idea."""
+    rows = Postgres(home).run("""
+        SELECT rolname || '|' || datname FROM pg_roles, pg_database
+         WHERE rolcanlogin AND NOT rolsuper AND datallowconn
+           AND has_database_privilege(pg_roles.oid, pg_database.oid, 'CONNECT')
+    """).split()
+    ends = "|".join(("owner", "access", *PROCESSES))
+    found = set()
+    for login, database in (row.split("|") for row in rows):
+        own = re.sub(f"_({ends})$", "", login)
+        of_nobody = login == "monitor" and not database.startswith("nora_")
+        if database != own and not of_nobody:
+            found.add((login, database))
+    return found
+
+
+def _statements(sql: str) -> list[int]:
+    """Where a stop can leave something: after each statement, but in a transaction only once."""
+    cuts, within = [], False
+    for end in re.finditer(r";|\\gexec", sql):
+        last = sql[:end.start()].rsplit(";", 1)[-1].strip()
+        within = last != "COMMIT" and (within or last == "BEGIN")
+        if not within or last == "BEGIN" or "CREATE ROLE" in last:
+            cuts.append(end.end())
+    return cuts
+
+
+class _StoppedError(Exception):
+    pass
+
+
+def _stopping(postgres: Postgres, after: int) -> list[str]:
+    """Stop `postgres` for good after so many statements, as a kill does. Answers the last."""
+    run, left, said = postgres.run, [after], [""]
+
+    def stops(sql: str, **more: Any) -> str:
+        cuts = _statements(sql)
+        if left[0] <= len(cuts):
+            said[0] = sql[:cuts[left[0] - 1]].rstrip(";").rsplit(";", 1)[-1].strip()
+            run(sql[:cuts[left[0] - 1]], **more)
+            raise _StoppedError
+        left[0] -= len(cuts)
+        return run(sql, **more)
+
+    postgres.run = stops  # type: ignore[method-assign]
+    return said
+
+
+def _ory_provision() -> str:
+    ory = yaml.safe_load(COMPOSE.read_text())["x-nora-ory"]["configs"]["ory-provision"]["content"]
+    [grant] = re.findall(r"SELECT format\('GRANT CONNECT ON DATABASE nora TO.*?\\gexec", ory, re.S)
+    return str(grant)
+
+
+def test_wherever_adding_one_stops_no_login_ever_opens_what_is_not_its_own(home, pair):
+    """After each stop comes what can come: a restore opens the first agent's database to
+    everybody, its deployment provides for Ory, and the same command goes on."""
+    postgres, seen = Postgres(home), []
+    postgres.close_all()
+    assert _guests(home) == set()
+    for after in range(1, 200):
+        agent = _agent(home, "half", 3)
+        passwords = {login: new_password() for login in homes_of(agent.database)}
+        stopped = Postgres(home)
+        said = _stopping(stopped, after)
+        try:
+            stopped.make(agent, passwords)
+        except _StoppedError:
+            seen.append(said[0])
+        else:
+            pytest.fail("the third database was never made")
+        postgres.run("GRANT CONNECT ON DATABASE nora TO PUBLIC")
+        postgres.run(_ory_provision())
+        postgres.run("REVOKE CONNECT ON DATABASE nora FROM PUBLIC")
+        assert _guests(home) == set(), f"Ory's setup after {said[0]}"
+        postgres.run("GRANT CONNECT ON DATABASE nora TO PUBLIC")
+        postgres.close_all()
+        assert _guests(home) == set(), f"closing after {said[0]}"
+        agent = home.agent("half")
+        if "_owner" in said[0] or 'DATABASE "nora_half"' in said[0]:  # the two it began with
+            postgres.make(agent, passwords)
+            assert _guests(home) == set(), f"going on after {said[0]}"
+            assert postgres.opens("nora_half_owner", passwords["nora_half_owner"], "nora_half")
+        postgres.drop(agent)
+        assert not postgres.run("SELECT rolname FROM pg_roles WHERE rolname ~ '^nora_half' UNION "
+                                "SELECT datname FROM pg_database WHERE datname ~ '^nora_half'")
+        if "CREATE DATABASE" in said[0] and "nora_half_keto" in said[0]:
+            break  # the third and the fourth are made as the second
+    (home.folder("half") / "instance.json").unlink()
+    # The two places where the first agent and the new one once got into each other.
+    assert any("CREATE DATABASE" in one for one in seen)
+    assert any("CREATE ROLE" in one and "_owner" in one for one in seen)
+
+
+def test_two_names_of_which_one_begins_the_other_are_two_agents_in_either_order(home, pair):
+    postgres, agents = Postgres(home), [_agent(home, "ann-lee", 4), _agent(home, "ann", 5)]
+    for agent in agents:
+        _databases(home, agent)
+    assert _guests(home) == set()
+    postgres.drop(agents[1])
+    assert postgres.sizes(agents[0]).keys() == set(homes_of("nora_ann_lee").values())
+    postgres.drop(agents[0])
+    for agent in agents:
+        (agent.folder / "instance.json").unlink()
+
+
+def test_a_database_that_somebody_made_and_opened_lets_in_its_own_agent_alone(home, pair):
+    postgres = Postgres(home)
+    agent = _agent(home, "late", 4)
+    agent.will_make("database nora_late")  # noted by an `add` that was stopped
+    postgres.run("CREATE DATABASE nora_late; GRANT CONNECT ON DATABASE nora_late TO nora_main, "
+                 "nora_process, nora_tim_owner; GRANT CONNECT ON DATABASE nora TO nora_tim_owner")
+    assert ("nora_main", "nora_late") in _guests(home)
+    with pytest.raises(StepError, match="nora_main opens the database nora_late"):
+        postgres.refuse_guests()
+    _databases(home, agent)
+    assert _guests(home) == set()
+    postgres.refuse_guests()
+    postgres.drop(agent)
+    (agent.folder / "instance.json").unlink()
 
 
 def test_what_is_somebody_elses_by_that_name_stops_the_making(home):
@@ -180,12 +313,14 @@ def test_deleting_one_takes_what_its_record_names_and_carries_its_name(home, pai
     gone = _agent(home, "gone", 2)
     _databases(home, gone)
     # A record that names more than was made for it deletes none of that.
-    gone.will_make("database nora_tim_two", "database nora", "login nora")
+    gone.will_make("database nora_tim_two", "database nora", "login nora", "login nora_main",
+                   "login nora_tim_two_owner", "login monitor")
     postgres.drop(gone)
     (gone.folder / "instance.json").unlink()
     left = postgres.run("SELECT datname FROM pg_database UNION ALL SELECT rolname FROM pg_roles")
     assert not re.findall(r"^nora_gone.*", left, re.M)
     assert {"nora_tim_two", "nora", "nora_tim", "nora_tim_two_kratos"} <= set(left.split())
+    assert {"nora_main", "nora_tim_two_owner", "monitor"} <= set(left.split())
     assert postgres.opens(owner(pair["tim-two"][0]), pair["tim-two"][1]["nora_tim_two_owner"],
                           "nora_tim_two")
 
@@ -247,6 +382,22 @@ def test_a_user_of_the_object_store_opens_its_own_bucket_and_no_other(home, pair
         assert {b for b in users if objects.opens(mine, password, b)} == {mine}
         assert objects._ask("PUT", f"/made-by-{mine}", user=(mine, password)) == "403"
         assert objects._ask("GET", "/rustfs/admin/v3/list-users", user=(mine, password)) == "403"
+
+
+def test_a_user_and_an_empty_bucket_go_and_one_that_holds_something_stays(home):
+    objects = Objects(home)
+    objects.make("nora-shown", "nora-shown", "of-the-shown-1")
+    objects._done(objects._ask("PUT", "/nora-shown/kept", "words"))
+    for _ in range(2):  # a way back that was stopped comes by again
+        objects.remove_user("nora-shown")
+        objects.remove_if_empty("nora-shown")
+    assert objects.count("nora-shown") == "1"
+    assert not objects.opens("nora-shown", "of-the-shown-1", "nora-shown")
+    objects.make("nora-empty", "nora-empty", "of-the-empty-1")
+    for _ in range(2):
+        objects.remove_user("nora-empty")
+        objects.remove_if_empty("nora-empty")
+    assert not objects.there("nora-empty")
 
 
 def test_a_bucket_that_was_there_is_not_taken_and_one_agents_goes_alone(home, pair):

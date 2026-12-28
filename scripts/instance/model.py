@@ -78,7 +78,7 @@ def free_subnet(taken: Iterable[str]) -> str:
 def make_networks(agent: Agent) -> None:
     """Make the agent's networks and bring each shared server to the one it is met on."""
     subnets = list(ipaddress.ip_network(agent.subnet).subnets(new_prefix=28))
-    here = set(labelled("network", f"{LABEL}={agent.name}"))
+    here = set(labelled("network", f"{LABEL}={agent.project}"))
     for index, name in enumerate([*OWN, *SHARED]):
         wanted = network(agent, name)
         shared = SHARED.get(name)
@@ -87,7 +87,7 @@ def make_networks(agent: Agent) -> None:
             continue
         if wanted not in here:
             isolated = ("--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated")
-            docker("network", "create", "--label", f"{LABEL}={agent.name}", "--subnet",
+            docker("network", "create", "--label", f"{LABEL}={agent.project}", "--subnet",
                    str(subnets[index]), *(("--internal",) if shared or OWN[name] else ()),
                    *(isolated if name == "portal" else ()), wanted, step=f"make network {name}")
         if part is not None and shared is not None:
@@ -102,7 +102,7 @@ def _join(container: str, wanted: str, alias: str) -> None:
 
 def remove_networks(agent: Agent) -> None:
     """Take the shared servers off the agent's networks and remove those that carry its name."""
-    for found in inspect("network", *labelled("network", f"{LABEL}={agent.name}")):
+    for found in inspect("network", *labelled("network", f"{LABEL}={agent.project}")):
         for container in found.get("Containers") or {}:
             docker("network", "disconnect", found["Id"], container, step="leave a network")
         docker("network", "rm", found["Id"], step="remove a network")
@@ -111,7 +111,7 @@ def remove_networks(agent: Agent) -> None:
 def present(agent: Agent) -> set[str]:
     """The networks the agent has now. A shared part that does not run has none."""
     return {name.removeprefix(f"{agent.project}-")
-            for name in labelled("network", f"{LABEL}={agent.name}")}
+            for name in labelled("network", f"{LABEL}={agent.project}")}
 
 
 def released(home: Installation) -> dict[str, Any]:
@@ -168,7 +168,7 @@ def render(release: dict[str, Any], agent: Agent, *, networks: set[str],
             service["profiles"] = ["once"]
         if "volumes" in service:
             service["volumes"] = _volumes(agent, name, service["volumes"])
-        service["labels"] = {LABEL: agent.name}
+        service["labels"] = {LABEL: agent.project}
         if any(one.endswith("/app/config.toml:ro") for one in service.get("volumes", [])):
             service["labels"]["io.nora.settings"] = settings
         service.pop("ports", None)
@@ -182,7 +182,7 @@ def render(release: dict[str, Any], agent: Agent, *, networks: set[str],
         "name": agent.project, "services": made, "configs": configs,
         "networks": {part: {"external": True, "name": network(agent, part)}
                      for part in sorted(used)},
-        "volumes": {"bridge-projection": {"labels": {LABEL: agent.name}}} if agent.platforms
+        "volumes": {"bridge-projection": {"labels": {LABEL: agent.project}}} if agent.platforms
         else {},
     }
 

@@ -1,10 +1,10 @@
 """A release on a host with more than one agent: the installed wrapper brings the first one there as
-it always did, then every other, each by itself; and what `nora instance` does to the first agent
-once is tried before anything stops and put back when it fails."""
+it always did, then every other, each by itself."""
 
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -100,6 +100,18 @@ def test_one_agent_that_fails_holds_up_no_other_and_is_told(host, brought, capsy
 
 
 @DOCKER_CLI
+def test_a_broken_program_for_the_others_never_holds_up_the_first_agent(host, monkeypatch):
+    def broken(_name: str) -> None:
+        raise ModuleNotFoundError("half copied")
+
+    monkeypatch.setattr(komodo_deploy.importlib, "import_module", broken)
+    with pytest.raises(ModuleNotFoundError):
+        komodo_deploy.main()
+    assert (host.control / "release-deploy.json").exists()
+    assert not (host.control / "release-attempt.json").exists()
+
+
+@DOCKER_CLI
 @pytest.mark.parametrize("fault", [RuntimeError("no"), SystemExit("not healthy")])
 def test_the_first_agent_that_fails_holds_up_no_other_and_is_still_told(
     host, brought, monkeypatch, fault,
@@ -129,43 +141,7 @@ def test_a_release_that_failed_on_an_agent_is_not_tried_on_it_again_by_itself(ho
     assert brought == ["tim"]
 
 
-# --- what is done to the first agent, once ---
-
-
-@pytest.fixture
-def steps(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    """The steps of `share` by name, in the order they were taken. `fails` names one that does."""
-    told: dict[str, Any] = {"order": [], "fails": None}
-
-    def step(name: str, answer: Any = None) -> Any:
-        def take(*_: Any, **__: Any) -> Any:
-            told["order"].append(name)
-            if told["fails"] == name:
-                told["fails"] = None
-                raise StepError(f"{name} failed")
-            return answer
-        return take
-
-    class Server:
-        superuser = "nora"
-
-        def __init__(self, _home: Installation) -> None: ...
-
-        def run(self, *_: Any, **__: Any) -> str:
-            return ""
-
-        def shared(self) -> bool:
-            return False
-
-    for name, answer in {"_made_by_hand": False, "_prepare": {"A": "b"}, "_try_settings": None,
-                         "_try_redis": {}, "_restart_servers": None, "well": None,
-                         "_closed": None, "_put_back": None, "_restart_postgres": None}.items():
-        monkeypatch.setattr(share, name, step(name, answer))
-    monkeypatch.setattr(share, "Postgres", Server)
-    monkeypatch.setattr(share, "Objects", Server)
-    monkeypatch.setattr(share.queue, "Queue", Server)
-    told["restart"] = step("restart")
-    return told
+RELEASE = type("Release", (), {"model": {"services": {}}})()
 
 
 def _home(tmp_path: Path, **more: Any) -> Installation:
@@ -173,58 +149,18 @@ def _home(tmp_path: Path, **more: Any) -> Installation:
                         **more)
 
 
-RELEASE = type("Release", (), {"model": {"services": {"nora": "${NORA_FILES_USER}"}}})()
-TRIED = ["_made_by_hand", "_prepare", "_try_settings", "_try_redis"]
-
-
-def test_all_is_tried_before_the_first_agent_is_stopped(tmp_path, steps):
-    home = _home(tmp_path)
-    share.share(home, RELEASE, steps["restart"])
-    assert steps["order"] == [*TRIED, "_restart_servers", "restart", "well", "_closed"]
-    assert share.shared(home) and "A=b" in (tmp_path / ".env").read_text()
-
-
-@pytest.mark.parametrize("fails", TRIED[1:])
-def test_what_fails_while_it_is_tried_stops_nothing_and_leaves_nothing(tmp_path, steps, fails):
-    (tmp_path / ".env").write_text("X=1\n")
-    steps["fails"] = fails
-    with pytest.raises(StepError, match=fails):
-        share.share(_home(tmp_path), RELEASE, steps["restart"])
-    assert not {"_restart_servers", "restart"} & set(steps["order"])
-    assert steps["order"][-1] == "_put_back"
-    assert not share.note(_home(tmp_path)).exists()
-    assert (tmp_path / ".env").read_text() == "X=1\n"
-
-
-@pytest.mark.parametrize("fails", ["_restart_servers", "restart", "well", "_closed"])
-def test_a_first_agent_that_does_not_come_back_is_put_back_and_that_is_told(tmp_path, steps, fails):
-    (tmp_path / ".env").write_text("X=1\n")
-    steps["fails"] = fails
-    with pytest.raises(StepError, match=f"{fails} failed. The first agent is as it was before"):
-        share.share(_home(tmp_path), RELEASE, steps["restart"])
-    # It runs with its old settings before its new logins go.
-    back = steps["order"][steps["order"].index(fails) + 1:]
-    assert back.index("restart") < back.index("_put_back") < back.index("well")
-    assert (tmp_path / ".env").read_text() == "X=1\n"
-    assert not share.note(_home(tmp_path)).exists()
-
-
-def test_a_release_that_cannot_close_the_first_agent_off_is_refused_before_anything(
-    tmp_path, steps,
-):
-    older = type("Release", (), {"model": {"services": {}}})()
-    with pytest.raises(RefusedError, match="newer"):
-        share.share(_home(tmp_path), older, steps["restart"])
-    assert steps["order"] == [] and list(tmp_path.iterdir()) == []
-
-
+@pytest.mark.parametrize("before", ["elsewhere", None])
 def test_on_a_host_with_releases_the_way_back_is_not_blocked_by_the_attempt_it_undoes(
-    tmp_path, monkeypatch,
+    tmp_path, monkeypatch, before,
 ):
     home = _home(tmp_path, manifest={"version": "v1"})
+    monkeypatch.delenv("NORA_RUNTIME_ROOT", raising=False)
+    if before:
+        monkeypatch.setenv("NORA_RUNTIME_ROOT", before)
     attempt = tmp_path / "release-attempt.json"
 
     def fails(*_: Any) -> None:
+        assert os.environ["NORA_RUNTIME_ROOT"] == str(tmp_path)
         attempt.write_text("{}")
         raise RuntimeError("not healthy")
 
@@ -232,12 +168,17 @@ def test_on_a_host_with_releases_the_way_back_is_not_blocked_by_the_attempt_it_u
                         type("wrapper", (), {"apply_release": staticmethod(fails)}))
     with pytest.raises(RuntimeError):
         cli.first_restart(home, RELEASE)()
-    assert not attempt.exists()
+    assert not attempt.exists() and os.environ.get("NORA_RUNTIME_ROOT") == before
     # One that a release left is the operator's to settle, before anything is changed.
     attempt.write_text("{}")
     with pytest.raises(RefusedError, match="not settled"):
         cli.first_restart(home, RELEASE)
     assert attempt.exists()
+    # One that this step left when it was killed is its own, and in nobody's way.
+    share.note(home).parent.mkdir()
+    share.note(home).write_text('{"restarting": true}')
+    with pytest.raises(RuntimeError, match="not healthy"):
+        cli.first_restart(home, RELEASE)()
 
 
 def test_the_installed_files_say_which_installation_and_release_this_is(tmp_path):
