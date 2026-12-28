@@ -146,6 +146,9 @@ and the journals hold what is on its way to PostgreSQL, and search indexes and c
 rebuilt from it. The master key is backed up apart from both. The identity services keep sessions, credentials and permissions in
 databases of their own on the same server.
 
+**The database holds one memory, the graph.** Tables of an earlier model of memory are no part of Nora: no process writes them and nothing
+new reads them. They are removed once a verified backup holds them, and a replay of the time before the graph goes with them.
+
 ## How a message becomes an answer
 
 1. A **bridge** receives it, checks the room and sender against the admission projection,

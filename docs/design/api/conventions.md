@@ -10,7 +10,7 @@ owns:
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
-  - {to: docs/design/obs/activity.md, rel: uses}
+  - {to: docs/design/obs/audit-log.md, rel: uses}
 ---
 
 # Conventions
@@ -150,7 +150,7 @@ A read ends in one of three outcomes:
   actor it was recorded for. Of an operation on a setting, a connection or a resource, whoever may make such a
   change also reads [what was changed and by whom](../web/control-panel.md#what-she-did-and-used).
 - The operation and what it changed are recorded together, by the area that owns the kind. There is no second record of it
-  in front. In the same transaction it leaves an entry in the [activity record](../obs/activity.md), which alone tells
+  in front. In the same transaction it leaves an entry in the [audit log](../obs/audit-log.md), which alone tells
   others who did what. The operation keeps whose it is as part of its identity.
 - **A process without a database writes the identity down before the effect begins**, where a
   restart does not lose it, for as long as the operation could still be sent. One begun without an
