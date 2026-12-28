@@ -30,16 +30,62 @@ async function answers(...each: object[]) {
   return () => vi.doUnmock("../api/sample/registry");
 }
 
+/** The row of the table that goes by a name. */
+const roomRow = (name: string) => [...main().querySelectorAll("tbody tr:not([data-group])")].find((row) => row.querySelector("th a")!.textContent === name);
+
 /* the list */
 
 test("each room leads to its own page, what waits for a sign says so, and what was taken away stands apart", async () => {
-  await open("rooms", { until: ".room" });
-  const of = (name: string) => [...main().querySelectorAll(".room")].find((r) => r.querySelector("a")!.textContent === name)!;
-  expect(of("Flat 12").querySelector("a")!.getAttribute("href")).toBe("/panel/rooms/room-flat");
-  expect(of("Sunday table").textContent).toContain("Waits for a signNothing is recorded or answered there until it is certain that she is wanted there.");
-  expect(of("Old flat")).toBeUndefined();
+  await open("rooms", { until: "tbody" });
+  expect(roomRow("Flat 12")!.querySelector("a")!.getAttribute("href")).toBe("/panel/rooms/room-flat");
+  expect(roomRow("Sunday table")!.textContent).toContain("Waits for a signNothing is recorded or answered there until it is certain that she is wanted there.");
+  expect(roomRow("Old flat")).toBeUndefined();
+  // What has no such thing as taking in says so, and stands for no value.
+  expect([...roomRow("Sunday table")!.querySelectorAll("td")].slice(1).map((td) => td.textContent)).toEqual(Array(3).fill("Doesn't apply"));
+  // One body for each server, under its name, which leads to its page. What is in none stands above all of them.
+  expect([...main().querySelectorAll("tbody")].map((body) => [body.querySelector("[data-group] a")?.getAttribute("href"), [...body.querySelectorAll("tr:not([data-group]) th a")].map((a) => a.textContent)])).toEqual([
+    [undefined, ["Sunday hikers", "Flat 12", "Kyoto in March", "Sunday table"]], ["/panel/rooms/place-crag", ["#general", "#topos", "#lifts", "#summer-trip"]],
+  ]);
   expect([...main().querySelectorAll(".cp-rest a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Old flat", "/panel/rooms/room-old-flat"]]);
   expect([...main().querySelectorAll(".cp-lead a")].map((a) => a.getAttribute("href"))).toEqual(["/panel/rooms/place-friends", "/panel/rooms/new-group", "/panel/rooms/new"]);
+});
+
+const narrow = { phone: true, until: ".cp-lines" }, wide = { phone: false, until: "tbody" };
+/** The names of the rows, and of what stands above some of them, as they follow each other. */
+const listed = (phone: boolean) => (phone ? [...main().querySelectorAll(".cp-rooms .cp-part")].flatMap((part) => [...part.querySelectorAll("h2 a, .cp-entry [data-slot=item-title]")]) : [...main().querySelectorAll(".cp-rooms tbody [data-group] a, .cp-rooms tbody th[scope=row] a")]).map((a) => a.textContent);
+/** More channels in the sample's server, so that there are more rooms than a page holds. */
+const many = (all: Place[]) => [...all, ...Array.from({ length: 30 }, (_, i): Place => ({ ...all.find((x) => x.id === "room-crag-general")!, id: `room-crag-more-${i}`, name: `#more-${i + 1}` }))];
+
+test.each([wide, narrow])("a page that begins inside a server begins with that server again, and only rooms take up a page (on a phone: $phone)", async (at_) => {
+  await open("rooms", { ...at_, places: many });
+  // Four rooms in no server and 21 of its channels.
+  expect([listed(at_.phone).length, listed(at_.phone)[4], listed(at_.phone).at(-1)]).toEqual([26, "Crag club", "#more-17"]);
+  await gone();
+  await open("rooms", { ...at_, places: many, search: { page: "2" } });
+  expect([listed(at_.phone).slice(0, 2), listed(at_.phone).length]).toEqual([["Crag club", "#more-18"], 14]);
+});
+
+const SHUT = (all: Place[]) => [...all, { ...all.find((x) => x.id === "place-crag")!, id: "place-books-nook", name: "Book nook", waiting: { by: { id: "person-you", name: "Ines" }, member_list: true, since: "2026-12-20T08:00:00Z" } }];
+test.each([wide, narrow])("a server without rooms, also one that waits, stays wherever it matches, and is counted as no room (on a phone: $phone)", async (at_) => {
+  const found = () => main().querySelector(".cp-find [role=status]")?.textContent;
+  await open("rooms", { ...at_, places: SHUT, search: { sort: "name" } });
+  expect(listed(at_.phone)).toContain("Book nook");
+  await gone();
+  await open("rooms", { ...at_, places: SHUT, search: { platform: "discord" } });
+  // What is counted is what is there: the server without rooms is no room, and is said too.
+  expect([listed(at_.phone).includes("Book nook"), found()]).toEqual([true, "4 rooms, 1 server"]);
+  await type(main().querySelector("input[type=search]"), "nook");
+  expect([listed(at_.phone), found()]).toEqual([["Book nook"], "1 server"]);
+  await gone();
+  // Its service can be asked for though no room is on it.
+  await open("rooms", { ...at_, places: (all) => all.filter((x) => !x.id.startsWith("room-crag-")), search: { platform: "discord" } });
+  expect(listed(at_.phone)).toEqual(["Crag club"]);
+});
+
+test.each([wide, narrow])("narrowed to a service, a server still stands above its rooms and its name stands once (on a phone: $phone)", async (at_) => {
+  await open("rooms", { ...at_, search: { platform: "discord" } });
+  expect(listed(at_.phone)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
+  expect(main().querySelector(".cp-rooms")!.textContent!.split("Crag club")).toHaveLength(2);
 });
 
 test("where she takes no part yet, or any more, nobody is said to have anything, and no such room is counted", async () => {
@@ -54,7 +100,7 @@ test("where she takes no part yet, or any more, nobody is said to have anything,
 test("while the host's file holds the rooms the pages are there to read, say so, and have no control", async () => {
   const { demo } = await import("../api/demo");
   demo.first.set(true);
-  await open("rooms", { until: ".room" });
+  await open("rooms", { until: "tbody" });
   expect([main().querySelectorAll(".cp-lead a").length, main().textContent!.includes("Sunday table")]).toEqual([0, false]);
   await gone();
   await one("room-hikers");
@@ -204,7 +250,7 @@ test("while a change is on its way nothing can be typed over it", async () => {
 test("whoever looks after one group sees what takes the whole of Nora, and who may change it, without a control", async () => {
   await one("room-hikers", { oneGroup: true });
   expect(["Where people are", "May use"].map((name) => [row(name).querySelector("[role=combobox], [role=checkbox]"), row(name).textContent!.includes("Changed by whoever may manage every room of this Nora.")])).toEqual([[null, true], [null, true]]);
-  expect([!!flips("Writes by herself"), [...main().querySelectorAll(".cp-acts b")].map((b) => b.textContent)]).toEqual([true, ["Take it away"]]);
+  expect([!!flips("Writes by herself"), [...main().querySelectorAll(".cp-acts b")].map((b) => b.textContent)]).toEqual([true, ["Remove it"]]);
 });
 
 test("a change that is stored and not in force yet is said to be so, and is not asked for again", async () => {
@@ -225,13 +271,13 @@ test("what a change does besides is told by Nora before it is made, and the very
   await one("place-crag");
   await proven();
   const sent = await watched();
-  await press(button(main(), "Take away"));
+  await press(button(main(), "Remove"));
   await sees(() => expect(asked()!.textContent).toContain("She records nothing and answers nobody in any of its rooms."));
-  await press(button(asked()!, "Take away"));
+  await press(button(asked()!, "Remove"));
   await sees(() => expect(besides()).toEqual(["3 rooms of the server go with it.", "That anyone there may talk with her ends."]));
   expect(stands()).toBe("She takes part");
-  await press(button(asked()!, "Take away"));
-  await sees(() => expect(stands()).toBe("Taken away"));
+  await press(button(asked()!, "Remove"));
+  await sees(() => expect(stands()).toBe("Removed"));
   const [first, second] = sent();
   expect([first!.confirmed, second]).toEqual([undefined, { ...first, confirmed: expect.stringMatching(/^[0-9a-f]+$/) }]);
 }, 15_000);
@@ -260,7 +306,7 @@ test("where nobody can tell how many are new it is said, and never that nobody i
   await sees(() => expect(besides()).toEqual(["Nobody can tell how many of the people there are new to Friends. All of them share what this group shares.", "Nobody can tell whether others can join it by themselves."]));
   await press(button(asked()!, "Leave it as it is"));
   await sees(() => expect(asked()).toBeNull());
-  expect(stands()).toBe("Taken away");
+  expect(stands()).toBe("Removed");
 });
 
 test("each thing that follows has a sentence of its own", async () => {
@@ -300,14 +346,14 @@ test.each([
 
 test("a channel goes only with its server, and her main group is never taken away", async () => {
   await one("room-crag-topos");
-  expect([...main().querySelectorAll(".cp-acts b")].map((b) => b.textContent)).toEqual(["Take it away"]);
+  expect([...main().querySelectorAll(".cp-acts b")].map((b) => b.textContent)).toEqual(["Remove it"]);
   await gone();
   await one("place-friends");
-  expect([main().querySelector(".cp-acts"), main().textContent!.includes("it is never taken away")]).toEqual([null, true]);
+  expect([main().querySelector(".cp-acts"), main().textContent!.includes("it is never removed")]).toEqual([null, true]);
   await gone();
   // A group with rooms in it says what is in the way, and has no button for it.
   await one("place-books");
-  expect(main().querySelector(".cp-acts")!.textContent).toBe("Take it awayOnly a group without rooms can be taken away.");
+  expect(main().querySelector(".cp-acts")!.textContent).toBe("Remove itOnly a group without rooms can be removed.");
 });
 
 /* one that is added */
@@ -329,7 +375,7 @@ test("a room is added by its id, waits for a sign from inside, and takes part on
   expect(sent().map(({ id: _, ...rest }) => rest)).toEqual([{ kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends" }, { kind: "add_room", platform: "telegram", native_id: "-1001234567890", unit: "place-friends", confirmed: expect.stringMatching(/^[0-9a-f]+$/) }]);
   await gone();
   await one("room-made-1");
-  expect([stands(), box.querySelector(".cp-say")!.textContent]).toEqual(["Waits for a sign", expect.stringContaining("@nora !!! register this room to the Friends unit")]);
+  expect([stands(), box.querySelector(".cp-say")!.textContent]).toEqual(["Waits for a sign", expect.stringContaining("@nora !!! register this room to the Friends group")]);
   expect(main().querySelector(".cp-line")).toBeNull();
   const { signInside } = await import("../api/sample/registry"), { announce } = await import("../api/sample/state");
   await act(async () => { signInside("room-made-1"); announce("manage"); });

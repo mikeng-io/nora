@@ -247,7 +247,7 @@ class MiniMaxVideoBackend:
                 base = base if isinstance(base, dict) else {}
                 refused = response.status_code != 200 or base.get("status_code", 0) != 0
                 if refused:
-                    call.refused()
+                    call.refused(response.status_code)
         except asyncio.CancelledError:
             raise
         except httpx.HTTPError as exc:

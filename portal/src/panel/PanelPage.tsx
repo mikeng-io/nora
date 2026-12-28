@@ -10,7 +10,6 @@ import { ManagePage } from "../manage/ManagePage";
 import { Named } from "../shell/Named";
 import { jump } from "../shell/Jump";
 import { NoPage } from "../shell/Lost";
-import { onPhone } from "../shell/phone";
 import { useOwnName } from "../shell/tab";
 import { Waiting } from "../shell/states";
 import { Vitals } from "../status/StatusPage";
@@ -21,7 +20,6 @@ import { AddPage } from "./AddRoom";
 import { Behaviour } from "./Behaviour";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
-import { Health } from "./Health";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
@@ -41,7 +39,7 @@ export default function PanelPage(of: Shown) { return <><Reached /><Page {...of}
 type Shown = { page: PageName | undefined; item?: string | undefined };
 function Page({ page, item }: Shown) {
   const { managed, places, told, setup, steps, holds, pages } = usePages(), of = calledOf(places);
-  const [{ group }, show] = useView(), phone = onPhone.use(), within = { group, onGroup: (to: string) => show({ group: to, platform: undefined }) };
+  const [{ group }, show] = useView(), within = { group, onGroup: (to: string) => show({ group: to, platform: undefined }) };
   const go = useNavigate();
   /** One person has one address, and so has the list of them, which keeps what it was narrowed to. */
   const toPeople = (who: string | null, search: { group?: string } = {}) => void go({ to: (who ? `${addressOf("people")}/${encodeURIComponent(who)}` : addressOf("people")) as never, search: search as never, replace: true, viewTransition: false, resetScroll: false });
@@ -57,7 +55,7 @@ function Page({ page, item }: Shown) {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" group={group} onGroup={(to) => toPeople(null, { group: to })} who={item} onWho={(to) => toPeople(to)} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
-    health: () => (phone ? <Health /> : <Vitals title={p("page.health")} />), instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
+    health: () => <Vitals title={p("page.health")} barred />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
   return <Area name={page} of={of} one={!!item}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
 }

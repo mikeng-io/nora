@@ -301,7 +301,7 @@ class VertexImageGenerator:
                     status = resp.status_code
                     body = await read_bounded_response(resp, _MAX_RESPONSE_BYTES)
                 if status != 200 or body is None:
-                    call.refused()
+                    call.refused(status)
                 else:
                     call.read(body, input="promptTokenCount",
                               output=("candidatesTokenCount", "thoughtsTokenCount"))

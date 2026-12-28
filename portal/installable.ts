@@ -24,7 +24,7 @@ const manifest = {
 
 const named = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 12);
 /** The pages that are files of their own and open at one address. The map's have more to ask for: mapper.js. */
-export const PAGES = { "/graph": "graph/GraphPage", "/documents": "documents/DocumentsPage", "/music": "music/MusicPage", "/status": "status/StatusPage", "/settings": "settings/SettingsPage", "/you": "you/YouPage", "/sign-in": "gate/SignIn", ...Object.fromEntries(PANEL.map((page) => [page === "overview" ? "/panel" : `/panel/${page}`, "panel/PanelPage"])) };
+export const PAGES = { "/graph": "graph/GraphPage", "/documents": "documents/DocumentsPage", "/music": "music/MusicPage", "/health": "status/StatusPage", "/settings": "settings/SettingsPage", "/you": "you/YouPage", "/sign-in": "gate/SignIn", ...Object.fromEntries(PANEL.map((page) => [page === "overview" ? "/panel" : `/panel/${page}`, "panel/PanelPage"])) };
 /** What runs before anything else, a file of its own, for the content policy lets no script stand in the page. `at` names the map that this build was made with. */
 function first(bundle: Rolldown.OutputBundle, at?: string) {
   const ours = ["theme.js", "opening.js", "asker.js"].map((name) => readFileSync(name, "utf8")), all = Object.values(bundle);

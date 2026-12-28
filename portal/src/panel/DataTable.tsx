@@ -50,8 +50,8 @@ type Asks<Row> = {
   says?: (row: Row) => ReactNode;
   /** The same row on a phone: one line below its name, and how it stands at the right. */
   short: (row: Row) => { says?: ReactNode; value?: ReactNode };
-  /** What rows that follow each other have in common, such as their day. It stands over them. */
-  group?: (row: Row) => { id: string | number; name: ReactNode };
+  /** What rows that follow each other have in common, such as their day. It stands over them, and again where a page begins among them. Null: the row has it in common with none. */
+  group?: (row: Row) => { id: string | number; name: ReactNode } | null;
   /** What narrows it, each thing once, and how many of them hold. */
   filters?: { controls: ReactNode; chosen: number; onClear: () => void };
   /** The box that finds a row by what is typed. */

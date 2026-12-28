@@ -6,7 +6,7 @@ import { sheet } from "./testSheet";
 // Imported, it would be empty here: no style is loaded in a test.
 const read = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8"), css = read("styles.css");
 /** What is loaded with the control panel alone. */
-const panel = sheet(join(import.meta.dirname, "panel/panel.css"));
+const panel = sheet(join(import.meta.dirname, "panel/panel.css")) + read("status/status.css");
 const code = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.") && !f.startsWith("ui/")).map((f) => readFileSync(join(import.meta.dirname, f), "utf8")).join("\n");
 
 /** Every rule outside of a condition, as its selectors and what it sets. */
