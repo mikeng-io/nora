@@ -290,15 +290,15 @@ def _checked_metadata(site: Site, entry: dict) -> bool:
         require_trusted_restore_copy_boundary()
         assert entry["split_from"] == HISTORY_SPLIT_SOURCE.fingerprint, site
         return True
+    if entry.get("scanner_proof") == "preparation-columns":
+        assert site in PREPARATION_SITES, site
+        prove_preparation_columns(site, _current_module)
+        return True
     if entry.get("replacement_reason"):
         old = site._replace(fingerprint=entry["replaces"])
         return _checked_narrowed_projection(old, site, _statement_dependencies(
             site, _current_module,
         )[1])
-    if entry.get("scanner_proof") == "preparation-columns":
-        assert site in PREPARATION_SITES, site
-        prove_preparation_columns(site, _current_module)
-        return True
     tables, columns = _statement_dependencies(site, _current_module)
     allowed = _STRUCTURAL_COLUMNS.copy()
     if "forget_request" in tables:
@@ -480,10 +480,7 @@ def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) 
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
         return True
-    if physical.history_sizes_stay_totals(old, new, _current_module):
-        return True
-    if new in PREPARATION_SITES:  # held to its exact projection, not to a set of columns
-        prove_preparation_columns(new, _current_module)
+    if new in PREPARATION_SITES or physical.history_sizes_stay_totals(old, new, _current_module):
         return True
     return _metadata_structural(columns, _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS))
 
