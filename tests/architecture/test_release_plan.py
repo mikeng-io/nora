@@ -434,9 +434,24 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
     ("complete", "classify", 4), ("complete", "complete-plan", 4),
     ("complete", "complete-shard", 18), ("complete", "complete-record", 4),
     ("complete", "complete-verdict", 5)])
-def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(workflow, name, limit):
+def test_a_job_has_time_for_both_tries_of_its_checkout_and_its_work(workflow, name, limit):
     job = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"][name]
-    assert job["timeout-minutes"] == limit, "both tries and the work must fit"
+    assert job["timeout-minutes"] == limit
+
+
+def _jobs_with_a_checkout() -> list:
+    """Every job whose red counts; `named` is started by hand and read by who started it."""
+    found = []
+    for workflow in ("ci", "affected", "complete", "release-please"):
+        jobs = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"]
+        found += [pytest.param(job, id=f"{workflow}-{name}") for name, job in jobs.items()
+                  if name != "named" and any(step.get("uses", "").startswith("actions/checkout@")
+                                             for step in job.get("steps", ()))]
+    return found
+
+
+@pytest.mark.parametrize("job", _jobs_with_a_checkout())
+def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(job):
     steps = job["steps"]
     first, second = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
     between = steps[steps.index(first) + 1:steps.index(second)]
