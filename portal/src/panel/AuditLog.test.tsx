@@ -180,7 +180,7 @@ test("what today came to stands above, counted from the very rows that the list 
   await open("audit-log");
   const { passes, acts, changed } = await import("../api/sample/panel"), { calendarDay, dateOfDay } = await import("../time"), { nowMs } = await import("../now"), date = dateOfDay(calendarDay(nowMs())), did = passes({ date }, null).items, n = { ...Object.fromEntries(["answer", "reflection", "own"].map((kind) => [kind, did.filter((x) => x.kind === kind && x.outcome === "done").length])), silent: did.filter((x) => x.outcome === "silent").length, failed: did.filter((x) => x.outcome === "failed").length } as Record<string, number>;
   const made = changed(null).items.filter((c) => dateOfDay(calendarDay(Date.parse(c.at))) === date).length, others = acts({ date }, null).items.length, many = (of: number, one: string) => (of ? [`${of} ${one}${of > 1 ? "s" : ""}`] : []);
-  const parts = [...many(n.answer!, "answer"), ...many(n.reflection!, "reflection"), ...(n.own ? [`${n.own} message${n.own > 1 ? "s" : ""} by herself`] : []), ...(n.silent ? [`silent ${n.silent} time${n.silent > 1 ? "s" : ""}`] : []), ...many(others, "action"), ...many(made, "change")];
+  const parts = [...many(n.answer!, "answer"), ...many(n.reflection!, "reflection"), ...(n.own ? [`${n.own} message${n.own > 1 ? "s" : ""} by herself`] : []), ...(n.silent ? [n.silent > 1 ? `silent ${n.silent} times` : "silent once"] : []), ...many(others, "action"), ...many(made, "change")];
   expect(today()).toBe(parts.length + n.failed! ? `Today: ${[...(parts.length ? [`${parts.join(", ")}.`] : []), ...(n.failed ? [`${n.failed} failed.`] : [])].join(" ")}` : "Nothing yet today.");
 });
 
