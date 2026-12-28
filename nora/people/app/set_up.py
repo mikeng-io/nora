@@ -129,7 +129,8 @@ class SetUp:
         self, secret: str, *, ceremony: str, created: Mapping[str, Any],
     ) -> tuple[Outcome, OpenedSession | None]:
         """Register whoever made the passkey, let them look after her, use the link up and give
-        their session. Stopped anywhere before that, the same again goes on."""
+        their session. Stopped before that, the same again goes on, unless Kratos had spent the
+        passkey's challenge and not kept it: then a new passkey is asked for."""
         first = await self._links.begun(secret, ceremony)
         if isinstance(first, Ended):  # before Kratos is asked for anything
             return _over(first), None
