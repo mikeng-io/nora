@@ -193,7 +193,7 @@ def assemble(blocks: Sequence[ContextBlock], *, sep: str | None = None) -> str:
     legend = any(b.name == "lessons" for b in chosen)
     shared_types = {
         "profiles", "intentions_and_situations", "connected_records",
-        "since_yesterday", "intention_due_now", "lessons",
+        "intention_due_now", "lessons",
     }
     rendered = (b.render(shared=legend and b.name in shared_types) for b in chosen)
     if sep is None:
@@ -205,7 +205,7 @@ def engagement_order(blocks: Sequence[ContextBlock]) -> tuple[ContextBlock, ...]
     """Place graph evidence before the volatile floor, including when reads fail."""
     prefix = (
         "tool_catalogue", "rooms", "members", "lessons", "profiles",
-        "intentions_and_situations", "connected_records", "since_yesterday",
+        "intentions_and_situations", "connected_records",
     )
     return tuple(sorted(blocks, key=lambda b: (
         prefix.index(b.name) if b.name in prefix else len(prefix)

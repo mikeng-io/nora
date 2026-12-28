@@ -80,13 +80,13 @@ def _ago(**time: int) -> int:
     return int((datetime.now(UTC) - timedelta(**time)).timestamp() * 1000)
 
 
-async def test_a_call_opens_with_what_is_remembered_of_its_person_since_yesterday(calls):
+async def test_a_call_opens_with_what_is_remembered_since_yesterday(calls):
     await owe(calls.world, "Fixture errand of last week", at_ms=_ago(days=5))
     await owe(calls.world, SUPPER, at_ms=_ago(hours=3))
     call, opening = await calls.open()
     said = opening.instructions
-    assert "</since_yesterday>" in said
-    lately = said[said.index("<since_yesterday"):said.index("</since_yesterday>")]
+    assert "</connected_records>" in said
+    lately = said[said.index("<connected_records"):said.index("</connected_records>")]
     assert SUPPER in lately and "last week" not in lately
     await calls.passes.end(call)
     # It is the pass's own context and no look, so the deed tells of none.
@@ -116,7 +116,7 @@ async def test_a_call_takes_its_tone_from_how_people_talk_in_the_rooms_of_its_pe
     assert "Fixture banter" in said[said.index("<profiles"):said.index("</profiles>")]
     assert "Fixture manner of others" not in said and LIVE_HEADER in said
     # Said last, after all that it refers to.
-    assert said.rindex("since_yesterday") < said.index(LIVE_HEADER)
+    assert said.rindex("connected_records") < said.index(LIVE_HEADER)
     assert said.index(LIVE_HEADER) < said.index("<message_to_consider ")
     await calls.passes.end(call)
 

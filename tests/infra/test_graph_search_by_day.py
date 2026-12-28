@@ -137,7 +137,9 @@ async def test_a_window_of_more_than_one_read_scans_says_that_it_was_cut(scenari
     assert (await search(person=PERSON, **DAY))["status"] == "ok"
     for number in range(3):
         await scenario.claim(f"claim:{number}", identities=[OTHER])
-    assert (await search(person=PERSON, **DAY))["status"] == "partial"
+    assert (await search(**DAY))["status"] == "partial"
+    # What is remembered of somebody else is no part of what was asked.
+    assert (await search(person=PERSON, **DAY))["status"] == "ok"
 
 
 async def test_what_was_said_in_a_room_is_listed_only_where_its_people_are(scenario):
@@ -185,12 +187,18 @@ async def test_what_may_not_be_told_neither_hides_a_row_nor_counts_as_more(scena
     assert listed["status"] == "ok" and "more than is listed" not in listed["note"]
 
 
-async def test_a_list_goes_on_past_what_may_not_be_told_until_it_is_full(scenario):
-    for number in range(45):
-        await scenario.claim(f"claim:{number}", asserted_at=AT - timedelta(minutes=number))
-        await _from_both_rooms(scenario, f"claim:hidden-{number}")
+# Row by row, or so that the first page of rows read holds just as many as there are places.
+@pytest.mark.parametrize("hidden", (range(1, 90, 2), range(40, 64)), ids=("between", "in-a-block"))
+async def test_a_list_goes_on_past_what_may_not_be_told_until_it_is_full(scenario, hidden):
+    for number in range(90):
+        at = {"asserted_at": AT - timedelta(minutes=number)}
+        if number in hidden:
+            await _from_both_rooms(scenario, f"claim:{number}", **at)
+        else:
+            await scenario.claim(f"claim:{number}", **at)
     listed = await specs(scenario)["graph_search"](**DAY)
-    assert listed["keys"] == [["claim", f"claim:{number}"] for number in range(40)]
+    told = [number for number in range(90) if number not in hidden][:40]
+    assert listed["keys"] == [["claim", f"claim:{number}"] for number in told]
     assert listed["status"] == "partial" and "more than is listed" in listed["note"]
 
 

@@ -187,7 +187,7 @@ async def test_a_day_is_listed_from_the_index_of_the_rooms_and_the_time(scenario
         with _statement_count(scenario.engine) as statements:
             rows, count, complete, _ = await time_matches(read, RetrievalAnchors(by_time=True), 12)
         assert (len(rows), count, complete) == (3, 3, True)
-        sql, args = next(entry for entry in statements if "newest_of_time" in entry[0])
+        sql, args = next(entry for entry in statements if "UNION" in entry[0])
         plan = _plan_receipt(await _executed_plan(read._conn, sql, args))
     assert _LEXICAL_INDEX in {name for _, _, name in plan["executed_access"]}, plan
 

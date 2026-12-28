@@ -205,20 +205,11 @@ class GraphPresentationBlocks:
         self, result: RetrievalResult, rows: Sequence[RetrievedRow], *,
         previewed: set[str] | None = None,
     ) -> ContextBlock:
-        body = self._related_rows(rows, previewed)
-        return _graph_block(result, body, name="connected_records")
-
-    def since_yesterday_block(
-        self, result: RetrievalResult, rows: Sequence[RetrievedRow], *,
-        previewed: set[str] | None = None,
-    ) -> ContextBlock:
-        body = self._related_rows(rows, previewed)
-        return _graph_block(result, body, name="since_yesterday")
-
-    def _related_rows(self, rows: Sequence[RetrievedRow], previewed: set[str] | None) -> str:
-        return render_related_rows(
-            rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
-            previewed=previewed,
+        return _graph_block(
+            result, render_related_rows(
+                rows, now=self._now, reading_room=self._room, dm_rooms=self._dm_rooms,
+                previewed=previewed,
+            ), name="connected_records",
         )
 
 

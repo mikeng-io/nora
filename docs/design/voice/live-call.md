@@ -79,8 +79,8 @@ transcript, the clock and what is on her mind about them. It is the called pass'
 made shorter, never a prompt written beside it. What the call needs later, it
 looks up; only [who is in the picture](#who-is-in-the-picture) is it told as it goes.
 
-A call begins without a question to remember by, so its context also holds what is remembered of
-the person since yesterday.
+A call begins without a question to remember by, so its records are what the person may know of all
+that is remembered since yesterday began, what others said in their shared rooms included.
 
 **A call sets no tone.** How close, playful or formal she is comes from the profiles: how this
 person talks, and the [culture](../cognition/claims.md#parts-of-a-profile) of the conversation and
