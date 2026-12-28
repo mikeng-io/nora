@@ -36,14 +36,22 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
   await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/health"])), SLOW);
+  // Once recognition has answered on a prior page, the next page opens with the faces region after its heading, not before it.
+  await act(async () => void (await router.navigate({ to: "/settings" })));
+  await vi.waitFor(() => onceDone(() => {
+    const h1 = box.querySelector("main h1"), ask = box.querySelector<HTMLElement>("main section.faceask");
+    expect([h1?.textContent, !!ask, ask?.getAttribute("aria-labelledby"), !!(h1 && ask && (h1.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING))]).toEqual(["Settings", true, "faces-title", true]);
+  }), SLOW);
 }, 60_000);
 
 test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/status", "/health", "Health"], ["/en/status?over=files", "/health?over=files", "Health"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
+  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/artifacts/file-view", "/files/file-view", "the-view-from-the-ridge.png"], ["/status", "/health", "Health"], ["/en/status?over=files", "/health?over=files", "Health"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
   }
+  await act(async () => void (await router.navigate({ to: "/approve" })));
+  await vi.waitFor(() => onceDone(() => expect([box.querySelectorAll("main").length, box.querySelector("main h1")?.textContent]).toEqual([1, "Let the nora command line act for you?"])), SLOW);
 }, 60_000);
 
 test("a price has an address under its own collection, is a page of Usage, and where it stood before leads on", async () => {

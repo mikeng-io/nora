@@ -3,7 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { live } from "../api/changes";
+import { demo } from "../api/demo";
 import { q } from "../api/queries";
+import { sampleFetch } from "../api/sample/fetch";
 import { sampleMusic } from "../api/sample/music";
 import { session } from "../shell/session";
 import { change, music, type Music } from "./data";
@@ -23,7 +25,9 @@ vi.hoisted(() => {
 
 let player: Music["player"];
 let empty = false;
+let absent = false;
 const list = vi.fn(async () => {
+  if (absent) return { outcome: "nothing_found", when: new Date().toISOString(), payload: null };
   const read = sampleMusic.lists("u");
   return { ...read, payload: { ...read.payload.items[0]!, player, ...(empty && { now: null, next: [] }) } };
 });
@@ -35,6 +39,7 @@ beforeEach(() => {
   vi.setSystemTime(began += 60_000);
   list.mockClear();
   empty = false;
+  absent = false;
   vi.mocked(change).mockReset();
   vi.spyOn(music, "list").mockImplementation(((unit: string) => ({ queryKey: ["music", unit], queryFn: list })) as never);
   live.set(true);
@@ -344,3 +349,23 @@ test("another group's music can be chosen on the page as it was opened, with no 
   await act(async () => root.unmount());
   at.remove();
 }, 60_000);
+
+test("when a group's music is not found, neither the search box nor an add button is offered", async () => {
+  absent = true;
+  const page = await open();
+  expect(page.at.querySelector(".nothing")?.textContent).toBe("Nothing is playing");
+  expect(page.at.querySelector("#music-search")).toBeNull();
+  expect([...page.at.querySelectorAll("button")].map((b) => b.textContent)).toEqual([]);
+  await page.end();
+});
+
+test("the empty sample serves an empty music list rather than not found", async () => {
+  demo.signedIn.set(true);
+  demo.answers.set("nothing");
+  try {
+    const answer = await (await sampleFetch(new Request("http://localhost/v1/music/lists?unit=u"))).json();
+    expect([answer.outcome, answer.payload.items]).toEqual(["ok", [{ unit: "u", revision: 0, now: null, next: [], player: null }]]);
+  } finally {
+    demo.answers.set("now");
+  }
+});

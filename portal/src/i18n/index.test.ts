@@ -82,6 +82,15 @@ test("what writes for a language is made once for each", () => {
   expect(made).toBe(3);
 });
 
+test("status.means.sign_in refers to the web app in every language", () => {
+  expect(en["status.means.sign_in"]).toContain("the web app");
+  expect(en["status.means.sign_in"]).not.toMatch(/portal/i);
+  expect(hant["status.means.sign_in"]).toContain("網頁版");
+  expect(hant["status.means.sign_in"]).not.toContain("網站");
+  expect(hans["status.means.sign_in"]).toContain("网页版");
+  expect(hans["status.means.sign_in"]).not.toContain("网站");
+});
+
 test("the page goes on in its language until the words of the next one are here, and of two that were chosen the last one counts", async () => {
   vi.resetModules();
   const anew = await import(".");
