@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.61](https://github.com/mikeng-io/nora/compare/v8.0.60...v8.0.61) (2026-12-28)
+
+
+### Bug Fixes
+
+* **bridges:** say in the log why an act is in doubt ([c622320](https://github.com/mikeng-io/nora/commit/c622320b5674fb4604d4f001cb5014dae8784632))
+* **engagement:** close her mark before the turn ends ([1a56323](https://github.com/mikeng-io/nora/commit/1a563232b459d69288465c9c7093ff668f251d71))
+* **portal:** draw the panel's charts again only for new numbers ([d2cc9fe](https://github.com/mikeng-io/nora/commit/d2cc9fe6e91cccfee542758ae845d68c62dd8733))
+
 ## [8.0.60](https://github.com/mikeng-io/nora/compare/v8.0.59...v8.0.60) (2026-12-28)
 
 
