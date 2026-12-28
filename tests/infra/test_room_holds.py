@@ -617,8 +617,13 @@ class _SlowClaims:
         self._store, self._url, self._room = store, url, room
 
     async def claim(self, job_id):
-        first = (await _row(self._url, self._room))[1]
-        await _until(lambda: _changed(self._url, first, self._room))
+        hold, first = CURRENT_HOLD.get(), (await _row(self._url, self._room))[1]
+        sure = hold._valid_until
+
+        async def renewed():  # in the row and for the holder itself
+            return hold._valid_until > sure and await _changed(self._url, first, self._room)
+
+        await _until(renewed)
         return await self._store.claim(job_id)
 
     def __getattr__(self, name):
