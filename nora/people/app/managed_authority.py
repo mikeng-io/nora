@@ -35,7 +35,6 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
-    SourceObservation,
     Verdict,
     check_unavailable,
     complete,
@@ -53,16 +52,15 @@ from nora.domain.management import (
     Scope,
     ScopeKind,
 )
+from nora.people.app import roster_observations
 from nora.people.app.managed_ops import (
     _AUTHORITY_KINDS,
     _REQUIRED_PERMIT,
     MEMBER_BY_HAND,
     StepEffect,
     StepEffects,
-    _effect_digest,
     _fail,
     _finish,
-    _op_snapshot,
     _pending,
     _publication_refusal,
     _rebuild,
@@ -328,31 +326,13 @@ class AuthorityService:
         refuse = self._observation_refusal(payload)
         if refuse is not None:
             return refuse
-        service = str(op.actor.service_id or "")
-        effect = _effect_digest(_op_snapshot(op))
-        mark = await self._bindings.observation_for(
-            service=service, collection=payload.collection, scope=op.target.scope
-        )
-        if mark is not None:
-            if mark.observed_ms > payload.observed_ms:
-                return unavailable("observation-superseded")
-            if mark.observed_ms == payload.observed_ms and (
-                mark.operation_id != op.operation_id or mark.effect != effect
-            ):
-                return unavailable("observation-conflict")
-        recorded = await self._bindings.record_observation(
-            SourceObservation(
-                service=service,
-                collection=payload.collection,
-                scope=op.target.scope,
-                observed_ms=payload.observed_ms,
-                operation_id=op.operation_id,
-                effect=effect,
-            )
-        )
-        if recorded.status is not OutcomeStatus.COMPLETE:
-            return recorded
-        return None
+        return await roster_observations.accept(self._bindings, op, payload)
+
+    async def list_stopped(self, op: Operation, payload: RosterSync, unnamed: int) -> None:
+        """Keep that so many on a list nobody could take over are unknown. The caller holds
+        `bindings.mutation()`; a list that proves nothing tells nothing here either."""
+        if unnamed and self._observation_refusal(payload) is None:
+            await roster_observations.stopped(self._bindings, op, payload, unnamed)
 
     def _observation_refusal(self, payload: RosterSync) -> Outcome | None:
         if not self._freshness.instant(payload.observed_ms):
@@ -657,20 +637,23 @@ class AuthorityService:
             refuse = self._observation_refusal(payload)
             if refuse is not None:
                 return refuse
+        whole = _pending(record, "record")
         joined: set[str] = set()
+        # Listed and suspended: the list gives them nothing and takes nothing from them.
+        kept: set[str] = set()
+        unnamed = 0
         for ident in payload.members:
-            account = await self._bindings.account_for(
-                ident.platform, ident.kind, ident.value
-            )
-            if account is not None:
-                joined.add(account.person_id)
+            owner, counts = await roster_observations.listed_owner(self._bindings, ident)
+            unnamed += not counts
+            if owner is not None:
+                (joined if counts else kept).add(owner)
         scope = effect.scope
         source = derived_from(effect.sync_source)
 
         outcome = await self._run_step(
             record,
             "record",
-            lambda: self._record_sync_change(effect, payload, joined, source),
+            lambda: self._record_sync_change(effect, payload, joined, kept, source),
         )
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
@@ -681,7 +664,7 @@ class AuthorityService:
                 if (
                     m.state is MembershipState.MEMBER
                     and effect.sync_source in m.sources
-                    and m.person_id not in joined
+                    and m.person_id not in joined | kept
                 ):
                     retracted.add(m.person_id)
         if retracted and (unknown := await self._rooms_unknown()) is not None:
@@ -709,13 +692,18 @@ class AuthorityService:
         )
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
-        return await self._run_step(record, "publish", self._publish)
+        outcome = await self._run_step(record, "publish", self._publish)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        return await roster_observations.settle(
+            self._bindings, effect, payload, unnamed, whole=whole)
 
     async def _record_sync_change(
         self,
         effect: _ReplayOp,
         payload: RosterSync,
         joined: set[str],
+        kept: set[str],
         source: Source,
     ) -> Outcome:
         address = await self._topology.address_of(effect.scope)
@@ -741,7 +729,7 @@ class AuthorityService:
                     and statement.effect is Effect.ALLOW
                     and statement.action in (Action.SPEAK, Action.VIEW)
                     and isinstance(statement.subject, Identity)
-                    and statement.subject.id not in joined
+                    and statement.subject.id not in joined | kept
                 ):
                     release.append(statement)
         narrow = tuple(dict.fromkeys(s.subject for s in release))

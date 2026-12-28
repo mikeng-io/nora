@@ -219,6 +219,7 @@ class BridgeAdapter(DegradeLatch):
         except BridgeUnavailableError as exc:
             if isinstance(exc, NeverSentError) or exc.status in _TURNED_AWAY:
                 return {"outcome": "rejected"}
+            log.warning("an act may have been done, its record is asked: %s", exc)
             return await self._reconcile(operation["id"])
         if outcome == "complete" or outcome in _REFUSED:
             if item.get("reason") == "operation_conflict":

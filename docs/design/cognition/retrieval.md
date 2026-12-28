@@ -162,8 +162,8 @@ the read partial.
 - **Derived before raw.** Claims, entities and aggregates come before the
   items they cite. When a read names a query or exact terms, a derived row
   answers only by matching them; being linked to a scoping anchor answers only
-  a read that names nothing else, and a vector neighbour alone answers
-  nothing: it may bring an area back, and is no answer to a question. Items stand in only when no derived row answers, and the read says
+  a read that names nothing else. One found by meaning alone comes back marked so: it is offered as
+  near and not claimed as an answer, and whoever asked judges it. Items stand in only when no derived row answers, and the read says
   so. Rows containing an exact term are never suppressed: they are returned or
   counted after the derived rows. Newer items about a returned claim's subject
   still come with it (above).

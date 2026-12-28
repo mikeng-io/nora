@@ -237,7 +237,27 @@ async def test_revoked_binding_is_never_re_registered_by_a_later_snapshot(surfac
     original_people = set(services.bindings.people)
     await services.bindings.revoke_binding(
         account=Identifier("discord", "user_id", "generated-1"))
-    body["operation_id"] = "generated-after-revocation"
-    assert (await client.post(PATH, json=body, headers=AUTH)).status == 409
+    body.update(operation_id="generated-after-revocation", observed_ms=body["observed_ms"] + 1)
+    assert (await client.post(PATH, json=body, headers=AUTH)).status == 200
+    assert [mark.unnamed for mark in await services.bindings.member_list_marks()] == [1]
     assert set(services.bindings.people) == original_people
     assert await services.bindings.account_for("discord", "user_id", "generated-1") is None
+
+
+async def test_an_empty_list_takes_a_collection_away_that_no_rule_reads_any_more(surface):
+    """As docs/operations/configuration.md says it: its people lose what it gave, nobody stays
+    unknown by it, and what somebody was given by hand stays."""
+    from dataclasses import replace
+
+    client, services = surface
+    assert (await client.post(PATH, json=roster(members=[account(1)]), headers=AUTH)).status == 200
+    (person,) = services.bindings.people
+    await services.bindings.set_membership(
+        person_id=person, scope=ROOM, member=True, source="authored")
+    ((key, mark),) = services.bindings.marks.items()
+    services.bindings.marks[key] = replace(mark, unnamed=None)
+    taken = roster("taken-away", members=[], observed_ms=NOW_MS + 1)
+    assert (await client.post(PATH, json=taken, headers=AUTH)).status == 200
+    assert [mark.unnamed for mark in await services.bindings.member_list_marks()] == [0]
+    assert await services.bindings.members_of(UNIT) == ()
+    assert [m.person_id for m in await services.bindings.members_of(ROOM)] == [person]
