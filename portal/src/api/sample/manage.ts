@@ -142,15 +142,15 @@ const byName = <T>(all: T[], who: (item: T) => Ref, named: string) => all.filter
 
 /** How the sample's Nora is set up. WhatsApp was signed out, so that this is to be seen too. */
 export function setupList() {
-  if (!standing.places().some((p) => p.primary && p.actions.length)) return nothing();
+  if (!standing.places().some((p) => (p.primary || p.kind === "instance") && p.actions.length)) return nothing();
   const way = (id: Schemas["ConnectionItem"]["id"], state: Schemas["ConnectionItem"]["state"], since: number | null, last: number | null): Schemas["ConnectionItem"] => ({ id, state, since: since === null ? null : ago(since), last_message_at: last === null ? null : ago(last) });
   const on = ["documents", "cards", "web", "helpers", "files", "map", "routes", "music", "notices"] as const, off = ["computer", "faces", "playing", "social"] as const;
-  const item: Schemas["SetupItem"] = {
-    id: "setup", version: "8.1.0", started_at: ago(31),
-    connections: [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "connected", 24 * 2.4, 9), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
-    models: [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
-    parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: ["hiking-weather"],
-    features: [{ id: "gallery", on: sampleState.gallery.on, changed_by: { id: people[sampleState.gallery.by].id, name: people[sampleState.gallery.by].name }, changed_at: sampleState.gallery.since ?? ago(24 * 2) }],
+  const anew = sampleState.anew, item: Schemas["SetupItem"] = {
+    id: "setup", version: "8.1.0", started_at: sampleState.started ? new Date(sampleState.started).toISOString() : ago(31),
+    connections: anew ? [] : [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "connected", 24 * 2.4, 9), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
+    models: anew ? [] : [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
+    parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: anew ? [] : ["hiking-weather"],
+    features: [anew ? { id: "gallery", on: false, changed_by: null, changed_at: null } : { id: "gallery", on: sampleState.gallery.on, changed_by: { id: people[sampleState.gallery.by].id, name: people[sampleState.gallery.by].name }, changed_at: sampleState.gallery.since ?? ago(24 * 2) }],
   };
   return ok(page([item], "id"));
 }

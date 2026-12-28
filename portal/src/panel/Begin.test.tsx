@@ -6,8 +6,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const SECRET = "A-SECRET-OF-THIS-LINK";
 type Reply = [status: number, body?: object] | "nothing";
 let box: HTMLElement, root: Root | undefined, asked: { path: string; body: unknown; referrer: string; from: string }[], replies: Record<string, Reply[]>, create: ReturnType<typeof vi.fn>;
+/** What an app watches of the document. It outlives the app, and would move the keyboard of the next one. */
+const watching = new Set<MutationObserver>(), Watches = MutationObserver;
 beforeEach(() => {
   vi.resetModules();
+  vi.stubGlobal("MutationObserver", class extends Watches { constructor(tell: MutationCallback) { super(tell); watching.add(this); } });
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
@@ -34,6 +37,10 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
+  // Else it goes along with every address of the next app.
+  (await import("../router")).router.history.destroy();
+  for (const one of watching) one.disconnect();
+  watching.clear();
   document.body.replaceChildren();
   Reflect.deleteProperty(navigator, "credentials");
   vi.restoreAllMocks();
@@ -145,8 +152,60 @@ test("the passkey that was made is sent once more where Nora did not answer, for
   expect([create.mock.calls.length, again]).toEqual([1, first]);
 });
 
+/** Goes as far as the last step and takes it. */
+async function makes(name = "Ines") {
+  await load();
+  await called(name);
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  await press("Make my passkey");
+}
+test.each<[string, Reply]>([["answers so", [401]], ["was given to somebody else meanwhile", [409]]])("a last step without an answer that then %s may have gone through, and only where that can be it is said", async (_how, reply) => {
+  replies["/v1/sign-in/set-up-session"] = ["nothing", reply];
+  await makes();
+  await sees(() => expect(button("Send it once more")).toBeDefined());
+  await press("Send it once more");
+  await sees(() => expect(box.querySelector(".box a[href='/sign-in']")).not.toBeNull());
+  expect([says()!.includes("Then the passkey you just made is already yours to sign in with."), says()!.includes("Somebody else was first"), await kept()]).toEqual([reply[0] === 401, reply[0] === 409, null]);
+});
+
+test("a last step that is refused at its first try has done nothing, and nobody is sent to sign in with what was made", async () => {
+  replies["/v1/sign-in/set-up-session"] = [[401]];
+  await makes();
+  await sees(() => expect(says()).toContain("This link opens nothing."));
+  expect(says()).not.toContain("may have gone through");
+});
+
+test.each<[string, Reply]>([["she doesn't take", [403, { error: "refused" }]], ["she can't read", [400]]])("a passkey that %s leaves the link as good as it was, and another one is made with a beginning of its own", async (_which, reply) => {
+  replies["/v1/sign-in/set-up-session"] = [reply, [200, {}]];
+  replies["/v1/sign-in/set-up-passkey"] = [[200, { ceremony: "FIRST", options: {} }], [200, { ceremony: "SECOND", options: {} }]];
+  await makes();
+  await sees(() => expect([box.querySelector("[role=alert]")?.textContent, document.activeElement]).toEqual([expect.stringContaining("The link is still good"), field()]));
+  expect([field()!.value, await kept()]).toEqual(["Ines", SECRET]);
+  await press("Go on");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  expect(box.querySelector("[role=alert]")).toBeNull();
+  await press("Make my passkey");
+  await sees(() => expect(location.pathname).toBe("/panel/set-up"));
+  expect([create.mock.calls.length, asked.filter((a) => a.path === "set-up-session").map((a) => (a.body as { ceremony: string }).ceremony)]).toEqual([2, ["FIRST", "SECOND"]]);
+});
+
+test("a page that isn't open at her own address says so, and not that the link is over or that she is away", async () => {
+  replies["/v1/sign-in/set-up"] = [[403, { error: "forbidden" }]];
+  await load();
+  await sees(() => expect(says()).toContain("Nora takes this at her own address alone."));
+  expect([button("Ask again"), box.querySelector(".box a[href='/sign-in']")]).toEqual([undefined, null]);
+});
+
+test("a name is sent as Nora takes it, however it was pasted", async () => {
+  await load();
+  await sees(() => expect(field()!.maxLength).toBe(64));
+  await called("\tInes \u0007 Au ");
+  await sees(() => expect(button("Make my passkey")).toBeDefined());
+  expect([asked.at(-1)!.body, box.querySelector("h2")!.textContent]).toEqual([{ secret: SECRET, name: "Ines   Au" }, "Now your passkey, Ines   Au"]);
+});
+
 test("whoever was not the first is told so, and nobody is signed in by it", async () => {
-  replies["/v1/sign-in/set-up-session"] = [[409]];
+  replies["/v1/sign-in/set-up-session"] = [[409, { error: "another_was_first" }]];
   await load();
   await called("Ines");
   await sees(() => expect(button("Make my passkey")).toBeDefined());

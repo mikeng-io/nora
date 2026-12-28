@@ -467,6 +467,27 @@ API kept off any public listener. The pinned development configs live at
 before the first `serve`.
 
 
+### The first person
+
+While nobody looks after Nora, whoever runs her prints the link with which the first person comes in
+([design](../design/system/connections.md#set-up-from-nothing)). In the container of Nora or of the public door:
+
+```bash
+nora setup
+```
+
+It prints `<portal_origin>/set-up#<secret>` on standard output and nothing else there. The first person opens
+it, says what they are called and makes a passkey; from then on they hold every management action on the
+instance. It works once, for an hour, and printing another ends the one before.
+
+- **The address comes first.** `[api.public] portal_origin` must be `https`, or `localhost` on this machine, and the
+  same as Kratos's passkey origin. The command says when nothing of Nora's answers there yet, and prints the link anyway.
+- **It is refused once somebody looks after her**, or ever did: who may *delegate* on the instance or on anything in it, by
+  Nora's own record. Then [name an administrator](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin).
+- **The link is a secret.** Whoever uses it first looks after her. Only its digest is kept, so a lost one is
+  replaced by running the command again. Ten beginnings with one link are the most.
+- **An attempt that was left** keeps an identity in Kratos that Nora does not know, so it can sign in nowhere.
+
 ### Passkeys at the host
 
 What a person cannot safely do alone in the web app is done with them by whoever runs Nora
@@ -482,7 +503,8 @@ A person is named by id or by their exact name, and `--by` is who you are: the j
 An [AWS stack](../../deploy/aws/README.md#deploy) has no such container: its step 3 runs the commands
 on your own machine.
 
-- **The first administrator**, who manages something and has no passkey yet: `code`.
+- **An administrator named at the host**, who manages something and has no passkey yet: `code`. The first one
+  of a new installation [comes with a link](#the-first-person) instead.
 - **Somebody who lost theirs:** `remove` each lost one, then `code`.
 - **After a borrowed phone:** ask the person which are theirs, and `remove` every other one. They add
   another with one of their own, or as somebody who lost theirs.

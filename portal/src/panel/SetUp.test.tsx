@@ -10,8 +10,11 @@ const NAMES = ["Your passkey", "A model", "A group", "A chat account for Nora", 
 const states = () => Object.fromEntries([...main().querySelectorAll(".cp-steps > li")].map((li) => [li.querySelector(".cp-step b, .cp-over")!.textContent, li.querySelector(".cp-step .st")!.textContent]));
 const now = () => main().querySelector("[aria-current=step]"), doing = () => main().querySelector(".cp-doing")!, on = () => now()?.querySelector(".cp-over")?.textContent;
 const left = () => main().querySelector(".cp-left")!.textContent;
-/** The steps as they are but for these. */
-const having = (more: Partial<Record<Step["id"], Step["state"]>>) => answering(({ steps }) => ({ steps: () => ({ complete: true, items: steps().items.map((s) => ({ ...s, state: more[s.id] ?? "done" })) }) }));
+/** The steps as they are but for these. `atHost`: those that nothing here does. */
+async function having(more: Partial<Record<Step["id"], Step["state"]>>, atHost: Step["id"][] = []) {
+  const { KEEPS } = await sample();
+  return answering(({ steps }) => ({ steps: () => ({ complete: true, items: steps().items.map((s) => { const state = more[s.id] ?? "done"; return { ...s, state, keeps: state === "done" ? [] : KEEPS[s.id], at_host: atHost.includes(s.id) }; }) }) }));
+}
 
 test("a new Nora's steps stand in their order, the first that is left is open, and whoever comes back goes on there", async () => {
   await anew();
@@ -48,7 +51,11 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await press(button(main().querySelector("[data-setting='llm.provider']")!, "Save"));
   await sees(() => expect(main().querySelector("[data-setting='llm.provider'] .cp-ask")).toBeNull());
   await type(main().querySelector("[data-setting='llm.model'] input"), "talker-large");
+  // She runs without one, so it doesn't wait for a start that somebody has to make.
+  expect(main().querySelector("[data-setting='llm.model'] .cp-ask")!.textContent).toContain("she starts anew by herself, and is away for some seconds.");
+  expect(doing().querySelector(".cp-noted")).toBeNull();
   await press(button(main().querySelector("[data-setting='llm.model']")!, "Save"));
+  await sees(() => expect([on(), doing().querySelector(".cp-doing > .cp-noted")?.textContent]).toEqual(["A model", expect.stringContaining("She starts anew with this model by herself.")]));
   await passed("A model", "A group", "5 steps are left.");
   await type(doing().querySelector("input"), "Friends");
   await press(button(doing(), "Add a group"));
@@ -82,8 +89,9 @@ test("a step that is put aside is asked for no more and says so, and is found ag
   await open("instance");
   const again = [...main().querySelectorAll("a")].find((a) => a.getAttribute("href") === "/panel/set-up/own_account");
   expect(again?.textContent).toBe("Take it up again Your own chat account");
-  // What runs here is told to whoever looks after the main group, and there is none yet.
-  expect([main().textContent!.includes("What runs here is told to whoever looks after her main group."), main().querySelector("a[href='/panel/rooms/new-group']") !== null]).toEqual([true, true]);
+  expect(again?.closest("li")!.textContent).toContain("Until then this isn't possible: being known to her in a chat.");
+  // What runs here is told to whoever looks after her, also while there is no group yet.
+  await sees(() => expect(main().textContent).toContain("8.1.0"));
   await gone();
   await open("set-up", { item: "own_account" });
   expect(doing().querySelector("input")).toBeNull();
@@ -92,11 +100,40 @@ test("a step that is put aside is asked for no more and says so, and is found ag
   expect(on()).toBe("Your own chat account");
 });
 
+test("while she starts anew with her first model that is said, and no more once she should have", async () => {
+  const { nowMs } = await import("../now"), both = (ago: number) => answering(({ steps, settings }) => ({
+    steps: () => ({ complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "model" ? "open" : "done" })) }),
+    settings: () => { const all = settings(); return { ...all, items: all.items.map((s) => (s.id.startsWith("llm.") ? { ...s, applies: "at_once", changed_at: new Date(nowMs() - ago).toISOString() } : s)) }; },
+  }));
+  await both(3_000);
+  await open("set-up");
+  await sees(() => expect(doing().querySelector(".cp-noted")?.textContent).toContain("She starts anew with this model by herself."));
+  await gone();
+  await both(300_000);
+  vi.resetModules();
+  await open("set-up");
+  await sees(() => expect(doing().querySelector(".note.bad")?.textContent).toContain("She should run with this model by now, and doesn't yet."));
+  expect(doing().querySelector(".cp-noted")).toBeNull();
+});
+
+test("what is written to her before she has a model waits for one, and is answered once she runs with it", async () => {
+  await anew();
+  const { sampleSay, sampleLines } = await import("../api/sample/proposed"), { state } = await sample(), { announce } = await import("../api/sample/state");
+  const { line } = sampleSay({ id: "early", text: "Hello?" })!, how = () => sampleLines(null).items.find((l) => l.id === line)?.answer;
+  await new Promise((go) => setTimeout(go, 6_000));
+  expect(how()).toEqual({ state: "waiting", step: null, waits_for: "model" });
+  state.lacksModel = false;
+  announce("manage");
+  await sees(() => expect(how()).toMatchObject({ state: "working", waits_for: null }));
+});
+
 test("a step that is done elsewhere, in a chat or by somebody else, is seen without asking again", async () => {
   await anew();
-  await open("set-up", { item: "own_account" });
+  const { client } = await open("set-up", { item: "own_account" }), read = () => client.getQueryState(["managed", "setup"])!.dataUpdatedAt, before = read();
   (await sample()).state.claimed = true;
   await sees(() => expect([states()["Your own chat account"], left()]).toEqual(["Done", "Done: Your own chat account. 5 steps are left."]));
+  // Whatever did it may have changed the rest as well.
+  await sees(() => expect(read()).toBeGreaterThan(before));
 });
 
 test("where only what was put aside is left, not everything is set up", async () => {
@@ -116,6 +153,39 @@ test.each<[Step["id"], string[]]>([["model", ["manage_settings"]], ["account", [
   await having({ [item]: "open" });
   await open("set-up", { item, places: only(...actions) });
   expect([doing().textContent, doing().querySelectorAll("button, input").length]).toEqual(["This takes a right that you don't have. Somebody else who looks after Nora does it.", 0]);
+});
+
+test("each step that is left says what isn't possible until then, and one that is done says nothing of it", async () => {
+  await having({ model: "open", account: "aside", answer: "open" });
+  await open("set-up");
+  const notes = [...main().querySelectorAll(".cp-steps > li")].map((li) => [li.querySelector(".cp-step b, .cp-over")!.textContent, li.querySelector(".cp-step .soft:not(.st)")?.textContent]);
+  expect(Object.fromEntries(notes)).toMatchObject({
+    "Your passkey": undefined, "A model": "She thinks with it. Until then this isn't possible: getting an answer from her.",
+    "A chat account for Nora": "Where people write to her. Until then this isn't possible: writing to her in private, telling her which chat account is yours, having her in a group chat.",
+    "Her first answer": "Write something to her. Once she answers, everything it takes is there.",
+  });
+});
+
+test.each<Step["id"]>(["group", "own_account", "room", "model", "account"])("the step of %s that nothing here does yet says where it is done, asks for nothing and can only wait", async (id) => {
+  await having({ [id]: "open" }, [id]);
+  await open("set-up");
+  expect([doing().querySelector("p")!.textContent, doing().querySelectorAll("p").length, [...doing().querySelectorAll("button, input, a")].map((x) => x.textContent)]).toEqual(["The web app can't do this yet. It is done with the files on her own machine, and this page sees it then.", 1, ["Put it aside"]]);
+});
+
+test("a step is put aside and taken up again only by whoever may do it", async () => {
+  await having({ model: "aside", group: "open", own_account: "aside" }, ["group"]);
+  for (const [item, actions, may] of [["model", ["manage_credentials"], false], ["model", ["manage_settings"], true], ["own_account", ["manage_settings"], true], ["group", ["manage_settings"], false], ["group", ["delegate"], true]] as const) {
+    await open("set-up", { item, places: only(...actions) });
+    expect([item, actions, doing().querySelector("button") !== null]).toEqual([item, actions, may]);
+    await gone();
+  }
+  await open("set-up");
+});
+
+test("her set-up is asked for only by whoever manages something of the whole of her", async () => {
+  await having({ model: "open" });
+  const { client } = await open("overview", { places: (all) => all.filter((x) => x.kind !== "instance") });
+  expect([client.getQueryState(["managed", "panel", "steps"])?.dataUpdatedAt ?? 0, menu().includes("Set up")]).toEqual([0, false]);
 });
 
 test("one's own account has to wait until she has one to be written to", async () => {

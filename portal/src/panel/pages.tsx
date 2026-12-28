@@ -36,8 +36,9 @@ const OF_SETTINGS = Object.keys(panel).filter((what) => what !== "connections" &
 /** What the one who asks manages, and the pages that their actions open: null until both are known. A page that is not theirs is not named anywhere. */
 export function usePages() {
   const managed = useQuery(q.places), places = managed.data?.payload?.items ?? NONE, told = useSetup(places), { setup, asks } = told;
-  const holds = onIt(places), left = holds || !!setup, stepping = useSteady(useQuery({ ...panel.steps, enabled: left }));
-  const steps = { data: left ? stepping.data : undefined, error: left ? stepping.error : null, isFetched: !left || stepping.isFetched, dataUpdatedAt: stepping.dataUpdatedAt };
+  // Her set-up is told to whoever manages anything of the whole of her.
+  const holds = onIt(places), stepping = useSteady(useQuery({ ...panel.steps, enabled: holds }));
+  const steps = { data: holds ? stepping.data : undefined, error: holds ? stepping.error : null, isFetched: !holds || stepping.isFetched, dataUpdatedAt: stepping.dataUpdatedAt };
   // A fault is no word of hers that it is not theirs. The page then says what cannot be read.
   const fails = asks && told.isFetched && !told.data && !(told.error instanceof Unserved), settings = onIt(places, "manage_settings"), keys = onIt(places, "manage_credentials");
   // Until connections and settings have actions of their own everywhere, whoever is told of them in how she is set up may see them.
@@ -50,8 +51,8 @@ export function usePages() {
   // One that failed and is asked again was answered before: were it waited for anew, the page that asks would come and go without end.
   const known = managed.isFetched && (!asks || told.isFetched);
   // What was read by a right that is gone is not kept either.
-  const client = useQueryClient(), gone = !known ? "" : [!asks && "setup", !left && "steps", !opens.connections && "connections", ...(settings ? [] : OF_SETTINGS)].filter(Boolean).join();
+  const client = useQueryClient(), gone = !known ? "" : [!asks && "setup", !holds && "steps", !opens.connections && "connections", ...(settings ? [] : OF_SETTINGS)].filter(Boolean).join();
   useEffect(() => { for (const what of gone.split(",")) if (what) client.removeQueries({ queryKey: what === "setup" ? q.setup.queryKey : ["managed", "panel", what] }); }, [client, gone]);
-  return { managed, places, told, setup, steps, left, pages: known ? PAGES.filter((page) => opens[page]) : null };
+  return { managed, places, told, setup, steps, holds, pages: known ? PAGES.filter((page) => opens[page]) : null };
 }
 const NONE: never[] = [];

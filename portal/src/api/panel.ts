@@ -130,13 +130,12 @@ export const NOT_CHANGED = ["at_host", "not_allowed", "no_second_factor", "stale
 /** What comes back of each. `subject` is what was changed or made. */
 export type ResourceChanged = { outcome?: "denied"; reason?: (typeof NOT_CHANGED)[number] | "unconfirmed" | null; subject?: string; revision?: string | null; effects?: Effects | null };
 
-/* ───── set-up: GET management/set-up-steps, for whoever may do any of them ───── */
+/* ───── set-up, for whoever may do any of it ───── */
 
-export const STEPS = ["passkey", "model", "group", "account", "own_account", "room", "answer"] as const;
-/** One step from nothing to her first answer. It is done when what it is for is there, whoever did it and wherever. */
-export type Step = { id: (typeof STEPS)[number]; state: "done" | "open" | "aside" };
-/** Puts one aside, so that it asks for nobody any more, or takes it up again. */
-export type PutAside = { kind: "put_aside_step" | "take_up_step"; subject: Step["id"] };
+/** One step from nothing to her first answer: whether what it is for is there, what isn't possible until then, and whether nothing but the files on her own machine does it. */
+export type Step = Schemas["SetUpStepItem"];
+/** Says that a step can wait, for everybody, or asks for it again. */
+export type PutAside = Omit<Schemas["set_up_step_operations.put_aside_step"] | Schemas["set_up_step_operations.take_up_step"], "id">;
 
 /** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. */
 export type AwaitAccount = { kind: "await_account" };
@@ -146,17 +145,6 @@ export type Awaited = { until: string; reach: { platform: string; account: strin
 export type ClaimAccount = { kind: "claim_account"; code: string; confirmed: boolean };
 /** `reason`: `no_such_code`, wrong, old or used; `not_waiting`, the time is over or too many were wrong; `account_taken`, it is somebody's, and joining it is a link; `account_restricted`; `account_unconfirmed`. */
 export type Claimed = { reason?: string | null; account?: { platform: string; name: string | null; digits: string | null } };
-
-/** The set-up link is `/set-up#<secret>`. The secret goes in the body of these steps alone. Each answers 401 alike for one that is wrong, used, old or not wanted any more, and 503 where that can't be read.
-    POST sign-in/set-up: whether it still opens something. Asking uses nothing up. */
-export type SetUpAsked = { secret: string };
-/** What the instance is called. */
-export type SetUpOpen = { name: string };
-/** POST sign-in/set-up-passkey: what the device needs to make a passkey for somebody called so. `options` is WebAuthn's creation options in its JSON form, as `new-proof` gives them. */
-export type SetUpPasskeyAsked = { secret: string; name: string };
-export type SetUpPasskey = { ceremony: string; options: Record<string, unknown> };
-/** POST sign-in/set-up-session: the passkey that was made. In one step it registers them, gives every management action, uses the link up and opens their session. 409 where somebody else was first. */
-export type SetUpSessionAsked = { secret: string; ceremony: string; credential: unknown };
 
 /* ───── what she did and what it took ───── */
 
@@ -295,7 +283,7 @@ export const panel = {
   // Nothing tells the page of a change, so it is asked again whenever somebody comes to it.
   settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => read(api.GET("/v1/management/settings")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
-  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => ask((s): Whole<Step> => s.steps()) }),
+  steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => read(api.GET("/v1/management/set-up-steps")) }),
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (cursor) => passes(narrowed, cursor)),
   pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => ask((s): PassWhole | null => s.pass(id)) }),
   change: (id: string) => queryOptions({ queryKey: ["managed", "panel", "change", id], queryFn: () => ask((s): Changed | null => s.change(id)) }),

@@ -46,6 +46,7 @@ from nora.domain.api import (
     ReadRequest,
     Scope,
     ScopeKind,
+    ServiceRegistration,
 )
 from nora.domain.ports import AdapterHealth, PlatformIdentity
 from nora.obs.health import serve
@@ -54,12 +55,14 @@ from nora.people import OPERATOR_TOKEN_ENV
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
 from nora.web.v1 import CollectionRoute, build_contract_document, build_door
+from nora.web.v1.services import Services, issue_service_credential
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 SCOPE = Scope(kind=ScopeKind.INSTALLATION)
 OP_TOKEN = "synthetic-operator-token-001"  # noqa: S105 — synthetic test fixture
 BRIDGE_TOKEN = "synthetic-bridge-token-002"  # noqa: S105 — synthetic test fixture
 OP_HEADERS = {"Authorization": f"Bearer {OP_TOKEN}"}
+SERVICE_TOKEN, RECOGNISER = issue_service_credential()
 
 
 @dataclass
@@ -161,17 +164,12 @@ def _sample_door(
     extra_routes: tuple[CollectionRoute[Any], ...] = (),
 ) -> tuple[web.Application, Metrics]:
     signal = _FixedAdapter(
-        "signal",
-        connected=True,
-        last_event_age_seconds=5.5,
-        detail="planted-signal-detail",
-        account="planted-acct-signal",
+        "signal", connected=True, last_event_age_seconds=5.5,
+        detail="planted-signal-detail", account="planted-acct-signal",
     )
     discord = _FixedAdapter(
-        "discord",
-        connected=False,
-        detail="planted-discord-detail",
-        account="planted-acct-discord",
+        "discord", connected=False,
+        detail="planted-discord-detail", account="planted-acct-discord",
     )
     instagram = _FixedAdapter(
         "instagram",
@@ -196,6 +194,8 @@ def _sample_door(
         )), *extra_routes),
         metrics=metrics,
         token=OP_TOKEN,
+        services=Services([(ServiceRegistration(
+            "bridge", frozenset({ContractName.SYSTEM}), connection="telegram"), RECOGNISER)]),
     )
     return app, metrics
 
@@ -266,9 +266,7 @@ async def test_client_reads_health_over_real_server_without_leaking_secrets(
         assert (
             metrics.get(
                 "nora_api_reads_total",
-                contract="system",
-                collection="health",
-                outcome="ok",
+                contract="system", collection="health", outcome="ok",
             )
             == 2.0
         )
@@ -619,8 +617,7 @@ async def test_contract_document_matches_router_both_ways_and_every_path_answers
         for method in methods
     }
     assert doc_pairs == router_pairs
-    assert ("get", "/v1/system/health") in doc_pairs
-    assert ("get", "/v1/system/health/{id}") in doc_pairs
+    assert {("get", "/v1/system/health"), ("get", "/v1/system/health/{id}")} <= doc_pairs
 
     # Every schema ref resolves into components.schemas and carries the three outcomes.
     schemas = doc["components"]["schemas"]
@@ -632,25 +629,28 @@ async def test_contract_document_matches_router_both_ways_and_every_path_answers
         for methods in doc["paths"].values() for method in methods.values()
     )
 
-    # Request every documented path, including one item and a missing item.
-    for path in doc["paths"]:
+    # Request every documented path, including one item and a missing item, as each caller it
+    # names. To the operator a path for services alone is no path.
+    for path, methods in doc["paths"].items():
         concrete = path.replace("{id}", "store")
+        callers = methods["get"].get("x-nora-callers", ["operator"])
         hit = await client.get(concrete, headers=OP_HEADERS)
-        assert hit.status == 200
+        assert hit.status == (200 if "operator" in callers else 404), path
+        if "service" in callers:
+            told = await client.get(concrete, headers={"Authorization": f"Bearer {SERVICE_TOKEN}"})
+            assert told.status == 200, path
         body = await hit.json()
         if path == "/v1/system/health/{id}":
             assert body["outcome"] == "ok"
-            assert body["payload"]["id"] == "store"
-            assert body["payload"]["state"] == "ok"
+            assert (body["payload"]["id"], body["payload"]["state"]) == ("store", "ok")
         elif path == "/v1/system/health":
             assert body["outcome"] == "ok"
             assert len(body["payload"]["items"]) == 5
 
     missing_item = await client.get("/v1/system/health/no-such-part", headers=OP_HEADERS)
     assert missing_item.status == 200
-    missing_body = await missing_item.json()
-    assert missing_body["outcome"] == "nothing_found"
-    assert missing_body["payload"] is None
+    missing = await missing_item.json()
+    assert (missing["outcome"], missing["payload"]) == ("nothing_found", None)
 
 
 async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
@@ -680,7 +680,7 @@ async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", noop_provider)
     runner = await open_private_door(deps, port=0, token=OP_TOKEN)
     assert runner is not None
-    host, port = runner.addresses[0][0], runner.addresses[0][1]
+    host, port = runner.addresses[0][:2]
     assert host == "127.0.0.1"
     url = f"http://127.0.0.1:{port}/v1/system/health"
     async with (

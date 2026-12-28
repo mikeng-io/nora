@@ -39,7 +39,7 @@ import "./panel.css";
 export default function PanelPage(of: Shown) { return <><Reached /><Page {...of} /></>; }
 type Shown = { page: PageName | undefined; item?: string | undefined };
 function Page({ page, item }: Shown) {
-  const { managed, places, told, setup, steps, left, pages } = usePages(), of = calledOf(places);
+  const { managed, places, told, setup, steps, holds, pages } = usePages(), of = calledOf(places);
   const [{ who, group }, show] = useView(), within = { group, onGroup: (to: string) => show({ group: to, who: undefined, platform: undefined }) };
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
@@ -47,7 +47,7 @@ function Page({ page, item }: Shown) {
   // What they look after cannot be read, and with it which pages are theirs.
   if (!pages.length) return <Area name={page} of={of}><Head title={p(`page.${page}`)} /><Held read={managed} what={t("read.managed")}>{() => null}</Held></Area>;
   // It is there also once no step is left, so that how it ended can be read.
-  if (page === "set-up" && left) return <Steps read={steps} of={of}>{(items) => <SetUp steps={items} item={item} told={told} pages={pages} places={places} />}</Steps>;
+  if (page === "set-up" && holds) return <Steps read={steps} of={of}>{(items) => <SetUp steps={items} item={item} told={told} pages={pages} places={places} />}</Steps>;
   if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : <NoPage />;
   const draws: Record<Exclude<PageName, "set-up">, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,

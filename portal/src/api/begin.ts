@@ -1,16 +1,20 @@
-// The three steps behind the set-up link (./panel.ts has their shapes, for no contract names them yet). Its secret goes into the body of each and nowhere else.
-import { api } from "./client";
-import type { SetUpAsked, SetUpOpen, SetUpPasskey, SetUpPasskeyAsked, SetUpSessionAsked } from "./panel";
+// The three steps behind the set-up link. Its secret goes into the body of each and nowhere else.
+import { api, type Schemas } from "./client";
 
-/** `used`: the link opens nothing, whatever the reason. `late`: somebody else was first. `away`: nobody could say. `unserved`: this Nora has no such step. */
-export type Shut = "used" | "late" | "away" | "unserved";
-async function ask<T>(step: "set-up" | "set-up-passkey" | "set-up-session", body: object): Promise<T | Shut> {
-  const post = api.POST as unknown as (path: string, init: object) => Promise<{ data?: T; error?: { error?: string }; response: Response }>;
-  const { data, error, response } = await post(`/v1/sign-in/${step}`, { body, referrerPolicy: "no-referrer" }).catch(() => ({ data: undefined, error: undefined, response: undefined }));
+/** Why a step gave nothing. `used`: the link opens nothing, whatever the reason. `refused`: what was sent with it was not taken, and the link is still good. `late`: somebody else was first. `elsewhere`: the page is not open at her own address. `away`: nobody could say. `unserved`: this Nora has no such step. */
+export type No = "used" | "refused" | "late" | "elsewhere" | "away" | "unserved";
+const WHY: Partial<Record<number, No>> = { 400: "refused", 401: "used", 403: "refused", 409: "late" };
+async function came<T>(step: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T | No> {
+  const { data, error, response } = await step.catch(() => ({ data: undefined, error: undefined, response: undefined })), said = (error as { error?: unknown } | undefined)?.error;
   if (data) return data;
-  return response?.status === 404 && error?.error === "not_found" ? "unserved" : response?.status === 401 || response?.status === 400 ? "used" : response?.status === 409 ? "late" : "away";
+  return (response && (said === "forbidden" ? "elsewhere" : response.status === 404 && said === "not_found" ? "unserved" : WHY[response.status])) ?? "away";
 }
-export const openLink = (asked: SetUpAsked) => ask<SetUpOpen>("set-up", asked);
-export const askPasskey = (asked: SetUpPasskeyAsked) => ask<SetUpPasskey>("set-up-passkey", asked);
-/** Registers them, gives every management action and opens their session. */
-export const beginSession = (asked: SetUpSessionAsked) => ask<object>("set-up-session", asked);
+const alone = { referrerPolicy: "no-referrer" } as const;
+/** Whether it still opens something. Asking uses nothing up. */
+export const openLink = (body: Schemas["sign_in.set-up.request"]) => came(api.POST("/v1/sign-in/set-up", { body, ...alone }));
+/** What a device needs to make a passkey for somebody called so. */
+export const askPasskey = (body: Schemas["sign_in.set-up-passkey.request"]) => came(api.POST("/v1/sign-in/set-up-passkey", { body, ...alone }));
+/** Registers whoever made it, gives them every management action, uses the link up and opens their session. */
+export const beginSession = (body: Schemas["sign_in.set-up-session.request"]) => came(api.POST("/v1/sign-in/set-up-session", { body, ...alone }));
+/** What somebody may be called at most, as the contract has it. */
+export const NAME_MOST = 64;

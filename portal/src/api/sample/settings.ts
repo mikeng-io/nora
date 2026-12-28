@@ -1,10 +1,11 @@
 // The settings of the sample's Nora: those that feat/settings-operations declares, in their own words, with invented values.
+import { now, nowMs } from "../../now";
 import { befalls } from "../demo";
 import type { Declared, DoctrineLayer, Setting, SettingChanged, SetSetting, UnsetSetting, Value } from "../panel";
 import type { Whole } from "../proposed";
 import { ago, people } from "./common";
 import { record } from "./record";
-import { announce } from "./state";
+import { announce, sampleState } from "./state";
 
 const { you, theo } = people;
 type Say = [name: string, about: string, choices?: Record<string, string>, unit?: string];
@@ -19,6 +20,8 @@ const text = (id: string, area: Setting["area"], standard: string | null, of: Se
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"], SEARCHES = { tavily: "Tavily", exa: "Exa" };
 const efforts = (...called: string[]) => Object.fromEntries(EFFORTS.map((effort, i) => [effort, called[i]!]));
+/** Without these two she answers nobody. While she runs without a model they count at once. */
+const MODEL = ["llm.provider", "llm.model"];
 /** One that the host's file names and that she has no key for. */
 const SECOND = "anthropic";
 const DECLARED: Told[] = [
@@ -57,26 +60,31 @@ const fits = ({ kind, choices, least = null, most = null, whole = false, default
   kind === "flag" ? typeof value === "boolean" : kind === "number" ? typeof value === "number" && value >= (least ?? -Infinity) && value <= (most ?? Infinity) && (!whole || Number.isInteger(value)) : typeof value === "string" && (standard !== null || !!value.trim()) && (!choices || choices.includes(value));
 function told(of: Told): Setting {
   const is = stored.get(of.id), passed = !!is && !fits(of, is.value), value = is && !passed ? is.value : of.default, runs = started.get(of.id) ?? null;
-  return { choices: null, least: null, most: null, whole: false, applies: "next_start", more: null, readers: [], at_host: false, ...of, value, standard: !is, runs: runs === value || of.readers ? null : runs, runs_known: !of.readers, ignored: passed ? is.value : null, changed_at: is?.at ?? null, changed_by: is?.by ?? null };
+  return { choices: null, least: null, most: null, whole: false, applies: sampleState.lacksModel && MODEL.includes(of.id) ? "at_once" : "next_start", more: null, readers: [], at_host: false, ...of, value, standard: !is, runs: runs === value || of.readers ? null : runs, runs_known: !of.readers, ignored: passed ? is.value : null, changed_at: is?.at ?? null, changed_by: is?.by ?? null };
 }
 export const settings = (): Whole<Setting> => ({ complete: true, items: DECLARED.map(told) });
 /** What is set now, by the name of the setting. */
 export const holds = (id: string) => told(DECLARED.find((s) => s.id === id)!).value;
 export const layers = (): Whole<DoctrineLayer> => ({ complete: true, items: [{ id: "character", version: "3f9a1c", since: ago(31) }, { id: "law", version: "8.1.0", since: ago(31) }, { id: "practice", version: "8.1.0", since: ago(31) }] });
 
-/** As it is before anything was set. Her model is read at once while none runs yet. */
+/** As it is before anything was set. */
 export function unsetAll() {
   stored.clear();
   started.clear();
-  for (const one of DECLARED) if (one.id.startsWith("llm.")) one.applies = "at_once";
+}
+/** For how long she is away to start anew with the first model she is given. */
+const AWAY_MS = 4_000;
+function startsAnew() {
+  if (sampleState.lacksModel && MODEL.every(holds)) setTimeout(() => { sampleState.lacksModel = false; sampleState.started = nowMs(); announce("manage"); }, AWAY_MS);
 }
 function put(of: Told, value: Value | null, who = you) {
-  const now = told(of);
+  const was = told(of);
   // What ran before the first of the changes since the start runs on until the next one.
-  if (now.applies === "next_start" && !started.has(of.id) && now.value !== null) started.set(of.id, now.value);
+  if (was.applies === "next_start" && !started.has(of.id) && was.value !== null) started.set(of.id, was.value);
   record("setting", of.id, { by: who, before: stored.get(of.id)?.value ?? null, after: value });
   if (value === null) stored.delete(of.id);
-  else stored.set(of.id, { value, at: new Date().toISOString(), by: who });
+  else stored.set(of.id, { value, at: now().toISOString(), by: who });
+  if (MODEL.includes(of.id)) startsAnew();
 }
 /** Something else than what is set, as somebody else might choose it. */
 const other = ({ value, choices, kind }: Setting): Value => (kind === "flag" ? !value : kind === "number" ? Number(value) + 60 : choices ? choices.find((c) => c !== value)! : `${value || "voice"}-2`);

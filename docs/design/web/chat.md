@@ -157,7 +157,8 @@ shown there but cannot be asked about, because a direct room
 
 Each of the person's own portal messages says where its **answer** stands: *waiting*
 for her, *working* on it, *answered* once a line of hers answers it, or *ended* when
-no answer will come. A heads-up leaves it owed. *Ended* never says why: her silence,
+no answer will come. While nobody has given her a model a message waits, says so, and is answered
+once she has one. A heads-up leaves it owed. *Ended* never says why: her silence,
 a guard's refusal and a failure read alike. Asking again is a new message. The state
 is read with the message, where her answer lands, never from the operation; when it
 cannot be read, the message is still shown and its state is *unknown*. Her taking

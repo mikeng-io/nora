@@ -41,6 +41,8 @@ export const sampleState = {
   linkedAgain: false,
   /** Whether she is one who was only just set up, whether she answered anybody since, and whether the person brought their first chat account. */
   anew: false, answered: false, claimed: false,
+  /** Whether she runs without a model, for nobody gave her one yet, and when she started since the page was opened. */
+  lacksModel: false, started: null as number | null,
   /** The pictures are switched on in the sample, so that they can be looked at. */
   gallery: { on: true, by: "theo" as "theo" | "you", since: null as string | null },
   /** By picture: which of its faces the signed-in person said is theirs, or that they are not in it. */

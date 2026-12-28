@@ -35,9 +35,9 @@ const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "inval
 /** What Nora holds is much, so it is told only when somebody asks for it. */
 const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
 
-/** What she is set to and what she did is for whoever may manage settings, and what she is connected to for whoever may manage credentials. Anybody else is answered as if there were none, and so is everybody by a Nora who holds nothing of it. */
-async function hers<T>(give: () => Promise<T | null>, order: string, by: "manage_settings" | "manage_credentials" = "manage_settings") {
-  if (!resourceList().payload?.items.some((p) => p.actions.includes(by))) return json(nothing());
+/** What she is set to and what she did is for whoever may manage settings, what she is connected to for whoever may manage credentials, and the steps of her set-up for whoever manages anything of the whole of her. Anybody else is answered as if there were none, and so is everybody by a Nora who holds nothing of it. */
+async function hers<T>(give: () => Promise<T | null>, order: string, by: "manage_settings" | "manage_credentials" | "any" = "manage_settings") {
+  if (!resourceList().payload?.items.some((p) => (by === "any" ? p.kind === "instance" && p.actions.length > 0 : p.actions.includes(by)))) return json(nothing());
   const got = await give();
   return json(got ? ok({ order, complete: true, next_cursor: null, ...(Array.isArray(got) ? { items: got } : got) }) : nothing());
 }
@@ -165,6 +165,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/settings$/, () => hers(async () => (await import("./panel")).settings(), "declared")],
   ["GET", /^\/v1\/management\/connections$/, () => (demo.first.get() ? json({ error: "not_found" }, 404) : hers(async () => (await import("./panel")).connections(), "declared", "manage_credentials"))],
+  ["GET", /^\/v1\/management\/set-up-steps$/, () => (demo.first.get() ? json({ error: "not_found" }, 404) : hers(async () => (await import("./panel")).steps(), "set-up", "any"))],
   ["GET", /^\/v1\/management\/doctrine-layers$/, () => hers(async () => (await import("./panel")).layers(), "authority")],
   ["GET", /^\/v1\/management\/configuration-changes$/, (_m, _r, url) => hers(async () => (await import("./panel")).changed(url.searchParams.get("cursor")), "at desc")],
   ["GET", /^\/v1\/management\/passes$/, (_m, _r, url) => hers(async () => (await import("./panel")).passes(narrowedBy(url), url.searchParams.get("cursor")), "began_at desc")],

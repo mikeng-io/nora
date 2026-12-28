@@ -27,6 +27,8 @@ export function valued(value: Value, { choices, unit }: Declared): string {
   if (typeof value === "number") return unit ? `${counted(value)} ${unit}` : counted(value);
   return value ? (choices[value] ?? value) : p("set.nothing");
 }
+/** Without these she answers nobody. They count at once only while she runs without a model, and then she starts anew for them. */
+const OF_MODEL = ["llm.provider", "llm.model"];
 /** What is stored, and null while nothing is: what an operation names as seen. It may be one that does not hold. */
 const set = ({ value, standard, ignored }: Setting) => ignored ?? (standard ? null : value);
 
@@ -111,7 +113,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf }: 
                 {meanwhile && <b>{now === null ? p("set.meanwhileBack") : p("set.meanwhile", { now: valued(now, words) })} </b>}
                 {drops ? p("set.willDrop", { value: valued(ignored, words), holds: valued(meant.to, words) }) : meant.back ? p("set.willBack", { from: valued(now ?? meant.to, words), to: valued(meant.to, words) }) : value === null || value === "" ? p("set.willFirst", { to: valued(meant.to, words) }) : p("set.will", { from: valued(value, words), to: valued(meant.to, words) })}
                 {less && more && <> <b>{p(`set.${less === "will" ? "more" : "may"}.${more}`)}</b></>}
-                {!drops && <> <span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? "set.now" : "set.later")}</span></>}
+                {!drops && <> <span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? (OF_MODEL.includes(id) ? "set.first" : "set.now") : "set.later")}</span></>}
               </p>
             )}
             {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at && <> <Link className="cp-go" to={key.at as never}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</p>}

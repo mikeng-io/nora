@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from nora.app.known_services import known_services
-from nora.app.setup_api import PersonNames, SetupReads
+from nora.app.setup_api import PersonNames, SetupReads, as_started
 from nora.app.status_api import ByManagement, RecordedHealth, refused_to_manage
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.api import (
@@ -34,6 +34,7 @@ from nora.domain.source_health import PartNow
 from nora.infra.credentials import PublicHalf
 from nora.infra.sql.connections import ConnectionFacts, SqlConnections
 from nora.infra.sql.credentials import CredentialDoor
+from nora.infra.sql.settings import Stored
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.people import Reach
 from nora.policy import Policy
@@ -123,7 +124,8 @@ def _now_utc() -> datetime:
 class Connections:
     """The services this Nora knows, and the reads of how each stands."""
 
-    services: Sequence[KnownService]
+    #: By the settings of Nora's last start, None where it did not say them.
+    services: Callable[[Stored | None], Sequence[KnownService]]
     policy: Policy
     health: RecordedHealth
     messages: SetupReads
@@ -131,12 +133,17 @@ class Connections:
     names: PersonNames
     clock: Callable[[], datetime] = _now_utc
 
+    async def known(self) -> Sequence[KnownService]:
+        """The services as the running Nora uses them."""
+        running = await self.messages.running()
+        return self.services(None if running is None else running.settings)
+
     async def items(self, at: datetime, *, everything: bool) -> list[OutsideConnection]:
         """How each stands, with what somebody who holds `everything` or less may do."""
-        facts = await self.reads.connection_facts()
+        services, facts = await self.known(), await self.reads.connection_facts()
         recorded = {part.id: part for part in self.health.parts}
         states = await self.health.stands_since(
-            [recorded[s.part] for s in self.services if s.part in recorded], at)
+            [recorded[s.part] for s in services if s.part in recorded], at)
         rooms: dict[str, set[str]] = {}
         for room in self.policy.rooms():
             rooms.setdefault(room.platform, set()).update(room.ids)
@@ -146,7 +153,7 @@ class Connections:
             f.given.person_id for f in facts.values()
             if f.given is not None and f.given.person_id is not None))
         found = []
-        for service in self.services:
+        for service in services:
             fact = facts.get(service.id, ConnectionFacts())
             state, since = _standing(
                 fact, *states.get(service.part or "", (None, None)))
@@ -177,8 +184,9 @@ def door_connections(
                                      key=PublicHalf.parse(cfg.custody.public_key))
         except MasterKeyError as exc:
             log.error("no credential can be given: %s", exc)
-    return Connections(known_services(cfg), policy, health, SqlSetupReads(engine),
-                       SqlConnections(engine, sealing=sealing), names)
+    return Connections(
+        lambda ran: known_services(as_started(cfg, ran)), policy, health, SqlSetupReads(engine),
+        SqlConnections(engine, sealing=sealing), names)
 
 
 def _at(ms: int | None) -> datetime | None:

@@ -22,6 +22,7 @@ from nora.config_settings import (
     build,
     held_in_database,
     in_two_places,
+    lacks_model,
     read_file,
     same,
     two_places,
@@ -101,7 +102,7 @@ async def change_settings(
         for one in changes:
             if one.value is None:
                 after.pop(one.name, None)
-        await asyncio.to_thread(_check, config_path, after, asked)
+        await asyncio.to_thread(_check, config_path, stored, after, asked)
         for one in changes:
             await put_setting(conn, one.name, one.value, operation_id=operation_id)
 
@@ -110,13 +111,13 @@ def _told(words: str) -> Mapping[Language, str] | None:
     return next((told for mark, told in RULES if mark in words), None)
 
 
-def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
+def _check(config_path: Path, before: Stored, after: Stored, asked: dict[str, Change]) -> None:
     """Refuse what Nora's next start would refuse, as far as that is known without a provider."""
     data = read_file(config_path)
     if held_in_database(data) and (names := in_two_places(data, after)):
         raise SettingRefusedError("in_file", names, two_places(names))
     try:
-        built = build(data, config_path.parent, after)
+        built = build(data, config_path.parent, after, may_lack_model=lacks_model(data, before))
     except ConfigError as exc:
         raise SettingRefusedError(
             "clash", list(asked), str(exc), rule=_told(str(exc))) from None
@@ -126,6 +127,8 @@ def _check(config_path: Path, after: Stored, asked: dict[str, Change]) -> None:
         cfg = with_credentials(built.config, config_path.parent, starting=True)
     except ConfigError:  # its words name the variable
         raise SettingRefusedError("credential", list(asked)) from None
+    if not cfg.llm.model:
+        return
     try:
         check_models(cfg)
     except (ModelChoiceError, StartupError) as exc:

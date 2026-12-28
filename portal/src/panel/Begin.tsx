@@ -3,9 +3,9 @@ import { KeyRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
-import { askPasskey, beginSession, openLink, type Shut } from "../api/begin";
+import { askPasskey, beginSession, NAME_MOST, openLink, type No } from "../api/begin";
+import type { Schemas } from "../api/client";
 import { demo } from "../api/demo";
-import type { SetUpPasskey } from "../api/panel";
 import { LegalLinks } from "../gate/Legal";
 import { Came, useGone } from "../gate/Passkey";
 import { forgetSecret, secretNow, takeSecret } from "../gate/returned";
@@ -18,19 +18,21 @@ import { settle } from "../you/keyboard";
 import { p } from "./words";
 import "./panel.css";
 
-/** What is known of the link: still asked, what it opens, or why it opens nothing. `none`: there was no secret in the address. */
-type Link = { at: "asked" } | { at: "open"; name: string } | { at: Shut | "none" };
+/** Why the page has no use for a link. `none`: there was no secret in the address. `perhaps`: it is over, and the last step may have gone through before, when no answer came. */
+type Shut = Exclude<No, "refused"> | "none" | "perhaps";
+/** What is known of the link: still asked, what it opens, or why it opens nothing. */
+type Link = { at: "asked" } | { at: "open"; name: string } | { at: Shut };
 
 /** For the first person of a new Nora, who is not signed in and has nothing to sign in with yet (docs/design/system/connections.md, Set-up from nothing). The link's secret is in memory alone and used up only by the last step. It stays for as long as this page can still use it, and no longer. */
 export default function Begin() {
   const [link, setLink] = useState<Link>(() => ({ at: secretNow() ? "asked" : "none" })), box = useRef<HTMLDivElement>(null);
-  const [name, setName] = useState(""), [wrong, setWrong] = useState(false), [opened, setOpened] = useState<SetUpPasskey | null>(null), [busy, setBusy] = useState(false), [came, setCame] = useState<Without | "away" | null>(null);
+  const [name, setName] = useState(""), [wrong, setWrong] = useState(false), [opened, setOpened] = useState<Schemas["sign_in.set-up-passkey.response"] | null>(null), [busy, setBusy] = useState(false), [came, setCame] = useState<Without | "away" | "refused" | null>(null);
   /** What the device made. It makes one only once, so where Nora did not answer the very same is sent again. */
-  const [made, setMade] = useState<unknown>(null), id = useId(), { history } = useRouter(), waits = useGone();
+  const [made, setMade] = useState<Schemas["PasskeyCreation"] | null>(null), id = useId(), { history } = useRouter(), waits = useGone();
   useOnlyHere(link.at === "open");
-  const anew = (at: Link & { at: Shut | "none" | "asked" }) => { setOpened(null); setMade(null); setCame(null); setLink(at); };
+  const anew = (at: Link & { at: Shut | "asked" }) => { setOpened(null); setMade(null); setCame(null); setLink(at); };
   // Only where nobody could say whether it is good the same one is asked for again.
-  const shut = (at: Shut | "none") => { if (at !== "away") forgetSecret(); anew({ at }); };
+  const shut = (at: Shut) => { if (at !== "away") forgetSecret(); anew({ at }); };
   useEffect(() => {
     // Pasted into the address of this very page the link loads nothing anew.
     const again = () => { if (takeSecret()) anew({ at: "asked" }); };
@@ -44,7 +46,7 @@ export default function Begin() {
     const secret = secretNow();
     if (link.at !== "asked" || !secret) return;
     let left = false;
-    void openLink({ secret }).then((it) => { if (left) return; if (typeof it === "string") shut(it); else setLink({ at: "open", name: it.name }); });
+    void openLink({ secret }).then((it) => { if (left) return; if (typeof it === "string") shut(it === "refused" ? "used" : it); else setLink({ at: "open", name: it.name }); });
     return () => { left = true; };
   }, [link]);
   // Each step takes the place of the one before, and the keyboard goes along.
@@ -53,15 +55,16 @@ export default function Begin() {
 
   const goOn = async (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) { setWrong(true); return document.getElementById(id)?.focus(); }
+    const called = named(name);
+    if (!called) { setWrong(true); return document.getElementById(id)?.focus(); }
     const secret = secretNow();
     if (!secret) return shut("none");
     setBusy(true);
     setCame(null);
-    const it = await askPasskey({ secret, name: name.trim() });
+    const it = await askPasskey({ secret, name: called });
     setBusy(false);
     if (typeof it !== "string") setOpened(it);
-    else if (it === "away") setCame(it);
+    else if (it === "away" || it === "refused") setCame("away");
     else shut(it);
   };
   const make = async () => {
@@ -71,12 +74,14 @@ export default function Begin() {
     if (gone.aborted) return;
     const secret = secretNow();
     if (!secret) { setBusy(false); return shut("none"); }
-    if (typeof credential === "string") { setBusy(false); return setCame(credential as Without); }
+    if (typeof credential === "string") { setBusy(false); return setCame(credential); }
     setMade(credential);
     const it = await beginSession({ secret, ceremony: opened!.ceremony, credential });
     setBusy(false);
     if (it === "away") return setCame(it);
-    if (typeof it === "string") return shut(it);
+    // Another one takes a beginning of its own, for this one was made for what is refused now.
+    if (it === "refused") { setMade(null); setOpened(null); return setCame(it); }
+    if (typeof it === "string") return shut(it === "used" && made ? "perhaps" : it);
     forgetSecret();
     // Whoever was here before, this one starts from nothing, and Back leads to no form that is done with.
     signedOut();
@@ -91,7 +96,7 @@ export default function Begin() {
         <Mark />
         {link.at === "asked" ? <Waiting what={p("begin.what")} /> : link.at !== "open" ? <Shuts at={link.at} onAgain={() => setLink({ at: "asked" })} /> : opened ? (
           <>
-            <h2>{p("begin.passkey", { name: name.trim() })}</h2>
+            <h2>{p("begin.passkey", { name: named(name) })}</h2>
             <p className="soft">{p("begin.passkeyNote")}</p>
             <Button size="lg" disabled={busy} onClick={() => void make()}><KeyRound aria-hidden="true" />{p(made ? "begin.send" : "begin.make")}</Button>
             <Came to={came} />
@@ -101,10 +106,10 @@ export default function Begin() {
           <form onSubmit={(e) => void goOn(e)}>
             <p className="soft">{p("begin.for", { name: link.name })}</p>
             <label htmlFor={id}>{p("begin.name")}</label>
-            <Input id={id} autoComplete="name" maxLength={80} aria-describedby={`${id}-note`} aria-invalid={wrong || undefined} value={name} onChange={(e) => { setName(e.target.value); setWrong(false); }} />
+            <Input id={id} autoComplete="name" maxLength={NAME_MOST} aria-describedby={`${id}-note`} aria-invalid={wrong || undefined} value={name} onChange={(e) => { setName(e.target.value); setWrong(false); }} />
             {wrong ? <p id={`${id}-note`} role="alert" className="small danger">{p("begin.noName")}</p> : <p id={`${id}-note`} className="small soft">{p("begin.nameNote")}</p>}
             <Button type="submit" size="lg" disabled={busy}>{p("begin.on")}</Button>
-            <Came to={came} />
+            {came === "refused" ? <p className="note bad" role="alert">{p("begin.refused")}</p> : <Came to={came} />}
           </form>
         ) : <p className="note">{p(isSecureContext ? "begin.old" : "begin.https")}</p>}
         <LegalLinks apart />
@@ -113,14 +118,17 @@ export default function Begin() {
   );
 }
 
+/** A name as Nora takes it: what is no letter and came along with a paste is not part of it. */
+const named = (typed: string) => typed.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
+
 /** Why it opens nothing, and what leads on. */
-function Shuts({ at, onAgain }: { at: Shut | "none"; onAgain: () => void }) {
+function Shuts({ at, onAgain }: { at: Shut; onAgain: () => void }) {
   return (
     <>
       <p className={at === "none" || at === "unserved" ? "soft" : "note"} role="status">{p(`begin.${at}`)}</p>
-      {at === "used" && <p className="small soft">{p("begin.usedNote")}</p>}
+      {(at === "used" || at === "perhaps") && <p className="small soft">{p("begin.usedNote")}</p>}
       {at === "away" && <Button variant="outline" size="lg" onClick={onAgain}>{p("begin.again")}</Button>}
-      {(at === "used" || at === "late") && <a href="/sign-in" data-slot="button" className={buttonVariants({ variant: "outline" })}>{p("begin.signIn")}</a>}
+      {(at === "used" || at === "perhaps" || at === "late") && <a href="/sign-in" data-slot="button" className={buttonVariants({ variant: "outline" })}>{p("begin.signIn")}</a>}
     </>
   );
 }

@@ -28,10 +28,10 @@ test("whoever looks after one group finds People, Groups and rooms and Health, a
 test("each of the two actions on the instance opens its own pages", async () => {
   const only = (action: string) => ({ places: (all: Place[]) => all.filter((p) => p.kind === "instance").map((p) => ({ ...p, actions: [action] as never })), real: (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "nothing_found", when: "2026-12-28T08:00:00Z", payload: null })) : null) });
   await open("overview", only("manage_credentials"));
-  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Health", "This instance"]);
+  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Health", "This instance", "Set up"]);
   await gone();
   await open("overview", only("manage_settings"));
-  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Activity", "Usage", "Health", "This instance"]);
+  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"]);
 });
 
 test("whoever looks after nothing is told so and led to their own page", async () => {
@@ -62,7 +62,7 @@ test("a Nora without the two actions who can't say how she is set up has Connect
   for (const page of ["overview", "connections", "behaviour"] as const) {
     if (box?.isConnected) await gone();
     await open(page, { places: today, real: noSetup });
-    expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Health", "This instance"]);
+    expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Health", "This instance", "Set up"]);
     expect([page, main().querySelector(".note.bad")?.textContent]).toEqual([page, expect.stringMatching(/can't be read right now/)]);
     expect(main().textContent).not.toContain("Nothing needs you");
     expect([page, main().textContent!.includes("Her accounts and keys can't be shown here yet")]).toEqual([page, false]);
