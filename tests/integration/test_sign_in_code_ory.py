@@ -549,6 +549,7 @@ async def test_hanging_unknown_and_rate_limited_requests_answer_alike_without_wa
         assert uuid.UUID(body["challenge_id"])
 
     await asyncio.wait_for(adapter.blocked_entered.wait(), timeout=2.0)
+    assert adapter.cancelled == 0  # no answer waited for the send and gave it up
     # Stopping the sender cancels the hanging send cleanly.
     live_world["sender"].cancel()
     await asyncio.gather(live_world["sender"], return_exceptions=True)

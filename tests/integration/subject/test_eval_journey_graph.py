@@ -43,17 +43,16 @@ _WAIT = 60
 
 
 async def _waits_in_vain(monkeypatch, graph, kind):
-    """The wait's time is over once it has read its owner. Gives what it says then."""
-    read, look = asyncio.Event(), graph._read_owner
+    """What the wait says when its time is over at its first pause; one that ends never pauses."""
+    pauses = asyncio.Event()
 
-    async def _read_owner(*asked):
-        found = await look(*asked)
-        read.set()
-        return found
+    async def sleep(seconds):
+        pauses.set()
+        await asyncio.sleep(seconds)
 
     with monkeypatch.context() as patch:
-        patch.setattr(graph, "_read_owner", _read_owner)
-        limits_end_once(patch, journey_graph, read)
+        limits_end_once(patch, journey_graph, pauses)
+        patch.setattr(journey_graph.asyncio, "sleep", sleep)
         with pytest.raises(EvidenceError, match=f"{kind} did not settle") as fault:
             await graph.wait(_DRIVER, kind, "due", _WAIT)
     return str(fault.value)

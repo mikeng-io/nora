@@ -144,6 +144,12 @@ async def _lapse(store: Any, held: tuple[int, int]) -> None:
         await engine.dispose()
 
 
+async def _tried_again(store: Any, held: tuple[int, int]) -> bool:
+    async with store._engine.connect() as conn:
+        return bool(await conn.scalar(sa.select(BRIDGE_WORK.c.generation).where(
+            BRIDGE_WORK.c.id == held[0])) > held[1])
+
+
 async def _well(runtime: BridgeRuntime) -> bool:
     return bool((await runtime.health())["ok"])
 
@@ -200,14 +206,17 @@ async def test_work_held_when_the_database_went_is_done_after_its_lease(
     bridge, harness, database, monkeypatch,
 ):
     store, redis, stream = bridge
-    held, go = asyncio.Event(), asyncio.Event()
+    held, go, ended = asyncio.Event(), asyncio.Event(), asyncio.Event()
     ingest = harness.handler._dispatcher._ingest
     run = ingest.run
 
     async def waits(**kwargs: Any) -> Any:
         held.set()
         await go.wait()
-        return await run(**kwargs)
+        try:
+            return await run(**kwargs)
+        finally:
+            ended.set()
 
     monkeypatch.setattr(ingest, "run", waits)
     message = _envelope("held", 1000)
@@ -217,10 +226,12 @@ async def test_work_held_when_the_database_went_is_done_after_its_lease(
         lost = await _held(store)
         await database.refuse()
         go.set()
+        await ended.wait()
         await _until(lambda: _unwell(runtime), "health says so")
         await database.admit()
         await _lapse(store, lost)
         await _until(lambda: _finished(store, message.event_id), "it is claimed again and done")
+        assert await _tried_again(store, lost)
         assert len(background) == 2
 
 
@@ -241,7 +252,10 @@ async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room
                 await database.refuse()
                 # Its next connection is then refused: a dead pooled one fails later, on use.
                 await store._engine.dispose()
-                met.set()
+                try:
+                    return await acquire(key)
+                finally:
+                    met.set()
             return await acquire(key)
 
         monkeypatch.setattr(slots, "try_acquire", refused_once)
@@ -251,6 +265,7 @@ async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room
         await database.admit()
         await _lapse(store, lost[0])
         await _until(lambda: _finished(store, message.event_id), "the held turn is answered")
+        assert await _tried_again(store, lost[0])
         assert harness.sink.texts == ["answer"]
 
 

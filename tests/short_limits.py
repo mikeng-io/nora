@@ -1,6 +1,7 @@
-"""A run in which every limit of at most a second, set by Nora or by a test, has passed as soon as
-something waits. A test that is red in it needs a machine that never stands still: give a limit
-it is not about a minute, and end one it is about with `limits_end_once` or `SkippedTime`."""
+"""A run in which every limit of at most a second that Nora or a test sets with `asyncio.timeout`,
+`timeout_at` or `wait_for` has passed as soon as something waits. A test that is red in it needs a
+machine that never stands still: give a limit it is not about a minute, and end one it is about
+with `limits_end_once` or `SkippedTime`."""
 
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ MEASURED = (
     "test_a_model_that_fails_late_is_not_run_again",
 )
 
-_timeout, _wait_for = asyncio.timeout, asyncio.wait_for
+_timeout, _timeout_at, _wait_for = asyncio.timeout, asyncio.timeout_at, asyncio.wait_for
 
 
 def shortened(limit: float | None, asked_in: str, test: str) -> float | None:
@@ -42,9 +43,15 @@ def timeout(delay: float | None) -> asyncio.Timeout:
     return _timeout(_asked(delay))
 
 
+def timeout_at(when: float | None) -> asyncio.Timeout:
+    now = asyncio.get_running_loop().time()
+    return _timeout_at(when if when is None or _asked(when - now) != PASSED else now + PASSED)
+
+
 def wait_for(fut: Awaitable[Any], timeout: float | None) -> Awaitable[Any]:
     return _wait_for(fut, _asked(timeout))
 
 
 def install() -> None:
-    asyncio.timeout, asyncio.wait_for = timeout, wait_for  # type: ignore[assignment]
+    asyncio.timeout, asyncio.timeout_at = timeout, timeout_at
+    asyncio.wait_for = wait_for  # type: ignore[assignment]

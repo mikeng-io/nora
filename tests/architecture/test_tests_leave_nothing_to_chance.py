@@ -289,6 +289,9 @@ async def test_a_short_limit_can_be_over_at_once() -> None:
     assert short_limits.shortened(1.0, own, short_limits.MEASURED[0]) == 1.0
     with SkippedTime():
         assert short_limits.shortened(1.0, own, "test_a") == 1.0
+    now = asyncio.get_running_loop().time()
+    soon, late = (short_limits.timeout_at(now + left).when() for left in (1, 9))
+    assert soon < now + 1 < late == now + 9
 
 
 @pytest.mark.parametrize("how", ["timeout", "wait_for"])

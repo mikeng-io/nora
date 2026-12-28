@@ -595,6 +595,7 @@ async def test_hanging_send_does_not_block_response_is_bounded_and_cancels_on_cl
     await asyncio.wait_for(codes.started_event.wait(), timeout=10)
     await asyncio.sleep(0)
     assert len(codes.deliveries) == 2
+    assert codes.cancelled == 0  # no answer waited for a send and gave it up
 
     # Closing the door cancels the hanging background tasks cleanly.
     await client.close()

@@ -324,14 +324,13 @@ async def test_a_look_past_its_own_ceiling_is_unreadable_and_the_others_still_re
     async def the_other_is_read() -> bool:
         return bool(world.vision.prompts) and _image(0)["url"] in world.downloads.urls
 
-    async with asyncio.timeout(60):
-        with HeldLoopTime() as time_:
-            running = asyncio.ensure_future(
-                world.occasion(media_item_seconds=0.3, media_read_seconds=3600).run(_card()))
-            await time_.until(the_other_is_read)
-            await settle()
-            time_.advance(0.3)
-            out = await running
+    with HeldLoopTime() as time_:
+        running = asyncio.ensure_future(
+            world.occasion(media_item_seconds=0.3, media_read_seconds=3600).run(_card()))
+        await time_.until(the_other_is_read)
+        await settle()
+        time_.advance(0.3)
+        out = await running
 
     assert out.state == "staged" and world.runner.invocations == 1
     readings = [r for _, r in _item_lines(world.post_block())]
