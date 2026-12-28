@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import suppress
 from typing import Any
 
@@ -117,14 +117,23 @@ class CallHost:
                 lasted = asyncio.get_running_loop().time() - began
             self._counted(reason, lasted, call.used)
             log.info("a call ended after %d s: %s", round(lasted), reason)
-            if (waits := sorted(call.marked_after)) or call.plain:
-                middle, longest = (waits[len(waits) // 2], waits[-1]) if waits else (0, 0)
+            log.info("%d answers began %d ms after the person fell silent at the median and %d at "
+                     "most; her voice had %d holes, %d ms at most", *_waits(call.answered_after),
+                     len(call.holes), round(max(call.holes, default=0) * 1000))
+            log.info("the page told the end of %d lines %d ms after it at the median and %d at "
+                     "most", *_waits(call.told_after))
+            if call.marked_after or call.plain:
                 log.info("%d pictures waited %d ms for their marks at the median and %d at most; "
-                         "%d went plain", len(waits), round(middle * 1000), round(longest * 1000),
-                         call.plain)
+                         "%d went plain", *_waits(call.marked_after), call.plain)
             # Any other end is a call that was cut off.
             await socket.close(code=WSCloseCode.OK if reason != "unavailable"
                                else WSCloseCode.GOING_AWAY)
+
+
+def _waits(seconds: Sequence[float]) -> tuple[int, int, int]:
+    """How many there were, and the middle and the longest of them in ms."""
+    waits = sorted(seconds) or [0.0]
+    return len(seconds), round(waits[len(waits) // 2] * 1000), round(waits[-1] * 1000)
 
 
 class _NoCall(Exception):  # noqa: N818 — an answer, not a fault
