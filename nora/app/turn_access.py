@@ -1,6 +1,7 @@
-"""A turn whose reply waits for access waits as its message does at ingest: put back without
-spending an attempt, and asked about before another model call is paid for. The put-back records
-that nothing of the turn but its progress mark has left, which its next run uses up."""
+"""A turn that left nothing but its progress mark runs again: after a stop, and when its reply
+waits for access, as its message does at ingest, put back without spending an attempt. Access is
+asked about before another model call is paid for. The turn's row says so until the moment before
+the first thing that may last, and from then on the ledger decides."""
 
 from __future__ import annotations
 
@@ -12,10 +13,28 @@ from nora.agent.reply_access import ReplyAccess
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import EngagementRequest
 
+#: What an action in the ledger may be in when it had an effect.
+_BEGUN = ("started", "confirmed", "uncertain")
+
 
 def owed_again(work: Any) -> bool:
-    """Whether every action this turn has in the ledger is a progress mark."""
+    """Whether the turn's row says that it left nothing but a progress mark."""
     return bool((work.result or {}).get("owed_again"))
+
+
+def has_acted(work: Any, ledger: list[dict[str, Any]]) -> bool:
+    """Whether an earlier run may have done what a second one would do twice. A mark put again
+    changes nothing; a row that is more than one is believed before the turn's own word."""
+    begun = [action for action in ledger if action["state"] in _BEGUN]
+    return bool(begun) and not (
+        owed_again(work) and all(action["op"] == "react" for action in begun))
+
+
+async def begins(runner: Any, work: Any) -> bool:
+    """Say, before it, that the turn does something that may last. False: another has the turn."""
+    owned: bool = await runner._store.set_owed_again(
+        work.id, generation=work.generation, owed=False)
+    return owned
 
 
 async def put_back(runner: Any, work: Any) -> None:
@@ -40,6 +59,4 @@ async def may_run(runner: Any, work: Any, request: EngagementRequest, adapter: A
                     work, "intentional_skip", {"admission": "sender_not_allowed"}):
                 await runner._ack(work)
             return False
-    # Used up before the run: from here the ledger speaks for itself again, as after a crash.
-    await runner._store.set_owed_again(work.id, generation=work.generation, owed=False)
     return True

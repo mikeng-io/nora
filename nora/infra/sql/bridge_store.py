@@ -426,23 +426,26 @@ class SqlBridgeStore:
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,
                                generation: int, admission: dict[str, Any]) -> bool:
         """Persist the admission verdict on the turn row — a recovered tag
-        reuses it instead of re-running debounce against itself."""
+        reuses it instead of re-running debounce against itself. It is written before the turn
+        does anything, so the turn is owed again until `set_owed_again` says otherwise."""
         res = await conn.execute(sa.update(BRIDGE_WORK).where(
             BRIDGE_WORK.c.id == work_id,
             BRIDGE_WORK.c.generation == generation).values(
             result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
-            .concat(sa.cast({"admission": admission}, pg.JSONB)),
+            .concat(sa.cast({"admission": admission, "owed_again": True}, pg.JSONB)),
             updated_at=sql_clock(conn, sa.func.now())))
         return res.rowcount == 1
 
-    async def set_owed_again(self, work_id: int, *, generation: int, owed: bool) -> None:
-        """Keep on the turn's row whether its next run finds nothing of it in the room."""
+    async def set_owed_again(self, work_id: int, *, generation: int, owed: bool) -> bool:
+        """Keep on the turn's row whether its next run finds nothing of it but a progress mark.
+        False, and nothing written, where another has taken the turn over."""
         async with self._engine.begin() as conn:
-            await conn.execute(sa.update(BRIDGE_WORK).where(
+            written = await conn.execute(sa.update(BRIDGE_WORK).where(
                 BRIDGE_WORK.c.id == work_id, BRIDGE_WORK.c.generation == generation,
                 BRIDGE_WORK.c.state == "running").values(
                 result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
                 .concat(sa.cast({"owed_again": owed}, pg.JSONB))))
+            return written.rowcount == 1
 
     async def record_step(self, work_id: int, generation: int, step: TurnStep | None) -> bool:
         """Keep the step of the run that holds this turn, and tell its person. False, and nothing

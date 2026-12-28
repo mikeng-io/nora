@@ -297,11 +297,11 @@ class EngagementPipeline:
         persisted_admission: dict[str, Any] | None = None,
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
         event_id: str = "", slot_key: Key | None = None,
-        again: bool = False,
+        again: bool = False, begins: Callable[[], Awaitable[bool]] | None = None,
     ) -> str:
-        """The durable claim owns the slot. Await admission persistence before any
-        effect so retries cannot debounce themselves. The turn is in the trace of the message
-        that asked for it, under the queue's attempt."""
+        """The durable claim owns the slot. Admission is kept before any effect, so that a retry
+        cannot debounce itself, and `begins` before the first that may last: False prevents it.
+        The turn is in the trace of the message that asked for it, under the queue's attempt."""
         message = request.message
         adapter = bound_adapter or self._adapter_for(message.platform)
         identity = await adapter.resolve_identity()
@@ -339,7 +339,8 @@ class EngagementPipeline:
             # dispatcher to free it.
             disposition: dict[str, str] = {}
             await self._run_admitted(request, identity, indicator,
-                                     adapter=adapter, disposition=disposition, slot_key=slot_key)
+                                     adapter=adapter, disposition=disposition, slot_key=slot_key,
+                                     begins=begins)
             return disposition.get("value", "handler_error")
 
     async def take_mark_back(self, request: EngagementRequest, adapter: Any) -> None:
@@ -371,11 +372,11 @@ class EngagementPipeline:
     async def _run_admitted(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None,
-        *, slot_key: Key | None = None,
+        *, slot_key: Key | None = None, begins: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         """A durable turn runs under its worker's hold; a direct one takes, runs and releases."""
         if disposition is not None:
-            await self._run_occasion(request, identity, indicator, adapter, disposition)
+            await self._run_occasion(request, identity, indicator, adapter, disposition, begins)
             return
         msg = request.message
         key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
@@ -396,6 +397,7 @@ class EngagementPipeline:
     async def _run_occasion(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any, disposition: dict[str, str] | None,
+        begins: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         """Give each admitted turn its own span, including turns drained from the queue."""
         with span(
@@ -405,6 +407,8 @@ class EngagementPipeline:
                "nora.occasion": request.occasion, **_room_attributes(request.message)},
         ):
             if request.occasion == "room_command":
+                if begins is not None and not await begins():  # it acts at once, by no tool
+                    return
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter, disposition=disposition)
             else:
@@ -412,7 +416,7 @@ class EngagementPipeline:
                     ReplyAccess.of_sender(self._access, request.message, self._metrics,
                                           pause=self._pause),
                     durable=disposition is not None,
-                    keeps_lines=request.message.platform == PORTAL)
+                    keeps_lines=request.message.platform == PORTAL, begins=begins)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
                                      disposition=disposition, again=again,
                                      steps=(again.calls, *step_watch.begin(adapter, self._spawn)))
@@ -490,7 +494,7 @@ class EngagementPipeline:
             location_trusted = convo.location if convo is not None else False
             handle = deliver.build(
                 store=self._audit, adapter=adapter or self._adapter_for(msg.platform),
-                target=msg.target(), send_permitted=again.permit.allowed,
+                target=msg.target(), send_permitted=again.allowed,
                 doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
                 # Use this platform's resolved primary ID to identify Nora on outbound records.
                 nora_sender_id=identity.primary,
@@ -710,7 +714,7 @@ class EngagementPipeline:
 
             completed = True
         except BaseException as exc:
-            cancelled = isinstance(exc, asyncio.CancelledError)
+            again.cut_off = cancelled = isinstance(exc, asyncio.CancelledError)
             failure_reason = "cancelled" if cancelled else "handler_error"
             if disposition is not None:
                 disposition["value"] = "handler_error"
@@ -727,11 +731,12 @@ class EngagementPipeline:
             trace = None
         finally:
             await _settle_turn_pass(
-                failure_reason=None if again.waits else failure_reason, handle=handle,
+                failure_reason=None if again.again else failure_reason,
+                handle=None if again.again else handle,
                 act_scope=act_scope, tag_id=request.tag_id,
             )
             # Settle the indicator on every exit, including timeouts and guard vetoes.
-            indicate.resolve(indicator=None if again.permit.refused else indicator,
+            indicate.resolve(indicator=None if again.permit.refused or again.again else indicator,
                              delivered=delivered, spawn=self._spawn)
             total = time.perf_counter() - started
             if trace is not None and self._tag_trace_store is not None:
@@ -773,7 +778,7 @@ class EngagementPipeline:
                 "nora.latency_seconds": total,
                 "nora.llm_seconds": llm_elapsed,
             })
-            if failure_reason not in (None, "no_send_call") and not again.waits:
+            if failure_reason not in (None, "no_send_call") and not again.again:
                 failed(failure_reason)
             # A partial send settles the indicator but still needs its own outcome
             # signal.

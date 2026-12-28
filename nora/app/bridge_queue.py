@@ -903,10 +903,10 @@ class WorkRunner:
                             generation=work.generation)
         # No blind resend/replay: an earlier attempt that RESERVED or STARTED
         # an action may already have effected it — retain uncertainty instead
-        # of running a second model turn.
+        # of running a second model turn. Its progress mark is no such action.
         prior = await self._store.owner_actions("work", f"w-{work.id}")
         again = turn_access.owed_again(work)
-        if not again and any(a["state"] in ("started", "confirmed", "uncertain") for a in prior):
+        if turn_access.has_acted(work, prior):
             if await self._finish(
                     work, "uncertain",
                     {"reason": "prior attempt started an action"}):
@@ -942,7 +942,7 @@ class WorkRunner:
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
             admission_sink=sink, event_id=work.event_id or "", slot_key=slot_key,
-            again=again)
+            again=again, begins=lambda: turn_access.begins(self, work))
         if disposition == turn_access.ACCESS_UNAVAILABLE:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
@@ -967,7 +967,8 @@ class WorkRunner:
             # turn whose effect may already have landed.
             state = ("failed_retained" if work.attempts >= 5
                      else "retryable_failure")
-            result = {"disposition": disposition}
+            # A run that failed by itself is not repeated over its mark; one that was cut off is.
+            result = {"disposition": disposition, "owed_again": False}
         ok = await self._finish(work, state, result)
         if ok and state in WORK_TERMINAL:
             # Retry a lost acknowledgement after durable ingest handoff.
