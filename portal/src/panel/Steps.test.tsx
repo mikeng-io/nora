@@ -13,7 +13,7 @@ vi.mock("./Usage", async () => {
   const { DataTable } = await import("./DataTable");
   type File = { id: string; size: number };
   const files = Array.from({ length: 60 }, (_, i): File => ({ id: `f${i + 1}`, size: i }));
-  return { UsagePage: () => <><h1>Files</h1><DataTable<File> label="Files" rows={files} columns={[{ id: "name", name: "File", cell: (f) => f.id }, { id: "size", name: "KB", cell: (f) => f.size, number: true, by: (f) => f.size }]} id={(f) => f.id} to={(f) => `/panel/usage/${f.id}`} short={(f) => ({ value: f.size })} /></> };
+  return { UsagePage: () => <><h1>Files</h1><DataTable<File> label="Files" rows={files} columns={[{ id: "name", name: "File", cell: (f) => f.id }, { id: "size", name: "KB", cell: (f) => f.size, number: true, by: (f) => f.size }]} id={(f) => f.id} to={(f) => `/panel/prices/${f.id}`} short={(f) => ({ value: f.size })} /></> };
 });
 
 let box: HTMLElement, root: Root;
@@ -64,9 +64,9 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
   onPhone.set(phone);
   await go("/panel/usage?sort=-size&page=2");
   await sees(() => expect(first()).toBe("f35"));
-  expect(main().querySelector(link)!.getAttribute("href")).toBe("/panel/usage/f35");
+  expect(main().querySelector(link)!.getAttribute("href")).toBe("/panel/prices/f35");
   await press(phone ? main().querySelector(link) : main().querySelector("tbody td"));
-  await sees(() => expect(here()).toBe("/panel/usage/f35"));
+  await sees(() => expect(here()).toBe("/panel/prices/f35"));
   if (phone) {
     const way = () => box.querySelector(".cp-bar a");
     await sees(() => expect(way()?.getAttribute("href")).toBe("/panel/usage?sort=-size&page=2"));
@@ -77,6 +77,16 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
     await press(way);
   }
   await sees(() => expect([first(), here()]).toEqual(["f35", "/panel/usage?sort=-size&page=2"]));
+}, 30_000);
+
+test.each([["/panel/rooms?platform=telegram", "Kyoto in March"], ["/panel/connections?sort=-since", "Discord"]])("the page of a thing leads back to its list as that was chosen: %s", async (list, name) => {
+  await go(list);
+  const row = () => [...main().querySelectorAll("tbody th a")].find((a) => a.textContent === name);
+  await sees(() => expect(row()).toBeDefined());
+  await press(row());
+  await sees(() => expect(here()).not.toBe(list));
+  await press(main().querySelector(".cp-back-to"));
+  await sees(() => expect(here()).toBe(list));
 }, 30_000);
 
 test.each([["kind=change", null], ["outcome=failed", ".cp-one .cp-go"]])("one thing of Activity has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen, opens) => {
@@ -90,4 +100,23 @@ test.each([["kind=change", null], ["outcome=failed", ".cp-one .cp-go"]])("one th
   expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/activity\/(pass|change)-/), ""]);
   await press(main().querySelector(".cp-back-to"));
   await sees(() => expect(here()).toBe(`/panel/activity?${chosen}`));
+}, 30_000);
+
+test.each(["place-friends", "new-group", "new"])("the way back from what the head of the rooms leads to keeps the list as it was chosen: %s", async (to) => {
+  const list = "/panel/rooms?platform=telegram", link = () => main().querySelector(`.cp-lead a[href="/panel/rooms/${to}"]`);
+  await go(list);
+  await sees(() => expect(link()).not.toBeNull());
+  await press(link());
+  await sees(() => expect(here()).toBe(`/panel/rooms/${to}`));
+  await press(main().querySelector(".cp-back-to"));
+  await sees(() => expect(here()).toBe(list));
+}, 30_000);
+
+
+test.each([["google_maps", "google-maps", "Google Maps"], ["models.openrouter", "openrouter", "OpenRouter"], ["google-maps", "google-maps", "Google Maps"]])("a connection's address, the old one too, leads to its page: %s", async (old, short, name) => {
+  await go(`/panel/connections/${old}?sort=name`);
+  await sees(() => expect([main().querySelector("h1")?.textContent, here()]).toEqual([name, `/panel/connections/${short}?sort=name`]));
+  // The old address is no step of its own.
+  await back();
+  expect(here()).toBe("/settings");
 }, 30_000);

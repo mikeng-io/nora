@@ -35,16 +35,9 @@ export const shared = inEach({
     "read.usage": "What it took",
     "read.steps": "The steps of the first set-up",
 
-    "state.not_set_up": "Not set up",
-    "state.waiting": "Waiting for you",
-    "state.connecting": "Connecting",
-    "state.connected": "Connected",
-    "state.needs_you": "Needs you",
-    "state.paused": "Paused",
-    "state.partly": "Partly connected",
-    "state.not_working": "Down",
-    "state.unwatched": "Set up, not checked",
-    "state.unknown": "Not known",
+    "state.not_set_up": "not set up",
+    "state.connecting": "connecting",
+    "state.paused": "paused",
     "job.talking": "Answering people",
     "job.remembering": "Reflecting",
     "job.reviewing": "Her regular look back",
@@ -81,9 +74,7 @@ export const shared = inEach({
 
     "do.noted": "On its way. Nora has noted it and not done it yet.",
     "why.not_carried_out": "Nora didn't take it in time, so nothing was changed. Try again.",
-
-    "state.no_key": "No key",
-    "state.unused": "Not used yet",
+    "state.unused": "not used yet",
     "do.finishing": "Nora has stored it. It counts in a moment.",
     "read.prices": "What the models cost",
 
@@ -99,16 +90,12 @@ export const shared = inEach({
     "lede.rooms": "The groups she is there for, and what she does in each of their rooms.",
     "lede.changes": "Who changed which connection, and how it ended.",
 
-    "state.yet": "Not known yet",
-
     "bar.back": "Back to {page}",
     "bar.open": "Open {page}",
-    "bar.close": "Close",
     "bar.unread": "Can't be read",
     "bar.look.one": "{count} needs a look",
     "bar.look.other": "{count} need a look",
     "bar.used": "{count} in use",
-    "bar.work": "{count} of {all} work",
     "bar.failed": "{count} failed",
 
     "bar.average": "{amount} on average",
@@ -170,15 +157,8 @@ export const shared = inEach({
     "read.steps": "初始設定的步驟",
 
     "state.not_set_up": "未設定",
-    "state.waiting": "等待你操作",
     "state.connecting": "連接中",
-    "state.connected": "已連接",
-    "state.needs_you": "需要你處理",
     "state.paused": "已暫停",
-    "state.partly": "部分連接",
-    "state.not_working": "停了",
-    "state.unwatched": "已設定，未檢查",
-    "state.unknown": "不清楚",
     "job.talking": "回答大家",
     "job.remembering": "反思",
     "job.reviewing": "定期回顧",
@@ -215,8 +195,6 @@ export const shared = inEach({
 
     "do.noted": "處理中。Nora 已收到，但還未完成。",
     "why.not_carried_out": "Nora 沒有及時處理，所以沒有任何改變。請再試一次。",
-
-    "state.no_key": "沒有密鑰",
     "state.unused": "尚未使用",
     "do.finishing": "Nora 已儲存，片刻後生效。",
     "read.prices": "模型的價格",
@@ -233,16 +211,12 @@ export const shared = inEach({
     "lede.rooms": "她服務的群組，以及她在每個聊天室做甚麼。",
     "lede.changes": "誰更改過哪項連接，結果如何。",
 
-    "state.yet": "尚未知道",
-
     "bar.back": "返回{page}",
     "bar.open": "打開{page}",
-    "bar.close": "關閉",
     "bar.unread": "讀取不到",
     "bar.look.one": "{count} 個要看看",
     "bar.look.other": "{count} 個要看看",
     "bar.used": "使用中 {count} 個",
-    "bar.work": "{all} 項中 {count} 項正常",
     "bar.failed": "{count} 次失敗",
 
     "bar.average": "平均 {amount}",
@@ -304,15 +278,8 @@ export const shared = inEach({
     "read.steps": "初始设置的步骤",
 
     "state.not_set_up": "未设置",
-    "state.waiting": "等待你操作",
     "state.connecting": "连接中",
-    "state.connected": "已连接",
-    "state.needs_you": "需要你处理",
     "state.paused": "已暂停",
-    "state.partly": "部分连接",
-    "state.not_working": "停了",
-    "state.unwatched": "已设置，未检查",
-    "state.unknown": "不清楚",
     "job.talking": "回答大家",
     "job.remembering": "反思",
     "job.reviewing": "定期回顾",
@@ -349,8 +316,6 @@ export const shared = inEach({
 
     "do.noted": "处理中。Nora 已收到，但还没完成。",
     "why.not_carried_out": "Nora 没有及时处理，所以没有任何改变。请再试一次。",
-
-    "state.no_key": "没有密钥",
     "state.unused": "尚未使用",
     "do.finishing": "Nora 已保存，片刻后生效。",
     "read.prices": "模型的价格",
@@ -367,16 +332,12 @@ export const shared = inEach({
     "lede.rooms": "她服务的群组，以及她在每个聊天室做什么。",
     "lede.changes": "谁更改过哪项连接，结果如何。",
 
-    "state.yet": "尚不知道",
-
     "bar.back": "返回{page}",
     "bar.open": "打开{page}",
-    "bar.close": "关闭",
     "bar.unread": "读取不到",
     "bar.look.one": "{count} 个要看看",
     "bar.look.other": "{count} 个要看看",
     "bar.used": "使用中 {count} 个",
-    "bar.work": "{all} 项中 {count} 项正常",
     "bar.failed": "{count} 次失败",
 
     "bar.average": "平均 {amount}",

@@ -9,7 +9,6 @@ from typing import Protocol, TypeVar
 from zoneinfo import ZoneInfo
 
 from nora.app.loop_nudges import LoopNudges
-from nora.app.wake_pass import wake_lane
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost, RoomHolds
@@ -24,6 +23,7 @@ from nora.memory import (
     WakePass,
     WakePolicy,
     WindowStep,
+    wake_lane,
 )
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics

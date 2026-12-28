@@ -89,10 +89,10 @@ test("a Nora of the first release, who has no route for the steps and the connec
 
 test("days that were asked for after others failed are waited for, and not said to have failed", async () => {
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { if (of[0] === 14) throw new Error("no line"); return usage(...of); } }));
-  await open("overview", { until: ".cp-figures .note.bad" });
+  await open("overview", { until: ".cp-when ~ .note.bad" });
   (await import("../api/demo")).demo.answers.set("late");
   await press(button(main(), "30 days"));
-  expect([main().querySelectorAll("[data-slot=skeleton]").length > 1, main().querySelector(".cp-dash .note.bad")]).toEqual([true, null]);
+  expect([main().querySelectorAll("[data-slot=skeleton]").length > 1, main().querySelector(".cp-dash .note.bad"), main().textContent!.includes("Can't be read")]).toEqual([true, null, false]);
 });
 
 test("where only the days before have no price it is said, for the comparison is made with them", async () => {
@@ -101,6 +101,8 @@ test("where only the days before have no price it is said, for the comparison is
   await sees(() => expect(figureOf("Cost at list price").textContent).toContain("Some of the days before is missing: calls without a price, or whose provider gave no numbers."));
 });
 
+/** The rows of the card on her health. */
+const health = () => [...card("Health").querySelectorAll("li")].map((li) => li.textContent);
 const needs = () => [...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent);
 
 const how = () => [main().querySelector(".cp-how")!.textContent, main().querySelector<HTMLElement>(".cp-how")!.dataset.mood];
@@ -119,7 +121,7 @@ test("that nothing needs somebody is said only when her parts, every connection 
   await gone();
   await standing({ google_maps: "not_working", signal: "partly", discord: "unknown" });
   await open("overview");
-  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "Google Maps is down."]]);
+  expect([how(), needs()]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["Google Maps is down."]]);
 });
 
 test("while message handling is down it is said that she answers nobody, and never that nothing needs somebody", async () => {
@@ -141,52 +143,53 @@ test("after a start in a quiet house nothing is said to be wrong, and nothing to
   await standing({ "models.openrouter": "unknown" }, { parts: { model: ["unknown", "not_asked"] } });
   await open("overview");
   expect([how(), needs()]).toEqual([[FRESH, "soft"], []]);
-  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("openrouter"))!;
-  expect([way.querySelector(".st")!.textContent, way.querySelector(".st")!.className]).toEqual(["Not known yet", "st soft"]);
-  // It is said there, and not once more beside it.
-  expect(card("Health").textContent).not.toContain("AI model");
+  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("OpenRouter"))!;
+  expect([way.querySelector(".st")!.textContent, way.querySelector(".st")!.className]).toEqual(["Not checked", "st soft"]);
+  expect(health()).toContain("Her AI modelNot checked");
 });
 
 test("what is being tried is on its way, in the sentence as in its row, and is not down beside that", async () => {
   await standing({ life360: "connecting" }, { parts: { positions: "unavailable" } });
   await open("overview");
   const row = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("Life360"))!;
-  expect([how(), needs(), row.querySelector(".st")!.textContent]).toEqual([["Nora answers people. Life360 is still connecting.", "soft"], [], "Connecting"]);
+  expect([how(), needs(), row.querySelector(".st")!.textContent, health()]).toEqual([["Nora answers people. Life360 is still connecting.", "soft"], [], "Not checked, connecting", expect.arrayContaining(["LocationNot checked"])]);
 });
 
 test("what is down is down in both, with what that means, and is one row", async () => {
   await standing({ life360: "not_working" }, { parts: { positions: ["unavailable", "not_answering"] } });
   await open("overview");
-  expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, card("Health").textContent!.includes("Location")]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["Life360 is down."], "She doesn't know where anybody is now. It doesn't answer, so whoever runs Nora has to look at it.", false]);
+  expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, health()[0]]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["Life360 is down."], "She doesn't know where anybody is now. It doesn't answer, so whoever runs Nora has to look at it.", "LocationDown"]);
 });
 
-test("an account that was signed out is said once, by the connection, and is down on the page of her parts", async () => {
+test("an account that was signed out needs somebody in the same words by the connection, among her parts and on the page of them", async () => {
   await standing({ whatsapp: "needs_you" }, { parts: { "platform.whatsapp": ["unavailable", "signed_out"] } });
   await open("overview");
-  expect([needs(), card("Health").textContent!.includes("WhatsApp")]).toEqual([["WhatsApp needs you."], false]);
+  const why = main().querySelector(".cp-needs .small")!.textContent!, way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("WhatsApp"))!;
+  expect([needs(), way.querySelector(".st")!.textContent, health()[0]]).toEqual([["WhatsApp needs you."], "Needs you", "WhatsAppNeeds you"]);
   await gone();
   await open("health");
-  expect(main().querySelector('[data-part="platform.whatsapp"]')!.textContent).toContain("Down");
+  const row = main().querySelector('[data-part="platform.whatsapp"]')!;
+  expect([main().querySelector("h2")!.textContent, row.querySelector(".how")!.textContent, row.querySelector(".says .small")!.textContent]).toEqual(["WhatsApp needs you.", expect.stringMatching(/^Needs you/), why]);
 });
 
-test("what nothing watches needs nobody, and its row says that it is set up and that nothing checks it", async () => {
+test("what nothing watches needs nobody, and its row says that nothing checks it", async () => {
   await standing({ tavily: "unwatched" });
   await open("overview");
   const row = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("Tavily"))!;
-  expect([how(), needs(), row.querySelector(".st")!.textContent]).toEqual([["Nora is well. Nothing needs you.", "ok"], [], "Set up, not checked"]);
+  expect([how(), needs(), row.querySelector(".st")!.textContent]).toEqual([["Nora is well. Nothing needs you.", "ok"], [], "Not checked"]);
 });
 
 test("a key of her model's provider that is turned away is why she can't answer, and is one row that leads to it", async () => {
   await standing({ "models.openrouter": "needs_you" }, { parts: { model: ["unavailable", "refused"] } });
   await open("overview");
   expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, main().querySelector(".cp-needs a")!.getAttribute("href")]).toEqual([
-    ["Nora can't answer anybody right now.", "bad"], ["openrouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/models.openrouter",
+    ["Nora can't answer anybody right now.", "bad"], ["OpenRouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.", "/panel/connections/openrouter",
   ]);
-  expect(card("Health").textContent).not.toContain("AI model");
+  expect(health()).toContain("Her AI modelNeeds you");
 });
 
 test("a model without a key, or whose key is paused, is one row that leads to where that is mended", async () => {
-  const rows = () => [...main().querySelectorAll(".cp-needs a")].map((a) => [a.querySelector("b")!.textContent, a.querySelector(".small")!.textContent, a.getAttribute("href")]), CANT = "Whatever she hears, she can't answer.", at = "/panel/connections/models.openrouter";
+  const rows = () => [...main().querySelectorAll(".cp-needs a")].map((a) => [a.querySelector("b")!.textContent, a.querySelector(".small")!.textContent, a.getAttribute("href")]), CANT = "Whatever she hears, she can't answer.", at = "/panel/connections/openrouter", stand = () => [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("OpenRouter"))!.querySelector(".st")!.textContent;
   const as = async (state: string) => {
     await standing({ whatsapp: "connected", "models.openrouter": state, "models.anthropic": "not_set_up" }, { parts: { model: "unavailable" } });
     await answering(({ connections, steps }) => ({
@@ -196,12 +199,12 @@ test("a model without a key, or whose key is paused, is one row that leads to wh
     await open("overview");
   };
   await as("not_set_up");
-  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter has no key.", CANT, at]]]);
-  expect(card("Health").textContent).not.toContain("AI model");
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["OpenRouter has no key.", CANT, at]]]);
+  expect([stand(), health()[0]]).toEqual(["Needs you", "Her AI modelNeeds you"]);
   await gone();
   await as("paused");
-  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
-  expect(card("Health").textContent).not.toContain("AI model");
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["OpenRouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
+  expect([stand(), health()[0]]).toEqual(["Needs you, paused", "Her AI modelNeeds you"]);
 });
 
 describe("while nobody has chosen a model", () => {
@@ -320,17 +323,30 @@ test("while the page tells the time again its charts stand as they were drawn", 
   expect(bars.filter((b) => !b.isConnected)).toEqual([]);
 });
 
-test("a part that can't be read says so for itself, and the others stand", async () => {
+/** Every notice of the page that something can't be read, without its button. */
+const notices = () => [...main().querySelectorAll(".note.bad, .unserved")].map((n) => (n.querySelector("span") ?? n).textContent), LOST = "Can't be read";
+
+test("what can't be read is said once above all that is made of it, and each of those says only that it is missing", async () => {
   await answering(() => ({ counts: () => { throw new TypeError("no line"); } }));
   await open("overview");
-  expect(figureOf("Messages answered").querySelector("[role=status]")!.textContent).toContain("How much she did");
+  expect(notices()).toEqual(["How much she did can't be read right now."]);
+  expect([main().querySelector(".cp-when + .note.bad") !== null, ["Messages answered", "Time to answer"].map((name) => figureOf(name).textContent), ["What she did", "When she is busy", "Groups"].map((name) => card(name).textContent!.endsWith(LOST))]).toEqual([true, [`Messages answered${LOST}`, `Time to answer${LOST}`], [true, true, true]]);
   expect([figureOf("Cost at list price").querySelector(".cp-figure"), card("Connections").querySelector(".cp-list"), card("Last changes").querySelector("li")].every(Boolean)).toBe(true);
 });
 
-test("a part that no route tells yet says so for itself", async () => {
+test("two reads that fail for one cause are one notice, and one try asks for both again", async () => {
+  const counts = vi.fn(() => { throw new TypeError("no line"); }), usage = vi.fn(() => { throw new TypeError("no line"); });
+  await answering(() => ({ counts, usage }));
+  await open("overview");
+  expect([notices(), main().textContent!.split(LOST).length - 1]).toEqual([["What she did and what it took can't be read right now."], 7]);
+  const before = [counts, usage].map((read) => read.mock.calls.length);
+  await press(button(main().querySelector(".cp-dash")!, "Try again"));
+  await sees(() => expect([counts, usage].map((read, i) => read.mock.calls.length > before[i]!)).toEqual([true, true]));
+});
+
+test("a part that no route tells yet says so once", async () => {
   await open("overview", { real: (url) => (/\/management\/(passes|pass-counts|usage)$/.test(url.pathname) ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null) });
-  expect(card("What she did").textContent).toContain("How much she did can't be shown here yet.");
-  expect(figureOf("Cost at list price").textContent).toContain("What it took can't be shown here yet.");
+  expect(notices()).toEqual(["What she did and what it took can't be shown here yet."]);
   expect(card("Connections").querySelectorAll(".cp-list li").length).toBeGreaterThan(2);
 });
 
@@ -348,10 +364,9 @@ test("a read that failed and is tried again keeps the page and what was chosen o
   expect(main().querySelector(".cp-figures")!.textContent).toMatch(/29 full days/);
 });
 
-test("Health beside the connections leaves out what they say already, and tells a fault that they don't know of", async () => {
+test("Health names each part that is not well, also one that her connections tell of beside it", async () => {
   await open("overview");
-  expect([...card("Health").querySelectorAll("li")].map((li) => li.textContent)).toEqual(["File storageSlow", "Her computerNot checked", "Hears and answersWorks", "Thinks and remembersWorks", "Lets people inWorks"]);
-  expect(card("Health").textContent).toMatch(/^HealthBeside her connections, \d of \d parts work/);
+  expect(health()).toEqual(["WhatsAppNeeds you", "File storageSlow", "Her computerNot checked", "Thinks and remembersWorks", "Lets people inWorks"]);
   const vital = await import("../api/sample/health"), read = vital.healthList();
   vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => ({ ...read, payload: { ...read.payload, items: read.payload!.items.map((x) => (x.id === "platform.signal" ? { ...x, state: "unavailable" } : x)) } }) }));
   vi.resetModules();

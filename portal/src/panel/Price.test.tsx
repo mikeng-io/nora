@@ -3,7 +3,7 @@ import { expect, test, vi } from "vitest";
 import type { Rates } from "../api/panel";
 import { answering, button, figureOf, gone, main, open, press, proven, sees, type } from "./inTest";
 
-const table = (name: string) => [...main().querySelectorAll(`table[aria-label="${name}"] tbody tr`)].map((r) => [...r.children].map((c) => c.textContent));
+const table = (name: string) => [...([...main().querySelectorAll("table")].find((t) => t.caption?.textContent === name)?.querySelectorAll("tbody tr") ?? [])].map((r) => [...r.children].map((c) => c.textContent));
 const named = (way: Element) => way.querySelector(":scope > span:last-child")!.firstChild!.textContent;
 const ways = () => [...main().querySelectorAll(".cp-way-of")];
 const radio = (name: string) => ways().find((way) => named(way) === name)!.querySelector("[role=radio]")!;
@@ -21,10 +21,9 @@ const costs = () => figureOf("Cost") ?? figureOf("Cost at list price");
 test("each model stands with what it costs, the one without a price first, and leads to its own page", async () => {
   await open("usage");
   await sees(() => expect(table("What each model costs")).toEqual([
-    ["looker-1", "", "", "", "Not priced"], ["hearer-2", "US$0.20", "US$0.20", "US$0.20", "List price"], ["talker-large", "US$1.10", "US$0.11", "US$4.40", "List price"], ["thinker-small", "US$0.30", "US$0.03", "US$1.20", "List price"],
+    ["looker-1", "Doesn't apply", "Doesn't apply", "Doesn't apply", "Not priced"], ["hearer-2", "US$0.20", "US$0.20", "US$0.20", "List price"], ["talker-large", "US$1.10", "US$0.11", "US$4.40", "List price"], ["thinker-small", "US$0.30", "US$0.03", "US$1.20", "List price"],
   ]));
-  expect(main().querySelector("a[href='/panel/usage/looker-1']")).not.toBeNull();
-  expect((await import("./Price")).addressOfPrice("maker/model")).toBe("/panel/usage/maker%2Fmodel");
+  expect(main().querySelector("a[href='/panel/prices/looker-1']")).not.toBeNull();
   // A small part of a cent is no nothing.
   expect((await import("./parts")).rate("0.0025", "USD")).toBe("US$0.0025");
 });
@@ -72,7 +71,7 @@ test("a price of its own is typed as it is written, counts for all that is on re
   expect([now.price, now.own.map((x) => x.since)]).toEqual([usd("0.25", "0.25", "1.5"), [null]]);
   await gone();
   await open("usage");
-  expect([before, costs().querySelector("h2")!.textContent, JSON.stringify(table("Usage")).includes("Not priced")]).toEqual(["Cost at list price", "Cost", false]);
+  expect([before, costs().querySelector("h2")!.textContent, table("By job").find((r) => r[0]!.startsWith("Looking"))!.at(-1)]).toEqual(["Cost at list price", "Cost", expect.stringMatching(/^US\$/)]);
 });
 
 test("back to the list price takes back all that was set, for past calls too, and only where there is one", async () => {
@@ -229,7 +228,7 @@ test("all that was set stands beside it with from when it counts, and what count
 test("a change of a price leads to its page by the name that it was set under", async () => {
   await setAtHost();
   await open("usage", { item: "talker-large-1209" });
-  expect(main().querySelector("h1")!.textContent).toBe("talker-large");
+  expect(main().querySelector("[data-sent]")?.getAttribute("data-sent")).toBe("/panel/prices/talker-large");
 });
 
 test("a change of a price says from what to what, and for which calls", async () => {
@@ -324,4 +323,39 @@ test("a later price is taken back also of a model that has no price now, and it 
   await save();
   await sees(() => expect([says(), chosen(), main().querySelector("aside li"), button(main(), "Take it back")]).toEqual([undefined, ["No price"], null, undefined]));
   expect(sent).toEqual([expect.objectContaining({ kind: "unset_price", subject: "looker-1", revision: "before" })]);
+});
+
+test("the address of a price is worked out from the model's name alone, and no two names share one", async () => {
+  const { priceName } = await import("./names");
+  for (const plain of ["talker-large", "claude-sonnet-4.5", "claude-sonnet-4-5", "llama_3"]) expect(priceName(plain)).toBe(plain);
+  const others = ["openrouter/deepseek/DeepSeek-V4.1-Flash", "maker/model:free", "maker/model-free", "Maker/model:free", "@cf/meta/llama_3", "模型", "机型", ".", ".."];
+  for (const name of others) expect(priceName(name)).toMatch(/^[a-z0-9._-]*~[0-9a-f]{8}$/);
+  expect(priceName("maker/Model-4.1:free")).toMatch(/^maker-model-4\.1-free~[0-9a-f]{8}$/);
+  // Also not by a plain name that reads like another one's address.
+  const all = [...others, "maker-model-free", priceName("maker/model-free").replace("~", "-")];
+  expect(new Set(all.map(priceName)).size).toBe(all.length);
+});
+
+/** The sample with more models beside its own, each a copy of one that has a list price. */
+const andAlso = (...more: [id: string, setAs: string][]) => answering(({ prices }) => ({ prices: () => { const all = prices(), one = all.items.find((x) => x.id === "talker-large")!; return { ...all, items: [...all.items, ...more.map(([id, set_as]) => ({ ...one, id, set_as, revision: `${id}/0` }))] }; } }));
+const heading = () => main().querySelector("h1")!.textContent;
+
+test("a page opens a model only at its own address, never the nearest one, and what is saved there goes to the name shown", async () => {
+  await andAlso(["maker/Talker.2", "maker/Talker.2"], ["maker-talker.2", "maker-talker.2"]);
+  const { priceName } = await import("./names");
+  await open("usage", { item: "maker-talker.2" });
+  expect(heading()).toBe("maker-talker.2");
+  for (const near of ["maker-talker-2", "maker-talker.2~00000000", "Maker-Talker.2"]) {
+    await gone();
+    await open("usage", { item: near });
+    expect([near, heading(), main().textContent!.includes("none has a price here")]).toEqual([near, "What each model costs", true]);
+  }
+  await gone();
+  await open("usage", { item: priceName("maker/Talker.2") });
+  expect(heading()).toBe("maker/Talker.2");
+  await proven();
+  const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
+  await press(radio("Nothing, for a flat plan"));
+  await save();
+  await sees(() => expect(post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: object }).body)).toEqual([expect.objectContaining({ kind: "set_price", subject: "maker/Talker.2" })]));
 });

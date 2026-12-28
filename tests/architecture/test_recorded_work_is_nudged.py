@@ -47,7 +47,7 @@ NO_NUDGE = {
     "memory/adapters/reviser.py:fill": "fills a claim's missing parts; nothing falls due",
     "memory/adapters/plan_places.py:keep": "says where a plan's place is; nothing falls due",
     "memory/adapters/wake_claims.py:_insert_claim": "takes the work",
-    "memory/adapters/wake_claims.py:settle": "the poller asks again once it has freed the unit",
+    "memory/adapters/wake_claims.py:_settle": "the poller asks again once it has freed the unit",
     "memory/adapters/wake_claims.py:recover": "the same look claims what it frees",
     "memory/adapters/act_store.py:queue_recovery":
         "recovery at the reflection loop's own pace: a write that keeps failing must not spin",
