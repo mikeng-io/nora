@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.73](https://github.com/mikeng-io/nora/compare/v8.0.72...v8.0.73) (2026-12-28)
+
+
+### Bug Fixes
+
+* **memory:** hide a message where the next release dropped the old index ([4c6f324](https://github.com/mikeng-io/nora/commit/4c6f324ad98257548ca95ced58ebaf89fcda75eb))
+* **memory:** no fault in the old index keeps a deleted message in sight ([d441427](https://github.com/mikeng-io/nora/commit/d441427d09b92896e7f75ea1ef9de64e9928ec0b))
+* **memory:** take a deleted message's words out of the old index until it goes ([e385f67](https://github.com/mikeng-io/nora/commit/e385f67f5e27f0519364b1277355de9751d10692))
+* **memory:** take a hidden message's old index lines with their edges ([0ba6da2](https://github.com/mikeng-io/nora/commit/0ba6da2f0f4c8a13b5b5f75ad4aed62646899fb8))
+
 ## [8.0.72](https://github.com/mikeng-io/nora/compare/v8.0.71...v8.0.72) (2026-12-28)
 
 
