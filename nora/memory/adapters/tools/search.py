@@ -85,6 +85,11 @@ class GraphReadTools:
             max(bounds.since, since) if since is not None else bounds.since
         )
         end = min(bounds.until, until) if until is not None else bounds.until
+        if search and not (anchors.query or anchors.exact_terms or sender):
+            # Words were all said by now, but a plan has a day ahead: as far ahead as back.
+            ahead = max(bounds.until, start) + (bounds.until - bounds.since)
+            end = min(until, ahead) if until is not None else (
+                bounds.until if start <= bounds.until else ahead)
         if start > end:
             return {"status": "nothing_found", "note": (
                 "That window is outside what this search reaches: "
@@ -380,7 +385,7 @@ def _read_payload(
     elif search and result.status == "partial":
         note = f"The graph read reached a bound in {window}. Exact coverage was not measured."
         if "rows" in result.limits:
-            note += " There is more than is listed: name a shorter time, a person or a kind."
+            note += " There may be more than is listed: name a shorter time, a person or a kind."
     elif search:
         note = f"Searched {window}. Exact coverage was not measured."
     elif result.status == "partial":

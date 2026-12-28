@@ -13,7 +13,7 @@ from nora.access import IdentityAccess
 from nora.agent.room import Room
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message
 from nora.domain.managed import AccessUnreadError
-from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, GRAPH_EXCHANGE, REGISTRY
 from nora.infra.sql.schema import PRESENCE_STAYS, ROLLUP_BUILD
 from nora.memory.adapters import query_engine_matches
 from nora.memory.domain.retrieval import RetrievalAnchors
@@ -154,6 +154,73 @@ async def test_rows_of_a_closed_room_take_no_place_in_a_list(scenario, monkeypat
         await scenario.claim(f"claim:{number}", origin_room=f"signal:{OTHER_ROOM}")
     listed = await specs(scenario)["graph_search"](**DAY)
     assert listed["keys"] == [["claim", "claim:here"]] and listed["status"] == "ok"
+
+
+@pytest.mark.parametrize("asked", ({}, {"kind": "claim"}))
+async def test_a_coming_day_lists_the_plan_that_is_for_it(scenario, asked):
+    await scenario.claim("claim:plan", valid_from=NOW + timedelta(days=20))
+    await scenario.claim("claim:told", asserted_at=NOW - timedelta(minutes=1))
+    search = specs(scenario)["graph_search"]
+    coming = (NOW + timedelta(days=20)).date().isoformat()
+    for window in ({"since": coming, "until": coming}, {"since": coming}):
+        assert (await search(**asked, **window))["keys"] == [["claim", "claim:plan"]]
+    before = (NOW + timedelta(days=10)).date().isoformat()
+    assert (await search(**asked, since=before, until=before))["status"] == "nothing_found"
+
+
+async def _from_both_rooms(scenario, key: str, **fields) -> None:
+    """A claim that rests on `ROOM` and on a room whose people are not here, so it is not told."""
+    # The index names the first of its rooms alone, so only the check knows of the other.
+    both = Lineage.of({ROW: (message(f"signal:{ROOM}"), message("signal:zz-elsewhere"))})
+    await scenario.claim(key, origin_room=f"signal:{ROOM}", lineage=both.to_json(), **fields)
+
+
+@pytest.mark.parametrize("asked", ({}, {"kind": "claim"}))
+async def test_what_may_not_be_told_neither_hides_a_row_nor_counts_as_more(scenario, asked):
+    await scenario.claim("claim:here", asserted_at=AT - timedelta(hours=1))
+    for number in range(90):
+        await _from_both_rooms(scenario, f"claim:{number}")
+    listed = await specs(scenario)["graph_search"](**asked, **DAY)
+    assert listed["keys"] == [["claim", "claim:here"]]
+    assert listed["status"] == "ok" and "more than is listed" not in listed["note"]
+
+
+async def test_a_list_goes_on_past_what_may_not_be_told_until_it_is_full(scenario):
+    for number in range(45):
+        await scenario.claim(f"claim:{number}", asserted_at=AT - timedelta(minutes=number))
+        await _from_both_rooms(scenario, f"claim:hidden-{number}")
+    listed = await specs(scenario)["graph_search"](**DAY)
+    assert listed["keys"] == [["claim", f"claim:{number}"] for number in range(40)]
+    assert listed["status"] == "partial" and "more than is listed" in listed["note"]
+
+
+@pytest.mark.parametrize("asked", ({}, {"kind": "claim"}))
+@pytest.mark.parametrize("ends", ({}, {"valid_to": AT}))
+async def test_a_plan_is_not_listed_between_its_telling_and_its_day(scenario, asked, ends):
+    await scenario.claim("claim:plan", asserted_at=BEFORE, valid_from=AT - timedelta(hours=1),
+                         **ends)
+    search = specs(scenario)["graph_search"]
+    for day in (DAY["since"], BEFORE.date().isoformat()):
+        assert (await search(**asked, since=day, until=day))["keys"] == [["claim", "claim:plan"]]
+    between = (AT - timedelta(days=4)).date().isoformat()
+    assert (await search(**asked, since=between, until=between))["status"] == "nothing_found"
+
+
+@pytest.mark.parametrize("asked", ({}, {"kind": "exchange"}))
+async def test_a_talk_is_listed_in_every_window_it_ran_through(scenario, asked):
+    await scenario.exchange("exchange:late", at=AT)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_EXCHANGE).values(
+            first_ts=int((AT - timedelta(minutes=70)).timestamp() * 1000)))
+    search = specs(scenario)["graph_search"]
+
+    async def between(first: int, last: int):
+        return await search(**asked, since=(AT - timedelta(minutes=first)).isoformat(),
+                            until=(AT - timedelta(minutes=last)).isoformat())
+
+    for first, last in ((90, 50), (60, 30), (30, -10)):
+        assert (await between(first, last))["keys"] == [["aggregate", "exchange:late"]]
+    assert (await between(120, 80))["status"] == "nothing_found"
 
 
 async def test_in_a_private_chat_whoever_is_in_a_room_it_reads_may_be_named(scenario):

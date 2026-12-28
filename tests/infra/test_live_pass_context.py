@@ -2,9 +2,11 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+import asyncio
 from datetime import timedelta
 
 from nora.memory import AnchorItem, CalledInput
+from nora.memory.adapters import pass_assembly
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers
 from tests.infra.test_pass_assembly import _assembler, _elements, _floor
 from tests.infra.test_retrieval_scope import (
@@ -51,10 +53,12 @@ async def test_a_last_day_that_does_not_fit_or_is_not_read_says_so_and_costs_onl
     lately, _ = await read()
     assert (lately.get("status"), lately.get("limit")) == ("partial", "rows")
 
-    async def slow(*_args, **_kwargs):
-        raise TimeoutError
+    async def endless(*_args, **_kwargs):
+        await asyncio.Event().wait()
 
-    monkeypatch.setattr(assembler._retrieval, "search", slow)
-    lately, profiles = await read()
+    # The pass itself waits for ever here, so only the block's own limit can end the read.
+    monkeypatch.setattr(assembler._retrieval, "search", endless)
+    monkeypatch.setattr(pass_assembly, "RETRIEVAL_TIMEOUT_SECONDS", 4)
+    lately, profiles = await asyncio.wait_for(read(), 30)
     assert (lately.get("status"), lately.get("cause")) == ("unavailable", "graph_read_timeout")
     assert profiles.get("status") != "unavailable"

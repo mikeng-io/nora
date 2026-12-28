@@ -178,3 +178,26 @@ async def test_words_inside_a_sentence_without_spaces_are_found(scenario, query)
     await scenario.claim("claim:other", content={"text": "今晚食乜嘢好"})
     found = await specs(scenario)["graph_search"](query=query)
     assert found["keys"] == [["claim", "claim:held"]]
+
+
+@pytest.mark.parametrize(("query", "held", "inside"), (
+    ("art", "likes art", "party number"), ("art", "likes art", "smart chart"),
+    ("ann", "met Ann, twice", "annual plan"),
+    ("party", "尋晚party好開心", "partying again"),
+))
+async def test_a_word_is_never_found_inside_another(scenario, query, held, inside):
+    await scenario.claim("claim:zz-held", content={"text": held})
+    for number in range(60):
+        await scenario.claim(f"claim:{number}", content={"text": f"{inside} {number}"})
+    assert (await specs(scenario)["graph_search"](query=query))["keys"][0] == [
+        "claim", "claim:zz-held"]
+
+
+async def test_the_nearest_rows_that_may_not_be_told_push_none_out(scenario):
+    both = Lineage.of({ROW: (message(f"signal:{ROOM}"), message("signal:zz-elsewhere"))})
+    for number in range(300):
+        await scenario.claim(f"claim:{number}", content={"text": QUERY},
+                             origin_room=f"signal:{ROOM}", lineage=both.to_json())
+    await scenario.claim("claim:told", content={"text": f"{QUERY} and more"})
+    found = await specs(scenario)["graph_search"](query=QUERY)
+    assert found["keys"] == [["claim", "claim:told"]]

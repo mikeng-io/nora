@@ -1,8 +1,11 @@
 """Candidate scans for literal coverage and ranked graph search."""
 
 import asyncio
-from collections import Counter
-from collections.abc import AsyncIterator
+import re
+from collections import Counter, defaultdict
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from itertools import islice
 from time import monotonic
 from typing import Any
 
@@ -52,6 +55,9 @@ _BATCH_SIZE = 64
 # A weak vector neighbour should never turn a literal zero into a claimed answer.
 _SEMANTIC_DISTANCE = 0.30
 _LEXICAL_SIMILARITY = 0.45
+#: Letters of the scripts that part their words, and those of the scripts that write them in a row.
+_PARTED = "0-9a-zµß-ʯͰ-ԯ"
+_IN_A_ROW = re.compile("[぀-ヿ㐀-䶿一-鿿豈-﫿฀-໿က-႟ក-៿\U00020000-\U000323af]")
 _INACTIVE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 
 
@@ -150,7 +156,7 @@ async def _admitted(
 
 async def _stream(
     read: SqlGraphRead, statement: sa.Select[Any] | sa.CompoundSelect[Any],
-) -> AsyncIterator[tuple[str, ...]]:
+) -> AsyncGenerator[tuple[str, ...]]:
     async with read._conn.stream_scalars(statement) as rows:
         async for batch in rows.partitions(min(_BATCH_SIZE, read._budget.rows)):
             yield tuple(batch)
@@ -249,36 +255,45 @@ async def time_matches(
     many rows were found, whether those are all, and whether one could not be read."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
-    found: list[GraphRow] = []
+    held: defaultdict[str, list[GraphRow]] = defaultdict(list)
     unavailable = False
     started = monotonic()
     # Leave a quarter of the session budget for loading the selected rows.
     scan = asyncio.timeout_at(read._deadline - read._budget.seconds / 4)
     try:
         async with scan:
-            keys, cut = (await read._conn.execute(_of_time(read, request))).one()
+            keys, sources, crowded = (await read._conn.execute(_of_time(read, request))).one()
+            place = {key: number for number, key in enumerate(keys or ())}
+            waiting = {source: iter([key for key, its in zip(keys, sources, strict=True)
+                                     if its == source]) for source in dict.fromkeys(sources or ())}
             size = min(_BATCH_SIZE, read._budget.rows)
-            for start in range(0, len(keys or ()), size):
-                page = tuple(keys[start:start + size])
-                rows, missing = await _admitted(read, page)
-                unavailable |= missing
-                by_id = {row.graph_id: row for row in rows}
-                found.extend(by_id[key] for key in page if key in by_id)
+            # A row that may not be read takes no place: its source gives the next one instead,
+            # until it fills the list by itself and one more says that there are others.
+            while page := [key for source, left in waiting.items()
+                           for key in islice(left, limit + 1 - len(held[source]))]:
+                for start in range(0, len(page), size):
+                    rows, missing = await _admitted(read, tuple(page[start:start + size]))
+                    unavailable |= missing
+                    for row in rows:
+                        held[row.source].append(row)
     except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
         cause = statement_failure("time_scan", exc, started, expired=scan.expired())
         raise RetrievalUnavailableError(cause) from exc
-    # Its sources take turns already, so a kind gives each of its turns to the next of them.
+    # The sources of a kind take turns, and then the kinds do.
+    order = {row.graph_id: (turn, place[row.graph_id]) for rows in held.values()
+             for turn, row in enumerate(sorted(rows, key=lambda row: place[row.graph_id]))}
+    found = sorted((row for rows in held.values() for row in rows),
+                   key=lambda row: order[row.graph_id])
     turns: Counter[str] = Counter()
-    order = {}
     for row in found:
-        order[row.graph_id] = turns[row.kind]
+        order[row.graph_id] = (turns[row.kind], order[row.graph_id][0])
         turns[row.kind] += 1
-    chosen = sorted(found, key=lambda row: order[row.graph_id])[:limit]
-    return tuple(chosen), len(found), not cut, unavailable
+    chosen = sorted(found, key=lambda row: order[row.graph_id][0])[:limit]
+    return tuple(chosen), len(found), not crowded, unavailable
 
 
 def _of_time(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
-    """One row: the window's newest keys of each source by turns, and whether there are more."""
+    """One row: the keys newest first, their sources, and whether one read scans too few."""
     s = GRAPH_SEARCH.c
     window, end = read._time.seed_window, read._time.seed_end
     scope = read._audience.scope if read._audience is not None else None
@@ -287,23 +302,20 @@ def _of_time(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     newest = _newest_lexical_scope(
         read.unit, read._time, scope, (s.graph_id,), limit=LEXICAL_SCOPE_ROWS + 1,
     ).cte("newest_of_time")
-    # A plan has a day of its own, and a stay may have begun before the window.
-    # ponytail: no index holds a claim's own days, so the unit's claims are read once (4 ms for
-    # 10,000); one is due when a unit holds some hundred thousand.
-    lasting = (_kind_statement(read, kind, request) for kind in ("claim", *sorted(EPISODE_SOURCES)))
+    # A plan has a day of its own; a stay or a talk may have begun before the window or outlast it.
+    # ponytail: no index holds these days, so the unit's claims and exchanges are read once (4 ms
+    # for 10,000 claims); one is due when a unit holds some hundred thousand.
+    lasting = (_kind_statement(read, kind, request)
+               for kind in ("claim", "graph_exchange", *sorted(EPISODE_SOURCES)))
     keys = sa.union(sa.select(newest.c.graph_id), *lasting)
-    at = sa.case((s.valid_from.between(window.since, end), s.valid_from),
-                 else_=sa.func.coalesce(s.occurred_at, s.asserted_at))
-    listed = _indexed(read, request, outside=True).where(s.graph_id.in_(keys)).add_columns(
-        at.label("at"), sa.func.row_number().over(
-            partition_by=s.table_name, order_by=(at.desc(), s.graph_id)).label("turn"),
-    ).subquery()
-    c, each = listed.c, read._budget.rows
-    crowded = sa.select(sa.func.count() > LEXICAL_SCOPE_ROWS).select_from(newest).scalar_subquery()
+    at = sa.case((s.valid_from.between(window.since, window.until), s.valid_from),
+                 else_=sa.func.least(sa.func.coalesce(s.occurred_at, s.asserted_at), end))
+    c = _indexed(read, request, outside=True).where(s.graph_id.in_(keys)).add_columns(
+        s.table_name, at.label("at")).subquery().c
     return sa.select(
-        sa.func.array_agg(aggregate_order_by(c.graph_id, c.turn, c.at.desc(), c.graph_id))
-        .filter(c.turn <= each),
-        sa.or_(crowded, sa.func.coalesce(sa.func.bool_or(c.turn > each), sa.false())),
+        sa.func.array_agg(aggregate_order_by(c.graph_id, c.at.desc(), c.graph_id)),
+        sa.func.array_agg(aggregate_order_by(c.table_name, c.at.desc(), c.graph_id)),
+        sa.select(sa.func.count() > LEXICAL_SCOPE_ROWS).select_from(newest).scalar_subquery(),
     )
 
 
@@ -318,20 +330,29 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
     elif "started_ts" in c:
         lower, upper = (sa.func.to_timestamp(c[key] / 1000.0)
                         for key in ("started_ts", "ended_ts"))
+    elif "first_ts" in c:
+        lower, upper = (sa.func.to_timestamp(c[key] / 1000.0) for key in ("first_ts", "last_ts"))
     else:
         lower, upper = event, event
     start = read._time.seed_window.since if read._time.seed_window else None
     end = read._time.seed_end
     ceiling = read._time.event_ceiling
     joined, held = place_at(table, ceiling) if kind == "presence_derived_places" else (table, {})
-    begins, ends = held.get("valid_from", c.valid_from), upper
-    if kind == "claim":
-        # A plan is found from when it was told until its own day.
-        begins, ends = sa.func.least(c.valid_from, event), sa.func.greatest(c.valid_from, event)
+    begins = sa.func.coalesce(held.get("valid_from", c.valid_from), lower)
+    ends: sa.ColumnElement[Any] = sa.func.coalesce(held.get("valid_to", c.valid_to), upper)
+    if kind == "graph_exchange":
+        begins, ends = lower, upper
+    within = sa.and_(begins <= end, ends >= start)
+    if kind == "claim" and not request.by_time:
+        # Without a time of its own, a search finds a plan from when it was told.
+        within = sa.and_(sa.func.least(c.valid_from, event) <= end, ends >= start)
+    elif kind == "claim":
+        # A time finds a plan told in it or for it, never one between its telling and its day.
+        ends = sa.func.coalesce(c.valid_to, c.valid_from, event)
+        ahead = read._time.seed_window.until if read._time.seed_window else None
+        within = sa.or_(event.between(start, end), sa.and_(begins <= ahead, ends >= start))
     statement = sa.select(key).where(
-        c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None),
-        sa.func.coalesce(begins, lower) <= end,
-        sa.func.coalesce(held.get("valid_to", c.valid_to), ends) >= start,
+        c.unit == read.unit, c.state.not_in(_INACTIVE), key.is_not(None), within,
     )
     if joined is not table:
         statement = statement.select_from(joined)
@@ -395,17 +416,12 @@ async def ranked_matches(
     else:
         rows_at = GRAPH_SEARCH if clock is None else clock.joined()
         text = s.text if clock is None else clock.text
-        # Text without spaces is one long word to `word_similarity`, so words standing inside it
-        # score near nothing: whatever holds them all is a full match.
-        held = sa.and_(*(sa.func.strpos(sa.func.lower(text), word) > 0
-                         for word in request.query.lower().split()))
-        similarity = sa.func.greatest(
-            sa.func.word_similarity(request.query, text), sa.case((held, 1.0), else_=0.0))
+        similarity = _nearness(request.query, text)
         named: sa.ColumnElement[Any] = sa.literal(0.0)
         if titles:
             rows_at = rows_at.outerjoin(CLAIM, sa.and_(
                 s.table_name == "claim", CLAIM.c.unit == s.unit, CLAIM.c.id == s.graph_id))
-            named = sa.func.word_similarity(request.query, called_text(ceiling))
+            named = _nearness(request.query, called_text(ceiling))
             similarity = sa.func.greatest(similarity, named)
         query = query.select_from(rows_at).where(similarity >= _LEXICAL_SIMILARITY).order_by(
             sa.case((s.table_name == "claim", 0), (s.table_name == "entity", 1),
@@ -413,12 +429,37 @@ async def ranked_matches(
             (named >= _LEXICAL_SIMILARITY).desc(), similarity.desc(), s.graph_id,
         )
     async with asyncio.timeout_at(read._deadline):
-        ids = tuple(await read._conn.scalars(query.limit(read._budget.candidates)))
-        rows: dict[str, GraphRow] = {}
-        for start in range(0, len(ids), read._budget.rows):
-            batch, _ = await _admitted(read, ids[start:start + read._budget.rows])
-            rows.update((row.graph_id, row) for row in batch)
-        return tuple(rows[key] for key in ids if key in rows)[:limit]
+        found: list[GraphRow] = []
+        places = min(limit, read._budget.candidates)
+        # A row that may not be read takes no place: the next nearest stands in for it.
+        async with aclosing(_stream(read, query.limit(LEXICAL_SCOPE_ROWS))) as pages:
+            async for keys in pages:
+                rows = {row.graph_id: row for row in (await _admitted(read, keys))[0]}
+                found.extend(rows[key] for key in keys if key in rows)
+                if len(found) >= places:
+                    break
+        return tuple(found[:places])
+
+
+def _nearness(query: str, text: sa.ColumnElement[str]) -> sa.ColumnElement[Any]:
+    """How near `text` is to the query: a full match where it holds each of its words."""
+    near = sa.func.word_similarity(query, text)
+    if not (words := _standing_in_a_row(query)):
+        return near
+    held = sa.and_(*(sa.func.lower(text).regexp_match(word) for word in words))
+    return sa.func.greatest(near, sa.case((held, 1.0), else_=0.0))
+
+
+def _standing_in_a_row(query: str) -> tuple[str, ...]:
+    """A pattern for each word that text without spaces between its words may hold."""
+    # Such text is one long word to `word_similarity`. A word of letters that are parted
+    # elsewhere is never found inside another one.
+    words = query.lower().split()
+    if len(words) != 1 and not _IN_A_ROW.search(query):
+        return ()
+    return tuple(
+        f"(?<![{_PARTED}])" * bool(re.match(f"[{_PARTED}]", word)) + re.escape(word)
+        + f"(?![{_PARTED}])" * bool(re.search(f"[{_PARTED}]$", word)) for word in words)
 
 
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:
