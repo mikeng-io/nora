@@ -94,6 +94,6 @@ class RunAgain:
     def disposition(self, ended: str) -> str:
         if self._unrecorded and ended in ("vetoed", "silent"):
             ended = "handler_error"  # nothing was refused: it could not be done now
-        if self._slow and ended in _FAILED:
+        if self._slow and not self.cut_off and ended in _FAILED:
             ended = TIMED_OUT
         return ACCESS_UNAVAILABLE if self.waits else UNANSWERED if self.owed else ended
