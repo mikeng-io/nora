@@ -8,7 +8,6 @@ import { begin, lookAt, type Begins } from "../api/change";
 import { SignedOut } from "../api/client";
 import { VALUE, type Connecting, type Connection as Way, type Lack } from "../api/panel";
 import { leaving } from "../gate/Provider";
-import { parts } from "../i18n";
 import { Code, LinkAgain } from "../manage/LinkAgain";
 import { makeKey, openCode } from "../manage/sealed";
 import { useOnlyHere } from "../shell/onlyHere";
@@ -19,9 +18,8 @@ import { Held } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { settle, useActHere } from "../you/keyboard";
 import { useChange } from "./change";
-import { useConnections } from "./connected";
-import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut } from "./Connections";
-import { answers } from "./how";
+import { answers, useConnections } from "./connected";
+import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut, yetOf } from "./Connections";
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { p } from "./words";
@@ -47,7 +45,7 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
       <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><h1>{nameOfWay(way)}</h1><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
       <div className="cp-one-way">
         <Connect way={way} all={all} {...asks} />
-        {(facts.some(([, is]) => is) || kind === "chat") && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && <p className="small soft">{p("ways.private")}</p>}</aside>}
+        {facts.some(([, is]) => is) && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && last && <p className="small soft">{p("ways.private")}</p>}</aside>}
       </div>
     </>
   );
@@ -57,7 +55,7 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
 type Asks = { everything: boolean; others?: boolean };
 /** Makes one, follows how that goes, and does whatever else can be done with it. */
 export function Connect({ way, all, everything, others = false }: { way: Way; all: Way[] } & Asks) {
-  const { offers, state, at_host: atHost, kind, lacks = [] } = way, name = nameOfWay(way);
+  const { offers, state, at_host: atHost, kind, lacks = [] } = way, name = nameOfWay(way), why = state !== "waiting" && whyOut(way);
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), /* The last one that ended here. The list may tell of it for a moment longer. */ [past, setPast] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== past) setSeen(way.trying);
@@ -70,7 +68,8 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
   return (
     <div ref={main} tabIndex={-1}>
       {said && <Ended how={said} way={way} />}
-      {needs(state) && state !== "waiting" && !trying && !said && <p className="note bad"><span>{whyOut(way)}</span></p>}
+      {why && !trying && !said && <p className="note bad"><span>{why}</span></p>}
+      {(state === "yet" || state === "unwatched") && !trying && <p className="note"><span>{p(state === "yet" ? yetOf(way) : "con.unwatched")}</span></p>}
       {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
       {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
@@ -83,7 +82,7 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
   );
 }
 
-const stops = (way: Way, all: Way[]) => (answers(way, all) ? p("con.stops.talking") : p(`con.stops.${way.kind}`, { name: nameOfWay(way) }));
+const stops = (way: Way) => (answers(way) ? p("con.stops.talking") : p(`con.stops.${way.kind}`, { name: nameOfWay(way) }));
 
 /** What can be done with one that is there. What ends something is asked once more, with what stops, what stays and what it takes to come back. */
 function Does({ way, all, onDo, onReplace }: { way: Way; all: Way[]; onDo: () => void; onReplace: (() => void) | undefined }) {
@@ -96,8 +95,8 @@ function Does({ way, all, onDo, onReplace }: { way: Way; all: Way[]; onDo: () =>
       {(onReplace || offers.some((o) => o === "resume" || o === "pause" || o === "disconnect")) && <ul className="cp-acts">
         {offers.includes("resume") && <Act name={p("con.do.resume")} note={p("con.do.resumeNote")}><Button disabled={busy} onClick={() => void to("resume_connection")}>{p("con.do.resumeGo")}</Button></Act>}
         {onReplace && <Act name={p(way.way === "scan" ? "con.do.relink" : way.way === "sign_in" ? "con.do.sign" : `con.do.replace.${told}`)} note={p("con.do.replaceNote")}><Button variant="outline" disabled={busy} onClick={onReplace}>{p(way.way === "scan" ? "con.do.relinkGo" : way.way === "sign_in" ? "con.do.signGo" : "con.do.replaceGo")}</Button></Act>}
-        {offers.includes("pause") && <Act name={p("con.do.pause")} note={p("con.do.pauseNote")}><Sure name={p("con.do.pauseGo")} busy={busy} title={p("con.sure.pause", { name })} go={p("con.do.pauseGo")} onSure={() => void to("pause_connection")} all={[[p("con.sure.stops"), sentences([stops(way, all), last && p("con.sure.last")])], [p("con.sure.stays"), p("con.sure.paused")]]} /></Act>}
-        {offers.includes("disconnect") && <Act name={p("con.do.end")} note={p("con.do.endNote")}><Sure bad name={p("con.do.endGo")} busy={busy} title={p("con.sure.end", { name })} go={p("con.do.endGo")} onSure={() => void to("disconnect")} all={[[p("con.sure.stops"), sentences([stops(way, all), last && p("con.sure.last")])], [p("con.sure.stays"), p(way.kind === "chat" ? "con.sure.keptChat" : "con.sure.kept")], [p("con.sure.back"), back]]} /></Act>}
+        {offers.includes("pause") && <Act name={p("con.do.pause")} note={p("con.do.pauseNote")}><Sure name={p("con.do.pauseGo")} busy={busy} title={p("con.sure.pause", { name })} go={p("con.do.pauseGo")} onSure={() => void to("pause_connection")} all={[[p("con.sure.stops"), sentences([stops(way), last && p("con.sure.last")])], [p("con.sure.stays"), p("con.sure.paused")]]} /></Act>}
+        {offers.includes("disconnect") && <Act name={p("con.do.end")} note={p("con.do.endNote")}><Sure bad name={p("con.do.endGo")} busy={busy} title={p("con.sure.end", { name })} go={p("con.do.endGo")} onSure={() => void to("disconnect")} all={[[p("con.sure.stops"), sentences([stops(way), last && p("con.sure.last")])], [p("con.sure.stays"), p(way.kind === "chat" ? "con.sure.keptChat" : "con.sure.kept")], [p("con.sure.back"), back]]} /></Act>}
       </ul>}
       {says}
     </>
@@ -129,7 +128,7 @@ function useBegin({ onBegun, onSaid }: Pick<Beginning, "onBegun" | "onSaid">) {
 const SOURCE: Partial<Record<string, string>> = { telegram: "https://t.me/BotFather", discord: "https://discord.com/developers/applications" };
 /** What the service asks for, pasted. What is typed stands in the field and nowhere else: it is in no state, no cache and no address, and it goes with the field. */
 function Give({ way, onLeave, ...on }: Beginning) {
-  const { id, asks, revision, credential, offers } = way, name = nameOfWay(way), told = asks[0] === "token" ? "token" : "key", uid = useId(), form = useRef<HTMLFormElement>(null);
+  const { id, asks, revision, offers } = way, name = nameOfWay(way), told = asks[0] === "token" ? "token" : "key", uid = useId(), form = useRef<HTMLFormElement>(null);
   const { go, busy, failure } = useBegin(on), [fault, setFault] = useState(false), [typed, setTyped] = useState(false), [shown, setShown] = useState(false), replaces = offers.includes("replace");
   useOnlyHere(typed);
   const fields = () => [...form.current!.querySelectorAll("input")];
@@ -145,7 +144,7 @@ function Give({ way, onLeave, ...on }: Beginning) {
   return (
     <form ref={form} className="cp-give" autoComplete="off" onSubmit={(e) => void give(e)} onKeyDown={(e) => { if (e.key === "Escape") onLeave?.(); }}>
       <h2>{p(replaces ? `con.do.replace.${told}` : "con.give", { name })}</h2>
-      {way.kind === "chat" || way.kind === "posts" ? <ol>{(["1", "2", "3"] as const).map((n) => <li key={n}>{p(id === "telegram" || id === "discord" ? `con.how.${id}.${n}` : `con.how.other.${n}`, { name })}{n === "1" && SOURCE[id] && <> <a href={SOURCE[id]} target="_blank" rel="noreferrer">{p(id === "telegram" ? "con.how.telegram.go" : "con.how.discord.go")}<ArrowUpRight className="i" aria-hidden="true" /></a></>}</li>)}</ol> : <p>{p("con.how.key", { name })}</p>}
+      {way.kind === "chat" || way.kind === "posts" ? <ol>{(["1", "2", "3"] as const).map((n) => <li key={n}>{p(id === "telegram" || id === "discord" ? `con.how.${id}.${n}` : `con.how.other.${n}`, { name })}{n === "1" && SOURCE[id] && <> <a href={SOURCE[id]} target="_blank" rel="noreferrer">{p(id === "telegram" ? "con.how.telegram.go" : "con.how.discord.go")}<ArrowUpRight className="i" aria-hidden="true" /></a></>}</li>)}</ol> : <p>{id === "models" ? p("con.how.anyKey") : p("con.how.key", { name })}</p>}
       {way.kind === "chat" && !way.bound && <p className="note"><span>{p("con.first")}</span></p>}
       {asks.map((ask) => (
         <div key={ask} className="cp-secret">
@@ -154,7 +153,7 @@ function Give({ way, onLeave, ...on }: Beginning) {
             <InputGroupInput id={`${uid}-${ask}`} name={ask} type={shown ? "text" : "password"} autoComplete="off" autoCapitalize="off" autoCorrect="off" spellCheck={false} data-1p-ignore data-lpignore="true" data-bwignore aria-invalid={fault || undefined} aria-describedby={`${uid}-note`} onInput={(e) => { setTyped(!!e.currentTarget.value); setFault(false); }} />
             <InputGroupAddon align="inline-end"><InputGroupButton size="icon-sm" aria-label={p(shown ? "con.hide" : "con.show")} aria-pressed={shown} onClick={() => setShown(!shown)}>{shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}</InputGroupButton></InputGroupAddon>
           </InputGroup>
-          <p id={`${uid}-note`} className="small soft">{parts([credential && givenAs(way), p("con.never")])}</p>
+          <p id={`${uid}-note`} className="small soft">{p("con.never")}</p>
         </div>
       ))}
       {fault && <p role="alert" className="small danger">{p(`con.fault.${told}`)}</p>}

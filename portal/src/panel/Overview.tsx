@@ -9,23 +9,22 @@ import { q } from "../api/queries";
 import { listed, parts, t } from "../i18n";
 import { useNow } from "../now";
 import { OneOf } from "../shell/OneOf";
-import { grouped, herState, type HealthPart, type PartState } from "../status/vitals";
-import { meaning, nameOf, saying } from "../status/words";
+import { atPresent, grouped, herState, yet, type HealthPart, type PartState } from "../status/vitals";
+import { meaning, nameOf, saying, sentences } from "../status/words";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { addressOfDeed, ChangeLine, Ended, whoOf } from "./Activity";
 import type { Row, Series } from "./charts";
-import { useConnections } from "./connected";
-import { addressOfWay, MarkOf, nameOfWay, whyOut } from "./Connections";
+import { answers, halted, useConnections } from "./connected";
+import { addressOfWay, atHost, MarkOf, nameOfWay, whyOut } from "./Connections";
 import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
-import { howSheIs, toldBy, type How as Said } from "./how";
+import { howSheIs, type How as Said } from "./how";
 import type { PageName } from "./names";
-import { addressOf, whoseChanges, type usePages, type useSetup } from "./pages";
-import { byNeed, counted, few, Head, Is, jobName, money, needs, Stands, tokensOf, took, well, type Mood } from "./parts";
+import { addressOf, onIt, whoseChanges, type usePages, type useSetup } from "./pages";
+import { byNeed, counted, few, Head, Is, jobName, money, Stands, tokensOf, took, well, type Mood } from "./parts";
 import { useSteady } from "./steady";
 import { together, useDays, type Used } from "./used";
-import { standing } from "./vitals";
 import { useView } from "./view";
 import { p, pn } from "./words";
 
@@ -48,7 +47,7 @@ export function Overview({ places, told, pages, steps }: { places: Place[]; told
       <div ref={room}>
         {waits ? <Shown read={{ data: undefined, error: null, dataUpdatedAt: 0 }} what={p("page.overview")} high={620}>{() => null}</Shown> : (
           <>
-            <How every={every?.length ?? 0} how={howSheIs({ her: unserved(health.error) ? "unserved" : herState(health, now), parts: health.data ? standing(health.data, ways.items, now) : null, ways: ways.data ? ways.items : null, theirs: telling, steps: every, old: [health.error, telling && ways.error, steps.error].some((e) => e && !unserved(e)) })} />
+            <How every={every?.length ?? 0} others={ways.others} toModel={toModel(ways.items, told.keys, onIt(places, "manage_settings"))} how={howSheIs({ her: unserved(health.error) ? "unserved" : herState(health, now), parts: health.data ? atPresent(health.data, now) : null, ways: ways.data ? ways.items : null, theirs: telling, steps: every, old: [health.error, telling && ways.error, steps.error].some((e) => e && !unserved(e)) })} />
             {!unserved(steps.error) && <ReadNotice error={steps.error} what={p("read.steps")} />}
             {!setup && !has("connections") && <ReadNotice error={told.error} what={t("read.setup")} />}
             <div className="cp-dash" data-wide={wide || undefined}>
@@ -78,16 +77,25 @@ function useWide(room: RefObject<HTMLElement | null>) {
 }
 
 const MARKS: Record<Said["mark"], [Mood, typeof Check]> = { ok: ["ok", Check], bad: ["bad", TriangleAlert], slow: ["soft", Timer], open: ["soft", CircleDashed], unknown: ["soft", CircleQuestionMark] };
+type ToModel = { at: string; to: string; name: string; says: string } | null;
+/** The way to a model for a Nora who has none, for whoever manages her keys. Who may not change her settings can give the key of a provider alone, and only where there is none. */
+function toModel(ways: Connection[], keys: boolean, sets: boolean): ToModel {
+  const ready = ways.some((c) => c.kind === "models" && c.credential);
+  if (!keys || (ready && !sets)) return null;
+  return sets ? { at: "/panel/set-up/model", to: p("overview.toSetUp"), name: p("overview.choose"), says: p(ready ? "overview.chooseReady" : "overview.chooseKey") } : { at: addressOf("connections"), to: p("overview.toConnections"), name: p("overview.giveKey"), says: p("overview.giveKeyNote") };
+}
 /** One sentence on how she is, and below it a row for each thing that needs somebody. */
-function How({ how: { mark, says, down, out, left }, every }: { how: Said; every: number }) {
-  const [mood, Mark] = MARKS[mark];
+function How({ how: { mark, says, none, down, out: ways, left: all }, every, others, toModel }: { how: Said; every: number; others: boolean; toModel: ToModel }) {
+  // The step for a model, and the key that its provider lacks, are one row already where that or the provider has one.
+  const [mood, Mark] = MARKS[mark], model = none && toModel, left = model || ways.some(answers) ? all.filter((s) => s.id !== "model") : all, out = model ? ways.filter((c) => c.kind !== "models" || c.state !== "no_key") : ways;
   return (
     <>
       {says && <p className="cp-how" data-mood={mood} role="status"><Mark className="i" aria-hidden="true" />{says}</p>}
-      {down.length + out.length + left.length > 0 && <ul className="cp-needs">
+      {(model || down.length + out.length + left.length > 0) && <ul className="cp-needs">
+        {model && <Need at={model.at} to={model.to} says={model.says}>{model.name}</Need>}
         {down.map((x) => <Need key={x.id} page="health" to={p("overview.toHealth")} says={meaning(x)}>{saying([x])[0]}</Need>)}
-        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={needs(c.state) ? whyOut(c) : undefined}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key"}`, { name: nameOfWay(c) })}</Need>)}
-        {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every - left.length, all: every })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
+        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={sentences([whyOut(c), !others && atHost(c)])}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key" | "paused"}`, { name: nameOfWay(c) })}</Need>)}
+        {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every - all.length, all: every })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
       </ul>}
     </>
   );
@@ -119,12 +127,12 @@ function Ways({ read }: { read: Ways }) {
 
 const MOODS: Record<PartState, [Mood, typeof Check]> = { ok: ["ok", Check], degraded: ["soft", Timer], unavailable: ["bad", X], unknown: ["soft", CircleQuestionMark] };
 const BAD: PartState[] = ["unavailable", "degraded", "unknown"];
-/** Each part that is not well by itself, and the rest by what they are for. What the connections say beside it is not said again, but where they know nothing of a fault. */
-function Health({ read, ways, now }: { read: { data?: Parameters<typeof standing>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
+/** Each part that is not well by itself, and the rest by what they are for. What the connections say beside it is not said again, but where they know nothing of a fault, and that she has no model is no word on a connection. */
+function Health({ read, ways, now }: { read: { data?: Parameters<typeof atPresent>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
   return (
     <Box size={6} title={p("page.health")} page="health"><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
-      const all = standing(read.data!, ways, now), parts = all.filter((x) => !ways.some((c) => c.state !== "not_set_up" && toldBy(x, c, ways) && (x.state === "ok" || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
-      const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={mark}>{part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
+      const all = atPresent(read.data!, now), parts = all.filter((x) => x.reason === "no_model" || !ways.some((c) => c.state !== "not_set_up" && c.health_part === x.id && (x.state === "ok" || yet(x) || !well(c.state) || halted(c)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
+      const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={part && yet(part) ? CircleDashed : mark}>{part && yet(part) ? t("status.is.yet") : part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
       return (
         <>
           <p className="small soft">{p(parts.length < all.length ? "dash.worksBeside" : "dash.works", { count: parts.length - bad.length, all: parts.length })}</p>
@@ -193,7 +201,7 @@ function Figures({ length }: Of) {
 function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
   const days = recorded(taken.data?.payload.items ?? []), some = full(days, length), whole = together(some);
   return (
-    <Figure title={p(whole.listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
+    <Figure title={p(together(some.length ? some : days).listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
       const one = together(days).cost, currency = one.length === 1 ? one[0]!.currency : null, tokens = tokensOf(whole);
       const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, was = compared(days, length, (d) => tokensOf(together(d))), lacks = (of: typeof whole) => of.unpriced + of.untold > 0;
       return (
@@ -261,7 +269,7 @@ const MOST = 6;
 export function WentTo({ items, by, most = MOST, said = false }: { items: UsageItem[]; by: "job" | "model"; most?: number; /** That what is missing stands on the page already. */ said?: boolean }) {
   const each = items.map((i) => ({ id: i.value!, name: by === "job" ? jobName(i.value!) : i.value!, value: i.input_tokens + i.output_tokens })).filter((x) => x.value).sort((a, b) => b.value - a.value);
   const cut = each.length > most ? most - 1 : most, rest = each.slice(cut).reduce((n, x) => n + x.value, 0), untold = items.reduce((n, i) => n + i.calls_without_tokens, 0);
-  return <><Shares say={few} of={[...each.slice(0, cut), ...(rest ? [{ id: "others", name: p("use.others"), value: rest }] : [])]} />{!said && untold > 0 && <p className="small soft">{pn("use.untold", untold)}</p>}</>;
+  return <><Shares say={few} long={by === "model"} of={[...each.slice(0, cut), ...(rest ? [{ id: "others", name: p("use.others"), value: rest }] : [])]} />{!said && untold > 0 && <p className="small soft">{pn("use.untold", untold)}</p>}</>;
 }
 
 function Groups({ length }: Of) {

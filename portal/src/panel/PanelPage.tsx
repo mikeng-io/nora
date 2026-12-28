@@ -18,7 +18,6 @@ import { ActivityPage } from "./Activity";
 import { DeedPage } from "./Deed";
 import { AddPage } from "./AddRoom";
 import { Behaviour } from "./Behaviour";
-import { useConnections } from "./connected";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
 import { Instance } from "./Instance";
@@ -32,7 +31,6 @@ import { PricePage } from "./Price";
 import { Reached } from "./Reached";
 import { UsagePage } from "./Usage";
 import { useView } from "./view";
-import { accounted } from "./vitals";
 import { p } from "./words";
 import "./panel.css";
 
@@ -54,7 +52,7 @@ function Page({ page, item }: Shown) {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" {...within} who={who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
-    health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
+    health: () => <Vitals title={p("page.health")} />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
   return <Area name={page} of={of}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
 }
@@ -63,12 +61,6 @@ function Page({ page, item }: Shown) {
 function Area({ name, of, children }: { name?: PageName; of: string; children: ReactNode }) {
   useOwnName(name && p(`page.${name}`));
   return <div className="in wide cp" data-page={name}><div className="cp-of"><Named name={of} /><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
-}
-
-/** How each part of her is, by her accounts as well, for whoever may see those. */
-function Health({ told, accounts }: { told: Parameters<typeof useConnections>[0]; accounts: boolean }) {
-  const { items } = useConnections(told, accounts);
-  return <Vitals title={p("page.health")} as={(read) => accounted(read, items)} />;
 }
 
 function Nobody() {

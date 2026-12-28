@@ -33,8 +33,11 @@ export function grouped(parts: HealthPart[]): [Group, HealthPart[]][] {
 /** Whether an answer is too old to say anything of now. */
 export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 /** What is so now, which an answer that grew old while the page was open does not say. */
-export const atPresent = ({ when, payload }: Schemas["health.list"], now: number): HealthPart[] =>
-  (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
+export function atPresent({ when, payload }: Schemas["health.list"], now: number): HealthPart[] {
+  return (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
+}
+/** Whether nothing is known of it only because she has asked nothing there since she started or was given another key, in a quiet house for hours. That is no fault. */
+export const yet = ({ reason }: Pick<HealthPart, "reason">) => reason === "not_asked";
 
 /** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
 export const silent = (error: unknown) => error instanceof Unavailable && !error.when && !(error instanceof Refused || error instanceof Unserved);
@@ -42,20 +45,21 @@ export const silent = (error: unknown) => error instanceof Unavailable && !error
 /** What decides whether she can answer people: her model and her work on messages, as far as each is there. */
 export const hers = (parts: HealthPart[]) => parts.filter((p) => p.id === "model" || p.id === "messages");
 
-/** How she is as a whole: whether she can answer people, that nobody can say, or that she gives no answer at all. */
-export type HerState = "awake" | "unavailable" | "unknown" | "silent";
+/** How she is as a whole: whether she can answer people, that she takes messages and has yet to answer the first since she started or was given another key, that nobody can say, or that she gives no answer at all. */
+export type HerState = "awake" | "fresh" | "unavailable" | "unknown" | "silent";
 /** Told from what decides that; null while it is being read. */
 export function herState({ data, error }: { data?: Schemas["health.list"] | undefined; error: unknown }, now: number): HerState | null {
   if (error) return silent(error) ? "silent" : "unknown";
   if (!data) return null;
   const parts = hers(atPresent(data, now));
   if (parts.some((p) => p.state === "unavailable")) return "unavailable";
-  return parts.length && parts.every((p) => p.state !== "unknown") ? "awake" : "unknown";
+  if (!parts.length || parts.some((p) => p.state === "unknown" && !yet(p))) return "unknown";
+  return parts.some(yet) ? "fresh" : "awake";
 }
 
-/** What is wrong, by how much it weighs: every state that some part is in, but the good one. */
+/** What is wrong, by how much it weighs: every state that some part is in, but the good one, and but what only has yet to show. */
 export const faults = (parts: HealthPart[]) =>
-  (["unavailable", "degraded", "unknown"] as const).map((state) => ({ state, parts: parts.filter((p) => p.state === state) })).filter((f) => f.parts.length);
+  (["unavailable", "degraded", "unknown"] as const).map((state) => ({ state, parts: parts.filter((p) => p.state === state && !yet(p)) })).filter((f) => f.parts.length);
 
 export type Past = Pick<Schemas["CoveredPagePayload_InterruptionItem_"], "items" | "covers">;
 /** A day that nobody measured has no state. */

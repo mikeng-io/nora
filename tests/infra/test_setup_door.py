@@ -14,7 +14,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door, public_routes
-from nora.app.setup_api import Setup
+from nora.app.installation_api import installation_item
+from nora.app.setup_api import Setup, _switches
 from nora.app.source_health import state_of
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config import PresenceConfig
@@ -138,6 +139,18 @@ async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wro
     assert {part["id"]: part["on"] for part in item["parts"]}["map"] is True
     for secret in SECRETS:
         assert secret not in json.dumps(found), secret
+
+
+@pytest.mark.parametrize(("media", "kept", "on"), [
+    (True, True, True), (True, False, False), (False, True, False)])
+def test_files_are_on_where_people_can_send_them(
+    example_config: Any, media: bool, kept: bool, on: bool,
+) -> None:
+    held = example_config.media
+    cfg = override_config(example_config, {"media": held.model_copy(update={
+        "enabled": media, "rustfs": held.rustfs.model_copy(update={"enabled": kept})})})
+    assert {part.id: part.on for part in _switches(cfg)}["files"] is on
+    assert (installation_item(cfg).uploads is not None) is on
 
 
 async def test_the_main_model_is_the_one_nora_started_with_and_not_the_doors(door: Door) -> None:

@@ -225,7 +225,7 @@ function Inside({ away }: { away: boolean }) {
         </div>
         <Clocks />
         {wide && !open && (
-          <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}>Nora<Wrote /></Button>
+          <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}><span>Nora</span><Wrote /></Button>
         )}
         <Undone />
         {me ? <Suspense><Outlet /><Opened /></Suspense> : <><Away /><Opened /></>}

@@ -5,8 +5,12 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from nora.agent import no_model
+from nora.app.given_keys import OutsideCustody
+from nora.app.known_services import answering_provider
 from nora.app.runtime import BackgroundTasks
 from nora.config_reload import POLL_SECONDS
+from nora.domain.connections import model_service
 from nora.domain.model_answers import ModelAnswers
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.resource_registry import SqlResourceRegistryStore
@@ -32,7 +36,7 @@ class TasksWiring:
 
 async def tasks(
     cfg: Any, channel_directory: Any, engine: Any, reload_files: Any,
-    owner: Any = None, loops: bool = True,
+    owner: Any = None, loops: bool = True, custody: OutsideCustody | None = None,
 )-> TasksWiring:
 
 
@@ -64,7 +68,16 @@ async def tasks(
     # is what bounds the table without a sweep loop of its own.
     await debounce.hydrate()
     return TasksWiring(background=background, debounce=debounce, llm_state=llm_state,
-                       model_answers=ModelAnswers())
+                       model_answers=_model_answers(cfg, custody))
+
+
+def _model_answers(cfg: Any, custody: OutsideCustody | None) -> ModelAnswers:
+    address, key, _ = cfg.endpoint("tag")
+    has_model = address != no_model.ADDRESS
+    if custody is None or isinstance(key, str):  # the host's file has it, until the next start
+        return ModelAnswers(has_model=has_model)
+    service = model_service(answering_provider(cfg))
+    return ModelAnswers(has_model=has_model, key=lambda: custody.keyring.version(service))
 
 
 async def _persist_discovered_rooms(

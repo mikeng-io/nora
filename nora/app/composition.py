@@ -445,7 +445,7 @@ async def _compose_dependencies(
     dreamer_instructions = _stores_instructions.dreamer_instructions
     _runtime_tasks = await tasks(
         cfg=cfg, channel_directory=channel_directory, engine=engine,
-        reload_files=reload_files, owner=owner, loops=loops,
+        reload_files=reload_files, owner=owner, loops=loops, custody=_stores_backend.custody,
     )
     background = _runtime_tasks.background
     debounce = _runtime_tasks.debounce
