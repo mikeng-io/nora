@@ -76,8 +76,9 @@ platform adapter   transport for a network: receives, sends, reports health.
 - **A removed unit can be erased.** Whoever runs Nora does it, at the host alone: every row that is
   the unit's goes with its earlier versions and the files nobody else has. A person, another unit's
   row and what the installation counts for itself stay. A row belongs to the unit that it says, else
-  to the one that had its place when it was written; what cannot be told apart stays, and is counted
-  and named. Every table says what of a unit it keeps, and what is otherwise append-only gives way to
+  to the one that had its room when it was written; what cannot be told apart stays, and is counted
+  and named. What is kept of a space says no unit, so a unit is not erased while another has, or ever
+  had, a room in one of its spaces. Every table says what of a unit it keeps, and what is otherwise append-only gives way to
   this alone, for the unit being erased.
 
 ## Added and discovered

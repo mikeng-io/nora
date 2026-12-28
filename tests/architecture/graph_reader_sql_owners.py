@@ -257,7 +257,7 @@ WRITE_SQL_OWNERS = {
     # Whoever runs Nora erases a unit at the host: the places and hashes of its rows, for their
     # deletion alone. Only counts are printed; nothing reaches a model.
     *(("nora.infra.sql.unit_places", name) for name in (
-        "_registry", "_spoken_in", "_private", "_stretches", "_doubled")),
+        "_registry", "_spoken_in", "_in_servers", "_private", "_stretches", "_doubled")),
     *(("nora.infra.sql.unit_erasure", name) for name in (
         "_scalar", "_text", "_hashes", "_lead_over", "_drop_made",
         "SqlUnitErasure._read", "SqlUnitErasure._versions", "SqlUnitErasure._work_off",

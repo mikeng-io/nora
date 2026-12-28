@@ -136,8 +136,8 @@ docker exec -it -e NORA_REDIS_ERASER_PASSWORD nora uv run --no-sync python -m no
 
 It tells per table how many rows and earlier versions there are, how many files are the unit's own and how many others
 have too, what stays, and why it would refuse: the primary unit, a unit with a room or server in it, one whose Discord
-server another unit has or had a room in, one that a settings file still names, or a login that may not do all of it. An installation with [a login for each process](configuration.md)
-gives this command the login that migrates, because no other one gets past the tables that refuse a deletion. Put its
+server another unit has or had a room in, one that a settings file still names, or a login that may not do all of it.
+An installation with [a login for each process](configuration.md) gives this command the login that migrates, because no other one gets past the tables that refuse a deletion. Put its
 address into the shell so that it is neither shown nor in the history, and add `-e DATABASE_URL`, without a value, to
 both commands:
 
@@ -178,7 +178,7 @@ What nobody can tell apart stays. The command counts it and names its tables, be
 erasing keeps those counts:
 
 - rows without a unit from between the last record of the one unit in the room and the first one of the other;
-- entries of the audit log that say themselves that their unit was not known;
+- in every erasing, entries of the audit log that say themselves that their unit was not known;
 - rows that say an id and no platform, where a room of another platform has the same id;
 - rows without a unit in the tables that refuse every deletion: what her computer did, and her acts, from before each of
   them had its unit;
