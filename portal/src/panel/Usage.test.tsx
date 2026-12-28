@@ -1,4 +1,4 @@
-import { expect, test, vi } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { answering, button, card, choose, figureOf, main, open, press, sees } from "./inTest";
 
 test("what was not told is no zero, and a sum with a model that has no price says that it is not whole", async () => {
@@ -28,7 +28,7 @@ test("each job that Nora counts has a word of its own", async () => {
 
 test("the numbers at a chart go up in even, round steps", async () => {
   const { steps } = await import("./charts");
-  expect([steps(71, false), steps(165, false), steps(2, false), steps(0.75, true), steps(0, false)]).toEqual([[0, 25, 50, 75], [0, 100, 200], [0, 1, 2], [0, 0.25, 0.5, 0.75], [0, 1]]);
+  expect([steps(71, false), steps(165, false), steps(2, false), steps(0.75, true), steps(0, false), steps(0, true)]).toEqual([[0, 25, 50, 75], [0, 100, 200], [0, 1, 2], [0, 0.25, 0.5, 0.75], [0, 1], [0]]);
 });
 
 test("each line of a chart of costs has a number of its own, however little it was", async () => {
@@ -36,6 +36,16 @@ test("each line of a chart of costs has a number of its own, however little it w
   expect([lines(0.0104), lines(0.0021), lines(0.6), lines(71), lines(3, "JPY")]).toEqual([
     ["US$0.000", "US$0.005", "US$0.010", "US$0.015"], ["US$0.000", "US$0.001", "US$0.002", "US$0.003"], ["US$0.00", "US$0.20", "US$0.40", "US$0.60"], ["US$0.00", "US$25.00", "US$50.00", "US$75.00"], ["JP¥0", "JP¥1", "JP¥2", "JP¥3"],
   ]);
+});
+
+test("a chart of days that cost nothing has one line, and it says so in full coins", async () => {
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: "0", list_price: false }] })) }; } }));
+  const own = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 600, 280);
+  onTestFinished(() => { Element.prototype.getBoundingClientRect = own; });
+  await open("usage", { until: ".cp-sheet" });
+  const drawn = () => card("Each day"), numbers = () => [...drawn().querySelectorAll(".recharts-yAxis-tick-labels text")].map((x) => x.textContent);
+  await sees(() => expect([numbers(), drawn().querySelectorAll(".recharts-cartesian-grid line").length]).toEqual([["US$0.00"], 1]));
 });
 
 test("what cost less than the smallest coin is not said to have cost nothing", async () => {
