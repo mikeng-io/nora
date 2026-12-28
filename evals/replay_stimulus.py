@@ -12,10 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from evals.case import Anchor, Replay
 from nora.domain.models import NormalizedMessage, Quote, parse_tags_everyone
-from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
 from nora.subject.circle import create_sql_engine
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.journey import Envelope, JourneyDriver
+from nora.subject.journey import Envelope, JourneyDriver, message_from_dict, message_to_dict
 from nora.subject.sandbox_restore import RestoreRevocations, acquire_replay_revocations
 
 

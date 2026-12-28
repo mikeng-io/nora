@@ -12,9 +12,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from nora.platform.bridge.rehydrate import message_from_dict
 from nora.subject.eval_evidence import EvidenceError, current
-from nora.subject.journey import DECLINED_AT_ADMISSION, Envelope, JourneyDriver
+from nora.subject.journey import DECLINED_AT_ADMISSION, Envelope, JourneyDriver, message_from_dict
 
 State = Literal["delivered", "silent", "declined_at_admission", "settled"]
 

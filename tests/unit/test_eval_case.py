@@ -377,7 +377,8 @@ def test_window_stimulus_parses_and_rejects_invalid_bounds(tmp_path):
         ({}, "exactly one of until_ms or duration"),
         ({"since_ms": 5000, "until_ms": 5000}, "until_ms must exceed"),
         ({"duration": "-5m"}, "must be positive"),
-        ({"duration": "5m", "keep_delivery": True}, "positive integer"),
+        ({"duration": "5m", "recorded_deliveries": [True]}, "positive integer"),
+        ({"duration": "5m", "recorded_deliveries": [7, 7]}, "different message ids"),
     ):
         broken = _case("generated.bad_window", 1, [])
         broken["stimuli"] = [{"id": "w", "window": bad}]
@@ -466,7 +467,6 @@ def test_readback_checks_the_last_reminder_after_the_requesters_callback():
     assert prefix.checkpoint and case.from_checkpoint == prefix.checkpoint
     assert case.anchor.before_ms == prefix.window.until_ms
     callback, = case.stimuli
-    assert callback.window.keep_delivery is None
     assert callback.window.until_ms > 1790478558113  # 7487 quotes 7486.
     readback, replacement = case.expect
     assert readback.at == replacement.at == callback.id
@@ -504,8 +504,8 @@ def test_checkpoint_fields_are_validated(tmp_path):
 
 def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_called_turn():
     cases = _repo_corpus("reflection").cases + _repo_corpus("engagement").cases
-    assert [(case.id, s.window.keep_delivery) for case in cases for s in case.stimuli
-            if s.window and s.window.keep_delivery] == [("reflection_expectation_refuted", 7719)]
+    refuted = next(c for c in cases if c.id == "reflection_expectation_refuted")
+    assert 7719 not in (refuted.stimuli[0].window.recorded_deliveries or ())
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
     assert carry.version == 8
     prefix, turn = carry.stimuli

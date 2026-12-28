@@ -30,7 +30,10 @@ from nora.infra.sql.schema import (
 )
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.queue import StreamProducer
-from nora.platform.bridge.rehydrate import message_to_dict
+
+# The evals read an envelope's message through this module.
+from nora.platform.bridge.rehydrate import message_from_dict as message_from_dict
+from nora.platform.bridge.rehydrate import message_to_dict as message_to_dict
 from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.wake_census import wake_wait_diagnostic
