@@ -230,17 +230,45 @@ const why = () => doing().querySelector(".note.bad, .note[role=alert], [role=ale
 
 test("she says where she can be written to and until when, and nothing goes out before a code is typed", async () => {
   await writes();
-  expect([...doing().querySelectorAll(".cp-reach li")].map((li) => [li.querySelector("b")!.textContent, li.querySelector("a")?.getAttribute("href")])).toContainEqual(["@nora_sample_bot", "https://t.me/nora_sample_bot"]);
+  expect([...doing().querySelectorAll(".cp-reach li b")].map((b) => b.textContent)).toContain("@nora_sample_bot");
   expect([doing().querySelector(".cp-say")!.textContent!.replace("Copy", ""), button(doing(), "Go on")!.disabled]).toEqual(["!!!link", true]);
 });
 
-test.each([["nonsense", "She knows no such code."], ["taken", "Nora knows this account as somebody's already."], ["shut", "This account was shut out of something here"]])("the code %s is refused with its reason, and another can be typed", async (code, reason) => {
+test.each([["nonsense", "She knows no such code."], ["taken", "Nora knows this account as somebody's already."], ["shut", "This account was shut out of something here"], ["twice", "This may be an account that Nora knows by its other address"]])("the code %s is refused with its reason, and another can be typed", async (code, reason) => {
   await writes();
   await brings(code);
   await sees(() => expect(why()).toContain(reason));
   expect(doing().querySelector<HTMLInputElement>(CODE)!.value).toBe(code);
   await type(doing().querySelector(CODE), "7k2m-9qxd");
   expect(why()).toBeUndefined();
+});
+
+test("where her account isn't known the platform is named, and where nothing can be waited for no code is asked for", async () => {
+  const sample = await import("../api/sample/begin");
+  let until: string | null = new Date(Date.now() + 600_000).toISOString();
+  vi.doMock("../api/sample/begin", () => ({ ...sample, awaitAccount: () => ({ until, reach: [{ platform: "signal", account: null }] }) }));
+  vi.resetModules();
+  await writes();
+  expect([...doing().querySelectorAll(".cp-reach li span")].map((x) => x.textContent)).toEqual(["Signal", ""]);
+  await gone();
+  until = null;
+  await open("set-up");
+  await press(button(doing(), "I'm about to write to her"));
+  await sees(() => expect(doing().textContent).toContain("The time for it is over."));
+  vi.doUnmock("../api/sample/begin");
+  expect(doing().querySelector(CODE)).toBeNull();
+});
+
+test.each([["account_held", "You have a chat account here already."], ["linking_not_set_up", "This Nora gives no codes yet."], ["not_allowed", "Only somebody who looks after something of Nora's can do this."]])("why nobody is waited for is said: %s", async (reason, says) => {
+  const sample = await import("../api/sample/begin");
+  vi.doMock("../api/sample/begin", () => ({ ...sample, awaitAccount: () => ({ reason }) }));
+  vi.resetModules();
+  await having({ own_account: "open" });
+  await proven();
+  await open("set-up");
+  vi.doUnmock("../api/sample/begin");
+  await press(button(doing(), "I'm about to write to her"));
+  await sees(() => expect(why()).toContain(says));
 });
 
 test("three wrong codes end it, and a new wait leads on", async () => {
@@ -267,16 +295,6 @@ test("once the time is over the code is asked for no more", async () => {
   await writes();
   await sees(() => expect(doing().textContent).toContain("The time for it is over."));
   expect([doing().querySelector(CODE), button(doing(), "I'm about to write to her")?.disabled]).toEqual([null, false]);
-});
-
-test("an address that she gives for herself and that no browser opens safely is there to read", async () => {
-  const sample = await import("../api/sample/begin");
-  vi.doMock("../api/sample/begin", () => ({ ...sample, awaitAccount: () => ({ until: new Date(Date.now() + 600_000).toISOString(), reach: [{ platform: "telegram", account: "@nora", url: "javascript:alert(1)" }] }) }));
-  vi.resetModules();
-  await writes();
-  vi.doUnmock("../api/sample/begin");
-  const row = doing().querySelector(".cp-reach li")!;
-  expect([row.querySelector("a"), row.textContent]).toEqual([null, expect.stringContaining("so it leads nowhere: javascript:alert(1)")]);
 });
 
 test("where she takes no words said in a room the step leads to adding it by its id", async () => {

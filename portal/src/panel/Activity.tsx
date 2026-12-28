@@ -7,7 +7,7 @@ import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import { Unserved } from "../api/client";
 import { isHere, type Place } from "../api/managed";
-import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type Value } from "../api/panel";
+import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type SetRates } from "../api/panel";
 import { listed, parts, t } from "../i18n";
 import { nowMs } from "../now";
 import { nameOf, platformName } from "../shell/people";
@@ -17,6 +17,7 @@ import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
 import { NotYet } from "./NotYet";
 import { declared, valued } from "./Setting";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
+import { inShort } from "./Price";
 import { useView } from "./view";
 import { p, pn, type Word } from "./words";
 
@@ -109,12 +110,14 @@ export function ChangeLine({ of: { change, subject, group, name: said, after }, 
   const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? (said ?? platformName(subject)) : (said ?? subject);
   return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
 }
+/** Of a price all of what was set is told, and of the rest a value. */
+export const isRates = (it: Changed["after"]): it is SetRates => typeof it === "object" && it !== null;
 /** From what to what, in the words of what was changed. */
 export function useFromTo({ change, subject, before, after }: Changed) {
   const one = useSetting(change === "setting" ? subject : null);
-  // Of a setting nothing stored means that the default holds. Of the rest it was not told.
-  if (before === after || (change !== "setting" && (before === null || after === null))) return null;
-  const say = (v: Value | null) => (v === null ? p("set.default") : valued(v, one ? declared(one) : { name: subject, about: "", choices: {}, unit: null }));
+  // Of a setting nothing stored means that the default holds, and of a price that none was set here. Of the rest it was not told.
+  if (before === after || (change !== "setting" && change !== "price" && (before === null || after === null))) return null;
+  const say = (v: Changed["after"]) => (isRates(v) ? inShort(v) : v === null ? p(change === "price" ? "price.notSet" : "set.default") : valued(v, one ? declared(one) : { name: subject, about: "", choices: {}, unit: null }));
   return p("did.fromTo", { from: say(before), to: say(after) });
 }
 

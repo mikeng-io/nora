@@ -34,12 +34,11 @@ export function putAside({ kind, subject }: PutAside) {
 const WAITS_MS = 10 * 60_000, TRIES = 3;
 let waiting: { until: number; left: number } | null = null;
 /** What she answers with in the sample; a few others stand for how it can go otherwise. */
-const CODES: Record<string, Claimed> = { "7K2M-9QXD": { account: { platform: "telegram", name: "Ines", digits: "4127" } }, "TAKEN": { reason: "account_taken" }, "SHUT": { reason: "account_restricted" } };
+const CODES: Record<string, Claimed> = { "7K2M-9QXD": { account: { platform: "telegram", name: "Ines", digits: "4127" } }, "TAKEN": { reason: "account_taken" }, "SHUT": { reason: "account_restricted" }, "TWICE": { reason: "account_unproven" } };
 export function awaitAccount(_: AwaitAccount): Awaited | { reason: string } {
-  if (sampleState.claimed) return { reason: "not_allowed" };
+  if (sampleState.claimed) return { reason: "account_held" };
   waiting = { until: nowMs() + WAITS_MS, left: TRIES };
-  const URLS: Record<string, string> = { telegram: "https://t.me/nora_sample_bot" };
-  return { until: new Date(waiting.until).toISOString(), reach: connections().items.filter((c) => c.kind === "chat" && c.state === "connected").map(({ id, account }) => ({ platform: id, account: account ?? "Nora", url: URLS[id] ?? null })) };
+  return { until: new Date(waiting.until).toISOString(), reach: connections().items.filter((c) => c.kind === "chat" && c.state === "connected").map(({ id, account }) => ({ platform: id, account })) };
 }
 export function claimAccount({ code, confirmed }: ClaimAccount): Claimed {
   if (!waiting || waiting.until < nowMs()) return { reason: "not_waiting" };

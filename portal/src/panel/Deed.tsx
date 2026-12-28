@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, BrainCircuit, Send, Wrench, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, AudioLines, BrainCircuit, CircleQuestionMark, FileText, Monitor, Music, Plug, Send, Share2, Users, Vote, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Unserved } from "../api/client";
 import type { Place } from "../api/managed";
@@ -9,8 +9,8 @@ import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
-import { calendarDay, dayHeading, hourMinute, onDay } from "../time";
-import { called, ChangeLine, Ended, useFromTo, whoOf } from "./Activity";
+import { calendarDay, clock, dayHeading, hourMinute, onDay } from "../time";
+import { called, ChangeLine, Ended, isRates, useFromTo, whoOf } from "./Activity";
 import { addressOfWay } from "./Connections";
 import type { PageName } from "./names";
 import { Cost, Facts, few, Head, Is, jobName, took } from "./parts";
@@ -63,6 +63,7 @@ function OnePass({ id }: { id: string }) {
             [p(spent?.listed ? "use.costListed" : "use.cost"), spent && <Cost of={spent} />],
             [p("did.tools"), of.tools.length ? listed(of.tools) : p("did.noTools")],
             [p("did.messages"), of.sent ? p(`did.sent.${of.sent}`) : p("deed.sentNothing")],
+            [p("deed.kept"), whole && (whole.kept.claims + whole.kept.intentions ? listed([whole.kept.claims && pn("deed.claims", whole.kept.claims), whole.kept.intentions && pn("deed.intentions", whole.kept.intentions)].filter((x) => x !== 0)) : p("deed.keptNothing"))],
           ]} />
         </aside>
       </div>
@@ -70,12 +71,14 @@ function OnePass({ id }: { id: string }) {
   );
 }
 
+const DID_BY: Record<PassWhole["acts"][number]["act"], LucideIcon> = { document: FileText, social: Share2, vote: Vote, music: Music, voice: AudioLines, computer: Monitor, helper: Users, outside_tool: Plug };
 /** Each thing that it did, one below the other, with how long after its beginning. */
-function InOrder({ of: { began_at, calls, uses, sendings } }: { of: PassWhole }) {
+function InOrder({ of: { began_at, calls, uses, acts, sendings } }: { of: PassWhole }) {
   const rows: { at: string; mark: LucideIcon; what: ReactNode; took?: string; ended?: ReactNode }[] = [
     ...calls.map((c) => ({ at: c.at, mark: BrainCircuit, what: <>{jobName(c.job)} <span className="soft">{c.served_model ?? c.model}</span></>, took: parts([took(c.seconds), c.input_tokens === null || c.output_tokens === null ? p("did.untold") : p("did.tokens", { input: few(c.input_tokens), output: few(c.output_tokens) })]), ended: c.outcome === "ok" ? <Is mood="ok">{p("did.outcome.done")}</Is> : <Is mood="bad">{p(`deed.call.${c.outcome}`)}</Is> })),
     ...uses.map((u) => ({ at: u.at, mark: Wrench, what: p("deed.used", { tool: u.tool }) })),
-    ...sendings.map((s) => ({ at: s.at, mark: Send, what: s.platform ? p("deed.wroteOn", { platform: platformName(s.platform) }) : p("deed.wrote"), ended: <Is mood={s.verdict === "arrived" ? "ok" : s.verdict === "uncertain" ? "soft" : "bad"}>{p(`did.sent.${s.verdict}`)}</Is> })),
+    ...acts.map((a) => ({ at: a.at, mark: DID_BY[a.act], what: p(`deed.act.${a.act}`), ended: <Is mood={a.state === "done" ? "ok" : a.state === "failed" ? "bad" : "soft"} {...(a.state === "uncertain" && { mark: CircleQuestionMark })}>{p(`did.outcome.${a.state === "uncertain" ? "unknown" : a.state}`)}</Is> })),
+    ...sendings.map((s) => ({ at: s.at, mark: Send, what: s.platform ? p("deed.wroteOn", { platform: platformName(s.platform) }) : p("deed.wroteElsewhere"), ended: <Is mood={s.verdict === "arrived" ? "ok" : s.verdict === "uncertain" ? "soft" : "bad"}>{p(`did.sent.${s.verdict}`)}</Is> })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (!rows.length) return <p className="soft">{p("deed.nothing")}</p>;
   return (
@@ -117,6 +120,7 @@ function OfChange({ of, to, known }: { of: Changed; to: string | null; known: un
       {why && <p className="note bad"><span>{why}</span></p>}
       <Facts all={[
         [p("deed.moved"), moved],
+        [p("deed.counts"), of.change === "price" && isRates(of.after) && (of.after.since ? p("price.since", { when: clock(of.after.since) }) : p("price.always"))],
         [p("deed.field"), of.field && (FIELD[of.field] ? p(FIELD[of.field]!) : of.field)],
         [p("did.group"), of.group && (of.group.name ?? t("room.unnamed"))],
       ]} />

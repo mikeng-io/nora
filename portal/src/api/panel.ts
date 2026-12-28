@@ -139,12 +139,12 @@ export type PutAside = Omit<Schemas["set_up_step_operations.put_aside_step"] | S
 
 /** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. */
 export type AwaitAccount = { kind: "await_account" };
-/** Until when she answers strangers, and where she can be written to: her account on each platform, and a link that opens it where there is one. */
-export type Awaited = { until: string; reach: { platform: string; account: string; url: string | null }[] };
-/** Brings the code. Without `confirmed` it changes nothing and is `rejected` as `account_unconfirmed` with whose account it came from; with it the account is theirs. */
+/** Until when she answers strangers, null once that is over, and where she can be written to: her account on each platform, where it is known. */
+export type Awaited = { until: string | null; reach: { platform: string; account: string | null }[] | null };
+/** Brings the code. Without `confirmed` it changes nothing, is not recorded and is `rejected` as `account_unconfirmed` with whose account it came from; with it the account is theirs. */
 export type ClaimAccount = { kind: "claim_account"; code: string; confirmed: boolean };
-/** `reason`: `no_such_code`, wrong, old or used; `not_waiting`, the time is over or too many were wrong; `account_taken`, it is somebody's, and joining it is a link; `account_restricted`; `account_unconfirmed`. */
-export type Claimed = { reason?: string | null; account?: { platform: string; name: string | null; digits: string | null } };
+/** `reason`: `no_such_code`, wrong, old or used; `not_waiting`, the time is over or too many were wrong; `account_taken`, it is somebody's, and joining it is a link; `account_restricted`; `account_held`, they have one already; `not_allowed`, they manage nothing; `linking_not_set_up`; `account_unproven`, it may be one that she knows by its other address; `account_unconfirmed`. */
+export type Claimed = { reason?: string | null; account?: { platform: string; name: string | null; digits: string | null } | null };
 
 /* ───── what she did and what it took ───── */
 
@@ -159,10 +159,14 @@ export type PassWhole = PassItem & {
   calls: { at: string; job: string; model: string; served_model: string | null; seconds: number; outcome: "ok" | "failed" | "timeout"; input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null }[];
   /** Each use of a tool, by its name and when. */
   uses: { at: string; tool: string }[];
-  /** Each thing it sent: when, by which platform, and whether it arrived. */
+  /** Each thing it did besides, `outside_tool` by a server that is not her own. */
+  acts: { at: string; act: "document" | "social" | "vote" | "music" | "voice" | "computer" | "helper" | "outside_tool"; state: "done" | "failed" | "uncertain" }[];
+  /** How much it wrote down that is still held, and nothing of what: what she took to be so, and what she means to do. */
+  kept: { claims: number; intentions: number };
+  /** Each thing it sent, and whether it arrived. `platform` is told only of what went to the room she was in. */
   sendings: { at: string; platform: string | null; verdict: "arrived" | "not_arrived" | "uncertain" }[];
-  /** What its calls cost, as `usage` tells it. */
-  costs: Cost[]; calls_without_price: number;
+  /** What its calls cost, as `usage` tells it. With any call of the two counts it is not whole. */
+  costs: Cost[]; calls_without_tokens: number; calls_without_price: number;
 };
 /** The same as the list of what she did has it. */
 export type Pass = { id: string; what: "pass"; at: string; kind: PassItem["kind"]; group: Group; outcome: Outcome; of: PassItem };
@@ -171,7 +175,9 @@ export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
 /** One change of how she is set up. Nora tells those of settings. PROPOSED: the rest of it, and an address for one, /{id}: a change of a connection, a price or a resource, or of who looks after her. The list and the one are the same. */
-export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "change"> & {
+export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "change" | "before" | "after"> & {
+  /** Of a price what was set, null where nothing was; of the rest a value. */
+  before: Value | SetRates | null; after: Value | SetRates | null;
   change: Schemas["ConfigurationChangeItem"]["change"] | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "price" | "manager_given" | "manager_taken" | "version";
 } & Partial<{
   group: Group | null; outcome: Outcome;
@@ -205,18 +211,22 @@ export type Price = {
   id: string;
   /** What holds now, or null where it has no price. */
   price: Rates | null;
-  /** Whether that is the maker's list price or was set here. */
-  source: "listed" | "set" | null;
+  /** Whether that is its maker's list price, and not one that was set here. Null where it has none. */
+  list_price: boolean | null;
   /** The maker's list price of this release, which holds again once what was set is taken back. */
   listed: Rates | null;
-  /** Who set it and since when it counts. Null where nothing is set. */
-  changed: { at: string; by: Person | null; valid_from: string | null } | null;
+  /** What was set here, the latest first. One can count from later than now, and `since` null is for every call on record. Who set it and when is null where nobody wrote it down. */
+  own: { price: Rates; since: string | null; set_at: string | null; set_by: Person | null }[];
+  /** The name that what is set stands under. Where it is another one, a model answered by two names, and a change of one is one of both. */
+  set_as: string;
   /** Another value for each change, which every operation names back. */
   revision: string;
 };
 export type Rates = { currency: string; input: string; cached: string; output: string };
-/** Sets one's own price of a model, zero for a flat plan. `valid_from` null is for every call that was recorded, and else from then on. */
-export type SetPrice = { kind: "set_price"; subject: string; price: Rates; valid_from: string | null; revision: string };
+/** As a change tells it, with from when it counts. */
+export type SetRates = Rates & { since: string | null };
+/** Sets one's own price of a model, zero for a flat plan. `from_now`: what is on record keeps its price, and what was set for later is taken back. `every_call`: it takes the place of all that was set. */
+export type SetPrice = { kind: "set_price"; subject: string; price: Rates; applies: "from_now" | "every_call"; revision: string };
 /** Takes back all that was set for it, for calls of the past as well, so that the list price holds. */
 export type UnsetPrice = { kind: "unset_price"; subject: string; revision: string };
 /** What some calls took. `untold` counts those of which the provider told no tokens, and `unpriced` those whose model has no price, so that neither is taken for nothing. */

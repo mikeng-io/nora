@@ -11,7 +11,6 @@ import { platformName } from "../shell/people";
 import { hourMinute } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange } from "./change";
-import { ToService } from "./parts";
 import { p, type Word } from "./words";
 import { en } from "./words/en";
 
@@ -20,7 +19,7 @@ const called = ({ platform, name, digits }: NonNullable<Claimed["account"]>) => 
 
 /** One's first chat account, which needs no sign-in at the platform: whoever holds the passkey says that they are about to write to her, and types what she answered in their own chat. The code stands in the field alone. */
 export function OwnAccount() {
-  const [waits, setWaits] = useState<Awaited | null>(null), [over, setOver] = useState(false), [code, setCode] = useState(""), [from, setFrom] = useState<NonNullable<Claimed["account"]> | null>(null), id = useId(), ends = useRef<HTMLDivElement>(null);
+  const [waits, setWaits] = useState<{ until: string; reach: NonNullable<Awaited["reach"]> } | null>(null), [over, setOver] = useState(false), [code, setCode] = useState(""), [from, setFrom] = useState<NonNullable<Claimed["account"]> | null>(null), id = useId(), ends = useRef<HTMLDivElement>(null);
   const { ask, busy, says, forget } = useChange(({ reason }) => (reason === "account_unconfirmed" ? null : `own.why.${reason}` in en ? p(`own.why.${reason}` as Word) : undefined));
   useOnlyHere(!!code);
   // She answers strangers for some minutes alone.
@@ -33,7 +32,9 @@ export function OwnAccount() {
   const begin = async () => {
     setOver(false);
     const came = await ask({ kind: "await_account" }), it = came?.payload as Partial<Awaited> | undefined;
-    if (came?.outcome === "complete" && it?.until && it.reach) setWaits({ until: it.until, reach: it.reach });
+    if (came?.outcome !== "complete") return;
+    if (it?.until) setWaits({ until: it.until, reach: it.reach ?? [] });
+    else setOver(true);
   };
   const claim = async (confirmed: boolean) => {
     const came = await ask({ kind: "claim_account", code: code.trim(), confirmed }), { reason, account } = (came?.payload ?? {}) as Claimed;
@@ -54,7 +55,7 @@ export function OwnAccount() {
     <div ref={ends} tabIndex={-1} className="cp-own">
       <ol className="cp-how-to">
         <li>{p("own.1", { until: hourMinute(Date.parse(waits.until)) })}
-          <ul className="cp-reach">{waits.reach.map(({ platform, account, url }) => <li key={platform}><Brand of={platform} /><span><b>{account}</b><span className="small soft">{parts([platformName(platform), platform === "discord" && p("own.discord")])}</span></span>{url && <ToService address={url}>{p("own.open")}</ToService>}</li>)}</ul>
+          <ul className="cp-reach">{waits.reach.map(({ platform, account }) => <li key={platform}><Brand of={platform} /><span><b>{account ?? platformName(platform)}</b><span className="small soft">{parts([account && platformName(platform), platform === "discord" && p("own.discord")])}</span></span></li>)}</ul>
         </li>
         <li>{p("own.2")}<div className="cp-say"><Words>!!!link</Words></div></li>
         <li>{p("own.3")}
@@ -66,7 +67,7 @@ export function OwnAccount() {
           ) : (
             <form onSubmit={bring}>
               <label htmlFor={id} className="sr">{p("own.code")}</label>
-              <Input id={id} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={32} placeholder={p("own.code")} value={code} onChange={(e) => { setCode(e.target.value); forget(); }} />
+              <Input id={id} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={64} placeholder={p("own.code")} value={code} onChange={(e) => { setCode(e.target.value); forget(); }} />
               <Button type="submit" disabled={busy || !code.trim()}>{p("own.bring")}</Button>
             </form>
           )}

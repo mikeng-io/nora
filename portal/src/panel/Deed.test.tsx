@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { gone, main, open, press, rows, sees } from "./inTest";
+import { answering, gone, main, open, press, rows, sees } from "./inTest";
 
 const steps = () => [...main().querySelectorAll(".cp-order > li")].map((li) => [...li.children].map((c) => c.textContent).filter(Boolean));
 const facts = () => Object.fromEntries([...main().querySelectorAll(".told > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
@@ -19,7 +19,18 @@ test("a pass leads to an address of its own, with each thing that it did in its 
   expect(head()).toEqual(["Answer", expect.stringMatching(/^Friends, .+, \d\d:\d\d$/), "Sent"]);
   expect(steps().map(([, what]) => what)).toEqual(["Answering people talker-large-1209", "Used Places", "Answering people talker-large-1209", "Sent a message on Telegram"]);
   expect([steps()[0]![0], steps()[0]!.slice(2), steps().at(-1)!.at(-1)]).toEqual(["at the start", [expect.stringMatching(/ sec, [\d.]+K in, 110 out$/), "Done"], "Sent"]);
-  expect(facts()).toEqual({ "Woken by": "A message to her", Took: "6.2 sec", Models: "talker-large answered by talker-large-1209 2 calls, 14.1K in, 220 out", "Cost at list price": expect.stringMatching(/^US\$0\.\d\d$/), Tools: "Places", "What she sent": "Sent" });
+  expect(facts()).toEqual({ "Woken by": "A message to her", Took: "6.2 sec", Models: "talker-large answered by talker-large-1209 2 calls, 14.1K in, 220 out", "Cost at list price": expect.stringMatching(/^US\$0\.\d\d$/), Tools: "Places", "What she sent": "Sent", "What she wrote down": "Nothing that is still held" });
+});
+
+test("what it did besides sending stands among the rest with how it ended, what went elsewhere names no place, and of what it wrote down only how much is told", async () => {
+  const { pass, passes } = await sample(), wrote = passes({}, null).items.find((x) => x.tools.includes("Documents"))!, thought = passes({ kind: "reflection" }, null).items[0]!;
+  await answering(() => ({ pass: (id: string) => { const of = pass(id); return of && { ...of, acts: [...of.acts, { at: of.acts[0]?.at ?? of.began_at, act: "outside_tool", state: "uncertain" }, { at: of.began_at, act: "helper", state: "failed" }] }; } }));
+  await open("activity", { item: `pass-${wrote.id}` });
+  const told = steps().map(([, what, ...rest]) => [what, rest.at(-1)]);
+  for (const one of [["Wrote in a document", "Done"], ["Used a tool of another service", "Not known"], ["Sent a helper to work", "Failed"], ["Sent a message on Telegram", "Sent"], ["Sent a message elsewhere", "Not sent"]]) expect(told).toContainEqual(one);
+  await gone();
+  await open("activity", { item: `pass-${thought.id}` });
+  expect(facts()["What she wrote down"]).toBe("6 things she took to be so, 1 thing she means to do");
 });
 
 test("its parts are what the whole says, and a call without an answer is told as that, with nothing counted that nobody told", async () => {

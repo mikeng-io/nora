@@ -5,9 +5,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
 import { RadioGroup, RadioGroupItem } from "@portal/ui/radio-group";
-import { known } from "../api/client";
 import { panel, type Price, type Rates } from "../api/panel";
-import { nowMs } from "../now";
 import { useOnlyHere } from "../shell/onlyHere";
 import { nameOf } from "../shell/people";
 import { Held } from "../threads/ReadNotice";
@@ -25,8 +23,12 @@ export const addressOfPrice = (model: string) => `/panel/usage/${encodeURICompon
 const PARTS = ["input", "cached", "output"] as const;
 const costs = (of: Rates) => PARTS.map((part) => rate(of[part], of.currency));
 const free = (of: Rates) => PARTS.every((part) => Number(of[part]) === 0);
+/** A price in one line. */
+export const inShort = (of: Rates) => (free(of) ? p("price.flat") : costs(of).join(" · "));
+/** Which kind of price holds now. */
+const kindOf = ({ list_price: listed, price }: Price): Which | null => (!price ? null : listed ? "listed" : free(price) ? "flat" : "own");
 /** Where a price comes from, by a word. */
-const Source = ({ of: { source, price } }: { of: Price }) => (source === null ? <Is mood="soft">{p("use.unpriced")}</Is> : <Is mood="ok">{p(source === "listed" ? "price.listed" : free(price!) ? "price.flat" : "price.own")}</Is>);
+const Source = ({ of }: { of: Price }) => (of.price ? <Is mood="ok">{p(`price.${kindOf(of)!}`)}</Is> : <Is mood="soft">{p("use.unpriced")}</Is>);
 
 /** What each model costs that was used, with what is not priced first: that is what a sum lacks. */
 export function Prices() {
@@ -35,7 +37,7 @@ export function Prices() {
     <Box size={12} title={p("price.title")} note={p("price.per")}>
       <Shown read={read} what={p("read.prices")} high={180} none={p("price.none")}>{({ items }) => (
         <Sheet label={p("price.title")} columns={columns} sorts={sorts} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id)).map((of) => ({
-          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />], is: { name: of.id, source: of.source, ...Object.fromEntries(PARTS.map((part) => [part, of.price && Number(of.price[part])])) },
+          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />], is: { name: of.id, source: kindOf(of), ...Object.fromEntries(PARTS.map((part) => [part, of.price && Number(of.price[part])])) },
         }))} />
       )}</Shown>
       <p className="cp-price small soft">{p("use.priceNote")}</p>
@@ -46,9 +48,9 @@ export function Prices() {
 const Back = () => <Link to={"/panel/usage" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.usage")}</Link>;
 /** One model's price at its own address: what holds, what its maker lists, and what is to hold instead. */
 export function PricePage({ model }: { model: string }) {
-  const read = useQuery(panel.prices), one = read.data?.payload?.items.find((x) => x.id === model);
+  const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => x.id === model) ?? items.find((x) => x.set_as === model);
   if (!one) return <><Back /><Head title={p("price.title")} /><Held read={read} what={p("read.prices")} many={3}>{() => <p className="soft">{p("price.unknown")}</p>}</Held></>;
-  const { listed, price, source, changed } = one;
+  const { listed, price, own, set_as: as } = one, now = kindOf(one), asOf = Date.parse(read.data!.when);
   return (
     <>
       <Back />
@@ -56,29 +58,33 @@ export function PricePage({ model }: { model: string }) {
       <div className="cp-one-way">
         <div>
           {(price ?? listed) && <Sheet label={p("price.now")} columns={[{ name: p("price.source") }, ...PARTS.map((part) => ({ name: p(`price.${part}`), number: true }))]} rows={[
-            ...(source === "set" ? [{ id: "set", cells: [p(free(price!) ? "price.flat" : "price.own"), ...costs(price!)] }] : []), ...(listed ? [{ id: "listed", cells: [p("price.listed"), ...costs(listed)] }] : []),
+            ...(now && now !== "listed" ? [{ id: "set", cells: [p(`price.${now}`), ...costs(price!)] }] : []), ...(listed ? [{ id: "listed", cells: [p("price.listed"), ...costs(listed)] }] : []),
           ]} />}
-          <Set key={one.id} of={one} />
+          {as !== one.id && <p className="soft">{p("price.setAs", { name: as })}</p>}
+          <Set key={one.id} of={one} later={own.some((x) => begins(x) > asOf)} />
         </div>
-        {changed && <aside><h2>{p("price.changed")}</h2><p className="soft">{changed.by ? p("set.by", { when: clock(changed.at), name: nameOf(changed.by) }) : p("set.at", { when: clock(changed.at) })}</p><p className="soft">{changed.valid_from ? p("price.since", { when: clock(changed.valid_from) }) : p("price.always")}</p></aside>}
+        {own.length > 0 && <aside><h2>{p("price.changed")}</h2><ul className="cp-set-here">{own.map((x) => <li key={x.since}><b>{inShort(x.price)}</b><span className="small soft">{x.since ? p(begins(x) > asOf ? "price.from" : "price.since", { when: clock(x.since) }) : p("price.always")}</span>{x.set_at && <span className="small soft">{x.set_by ? p("set.by", { when: clock(x.set_at), name: nameOf(x.set_by) }) : p("set.at", { when: clock(x.set_at) })}</span>}</li>)}</ul></aside>}
       </div>
     </>
   );
 }
 
+/** From when one counts: from ever, where it is for every call on record. */
+const begins = ({ since }: Price["own"][number]) => (since ? Date.parse(since) : -Infinity);
+
 const WAYS = ["listed", "flat", "own"] as const;
 type Which = (typeof WAYS)[number];
 type When = "now" | "all";
 type Meant = { which: Which | null; when: When; currency: string } & Record<(typeof PARTS)[number], string>;
-const NUMBER = /^\d{1,9}([.,]\d{1,9})?$/;
+const NUMBER = /^\d{1,9}([.,]\d{1,12})?$/;
 /** As it holds now, in the fields. */
-const heldBy = ({ source, price, listed, changed }: Price): Meant => ({
-  which: source === "listed" ? "listed" : source === "set" ? (free(price!) ? "flat" : "own") : null, when: changed && !changed.valid_from ? "all" : "now",
-  ...(source === "set" && !free(price!) ? price! : { currency: (price ?? listed)?.currency ?? "USD", input: "", cached: "", output: "" }),
+const heldBy = (of: Price): Meant => ({
+  which: kindOf(of), when: of.own.length === 1 && !of.own[0]!.since ? "all" : "now",
+  ...(kindOf(of) === "own" ? of.price! : { currency: (of.price ?? of.listed)?.currency ?? "USD", input: "", cached: "", output: "" }),
 });
 
 /** The list price, nothing at all, or a price of its own. Nothing is set before it was said what follows, and saved. */
-function Set({ of }: { of: Price }) {
+function Set({ of, later }: { of: Price; /** Whether one is set that counts only later. */ later: boolean }) {
   const [meant, setMeant] = useState<(Meant & { seen: string }) | null>(null), [saved, setSaved] = useState(false), [checked, setChecked] = useState(false), id = useId(), form = useRef<HTMLFormElement>(null);
   const held = heldBy(of), now = meant ?? held, { which, when, currency } = now;
   const { ask, busy, noted, says, forget } = useChange(({ reason }) => (reason === "stale_revision" ? null : undefined), true);
@@ -99,16 +105,12 @@ function Set({ of }: { of: Price }) {
   const amount = (part: (typeof PARTS)[number]) => (part === "cached" && !now.cached.trim() ? now.input : now[part]).trim().replace(",", ".");
   const wrong = { currency: !/^[A-Za-z]{3}$/.test(currency.trim()), input: !NUMBER.test(amount("input")), cached: !!now.cached.trim() && !NUMBER.test(amount("cached")), output: !NUMBER.test(amount("output")) }, faulty = which === "own" && Object.values(wrong).some(Boolean);
   const to: Rates = which === "flat" ? { currency: (of.listed ?? of.price)?.currency ?? "USD", input: "0", cached: "0", output: "0" } : { currency: currency.trim().toUpperCase(), input: amount("input"), cached: amount("cached"), output: amount("output") };
-  /** From when what was asked for counts: from the first time that just this was. Sent again after no answer it is the very same, or Nora would not know it for what she may have done. */
-  const first = useRef<{ what: string; from: string } | null>(null);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!meant || !which || busy) return;
     if (faulty) { setChecked(true); return document.getElementById(`${id}-${(["currency", ...PARTS] as const).find((k) => wrong[k])}`)?.focus(); }
-    const revision = of.revision, what = JSON.stringify([to, revision]);
-    if (first.current?.what !== what) first.current = { what, from: new Date(nowMs()).toISOString() };
-    const came = await ask(which === "listed" ? { kind: "unset_price", subject: of.id, revision } : { kind: "set_price", subject: of.id, price: to, valid_from: when === "all" ? null : first.current.from, revision });
-    if (came && known(came)) first.current = null;
+    const { revision } = of;
+    const came = await ask(which === "listed" ? { kind: "unset_price", subject: of.id, revision } : { kind: "set_price", subject: of.id, price: to, applies: when === "all" ? "every_call" : "from_now", revision });
     if (came?.outcome === "complete") { setChecked(false); setMeant(null); setSaved(true); }
   };
   const field = (part: "currency" | (typeof PARTS)[number], name: string, more: object) => (
@@ -122,16 +124,16 @@ function Set({ of }: { of: Price }) {
       ]} />
       {which === "own" && <div className="cp-rates">
         {field("currency", p("price.currency"), { maxLength: 3, autoCapitalize: "characters", spellCheck: false })}
-        {field("input", p("price.input"), { inputMode: "decimal", maxLength: 19 })}
-        {field("cached", p("price.cached"), { inputMode: "decimal", maxLength: 19, placeholder: p("price.asInput") })}
-        {field("output", p("price.output"), { inputMode: "decimal", maxLength: 19 })}
+        {field("input", p("price.input"), { inputMode: "decimal", maxLength: 22 })}
+        {field("cached", p("price.cached"), { inputMode: "decimal", maxLength: 22, placeholder: p("price.asInput") })}
+        {field("output", p("price.output"), { inputMode: "decimal", maxLength: 22 })}
       </div>}
       {which !== null && which !== "listed" && <><h3 id={`${id}-when`}>{p("price.when")}</h3><Ways labelled={`${id}-when`} held={busy} value={when} onChoose={(to) => put({ when: to })} all={[["now", p("price.fromNow"), p("price.fromNowNote")], ["all", p("price.forAll"), p("price.forAllNote")]]} /></>}
       {meant && (
         <div className="cp-ask swap">
           <p role="status">
-            {meanwhile && <b>{p(of.source === "set" ? "price.meanwhile" : "price.meanwhileBack", { now: of.price ? costs(of.price).join(" · ") : "" })} </b>}
-            {which === "listed" ? p("price.willList") : which === "flat" ? p(when === "all" ? "price.willFlatAll" : "price.willFlat") : faulty ? p("price.fill") : p(when === "all" ? "price.willOwnAll" : "price.willOwn", { input: rate(to.input, to.currency), cached: rate(to.cached, to.currency), output: rate(to.output, to.currency) })}
+            {meanwhile && <b>{p(of.list_price === false ? "price.meanwhile" : "price.meanwhileBack", { now: of.price ? inShort(of.price) : "" })} </b>}
+            {which === "listed" ? p("price.willList") : which === "flat" ? p(when === "all" ? "price.willFlatAll" : "price.willFlat") : faulty ? p("price.fill") : p(when === "all" ? "price.willOwnAll" : "price.willOwn", { input: rate(to.input, to.currency), cached: rate(to.cached, to.currency), output: rate(to.output, to.currency) })}{later && when === "now" && which !== "listed" && !faulty && <> {p("price.takesLater")}</>}
           </p>
           {says}
           {!noted && <div><Button type="submit" size="sm" disabled={busy}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button><Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button></div>}

@@ -64,8 +64,9 @@ export function pass(id: string): PassWhole | null {
   const costs = calls.map((c) => { const rate = rateOn(c.model, day); return rate && c.input_tokens !== null ? ((c.input_tokens - c.cached_tokens!) * Number(rate.price.input) + c.cached_tokens! * Number(rate.price.cached) + c.output_tokens! * Number(rate.price.output)) / 1_000_000 : null; }), known = costs.filter((c) => c !== null), rate = calls[0] && rateOn(calls[0].model, day);
   const sent = of.sent === null ? [] : of.sent === "partly" ? ["arrived", "not_arrived"] as const : [of.sent];
   return {
-    ...of, calls, uses: of.tools.map((tool, i) => ({ at: at((i + 0.85) / all), tool })), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: "telegram", verdict })),
-    costs: rate && known.length ? [{ currency: rate.price.currency, amount: String(known.reduce((a, b) => a + b, 0)), list_price: rate.listed }] : [], calls_without_price: calls.filter((c) => !rateOn(c.model, day)).length,
+    ...of, calls, uses: of.tools.map((tool, i) => ({ at: at((i + 0.85) / all), tool })), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: i ? null : "telegram", verdict })),
+    acts: of.tools.includes("Documents") ? [{ at: at(0.9), act: "document", state: "done" }] : [], kept: of.kind === "reflection" ? { claims: 6, intentions: 1 } : { claims: 0, intentions: 0 },
+    costs: rate && known.length ? [{ currency: rate.price.currency, amount: String(known.reduce((a, b) => a + b, 0)), list_price: rate.listed }] : [], calls_without_price: calls.filter((c) => !rateOn(c.model, day)).length, calls_without_tokens: calls.filter((c) => c.input_tokens === null).length,
   };
 }
 export const change = (id: string) => changesMade().find((c) => c.id === id) ?? null;

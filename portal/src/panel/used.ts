@@ -14,8 +14,8 @@ export function spent(items: UsageItem[]): Spent {
   };
 }
 /** What one pass took, as its own calls tell it. */
-export function spentOn({ calls, costs, calls_without_price }: PassWhole): Spent {
-  const of = (what: "input_tokens" | "cached_tokens" | "output_tokens") => calls.map((c) => c[what]).reduce(plus, null), untold = calls.filter((c) => c.input_tokens === null).length;
+export function spentOn({ calls, costs, calls_without_price, calls_without_tokens: untold }: PassWhole): Spent {
+  const of = (what: "input_tokens" | "cached_tokens" | "output_tokens") => calls.map((c) => c[what]).reduce(plus, null);
   return { calls: calls.length, failed: calls.filter((c) => c.outcome !== "ok").length, untold, unpriced: calls_without_price, input: of("input_tokens"), cached: of("cached_tokens"), output: of("output_tokens"), cost: costs.map(({ currency, amount }) => ({ currency, amount: Number(amount) })), listed: costs.every((c) => c.list_price) };
 }
 const monthOf = (day: number) => dateOfDay(day).slice(0, 7);
