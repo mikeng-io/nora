@@ -280,6 +280,9 @@ class DiscordAdapter(DegradeLatch):
         """Return None with no live connection attempt; a tool must read that as unavailable."""
         return self._current_client
 
+    def current_listener(self) -> DiscordListener | None:
+        return self._listener
+
     def live_client(self) -> discord.Client | None:
         """The client only while its gateway answers, for a read of what is so now."""
         client: discord.Client | None = live_client(self._current_client, self._listener)

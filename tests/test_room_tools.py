@@ -79,10 +79,11 @@ def _build(
     tagger_card_injected=False,
     platform="signal",
     group_id=GROUP,
+    outside=frozenset(),
 ):
     source = (
         FakeRosterSource(fail=True) if roster_fails
-        else FakeRosterSource(groups={group_id: tuple(members)})
+        else FakeRosterSource(groups={group_id: tuple(members)}, outside=outside)
     )
     metrics = metrics or Metrics()
     room = Room(
@@ -197,42 +198,27 @@ async def test_member_list_is_counted_when_it_succeeds_too(persons):
     assert metrics.get("nora_room_lookups_total", tool="member_list", status="ok") == 1
 
 
-async def test_member_list_labels_a_conversation_roster_as_the_conversation(persons):
-    """Signal's roster IS the conversation's own member list, so `scope` says
-    exactly that — the Discord caveat must not become a hedge applied to
-    every platform."""
-    result = await _call(_build(persons=persons)["member_list"])
-    assert result["scope"] == "this conversation"
-
-
-async def test_member_list_on_discord_labels_the_guild_scope_not_the_channel(persons):
-    """`DiscordRoster` reads `GET /guilds/{id}/members` — the whole server's
-    member list, which can exceed this channel's audience (Discord exposes no
-    per-channel member read). The `ok` result names that actual scope rather
-    than letting «in this conversation» claim a precision the source does not
-    have; the names still list, since over-reporting is the safe direction."""
-    cid = "channel-one"
-    tools = _build(persons=persons, platform="discord", group_id=cid,
-                   members=(frozenset({"d1-user"}),
-                            frozenset({"unmapped-actor"})))
+@pytest.mark.parametrize(("outside", "named", "unnamed"), [
+    ((), ["Miles Novak"], 1), (("unmapped-actor",), ["Miles Novak"], 0), (("d1-user",), [], 1),
+])
+async def test_member_list_on_discord_tells_who_is_in_the_channel_and_no_other_of_the_server(
+    persons, outside, named, unnamed,
+):
+    tools = _build(persons=persons, platform="discord", group_id="channel-one",
+                   members=(frozenset({"d1-user"}), frozenset({"unmapped-actor"})),
+                   outside=frozenset(outside))
     result = await _call(tools["member_list"])
     assert result["status"] == "ok"
-    # The mapped member resolves by name; the unmapped one is a COUNT, and
-    # neither result nor scope ever carries the source id itself (R-18).
-    assert result["members"] == ["Miles Novak"]
-    assert result["members_i_have_no_name_for"] == 1
-    assert "server" in result["scope"]
+    assert (result["members"], result["members_i_have_no_name_for"]) == (named, unnamed)
     assert "unmapped-actor" not in json.dumps(result)
 
 
 async def test_member_list_on_discord_reports_unavailable_not_an_empty_server(persons):
-    """A roster failure is `unavailable`, never an empty guild — and the scope
-    label rides along on `ok` only, so a failed read asserts nothing."""
     result = await _call(_build(
         persons=persons, platform="discord", group_id="channel-one",
         roster_fails=True)["member_list"])
     assert result["status"] == "unavailable"
-    assert "members" not in result and "scope" not in result
+    assert "members" not in result
 
 
 # ---- member_search -----------------------------------------------------------
