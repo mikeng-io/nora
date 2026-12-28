@@ -70,6 +70,49 @@ test("that a card can't be read is said on its line, for nobody would unfold it 
   await sees(() => expect(fold("Connections").querySelector("h2")!.textContent).toBe("ConnectionsCan't be read"));
 });
 
+test("what can't be read of what she did is said on each line that would tell it, and of what is read only unfolded once that was tried", async () => {
+  await answering(({ usage }) => ({ counts: () => { throw new Error("no line"); }, usage: (...of: Parameters<typeof usage>) => { if (of[1] === "job") throw new Error("no line"); return usage(...of); } }));
+  await open("overview", { ...phone, until: ".cp-fold" });
+  const says = (name: string) => fold(name).querySelector("h2 .small")?.textContent;
+  await sees(() => expect(["What she did", "When she is busy", "Groups"].map(says)).toEqual(Array(3).fill("Can't be read")));
+  expect(says("What it went to")).toBeUndefined();
+  await press(fold("What it went to").querySelector("h2 button"));
+  await sees(() => expect(says("What it went to")).toBe("Can't be read"));
+  await press(fold("What it went to").querySelector("h2 button"));
+  expect(says("What it went to")).toBe("Can't be read");
+});
+
+test("a line that can't be read anew says from when it is what it still says", async () => {
+  let dead = false;
+  const vital = await import("../api/sample/health");
+  vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => { if (dead) throw new Error("no line"); return vital.healthList(); } }));
+  await answering(({ counts, connections }) => ({ counts: (...of: Parameters<typeof counts>) => { if (dead) throw new Error("no line"); return counts(...of); }, connections: () => { if (dead) throw new Error("no line"); return connections(); } }));
+  const { client } = await open("overview", { ...phone, until: ".cp-fold" }), says = (name: string) => fold(name).querySelector("h2 .small")!.textContent;
+  expect([says("Connections"), says("Groups")]).toEqual(["1 needs a look", "2"]);
+  dead = true;
+  await act(async () => { await client.invalidateQueries(); });
+  await sees(() => expect([says("Connections"), says("Groups"), says("What she did")]).toEqual([expect.stringMatching(/^1 needs a lookas of .*\d\d:\d\d$/), expect.stringMatching(/^2as of .*\d\d:\d\d$/), expect.stringMatching(/^\d+ failedas of .*\d\d:\d\d$/)]));
+  // How she is now is another matter: nothing of before is said of it.
+  expect(says("Health")).toBe("Can't be read");
+});
+
+test("a number that isn't all of it says so where it stands, and why where it opens", async () => {
+  const wrong = () => [...main().querySelectorAll(".cp-tile")].map((t) => [t.querySelector("h3")!.textContent, t.querySelector(".cp-wrong")?.textContent]);
+  let lacks = 0;
+  await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const all = usage(...of); return { ...all, items: all.items.map((i) => ({ ...i, calls_without_tokens: lacks, calls_without_price: lacks, failed_calls: 2 * lacks })) }; } }));
+  await open("usage", { ...phone, until: ".cp-tile" });
+  expect(wrong()).toEqual([["Cost at list price", undefined], ["Tokens", undefined], ["Calls", undefined]]);
+  await gone();
+  lacks = 1;
+  await open("usage", { ...phone, until: ".cp-tile" });
+  expect(wrong()).toEqual([["Cost at list price", "Incomplete"], ["Tokens", "Incomplete"], ["Calls", expect.stringMatching(/^\d+ failed$/)]]);
+  await press(button(main(), "Cost at list price"));
+  await sees(() => expect(below()?.textContent).toContain("Some of it is missing: calls without a price"));
+  await gone();
+  await open("overview", { ...phone, until: ".cp-tile" });
+  expect(wrong()).toEqual([["Messages answered", undefined], ["Time to answer", undefined], ["Cost at list price", "Incomplete"]]);
+});
+
 test("a number opens to what it is of, how it was before and the page that has all of it", async () => {
   await open("overview", { ...phone, until: ".cp-fold" });
   expect(main().querySelector(".cp-tiles")!.textContent).not.toContain("full days");
@@ -201,6 +244,14 @@ test("a list is narrowed from below, and its button says by how many", async () 
   await press(button(main(), "Filters (1)"));
   await press(button(below()!, "Clear filters"));
   await vi.waitFor(() => expect(names(main())).toContain("Flat 12"));
+});
+
+test("a few rooms have no filters, and can be put in order all the same", async () => {
+  await open("rooms", { ...phone, until: ".cp-lines", places: (all) => all.filter((x) => x.kind !== "room" || ["room-hikers", "room-flat", "room-kyoto"].includes(x.id)) });
+  expect([button(main(), "Filters"), main().querySelector("input[type=search]"), main().querySelectorAll("[role=combobox]").length]).toEqual([undefined, null, 1]);
+  await choose("Order", "Room");
+  const rooms = names(main().querySelector(".cp-lines")!);
+  expect([rooms.length > 1, rooms]).toEqual([true, rooms.toSorted((a, b) => a!.localeCompare(b!))]);
 });
 
 test("how she is in a room is changed one thing at a time from below, and its row says that it was saved", async () => {

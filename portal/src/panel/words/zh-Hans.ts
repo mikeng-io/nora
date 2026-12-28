@@ -1046,6 +1046,8 @@ export const hans: Said = {
   "own.asking": "正在问她可以在哪里写消息给她，可能要几秒。",
 
   "bar.average": "平均 {amount}",
+  "bar.lacks": "不完整",
+  "bar.from": "{time}读到的",
   "rooms.does.all": "接收全部内容",
   "rooms.does.addressed": "只接收对她说的话",
   "rooms.does.where": "可以透露大家的位置",

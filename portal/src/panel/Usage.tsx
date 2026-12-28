@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { TriangleAlert } from "lucide-react";
 import { panel, SPLITS, type Spent, type Split, type UsageItem } from "../api/panel";
 import { useContext, useId, type ReactNode } from "react";
 import { t } from "../i18n";
@@ -6,9 +7,9 @@ import { nowMs } from "../now";
 import { OneOf } from "../shell/OneOf";
 import { onPhone } from "../shell/phone";
 import { calendarDay, dateOfDay, dayOfDate, onDay, writer, writtenDay } from "../time";
-import { Box, InShort, Shown, Tile } from "./dash";
+import { Box, InShort, Lacks, Shown, Tile } from "./dash";
 import { DaysTaken } from "./DaysTaken";
-import { Choice, Cost, counted, Head, jobName, money, part, tokensOf, told } from "./parts";
+import { Choice, Cost, counted, Head, Is, jobName, money, part, tokensOf, told } from "./parts";
 import { byOf, Sheet } from "./Sheet";
 import { NotYet } from "./NotYet";
 import { WentTo } from "./Overview";
@@ -55,9 +56,9 @@ export function UsagePage() {
           <Prices />
         </>;
         const sums = <>
-          <Sum name="cost" title={cost} of={<Cost of={sum} alone />} says={[sum.unpriced + sum.untold > 0 && p("use.notWhole")]} />
-          <Sum name="tokens" title={p("use.tokens")} of={told(tokensOf(sum))} says={[!!sum.input && sum.cached !== null && p("use.cachedShare", { share: part(sum.cached, sum.input) }), sum.untold > 0 && pn("use.untold", sum.untold), p("use.token")]} />
-          <Sum name="calls" title={p("use.calls")} of={counted(sum.calls)} says={[sum.failed > 0 && pn("use.failed", sum.failed)]} />
+          <Sum name="cost" title={cost} of={<Cost of={sum} alone />} wrong={sum.unpriced + sum.untold > 0 && <Lacks />} says={[sum.unpriced + sum.untold > 0 && p("use.notWhole")]} />
+          <Sum name="tokens" title={p("use.tokens")} of={told(tokensOf(sum))} wrong={sum.untold > 0 && <Lacks />} says={[!!sum.input && sum.cached !== null && p("use.cachedShare", { share: part(sum.cached, sum.input) }), sum.untold > 0 && pn("use.untold", sum.untold), p("use.token")]} />
+          <Sum name="calls" title={p("use.calls")} of={counted(sum.calls)} wrong={sum.failed > 0 && <Is mood="soft" mark={TriangleAlert}>{pn("use.failed", sum.failed)}</Is>} says={[sum.failed > 0 && pn("use.failed", sum.failed)]} />
         </>;
         if (phone) return <InShort value={true}><div aria-busy={days.isPlaceholderData}><div className="cp-tiles">{sums}</div><div className="cp-folds">{cards}</div></div></InShort>;
         return (
@@ -86,4 +87,5 @@ const whole = ({ data, error, dataUpdatedAt }: { data?: { payload: { items: Usag
 const ordered = (items: UsageItem[], split: Split) => [...items].sort((a, b) => (split === "day" ? b.value!.localeCompare(a.value!) : b.input_tokens + b.output_tokens - a.input_tokens - a.output_tokens));
 const numbers = (s: Spent) => [<>{counted(s.calls)}{s.untold > 0 && s.untold < s.calls && <span className="small soft">{` ${pn("use.without", s.untold)}`}</span>}</>, told(s.input), told(s.cached), told(s.output), <Cost of={s} />];
 
-const Sum = ({ name, title, of, says }: { name: string; title: string; of: ReactNode; says: (string | false)[] }) => { const id = useId(), number = <p className="cp-figure">{of}</p>, more = says.map((s) => s && <p key={s} className="small soft">{s}</p>); return useContext(InShort) ? <Tile name={name} title={title} of={<>{number}{more}</>}>{number}</Tile> : <section aria-labelledby={id}><h2 id={id}>{title}</h2>{number}{more}</section>; };
+/** `wrong`: what of it is said beside the number also where the rest is a tap away. */
+const Sum = ({ name, title, of, wrong, says }: { name: string; title: string; of: ReactNode; wrong: ReactNode; says: (string | false)[] }) => { const id = useId(), number = <p className="cp-figure">{of}</p>, more = says.map((s) => s && <p key={s} className="small soft">{s}</p>); return useContext(InShort) ? <Tile name={name} title={title} wrong={wrong} of={<>{number}{more}</>}>{number}</Tile> : <section aria-labelledby={id}><h2 id={id}>{title}</h2>{number}{more}</section>; };

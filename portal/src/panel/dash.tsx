@@ -1,6 +1,6 @@
 // What the cards of the panel are made of: the frame of one, the figure, the chart with its table, and the shares of a whole.
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, CircleQuestionMark } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useId, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { Badge } from "@portal/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@portal/ui/card";
@@ -15,7 +15,7 @@ import type { Bars as DrawnBars, Row, Series } from "./charts";
 import type { PageName } from "./names";
 import { addressOf } from "./pages";
 import { useOver } from "./over";
-import { counted, part } from "./parts";
+import { counted, Is, part } from "./parts";
 import { useSteady } from "./steady";
 import { p } from "./words";
 
@@ -66,13 +66,15 @@ function Changed({ now, before, slower }: Change) {
   return <Badge variant="secondary">{!same && <Arrow aria-hidden="true" />}{same ? p("dash.same") : p(slower ? (by > 0 ? "dash.longer" : "dash.shorter") : by > 0 ? "dash.more" : "dash.less", { share: part(Math.abs(by), 1) })}</Badge>;
 }
 
-/** One figure on a phone: its number, and from below what it is made of. */
-export function Tile({ name, title, of, to, children }: { /** What it is called in the address. */ name: string; title: string; /** What it is made of. */ of: ReactNode; /** The page that has all of it, where that is another. */ to?: PageName; children: ReactNode }) {
+/** That a number is not all of what it is called after. Why is said where it opens. */
+export const Lacks = () => <Is mood="soft" mark={CircleQuestionMark}>{p("bar.lacks")}</Is>;
+/** One figure on a phone: its number, with what is wrong with it where something is, and from below what it is made of. */
+export function Tile({ name, title, of, to, wrong, children }: { /** What it is called in the address. */ name: string; title: string; /** What it is made of. */ of: ReactNode; /** The page that has all of it, where that is another. */ to?: PageName; wrong?: ReactNode; children: ReactNode }) {
   const id = useId(), sheet = useOver({ only: name });
   return (
     <section aria-labelledby={id} className="cp-tile">
       <h3 id={id}><button type="button" className="cp-over" aria-haspopup="dialog" onClick={() => sheet.to(name)}>{title}</button></h3>
-      {children}
+      {children}{wrong && <p className="cp-wrong small">{wrong}</p>}
       <Below id={name} title={title} sheet={sheet}>{of}<p className="small soft">{p("dash.outside")}</p>{to && <Link to={addressOf(to) as never} className="cp-go">{p("bar.open", { page: p(`page.${to}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}</Below>
     </section>
   );
@@ -84,9 +86,9 @@ export function Figure({ name, title, page, children }: { name: string; title: s
   return <section aria-labelledby={id}><h3 id={id}><Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link></h3>{children}</section>;
 }
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };
-/** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `line`: how it went, where no chart shows that. */
-Figure.Told = function Told({ value, change, says, more, line }: { value: ReactNode; change: Change | null; says: string | null; more?: ReactNode; line?: Line }) {
-  if (useContext(InShort)) return <><p className="cp-figure">{value}</p>{change && <p className="cp-change small"><Changed {...change} /></p>}</>;
+/** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `lacks`: whether some of it is missing, which `more` says why. `line`: how it went, where no chart shows that. */
+Figure.Told = function Told({ value, change, says, more, lacks = false, line }: { value: ReactNode; change: Change | null; says: string | null; more?: ReactNode; lacks?: boolean; line?: Line }) {
+  if (useContext(InShort)) return <><p className="cp-figure">{value}</p>{change && <p className="cp-change small"><Changed {...change} /></p>}{lacks && <p className="cp-wrong small"><Lacks /></p>}</>;
   return (
     <>
       <p className="cp-figure">{value}</p>

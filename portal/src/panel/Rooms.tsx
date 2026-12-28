@@ -38,6 +38,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
   if (phone) return (
     <>
       {rooms.length > MANY && <Finds label={p("rooms.find")} value={find} onFind={setFind} says={(find.trim() || only) && narrowed}><Narrow chosen={[only, sorts.sort].filter(Boolean).length} onClear={() => show({ platform: undefined, sort: undefined })}>{onWhich}<SortBy of={columns} sorts={sorts} /></Narrow></Finds>}
+      {rooms.length > 1 && rooms.length <= MANY && <SortBy of={columns} sorts={sorts} />}
       {!found.length ? <div className="cp-empty"><p>{here.length ? p("rooms.foundNone") : <><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</>}</p>{here.length > 0 && <Button variant="outline" onClick={everywhere}>{p("find.clear")}</Button>}</div> : <>
         {/* What is in no server first, and then each server with what is in it. */}
         {found.some((x) => alone || (x.kind === "room" && !lies(x))) && <Lines>{found.filter((x) => alone || (x.kind === "room" && !lies(x))).map((x) => <li key={x.id}><OneRoom room={x} of={alone ? lies(x) : undefined} /></li>)}</Lines>}

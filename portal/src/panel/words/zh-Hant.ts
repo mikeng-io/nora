@@ -1046,6 +1046,8 @@ export const hant: Said = {
   "own.asking": "正在問她可以在哪裏寫訊息給她，可能要幾秒。",
 
   "bar.average": "平均 {amount}",
+  "bar.lacks": "不完整",
+  "bar.from": "{time}讀到的",
   "rooms.does.all": "接收全部內容",
   "rooms.does.addressed": "只接收對她說的話",
   "rooms.does.where": "可以透露大家的位置",

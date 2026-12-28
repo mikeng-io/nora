@@ -122,8 +122,11 @@ const Need = ({ page = "connections", at = addressOf(page), to, says, quiet = fa
 
 /* how she stands */
 
-/** What a folded card says of what was read. That it can't be read is said there too, for nobody would unfold it to find that out. */
-const briefly = (read: { data?: unknown; error: unknown }, of: () => ReactNode): ReactNode => (read.data ? of() : read.error ? <Is mood="soft" mark={CircleQuestionMark}>{p("bar.unread")}</Is> : null);
+/** What a folded card says of what was read. That it can't be read is said there too, or from when it is what is said, for nobody would unfold it to find that out. */
+const briefly = (read: { data?: unknown; error: unknown; dataUpdatedAt: number }, of: () => ReactNode = () => null): ReactNode => {
+  if (!read.data) return read.error ? <Is mood="soft" mark={CircleQuestionMark}>{p("bar.unread")}</Is> : null;
+  return read.error ? <>{of()}<span className="cp-from">{p("bar.from", { time: clock(new Date(read.dataUpdatedAt).toISOString()) })}</span></> : of();
+};
 function Ways({ read }: { read: Ways }) {
   return (
     <Box size={6} title={p("page.connections")} page="connections" brief={briefly(read, () => { const off = read.items.filter((c) => !well(c.state)).length; return off ? <Is mood="bad">{pn("bar.look", off)}</Is> : p("bar.used", { count: read.items.filter((c) => c.state !== "not_set_up").length }); })}><Shown read={read} what={p("read.connections")} high={260}>{() => (
@@ -144,7 +147,7 @@ const BAD: PartState[] = ["unavailable", "degraded", "unknown"];
 function Health({ read, ways, now }: { read: { data?: Parameters<typeof atPresent>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
   const all = read.data ? atPresent(read.data, now) : [], parts = all.filter((x) => x.reason === "no_model" || !ways.some((c) => c.state !== "not_set_up" && c.health_part === x.id && (x.state === "ok" || yet(x) || !well(c.state) || halted(c)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
   return (
-    <Box size={6} title={p("page.health")} page="health" brief={briefly(read, () => p("bar.work", { count: parts.length - bad.length, all: parts.length }))}><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
+    <Box size={6} title={p("page.health")} page="health" brief={briefly(/* How she is now is not told by how she was. */ read.error ? { ...read, data: undefined } : read, () => p("bar.work", { count: parts.length - bad.length, all: parts.length }))}><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
       const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={part && yet(part) ? CircleDashed : mark}>{part && yet(part) ? t("status.is.yet") : part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
       return (
         <>
@@ -224,11 +227,11 @@ function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
   return (
     <Figure name="cost" title={p(together(some.length ? some : days).listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
       const one = together(days).cost, currency = one.length === 1 ? one[0]!.currency : null, tokens = tokensOf(whole);
-      const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, was = compared(days, length, (d) => tokensOf(together(d))), lacks = (of: typeof whole) => of.unpriced + of.untold > 0;
+      const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, was = compared(days, length, (d) => tokensOf(together(d))), lacks = (of: typeof whole) => of.unpriced + of.untold > 0, before = change && lacks(together(earlier(days, length)));
       return (
         <Figure.Told value={whole.cost.length ? whole.cost.map((c) => money(c.amount, c.currency)).join(" + ") : <span className="soft">{p(some.length ? "use.unpriced" : "use.unknown")}</span>} change={change}
           says={covers(some.length, change && money(change.before, currency!))}
-          more={some.length > 0 && <>{parts([tokens === null ? p("did.untold") : p("dash.tokens", { count: few(tokens) }), was && pn("dash.before", length - 1, { before: few(was.before) })])}{(lacks(whole) || (change && lacks(together(earlier(days, length))))) && <><br />{p(lacks(whole) ? "use.notWhole" : "dash.missingBefore")}</>}</>} />
+          lacks={lacks(whole) || !!before} more={some.length > 0 && <>{parts([tokens === null ? p("did.untold") : p("dash.tokens", { count: few(tokens) }), was && pn("dash.before", length - 1, { before: few(was.before) })])}{(lacks(whole) || before) && <><br />{p(lacks(whole) ? "use.notWhole" : "dash.missingBefore")}</>}</>} />
       );
     }}</Shown></Figure>
   );
@@ -237,9 +240,9 @@ function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
 const SHOWS = ["did", "tokens", "cost"] as const;
 /** Each day, by what she did or by what it took. */
 function Does({ length }: Of) {
-  const [view, show] = useView(), by = SHOWS.find((x) => x === view.show) ?? "did", { data } = useQuery(panel.counts(length)), failed = data?.payload?.days.slice(-length).reduce((n, d) => n + d.failed, 0);
+  const [view, show] = useView(), by = SHOWS.find((x) => x === view.show) ?? "did", read = useSteady(useQuery(panel.counts(length))), failed = read.data?.payload?.days.slice(-length).reduce((n, d) => n + d.failed, 0);
   return (
-    <Box size={8} title={p("dash.what")} brief={!!failed && p("bar.failed", { count: failed })} page={by === "did" ? "activity" : "usage"} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ show: to === "did" ? undefined : to })} items={SHOWS.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
+    <Box size={8} title={p("dash.what")} brief={briefly(read, () => !!failed && p("bar.failed", { count: failed }))} page={by === "did" ? "activity" : "usage"} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ show: to === "did" ? undefined : to })} items={SHOWS.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
       {by === "did" ? <ByKind length={length} /> : <Taken length={length} by={by} />}
     </Box>
   );
@@ -262,11 +265,11 @@ function Taken({ length, by }: Of & { by: "tokens" | "cost" }) {
 }
 const oClock = (hour: number) => `${String(hour % 24).padStart(2, "0")}:00`;
 function Hours({ length }: Of) {
-  const read = useQuery(panel.counts(length)), hours = read.data?.payload?.hours ?? [], most = hours.reduce<PassCounts["hours"][number] | null>((a, b) => (!a || all(b) > all(a) ? b : a), null);
+  const read = useSteady(useQuery(panel.counts(length))), hours = read.data?.payload?.hours ?? [], most = hours.reduce<PassCounts["hours"][number] | null>((a, b) => (!a || all(b) > all(a) ? b : a), null);
   // Over as many days as there are, for her record may be younger than what was asked for.
   const over = Math.max(1, Math.min(length, read.data?.payload?.days.length ?? length));
   return (
-    <Box size={4} title={p("dash.hours")} page="activity" note={most && all(most) > 0 && p("dash.average", { from: oClock(most.hour), to: oClock(most.hour + 1) })} brief={most && all(most) > 0 && `${oClock(most.hour)}–${oClock(most.hour + 1)}`}>
+    <Box size={4} title={p("dash.hours")} page="activity" note={most && all(most) > 0 && p("dash.average", { from: oClock(most.hour), to: oClock(most.hour + 1) })} brief={briefly(read, () => most && all(most) > 0 && `${oClock(most.hour)}–${oClock(most.hour + 1)}`)}>
       <Shown read={read} what={p("read.counts")} high={HIGH + 40}>{() => (most && all(most)
         ? <Bars open label={p("dash.hours")} first={p("dash.hour")} high={HIGH} rows={hours.map((h): Row => ({ label: oClock(h.hour), times: Math.round((10 * all(h)) / over) / 10 }))} series={[{ id: "times", name: p("dash.perDay"), colour: "var(--c-1)" }]} say={counted} broken every={[0, 6, 12, 18].map(oClock)} />
         : <p className="soft">{p("dash.idle")}</p>)}</Shown>
@@ -277,9 +280,10 @@ function Hours({ length }: Of) {
 const WENT = ["job", "model"] as const;
 /** What the tokens of these days went to, by the job or by the model. */
 function Went({ length }: Of) {
-  const [view, show] = useView(), by = WENT.find((x) => x === view.split) ?? "job";
+  // Folded it is not asked for, so its line has something to say only once it was, and could not be read.
+  const [view, show] = useView(), by = WENT.find((x) => x === view.split) ?? "job", read = useSteady(useQuery({ ...panel.usage(length, by), enabled: false }));
   return (
-    <Box size={6} title={p("dash.went")} page="usage" note={p("dash.wentNote", { count: length })} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ split: to === "job" ? undefined : to })} items={WENT.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
+    <Box size={6} title={p("dash.went")} page="usage" brief={briefly(read)} note={p("dash.wentNote", { count: length })} beside={<OneOf label={p("dash.shows")} value={by} onChoose={(to) => show({ split: to === "job" ? undefined : to })} items={WENT.map((s) => ({ value: s, label: p(`dash.by.${s}`) }))} />}>
       <WentBy length={length} by={by} />
     </Box>
   );
@@ -299,9 +303,9 @@ export function WentTo({ items, by, most = MOST, said = false }: { items: UsageI
 }
 
 function Groups({ length }: Of) {
-  const read = useQuery(panel.counts(length));
+  const read = useSteady(useQuery(panel.counts(length)));
   return (
-    <Box size={6} title={p("dash.groups")} page="activity" brief={read.data?.payload && counted(read.data.payload.units.length)}>
+    <Box size={6} title={p("dash.groups")} page="activity" brief={briefly(read, () => read.data?.payload && counted(read.data.payload.units.length))}>
       <Shown read={read} what={p("read.counts")} high={190}>{({ units }: PassCounts) => (units.length ? (
         <>
           <Bars across open label={p("dash.groups")} first={p("use.split.unit")} high={40 + 44 * Math.min(MOST, units.length)} rows={units.slice(0, MOST).map((u): Row => ({ ...u, label: u.unit_name }))} series={kinds()} say={counted} />

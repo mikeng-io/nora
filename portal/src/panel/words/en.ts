@@ -1045,6 +1045,8 @@ export const en = {
   "own.asking": "She is asked where you can write to her. That can take a few seconds.",
 
   "bar.average": "{amount} on average",
+  "bar.lacks": "Incomplete",
+  "bar.from": "as of {time}",
   "rooms.does.all": "Takes in everything",
   "rooms.does.addressed": "Takes in what is said to her",
   "rooms.does.where": "may tell where people are",
