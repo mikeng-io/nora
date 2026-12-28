@@ -28,6 +28,7 @@ from tests.integration.test_answer_after_a_stop import (
     _ended,
     _gave_up,
     _hang,
+    _marked,
     _shown,
     _starts_again,
 )
@@ -171,6 +172,7 @@ async def test_a_turn_that_another_process_has_puts_no_mark(scenes):
     real = scene.model.invoke
 
     async def taken_over(**kwargs: Any) -> Any:
+        await _marked(scene)  # sent beside the turn, and refused once the turn is lost
         async with scene.world.engine.begin() as conn:
             await conn.execute(sa.text("UPDATE bridge_work SET generation = generation + 1"))
         return await real(**kwargs)
