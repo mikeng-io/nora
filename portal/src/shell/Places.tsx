@@ -12,7 +12,7 @@ import { Lamp } from "../status/Lamp";
 import { Arches, Reaching, Spool, Strands } from "./icons";
 import { useOthers } from "./others";
 
-type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/panel" | "/status"; label: MessageKey; icon: ReactNode; under: string[] };
+type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/panel" | "/health"; label: MessageKey; icon: ReactNode; under: string[] };
 
 const icon = (I: typeof UsersRound) => <I className="i" aria-hidden="true" />;
 const PLACES: Place[] = [
@@ -23,7 +23,7 @@ const PLACES: Place[] = [
   { to: "/documents", label: "nav.documents", icon: icon(FileText), under: ["/documents/", "/files/"] },
   { to: "/you", label: "nav.you", icon: icon(UserRound), under: [] },
   { to: "/panel", label: "nav.panel", icon: icon(SlidersHorizontal), under: ["/panel/"] },
-  { to: "/status", label: "nav.status", icon: <Reaching />, under: [] },
+  { to: "/health", label: "nav.health", icon: <Reaching />, under: [] },
 ];
 
 /** The places that are there for this person here: the control panel only where they may look after something. */
@@ -88,7 +88,7 @@ export function Places({ path, manages }: { path: string; manages: boolean }) {
   const places = usePlaces(manages), away = (mark: ReactNode) => ({ name, url }: { name: string; url: string }): Row => ({ name: <AppName name={name} />, icon: mark, does: () => openApp(url) }), apps = useApps().map(away(appIcon)), others = useOthers().map(away(agentIcon));
   return (
     <PhoneMenu label={t("nav.label")} rows={[
-      ...places.flatMap((p): Row[] => [{ to: p.to, name: <>{t(p.label)}{p.to === "/status" && <Lamp />}{p.to === "/music" && <SoundMark />}</>, icon: p.icon, here: isAt(p, path) }, ...(p.to === APPS_AFTER ? apps : [])]),
+      ...places.flatMap((p): Row[] => [{ to: p.to, name: <>{t(p.label)}{p.to === "/health" && <Lamp />}{p.to === "/music" && <SoundMark />}</>, icon: p.icon, here: isAt(p, path) }, ...(p.to === APPS_AFTER ? apps : [])]),
       { to: "/settings", name: t("nav.settings"), icon: icon(Settings), here: path === "/settings" },
       ...others,
     ]} />

@@ -1,0 +1,4 @@
+/* What of Health is loaded with it and not with the first page: the way to where a part is let in again. */
+.weft .mend { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 24px; color: var(--copper-t); font-weight: 500; font-size: 14px; } .weft .mend .i { width: 15px; height: 15px; }
+/* In a row it stands below how long, at the side where the row says how it is. */
+.weft [data-part]:has(> .mend) { position: relative; } .weft [data-part] > .mend { position: absolute; right: 0; top: 38px; } .weft [data-part]:has(> details) > .mend { right: 30px; }

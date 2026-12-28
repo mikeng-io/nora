@@ -43,7 +43,7 @@ test("the Overview says how she is, what needs somebody and three numbers, and h
   const [how, needs, tiles, folds] = [".cp-how", ".cp-needs", ".cp-tiles", ".cp-folds"].map((s) => main().querySelector(s)!);
   for (const [a, b] of [[how, needs], [needs, tiles], [tiles, folds]] as const) expect(a!.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(texts(tiles!.querySelectorAll("h3"))).toEqual(["Messages answered", "Time to answer", "Cost at list price"]);
-  expect(texts(folds!.querySelectorAll("h2"))).toEqual(["Connections1 needs a look", "Health5 of 7 work", expect.stringMatching(/^What she did\d+ failed$/), expect.stringMatching(/^When she is busy\d\d:00–\d\d:00$/), "What it went to", "Groups2", expect.stringMatching(/^Last changes/)]);
+  expect(texts(folds!.querySelectorAll("h2"))).toEqual(["Connections1 needs a look", "Health11 of 14 parts work", expect.stringMatching(/^What she did\d+ failed$/), expect.stringMatching(/^When she is busy\d\d:00–\d\d:00$/), "What it went to", "Groups2", expect.stringMatching(/^Last changes/)]);
   // No list, no chart and none of their tables until one is asked for.
   expect(main().querySelectorAll(".cp-folds :is(ul, ol, table, .cp-chart)")).toHaveLength(0);
 });
@@ -202,8 +202,9 @@ test("one person has the page to themselves: what they may, place by place, unde
 });
 
 test("where there is room for the board, the address of one person opens their row in it", async () => {
-  await open("people", { item: "person-ada", until: "[data-sent]" });
-  expect(main().querySelector("[data-sent]")!.getAttribute("data-sent")).toBe("/panel/people");
+  await open("people", { item: "person-ada", until: ".where" });
+  const opened_ = [...main().querySelectorAll(".soul [aria-expanded=true]")].map((b) => b.closest(".soul")!.querySelector("b")!.textContent);
+  expect([opened_, main().querySelector("[data-sent]")]).toEqual([["Ada"], null]);
 });
 
 test("what is looked for among the settings leaves the rows that fit", async () => {
@@ -290,9 +291,9 @@ test("connections begin with those that need somebody, each with why, and none o
   await open("connections", { ...phone, until: ".cp-lines" });
   const all = lists();
   expect(Object.keys(all)).toEqual(["1 needs a look", "Where people reach her", "What she works with", "Not connected"]);
-  expect(lines(all["1 needs a look"]!)).toEqual([["WhatsApp", "Needs youThe service no longer lets her in, so nobody there can reach her.", ""]]);
+  expect(lines(all["1 needs a look"]!)).toEqual([["WhatsApp", "Needs youWhat is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out. Connect it again to have it back.", ""]]);
   expect(names(main()).filter((n) => n === "WhatsApp")).toHaveLength(1);
-  expect(lines(all["Where people reach her"]!)).toContainEqual(["Discord", expect.stringMatching(/^Last message: .* ago$/), "Connected"]);
+  expect(lines(all["Where people reach her"]!)).toContainEqual(["Discord", expect.stringMatching(/^Last message: .* ago$/), "Works"]);
   // Its account and its key stand at its own page.
   expect(main().textContent).not.toMatch(/nora_sample_bot|Given/);
   await choose("Order", "Service");
@@ -327,8 +328,11 @@ test("usage is three numbers and a line for each of the rest, and what is folded
   const asked: string[] = [];
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { asked.push(of[1]); return usage(...of); } }));
   await open("usage", { ...phone, until: ".cp-fold" });
-  expect([texts(main().querySelectorAll(".cp-tile h3")), texts(main().querySelectorAll(".cp-fold h2 span:first-child"))]).toEqual([["Cost at list price", "Tokens", "Calls"], ["Each day", "By model", "By job, model, group or day", "Private rooms", "What each model costs"]]);
-  expect([new Set(asked), main().querySelector("table, ul, .cp-chart")]).toEqual([new Set(["day"]), null]);
+  expect([texts(main().querySelectorAll(".cp-tile h3")), texts(main().querySelectorAll(".cp-fold h2 span:first-child"))]).toEqual([["Cost at list price", "Tokens", "Calls"], ["Each day", "Tokens by model", "By job, model, group or day", "Private rooms", "What each model costs"]]);
+  // The sentence on top is in sight, so what it is made of is read: each day, and the jobs.
+  expect([new Set(asked), main().querySelector("table, ul, .cp-chart")]).toEqual([new Set(["day", "job"]), null]);
+  // Under the name of the page no step of its headings is left out.
+  expect([...main().querySelectorAll("h1, h2, h3")].slice(0, 3).map((h) => h.tagName)).toEqual(["H1", "H2", "H3"]);
   await press(button(main(), "Tokens"));
   await sees(() => expect(below()?.textContent).toMatch(/came from the cache.*about four letters/));
   await press(button(below()!, "Close"));
@@ -346,7 +350,7 @@ test("what a model costs is a row that leads to its own page", async () => {
   const prices = fold("What each model costs");
   await press(prices.querySelector("h2 button"));
   await sees(() => expect(lines(prices)).toContainEqual(["talker-large", expect.stringMatching(/US\$1\.10 · US\$0\.11 · US\$4\.40/), "List price"]));
-  expect(line("talker-large", prices).querySelector("a")!.getAttribute("href")).toBe("/panel/usage/talker-large");
+  expect(line("talker-large", prices).querySelector("a")!.getAttribute("href")).toBe("/panel/prices/talker-large");
 });
 
 test("health begins with what does not work and why, and reads the days before of the rest only when one is opened", async () => {
@@ -355,8 +359,8 @@ test("health begins with what does not work and why, and reads the days before o
   vi.resetModules();
   await open("health", { ...phone, until: ".cp-lines" });
   const [off, rest] = [...main().querySelectorAll(".cp-lines")];
-  expect([main().querySelector(".cp-how")!.textContent, main().querySelector(".weft"), names(off!), main().querySelector(".cp-part h2")!.textContent]).toEqual(["WhatsApp is down.", null, ["WhatsApp", "File storage", "Her computer"], "11 of 14 work"]);
-  expect(lines(off!)[0]![1]).toMatch(/^Down for \d+ hours?What is written on WhatsApp doesn't reach her/);
+  expect([main().querySelector(".cp-how")!.textContent, main().querySelector(".weft"), names(off!), main().querySelector(".cp-part h2")!.textContent]).toEqual(["WhatsApp needs you.", null, ["WhatsApp", "File storage", "Her computer"], "11 of 14 parts work"]);
+  expect(lines(off!)[0]![1]).toMatch(/^Needs you, down for \d+ hours?What is written on WhatsApp doesn't reach her/);
   expect(names(rest!)).toHaveLength(11);
   expect(asked.toSorted()).toEqual(["computer", "files", "platform.whatsapp"]);
   await row(line("Signal", rest!));
@@ -378,7 +382,10 @@ test("a step of the set-up has no page of its own, so the foot leads back to non
 /* what somebody may, place by place */
 
 const place = (name: string) => line(name, main().querySelector(".person1")!);
-const opened = async (name: string) => { await press(place(name).querySelector(".cp-over")); await sees(() => expect(below()).not.toBeNull()); };
+const opened = async (name: string) => {
+  for (const show of main().querySelectorAll(".cp-alike button")) await press(show);
+  await press(place(name).querySelector(".cp-over")); await sees(() => expect(below()).not.toBeNull());
+};
 const picks = (name: string) => press([...below()!.querySelectorAll("label")].find((l) => l.textContent!.startsWith(name))!.querySelector("[role=radio]"));
 const picked = () => below()!.querySelector("[role=radio][aria-checked=true]")?.closest("label")!.textContent;
 

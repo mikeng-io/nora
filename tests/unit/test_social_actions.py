@@ -46,7 +46,7 @@ from nora.testing import (
     FakeSocialSubjectIndex,
     InMemoryActStore,
 )
-from tests.fakes import ends
+from tests.hang_guard import ends
 
 _SECRET = b"unit-test-signing-secret-32bytes"
 _NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)

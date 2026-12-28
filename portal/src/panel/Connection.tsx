@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, Eye, EyeOff, LoaderCircle, TriangleAlert } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Eye, EyeOff, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@portal/ui/input-group";
@@ -23,6 +23,7 @@ import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut, yetOf } from "./Connecti
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
+import { WayBack } from "./WayBack";
 import { p } from "./words";
 
 /** One connection at its own address: how it stands, and whatever can be done with it. */
@@ -31,19 +32,19 @@ export function Connection({ told, id }: { told: Parameters<typeof useConnection
   if (way) return <One key={id} way={way} all={read.items} everything={told.everything} others={read.others} />;
   return <><Back /><Head title={p("page.connections")} /><Held read={read} what={p("read.connections")} many={3}>{() => <p className="soft">{p("con.unknown")}</p>}</Held></>;
 }
-const Back = () => <Link to={"/panel/connections" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.connections")}</Link>;
+const Back = () => <WayBack to="connections" />;
 
 /** One that this page asked for. `key`: what opens its code, held by this page alone. */
 type Own = { id: string; key?: CryptoKey; /** Where she would have somebody sign in, which no browser should open. */ unsafe?: string };
 function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
-  const { state, kind, account, since, last_written_at: last } = way;
+  const { kind, account, since, last_written_at: last } = way;
   const facts: [string, ReactNode][] = [
     [p("ways.since"), since && clock(since)], [p("ways.account"), account ?? (way.bound ? p("con.bound") : null)], [p(way.asks[0] === "token" ? "con.token" : "ways.key"), givenAs(way)], [p("ways.wrote"), kind === "chat" && last && age(last)],
   ];
   return (
     <>
       <Back />
-      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><Title>{nameOfWay(way)}</Title><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
+      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><Title>{nameOfWay(way)}</Title><p className="soft">{purposeOf(way)}</p></div><Stands way={way} /></div>
       <div className="cp-one-way">
         <Connect way={way} all={all} {...asks} />
         {facts.some(([, is]) => is) && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && last && <p className="small soft">{p("ways.private")}</p>}</aside>}

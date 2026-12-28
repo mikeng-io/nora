@@ -11,3 +11,8 @@
   .cp-sides section { padding-bottom: 22px; } .cp-sides h2 { font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); padding-left: 14px; }
   .cp-sides .cp-sets { border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); overflow: clip; } .cp-sides .cp-sets > li:last-child { border-bottom: 0; }
 }
+/* The way back to the default is quiet ink: it is not what the row is for. */
+.cp-holds > [data-slot=button] { color: var(--soft); font-weight: 400; text-decoration: underline; text-decoration-color: var(--p8); text-underline-offset: 3px; white-space: normal; text-align: inherit; }
+.cp-holds > [data-slot=button]:hover { color: var(--ink); }
+/* On the ground of its note the button's own colour is too light to read. */
+.cp-later [data-slot=button] { color: var(--copper-t); }

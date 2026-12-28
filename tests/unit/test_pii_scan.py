@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.fakes import ends
+from tests.hang_guard import ends
 from tests.pii_synth import Synth
 
 ROOT = Path(__file__).resolve().parents[2]

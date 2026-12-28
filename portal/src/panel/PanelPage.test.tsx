@@ -73,7 +73,7 @@ test.each(["overview", "connections", "behaviour", "instance", "activity", "usag
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect(menu()).toEqual(["People", "Groups and rooms", "Health"]));
   await sees(() => expect(kept()).toEqual([]));
-  expect(main().querySelector(".cp-way, .cp-sets, .cp-needs, .cp-sheet, .cp-row, .cp-steps, [role=switch], dl.told")).toBeNull();
+  expect(main().querySelector(".cp-way, .cp-sets, .cp-needs, .dt, .cp-row, .cp-steps, [role=switch], dl.told")).toBeNull();
 });
 
 test("a Nora without the two actions who can't say how she is set up has Connections and Behaviour all the same, and each says what can't be read", async () => {
