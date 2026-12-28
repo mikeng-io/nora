@@ -82,7 +82,8 @@ before anything is shown:
 - It is asked with the people of today. Whoever leaves a room loses what came from it, in their
   private chat too. Whoever joins gains it.
 - It is code, never an instruction to Nora to keep something to herself.
-- No feature answers this question for itself: everything asks on the [read path](system/read-path.md).
+- No feature answers this question for itself: everything asks
+  **Clearance**, on the one [read path](system/read-path.md).
   A stricter limit, such as what a person asked her to forget, is stated on this page with its reason, and
   nothing lifts this one.
 

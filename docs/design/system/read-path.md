@@ -2,11 +2,11 @@
 class: design
 subject: "the read path: the one way from a question to anything Nora holds, and how the golden principles are applied on it"
 owns:
-  - read path: "the one way from a question to anything Nora holds: readers, rules, reach, query engine, stores"
+  - read path: "the one way from a question to anything Nora holds: readers, Clearance, query engine, stores"
   - readers: "the identities an answer is for, and the place they are in; nobody, when Nora thinks something over"
-  - rules: "the one part that decides who may know what; it turns readers into a reach and holds no data"
-  - reach: "what the readers may be shown, as conditions on where a record came from; made by the rules alone, and never widened after"
-  - store: "something Nora keeps or can look at, behind one adapter that answers only within a reach"
+  - Clearance: "the one part that decides who may know what, by the golden principles; it gives readers their clearance, checks records against it, and holds no data"
+  - a clearance: "what given readers may be shown, as conditions on where a record came from; given by Clearance alone, and never widened after"
+  - store: "something Nora keeps or can look at, behind one adapter that answers only within a clearance"
 area: system
 links:
   - {to: docs/design/principles.md, rel: uses}
@@ -25,13 +25,13 @@ what makes going around it impossible.
 ```mermaid
 flowchart TB
     accTitle: The read path
-    accDescr: Chat, call, page, tool, job and outgoing message ask one question with their readers. The rules turn the readers into a reach. The query engine searches only within the reach. Each store answers through its one adapter. Before an answer is given, the rules confirm every record in it. Writing keeps the sources that the rules need.
+    accDescr: Chat, call, page, tool, job and outgoing message ask one question with their readers. Clearance turns the readers into what they may be shown. The query engine searches only within it. Each store answers through its one adapter. Before an answer is given, Clearance checks every record in it. Recording keeps the sources that Clearance needs.
 
-    Ask["reply · call · page · tool · job · outgoing message"] -->|"who is here, what is asked"| Rules
-    Rules["<b>Rules</b><br>the golden principles<br>know no database"] -->|"reach"| Engine
-    Engine["<b>Query engine</b><br>words · meaning · time · links · id<br>knows no rule"] -->|"question + reach"| Stores
+    Ask["reply · call · page · tool · job · outgoing message"] -->|"who is here, what is asked"| Clearance
+    Clearance["<b>Clearance</b><br>by the golden principles<br>knows no database"] -->|"what they may be shown"| Engine
+    Engine["<b>Query engine</b><br>words · meaning · time · links · id<br>knows no rule"] -->|"question + clearance"| Stores
     Stores[("<b>Stores</b><br>graph · conversations · documents and files<br>location · play · posts · pictures · jobs")]
-    Stores -->|"records"| Engine -->|"what was found"| Confirm["<b>Rules, again</b><br>confirm each record"]
+    Stores -->|"records"| Engine -->|"what was found"| Confirm["<b>Clearance, again</b><br>checks each record"]
     Confirm -->|"answer, and how far it looked"| Ask
     Write["what Nora records"] -->|"with its sources"| Stores
 ```
@@ -41,13 +41,13 @@ flowchart TB
 | part | does | never does |
 |---|---|---|
 | **who asks** | names its readers and what it wants to know | choose what they may see, or leave something out by itself afterwards |
-| **rules** | turn the readers into a **reach**, and confirm each record of an answer against it | open a store, or know what was asked |
-| **query engine** | plans the search, asks the stores, orders and bounds what comes back ([query engine](../cognition/query-engine.md)) | know a rule, or answer without a reach |
-| **store** | answers within a reach, through the one adapter that opens its tables or its provider | decide who may know, or be opened by anybody else |
+| **Clearance** | gives the readers their **clearance**, and checks each record of an answer against it | open a store, or know what was asked |
+| **query engine** | plans the search, asks the stores, orders and bounds what comes back ([query engine](../cognition/query-engine.md)) | know a rule, or answer without a clearance |
+| **store** | answers within a clearance, through the one adapter that opens its tables or its provider | decide who may know, or be opened by anybody else |
 
-**The rules stand in front of the engine and work inside it.** They are a part of their own, so they are
-read, tested and changed without touching a query. What they hand over is a condition and no filter: the engine
-searches only within the reach. Were the answer filtered afterwards, what may not be shown would push out
+**Clearance stands in front of the engine and works inside it.** It is a part of its own, so the rules are
+read, tested and changed without touching a query. What it hands over is a condition and no filter: the engine
+searches only within it. Were the answer filtered afterwards, what may not be shown would push out
 what may, and *nothing found* would be untrue.
 
 ## Readers
@@ -62,11 +62,11 @@ what may, and *nothing found* would be untrue.
 | a message, a draft or a result that goes somewhere | the people where it **arrives**, asked again just before it leaves |
 | thinking over a unit, or one private chat | nobody; what is made of it keeps its sources |
 
-A list of people that could not be read is not an empty one: the reach is then *not known*, and the answer *could not look*.
+A list of people that could not be read is not an empty one: the clearance is then *not known*, and the answer *could not look*.
 
-## Reach
+## A clearance
 
-A reach is made of what the principles speak of and of nothing else:
+A clearance is made of what the principles speak of and of nothing else:
 
 | part | holds |
 |---|---|
@@ -75,11 +75,11 @@ A reach is made of what the principles speak of and of nothing else:
 | **location** | of whom the readers may be told where they are |
 | **stricter limits** | what was forgotten, opted out of or kept for the operator, each stated in the principles with its reason |
 
-A record is within a reach when **each of its sources** is.
+A record is within a clearance when **each of its sources** is.
 
 ## Asked three times
 
-The same rules are asked at three moments, each against what the one before it cannot see:
+Clearance is asked at three moments, each against what the one before it cannot see:
 
 | when | what for |
 |---|---|
@@ -99,14 +99,14 @@ condition and the guard are written apart, and a test gives both the same record
   answers is judged by who asked.
 - **What it means before what it is.** An answer leads with the event, its people and its place as people
   call it. Addresses, coordinates and times stand beside it as data, for a page to show and not for a voice to read out.
-- **An answer says how far it looked**: found; nothing, when everything of that kind within the reach was
+- **An answer says how far it looked**: found; nothing, when everything of that kind within the clearance was
   looked at; partial, when it stopped before the end; could not look. It never counts, hints at or names what lies
-  outside the reach. *Nothing* is not said for a store that was not asked.
+  outside the clearance. *Nothing* is not said for a store that was not asked.
 - When a guest or an unread list closes the unit's things, Nora is told so once for the whole place, and never which record it kept back.
 
 ## Recording
 
-The rules can only be as right as the sources a record carries. So sources are kept by code and not left to the model:
+Clearance can only be as right as the sources a record carries. So sources are kept by code and not left to the model:
 
 - **A record made in one place for another names both.** When somebody asked for it to be carried over, that request
   is what allows it, and only the thing itself crosses.
@@ -118,9 +118,9 @@ The rules can only be as right as the sources a record carries. So sources are k
 
 ## What keeps it one
 
-- **Only a store's own adapter opens it, and only with a reach.** Code elsewhere that opens a table, a file or a
+- **Only a store's own adapter opens it, and only with a clearance.** Code elsewhere that opens a table, a file or a
   provider's list by itself fails the build.
-- **Only the rules make a reach**, so nothing can ask for more than its readers may have.
+- **Only Clearance gives one**, so nothing can ask for more than its readers may have.
 - **One table of cases is run everywhere**: the same people and the same record through reply, call, page, tool,
   job and message. All must give the answer the principles give, in both directions: nothing shown that may not be,
   nothing kept back that may be known.
@@ -128,7 +128,7 @@ The rules can only be as right as the sources a record carries. So sources are k
 
 ## What it is not
 
-- **Who somebody is, and who is in a room**, is [access](../identity/access.md). The rules ask it.
+- **Who somebody is, and who is in a room**, is [access](../identity/access.md). Clearance asks it.
 - **What the operator sees** of the machine's work is [administration](../identity/administration.md), and holds no words of anybody.
 - **What Nora chooses to say** of what she may say is doctrine.
 - What she already holds before she asks, her context, comes by the same path as every search.
@@ -145,5 +145,5 @@ own person was at. Every single repair would leave the next place to drift. Reje
 - **Rules in the database alone**: they cannot reach a provider's live answer, a file or a message about to leave.
 - **One big store**: where somebody is this minute, or a picture's bytes, does not belong in the graph.
 
-**The reading that would reopen this**: a question that cannot be asked within its time because of the reach; or
+**The reading that would reopen this**: a question that cannot be asked within its time because of its clearance; or
 a surface that needs an answer the principles allow and this path cannot give.

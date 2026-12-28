@@ -1,10 +1,10 @@
 ---
 class: adr
-subject: Everything Nora holds is read on one path, with the rules in front of the search and asked again after it
+subject: Everything Nora holds is read on one path, with Clearance in front of the search and asked again after it
 owns: []
 ---
 
-# 0055 · Everything is read on one path, with the rules in front
+# 0055 · Everything is read on one path, with Clearance in front
 
 - **Status:** accepted (operator, 2026-12-28)
 - **Date:** 2026-12-28
@@ -30,10 +30,10 @@ where somebody was in a group with location off, or before a stranger, where a n
 
 ## Decision
 
-1. **One [read path](../design/system/read-path.md).** Whoever asks names the readers. The rules turn them into what
+1. **One [read path](../design/system/read-path.md).** Whoever asks names the readers. **Clearance** turns them into what
    those may be shown. The query engine searches only within it. A store opens through one adapter.
-2. **The rules are a part of their own, before the engine**, and know no database. The engine knows no rule.
-3. **They are asked again after the search**, record by record, as a guard that should never find anything, and
+2. **Clearance is a part of its own, before the engine**, and knows no database. The engine knows no rule.
+3. **It is asked again after the search**, record by record, as a guard that should never find anything, and
    once more before something leaves for another place.
 4. **In a private chat location is on for what its person could be told in one of their groups.**
 5. **One guest Nora does not know closes location, play and saved places in that group**, whether content
