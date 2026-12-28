@@ -1,0 +1,175 @@
+---
+class: design
+subject: "how Nora gets from what is going on now, and from what she wants and has promised, to what is related: happenings laid side by side, where ways meet and where one is missing"
+owns:
+  - happening: "something that took place or goes on, read as one point of the graph with its parts: who, where, when, what it was about, what was said and done, and what came before and after"
+  - side by side: "happenings that share something, laid next to each other part by part, so that what is the same and what differs can be seen"
+  - meeting point: "what several ways lead to, from what is going on, from what was, and from what Nora wants, has promised or expects; the more separate they are, and the less everything else leads there, the more it says"
+  - missing link: "two that are each joined to a third and were never seen joined to each other; a question, and never a finding about them"
+area: cognition
+links:
+  - {to: docs/design/cognition/cycle.md, rel: uses}
+  - {to: docs/design/cognition/story.md, rel: uses}
+  - {to: docs/design/cognition/reflection.md, rel: uses}
+  - {to: docs/design/cognition/retrieval.md, rel: uses}
+---
+
+# Remembering
+
+A list answers what somebody asks. It cannot say what nobody thought of asking. This page says how Nora gets
+from what is going on now to what is related: **the points of the graph hold lists, and she reads what lies
+between them**. She walks from two sides at once, from the world and from her own mind. What happened says what is
+there; what she wants, has promised and expects says why it matters. The examples are invented.
+
+```mermaid
+flowchart LR
+    accTitle: The walk from two sides
+    accDescr: From the world, tonight leads to two earlier dinners, one of Ben and Ana and one of Ben and Carl, and after both somebody asked for the group photo. From Nora's mind come a want, nobody left out, a promise to Ana to bring everybody together, and an expectation, that the photo will be missing. Where the two sides meet she decides, and what comes of it returns to both.
+
+    subgraph World["what is going on, and what was"]
+        Now["Tonight<br>Ben: dinner?"] --> D1["Dinner in May<br>Ben, Ana<br>noodle place"]
+        Now --> D2["Dinner in June<br>Ben, Carl<br>the grill"]
+        D1 & D2 -- "after it" --> Photo(["who has<br>the photo?"])
+        D1 -. "Ana and Carl:<br>never together" .- D2
+    end
+    subgraph Mind["what is in her mind"]
+        Want["wants<br>nobody left out"]
+        Promise["promised Ana<br>one evening with everybody"]
+        Expects["expects<br>the photo will be missing"]
+    end
+    D1 & D2 --> Meet{{"the sides meet"}}
+    Photo --> Meet
+    Want & Promise & Expects --> Meet
+    Meet --> Decide["asks Ben for a place<br>that suits all of them"]
+    Decide -. "what comes of it" .-> Now
+    Decide -. "kept, or still open" .-> Promise
+```
+
+## A point holds a list
+
+A **happening** is one point with its parts, and not one line for each thing that was recorded of it.
+
+| part | among friends | at work |
+|---|---|---|
+| **who**, and who else is usually there | Ben, Ana | Tom, the client |
+| **where** | the noodle place | a call |
+| **when**, and how often | a Friday in May, the third this spring | the week before the release |
+| **what about** | Ana's new job | the first draft |
+| **said and done** | Ana could not eat the soup | the client asked for examples |
+| **wanted and promised**, by whom and to whom | Ben said he would pay next time; Nora, that she would find an evening for everybody | Tom said Friday; Nora, that she would remind him |
+| **Nora's own part**, and how it landed | she suggested the place, and they liked it | her reminder came too late |
+| **before it** | Ben asked who was free | the draft came a day late |
+| **after it** | "who has the photo?" | "where are the notes?" |
+
+- **Any kind of thing that goes on is one**: a dinner, a trip, a game night, a release, a repair, a talk.
+- **Each part is a point too**, joined by a link: the noodle place has other evenings, the draft other readers.
+- **It is read from the events and [aggregates](observation.md#aggregates) and kept nowhere.** One that keeps
+  coming back gets a [name](reflection.md#organising-what-she-holds), and then has a note like anything Nora knows.
+- **A part nobody recorded says so.** Who shares no place may have been there.
+
+## Side by side
+
+Happenings that share something are laid next to each other, part by part:
+
+| | dinner in May | dinner in June | |
+|---|---|---|---|
+| **who** | Ben, Ana | Ben, Carl | Ben both times, the other changed |
+| **where** | noodle place | the grill | differs |
+| **when** | Friday | Friday | the same |
+| **after it** | who has the photo? | who has the photo? | the same |
+
+Four things can be seen only in this way:
+
+| she sees | it says | among friends | at work |
+|---|---|---|---|
+| **what is the same** | what to count on | Fridays, with Ben | Tom writes the draft |
+| **where ways meet** | what may come again | each time the photo is asked for afterwards | each time the notes are asked for |
+| **what differs** | a question: why? | why two places and not one? | why a call with one, and a document with the other? |
+| **what is missing** | a question: why never? | Ana and Carl were never at one table | the client and the designer were never in one review |
+
+**Code lays them out; what it means is Nora's to find.** Why there were two dinners could be many things: Ana and Carl
+hardly know each other, the days did not suit both, Ana does not eat meat, Ben likes to see people one by one,
+or there is something between them. She holds the ones that fit as [guesses](claims.md#parts-of-a-profile), and looks
+for [what would tell them apart](story.md#what-the-graph-adds): were both ever asked for the same evening?
+
+## From her own mind
+
+What only happened matters to nobody yet. So the walk starts from what is **in her mind** as well, and what she
+is looking for is where the two sides meet:
+
+| from her mind | asks of what is there | among friends | at work |
+|---|---|---|---|
+| a **want** | what here touches it? | nobody left out: Ana and Carl were never both there | no surprise on the last day: the review has no name |
+| a **promise of hers**, an [intention](graph.md#intentions) | is this its moment? is it kept, or overtaken? | she told Ana she would bring everybody together, and Ben asks who comes tonight | she told Tom she would remind him, and the draft is due |
+| a **promise between others**, a [situation that is owed](claims.md#situations) | does this bear on it? | Ben owes the next dinner | the client owes an answer |
+| what somebody **else wants** | could something here help? | Carl wants to try the new grill | Mia wants fewer meetings |
+| what she **expects** | is it about to happen, or not happening? | the photo will be missing | the notes will be asked for |
+| what she **tried before** | how did it land? | Ben liked being asked first | Tom wants to hear it before the meeting |
+
+- **No promise of hers waits for a lucky walk.** Every open one that names somebody, something, a place or a day that is
+  here now is brought by code. The walk adds those that are touched in other ways.
+- **Her own wants are always there**; what others want comes when it is near.
+- **Where nothing from her mind is met**, what was found is only known. She need do nothing with it.
+- **Where a want is met and nothing is promised**, that is where an [initiative](cycle.md#initiative) begins: what
+  could I do here?
+- **What she decides is joined to what led to it**: the want it is for, the happenings and beliefs it rests on, and
+  whom it was promised. That is how it comes back: from any of these the next walk reaches it.
+- **How it ends goes back the same way**: kept, given up, or welcome or not, it stands with the want, the promise and
+  the people, so that the next time begins with it.
+- **A promise is only what somebody took on.** "We should all go some time" is a wish, and Ben is not held to it.
+
+## The walk
+
+| step | who | does |
+|---|---|---|
+| **start** | code | from everything in the [story](story.md) at once: who, where, what about, what day it is, what is planned; and from what is in her mind |
+| **go along links** | code | in either direction, and in time as well: what came before, what came after |
+| **use a door** where there is no link | code | what is alike in meaning, or names this day |
+| **lay side by side** | code | the happenings it reached that share something |
+| **show** | code | a small piece of the graph: the happenings, what is the same, what differs, where ways meet, what is missing, and which want, promise or expectation it touches, each with the way that led there |
+| **go on** | Nora | from any point of it, in any direction, or from a want: what else is there that could serve it? |
+
+- **What counts is where ways meet**, and never how strong one of them is.
+- **It is held against every day.** What everything leads to, such as a greeting or the person who writes most, is no
+  meeting point.
+- **Code shows that they meet, and never that it matters.** A want is no link by itself: that this touches it is Nora's
+  to see, and once she has seen it she writes the link.
+- **The way is shown with what it leads to.** "Photo" alone is a word; "asked for after both dinners" is a reason.
+- **What was reached by a door is marked as such**, because likeness is no link.
+- **A walk that finds nothing says so**, and so does one that stopped at its bound.
+
+## Where the ways come from
+
+A walk goes no further than the links. [Reflection](reflection.md) makes them, in two ways:
+
+| | what she does | among friends | at work |
+|---|---|---|---|
+| **joins a talk to what it is about** | to any [entity](graph.md#rows-edges-and-two-axes), and not only to who spoke | the talk about the photo to the dinner | the question about the notes to the release |
+| **looks back** | when something comes again, she asks what came before it each time, and gives that a name | after our dinners the photo is missing | after our releases the notes are missing |
+
+What she learned in this way is there at the start of the next one, before anybody has to ask.
+
+## Rules
+
+- **A difference and a missing link are questions, never findings.** That two were never seen together does not say that
+  they do not get on. What nobody recorded is [unknown](cycle.md#rules).
+- **It may guide what she does and is hardly ever said.** She asks Ben which place would suit everybody. She does not
+  say that Ana and Carl avoid each other.
+- **What [this room may not know](boundaries.md) is taken out before the walk**, the ways through it too. A link carries
+  the sources it was made from. A gap that comes only from what was taken out is not shown as one.
+- **Any kind of thing can be the start, the way or the end.** Which parts matter is never listed.
+- **A conclusion of hers may lead the way and is no support**: two ways that rest on one event are one way.
+
+## Why this shape
+
+- **A list for each start** ends each way alone, and what two of them share is never seen.
+- **Remembering first and wanting afterwards** would search without knowing what for, and what did not look important
+  would be gone before a want could ask for it.
+- **A graph of single lines** shows that Ben is joined to two evenings and not in what they differ.
+- **One score for everything** lets what is always there cover what is there only after dinners.
+- **A pattern found by code and handed over as true** would be a conclusion nobody made.
+
+**The reading that would reopen this**: with the links made, separate lists bring what was needed as often; the
+happenings laid side by side make Nora see causes that are not there; starting from her wants makes her find only what
+suits them; or what she needed lies again and again
+where no way leads.

@@ -189,6 +189,7 @@
 | grow | what Nora lives through changes what she believes, how she does things and what she wants |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | guard | Clearance asked again, record by record, on what a store found, before anybody is shown it |  | [design/system/read-path.md](design/system/read-path.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| happening | something that took place or goes on, read as one point of the graph with its parts: who, where, when, what it was about, what was said and done, and what came before and after |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
 | health place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down, needs somebody or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
 | holdings | what Nora holds, as one member may see it over time: what happened, what was counted, her claims and her intentions; a shape without words, and the words by id |  | [design/api/contracts.md](design/api/contracts.md) |
@@ -254,8 +255,10 @@
 | media item | a held image, sticker, GIF, voice note, audio or video, named by the hash of its bytes |  | [design/media/README.md](design/media/README.md) |
 | media label | the kind of an item (image, voice note, audio, video, document) drawn from its registered media type |  | [design/media/custody.md](design/media/custody.md) |
 | media reading | what a held item shows, as one perception claim with three levels of detail |  | [design/media/comprehension.md](design/media/comprehension.md) |
+| meeting point | what several ways lead to, from what is going on, from what was, and from what Nora wants, has promised or expects; the more separate they are, and the less everything else leads there, the more it says |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
 | Memory remembers, knowledge understands, Nora acts | the one story the landing page tells, by showing the difference rather than explaining it |  | [design/appearance/stage.md](design/appearance/stage.md) |
 | Mini and adult are one Nora | Mini and the adult form are two representations of one identity, never two characters and never a more real Nora |  | [design/appearance/identity.md](design/appearance/identity.md) |
+| missing link | two that are each joined to a third and were never seen joined to each other; a question, and never a finding about them |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
 | model relay | the per-session endpoint through which a worker reaches a model without holding a key |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | modeling evidence levels | canonical art, anchors, modeling references, a mesh, a rig and an accepted animation are different deliverables, each claimed only on its own artifact |  | [design/appearance/modeling.md](design/appearance/modeling.md) |
 | music session |  |  | [design/voice/music.md](design/voice/music.md) |
@@ -385,6 +388,7 @@
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | set-up link | a link the host prints, with which the first person signs in to an instance nobody looks after yet |  | [design/system/connections.md](design/system/connections.md) |
 | setting | one declared choice of how an instance behaves, held in its database and changed while it runs |  | [design/system/settings.md](design/system/settings.md) |
+| side by side | happenings that share something, laid next to each other part by part, so that what is the same and what differs can be seen |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
 | sighting | the claim that a held item shows one person or thing, cited to the item |  | [design/media/recognition.md](design/media/recognition.md) |
 | sign-in | proving to the portal which registered person this is |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |

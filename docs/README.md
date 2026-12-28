@@ -41,6 +41,7 @@
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/reflection.md](design/cognition/reflection.md) | how one reflection runs the Cognitive Cycle: gather, notice, think, settle; how Nora looks around by herself |
 | design | [design/cognition/relations.md](design/cognition/relations.md) | what is between people, as something Nora understands like she understands a person |
+| design | [design/cognition/remembering.md](design/cognition/remembering.md) | how Nora gets from what is going on now, and from what she wants and has promised, to what is related: happenings laid side by side, where ways meet and where one is missing |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/story.md](design/cognition/story.md) | the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it |
