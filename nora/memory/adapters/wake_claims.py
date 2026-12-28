@@ -401,8 +401,8 @@ class SqlWakeClaims:
     async def claim(
         self, group: WakeGroup, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None:
-        ready = await self._put_back.units_ready(now)
-        if ready is not None and group.unit not in ready:
+        settled = await self._put_back.units_ready(now)
+        if settled is not None and group.unit not in settled:
             return None
         async with self._engine.begin() as conn:
             await _lock_claims(conn, group.unit)

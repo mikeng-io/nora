@@ -13,12 +13,13 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.app.graph_observe import graph_observe
 from nora.app.usage_api import PassesQuery, UsageQuery, UsageReads
+from nora.app.wake_poller import WakePoller
+from nora.config import CognitionConfig
 from nora.domain.activity import Session
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_stream import ItemCounts, SocialItem
 from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.activity_schema import HEAD
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     GRAPH_STIMULUS,
@@ -37,7 +38,9 @@ from nora.infra.sql.item_registration import (
     units_on,
 )
 from nora.infra.sql.owed_readings import SqlOwedReadings
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.revisions import SqlRevisionStore
+from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.schema import (
     MEDIA_OBJECTS,
     MESSAGES,
@@ -49,7 +52,7 @@ from nora.infra.sql.schema_group_music import MUSIC_WORK
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.usage import CallRow, SqlUsage
-from nora.memory import wire
+from nora.memory import WakeClosed, wire
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.memory.adapters.put_back import SqlPutBack
 from nora.memory.domain.wake import WakeGroup, WakePolicy
@@ -445,6 +448,52 @@ async def test_what_was_found_due_is_not_begun_once_the_unit_is_off(engine):
     assert await reminders.claim(due, NOW) is None
     assert await wakes.claim(group, NOW, POLICY) is None
     assert await rows_of(engine, OFF) == before
+
+
+@pytest.mark.parametrize("waits", ["recovery", "hold"])
+async def test_a_unit_put_back_while_a_look_waits_is_settled_at_once(engine, waits):
+    """What one look of the poller waits for can last longer than the unit is off."""
+    policy, now = named(engine, OFF, ON), NOW
+    await _seed(engine, OFF)
+    await loaded(engine, LEFT, OFF, ON)
+    await plan(engine, OFF, "missed", **at_time(NOW + timedelta(seconds=10)))
+
+    async def off_and_on(at):
+        nonlocal now
+        if at == waits:
+            await loaded(engine, NOW + timedelta(seconds=5), ON)
+            await loaded(engine, NOW + timedelta(seconds=15), OFF, ON)
+            now = NOW + timedelta(seconds=20)
+
+    class Holds(SqlRoomHolds):
+        async def take(self, *asked, **more):
+            await off_and_on("hold")
+            return await super().take(*asked, **more)
+
+    class Pass:
+        async def run(self, claim):
+            return WakeClosed()
+
+    class Store:
+        def __init__(self, store):
+            self._store = store
+
+        def __getattr__(self, name):
+            return getattr(self._store, name)
+
+        async def recover(self, *asked):
+            await self._store.recover(*asked)
+            await off_and_on("recovery")
+
+    access = IdentityAccess.for_files(Persons({}, {}), policy)
+    poller = WakePoller(
+        wire.wake_claims(engine, access, LineagePolicy.from_policy(policy, access=access)),
+        Pass(), Metrics(), lambda: now, config=CognitionConfig(),
+        holds=Holds(engine, work=True))
+    poller.wrap_store(Store)
+    await poller.poll()
+    assert now > NOW and (await _states(engine))["missed"] == ("ended", "unknown")
+    await poller.drain()
 
 
 async def _units_states(engine, name):

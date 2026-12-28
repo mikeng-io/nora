@@ -6,11 +6,10 @@ import ast
 import json
 from collections import Counter
 from collections.abc import Iterator
-from functools import cache
 from importlib import import_module
 from pathlib import Path
 
-from nora.infra.sql.schema import METADATA
+import sqlalchemy as sa
 
 ROOT = Path(__file__).parents[2]
 LISTED = Path(__file__).with_name("units_that_are_off.json")
@@ -18,12 +17,14 @@ LISTED = Path(__file__).with_name("units_that_are_off.json")
 _ELSEWHERE = ("nora/subject/", "nora/testing/", "nora/infra/sql/migrations/", "_cli.py")
 _QUERIES = {"select", "insert", "pg_insert", "update", "delete", "exists"}
 _ASKS = {"units_on", "of_units_on", "_units_on", "_is_on", "units_ready"}
-_UNIT = {"unit", "unit_key"}
+_UNIT = {"unit", "unit_key", "unit_id"}
 _SCHEMAS = sorted((ROOT / "nora").rglob("*schema*.py"))
-for _path in _SCHEMAS:  # Each registers its tables.
-    import_module(".".join(_path.relative_to(ROOT).with_suffix("").parts))
-_PLACED = {table.name for table in METADATA.tables.values()
-           if {"unit", "units", "unit_key"} & set(table.c.keys())}
+#: Every name in the code that a table with a unit goes by.
+_TABLES = {
+    name for path in _SCHEMAS
+    for name, value in vars(import_module(
+        ".".join(path.relative_to(ROOT).with_suffix("").parts))).items()
+    if isinstance(value, sa.Table) and {"unit", "units", "unit_key", "unit_id"} & {*value.c.keys()}}
 
 
 def _names(node: ast.AST) -> set[str]:
@@ -67,20 +68,6 @@ def _names_a_unit(function: ast.AST, columns: set[str]) -> bool:
     return False
 
 
-@cache
-def _tables() -> frozenset[str]:
-    """Every name in the code that a table with a unit goes by."""
-    named = set()
-    for path in _SCHEMAS:
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
-            if isinstance(node, ast.Assign) and any(
-                    isinstance(part, ast.Constant) and part.value in _PLACED
-                    for part in ast.walk(node.value)):
-                named |= {name for target in node.targets for name in _names(target)
-                          if name.isupper()}
-    return frozenset(named)
-
-
 def unnarrowed() -> list[str]:
     """Every query over rows of units that names none."""
     found = []
@@ -89,7 +76,7 @@ def unnarrowed() -> list[str]:
         if any(part in name for part in _ELSEWHERE) or "schema" in path.name:
             continue
         body = ast.parse(path.read_text(encoding="utf-8")).body
-        columns = _columns(body, set(_tables()))
+        columns = _columns(body, _TABLES)
         for symbol, function in _functions(body):
             called = {node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
                       for node in ast.walk(function) if isinstance(node, ast.Call)
