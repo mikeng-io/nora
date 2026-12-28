@@ -187,7 +187,9 @@ test("whoever may switch the pictures and not manage her settings is told her mo
 });
 
 test("a word that a page of the panel says is said in each language, and in its own script", async () => {
-  const [{ en }, { hant }, { hans }] = await Promise.all([import("./words/en"), import("./words/zh-Hant"), import("./words/zh-Hans")]);
+  const { PARTS, en, hant, hans } = await import("./words");
+  // The parts are joined, so what two of them say by one name only the later one would say.
+  expect(Object.keys(en)).toHaveLength(PARTS.reduce((all, part) => all + Object.keys(part.en).length, 0));
   const blanks = (text: string) => [...new Set(text.match(/\{\w+\}/g))].sort();
   for (const words of [hant, hans]) for (const [key, text] of Object.entries(words)) expect([key, blanks(text), text.trim() !== ""]).toEqual([key, blanks(en[key as keyof typeof en]), true]);
   const decoded = (encoding: string, first: number, last: number) => { const d = new TextDecoder(encoding), all = new Set<string>(); for (let a = first; a <= last; a++) for (let b = encoding === "big5" ? 0x40 : 0xa1; b <= 0xfe; b++) all.add(d.decode(new Uint8Array([a, b]))); return all; };

@@ -4,7 +4,7 @@ import hashlib
 import json
 import logging
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from nora.domain.identity import Identifier
@@ -104,10 +104,18 @@ class RosterProvisioning:
             recorded = await self.bindings.record_operation(record)
             if recorded.status is not OutcomeStatus.COMPLETE:
                 return recorded
+        unclaimed: set[Identifier] = set()
         for group in ordered:
             held = await self.bindings.accounts_naming(group)
             if held and all(account.state is not AccountState.BOUND for account in held):
                 continue  # Unlinked: registering gives it to nobody, and the sync counts it.
+            if (len(held) == 1 and await self.bindings.person_lifecycle(
+                    held[0].person_id) is PersonLifecycle.SUSPENDED):
+                # A new identifier must stay unbound even if another entry names it.
+                extra = group - held[0].identifiers
+                if not extra or not any(extra & other for other in ordered if other is not group):
+                    unclaimed.update(extra)
+                    continue
             outcome = await self._account(key, actor, group)
             if outcome.status is not OutcomeStatus.COMPLETE:
                 await self.authority.list_stopped(sync, roster, await self._unknown(ordered))
@@ -115,6 +123,9 @@ class RosterProvisioning:
                               outcome.status.value, outcome.detail)
                 return incomplete("account-registration-unconfirmed")
         await _step_done(self.bindings, record, "accounts")
+        if unclaimed:
+            # A later owner of an unbound identifier must not inherit the room on replay.
+            sync = replace(sync, payload=replace(roster, members=roster.members - unclaimed))
         outcome = await self.authority._apply(sync)
         if outcome.status is OutcomeStatus.INCOMPLETE:
             pending = await self.bindings.operation(sync.operation_id)
@@ -131,9 +142,15 @@ class RosterProvisioning:
         return outcome
 
     async def _unknown(self, groups: Iterable[frozenset[Identifier]]) -> int:
-        """How many entries do not name exactly one account that is somebody's."""
-        named = [await self.bindings.accounts_naming(group) for group in groups]
-        return sum([account.state for account in held] != [AccountState.BOUND] for held in named)
+        """How many entries do not name exactly one bound account with an active owner."""
+        unknown = 0
+        for group in groups:
+            held = await self.bindings.accounts_naming(group)
+            if (len(held) != 1 or held[0].state is not AccountState.BOUND
+                    or await self.bindings.person_lifecycle(
+                        held[0].person_id) is not PersonLifecycle.ACTIVE):
+                unknown += 1
+        return unknown
 
     async def _account(self, key: str, actor: Actor,
                        group: frozenset[Identifier]) -> Outcome:

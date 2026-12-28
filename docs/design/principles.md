@@ -10,6 +10,7 @@ links:
   - {to: docs/design/identity/README.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
   - {to: docs/design/decisions.md, rel: uses}
+  - {to: docs/design/system/read-path.md, rel: uses}
 ---
 
 # Golden principles
@@ -25,6 +26,7 @@ app, documents and jobs. Other documents say how; none may say otherwise.
    anyone may, that is every identity Nora knows.
 3. **A private chat** is one identity's own conversation with Nora. All private chats of one
    identity are open to it. A group stays a group, however few are in it.
+   A call is its caller's private chat, aloud: who else hears it is the caller's to decide.
 4. **A unit** is one circle of identities with one or more rooms. Being in the unit is not being
    in each of its rooms.
 
@@ -43,10 +45,13 @@ app, documents and jobs. Other documents say how; none may say otherwise.
    is known it stays there, else nobody is shown it. When Nora cannot tell who is present, she
    takes it that somebody is who may not know.
 10. **What belongs to the unit is open to the unit, and to nobody else**: what was given to the
-    whole unit, such as a saved place, a member's post, where somebody is or what they play as
+    whole unit, such as a place a member saved, a member's post, where somebody is or what they play as
     far as they let it be seen, or a document somebody shared with it. It is used only where
-    everybody is known and in the unit. What Nora makes herself is the unit's only when all of
-    its sources are.
+    everybody is known and in the unit. A **guest** is anybody there who is not: an account Nora
+    cannot place, or somebody of no room of the unit, human or bot. One guest closes it in that
+    room for as long as they are there, and nowhere else: what the room's own people know from it
+    stays theirs, in their private chats too. The one it is about need not be there.
+    What Nora makes herself is the unit's only when all of its sources are.
 
 ## What may cross, and only when somebody asks
 
@@ -54,19 +59,25 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     may share its document with the unit, have her pass on a message to a room they are both in,
     or change a matter of a room from their private chat. Only the thing itself crosses: never
     the words around it or where it was asked.
-12. **Where somebody is, is told only where location is on**, in a room or a private chat, and only
-    about those who share it there.
+12. **Where somebody is, is told only where location is on**, and only about those who share it
+    there. In a group, location is a switch. In a private chat it is on for whatever its identity
+    could be told in one of its groups: the group has location on, and everybody it is about
+    shares theirs there. Where it was itself is always its own to hear there. What Nora concluded
+    from where people were follows the same rule.
 
 ## One check
 
 Every record's **sources** can be told from it: the room it was written in, every room it was made
-from, or the unit it was given to. Every search, call, note, page and message asks one question
+from, or the unit it was given to. It also says whose location or play it rests on. Every search, call, note, page and message asks one question
 before anything is shown:
 
 > Is everybody here among the people of each source?
 
-- Yes: it may be used. No, or not known: it reads as a record that does not exist.
-- In the one room it came from, a record may always be used, whoever is there. The people of the
+- Yes: it may be used. No: it reads as a record that does not exist. When it could not be decided,
+  because a list could not be read, Nora could not look there, and that is never *nothing*. It closes
+  only what depends on that list.
+- In the one room it came from, a record may always be used, whoever is there. What it also takes from
+  the unit, such as where somebody was, follows 10 and 12 in that room too. The people of the
   unit are those its rooms allow by name to look, never whoever an open room lets in. A record without a source is used nowhere.
 - When nobody is here, as when she thinks over what came in, she may use the rooms of one unit
   together, or one private chat with the rooms its identity is in; never a private chat with
@@ -76,8 +87,9 @@ before anything is shown:
 - It is asked with the people of today. Whoever leaves a room loses what came from it, in their
   private chat too. Whoever joins gains it.
 - It is code, never an instruction to Nora to keep something to herself.
-- No feature answers this question for itself. One may add a stricter limit, such as what a
-  person asked her to forget, and none may lift this one.
+- No feature answers this question for itself: everything asks **Clearance**, on the one
+  [read path](system/read-path.md). A part may be stricter, with its reason and a test, such as what a
+  person asked her to forget. None may be more open.
 
 ## What it means
 
@@ -93,3 +105,5 @@ Anna, Ben and Carl are in the unit. All three are in *Friends*; only Anna and Be
 | how people talk in *Games* | no | yes | yes | no |
 | a document of *Games* that Ben shared with the unit | yes | yes | yes | yes |
 | a place saved for the unit | yes | yes | yes | yes |
+| an evening of Anna and Ben, known from where they were; location is on in *Friends* alone | yes | no | yes | yes |
+| the same, while a guest is in *Friends* | no | no | yes | yes |
