@@ -299,6 +299,14 @@ class PgServers:
             self._own = container.start()
         return self._own
 
+    def admin(self, container: SharedPostgres | PostgresContainer) -> PgAdmin:
+        return PgAdmin(
+            host=container.get_container_host_ip(), port=int(container.get_exposed_port(5432)),
+            user=container.username, password=container.password,
+            maintenance_db=container.dbname, container_id=container.get_wrapped_container().id,
+            run=self.run,
+        )
+
     def shared(self) -> SharedPostgres:
         if self._shared is None:
             self._shared = join_shared_server(self._image, self.run)
@@ -333,3 +341,7 @@ class PgServers:
         finally:
             if self._own is not None:
                 self._own.stop()
+
+
+#: This run's servers, set when pytest starts: also for what a test starts by a plain call.
+this_run: PgServers
