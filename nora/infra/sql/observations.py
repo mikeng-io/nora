@@ -32,7 +32,6 @@ from nora.domain.observations import (
     union_head,
 )
 
-from .audit import REACTION_STATES_MAX
 from .cognitive_graph_store import SqlCognitiveGraph
 from .graph_revocations import graph_visible, visible_message_parent
 from .item_registration import SqlItemRegistration, epoch_ms
@@ -43,6 +42,7 @@ from .observation_heads import (
     row_to_head,
     scope_columns,
 )
+from .record_store import REACTION_STATES_MAX
 from .schema import (
     MESSAGE_EDIT,
     MESSAGE_REACTION,

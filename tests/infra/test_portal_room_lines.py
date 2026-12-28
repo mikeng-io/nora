@@ -16,7 +16,6 @@ from nora.domain.api import ReadOutcome
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import (
@@ -24,6 +23,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import WakeClaim, WakeClosed, WakeFailed, WakeGroup

@@ -22,7 +22,6 @@ from nora import memory as memory_area
 from nora.domain.transcript_history import RecordQuery
 from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
-from nora.infra.sql.audit import transcript_select
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_AGGREGATE_REVOCATION,
     GRAPH_RESTORE_REVOCATION,
@@ -33,6 +32,7 @@ from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
+from nora.infra.sql.record_store import transcript_select
 from nora.infra.sql.schema import (
     EVENTS,
     MESSAGE_EDIT,
@@ -187,7 +187,8 @@ async def test_restored_room_rechecks_authority_before_transcript_read(pg_url, p
 
     async with _sandbox(pg_url, cut, pg_template) as (url, _):
         await _deferred_forget(pg_url)
-        deps = SimpleNamespace(clock=lambda: cut, audit=SimpleNamespace(recent=stale_transcript),
+        deps = SimpleNamespace(clock=lambda: cut,
+                               record_store=SimpleNamespace(recent=stale_transcript),
                                media_join=SimpleNamespace(enrich=None))
         subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=url, deps=deps)
         with pytest.raises(ValueError, match="revocations changed"):
@@ -675,7 +676,7 @@ async def test_cutover_registration_restores_message_registration_and_reuses_tem
 
         async def probe(case, driver, *args):
             trial_urls.append(driver.subject.database_url)
-            engine = driver.subject.deps.audit._engine
+            engine = driver.subject.deps.record_store._engine
             async with engine.connect() as conn:
                 message = (await conn.execute(sa.select(
                     MESSAGES.c.unit, MESSAGES.c.graph_id,

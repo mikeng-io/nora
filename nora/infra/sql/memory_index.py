@@ -252,7 +252,7 @@ def _reading(title: str, description: str, content: str) -> str:
 
 
 async def _project_message(conn: AsyncConnection, source_id: str) -> None:
-    # Newest edit BY ARRIVAL (`id`), `nora.infra.sql.audit._latest_edit`'s
+    # Newest edit BY ARRIVAL (`id`), `nora.infra.sql.record_store._latest_edit`'s
     # rule: the last edit written is the current text.
     latest = (
         sa.select(MESSAGE_EDIT.c.id, MESSAGE_EDIT.c.body,

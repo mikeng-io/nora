@@ -214,7 +214,7 @@ async def arrive(
         sender_id, person_id = _KNOWN_SENDER, _KNOWN_PERSON
     else:
         sender_id, person_id = "+8529900", None
-    return await subject.deps.audit.append(
+    return await subject.deps.record_store.append(
         message=NormalizedMessage(
             platform=platform,
             conversation_id=conversation_id,
@@ -334,7 +334,7 @@ async def heard(
     """Return own audit bodies and delivery states since the anchor. Records precede sends, so wire
     failures and pending delivery must stay distinct from silence."""
     _, conversation_id = room or subject.room
-    rows = await subject.deps.audit.recent(
+    rows = await subject.deps.record_store.recent(
         conversation_id=conversation_id, limit=limit,
     )
     return tuple(
@@ -350,7 +350,7 @@ async def last_row_id(
     """The newest row id in the room, so `heard` can be asked for what came
     AFTER a turn rather than for everything she has ever said."""
     _, conversation_id = room or subject.room
-    rows = await subject.deps.audit.recent(conversation_id=conversation_id, limit=1)
+    rows = await subject.deps.record_store.recent(conversation_id=conversation_id, limit=1)
     return rows[-1].id if rows else 0
 
 
@@ -388,7 +388,7 @@ async def know(
             # A synthetic account must not accidentally name a roster person.
             while subject.deps.persons.resolve(platform, sender_id) is not None:
                 sender_id += "0"
-        row_id = await subject.deps.audit.append(
+        row_id = await subject.deps.record_store.append(
             message=NormalizedMessage(
                 platform=platform,
                 conversation_id=conversation_id,

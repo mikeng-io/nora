@@ -189,7 +189,7 @@ def _sample_door(
     app = build_private_door(
         routes=(*private_routes(SimpleNamespace(
             registry=registry,
-            audit=FakeRecordStore(),
+            record_store=FakeRecordStore(),
             doctrine_store=_FixedDoctrineStore("c" * 64),
         )), *extra_routes),
         metrics=metrics,
@@ -663,7 +663,7 @@ async def test_private_door_binds_loopback_closes_on_shutdown_and_sets_trace_id(
     )
     deps = SimpleNamespace(
         registry=registry,
-        audit=FakeRecordStore(),
+        record_store=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore("d" * 64),
         metrics=Metrics(),
         live_passes=None,
@@ -734,7 +734,7 @@ async def test_nora_starts_without_operator_token_and_opens_no_door(
 ) -> None:
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}),
-        audit=FakeRecordStore(),
+        record_store=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
         metrics=Metrics(),
     )
@@ -751,7 +751,7 @@ async def test_a_taken_port_leaves_the_door_closed_and_nora_running(
 ) -> None:
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}),
-        audit=FakeRecordStore(),
+        record_store=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
         metrics=Metrics(),
         live_passes=None,

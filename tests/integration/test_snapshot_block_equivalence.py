@@ -247,13 +247,13 @@ async def _run_block_gate(
             ))
             controls.default_mode = "normal"
             try:
-                await live.deps.audit.append(message=NormalizedMessage(
+                await live.deps.record_store.append(message=NormalizedMessage(
                     platform=ROOM[0], conversation_id=ROOM[1],
                     conversation_type="group", sender_id="+852111",
                     sender_name="Miles", timestamp=before_ms - 60_000,
                     body="still deciding between friday and saturday",
                     raw={}), person_id="miles_novak")
-                tag_id = await live.deps.audit.append(
+                tag_id = await live.deps.record_store.append(
                     message=tag, person_id="miles_novak")
                 engine = create_sql_engine(url)
                 try:

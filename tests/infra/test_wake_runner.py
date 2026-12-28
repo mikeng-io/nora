@@ -34,7 +34,6 @@ from nora.domain.models import EditTarget, NormalizedMessage, Touch
 from nora.domain.ports import AdapterHealth
 from nora.domain.prompt import HKT, evidence_time
 from nora.engagement.self_presence import PresenceReader
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_STIMULUS,
@@ -49,6 +48,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.media_items import write_media_items
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGES,

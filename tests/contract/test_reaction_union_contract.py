@@ -36,7 +36,6 @@ from nora.domain.observations import (
     target_key,
 )
 from nora.domain.transcript_history import RecordQuery
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_revocations import (
     RestoreRevocations,
@@ -44,6 +43,7 @@ from nora.infra.sql.graph_revocations import (
     install_revocations_in,
 )
 from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.observations import FakeObservationStore

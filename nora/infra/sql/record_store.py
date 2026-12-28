@@ -1,4 +1,4 @@
-"""Persist the message audit and read visible transcript windows. Keep pruning outside the
+"""Persist the record of messages and read visible transcript windows. Keep pruning outside the
 per-message path because scanning a conversation on every insert scales with its history.
 """
 

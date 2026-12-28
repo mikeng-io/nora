@@ -26,7 +26,6 @@ from nora.conversation.app.portal_message import PortalMessages
 from nora.domain.api import OperationOutcome
 from nora.domain.lineage import PORTAL
 from nora.domain.models import PersonRef
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.item_registration import (
@@ -34,6 +33,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_WORK, MEMORY_OPERATION, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory.wire import memory_intake, subject_claims, thread_stops

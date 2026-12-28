@@ -201,7 +201,7 @@
    "XaiImageGenerator.generate": 138
   }
  },
- "nora/infra/sql/audit.py": {
+ "nora/infra/sql/record_store.py": {
   "file_lines": 946,
   "functions": {
    "reaction_states": 154
@@ -488,7 +488,7 @@
   "comment_blocks": 3,
   "internal_docstrings": 1
  },
- "tests/contract/test_audit_store_contract.py": {
+ "tests/contract/test_record_store_contract.py": {
   "file_lines": 1112,
   "internal_docstrings": 1
  },
@@ -578,7 +578,7 @@
   "comment_blocks": 2,
   "internal_docstrings": 3
  },
- "tests/infra/test_audit_store.py": {
+ "tests/infra/test_record_store.py": {
   "internal_docstrings": 1
  },
  "tests/infra/test_engine.py": {

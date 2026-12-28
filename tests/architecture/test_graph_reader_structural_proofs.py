@@ -53,7 +53,7 @@ HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea4281
 
 _EFFECT_BOUNDARY = Site("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02")
 _GRADE_EXISTS = Site("nora.memory.adapters.review_grades", "check_grade", "9d829b6a1a03017a859f")
-_REACTION_PLACEMENT = Site("nora.infra.sql.audit", "SqlRecordStore.append_reaction",
+_REACTION_PLACEMENT = Site("nora.infra.sql.record_store", "SqlRecordStore.append_reaction",
                            "14b9f39d2eedb2f26096")
 _EMPTY_RESTORE = Site("nora.infra.sql.snapshot_at", "_refuse_a_target_that_holds_rows",
                       "798207f21d08cd0ccbdf")
@@ -89,8 +89,8 @@ _RESTORE_SQL = (
 _PARENT_EXISTS = '(({}) OR EXISTS (SELECT 1 FROM "{}" p WHERE {}))'
 
 _SCOPED_COLUMNS = {
-    ("nora.infra.sql.audit", "SqlRecordStore.append_edit"): {"sender_id"},
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited"): {"message_id"},
+    ("nora.infra.sql.record_store", "SqlRecordStore.append_edit"): {"sender_id"},
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited"): {"message_id"},
     ("nora.infra.sql.item_retention", "expired_between"): {"from", "to"},
     ("nora.infra.sql.observations", "_resolve_target_row"): {
         "message_id", "platform_message_ids_json", "sender_id",

@@ -30,7 +30,7 @@ class _Passes:
 
 def _deps(passes: _Passes, **more) -> SimpleNamespace:
     return SimpleNamespace(
-        metrics=Metrics(), audit=SimpleNamespace(prune_all=passes.of("record", fails=True)),
+        metrics=Metrics(), record_store=SimpleNamespace(prune_all=passes.of("record", fails=True)),
         lapsed_files=SimpleNamespace(prune_all=passes.of("files")),
         drafts=SimpleNamespace(prune_all=passes.of("drafts")),
         usage=SimpleNamespace(

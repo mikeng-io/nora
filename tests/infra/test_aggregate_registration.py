@@ -232,7 +232,7 @@ async def _record(
 ) -> int:
     from nora.domain.models import NormalizedMessage
     from nora.domain.presence import PresenceFix, WireState
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.infra.sql.schema import MESSAGE_REACTION, MESSAGES
 
     await PresenceStore(engine, registration=registration).record_fix(

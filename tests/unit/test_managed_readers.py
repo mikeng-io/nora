@@ -92,7 +92,7 @@ async def test_a_private_chats_computer_is_its_account_holders_and_never_the_lis
 async def test_what_a_platform_recorded_names_the_person_who_did_it():
     access = (await _world()).access
     assembler = TranscriptInjection(
-        audit=FakeRecordStore(), persons=access.persons_view(), context_window=10,
+        record_store=FakeRecordStore(), persons=access.persons_view(), context_window=10,
         metrics=Metrics(), access=access)
     name_of = _make__source_name_of(SimpleNamespace(
         persons=access.persons_view(),

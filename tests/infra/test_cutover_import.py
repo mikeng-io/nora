@@ -608,8 +608,8 @@ async def test_register_without_search_then_import_resolves_live_media_and_excha
 ) -> None:
     from nora.domain.media import MediaBlob
     from nora.domain.models import NormalizedMessage, PersonRef
-    from nora.infra.sql.audit import SqlRecordStore
     from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.memory.adapters.register_stored import register_rows
     from nora.persons import Persons
     from nora.policy import Conversation, Policy

@@ -8,8 +8,8 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_ACT, NORA_PASS_OUTPUT
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import STOPPED
 from nora.memory.domain.operations import MemoryOperationIn

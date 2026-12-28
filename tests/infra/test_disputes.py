@@ -11,12 +11,12 @@ import sqlalchemy as sa
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.social_stream import ItemCounts, SocialItem
 from nora.infra.sql import memory_index
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, FORGET_REQUEST, NORA_ACT, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_retention import tombstone_items
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     FETCHED_PAGES,

@@ -11,13 +11,13 @@ from typing import Any
 
 from nora.domain.rollup import episode_key
 from nora.infra.sql import memory_index
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.lessons import SqlLessonStore
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.memory_index import social_source_id
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.notes import SqlNoteStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.rollups import SqlRollupStore
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 

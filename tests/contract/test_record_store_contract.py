@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from nora.domain.media import MediaBlob
 from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage, Quote, RowEdit
 from nora.domain.ports import RecordStore
-from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore, reaction_states
 from nora.infra.sql.schema import MESSAGE_REACTION
 from nora.testing.fakes import FakeRecordStore
 from tests.fixtures.receipt import received_when_sent
@@ -28,7 +28,7 @@ def _msg(conv="g1", body="hello", ts=1, sender="+852111", platform="signal",
 
 
 @pytest.fixture(scope="module")
-def _audit_db(pg_module_url: str) -> str:
+def _record_db(pg_module_url: str) -> str:
     return pg_module_url
 
 
@@ -935,14 +935,14 @@ async def test_recent_carries_the_folded_reaction_state(store):
 
 
 @pytest.mark.parametrize("initial", [1, 512])
-async def test_reaction_counts_and_provenance_share_a_snapshot(_audit_db, initial):
+async def test_reaction_counts_and_provenance_share_a_snapshot(_record_db, initial):
     """A second connection commits after the reader's first statement.
 
     Both an ordinary read and the cap boundary must describe the old snapshot
     consistently; the next read sees the committed append, honestly partial
     when it exceeds the bound. These are real READ COMMITTED connections.
     """
-    engine = create_sql_engine(_audit_db)
+    engine = create_sql_engine(_record_db)
     record = SqlRecordStore(engine)
     try:
         target = await record.append(message=_msg(body="generated reaction race"))

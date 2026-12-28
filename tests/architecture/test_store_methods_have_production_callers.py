@@ -129,7 +129,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "No prompt reads the graph in this PR.",
     ),
     # `assess.py`'s `recent` needs no pin: `recent` is already ambiguous
-    # (audit.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
+    # (record_store.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
     # so `_ambiguous` skips it before the pin table is ever consulted.
     ("computer_events.py", "orphaned_starts"): _Pin(
         "read_back_affordance",
@@ -142,7 +142,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "read_back_affordance",
         "Revision-by-id read-back; no consumer designed.",
     ),
-    ("audit.py", "since_including_nora"): _Pin(
+    ("record_store.py", "since_including_nora"): _Pin(
         "read_back_affordance",
         "Contract-tested room history read including Nora rows.",
     ),
@@ -351,7 +351,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
-        "assess.py", "audit.py", "bridge_store.py",
+        "assess.py", "record_store.py", "bridge_store.py",
         "lessons.py", "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",

@@ -150,7 +150,7 @@ class App:
 
     @property
     def store(self):
-        return self.deps.audit
+        return self.deps.record_store
 
     @property
     def llm_state(self):
@@ -163,7 +163,7 @@ class App:
         return build_health_app(
             adapter=deps.adapter, adapters=deps.registry.adapters,
             registry=deps.registry,
-            store=deps.audit,
+            store=deps.record_store,
             doctrine_store=deps.doctrine_store, metrics=deps.metrics,
             started_at=started_at, llm_state=deps.llm_state,
             identity_file=self.cfg.identity_file, policy_file=self.cfg.policy_file,
@@ -213,7 +213,7 @@ class App:
         deps.background.spawn(self._adopt_pending())
         if keeps_horizons(self.cfg):
             deps.background.spawn(runtime.prune_loop(
-                deps.audit, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS,
+                deps.record_store, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS,
             ))
         else:
             log.info("retention sweep disabled (store.prune_enabled = false)")
@@ -364,7 +364,7 @@ class App:
             return
         deps = self.deps
         await adoption.backfill(
-            audit=deps.audit, access=deps.access, metrics=deps.metrics,
+            record_store=deps.record_store, access=deps.access, metrics=deps.metrics,
             start_delay_seconds=ADOPTION_START_DELAY_SECONDS,
         )
 

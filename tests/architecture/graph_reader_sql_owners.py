@@ -259,7 +259,7 @@ WRITE_SQL_OWNERS = {
     # of their sources. Its items themselves are opened through the engine; no row goes to a model.
     ("nora.memory.adapters.condition_matcher", "SqlIntentionBatch._expired_since"),
     ("nora.memory.adapters.condition_sources", "ConditionSources.items"),
-    ("nora.infra.sql.audit", "_latest_edit"),
+    ("nora.infra.sql.record_store", "_latest_edit"),
     ("nora.infra.sql.registry_routes", "_stage_page"),
     ("nora.infra.sql.item_retention", "_lock_message_rooms"),
     ("nora.subject.sandbox_trial", "_prune_exchange_edges"),
@@ -492,6 +492,6 @@ UNCHANGED_SIBLING_SITES = frozenset({
     ("nora.subject.effects", "_history_scope", "8728000815f056217d70"),
     ("nora.subject.effects", "_history_scope", "f32e1d8754900139bebc"),
     # Reading the tag-everyone flag beside the text leaves the edit timestamp reads intact.
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
-    ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
+    ("nora.infra.sql.record_store", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
 })

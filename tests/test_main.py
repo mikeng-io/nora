@@ -424,7 +424,7 @@ async def _swept_stores(env, monkeypatch) -> list[str]:
         await asyncio.sleep(3600)
 
     def _spy(store: object, *args: object, **kwargs: object) -> object:
-        swept.append("messages" if store is app.deps.audit
+        swept.append("messages" if store is app.deps.record_store
                      else "usage" if store is app.deps.usage else "other")
         return _never()
 
@@ -550,20 +550,20 @@ async def test_app_run_spawns_the_lazy_adoption_backfill(env, monkeypatch):
     app = await build_app(env)
     try:
         # Ingested while unmapped: person_id NULL, nothing ever fed.
-        row_id = await app.deps.audit.append(message=NormalizedMessage(
+        row_id = await app.deps.record_store.append(message=NormalizedMessage(
             "signal", "Z3JvdXA=", "group", "+852111", "Miles", 1, "congee", {}))
-        assert (await app.deps.audit.unattributed(limit=10))[0].id == row_id
+        assert (await app.deps.record_store.unattributed(limit=10))[0].id == row_id
 
         task = asyncio.create_task(app.run())
         for _ in range(100):
             await asyncio.sleep(0.02)
-            if not await app.deps.audit.unattributed(limit=10):
+            if not await app.deps.record_store.unattributed(limit=10):
                 break
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
 
-        assert await app.deps.audit.unattributed(limit=10) == [], (
+        assert await app.deps.record_store.unattributed(limit=10) == [], (
             "App.run() must spawn the lazy-adoption backfill"
         )
     finally:
@@ -752,8 +752,9 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                                bindings=None, links=None,
                                publication=SimpleNamespace(every_manager=None)),
                            link_holder=None,
-                           registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
-                           lapsed_files=object(), drafts=_Drafts(), slots=None, usage=object())
+                           registry=SimpleNamespace(adapters={}), record_store=None,
+                           doctrine_store=None, lapsed_files=object(), drafts=_Drafts(),
+                           slots=None, usage=object())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))

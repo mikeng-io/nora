@@ -571,7 +571,7 @@ async def journey_receipts(engine: Any) -> dict[str, Any]:
 
 
 async def sent_message_bodies(engine: Any) -> list[str]:
-    """The delivery receipts she actually wrote: sent `is_nora` audit rows."""
+    """The delivery receipts she actually wrote: sent `is_nora` message rows."""
     messages = METADATA.tables["messages"]
     async with engine.connect() as conn:
         rows = (await conn.execute(

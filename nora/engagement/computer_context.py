@@ -37,7 +37,7 @@ from nora.domain.ports import SandboxRuntime
 
 log = logging.getLogger("nora.computer.context")
 
-#: The room's recent audit rows read for the gate and the recent runs.
+#: The room's recent message rows read for the gate and the recent runs.
 EVENTS_READ = 200
 #: A room's sessions read (open and expired, newest first).
 SESSIONS_READ = 20

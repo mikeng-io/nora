@@ -184,7 +184,7 @@ def relay_occasion(
 ) -> Event:
     """Carry a requested message to a different room under the destination's
     delivery guards. Never call `adapter.send` directly: that would bypass the
-    leak scan, egress scan and audit-first write."""
+    leak scan, egress scan and record-first write."""
     return Event(
         platform=destination.platform,
         conversation_id=destination.primary_id,
@@ -538,7 +538,7 @@ class FirePath:
             identity = await bound_adapter.resolve_identity()
             self_ids = frozenset(getattr(identity, "aliases", ()))
             # Replace mention placeholders with names before the transcript reaches the
-            # model: here, not at ingest (the audit stores what arrived) and not in the
+            # model: here, not at ingest (the record store what arrived) and not in the
             # prefill (which may not import nora.platform).
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,

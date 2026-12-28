@@ -125,7 +125,7 @@ _PROVENANCE_COLUMNS = {
     "rev_skill", "rev_config", "rev_identity", "rev_policy",
 }
 _NARROWED_PROJECTIONS = {
-    Site("nora.infra.sql.audit", "SqlRecordStore.stats", "08d00ade08e404c8b480"):
+    Site("nora.infra.sql.record_store", "SqlRecordStore.stats", "08d00ade08e404c8b480"):
         {"conversation_id", "is_nora"},
     Site("nora.infra.sql.act_item_planes", "executor_item_planes", "0eb41d02214f817ed50c"):
         _STRUCTURAL_READ_COLUMNS | _PROVENANCE_COLUMNS | {"executor"},

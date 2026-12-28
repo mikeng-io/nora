@@ -10,8 +10,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.config import AnalyticsConfig
 from nora.domain.social_stream import SocialItem
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.subject import backfill_state as state
 from nora.subject.backfill import run_start, windows

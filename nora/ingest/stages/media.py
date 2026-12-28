@@ -1,4 +1,4 @@
-"""Acquire bytes before audit so stored media handles promise retrievable content. A failed
+"""Acquire bytes before storing so stored media handles promise retrievable content. A failed
 attachment keeps the parser's bare label, counted, never claimed. The body carries only a label and
 a handle; descriptions and transcripts join at render, where the identifier screen runs."""
 
@@ -111,7 +111,7 @@ async def run(
 
     labels = tuple(label_for(ref) for ref in message.media)
 
-    # After custody, and before audit so a recorded picture is never one nobody will read.
+    # After custody, and before storing so a recorded picture is never one nobody will read.
     if comprehension is not None and subjects:
         await comprehension.schedule(
             subjects=tuple(subjects), platform=message.platform,

@@ -192,7 +192,7 @@ class DeliveryStatus(Enum):
 @dataclass(frozen=True)
 class TranscriptRow:
     """One row as returned by `RecordStore.recent`;
-    `nora.infra.sql.audit.SqlRecordStore` produces this shape at runtime.
+    `nora.infra.sql.record_store.SqlRecordStore` produces this shape at runtime.
     """
 
     id: int

@@ -58,7 +58,7 @@ class _FakeDoctrine:
 
 class _FakeDeps:
     background = _FakeAwaitable()
-    audit = _FakeAwaitable()
+    record_store = _FakeAwaitable()
     client = _FakeAwaitable()
     doctrine = _FakeDoctrine()
 
