@@ -107,6 +107,16 @@ async def _ends_an_attempt(desk):
             conn, work.id, generation=work.generation, state="retryable_failure")
 
 
+async def _fails_an_attempt(desk):
+    work = await _claimed(desk)
+    async with desk.engine.begin() as conn:
+        ended = await desk.bridge.finish_work(
+            conn, work.id, generation=work.generation, state="retryable_failure", again_in=90)
+        desk.facts["due"] = await conn.scalar(sa.text(
+            "SELECT due_at FROM bridge_work WHERE due_at > now() + interval '1 minute'"))
+        return ended
+
+
 async def _frees_a_dead_owners_work(desk):
     await _claimed(desk)
     async with desk.engine.begin() as conn:
@@ -166,6 +176,7 @@ PLACES = {
     "room work recorded": (_records_room_work, "turn", (WorkKind.ROOM, ROOM_KEY, None)),
     "room work parked": (_parks_room_work, 2, (WorkKind.ROOM, ROOM_KEY, "due")),
     "attempt ended": (_ends_an_attempt, True, (WorkKind.ROOM, ROOM_KEY, None)),
+    "attempt failed": (_fails_an_attempt, True, (WorkKind.ROOM, ROOM_KEY, "due")),
     "dead owner's work freed": (_frees_a_dead_owners_work, 1, (WorkKind.ROOM, ROOM_KEY, None)),
     "change recorded": (
         _records_a_change, 1, (WorkKind.REFLECTION, UNIT, AT - timedelta(seconds=5))),

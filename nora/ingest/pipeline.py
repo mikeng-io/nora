@@ -11,7 +11,7 @@ from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
 from nora.domain.lineage import PORTAL
-from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
+from nora.domain.models import EditedMessage, EditTarget, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
     BlobStore,
     EngageDecision,
@@ -168,6 +168,13 @@ class IngestPipeline:
         ):
             return await self._run(message=message, tx_hook=tx_hook,
                                    durable=durable, waited=waited)
+
+    async def withdrawn(self, message: NormalizedMessage, row_id: int | None) -> bool:
+        """Whether a recorded message was deleted or forgotten since. A row not found is neither."""
+        found = await self._audit.find_edited(
+            conversation_id=message.conversation_id, sender_id=message.sender_id,
+            target=EditTarget(message_id=message.message_id, sent_ts=message.timestamp))
+        return found is not None and found.id == row_id and found.hidden
 
     async def read_held(self, *, message: NormalizedMessage, person: PersonRef) -> None:
         """Read the files of a portal line, which was recorded with them already in custody; the
