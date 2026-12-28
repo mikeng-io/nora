@@ -35,7 +35,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:8c1e60a4904a2a65c73abc80dbc6e59edc3a16da6e607b77018a8c06a60f6aad",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:1ac61383868b184606bc06fcb295f22a04add3e4c3ff239b7bfc2aec1d9ac085",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -95,7 +95,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:670f43cd003a1a7b16569b486b200b3079533a32fe27e5d9414e1fceb41f4825",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:06bf2c7749a9b6c579e165d08a1cf9cb945be43e640ee2dd149162f6ca86254e",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -160,7 +160,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:1425d99b82573c2f4c26088e5291b0092a443f7268e88f15452406bdd58bceca",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:596ad0da515af6790154f92188f54c4d4bdb589d9663e45247e8423e63a00421",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -222,7 +222,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:c56ec2f7e5c6c3d207d181b4f0bed2a415a16304e27b69fef17856c520bb7790",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:ea9bfc65d051e962ef1bd571e7700c184c08538cb2e14809e56ba8b394954ace",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -292,7 +292,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:0e4bde2bbd861bf10373ecdc43f72a47cc141df33d1bf09de41a41d59fd75fe3",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:cc2fc3ca97fdb3af8aafbb244647d7f4f4d49751704898160016204bc99b1780",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -348,7 +348,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:d891b91158647a64550806994e169875b91ec7a272d2b088229e4dde05075897",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -450,7 +450,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:32cb3ce280c5c57747babf10f1912b5a98c925531b193bac88149b4ef49fbdc8",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:404c719c3fecc349acc24f5f9a6fe5a0446d93a96901a1a6f7e45459de7bd034",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -468,7 +468,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:d891b91158647a64550806994e169875b91ec7a272d2b088229e4dde05075897",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -524,7 +524,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:d891b91158647a64550806994e169875b91ec7a272d2b088229e4dde05075897",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -676,7 +676,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-face-recogniser@sha256:8e11c407553793030f90b5d006c7660535bb8d309ed9319655065abb2050e2f7",
+      "image": "ghcr.io/mikeng-io/nora-face-recogniser@sha256:7318b447d1cfb047d9fc21d47681c2dbedcc8fae3a45e5b82a8e64a9c5e0b140",
       "container_name": "face-recogniser",
       "restart": "unless-stopped",
       "profiles": [
@@ -892,7 +892,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-stt@sha256:1348aedfbf07ee0245b83b919c65956dad9e8356236191711fb5a70fc3783f4d",
+      "image": "ghcr.io/mikeng-io/nora-stt@sha256:b08c05a3cdbf4a3a497f6f48b13b50685fcc57e8eb4d2e34984d3855c159cbed",
       "container_name": "stt",
       "restart": "unless-stopped",
       "networks": [
@@ -926,7 +926,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:5df026b4a5aaea5e25c224474a2466a0bfb7602fe7ff14c39fd1e7d8aa512b82",
+      "image": "ghcr.io/mikeng-io/nora-voice-sidecar@sha256:1b999bccf44d5059aaa1c0eb53e69f17e447b53440f0bb595e248453a7ba7405",
       "container_name": "voice-sidecar",
       "restart": "unless-stopped",
       "networks": [
@@ -967,7 +967,7 @@
           "max-file": "3"
         }
       },
-      "image": "ghcr.io/mikeng-io/nora-voice-wake@sha256:5d00cab947091505adc17e71a41cfb769e6a764d4efb52178ee9a1a41b08b59a",
+      "image": "ghcr.io/mikeng-io/nora-voice-wake@sha256:eee7d61cb046254a874a803417ca904a816129234ac319635a998a50dbf189eb",
       "container_name": "voice-wake",
       "restart": "unless-stopped",
       "networks": [
@@ -1034,7 +1034,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:d891b91158647a64550806994e169875b91ec7a272d2b088229e4dde05075897",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1117,7 +1117,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:0e4ec557588d5162642ebd87ad669f85c0a08d599b904acc7dc85f74a11764a0",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:d4180a93a5751515d3cace1906b330aa3e449528f782587ee2612c87b3e84248",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1221,7 +1221,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:d891b91158647a64550806994e169875b91ec7a272d2b088229e4dde05075897",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
@@ -1438,7 +1438,8 @@
       "ory-provision": {
         "image": "pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782",
         "labels": {
-          "io.nora.release.ory": "true"
+          "io.nora.release.ory": "true",
+          "io.nora.files": "ab0eb2f033a623ba"
         },
         "networks": [
           "ory"
@@ -1487,7 +1488,8 @@
       "keto-migrate": {
         "image": "oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2",
         "labels": {
-          "io.nora.release.ory": "true"
+          "io.nora.release.ory": "true",
+          "io.nora.files": "d37a8edc2240d682"
         },
         "networks": [
           "ory"
@@ -1520,7 +1522,8 @@
         "memswap_limit": "513m",
         "mem_reservation": "128m",
         "labels": {
-          "io.nora.release.ory": "true"
+          "io.nora.release.ory": "true",
+          "io.nora.files": "d00fb769df4c9eb1"
         },
         "networks": [
           "ory"
@@ -1568,7 +1571,8 @@
         "memswap_limit": "513m",
         "mem_reservation": "128m",
         "labels": {
-          "io.nora.release.ory": "true"
+          "io.nora.release.ory": "true",
+          "io.nora.files": "d37a8edc2240d682"
         },
         "networks": {
           "ory": {
@@ -1663,7 +1667,7 @@
         "content": "{\n  \"$$id\": \"https://schema.nora.local/managed-identity/identity.schema.json\",\n  \"$$schema\": \"http://json-schema.org/draft-07/schema#\",\n  \"title\": \"Nora identity\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"traits\": {\n      \"type\": \"object\",\n      \"description\": \"Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.\",\n      \"properties\": {\n        \"display_name\": {\n          \"type\": \"string\",\n          \"description\": \"The person's display name. Descriptive, never matchable. It also names a passkey or a second factor on the device that holds it.\",\n          \"ory.sh/kratos\": {\n            \"credentials\": {\n              \"passkey\": {\"display_name\": true},\n              \"totp\": {\"account_name\": true}\n            }\n          }\n        },\n        \"social\": {\n          \"type\": \"boolean\",\n          \"description\": \"The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only \u2014 ownership and grants stay in Nora's binding store and Keto \u2014 and an absent or malformed value reads as unavailable, never inferred enabled.\"\n        },\n        \"labels\": {\n          \"type\": \"object\",\n          \"description\": \"Operator-authored descriptive labels. Readable metadata, never matchable and never ownership evidence.\",\n          \"additionalProperties\": {\n            \"type\": \"string\"\n          }\n        }\n      },\n      \"additionalProperties\": false\n    }\n  },\n  \"additionalProperties\": false\n}\n"
       },
       "ory-namespaces": {
-        "content": "// Managed identity policy for Keto v26.2.0. Computed permits are authoritative\n// in strict mode; writers use grant_<permit> and deny_<permit> relations.\n// Nora validates the single parent and resource containment before writing.\nimport { Namespace, Context } from \"@ory/keto-namespace-types\"\n\nclass Identity implements Namespace {}\n\nclass Workspace implements Namespace {\n  related: {\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n    deny_direct: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      this.related.grant_speak.includes(ctx.subject),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      this.related.grant_view.includes(ctx.subject),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      this.related.grant_manage_members.includes(ctx.subject),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      this.related.grant_manage_grants.includes(ctx.subject),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      this.related.grant_delegate.includes(ctx.subject),\n\n  }\n}\n\nclass Unit implements Namespace {\n  related: {\n    workspace: Workspace[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    grant_direct: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n    deny_direct: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.workspace.traverse((w) => w.permits.delegate(ctx))),\n\n    blocked_direct: (ctx: Context) =>\n      this.related.deny_direct.includes(ctx.subject) ||\n      this.related.workspace.traverse((w) => w.related.deny_direct.includes(ctx.subject)),\n\n    direct: (ctx: Context) =>\n      !this.permits.blocked_direct(ctx) &&\n      this.related.grant_direct.includes(ctx.subject),\n\n  }\n}\n\nclass Space implements Namespace {\n  related: {\n    unit: Unit[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.delegate(ctx))),\n\n  }\n}\n\nclass Room implements Namespace {\n  related: {\n    unit: Unit[]\n    space: Space[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.speak(ctx)) ||\n        this.related.space.traverse((s) => s.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.view(ctx)) ||\n        this.related.space.traverse((s) => s.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_members(ctx)) ||\n        this.related.space.traverse((s) => s.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_grants(ctx)) ||\n        this.related.space.traverse((s) => s.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.delegate(ctx)) ||\n        this.related.space.traverse((s) => s.permits.delegate(ctx))),\n\n  }\n}\n"
+        "content": "// Managed identity policy for Keto v26.2.0. Computed permits are authoritative\n// in strict mode; writers use grant_<permit> and deny_<permit> relations.\n// Nora validates the single parent and resource containment before writing.\nimport { Namespace, Context } from \"@ory/keto-namespace-types\"\n\nclass Identity implements Namespace {}\n\n// Nothing is written here. Keto deletes an entry that names a namespace only while it is declared, and\n// an install from before the instance has one for each unit until its first publish.\nclass Workspace implements Namespace {}\n\nclass Instance implements Namespace {\n  related: {\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_manage_settings: Identity[]\n    grant_manage_credentials: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_manage_settings: Identity[]\n    deny_manage_credentials: Identity[]\n    deny_delegate: Identity[]\n    deny_direct: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      this.related.grant_speak.includes(ctx.subject),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      this.related.grant_view.includes(ctx.subject),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      this.related.grant_manage_members.includes(ctx.subject),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      this.related.grant_manage_grants.includes(ctx.subject),\n\n    blocked_manage_settings: (ctx: Context) =>\n      this.related.deny_manage_settings.includes(ctx.subject),\n\n    manage_settings: (ctx: Context) =>\n      !this.permits.blocked_manage_settings(ctx) &&\n      this.related.grant_manage_settings.includes(ctx.subject),\n\n    blocked_manage_credentials: (ctx: Context) =>\n      this.related.deny_manage_credentials.includes(ctx.subject),\n\n    manage_credentials: (ctx: Context) =>\n      !this.permits.blocked_manage_credentials(ctx) &&\n      this.related.grant_manage_credentials.includes(ctx.subject),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      this.related.grant_delegate.includes(ctx.subject),\n\n  }\n}\n\nclass Unit implements Namespace {\n  related: {\n    instance: Instance[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    grant_direct: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n    deny_direct: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.instance.traverse((i) => i.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.instance.traverse((i) => i.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.instance.traverse((i) => i.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.instance.traverse((i) => i.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.instance.traverse((i) => i.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.instance.traverse((i) => i.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.instance.traverse((i) => i.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.instance.traverse((i) => i.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.instance.traverse((i) => i.permits.delegate(ctx))),\n\n    blocked_direct: (ctx: Context) =>\n      this.related.deny_direct.includes(ctx.subject) ||\n      this.related.instance.traverse((i) => i.related.deny_direct.includes(ctx.subject)),\n\n    direct: (ctx: Context) =>\n      !this.permits.blocked_direct(ctx) &&\n      this.related.grant_direct.includes(ctx.subject),\n\n  }\n}\n\nclass Space implements Namespace {\n  related: {\n    unit: Unit[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.delegate(ctx))),\n\n  }\n}\n\nclass Room implements Namespace {\n  related: {\n    unit: Unit[]\n    space: Space[]\n    grant_speak: Identity[]\n    grant_view: Identity[]\n    grant_manage_members: Identity[]\n    grant_manage_grants: Identity[]\n    grant_delegate: Identity[]\n    deny_speak: Identity[]\n    deny_view: Identity[]\n    deny_manage_members: Identity[]\n    deny_manage_grants: Identity[]\n    deny_delegate: Identity[]\n  }\n\n  permits = {\n    blocked_speak: (ctx: Context) =>\n      this.related.deny_speak.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_speak(ctx)),\n\n    speak: (ctx: Context) =>\n      !this.permits.blocked_speak(ctx) &&\n      (this.related.grant_speak.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.speak(ctx)) ||\n        this.related.space.traverse((s) => s.permits.speak(ctx))),\n\n    blocked_view: (ctx: Context) =>\n      this.related.deny_view.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_view(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_view(ctx)),\n\n    view: (ctx: Context) =>\n      !this.permits.blocked_view(ctx) &&\n      (this.related.grant_view.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.view(ctx)) ||\n        this.related.space.traverse((s) => s.permits.view(ctx))),\n\n    blocked_manage_members: (ctx: Context) =>\n      this.related.deny_manage_members.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_manage_members(ctx)),\n\n    manage_members: (ctx: Context) =>\n      !this.permits.blocked_manage_members(ctx) &&\n      (this.related.grant_manage_members.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_members(ctx)) ||\n        this.related.space.traverse((s) => s.permits.manage_members(ctx))),\n\n    blocked_manage_grants: (ctx: Context) =>\n      this.related.deny_manage_grants.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_manage_grants(ctx)),\n\n    manage_grants: (ctx: Context) =>\n      !this.permits.blocked_manage_grants(ctx) &&\n      (this.related.grant_manage_grants.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.manage_grants(ctx)) ||\n        this.related.space.traverse((s) => s.permits.manage_grants(ctx))),\n\n    blocked_delegate: (ctx: Context) =>\n      this.related.deny_delegate.includes(ctx.subject) ||\n      this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)) ||\n      this.related.space.traverse((s) => s.permits.blocked_delegate(ctx)),\n\n    delegate: (ctx: Context) =>\n      !this.permits.blocked_delegate(ctx) &&\n      (this.related.grant_delegate.includes(ctx.subject) ||\n        this.related.unit.traverse((u) => u.permits.delegate(ctx)) ||\n        this.related.space.traverse((s) => s.permits.delegate(ctx))),\n\n  }\n}\n"
       }
     }
   },
@@ -1672,7 +1676,8 @@
       "hydra-provision": {
         "image": "pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782",
         "labels": {
-          "io.nora.release.issuer": "true"
+          "io.nora.release.issuer": "true",
+          "io.nora.files": "3e738a999eb249da"
         },
         "networks": [
           "ory-issuer"
@@ -1723,7 +1728,8 @@
         "memswap_limit": "513m",
         "mem_reservation": "64m",
         "labels": {
-          "io.nora.release.issuer": "true"
+          "io.nora.release.issuer": "true",
+          "io.nora.files": "8be2646381cd487d"
         },
         "networks": [
           "ory-issuer"
