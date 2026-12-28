@@ -184,12 +184,30 @@ def containers_for_services(project: str, services: set[str]) -> list[dict]:
         service = labels.get("com.docker.compose.service")
         if labels.get("com.docker.compose.project") != project or service not in services:
             continue
+        if labels.get("com.docker.compose.oneoff") == "True":  # `compose run`, for one command
+            continue
         rows.append({
             "service": service, "container_id": c["Id"], "image_id": c["Image"],
             "running": c["State"]["Running"], "restarts": c["RestartCount"],
             "health": (c["State"].get("Health") or {}).get("Status", "none"),
         })
     return rows
+
+
+def clear_unstarted(project: str, services: set[str]) -> None:
+    """Remove what a killed Compose had made and not started: beside one, its next `up` may start
+    nothing or fail, and the service stays down (5.5.0, 5.8.1). One that never ran holds nothing,
+    and what runs is not touched. It fails no release: `up` and the read-back decide."""
+    try:
+        made = _docker("ps", "-a", "--filter", "status=created",
+                       "--filter", f"label=com.docker.compose.project={project}",
+                       "--filter", "label=com.docker.compose.oneoff=False",
+                       "--format", '{{.Names}} {{.Label "com.docker.compose.service"}}')
+        rows = [row.partition(" ") for row in made.splitlines()]
+        if names := [name for name, _, service in rows if service in services]:
+            _docker("rm", *names)
+    except (SystemExit, RuntimeError) as why:
+        print(f"what a killed attempt left could not be removed: {why}", file=sys.stderr)
 
 
 def service_errors(rows: list[dict], expected: dict[str, str],

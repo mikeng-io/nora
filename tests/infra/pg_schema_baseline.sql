@@ -1618,6 +1618,7 @@ AND o.key_value = m.id::text
 AND o.key_value = p_key)
 AND o.verdict = 'done' AND (nora_document_anchor(a.destination)).graph_id = p_id
 AND o.verdict = 'done' AND o.graph_id IS NOT NULL
+AND pg_has_role(session_user, (SELECT relowner FROM pg_class
 AND place.lineage = s.lineage
 AND r.family = p_family AND r.native_key = p_native)
 AND r.state = 'live')
@@ -3908,7 +3909,7 @@ IF candidate.text IS NULL THEN
 IF cardinality(candidates) = 1 THEN
 IF cardinality(sent) >= 16 THEN
 IF current_setting('nora.row_history', true) <> 'off'
-IF current_setting('nora.row_history', true) = 'off' THEN
+IF current_setting('nora.row_history', true) = 'off'
 IF current_setting('nora.row_history', true) = 'off' THEN
 IF current_setting('nora.row_history', true) = 'off' THEN
 IF current_setting('nora.row_history', true) = 'off' THEN RETURN NEW; END IF;
@@ -4775,6 +4776,7 @@ WHERE nora_graph_revoked(p_unit, member.id)
 WHERE o.state = 'live' LIMIT 10000) t
 WHERE o.unit = p_unit AND o.graph_id = p_id AND a.executor = 'document.write'
 WHERE o.unit = p_unit AND o.key_kind = 'graph' AND o.key_value = ANY(family.ids)
+WHERE oid = 'public.row_history'::regclass), 'MEMBER') THEN
 WHERE owner_kind = 'forget' AND owner_id = OLD.id::text;
 WHERE owner_kind = 'hide' AND owner_id = NEW.id::text;
 WHERE place.id = s.place_id AND place.unit = s.unit

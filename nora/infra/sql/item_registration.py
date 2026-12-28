@@ -553,12 +553,13 @@ class SqlItemRegistration:
         unit: str | None, occurred_at: datetime | None,
         identities: Iterable[str | None] = (), room: str | None = None,
         cues: tuple[str, ...] = (), platform: str | None = None, event_kind: str | None = None,
+        stimulate: bool = True,
     ) -> Any:
         async with conn.begin_nested() as attempt:
             planes = await self.planes(
                 conn, table, unit=unit, occurred_at=occurred_at,
                 identities=identities, room=room, cues=cues,
-                platform=platform, event_kind=event_kind,
+                platform=platform, event_kind=event_kind, stimulate=stimulate,
             )
             inserted = (await conn.execute(stmt.values(**planes).returning(table.c.id))).scalar()
             if inserted is None:
@@ -657,7 +658,8 @@ async def touch_planes(
     return await registration.planes(
         conn, table, unit=registration.scope.message_unit(message), platform=message.platform,
         room=origin_room, occurred_at=epoch_ms(message.timestamp), identities=(person_id,),
-        cues=graph_item_cues(None, addressed=message.conversation_type == "dm"), own=own,
+        cues=graph_item_cues(None, addressed=message.conversation_type == "dm"),
+        own=own or message.by_bot,
     )
 
 
