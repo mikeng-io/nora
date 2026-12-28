@@ -124,6 +124,7 @@ async def test_who_joins_a_private_chat_hears_what_they_may_know_and_what_is_sai
     assert await _asks(ANNA, live=joined, origin=A)
     assert await _asks(ANNA, live=joined, origin=F), "Carl was there too"
     assert not await _asks(ANNA, live=joined, origin=G)
+    assert await _asks(BEFORE, live=joined, origin=F), "whatever id it was opened with"
 
 
 @pytest.mark.parametrize("cited", [
@@ -273,7 +274,8 @@ async def test_a_room_open_to_anyone_is_told_by_its_switch() -> None:
     lineage = access._readers.lineage
     here = replace(next(r for r in lineage.rooms if r.primary_id == FRIENDS), persons=None)
     live = LiveRoom(frozenset({ANNA, BEN}), unnamed=40)
-    for unread, told in ((False, True), (True, False)):
+    for unread, unnamed, told in ((False, False, True), (True, False, False), (True, True, True)):
+        here = replace(here, unnamed=unnamed)
         target = RenderRoom(here, rooms=(here,), circles=SHARING, live=live, unknown_members=unread)
         assert for_room(target).permits(
             _whereabouts(ANNA).to_json(), origin=None, source="claim") is told
@@ -287,6 +289,13 @@ async def test_only_who_shares_it_there_is_located() -> None:
                           circles=(frozenset({DORA, ANNA}),)) == set(), "not with those there"
     assert await _asks(GAMES, lineage=_whereabouts(DORA), on={GAMES},
                        circles=(frozenset({ANNA, BEN, DORA}),)), "with every one of them"
+
+
+async def test_a_private_chat_tells_of_who_shares_it_with_a_whole_group_unless_a_stranger_is_there(
+) -> None:
+    on = {"on": {GAMES}, "circles": (frozenset({ANNA, BEN, DORA}),), "lineage": _whereabouts(DORA)}
+    assert await _asks(ANNA, **on)
+    assert not await _asks(ANNA, unnamed={GAMES}, **on)
 
 
 async def test_what_is_about_two_people_needs_one_group_that_may_hear_of_both() -> None:
@@ -368,6 +377,27 @@ async def test_a_suspended_persons_private_chat_is_still_nobody_elses() -> None:
 async def test_a_place_that_is_no_group_of_the_unit_is_closed_even_to_a_name(gone) -> None:
     for known in ({}, {"source": "entity", "pointer": True}, {"lineage": _from(gone)}):
         assert await _open_to(origin=gone, **known) == set()
+
+
+async def test_a_private_chat_that_is_listed_as_a_room_is_no_group() -> None:
+    """The policy refuses one; what comes by another way is closed all the same."""
+    for address in ("a0000000-0000-4000-8000-000000000001", "+85200000001"):
+        listed = {"people": {**PEOPLE, address: {ANNA, BEN, CARL}}, "origin": f"signal:{address}"}
+        assert await _open_to(**listed) == set()
+        assert await _open_to(**listed, source="entity", pointer=True) == set()
+
+
+async def test_a_web_chat_that_the_member_read_gives_to_nobody_opens_nothing_else(
+        monkeypatch) -> None:
+    read_room = LineagePolicy.read_room
+
+    async def to_nobody(self, **asked):
+        target = await read_room(self, **asked)
+        return replace(target, room=replace(target.room, persons=frozenset()))
+
+    monkeypatch.setattr(LineagePolicy, "read_room", to_nobody)
+    assert await _asks(ANNA, origin=A)
+    assert not await _asks(ANNA, origin=F)
 
 
 async def test_a_web_chat_opened_by_a_former_id_is_its_holders() -> None:
