@@ -115,7 +115,10 @@ class SqlMobilityStore(MobilityWrites):
         audience_unit: str | None = None,
         presence_gap_ms: int = 900_000,
         raise_stimuli: bool = True,
+        derives: bool = False,
     ) -> None:
+        #: Whether it reads and writes what one unit, or none, holds of a person, and nothing else.
+        self._derives = derives
         self._engine, self._reads = engine, reading(engine)
         self._metrics = metrics
         self._build_id = build_id
@@ -131,6 +134,16 @@ class SqlMobilityStore(MobilityWrites):
             registration=self._aggregates.registration,
             presence_gap_ms=self._presence_gap_ms, raise_stimuli=raise_stimuli,
         )
+
+    async def for_each_unit(
+        self, *, subject_id: str,
+    ) -> tuple[tuple[str | None, SqlMobilityStore], ...]:
+        """A writer for each unit the person is in now, or one for what is of no unit."""
+        units = await self._aggregates.written_units(subject_id)
+        return tuple((unit, SqlMobilityStore(
+            self._engine, metrics=self._metrics, build_id=self._bound(), audience_unit=unit,
+            registration=self._aggregates.registration, derives=True,
+        )) for unit in units)
 
     def unbound(self) -> SqlMobilityStore:
         """Resolve the current build on each read."""
@@ -154,6 +167,7 @@ class SqlMobilityStore(MobilityWrites):
     def _build_scope(
         self, build: tuple[Any, bool], table: sa.Table, *, unavailable: bool = False,
     ) -> Any:
+        """The audience's rows, or without one what every unit holds, each copy by itself."""
         build_id, legacy = build
         row = table.c
         unit = self._audience_unit
@@ -161,12 +175,16 @@ class SqlMobilityStore(MobilityWrites):
         if unavailable:
             visible = sa.or_(~visible, aggregate_unavailable(table, unit=unit))
         scoped = sa.and_(row.build_id == build_id, row.state == "live", visible)
-        if unit is not None and not legacy:
+        if self._derives:
+            return scoped & row.unit.is_not_distinct_from(unit)
+        if unit is None:  # Nobody chooses for the caller whose copy says it.
+            return scoped
+        if not legacy:
             return scoped & (row.unit == unit)
 
         scope = table.alias("scope_copy")
         # An unavailable unit copy still displaces the subject's unplaced build.
-        owner = scope.c.state == "live" if unit is None else scope.c.unit == unit
+        owner = scope.c.unit == unit
         canonical = (
             sa.select(sa.func.min(scope.c.unit))
             .where(
@@ -188,7 +206,8 @@ class SqlMobilityStore(MobilityWrites):
 
     async def _legacy_allowed(self, subject: str) -> bool:
         registration = self._aggregates.registration
-        return bool(self._audience_unit is not None and registration is not None and
+        return bool(not self._derives and self._audience_unit is not None
+                    and registration is not None and
                     set(await registration.scope.person_units(subject)) == {self._audience_unit})
 
     async def unavailable_windows(
@@ -532,9 +551,13 @@ class SqlMobilityStore(MobilityWrites):
         """Every live Life360 saved place across every circle; each one is its
         own place, never merged with another."""
         places = PRESENCE_PLACES.c
+        registration = self._aggregates.registration
+        # What a unit that is off still has may be gone from the circle since.
+        named = sa.true() if registration is None else sa.or_(
+            places.unit.is_(None), places.unit.in_(registration.scope.units_on()))
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
-            .where(places.state == "live", graph_visible(PRESENCE_PLACES))
+            .where(places.state == "live", graph_visible(PRESENCE_PLACES), named)
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
         async with self._reads.connect() as conn:
