@@ -154,6 +154,14 @@ _KEYS = {
     "tool_permit": ("resource_id", "audience", "tool_server"),
 }
 
+#: The tables that get an id, and what `row_history` names their rows by.
+_NAMED_BY = {
+    "managed_person": ("person_id",),
+    "managed_operation": ("operation_id",),
+    "access_statement": (
+        "subject_id", "action", "resource_kind", "resource_key", "effect", "source"),
+}
+
 
 def _empty() -> None:
     """Refuse while a table to be made anew holds a row."""
@@ -167,9 +175,11 @@ def _empty() -> None:
 
 
 def _drop() -> None:
+    """The history of the six goes with them: it names rows by keys the new tables lack."""
     op.execute("DROP VIEW resource_tree")
     for table in reversed(_KEYS):
         op.execute(f"DROP TABLE {table}")
+        op.execute(f"DELETE FROM row_history WHERE table_name = '{table}'")  # noqa: S608 - a name above
 
 
 def _with_history(keys: dict[str, tuple[str, ...]]) -> None:
@@ -181,6 +191,19 @@ def _with_history(keys: dict[str, tuple[str, ...]]) -> None:
                    "FOR EACH STATEMENT EXECUTE FUNCTION nora_row_history_refuse_truncate()")
 
 
+def _same_ids_in_history() -> None:
+    """Give the standing version of each row its id."""
+    # Without it a copy of a later hour makes up another and loses what points at the row. Nothing
+    # pointed at one before now, so older versions stay.
+    for table, columns in _NAMED_BY.items():
+        key = ", ".join(f"'{column}', t.{column}" for column in columns)
+        op.execute(f"""
+            UPDATE row_history h SET image = h.image || jsonb_build_object('id', t.id)
+              FROM {table} t
+             WHERE h.table_name = '{table}' AND h.superseded_at IS NULL
+               AND h.row_key = jsonb_build_object({key})""")  # noqa: S608 - names above
+
+
 def upgrade() -> None:
     _empty()
     _drop()
@@ -188,11 +211,7 @@ def upgrade() -> None:
         op.execute(f"ALTER TABLE {table} ADD COLUMN id uuid NOT NULL DEFAULT uuidv7(), "
                    f"ADD CONSTRAINT {table}_id_key UNIQUE (id)")
     op.execute("ALTER TABLE access_statement ADD COLUMN id uuid PRIMARY KEY DEFAULT uuidv7()")
-    # A place names the person it waits for by this id, so a restore must give them the same one.
-    op.execute("""
-        UPDATE row_history h SET image = h.image || jsonb_build_object('id', p.id)
-          FROM managed_person p
-         WHERE h.table_name = 'managed_person' AND h.row_key->>'person_id' = p.person_id""")
+    _same_ids_in_history()
     op.execute(_TABLES)
     _with_history(_KEYS)
 

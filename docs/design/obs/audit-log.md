@@ -139,7 +139,8 @@ identity. It names its entry. What was changed, from what to what, is told by th
 
 - **An entry has a generated id** that is made of nothing else, is short in an address and gives the order of time.
 - **It names units, rooms and people by their generated ids**, and the database holds those relations. A unit or a room that
-  goes is retired, and only [erasing](#erasing-a-unit) deletes it. A person who turned out to be another keeps a row that says who they are now, and one who is erased leaves an entry that names nobody.
+  goes is retired, and only [erasing](#erasing-a-unit) deletes it. When two records turn out to be one person, the entries
+  of the one that goes name the one that stays. A person who is erased leaves an entry that names nobody.
 - **A thing of another area**, such as a document, may be gone while its entry stays. The page asks that area what it is called and whether the reader may know.
 - **Her memory outlives the log.** What a pass wrote into the [graph](../cognition/graph.md) carries the id of the pass, also where no entry has it any more or ever had.
 - **Every entry is kept for 13 months, a change as long as a pass**, and no setting shortens that. An id begins with its time, so what is too old is one range of ids and is deleted as that. What is
