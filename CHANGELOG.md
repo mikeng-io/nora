@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.0.78](https://github.com/mikeng-io/nora/compare/v8.0.77...v8.0.78) (2026-12-28)
+
+
+### Features
+
+* **memory:** keep people who are no members as acquaintances ([9d9e64b](https://github.com/mikeng-io/nora/commit/9d9e64bad55956f418f7a97e2026a2b10917bb3a))
+* **memory:** link an acquaintance to the member they turned out to be ([c2dc8fc](https://github.com/mikeng-io/nora/commit/c2dc8fc7b0213c89291ac1bec46aeddc5ae2b6bd))
+
+
+### Bug Fixes
+
+* **location:** ask every unit where no unit is named ([20e714e](https://github.com/mikeng-io/nora/commit/20e714e2b50dd51744f9de90a5e22368a10a49da))
+* **location:** compute places for the units a person is in now ([88abcce](https://github.com/mikeng-io/nora/commit/88abcce691cd82f4ea9bb86f0d5069217d1721e8))
+* **location:** work out each unit's places from its own stays ([9be4241](https://github.com/mikeng-io/nora/commit/9be4241d987efad149e2821fe859dccc17263481))
+* **memory:** close three ways round the sources of an acquaintance ([e7f154a](https://github.com/mikeng-io/nora/commit/e7f154a5ffaaeb4af0f2b298c426fe9655cac57c))
+* **registry:** keep a room's description whole up to 500 letters ([b3d2eff](https://github.com/mikeng-io/nora/commit/b3d2eff6694d7f06e20bad491598a36732f5a524))
+* **registry:** let a change and the import take the longer description too ([2fd3228](https://github.com/mikeng-io/nora/commit/2fd3228cdeb26a6fcd926fe9ce979fd67ca00d00))
+
 ## [8.0.77](https://github.com/mikeng-io/nora/compare/v8.0.76...v8.0.77) (2026-12-28)
 
 
