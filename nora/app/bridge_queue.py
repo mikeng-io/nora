@@ -409,7 +409,7 @@ class WorkRunner:
                 await hold.run(self._held_turn(work, key))
             except HoldLost:
                 # A peer may hold the room now: stop before any further effect and retry.
-                await self._repark(work, seconds=0, reason="lease_lost")
+                await turn_access.room_lost(self, work)
             finally:
                 # Whatever raised above: a slot kept would silence the conversation for good.
                 await self._slots.release_and_dispatch(key)
@@ -942,7 +942,7 @@ class WorkRunner:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
         if disposition == "vetoed" and hold is not None and hold.lost and not hold.spoke:
-            # Refused for the lost hold alone. The next claim ends it: its send was begun.
+            # Refused for the lost hold alone and nothing was heard, so the reply is still owed.
             raise HoldLost
         pause: float | None = None
         # A vetoed turn is terminal the same way a silent one is — the guards
@@ -955,7 +955,7 @@ class WorkRunner:
         elif disposition in ("rejected", "queue_full"):
             state, result = "intentional_skip", {"admission": disposition}
         elif hold is not None and hold.lost:
-            # Stopped because a peer may hold the room: reparked by `_dispatch`, never counted.
+            # Stopped because a peer may hold the room: `_dispatch` puts it back.
             raise HoldLost
         else:
             # llm_error/handler_error: retried while attempts remain; the fence above

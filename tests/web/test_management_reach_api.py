@@ -234,8 +234,14 @@ class World:
             expires_at=NOW + timedelta(days=1), methods=("code",)))
 
     async def add(self, *added: Statement) -> None:
+        await self._change(add=added)
+
+    async def take(self, *taken: Statement) -> None:
+        await self._change(release=taken)
+
+    async def _change(self, **what: tuple[Statement, ...]) -> None:
         self.operations.append(f"op-{len(self.operations)}")
-        out = await self.statements.change(add=added, operation_id=self.operations[-1])
+        out = await self.statements.change(**what, operation_id=self.operations[-1])
         assert out.status is OutcomeStatus.COMPLETE
         assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
 
