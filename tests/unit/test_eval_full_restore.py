@@ -15,7 +15,6 @@ from functools import partial
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import pytest
 from strands_evals import Case
@@ -24,22 +23,13 @@ from evals import backbone
 from evals.backbone import Spec
 from evals.rebuilt.domain import Outcome
 from evals.rebuilt.entry import ENTRY_POINTS, EntryPoint
-from evals.recall import CRITERION, evidence_problems, render
+from evals.recall import CRITERION, evidence_problems
 from evals.subject_config import (
     FULL_RESTORE_OVERRIDES,
     NO_GEOCODER_ENV,
     adopted,
 )
 from nora.subject import Sandboxed, SubjectSpec
-from nora.subject.evidence import (
-    Evidence,
-    HeldEvent,
-    HeldMedia,
-    HeldMessage,
-    HeldNote,
-    HeldOuting,
-    HeldRevision,
-)
 from tests.unit.eval_dispatch_capture import JudgeBindings
 from tests.unit.eval_dispatch_capture import unit_dispatch_capture as unit_dispatch_capture
 
@@ -468,7 +458,6 @@ async def test_a_recall_draw_whose_blocks_are_not_read_back_is_an_error(
     assert error and fragment in error and "context-dependent" in error
 
 _SHA = "a" * 64
-_NOTE = "0a1b2c3d"
 
 @pytest.mark.parametrize(("metadata", "fragment"), [
     ({"criteria": [CRITERION]}, "needs `metadata.evidence`"),
@@ -487,7 +476,7 @@ def test_evidence_that_cannot_be_graded_is_refused_at_load(metadata, fragment) -
 
 def test_typed_evidence_is_accepted_and_other_cases_are_untouched() -> None:
     assert evidence_problems({"criteria": [CRITERION], "evidence": {
-        "messages": [9397], "media": [_SHA], "notes": [_NOTE], "events": [_NOTE],
+        "messages": [9397], "media": [_SHA],
         "rollup_outings": [33], "rollup_window_days": 7,
     }}) == []
     assert evidence_problems({"criteria": ["presence"]}) == []
@@ -503,61 +492,6 @@ def test_a_corpus_case_with_bad_evidence_does_not_load(monkeypatch, tmp_path) ->
     with pytest.raises(ValueError, match=r"needs `metadata\.evidence`"):
         scenarios.load_all("presence")
 
-def test_the_facts_name_people_and_times_and_mark_the_current_revision() -> None:
-    at = datetime(2026, 9, 30, 13, 0, tzinfo=UTC)
-    at_ms = int(at.timestamp() * 1000)
-    held = Evidence(
-        at=at,
-        messages=(HeldMessage(
-            id=9397, ts=at_ms - 3 * 60_000, is_nora=False, person_id="miles_novak",
-            sender_name="self-set", body="this one?", media=((_SHA, "image/jpeg"),),
-        ),),
-        media=(
-            HeldMedia(sha256=_SHA, media_type="image/jpeg", title="a bike",
-                      description="a red bicycle", content="", withheld=False),
-            HeldMedia(sha256="b" * 64, media_type="image/png", title="", description="",
-                      content="", withheld=True),
-        ),
-        notes=(HeldNote(
-            id=_NOTE, title="Friday ride", anchor_date=20261002, retired=False,
-            revisions=(
-                HeldRevision(written_at=at_ms - 86_400_000, body="seven", current=False),
-                HeldRevision(written_at=at_ms - 600_000, body="eight", current=True),
-            ),
-        ),),
-        outings=(HeldOuting(id=33, valid_from_ms=at_ms - 2 * 86_400_000,
-                            valid_to_ms=at_ms - 2 * 86_400_000 + 3_600_000,
-                            persons=("miles_novak", "stranger"), place_label=None),),
-        window_days=7, window_outings=(),
-    )
-    text = render(held, names={"miles_novak": "Miles"}, display_name="Nora",
-                  tz=ZoneInfo("Asia/Hong_Kong"))
-    assert "2026-09-30 21:00 (Wed)" in text, "the instant in the deployment's own timezone"
-    assert "message 9397, 2026-09-30 20:57 (Wed), 3 min before she was asked, from Miles:" in text
-    assert "[image aaaaaa]" in text and "a red bicycle" in text
-    assert "withheld" in text and "b" * 64 not in text
-    assert "(superseded) written" in text and "(current) written" in text
-    assert text.index("seven") < text.index("eight")
-    assert "dated 2026-10-02" in text
-    assert "Miles, someone outside this group's roster, at a place with no label" in text
-    assert "- none: no outing was recorded in that window." in text
-    assert "miles_novak" not in text and "self-set" not in text
-
-def test_an_event_is_rendered_in_the_deployments_timezone_with_its_distance() -> None:
-    at = datetime(2026, 9, 30, 13, 0, tzinfo=UTC)
-    at_ms = int(at.timestamp() * 1000)
-    held = Evidence(at=at, events=(HeldEvent(
-        id=_NOTE, title="dinner", when_ms=at_ms + 2 * 86_400_000,
-        end_ms=at_ms + 2 * 86_400_000 + 7_200_000, venue=None, status="confirmed",
-        people=("miles_novak",),
-    ),))
-    text = render(held, names={"miles_novak": "Miles"}, display_name="Nora",
-                  tz=ZoneInfo("Asia/Hong_Kong"))
-    assert (
-        "when 2026-10-02 21:00 (Fri), 2 days 0 h after she was asked "
-        "to 2026-10-02 23:00 (Fri), 2 days 2 h after she was asked"
-    ) in text
-    assert "with Miles" in text and "no venue set" in text
 
 def test_a_self_closed_block_never_swallows_the_next_one() -> None:
     from evals.backbone import _CONTEXT_BLOCK

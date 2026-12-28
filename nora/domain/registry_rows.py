@@ -227,8 +227,6 @@ class RegistryTransaction(Protocol):
 
     async def announce(self, places: Collection[ResourceAddress]) -> None: ...
 
-    async def reminders_in(self, rooms: Collection[tuple[str, str]]) -> int: ...
-
 
 class RegistryRecord(Protocol):
     """Where the registry is kept. `changing` commits what was written when it ends well, or

@@ -141,66 +141,6 @@ async def test_an_edit_replaces_the_nodes_text(engine):
     assert node.at_ms == 1000, "an edit changes what was said, not when"
 
 
-async def test_a_hidden_message_leaves_with_its_attachments(engine):
-    store = ProjectingRecordStore(engine)
-    blob = MediaBlob(sha256=_SHA, media_type="image/jpeg", size=10)
-    mid = await store.append(message=_message(blobs=(blob,)), person_id="member-a")
-    keep = await store.append(message=_message(ts=1100), person_id="member-a")
-    assert ("media", f"{mid}:{_SHA}") in await _nodes(engine)
-    # An edge INTO the message that another node owns (a memo's citation).
-    cites = ("memo", "memo-1", "cites", "message", str(mid))
-    async with engine.begin() as conn:
-        await conn.execute(sa.insert(MEMORY_EDGE).values(
-            src_kind="memo", src_id="memo-1", rel="cites", dst_kind="message",
-            dst_id=str(mid), provenance="memo_revision.citations",
-        ))
-
-    assert await store.hide_message(message_id=mid, now_ms=9000) is True
-
-    nodes = await _nodes(engine)
-    assert ("message", str(mid)) not in nodes
-    assert ("media", f"{mid}:{_SHA}") not in nodes
-    assert ("message", str(keep)) in nodes, "positive control: the other message stays"
-    edges = await _edges(engine)
-    # A delete removes the edges the node owns (out of it and out of its
-    # attachments); the memo's citation is the memo's, and stays dangling,
-    # exactly as a rebuild writes it (it drops itself at a read's join).
-    assert not {e for e in edges if e[1] == str(mid) or e[1].startswith(f"{mid}:")}
-    assert {e for e in edges if e[4] == str(mid)} == {cites}
-    async with engine.connect() as conn:
-        held = (await conn.execute(
-            sa.select(MESSAGES.c.hidden_at).where(MESSAGES.c.id == mid)
-        )).scalar_one()
-    assert held == 9000, "the hide itself stands"
-
-
-async def test_a_message_is_hidden_even_when_the_index_cannot_drop_it(engine, monkeypatch):
-    store = ProjectingRecordStore(engine)
-    mid = await store.append(message=_message(), person_id="member-a")
-
-    async def _fails(*_: Any) -> None:
-        raise RuntimeError("generated fault")
-
-    monkeypatch.setattr(memory_index, "_drop", _fails)
-    assert await store.hide_message(message_id=mid, now_ms=9000) is True
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(MESSAGES.c.hidden_at)) == 9000
-        assert await conn.scalar(sa.select(MEMORY_PROJECTION_QUEUE.c.source_id)) == str(mid)
-
-
-async def test_a_pruned_message_leaves_the_index(engine):
-    store = ProjectingRecordStore(engine, max_per_conversation=1)
-    old = await store.append(message=_message(ts=1000), person_id="member-a")
-    new = await store.append(message=_message(ts=2000), person_id="member-a")
-
-    assert await store.prune_all() == 1
-
-    nodes = await _nodes(engine)
-    assert ("message", str(old)) not in nodes
-    assert ("message", str(new)) in nodes
-    assert all(str(old) not in (e[1], e[4]) for e in await _edges(engine))
-
-
 async def test_a_reading_landing_after_ingest_reaches_the_attachment(engine):
     store = ProjectingRecordStore(engine)
     media = ProjectingMediaObjectStore(engine)

@@ -1674,17 +1674,10 @@
   },
   {
     "module": "nora.infra.sql.graph_revocations",
-    "symbol": "_legacy_message_keys",
-    "fingerprint": "04d8921d8a3a4d197aa6",
-    "count": 1,
-    "guard": "excused",
-    "proof": "Exact denied-row key projection for restore installation and exclusion.",
-    "excuse": "revocation-capture-keys"
-  },
-  {
-    "module": "nora.infra.sql.graph_revocations",
     "symbol": "_rollup_inputs",
-    "fingerprint": "b574a582618ee596e01f",
+    "fingerprint": "1c4f2f7aa21fee35d4b8",
+    "replaces": "b574a582618ee596e01f",
+    "replacement_reason": "A database from before the graph is refused earlier, so its shorter form of the statement went; the tables read are unchanged.",
     "count": 1,
     "scanner_discovery": "7038aefb6c51c8ece018e3bc3f3dbbc652da8f84",
     "sql": "resolved",
@@ -1693,17 +1686,6 @@
     "guard": "excused",
     "reachable_from": null,
     "proof": "The resolved restore preparation query exposes only keys and lifecycle fields.",
-    "excuse": "operational-metadata",
-    "scanner_proof": "preparation-columns"
-  },
-  {
-    "module": "nora.infra.sql.graph_revocations",
-    "symbol": "read_revocations_in",
-    "fingerprint": "62d5b5a2dc42d2e945e3",
-    "count": 1,
-    "guard": "excused",
-    "proof": "The scanner verifies the preparation query emits only bounded keys or lifecycle metadata.",
-    "reachable_from": null,
     "excuse": "operational-metadata",
     "scanner_proof": "preparation-columns"
   },
@@ -3408,8 +3390,10 @@
   {
     "module": "nora.infra.sql.snapshot_at",
     "symbol": "_copy_history",
-    "fingerprint": "d8f195561825779efe26",
+    "fingerprint": "ee9c01ec8c5ffb001eb3",
     "count": 1,
+    "replaces": "d8f195561825779efe26",
+    "replacement_reason": "The versions of the tables from before the graph are left out; the statement is otherwise the one of before.",
     "tables": "H of G and non-graph tables",
     "purpose": "All source images through cut; preservation needs trusted copier semantics",
     "guard": "excused",
@@ -3450,7 +3434,7 @@
       "to": "excused",
       "reason": "The restore write checks the enumerated target tables for emptiness. The approved copier is its sole caller.",
       "proof_kind": "structural-statement",
-      "owner": "e8b7e3055090459c9345"
+      "owner": "6be197e48a8a8de9bfa0"
     },
     "excuse": "operational-metadata"
   },
@@ -3480,7 +3464,7 @@
       "to": "excused",
       "reason": "The restore planner counts live versions at its requested cut from the history lifecycle envelope.",
       "proof_kind": "structural-columns",
-      "owner": "16972a212904dca2ca5b"
+      "owner": "1ee7500f2f9cf7a77a5c"
     },
     "excuse": "operational-metadata"
   },
@@ -3505,8 +3489,10 @@
   {
     "module": "nora.infra.sql.snapshot_at",
     "symbol": "plan",
-    "fingerprint": "b8800c87b93a2f9d7df5",
+    "fingerprint": "2f055901d01344c5da5c",
     "count": 1,
+    "replaces": "b8800c87b93a2f9d7df5",
+    "replacement_reason": "The versions of the tables from before the graph are left out; the statement is otherwise the one of before.",
     "tables": "H of G and other tables; APPEND_ONLY",
     "purpose": "Dynamic schema-sized counts by cut",
     "guard": "excused",
@@ -6490,16 +6476,6 @@
     "proof": "The folded held-evidence SQL still reads row_history and applies the current unit digest guard.",
     "replaces": "9d34fd1a522fce024681",
     "replacement_reason": "The folded held-evidence SQL still reads row_history and applies the current unit digest guard."
-  },
-  {
-    "module": "nora.subject.evidence",
-    "symbol": "evidence_at.resolve",
-    "fingerprint": "ef2ec555fe2f0786fc34",
-    "count": 1,
-    "census_omission": true,
-    "guard": "guarded",
-    "proof": "The evidence prefix resolves only currently visible open records in the requested scope.",
-    "replaces": "6d11b4295607049707f4"
   },
   {
     "module": "nora.subject.journey",

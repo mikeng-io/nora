@@ -36,7 +36,6 @@ from nora.domain.resource_registry import ChannelObservation, room_address, spac
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import reading
 from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK
-from nora.infra.sql.schema import REMINDERS
 from nora.infra.sql.schema_managed import (
     ACCESS_STATEMENT,
     MANAGED_AUTHORITY_BLOCK,
@@ -271,14 +270,6 @@ class SqlRegistryTransaction:
         """Tell whoever manages each of these places that it changed."""
         for place in places:
             await publish(self._conn, management_notice("resources", resource=place))
-
-    async def reminders_in(self, rooms: Collection[tuple[str, str]]) -> int:
-        """How many reminders are still to be given in these rooms, by platform and id."""
-        if not rooms:
-            return 0
-        return await self._conn.scalar(sa.select(sa.func.count()).select_from(REMINDERS).where(
-            REMINDERS.c.state == "pending",
-            sa.tuple_(REMINDERS.c.platform, REMINDERS.c.conversation_id).in_(sorted(rooms)))) or 0
 
 
 def _stored(rows: RegistryRows) -> Keyed:

@@ -174,6 +174,7 @@ from nora.memory.domain.query_engine import (
     ReadProjection as ReadProjection,
 )
 from nora.memory.domain.registration import AGGREGATE_FAMILIES as AGGREGATE_FAMILIES
+from nora.memory.domain.registration import BEFORE_THE_GRAPH as BEFORE_THE_GRAPH
 from nora.memory.domain.registration import ITEM_SOURCES as ITEM_SOURCES
 from nora.memory.domain.registration import (
     PROTECTED_ITEM_SOURCES as PROTECTED_ITEM_SOURCES,

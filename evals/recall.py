@@ -35,8 +35,6 @@ CRITERION = "recall_grounded"
 EVIDENCE_KEYS: dict[str, str] = {
     "messages": "a list of `messages.id` integers",
     "media": "a list of 64-hex `media_objects.sha256` digests",
-    "notes": "a list of `note.id` prefixes, 8 lowercase hex",
-    "events": "a list of `events.id` prefixes, 8 lowercase hex",
     "rollup_outings": "a list of `rollup_outing.id` integers",
     "rollup_window_days": "an integer from 1 to 90: every outing in the days before the instant",
 }
@@ -47,11 +45,6 @@ EVIDENCE_KEYS: dict[str, str] = {
 EXCLUSIVE_WITH = frozenset({"presence", "lesson_applied"})
 
 _SHA = re.compile(r"^[0-9a-f]{64}$")
-#: A note or event is named by the first 8 hex of its uuid, never the whole
-#: uuid: a full uuid is the shape of a Signal account id, which the repo's PII
-#: hook refuses in a tracked file. `evidence_at` resolves the prefix against
-#: what the sandbox held at the instant and refuses an ambiguous one.
-_ID_PREFIX = re.compile(r"^[0-9a-f]{8}$")
 #: How many hex characters of a digest she is shown as a handle
 #: (`nora.domain.media_join.HANDLE_CHARS`).
 _HANDLE = 6
@@ -87,8 +80,6 @@ def evidence_problems(metadata: Mapping[str, Any]) -> list[str]:
         "messages": lambda v: isinstance(v, int) and not isinstance(v, bool),
         "rollup_outings": lambda v: isinstance(v, int) and not isinstance(v, bool),
         "media": lambda v: isinstance(v, str) and bool(_SHA.match(v)),
-        "notes": lambda v: isinstance(v, str) and bool(_ID_PREFIX.match(v)),
-        "events": lambda v: isinstance(v, str) and bool(_ID_PREFIX.match(v)),
     }
     for key, ok in checks.items():
         if key not in evidence:
@@ -120,8 +111,6 @@ async def recall_facts(subject: Any, metadata: Mapping[str, Any], *, now_ms: int
         subject, at=at,
         messages=evidence.get("messages") or (),
         media=evidence.get("media") or (),
-        notes=evidence.get("notes") or (),
-        events=evidence.get("events") or (),
         outings=evidence.get("rollup_outings") or (),
         window_days=evidence.get("rollup_window_days"),
     )
@@ -189,30 +178,6 @@ def render(held: Evidence, *, names: Mapping[str, str], display_name: str, tz: Z
             if o.content and o.content != o.description:
                 parts.append(f"legible text: {o.content}")
             lines.append(f"{head}: " + (" | ".join(parts) or "no reading was stored."))
-    if held.notes:
-        lines += [
-            "", "Notes from her notebook, each with its revisions oldest first; the one marked "
-            "current is what the note said at the moment, and an earlier one is superseded.",
-        ]
-        for n in held.notes:
-            dated = _date(n.anchor_date)
-            state = "retired" if n.retired else "open"
-            lines.append(f"- note «{n.title}»{f', dated {dated}' if dated else ''}, {state}:")
-            for r in n.revisions:
-                mark = "current" if r.current else "superseded"
-                lines.append(
-                    f"  - ({mark}) written {when(r.written_at)}: {render_file_links(r.body)}"
-                )
-    if held.events:
-        lines += ["", "Events in her calendar for this group:"]
-        for e in held.events:
-            people = ", ".join(person(p) for p in e.people) or "nobody named"
-            start = when(e.when_ms) if e.when_ms is not None else "not set"
-            end = f" to {when(e.end_ms)}" if e.end_ms is not None else ""
-            lines.append(
-                f"- event «{e.title}», {e.status or 'no status'}, when {start}{end}, "
-                f"at {e.venue or 'no venue set'}, with {people}"
-            )
     if held.outings:
         lines += [
             "", "Outings the Rollup worked out from the members' shared locations "
