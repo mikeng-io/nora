@@ -62,13 +62,41 @@ rests-on edges of the intentions it evaluates; never from a claim's content.
 A committed row may rest on rows of any basis, because resting is what makes
 its reasons reconsiderable.
 
-**Edges take a basis by the same rule.** An edge recorded with an item
-(carries) is observed; an edge code derives (at, closed
-by) is computed; an edge Nora judges (came of, part of) is inferred; an
-edge from her own decision (rests on, serves) is committed.
+**Edges take a basis by the same rule.** An edge recorded with an item (carries) is observed; an edge code derives (closed by, at,
+part of) is computed; an edge Nora judges (draws on) is inferred; an edge from her own decision (rests on, serves) is committed.
 
-**Which edges there are, what each says and what it carries is told in [points and links](links.md)**; `cites` alone is
-evidence.
+Three edge families never stand in for each other:
+
+| edge | from → to | is evidence |
+|---|---|---|
+| **cites** | a row → the observed or computed rows it rests on | yes, the only evidence |
+| **about** | a row → what it concerns: an entity, an episode, an open matter | no: an index for retrieval |
+| **draws on** | a claim or intention → another claim or intention | no: context or premise |
+
+An `about` edge is a retrieval index. It is computed with the row it indexes when code derives it from that row's identity
+pointers, and inferred when the model declares a subject: with a new row, or later in orient's link from an existing item or
+exchange to a row that already exists. Each stage's basis rule governs the row and its evidential and premise edges (`cites`,
+`draws on`, `rests on`, `serves`).
+
+**Support and dependency stay apart.** `cites` is evidential support: it gives a claim its strength and must trace to observed
+or computed rows. `draws on` is inferential dependency: claim B built on claim A's premise. It is recorded so revision can
+follow the chain, and it adds no strength. When a row is revised, retired or contradicted, every claim that draws on it and
+every intention that rests on it is due for reconsideration.
+
+**The graph is only as good as its edges to things.** Where they all end at people and rooms it is a star: everything is one
+step from everybody, and no matter leads to another.
+
+- **What a row names is an edge and not only a word or a field**, for every source alike: a talk, a picture, a post, a game, a
+  stay. What names it for certain, such as a game or a saved place, code joins; what people or a picture name, Nora joins with
+  `about`, once it is particular or comes again.
+- **Two edges say where an episode lies, and code derives both**: **at**, from an episode to its place, and **part of**, from a
+  talk, a picture or an episode to the larger episode it lies in, by who and when. Each carries the limits of both its ends.
+- **What one thing has to do with another is a claim about both**: that the question about the photo came of the dinner, or that
+  a picture shows a pizza. It is short, cites what shows it, can be wrong, and is a step of the [walk](retrieval.md#the-walk)
+  like any row.
+
+The edge vocabulary is closed and reviewed: each type names its legal endpoint kinds. A new meaning is a reviewed edge type, never a
+new store.
 
 ## Scope
 
@@ -122,19 +150,14 @@ row inspectable.
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |
 | **intention** | committed | what Nora has committed to | open, then closed by an outcome or dropped |
 
-Registered [identities](../identity/README.md),
-rooms, units and Nora have code-resolved pointers to their identity and
-[resource](../identity/resources.md) records;
-no model proposes, merges or retires those canonical records. Each unit has its
-own graph pointer to a canonical identity, preserving that unit's disclosure
-boundary. A sender code cannot resolve stays unresolved on the item. Other
-entities are inferred and exist only as endpoints of admitted, evidenced edges:
-a new inferred entity is admitted with a claim about it that cites the items or
-exchanges naming it, and only then can [links](links.md) reach it. The exception is a thing a platform names by a stable key (a game's or a track's id),
-which code resolves when an item carries that key. A chat mention links to that
-entity by an inferred edge; a judged sameness is a claim, never a merge
-of the code-resolved entity. A graph entity or inferred same-as claim never
-establishes account ownership.
+Registered [identities](../identity/README.md), rooms, units and Nora have code-resolved pointers to their identity and
+[resource](../identity/resources.md) records; no model proposes, merges or retires those canonical records. Each unit has its
+own graph pointer to a canonical identity, preserving that unit's disclosure boundary. A sender code cannot resolve stays
+unresolved on the item. Other entities are inferred and exist only as endpoints of admitted, evidenced edges: a new inferred
+entity is admitted together with the first claim or `about` edge that needs it, which cites the items or exchanges naming it. The
+exception is a thing a platform names by a stable key (a game's, a track's or a saved place's id), which code resolves when an
+item carries that key. A chat mention links to that entity by an inferred `about` edge; a judged sameness is a claim, never a
+merge of the code-resolved entity. A graph entity or inferred same-as claim never establishes account ownership.
 
 ### Intentions
 
@@ -265,9 +288,9 @@ presentation.
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |
 | commitment | achieve intention owed to a person |
-| decision of Nora's own | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
+| decision | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
-| event, a gathering | a [happening](links.md#what-can-be-a-point) once it takes place; before it, a claim about the plan, and the event of Nora's intention for her own part |
+| event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |
 | topic | entity, with the claims about it |
 | live thread | its state is a claim with a valid-to time; its question is an achieve intention |
 | Character, culture | profile presentation |

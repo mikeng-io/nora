@@ -5,7 +5,7 @@ owns:
   - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known"
   - prefetch: "code bringing what is happening now before Nora thinks: the story, and what is near it"
   - discover: "Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes"
-  - mood: "how somebody is right now, as far as it shows; a guess that fades within hours or days and never becomes what they are like"
+  - mood: "how somebody is right now, as far as it shows; a guess that is over within days and never becomes what they are like"
   - orientation: "what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading"
 area: cognition
 links:
@@ -33,7 +33,7 @@ they are. The examples are invented.
 | **who and what it is about** | which people, groups, places, projects, things and matters, what is between them, how is it usually with each? | [entities](graph.md) and their profiles, [relations](relations.md), their own past | Ben works late on Fridays; the lake house is cold in winter | Tom builds, Mia leads; the client pays late |
 | **the unit** | what has been going on lately, what is planned, what is open? | open matters, how they talk | dinner on Saturday, the place is open | the release on Friday |
 | **what happened** | what was said, who did what, when, where and how? | every event of every source, in one order of time | Ana left early, Ben posted a story, Carl laughed at it | the review was moved, Tom left the channel |
-| **right now** | who is where, with whom, doing what, since when, and when was that last seen? In what [mood](#right-now-and-mood), as far as it shows? | the latest of each source; short-lived situations | four at the table, Ben on the way and tired | all in the call but Tom, who is under pressure |
+| **right now** | who is where, with whom, doing what, since when, and when was that last seen? | the latest of each source | four at the table, Ben on the way | all in the call but Tom |
 | **Nora's own part** | what does she want and expect here, what did she do, and how did it land? | what is [in mind](reflection.md#notice), her intentions and deeds | asked Ben, no answer yet | reminded Tom yesterday |
 | **what is not known** | what can nobody tell from this? | each source's reach and health | Carl shares no location | no access to that channel |
 
@@ -53,19 +53,11 @@ they are. The examples are invented.
 - **It is made shorter by its form, never by a summary.** What is far back stands as [exchanges and
   stays](observation.md#aggregates), what repeats stands once with its count, and what was left out is named with where to
   find it. What is new is never what is left out.
+- **How somebody is today belongs to right now**, as far as it shows: from what they say of themselves first, then from how they write.
+  Such a **mood** is a [guess](claims.md#parts-of-a-profile) with a window of days, so nobody else sees it as something that is held about
+  them. It tells her how to say a thing and whether today is the day.
 - **It is composed afresh each time and kept nowhere.** The graph holds the events, and what she makes of
   them she writes as [claims](claims.md).
-
-## Right now, and mood
-
-How somebody is today changes how a thing is best said, and whether today is the day for it. Nora takes it from what they
-say of themselves first, and only then from how they write and what they have behind them.
-
-- **It is held as a [situation](claims.md#situations) of the sort *mood***, so that code can tell it from any other, with what showed it, and is over soon. That Ben is tired this week says nothing
-  of what Ben is like; only what comes back again and again does.
-- **It guides how she does something and is not told to others**, neither in a room nor on a page; only the one it is about can see it. She asks more lightly. She does not say in the group that Ben is in a bad
-  mood.
-- **No sign is no mood**: whoever writes little may be busy.
 
 ## In each loop
 
@@ -109,20 +101,20 @@ may want to find out.
 ## What the graph adds
 
 The story is what is happening now. What it means often lies in what is long past, and that is not in it. So
-the picture is made in two moves, both of them [a walk through the graph](remembering.md):
+the picture is made in two moves, both by the same [walk](retrieval.md#the-walk):
 
 | | who | brings | among friends | at work |
 |---|---|---|---|---|
-| **[prefetch](loop.md#actions)** | code | what is happening now, and what [directly or indirectly](remembering.md#direct-indirect-related) belongs to it with its first links, before Nora thinks | everybody is at the lake house, as twice before | the release goes out today, and she promised Tom a reminder |
-| **[discover](loop.md#actions)** | Nora | what else is related to it, from any point of what she was shown or from what she wants, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
+| **[prefetch](loop.md#actions)** | code | what is happening now and what is nearest to it, her open promises first, before Nora thinks | everybody is at the lake house; she promised Ana a picture of it | the release goes out today; she promised Tom a reminder |
+| **[discover](loop.md#actions)** | Nora | what in the graph is related to it, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
 
 - **Anything in the story can be asked about**: a person, a group, a place, a project, a thing, a matter, a kind of
   occasion. Which of them, and what about it, is Nora's to judge, and is [never listed](cycle.md#rules).
 - **In a reflection it is asked before anything is concluded**, and also when nothing in the story looks like a question.
 - **Where two things could be behind it, she looks for what would tell them apart**, and not only for what is like it:
   Ben was missing three times, so was it the work, the day, or no more wish to come?
-- **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came after it.
-  She goes on until nothing new connects or a bound stops her.
+- **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came before and after it. She
+  picks the point to walk on from, as often as she needs, until nothing new connects or she knows enough.
 - **Finding nothing is a result**, and not being able to look is another.
 - In a conversation she goes only as far as the answer can wait.
 
@@ -152,5 +144,6 @@ Two things are decided apart, and in this order:
 
 **The reading that would reopen this**: given the whole story, Nora still takes words at their face where the rest
 says otherwise; the same sources in blocks of their own, asked the same two questions, are understood as well; it grows so
-long that a shorter one understands better; or something a room may not know is found to have shaped what she did there.
+long that a shorter one understands better; something a room may not know is found to have shaped what she did there; or, told to look for
+what is related, she still does not ask, and code has to show her first what there is to ask about.
 **For a conversation**: her answers there turn out hardly ever to miss what a story would have shown.

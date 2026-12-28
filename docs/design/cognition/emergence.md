@@ -58,6 +58,7 @@ Nora reads, never as code.
 | **following through on a promise** | a called pass commits an achieve intention owed to the person, done when the booking is confirmed; the confirming item closes it, or its time passes and it leaks |
 | **noticing someone has gone quiet** | a person's activity falls well below its baseline (stimulus); orient looks for a held explanation; with none, decide may open an intention delivered when it comes up, resting on the aggregate; their return closes it |
 | **learning a room's timing** | early reminders in a room leak while later ones are achieved; the track record shows it; a lesson forms; the next reminder rests on it and moves its support |
+| **an idea nobody asked for** | Ana's and Carl's pictures are each about a pizza, and each lies in a dinner with Ben; no dinner has them both; Nora wants nobody left out. The [walk](retrieval.md#the-walk) from the next dinner and from her want brings the ways that meet at Ben and at the pizza; she sees that the two never met, and asks Ben about a pizza with all of them. No code looks for people who never met |
 | **choosing dinner for a group** | the plan is a claim; Nora's part is an intention owed to the attendees; decide reads their likes and constraints for that audience and judges fit; the pick is the verdict; a person's taste is revised only from their own explicit liking or dislike, never from a group pick or compromise |
 
 Each uses only items, aggregates, claims, intentions, edges, the five stages
@@ -65,6 +66,7 @@ and their checks.
 
 ## Evidence of emergence
 
+- **what she noticed**: something true and useful in past moments that no question, instruction or code named;
 - **originated concerns**: maintain intentions Nora opened unasked;
 - **their usefulness**: their children's achieved rate against concerns people
   asked for;

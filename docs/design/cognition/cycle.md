@@ -7,7 +7,8 @@ owns:
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
   - grow: "what Nora lives through changes what she believes, how she does things and what she wants"
   - initiative: "Nora doing something because she wants it, with nobody asking and nothing having happened; its limit is the harm it could do"
-  - opening: "the moment where a want or a promise of Nora's meets something that is so, and there is something she could do; it is seen and not kept"
+  - opening: "the moment where something Nora wants or has promised meets something that is so, and there is something she could do; it is seen and not kept"
+  - stakes: "what happens if nobody does anything, to whom and by when; it says what comes first, which nearness does not"
   - area: "the part of the graph that a thing touches: what is near it by link, by meaning and by time, within what the reader may see"
   - consolidation: "the part of the cycle that turns events into lasting understanding: association, then conclusion; one job of the reflection loop"
   - association: "judging which things in an area belong together, and why"
@@ -62,7 +63,7 @@ flowchart TB
 | | what it is | among friends | at work |
 |---|---|---|---|
 | **happens** | an event enters, or it is time to look around | Ana plays until 04:00 and writes "tired again" | "review not started" |
-| **remembers** | its [area](#the-area) comes back by [a walk](remembering.md) from it and from her mind, and she [asks for what does not](story.md#what-the-graph-adds) | the exam, earlier late nights | the client, the last two delays |
+| **remembers** | its [area](#the-area) comes back by itself, and she [asks for what does not](story.md#what-the-graph-adds) | the exam, earlier late nights | the client, the last two delays |
 | **notices** | what matters is told from what does not | Ana wants to pass | the client wants no surprises |
 | **understands** | what belongs together is joined, what is behind it concluded, what rests on it looked at again | the nights cost her study time | the review holds up the release |
 | **expects** | what would be seen next if that is so | calmer after the 12th | the date moves again |
@@ -116,25 +117,24 @@ wants and looks for what she could do:
 
 ### Why she acts
 
-Seeing something is not yet a reason to do something. An **opening** is where [the two sides of a walk](remembering.md#from-her-own-mind)
-meet and there is something she could do. Whether she does it, she weighs:
+Seeing something is not yet a reason to do something. An **opening** is where what is so meets what she wants or has
+promised. Whether she takes it, she weighs:
 
 | she asks | among friends | at work |
 |---|---|---|
 | **what do I want here?** | nobody left out; Ana and Carl were never there together | no surprise; the client and the designer never spoke |
 | **did I give my word?** | she promised Ana an evening with everybody | she promised the client one review |
-| **what is [at stake](commitments.md#asked-taken-on-decided)?** | two dinners again | two versions again |
+| **what is at stake?** | two dinners again | two versions again |
 | **is somebody on it already?** | Ben books a table, and nobody asks all three | Tom sends the draft, and nobody brings them together |
 | **what could go wrong, and how are they today?** | it is only a question; Carl is tired, so lightly | the designer is under pressure, so lightly |
 | **when, and whom do I ask?** | before Ben books; Ben knows both | before the draft goes out; Tom works with both |
 
-- **These are reasons and no list to tick.** One can be enough, and one can be enough against it. Code brings what bears on them; the
-  weighing is hers.
+- **These are reasons and no list to tick.** One can be enough, and one can be enough against it. Code brings what bears on
+  them; the weighing is hers.
 - **A want lets her act, her word obliges her.** What she promised she does, moves with a reason, or says that she cannot.
 - **When somebody is on it, she is glad and stays silent.**
-- **Her intention keeps the reasons it was made for**, joined to them. So she can see afterwards which of them was wrong, and when one falls
-  away before she acts, she thinks again.
-- **An opening she lets pass is not kept.** It comes again when the two sides meet again.
+- **Her intention rests on the reasons it was made for.** So she can see afterwards which of them was wrong, and thinks
+  again when one falls away before she acts.
 
 **Doing is more than talking**: looking something up, preparing, making, trying, suggesting. What she may do
 follows from the harm it could do, never from who asked:
@@ -200,13 +200,12 @@ near comes back:
 | **meaning** | what is alike, in other words or from another source | what belongs together without being alike |
 | **time** | what else the same people or things did around then | what lies far apart |
 
-- **A point reached by several ways comes first**, held against how often everything leads there
-  ([remembering](remembering.md#the-walk)). That says how near it is and never that it is true: it adds no support.
-- **It is entered from two sides**: from what happens, and from what Nora wants, has promised and
-  [expects](remembering.md#from-her-own-mind). Where they meet is what matters.
+- **A point reached by several ways comes first** ([the walk](retrieval.md#the-walk)). That says how near it is and never that it is
+  true: it adds no support.
+- **It is entered from two sides**: from what happens, and from what Nora wants, has promised and expects.
 - **A belief is a point like any other.** Later events land on it, join it or change it.
 - Events come back as well as notes, those among them that nobody thought about before.
-- An area is bounded by how [near](remembering.md#how-near-something-is) and how many, never by a fixed span of time, and is cut to what the
+- An area is bounded by how near and how many, never by a fixed span of time, and is cut to what the
   reader may see before it is brought back.
 
 ## Rules

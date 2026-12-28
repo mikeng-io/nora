@@ -27,7 +27,7 @@ A read is one engine session whose operations share one snapshot.
 | part | holds |
 |---|---|
 | **read context** | the authority, the scope it allows, the time domain and the work budget |
-| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; [walk](remembering.md#the-walk) from several points at once and lay side by side what it reached; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
+| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
 | **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), partial (naming the operation and bound that stopped it) or unavailable |
 
 Each operation runs on its own indexed path ([storage](storage.md#access)).
@@ -73,7 +73,7 @@ chooses or widens its authority.
   ([roster synchronisation](../identity/registration.md#roster-synchronisation),
   [answers](../api/conventions.md#answers)).
 - A fact, trait or guess about a person other than the viewer never passes for a
-  member, even when it is also about them; one about no person, any situation but one of the sort [mood](claims.md#situations) about somebody else, a
+  member, even when it is also about them; one about no person, any situation, a
   [sighting](../media/recognition.md#in-the-graph) and a learned skill are judged by their
   evidence alone. A lesson is the operator's
   ([contracts](../api/contracts.md#reading)).
@@ -177,7 +177,7 @@ they only narrow what the audience at τ admits.
 
 ## Boundaries
 
-- The engine is read-only. Writes go through the [write engine](write-engine.md);
+- The engine is read-only. Writes go through the [write engine and its store part](write-engine.md);
   their in-transaction row locks and base checks are write-side concurrency
   control, never a read surface. A mechanical worker may run engine operations
   inside its own write transaction.

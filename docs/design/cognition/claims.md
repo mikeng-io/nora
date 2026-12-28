@@ -12,6 +12,8 @@ owns:
   - due: "the day something has to be done by, kept apart from the day it takes place"
   - quiet: "what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it"
   - reviser: "the upkeep that gives a stored claim the parts of its label its writer left out, and changes nothing else"
+  - request: "something asked of somebody who has said neither yes nor no; a question, and never yet owed"
+  - decision: "what was settled by those it was theirs to settle, with why, held as a fact; one of Nora's own is an intention"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
 area: cognition
 links:
@@ -31,7 +33,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 |---|---|---|
 | **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work or instruction about themselves, what it has, a course's teacher, a project's status or date, a fault of a thing nobody is dealing with, what comes back at fixed times, or what was decided and keeps holding, with why | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence. It says what it [expects](expecting.md) |
-| **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
+| **guess** | a pattern seen once, why a pattern occurs, or [how somebody is right now](story.md#what-it-is-made-of) | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
 A date of birth is a fact because the date is the value of the attribute, and
 so is a release's date. What somebody tends to do, such as travelling most years, is a trait; what
@@ -59,7 +61,6 @@ household and a project:
 | **plan** | an event or a piece of work ahead: a dinner, a trip, a release |
 | **question** | something to be decided or answered |
 | **ongoing** | something that goes on over time and that people deal with: a move, a search, a repair, a negotiation |
-| **mood** | how somebody is right now ([mood](story.md#right-now-and-mood)); over within days, and shown to nobody but the one it is about |
 | **noticed** | everything else: what was shared, recommended, felt, joked or reported, or was over when it was told |
 
 The first three are **matters**: they still want something, and only they are shown to people as
@@ -80,6 +81,17 @@ that day as its span like any plan.
 
 **Who owes it to whom** is said where somebody gave their word or has to do it for somebody. Nobody
 owes what they were only asked.
+
+**Asked, taken on and settled are three things**, for anybody and not only for Nora:
+
+| | is held as | is open until | among friends | at work |
+|---|---|---|---|---|
+| **request** | a question about who asked and who was asked | somebody says yes or no | "can all of us go?" | "can you look at the draft?" |
+| **taken on** | a plan or something ongoing, with who owes it to whom; Nora's own is an [intention](graph.md#intentions) | it is done, or let go | Ben books by Thursday | Tom sends it by Friday |
+| **decision** | a fact of the group or the matter, with why | what it rested on changes | always on a Friday | reviews are on Thursdays |
+
+A yes makes of a request something that is owed; silence is no yes, and "we should all go some time" is a wish. The claim says what was
+taken on, why, and what is still open, as far as it was said.
 
 ### How a claim ends
 
@@ -112,7 +124,7 @@ are plans for the same day, or, where one of them has no day, when the words of 
 other's note. Words that many matters share count for nothing. What happens then is said
 [below](#when-something-new-comes-in). Something that has a life of its own inside a matter, such as
 who is coming or a question about the bill, may be a situation that **hangs under** it: it [draws
-on](links.md#the-kinds-of-links) the matter, which is its premise, so it is weighed again when
+on](graph.md#rows-edges-and-two-axes) the matter, which is its premise, so it is weighed again when
 the matter changes. It keeps hanging there when it is revised. Old ones that turn out to be one
 matter are [joined by the reflection](reflection.md#joining-and-never-melting-together), by itself; nothing
 is merged or deleted. A question about a matter is a part of it, however small, and a matter that has parts never
@@ -131,6 +143,13 @@ also when it was told, so it can be taken back. It says nothing new, so it wakes
 was drawn from the situation is not weighed again; only an end that is still ahead wakes one when it
 comes. **An open plan written without its day** is given it the same way, only where its own words
 name the day. A day that is past, or that could be read as two, is left alone.
+
+### As few words as possible
+
+**A claim is written only for what rows and edges do not already say.** That Ana and Ben ate at the grill on Friday is an
+episode with its people and its place; a claim about it adds nothing and hides that nothing was understood. Words are
+for why something may be so, what somebody is like, what is wanted, owed or settled, and what one thing has to do with
+another. One short sentence, about everything it joins.
 
 ## Three layers
 
@@ -166,7 +185,7 @@ the one before it:
 | **sort** | what it asks of people | situations |
 | **where** | the place it takes place at, or each one while the choice is open, as it was told | plans |
 | **due** | the day it has to be done by | situations |
-| **owed by**, **owed to** | who has to do it, and for whom, as its [links](links.md#the-kinds-of-links) say | situations |
+| **owed by**, **owed to** | who has to do it, and for whom | situations |
 | **desire** | that it says what somebody wants to be so, and who | a lasting aim: traits; one that can be fulfilled: situations; one only concluded: guesses |
 
 - **A part exists only where code or a page acts on it.** Everything else stays in the belief.

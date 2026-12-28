@@ -29,7 +29,6 @@
 | design | [design/cognition/acts.md](design/cognition/acts.md) | the act envelope and delegated work |
 | design | [design/cognition/boundaries.md](design/cognition/boundaries.md) | the authority of authored text, scope and egress |
 | design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds, what it is shown by, how it changes and how it ends; support and precedence, disputes and decay |
-| design | [design/cognition/commitments.md](design/cognition/commitments.md) | what somebody took on for somebody, Nora or anybody else: its parts, its life, how it is heard and how it comes back |
 | design | [design/cognition/context.md](design/cognition/context.md) | the four context layers and the presentation blocks for both loops |
 | design | [design/cognition/cycle.md](design/cognition/cycle.md) | how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on |
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |
@@ -37,19 +36,17 @@
 | design | [design/cognition/expecting.md](design/cognition/expecting.md) | what Nora expects, and how she finds out by herself that she was wrong |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
-| design | [design/cognition/links.md](design/cognition/links.md) | what the points of the graph are joined by: the kinds of links, what each says, who may make it and what it carries |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/reflection.md](design/cognition/reflection.md) | how one reflection runs the Cognitive Cycle: gather, notice, think, settle; how Nora looks around by herself |
 | design | [design/cognition/relations.md](design/cognition/relations.md) | what is between people, as something Nora understands like she understands a person |
-| design | [design/cognition/remembering.md](design/cognition/remembering.md) | how Nora gets from what is going on now, and from what she wants and has promised, to what is related: happenings laid side by side, where ways meet and where one is missing |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/story.md](design/cognition/story.md) | the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
 | design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |
-| design | [design/cognition/write-engine.md](design/cognition/write-engine.md) | the write engine every change of the graph goes through: who may write what, the actions, the checks, and what one write does |
+| design | [design/cognition/write-engine.md](design/cognition/write-engine.md) | how the graph is written: the store part every writer uses, and the write engine for what Nora proposes and people ask |
 | design | [design/computer/README.md](design/computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope |
 | design | [design/computer/browser.md](design/computer/browser.md) | the scoped anonymous browser, its tasks, capture and security |
 | design | [design/computer/external-files.md](design/computer/external-files.md) | a shared provider file is a handle, opened only on request and never kept |
