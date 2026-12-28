@@ -342,7 +342,10 @@ async def test_a_post_preserving_redirect_creates_no_second_attempt(
 async def test_a_cancelled_dispatch_charges_its_reservation(upstream, environment):
     url, seen = upstream
     async with environment() as services:
+        arrived = asyncio.Event()
+
         async def hang(request, body):
+            arrived.set()
             await seen["release"].wait()
             return web.json_response(_completion(body["model"]))
 
@@ -350,9 +353,11 @@ async def test_a_cancelled_dispatch_charges_its_reservation(upstream, environmen
         with _budget(max_requests=4) as budget:
             async with factory.create_client(
                     base_url=url, api_key="generated-key") as client:
-                with pytest.raises(TimeoutError):
-                    await asyncio.wait_for(
-                        client.chat.completions.create(**_body()), 1.0)
+                asking = asyncio.ensure_future(client.chat.completions.create(**_body()))
+                await asyncio.wait_for(arrived.wait(), 60)
+                asking.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await asking
                 assert budget.output_tokens == 16
                 assert budget.as_metadata()["indeterminate_attempts"] == 1
                 seen["respond"] = None

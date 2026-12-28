@@ -35,6 +35,7 @@ from nora.testing import (
     InMemorySummonsLedger,
     ScriptedTurn,
 )
+from tests.fakes import HeldLoopTime, settle
 from tests.unit.summons_bridge import (
     MEDIA_ID,
     SHORTCODE,
@@ -320,8 +321,16 @@ async def test_a_look_past_its_own_ceiling_is_unreadable_and_the_others_still_re
     hung look is cancelled, the other item is read, and nothing waits for the whole."""
     world.items(_image(0), _image(1))
     world.downloads.hang.add(_image(0)["url"])
-    async with asyncio.timeout(60):
-        out = await world.occasion(media_item_seconds=0.3, media_read_seconds=3600).run(_card())
+    async def the_other_is_read() -> bool:
+        return bool(world.vision.prompts) and _image(0)["url"] in world.downloads.urls
+
+    with HeldLoopTime() as time_:
+        running = asyncio.ensure_future(
+            world.occasion(media_item_seconds=0.3, media_read_seconds=3600).run(_card()))
+        await time_.until(the_other_is_read)
+        await settle()
+        time_.advance(0.3)
+        out = await running
 
     assert out.state == "staged" and world.runner.invocations == 1
     readings = [r for _, r in _item_lines(world.post_block())]

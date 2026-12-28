@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import itertools
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -37,11 +38,12 @@ from nora.memory import (
     wire,
 )
 from nora.obs.metrics import Metrics
+from nora.subject import window_run
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import moving_semantic_clock
 from nora.subject.window_run import run_window
 from nora.testing.room_slots import FakeRoomSlots
-from tests.fakes import FakeClock
+from tests.fakes import FakeClock, limits_end_once
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
@@ -718,7 +720,7 @@ async def test_unclaimed_context_reuses_wake_availability_and_excludes_revoked_a
     assert result.unclaimed_context == 1
 
 
-async def test_window_timeout_names_the_other_pollers_claim(scenario):
+async def test_window_timeout_names_the_other_pollers_claim(scenario, monkeypatch):
     began, release = asyncio.Event(), asyncio.Event()
 
     class BlockedWake(_ScriptedWakePass):
@@ -733,13 +735,16 @@ async def test_window_timeout_names_the_other_pollers_claim(scenario):
         GraphStimulus(UNIT, "new_item", "busy", AT, "messages", room=ROOM))
     other = _driver(scenario, clock, BlockedWake([]), config=_config()).subject.deps.wake_poller
     driver = _driver(scenario, clock, _ScriptedWakePass([]), config=_config())
+    again, looks = asyncio.Event(), itertools.count()  # it has found the claim when it looks again
+    limits_end_once(monkeypatch, window_run, again)
     await other.poll(UNIT)
     try:
-        await asyncio.wait_for(began.wait(), 2)
+        await asyncio.wait_for(began.wait(), 60)
         with pytest.raises(EvidenceError, match="graph_stimulus_claim claimant=wake state=claimed"):
             await run_window(
                 driver, clock, since=AT, until=AT + timedelta(minutes=5),
-                advance=lambda at, _: clock.advance_to(at), timeout_seconds=0.5,
+                advance=lambda at, _: clock.advance_to(at), timeout_seconds=60,
+                stop=lambda: next(looks) and again.set(),
             )
     finally:
         release.set()

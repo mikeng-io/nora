@@ -14,12 +14,13 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from scripts.ci_shards import NAMED_TEST_FILES
-from tests import hang_guard
-from tests.fakes import SkippedTime
+from tests import hang_guard, short_limits
+from tests.fakes import SkippedTime, limits_end_once
 from tests.hang_guard import ends
 from tests.ports import lease_port
 
@@ -275,3 +276,40 @@ async def test_skipped_time_is_exact_and_refuses_an_open_socket() -> None:
             time_.select(1)
     finally:
         server.close()
+
+
+async def test_a_short_limit_can_be_over_at_once() -> None:
+    """What Night turns on: Nora's limits and the tests', not a library's, a test that moves the
+    time itself or one that measures how much of a limit was used."""
+    own, library = f"{ROOT}/nora/a.py", f"{ROOT}/.venv/lib/a.py"
+    assert short_limits.shortened(1.0, own, "test_a") == short_limits.PASSED
+    assert [short_limits.shortened(limit, own, "test_a") for limit in (None, 0, 1.5)] == [
+        None, 0, 1.5]
+    assert short_limits.shortened(1.0, library, "test_a") == 1.0
+    assert short_limits.shortened(1.0, own, short_limits.MEASURED[0]) == 1.0
+    with SkippedTime():
+        assert short_limits.shortened(1.0, own, "test_a") == 1.0
+    now = asyncio.get_running_loop().time()
+    soon, late = (short_limits.timeout_at(now + left).when() for left in (1, 9))
+    assert soon < now + 1 < late == now + 9
+
+
+@pytest.mark.parametrize("how", ["timeout", "wait_for"])
+async def test_a_limit_ends_once_the_test_says_so(
+    monkeypatch: pytest.MonkeyPatch, how: str,
+) -> None:
+    module, there = SimpleNamespace(asyncio=asyncio), asyncio.Event()
+    asked = limits_end_once(monkeypatch, module, there)
+
+    async def waits() -> None:
+        if how == "wait_for":
+            await module.asyncio.wait_for(asyncio.Event().wait(), 0.001)
+        async with module.asyncio.timeout(0.001):
+            await asyncio.Event().wait()
+
+    waiting = asyncio.ensure_future(waits())
+    done, _ = await asyncio.wait({waiting}, timeout=0.05)
+    assert not done and asked == [0.001]
+    there.set()
+    with pytest.raises(TimeoutError):
+        await waiting

@@ -36,6 +36,7 @@ from nora.memory.domain.acts import ActAuthority
 from nora.memory.domain.admission_proposals import PassContext
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.fakes import SkippedTime
 from tests.infra.test_a_unit_that_is_off import named
 from tests.infra.test_retrieval_scope import UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -440,8 +441,9 @@ async def test_a_stop_waits_once_for_a_database_that_hangs(monkeypatch, until, l
     for _ in range(1000):
         record.add(Entry(new_id(), AuditKind("garden.watered", SAYS, (6003, 99)), Place(),
                          "service", ending=Ending()))
-    async with asyncio.timeout(0.35):
+    with SkippedTime() as time_:
         await record.close()
+    assert time_.passed == 0.2
     assert store.ended is (lost == 0)
     assert metrics.get("nora_errors_total", stage="audit_log") == lost
 

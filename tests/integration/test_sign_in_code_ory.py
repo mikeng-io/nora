@@ -539,9 +539,9 @@ async def test_hanging_unknown_and_rate_limited_requests_answer_alike_without_wa
         ) as resp:
             return resp.status, await resp.json()
 
-    hang_status, hang_body = await asyncio.wait_for(_post_code(phone_hang.value), timeout=1.0)
-    unknown_status, unknown_body = await asyncio.wait_for(_post_code("+15550109999"), timeout=1.0)
-    rl_status, rl_body = await asyncio.wait_for(_post_code(phone_rl.value), timeout=1.0)
+    hang_status, hang_body = await asyncio.wait_for(_post_code(phone_hang.value), timeout=60)
+    unknown_status, unknown_body = await asyncio.wait_for(_post_code("+15550109999"), timeout=60)
+    rl_status, rl_body = await asyncio.wait_for(_post_code(phone_rl.value), timeout=60)
 
     assert hang_status == unknown_status == rl_status == 202
     assert set(hang_body) == set(unknown_body) == set(rl_body) == {"challenge_id"}
@@ -549,6 +549,7 @@ async def test_hanging_unknown_and_rate_limited_requests_answer_alike_without_wa
         assert uuid.UUID(body["challenge_id"])
 
     await asyncio.wait_for(adapter.blocked_entered.wait(), timeout=2.0)
+    assert adapter.cancelled == 0  # no answer waited for the send and gave it up
     # Stopping the sender cancels the hanging send cleanly.
     live_world["sender"].cancel()
     await asyncio.gather(live_world["sender"], return_exceptions=True)

@@ -331,6 +331,7 @@ async def _block_body(store, worker=None) -> str:
 
     reader = SubagentsContextReader(
         jobs=store, clock=lambda: NOW + timedelta(minutes=2), metrics=Metrics(),
+        timeout=60, title_timeout=60,
     )
     if worker is not None:
         reader.attach(worker)

@@ -11,6 +11,7 @@ from evals.outcome import PASS
 from evals.projection import evidence_text
 from nora.agent.finished_answer import MADE_BY_CODE
 from nora.domain.identity import room_handle
+from nora.engagement.self_presence import PresenceReader
 from nora.subject.effects import result_values
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import default_policy
@@ -160,6 +161,8 @@ async def test_signal_relay_settles_in_the_destination_bridge_ledger(
     clean_pg_url, pg_template, tmp_path, monkeypatch, platform, room,
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    # She sends only where the network said in time that it is up.
+    monkeypatch.setitem(PresenceReader.__init__.__kwdefaults__, "timeout_seconds", 60.0)
     world = World({}, {}, {"signal": "up", platform: "up"}, {})
     relay_case = case((say("ask", text="Pass this on to the other room."),), (
         check("ask", "tools", all=["room_list", "message_send"]),

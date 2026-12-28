@@ -511,11 +511,13 @@ async def test_a_silent_listener_counts_as_lost_and_recovers_by_itself(clean_pg_
     proxy = _Proxy(url.host or "127.0.0.1", url.port or 5432)
     port = await proxy.start()
     dsn = url.set(port=port).render_as_string(hide_password=False)
-    state = await _start(clean_pg_url, dsn, health_interval=0.1, health_timeout=0.3)
+    state = await _start(clean_pg_url, dsn, health_interval=0.1)
     try:
         _, task, _ = await _stream(state, "alice")
+        state.listener._health_timeout = 0.3
         proxy.silence()
         assert await state.heard.state() is False
+        state.listener._health_timeout = 30.0
         await asyncio.wait_for(task, 60)
         assert await state.heard.state() is True
         await _create(state)
