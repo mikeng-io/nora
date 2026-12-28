@@ -36,7 +36,7 @@ DOCUMENT = "document:00000000-0000-4000-8000-000000000001"
 
 def said(body: dict[str, Any]) -> dict[str, Any]:
     """An answer without what differs between any two."""
-    return {name: part for name, part in body.items() if name not in ("when", "trace_id")}
+    return {name: part for name, part in body.items() if name not in ("when", "trace")}
 
 
 async def acted(door: Any, *acts: tuple[str, Any, str, str]) -> None:
