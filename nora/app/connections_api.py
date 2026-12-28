@@ -32,7 +32,7 @@ from nora.domain.credentials import MasterKeyError
 from nora.domain.managed import OutcomeStatus
 from nora.domain.source_health import PartNow
 from nora.infra.credentials import PublicHalf
-from nora.infra.sql.connections import ConnectionFacts, SqlConnections
+from nora.infra.sql.connections import Attempt, ConnectionFacts, SqlConnections
 from nora.infra.sql.credentials import CredentialDoor
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.people import Reach
@@ -109,9 +109,13 @@ class OutsideConnection(BaseModel):
         description="Whether the host's file holds the credential. It works, and is changed "
         "there.")
     offers: list[Offer] = Field(description="What the caller can do with it now.")
+    being_tried: bool = Field(
+        description="Whether something that was given for it is being tried or waits for somebody "
+        "to say that its account is meant. Until that ended nothing else can be given.")
     trying: str | None = Field(
         description="The id of the operation that is making it now, for "
-        "`GET management/operations/{id}`.")
+        "`GET management/operations/{id}`. Null also where the caller neither asked for it nor "
+        "can do anything with it.")
     revision: str = Field(
         description="Another value for each change, which an operation names back.")
 
@@ -132,8 +136,10 @@ class Connections:
     names: PersonNames
     clock: Callable[[], datetime] = _now_utc
 
-    async def items(self, at: datetime, *, everything: bool) -> list[OutsideConnection]:
-        """How each stands, with what somebody who holds `everything` or less may do."""
+    async def items(
+        self, at: datetime, *, person: str | None, everything: bool,
+    ) -> list[OutsideConnection]:
+        """How each stands, with what `person`, who holds `everything` or less, may do."""
         facts = await self.reads.connection_facts()
         recorded = {part.id: part for part in self.health.parts}
         states = await self.health.stands_since(
@@ -156,12 +162,14 @@ class Connections:
                 asks=list(service.asks), account=fact.account_name,
                 bound=service.names_account and (
                     fact.at_host or fact.account_key is not None),
+                being_tried=fact.attempt is not None,
                 state=state, since=since, used=service.enabled, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
                 credential=_credential(fact, names),
                 offers=offers_of(
                     service, fact, everything=everything, seals=self.reads.seals),
-                trying=None if fact.attempt is None else fact.attempt.id,
+                trying=None if (attempt := open_attempt_for(
+                    service, fact, person=person, everything=everything)) is None else attempt.id,
                 revision=fact.revision))
         return found
 
@@ -217,13 +225,29 @@ def _standing(
     return "unknown", None
 
 
+def _is_first(service: KnownService, fact: ConnectionFacts) -> bool:
+    """Whether an account given now would be its first, which takes every management action."""
+    return service.names_account and fact.account_key is None
+
+
+def open_attempt_for(
+    service: KnownService, fact: ConnectionFacts, *, person: str | None, everything: bool,
+) -> Attempt | None:
+    """What is being tried, for `person` who asked for it, or who may go on with it or leave it.
+    One that nobody went on with in time is only theirs who asked."""
+    attempt = fact.attempt
+    if attempt is None or (person is not None and attempt.person_id == person):
+        return attempt
+    return attempt if not attempt.lapsed and (everything or not _is_first(service, fact)) else None
+
+
 def offers_of(
     service: KnownService, fact: ConnectionFacts, *, everything: bool, seals: bool,
 ) -> list[Offer]:
     """What somebody who may manage credentials, or who holds `everything`, can do with it now."""
     if not service.connects or fact.at_host or not seals:
         return []
-    first = service.names_account and fact.account_key is None
+    first = _is_first(service, fact)
     give: Offer = "connect" if fact.given is None else "replace"
     # One is tried at a time.
     offers: list[Offer] = [give] if fact.attempt is None and (everything or not first) else []
@@ -242,7 +266,8 @@ def connections_route(
         everything = await refused_to_manage(caller, who.everything) is None
 
         async def _read(theirs: bool) -> list[OutsideConnection]:
-            return await connections.items(at, everything=everything) if theirs else []
+            return await connections.items(
+                at, person=caller.person_id, everything=everything) if theirs else []
 
         outcome, items = await who.credentials(caller, _read)
         return items if outcome.status is OutcomeStatus.COMPLETE else None

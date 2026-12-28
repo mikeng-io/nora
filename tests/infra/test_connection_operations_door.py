@@ -125,11 +125,13 @@ class Nora:
         body = await (await self.client.get(f"{OPERATIONS}/{id_}", headers=_h(person))).json()
         return dict(body["payload"])
 
-    async def done(self, asked: dict[str, Any]) -> tuple[str, str | None]:
+    async def done(
+        self, asked: dict[str, Any], person: str = EVERYTHING,
+    ) -> tuple[str, str | None]:
         """What became of it once the main process has had its turn."""
         assert asked["outcome"] == "pending", asked
         await self.main.once()
-        told = await self.told(asked["id"])
+        told = await self.told(asked["id"], person)
         return told["outcome"], told["reason"]
 
     async def connect_telegram(self) -> None:
@@ -319,7 +321,9 @@ async def test_a_door_that_lies_about_the_right_still_connects_no_first_account(
             "jsonb_build_object('subject', 'telegram', 'trying', cast(:id AS text), "
             "'account', '@her_bot'))"), {"id": given["id"], "forged": forged})
     await nora.main.once()
-    assert (await nora.told(forged))["reason"] == "not_allowed"
+    assert [row[0] for row in await nora.sql(
+        "SELECT detail FROM managed_operation WHERE operation_id = :id", id=forged)] == [
+            "not_allowed"]
     assert (await nora.shown("telegram"))["state"] == "waiting"
 
 
@@ -360,7 +364,7 @@ async def test_another_account_is_refused_also_after_a_disconnect(nora: Nora) ->
     # The same one comes back by whoever may manage credentials, and nothing is asked again.
     assert (await nora.shown("telegram", MANAGER))["offers"] == ["connect"]
     back = await nora.give("telegram", VALUE, person=MANAGER)
-    assert await nora.done(back) == ("complete", None)
+    assert await nora.done(back, MANAGER) == ("complete", None)
 
 
 async def test_a_paused_one_is_handed_to_nobody_and_keeps_what_it_has(nora: Nora) -> None:

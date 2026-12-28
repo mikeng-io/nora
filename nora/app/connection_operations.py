@@ -6,15 +6,17 @@ is the one that decides: what is refused here is refused early, not instead."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-from nora.app.connections_api import Connections, WhoConnects, offers_of
+from nora.app.connections_api import Connections, WhoConnects, offers_of, open_attempt_for
 from nora.app.status_api import refused_to_manage
 from nora.domain.api import (
+    Caller,
     CallerKind,
     ContractName,
     OperationAnswer,
@@ -135,7 +137,8 @@ class ConnectionChange(BaseModel):
         "account takes every management action. `at_host`: the host's file holds it. "
         "`not_offered`: it can't be done here.")
     account: str | None = Field(
-        default=None, description="Whose it is, once the service said so and where it says so.")
+        default=None, description="Whose it is, once the service said so and where it says so. "
+        "Told to who asked, and to who may say that it is meant while it waits for that.")
     recorded_at: datetime
 
 
@@ -236,16 +239,32 @@ def connection_operations_route(
             return _answer(OperationOutcome.REJECTED)
         return _answer(_outcome(found), _item(found))
 
+    async def _of_another(caller: Caller, id_: str) -> Attempt | OperationOutcome | None:
+        """An attempt somebody else asked for, as long as `caller` may do something with it."""
+        facts = await connections.reads.connection_facts()
+        refused = await refused_to_manage(caller, who.everything)
+        if refused is OperationOutcome.UNAVAILABLE:
+            return refused
+        for service in connections.services:
+            found = open_attempt_for(service, facts.get(service.id, ConnectionFacts()),
+                                     person=caller.person_id, everything=refused is None)
+            if found is not None and found.id == id_:
+                return found if refused is None else replace(found, account=None)
+        return None
+
     async def _get(request: ReadRequest) -> Read[ConnectionChange]:
-        now = datetime.now(UTC)
+        now, id_ = datetime.now(UTC), request.item_id or ""
+        found: Attempt | OperationOutcome | None = await connections.reads.attempt_of(id_)
+        if isinstance(found, Attempt) and found.person_id != request.caller.person_id:
+            found = await _of_another(request.caller, id_)
+        # Asked last, so that who lost it meanwhile is told nothing.
         allowed = await refused_to_manage(request.caller, who.credentials)
-        if allowed is OperationOutcome.UNAVAILABLE:
+        if OperationOutcome.UNAVAILABLE in (allowed, found):
             return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=now,
                         source=_SOURCE, scope=_SELF, failed_sources=(_SOURCE,), complete=False)
-        found = (await connections.reads.attempt_of(request.item_id or "")
-                 if allowed is None else None)
-        return Read(outcome=ReadOutcome.NOTHING_FOUND if found is None else ReadOutcome.OK,
-                    payload=None if found is None else _item(found), observed_at=now,
+        item = _item(found) if allowed is None and isinstance(found, Attempt) else None
+        return Read(outcome=ReadOutcome.NOTHING_FOUND if item is None else ReadOutcome.OK,
+                    payload=item, observed_at=now,
                     source=_SOURCE, scope=_SELF)
 
     return OperationRoute(

@@ -63,7 +63,7 @@ async def test_each_change_of_a_connection_is_told_with_who_asked_and_how_it_end
     given = await nora.give("tavily", VALUE, person=MANAGER)
     [running] = await nora.items(CHANGES)
     assert (running["outcome"], running["reason"]) == ("running", None)
-    await nora.done(given)
+    await nora.done(given, MANAGER)
     [first] = await nora.items(CHANGES)
     assert first == {
         "id": running["id"], "change": "credential_given", "subject": "tavily", "name": "Tavily",

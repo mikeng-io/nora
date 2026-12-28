@@ -124,7 +124,7 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
         "account": None, "bound": False, "state": "not_set_up", "since": None,
         "last_written_at": None, "credential": None, "used": False, "at_host": False,
         "offers": [],
-        "trying": None, "revision": "none"}
+        "being_tried": False, "trying": None, "revision": "none"}
     # Nothing is offered while no key seals what would be given.
     assert not any(item["offers"] for item in items.values())
     told = json.dumps(items)
