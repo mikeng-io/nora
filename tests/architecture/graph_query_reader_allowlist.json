@@ -3392,6 +3392,8 @@
     "symbol": "_copy_history",
     "fingerprint": "ee9c01ec8c5ffb001eb3",
     "count": 1,
+    "replaces": "d8f195561825779efe26",
+    "replacement_reason": "The versions of the tables from before the graph are left out; the statement is otherwise the one of before.",
     "tables": "H of G and non-graph tables",
     "purpose": "All source images through cut; preservation needs trusted copier semantics",
     "guard": "excused",
@@ -3489,6 +3491,8 @@
     "symbol": "plan",
     "fingerprint": "2f055901d01344c5da5c",
     "count": 1,
+    "replaces": "b8800c87b93a2f9d7df5",
+    "replacement_reason": "The versions of the tables from before the graph are left out; the statement is otherwise the one of before.",
     "tables": "H of G and other tables; APPEND_ONLY",
     "purpose": "Dynamic schema-sized counts by cut",
     "guard": "excused",
@@ -6472,16 +6476,6 @@
     "proof": "The folded held-evidence SQL still reads row_history and applies the current unit digest guard.",
     "replaces": "9d34fd1a522fce024681",
     "replacement_reason": "The folded held-evidence SQL still reads row_history and applies the current unit digest guard."
-  },
-  {
-    "module": "nora.subject.evidence",
-    "symbol": "evidence_at.resolve",
-    "fingerprint": "ef2ec555fe2f0786fc34",
-    "count": 1,
-    "census_omission": true,
-    "guard": "guarded",
-    "proof": "The evidence prefix resolves only currently visible open records in the requested scope.",
-    "replaces": "6d11b4295607049707f4"
   },
   {
     "module": "nora.subject.journey",

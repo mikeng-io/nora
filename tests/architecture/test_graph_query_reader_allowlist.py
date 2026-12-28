@@ -62,6 +62,7 @@ from tests.architecture.test_graph_blob_custody import (
     BLOB_CUSTODY_SITES,
     require_blob_custody_boundary,
 )
+from tests.architecture.test_graph_reader_narrowing import only_leaves_rows_out
 from tests.architecture.test_graph_reader_structural_proofs import (
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
@@ -294,12 +295,10 @@ def _checked_metadata(site: Site, entry: dict) -> bool:
         assert site in PREPARATION_SITES, site
         prove_preparation_columns(site, _current_module)
         return True
+    tables, columns = _statement_dependencies(site, _current_module)
     if entry.get("replacement_reason"):
         old = site._replace(fingerprint=entry["replaces"])
-        return _checked_narrowed_projection(old, site, _statement_dependencies(
-            site, _current_module,
-        )[1])
-    tables, columns = _statement_dependencies(site, _current_module)
+        return _checked_narrowed_projection(old, site, columns)
     allowed = _STRUCTURAL_COLUMNS.copy()
     if "forget_request" in tables:
         allowed.add("targets")
@@ -480,7 +479,8 @@ def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) 
     if old == HELD_BUILD_IMAGE:
         require_held_build_key(new, _current_module)
         return True
-    if new in PREPARATION_SITES or physical.history_sizes_stay_totals(old, new, _current_module):
+    if new in PREPARATION_SITES or any(proves(old, new, _current_module) for proves in (
+            physical.history_sizes_stay_totals, only_leaves_rows_out)):
         return True
     return _metadata_structural(columns, _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS))
 
