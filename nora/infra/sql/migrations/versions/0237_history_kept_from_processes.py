@@ -8,8 +8,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0236_history_kept_from_processes"
-down_revision = "0235_registry_operations"
+revision = "0237_history_kept_from_processes"
+down_revision = "0236_unnamed_on_lists"
 branch_labels = None
 depends_on = None
 
