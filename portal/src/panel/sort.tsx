@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
-import { language } from "../i18n";
+import { inLanguage } from "../i18n";
 import { Choice } from "./parts";
 import { useView } from "./view";
 import { p } from "./words";
@@ -20,10 +20,12 @@ export function useSorts(of: By[], alone = false): Sorts {
   // Pressed once more it stands the other way round, and after that by itself again.
   return { sort, to, press: ({ by, down = false }) => to(sort?.by !== by ? { by, down } : sort.down === down ? { by, down: !down } : null) };
 }
+/** How names are put in order in the reader's language: a number in one by what it is, and a small letter like a large one. */
+export const inOrder = inLanguage((l) => new Intl.Collator(l, { numeric: true, sensitivity: "base" }));
 /** What has no value in that column stands last, whichever way round. */
 export function sorted<T>(all: T[], sort: Sort, value: (of: T, by: string) => string | number | null | undefined): T[] {
   if (!sort) return all;
-  const compare = new Intl.Collator(language.get(), { numeric: true, sensitivity: "base" }).compare;
+  const { compare } = inOrder();
   return all.map((of) => [of, value(of, sort.by) ?? null] as const).sort(([, a], [, b]) => (a === null || b === null ? Number(a === null) - Number(b === null) : (typeof a === "number" && typeof b === "number" ? a - b : compare(String(a), String(b))) * (sort.down ? -1 : 1))).map(([of]) => of);
 }
 

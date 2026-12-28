@@ -125,6 +125,10 @@ export const shared = inEach({
     "table.next": "Next",
     "table.place": "{from} to {to}",
     "table.placeOf": "{from} to {to} of {of}",
+    "table.notFound": "Nothing matches “{typed}”.",
+    "table.notFoundHere": "Nothing matches “{typed}” with these filters.",
+    "table.clear": "Clear all",
+    "table.clearFind": "Clear the search",
   },
   hant: {
     "panel": "控制台",
@@ -249,6 +253,10 @@ export const shared = inEach({
     "table.next": "下一頁",
     "table.place": "第 {from} 至 {to} 項",
     "table.placeOf": "第 {from} 至 {to} 項，共 {of} 項",
+    "table.notFound": "沒有符合「{typed}」的項目。",
+    "table.notFoundHere": "在這些篩選條件下，沒有符合「{typed}」的項目。",
+    "table.clear": "全部清除",
+    "table.clearFind": "清除搜尋",
   },
   hans: {
     "panel": "控制台",
@@ -373,5 +381,9 @@ export const shared = inEach({
     "table.next": "下一页",
     "table.place": "第 {from} 至 {to} 项",
     "table.placeOf": "第 {from} 至 {to} 项，共 {of} 项",
+    "table.notFound": "没有符合“{typed}”的项目。",
+    "table.notFoundHere": "在这些筛选条件下，没有符合“{typed}”的项目。",
+    "table.clear": "全部清除",
+    "table.clearFind": "清除搜索",
   },
 });
