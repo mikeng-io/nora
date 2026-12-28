@@ -698,6 +698,11 @@ def handles_at_the_end(body: str, count: int) -> tuple[str, ...] | None:
     return None if found is None else tuple(handle or "" for handle in found.groups())
 
 
+def without_placeholders(body: str) -> str:
+    """What was written, without the marks of what was attached to it."""
+    return re.sub(_ANY_PLACEHOLDER, " ", body)
+
+
 @dataclass(frozen=True)
 class VideoReadingKey:
     """Key video readings by content, provider and model because a gateway may drop video while

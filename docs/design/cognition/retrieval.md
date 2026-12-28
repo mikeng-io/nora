@@ -152,7 +152,9 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   and never a co-location member's; any other place is reached by search.
 - **wake, in parts**: each claimed change is an anchor of its own, and what the changes share makes them
   a [gathering](reflection.md#gather). Its area is searched with the words of what came in; what has none, such as an
-  arrival, by its people, place and time. [Looking around](reflection.md#looking-around) starts from a view of how
+  arrival, by its people, place and time. Each talk, picture and post is a question of its own, because one text about four
+  things means none of them. A question holds no name of a person, which would bring everything they ever said; what came in is
+  no answer to it, and what is found leaves half the free places to the walk. [Looking around](reflection.md#looking-around) starts from a view of how
   things stand and not from a search, and what is taken up from it is an anchor like any other.
 - **what is in mind** in each of these: every open intention, and everything others owe, that names somebody, something, a place or a day
   that is here now is brought whatever else is; no promise waits for a lucky walk.

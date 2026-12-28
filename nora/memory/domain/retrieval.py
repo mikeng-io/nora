@@ -124,6 +124,10 @@ class RetrievalAnchors:
     graph_ids: tuple[str, ...] = ()
     handles: tuple[str, ...] = ()
     query: str = ""
+    #: What a wake asks memory: the words of each thing that came in, one question for each.
+    questions: tuple[str, ...] = ()
+    #: What came in, and the talks it stands in: no answer to its own question.
+    asked_by: frozenset[str] = frozenset()
     exact_terms: tuple[str, ...] = ()
     kind: SearchKind | None = None
     person_ids: tuple[str, ...] = ()

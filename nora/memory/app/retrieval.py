@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from itertools import zip_longest
 from time import monotonic
 from typing import Literal
 
@@ -157,6 +158,9 @@ class RetrievalService:
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
                 degraded = await self._seed(graph, anchors, walk, query)
+                if anchors.questions:
+                    degraded = await self._ask_each(
+                        graph, anchors, walk, query.deadline) or degraded
                 settled = await graph.recent_settled() if anchors.include_settled else Candidates()
                 deeds = await graph.recent_deeds() if anchors.include_settled else Candidates()
                 walk.cause = walk.cause or settled.cause or deeds.cause or graph.left_out
@@ -300,6 +304,46 @@ class RetrievalService:
             return "query_embedding_failed"
         walk.collect(await graph.vector(vector), 0)
         return None
+
+    async def _ask_each(
+        self, graph: ScopedGraph, anchors: RetrievalAnchors, walk: _Walk, deadline: float | None,
+    ) -> str | None:
+        # What lies nearest to each question becomes a seed, by turns. They share half the places
+        # that are free, so the walk keeps the rest; one that fails leaves the read as it is.
+        if self._embedder is None:
+            return "query_embedder_unavailable"
+        # Only by meaning: `lexical` compares a whole talk with each row letter by letter, some
+        # seconds for each question, and finds nothing alike.
+        # One slow vector leaves a quarter of the time to search with the others.
+        now = asyncio.get_running_loop().time()
+        by = None if deadline is None else now + (deadline - now) * 3 / 4
+        vectors = await asyncio.gather(
+            *(_embed(self._embedder, text, by) for text in anchors.questions),
+            return_exceptions=True)
+        cause, found = None, []
+        for vector in vectors:
+            if isinstance(vector, BaseException):
+                cause = "query_embedding_failed"
+            elif deadline is not None and asyncio.get_running_loop().time() >= deadline:
+                cause = "questions_time"  # The time after the deadline is the walk's.
+                break
+            else:
+                try:
+                    near = await graph.vector(vector)
+                except RetrievalUnavailableError as exc:
+                    cause = str(exc)
+                    continue
+                cause = near.cause or cause
+                if near.outside_window:
+                    walk.limits["time_window"] = None
+                found.append(near.ids)
+        turns = dict.fromkeys(key for turn in zip_longest(*found) for key in turn
+                              if key and key not in anchors.asked_by and key not in walk.distances)
+        places = (walk.bounds.rows - len(walk.distances)) // 2
+        if len(turns) > places:
+            walk.limits["rows"] = None
+        walk.collect(Candidates(tuple(turns)[:places]), 0)
+        return cause
 
 
 async def _embed(

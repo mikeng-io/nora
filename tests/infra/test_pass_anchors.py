@@ -106,7 +106,7 @@ async def test_wake_anchors_claimed_stimuli_items_rooms_people_and_intentions(sc
     assert result.anchors == RetrievalAnchors((
         "stimulus-item", "dependent", "touched", "room-here", "room-other",
         "person-other", "person-here",
-    ))
+    ), questions=("Generated observation",), asked_by=frozenset({"stimulus-item", "dependent"}))
 
 
 async def test_a_wake_is_told_of_no_matter_its_room_may_not_know(scenario) -> None:
