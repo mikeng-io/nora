@@ -315,10 +315,7 @@ NOT_RESTORED: dict[str, str] = {
     "presence_corridor_speed": (
         "retired writer (docs/design/cognition/loop.md): nothing writes it; table kept"
     ),
-    # 0151: a cache of «live and not permanently consumed», deleted on
-    # closed claims and retractions; `snapshot_at.seed` rebuilds it from the
-    # restored rows exactly as `view` would lazily seed it.
-    "stimulus_pending": "derived; snapshot_at.seed rebuilds it",
+    "stimulus_pending": "derived in the loop before the graph; nothing writes it",
     "source_health_stretch": "derived; snapshot_at folds it from the restored readings",
     # 0105_memory_index: a projection of the stores above, so a restore leaves
     # it empty and `memory_index_state` reads `never` until a rebuild.

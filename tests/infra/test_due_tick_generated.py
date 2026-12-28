@@ -1,16 +1,13 @@
 """The writable `due_tick` columns (node 18's contract: «choose one writable
 eligibility authority: `due_tick`»): a real stored column every writer
 names, bound to the requested instant by a CHECK so the timestamp stays
-provenance and never a second deadline — and the snapshot seed can write
-the tick an image carries, deriving it only for an image that predates the
-column.
+provenance and never a second deadline.
 
 Both run against the migrated `clean_pg_url` schema, not a model of it.
 """
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -20,7 +17,6 @@ import sqlalchemy as sa
 from nora.domain.ticks import due_tick_of_at, due_tick_of_ms
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.schema import REMINDERS, STIMULUS
-from nora.infra.sql.snapshot_at import _insert_sql, _target_columns
 
 NOW_MS = 1_790_000_000_000
 
@@ -112,45 +108,3 @@ async def test_the_reminder_due_tick_is_the_signed_ceiling_or_refused(
     assert len(rows) == len(cases)
     for text, due_tick in rows:
         assert due_tick == due_tick_of_at(_at(int(text))), (text, due_tick)
-
-
-async def test_the_snapshot_insert_writes_the_tick_or_derives_it(
-    clean_pg_url: str,
-) -> None:
-    """`due_tick` is a real column `_target_columns` returns and
-    `_insert_sql` names: an image that CARRIES it restores its stored tick
-    verbatim, one that predates it coalesces the derivation over the
-    image's own instant (`BACKFILLED`) — either way the CHECK holds."""
-    engine = create_sql_engine(clean_pg_url)
-    try:
-        async with engine.begin() as conn:
-            stimulus_cols = await _target_columns(conn, "stimulus")
-            reminder_cols = await _target_columns(conn, "reminders")
-            assert "due_tick" in {c[0] for c in stimulus_cols}
-            assert "due_ms" in {c[0] for c in stimulus_cols}
-            assert "due_tick" in {c[0] for c in reminder_cols}
-            assert "due_at" in {c[0] for c in reminder_cols}
-
-            due = NOW_MS + 30_000
-            new_image = {
-                "id": 41, "unit": "nora", "kind": "self", "item": "self",
-                "ref": "snap:new", "platform": None, "conversation_id": None,
-                "person_id": None, "cues": [], "waits": 0, "at_ms": 0,
-                "due_ms": due, "due_tick": due_tick_of_ms(due),
-                "recorded_at": _at(0).isoformat(),
-            }
-            old_image = dict(new_image, id=42, ref="snap:old")
-            del old_image["due_tick"]
-            await conn.execute(
-                sa.text(_insert_sql("stimulus", stimulus_cols)),
-                {"rows": json.dumps([new_image, old_image])},
-            )
-            rows = (await conn.execute(
-                sa.select(STIMULUS.c.id, STIMULUS.c.due_tick)
-                .where(STIMULUS.c.ref.like("snap:%"))
-            )).all()
-    finally:
-        await engine.dispose()
-    assert sorted(rows) == [
-        (41, due_tick_of_ms(due)), (42, due_tick_of_ms(due)),
-    ]

@@ -8,7 +8,7 @@ from contextlib import AsyncExitStack
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -24,7 +24,6 @@ from nora.infra.embedder import DIMENSIONS, fingerprint
 from nora.infra.sql import create_sql_engine, graph_search_embed
 from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_AGGREGATE_REVOCATION,
-    GRAPH_RESTORE_REVOCATION,
     GRAPH_SEARCH,
     REGISTRY,
 )
@@ -34,11 +33,9 @@ from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.record_store import transcript_select
 from nora.infra.sql.schema import (
-    EVENTS,
     MESSAGE_EDIT,
     MESSAGES,
     METADATA,
-    PROFILE_DISPUTE,
     ROW_HISTORY,
 )
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -312,10 +309,6 @@ async def test_restored_floor_and_evidence_apply_revocations(pg_url, pg_template
             await restored.dispose()
 
 
-async def _pre_cutover_source(url):
-    await asyncio.to_thread(command.upgrade, alembic_config(url), "0164_resource_registry")
-
-
 async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url, pg_template):
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
     outing = METADATA.tables["rollup_outing"]
@@ -354,34 +347,6 @@ async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url,
             with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row"):
                 await evidence_at(subject, at=cut, outings=(held["id"],))
             assert (await evidence_at(subject, at=cut, window_days=1)).window_outings == ()
-    finally:
-        await engine.dispose()
-
-
-async def test_eval_evidence_resolves_only_open_event_keys_in_the_requested_scope(pg_url):
-    engine = create_sql_engine(pg_url)
-    subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=pg_url)
-    prefix = "ca1eca5e"
-    own, foreign, removed = (
-        UUID(f"{prefix}-0000-0000-0000-{number:012x}") for number in (1, 2, 3)
-    )
-    at = datetime.now(UTC)
-    try:
-        async with engine.begin() as conn:
-            await conn.execute(EVENTS.insert(), [
-                {"id": event_id, "title": title, "unit_id": unit, "conversation_id": room,
-                 "platform": ROOM[0], "created_by": ADA.person_id, "when": at,
-                 "created_at": at, "status": "proposed"}
-                for event_id, title, unit, room in (
-                    (own, "Visible event", UNIT, ROOM[1]),
-                    (foreign, "Another unit", "foreign-unit", "foreign-room"),
-                    (removed, "Deleted event", UNIT, ROOM[1]),
-                )
-            ])
-            await conn.execute(EVENTS.delete().where(EVENTS.c.id == removed))
-            cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-        evidence = await evidence_at(subject, at=cut, events=(prefix,))
-        assert [(row.id, row.title) for row in evidence.events] == [(str(own), "Visible event")]
     finally:
         await engine.dispose()
 
@@ -428,8 +393,18 @@ async def test_eval_evidence_rejects_an_outing_with_revoked_inputs(pg_url):
         await engine.dispose()
 
 
-async def test_legacy_withdrawal_after_cut_stays_absent(empty_pg_url, pg_template, tmp_path):
-    await _pre_cutover_source(empty_pg_url)
+async def test_a_source_from_before_the_graph_is_refused(empty_pg_url, pg_template, tmp_path):
+    await asyncio.to_thread(command.upgrade, alembic_config(empty_pg_url), "0164_resource_registry")
+    async with AsyncExitStack() as stack:
+        templates = RegisteredTemplates(stack, revocation_authority_url=empty_pg_url)
+        with pytest.raises(EvidenceError, match="from before the graph"):
+            await _request_template(templates, empty_pg_url, pg_template)
+
+
+async def test_a_message_of_no_unit_withdrawn_after_the_cut_stays_absent(
+    empty_pg_url, pg_template, tmp_path,
+):
+    await asyncio.to_thread(command.upgrade, alembic_config(empty_pg_url), "head")
     cut = datetime.fromtimestamp(CUT_MS / 1000, UTC)
     digest = "a" * 64
     engine = create_sql_engine(empty_pg_url)
@@ -494,46 +469,6 @@ async def test_legacy_withdrawal_after_cut_stays_absent(empty_pg_url, pg_templat
                 await restored.dispose()
     finally:
         await engine.dispose()
-
-
-async def test_zero_legacy_disputes_reuse_an_empty_overlay(empty_pg_url, pg_template, tmp_path):
-    await _pre_cutover_source(empty_pg_url)
-    async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack, revocation_authority_url=empty_pg_url)
-        with evidence_run(tmp_path) as evidence:
-            first = await _request_template(templates, empty_pg_url, pg_template)
-            assert await _request_template(templates, empty_pg_url, pg_template) == first
-        assert [r["count"] for r in read_events(evidence.path)
-                if r.get("acquisition") == "registered_template"] == [0, 0]
-        restored = create_sql_engine(_sibling(empty_pg_url, first))
-        try:
-            async with restored.connect() as conn:
-                assert not await conn.scalar(sa.select(sa.exists().where(
-                    GRAPH_RESTORE_REVOCATION.c.unit != "",
-                )))
-        finally:
-            await restored.dispose()
-
-
-async def test_late_legacy_dispute_refuses_acquisition(empty_pg_url, pg_template, tmp_path):
-    await _pre_cutover_source(empty_pg_url)
-    async with AsyncExitStack() as stack:
-        templates = RegisteredTemplates(stack, revocation_authority_url=empty_pg_url)
-        with evidence_run(tmp_path) as evidence:
-            await _request_template(templates, empty_pg_url, pg_template)
-            engine = create_sql_engine(empty_pg_url)
-            try:
-                async with engine.begin() as conn:
-                    await conn.execute(PROFILE_DISPUTE.insert().values(
-                        id=str(uuid4()), profile_key="generated", disputed_by="generated",
-                        kind="forget", claim="synthetic dispute", message_id=1,
-                        unit=UNIT, written_at=CUT_MS + 1,
-                    ))
-            finally:
-                await engine.dispose()
-            with pytest.raises(EvidenceError, match="legacy profile dispute mark"):
-                await _request_template(templates, empty_pg_url, pg_template)
-        assert [r["kind"] for r in read_events(evidence.path)].count("registration.restored") == 1
 
 
 @pytest.fixture(autouse=True)

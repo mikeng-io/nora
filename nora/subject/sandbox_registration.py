@@ -662,7 +662,7 @@ class RegisteredTemplates:
         authority = require_revocation_authority(self._revocation_authority_url)
         previous = self._revocations.get(authority)
         try:
-            overlay = await capture_restore_revocations(authority, previous)
+            overlay = await capture_restore_revocations(authority)
         except RevocationsUnavailableError as exc:
             await self._evict(source_url, changed=False)
             raise EvidenceError(str(exc)) from None
@@ -758,8 +758,7 @@ class RegisteredTemplates:
         async with self._lock:
             try:
                 authority = require_revocation_authority(self._revocation_authority_url)
-                await verify_restored_cut(authority, database_url, acquisition="registered_trial",
-                                          previous=self._revocations.get(authority))
+                await verify_restored_cut(authority, database_url, acquisition="registered_trial")
             except RevocationsUnavailableError as exc:
                 await self._evict(source_url, changed=False)
                 raise EvidenceError(str(exc)) from None
