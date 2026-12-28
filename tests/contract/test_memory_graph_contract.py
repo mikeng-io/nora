@@ -56,8 +56,7 @@ async def graph(request):
             )
         )
     try:
-        # Its own second is for a person who waits; a machine that stands still takes longer.
-        yield SqlMemoryGraph(engine, statement_timeout_ms=60_000)
+        yield SqlMemoryGraph(engine, statement_timeout_ms=60_000)  # only a hang takes that long
     finally:
         await engine.dispose()
 
@@ -971,8 +970,7 @@ async def test_unit_and_listed_rules_cut_nonentity_intermediates(graph):
     )
     assert admitted.relations == (relation,)
     allowed = await graph.walk((relation.src,), Walk("u1", frozenset({"p1"})))
-    assert allowed.status == "ok"
-    assert {node.key for node in allowed.nodes} == {relation.src, relation.dst}
+    assert (allowed.status, {n.key for n in allowed.nodes}) == ("ok", {relation.src, relation.dst})
     for query in (Walk("u2", frozenset({"p1"})), Walk("u1", frozenset())):
         denied = await graph.walk((relation.src,), query)
         assert denied.status == "ok" and not denied.nodes and not denied.relations
