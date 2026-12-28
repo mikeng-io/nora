@@ -137,16 +137,30 @@ CREATE TABLE audit_log_usage (
 );
 """
 
+#: How each trigger begins. A session's temporary tables come last and every table is named in full:
+#: left out of the path they come first, and a login's own `room` would be believed.
+_TRIGGER = """RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    by_owner boolean := CURRENT_USER = (
+        SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
+"""
+
 #: The unit is the one the room is in at that moment. What an entry is part of is left empty where
 #: it is not there, so nothing is lost for it; nothing is part of what a private room's call is.
 _FINDS_ITS_PLACE = """
-CREATE FUNCTION audit_log_finds_its_place() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN
+CREATE FUNCTION audit_log_finds_its_place() """ + _TRIGGER + """BEGIN
+    IF NOT by_owner AND EXISTS (SELECT FROM public.service_instance
+                                WHERE id = NEW.service_instance_id AND written_by <> SESSION_USER)
+    THEN
+        RAISE EXCEPTION 'this run is of another login'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
     IF NEW.room_id IS NOT NULL THEN
-        SELECT unit_id INTO NEW.unit_id FROM room WHERE id = NEW.room_id;
+        SELECT unit_id INTO NEW.unit_id FROM public.room WHERE id = NEW.room_id;
     END IF;
     IF NEW.parent_id IS NOT NULL THEN
-        NEW.parent_id := (SELECT id FROM audit_log WHERE id = NEW.parent_id
+        NEW.parent_id := (SELECT id FROM public.audit_log WHERE id = NEW.parent_id
                           AND (actor <> 'nora' OR unit_id IS NOT NULL OR unplaced));
     END IF;
     RETURN NEW;
@@ -159,11 +173,7 @@ CREATE TRIGGER audit_log_finds_its_place BEFORE INSERT ON audit_log
 #: closed by another. A person, a parent and what took it up are emptied when they are deleted,
 #: which runs with the owner's right. A login ends only what it wrote, of runs and of entries.
 _KEEPS_WHAT_HAPPENED = """
-CREATE FUNCTION audit_log_keeps_what_happened() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    by_owner boolean := CURRENT_USER = (
-        SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
-BEGIN
+CREATE FUNCTION audit_log_keeps_what_happened() """ + _TRIGGER + """BEGIN
     IF NOT by_owner AND OLD.written_by <> SESSION_USER THEN
         RAISE EXCEPTION 'another login wrote this'
             USING ERRCODE = 'integrity_constraint_violation';
@@ -200,11 +210,17 @@ CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON service_instance
     FOR EACH ROW EXECUTE FUNCTION audit_log_keeps_what_happened();
 """
 
+#: A login adds only to what it wrote, and to a private room's call only what the model used.
 _ALLOWS_A_PART = """
-CREATE FUNCTION audit_log_allows_a_part() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION audit_log_allows_a_part() """ + _TRIGGER + """    entry public.audit_log;
 BEGIN
-    IF EXISTS (SELECT FROM audit_log WHERE id = NEW.entry_id
-               AND actor = 'nora' AND unit_id IS NULL AND NOT unplaced) THEN
+    SELECT * INTO entry FROM public.audit_log WHERE id = NEW.entry_id;
+    IF NOT by_owner AND entry.written_by <> SESSION_USER THEN
+        RAISE EXCEPTION 'another login wrote this'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    IF TG_TABLE_NAME <> 'audit_log_usage'
+       AND entry.actor = 'nora' AND entry.unit_id IS NULL AND NOT entry.unplaced THEN
         RAISE EXCEPTION 'this entry has no %', TG_TABLE_NAME
             USING ERRCODE = 'integrity_constraint_violation';
     END IF;
@@ -213,6 +229,8 @@ END $$;
 CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON audit_log_target
     FOR EACH ROW EXECUTE FUNCTION audit_log_allows_a_part();
 CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON audit_log_count
+    FOR EACH ROW EXECUTE FUNCTION audit_log_allows_a_part();
+CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON audit_log_usage
     FOR EACH ROW EXECUTE FUNCTION audit_log_allows_a_part();
 """
 

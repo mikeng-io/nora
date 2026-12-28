@@ -129,7 +129,7 @@ stopped. Every entry names the one it goes on in.
 - **A process closes its own work.** During a release the old one is still busy when the new one starts, and nobody closes anything of it.
 - **What an instance left open is closed by another only when that instance stopped or gave no sign for its time.** One that stopped left it to a
   *restart*. One that gave no sign is *lost*, and its work ends unknown at that last sign, since nobody saw more.
-- **A login ends only what it wrote.** Closing what others left is a right of the main process alone, and it never counts itself among those that are gone.
+- **A login ends and adds to only what it wrote,** and names only a service instance of its own. Closing what others left is a right of the main process alone, and it never counts itself among those that are gone.
 - **A true end that comes after that replaces it, once**, for a process that was held for dead and was not.
 
 ## Doing it once is another record
