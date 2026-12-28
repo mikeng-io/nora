@@ -54,15 +54,15 @@ services:
       - -c
       - >-
         umask 077 &&
-        case "$NORA_REDIS_PRODUCER_PASSWORD" in *[!A-Za-z0-9_-]*|'') echo
+        case "$$NORA_REDIS_PRODUCER_PASSWORD" in *[!A-Za-z0-9_-]*|'') echo
         'nora-redis: NORA_REDIS_PRODUCER_PASSWORD must match [A-Za-z0-9_-]+
         (the generated secrets.token_urlsafe charset): it lands in a
         redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac &&
-        case "$NORA_REDIS_CONSUMER_PASSWORD" in *[!A-Za-z0-9_-]*|'') echo
+        case "$$NORA_REDIS_CONSUMER_PASSWORD" in *[!A-Za-z0-9_-]*|'') echo
         'nora-redis: NORA_REDIS_CONSUMER_PASSWORD must match [A-Za-z0-9_-]+
         (the generated secrets.token_urlsafe charset): it lands in a
         redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac &&
-        case "$NORA_REDIS_INSPECTOR_PASSWORD" in *[!A-Za-z0-9_-]*|'') echo
+        case "$$NORA_REDIS_INSPECTOR_PASSWORD" in *[!A-Za-z0-9_-]*|'') echo
         'nora-redis: NORA_REDIS_INSPECTOR_PASSWORD must match [A-Za-z0-9_-]+
         (the generated secrets.token_urlsafe charset): it lands in a
         redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac &&
