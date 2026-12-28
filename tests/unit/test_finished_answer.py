@@ -7,6 +7,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterable
 from functools import partial
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -210,11 +211,25 @@ async def test_the_text_of_a_cancelled_call_is_not_her_answer():
     assert room.texts == [] and _made(metrics, "not_sent") == 0
 
 
-@pytest.fixture
-def short_turn(monkeypatch) -> dict[str, float]:
-    """A turn that leaves the call 1.5 s before the half second it must keep free."""
-    monkeypatch.setattr(agent_runner, "SEND_SECONDS", 0.5)
-    return {"timeout_seconds": 2.0}
+def _time_ends_at(monkeypatch, there: asyncio.Event) -> list[float]:
+    """The call's time is over once `there` is set. Gives the limits Nora asked for."""
+    limits: list[float] = []
+
+    async def wait_for(call, limit):
+        limits.append(limit)
+        sending, over = asyncio.ensure_future(call), asyncio.ensure_future(there.wait())
+        await asyncio.wait({sending, over}, return_when=asyncio.FIRST_COMPLETED)
+        over.cancel()
+        if sending.done():
+            return sending.result()
+        sending.cancel()
+        await asyncio.gather(sending, return_exceptions=True)
+        raise TimeoutError
+
+    monkeypatch.setattr(agent_runner, "asyncio", SimpleNamespace(
+        **{**vars(asyncio), "wait_for": wait_for}))
+    monkeypatch.setattr(agent_runner, "seconds_left", lambda: 12.0)
+    return limits
 
 
 def _slow_first(monkeypatch, wait) -> None:
@@ -231,31 +246,42 @@ def _slow_first(monkeypatch, wait) -> None:
 
 
 async def test_a_call_that_waits_too_long_before_the_wire_leaves_the_words_to_recovery(
-    monkeypatch, short_turn,
+    monkeypatch,
 ):
-    late = asyncio.Event()
-    _slow_first(monkeypatch, late.wait)
-    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), **short_turn)
+    waits, late = asyncio.Event(), asyncio.Event()
+
+    async def wait():
+        waits.set()
+        await late.wait()
+
+    _slow_first(monkeypatch, wait)
+    limits = _time_ends_at(monkeypatch, waits)
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER))
     late.set()
     await asyncio.sleep(0.05)  # The call was ended: what it waited for sends nothing afterwards.
     assert len(room.texts) == 1 and trace.outcome == "recovered"
     assert _made(metrics, "not_sent") == 1
+    assert limits == [12.0 - agent_runner.SEND_SECONDS]  # recovery keeps the time of one send
 
 
-async def test_a_call_that_waits_within_its_time_sends_the_answer(monkeypatch, short_turn):
+async def test_a_call_that_waits_within_its_time_sends_the_answer(monkeypatch):
     _slow_first(monkeypatch, partial(asyncio.sleep, 0.05))
-    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), **short_turn)
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER))
     assert len(room.texts) == 1 and trace.outcome == TOOL_DELIVERY_OUTCOME
     assert _made(metrics, "sent") == 1
 
 
-async def test_a_call_ended_on_the_wire_is_not_repeated(short_turn):
+async def test_a_call_ended_on_the_wire_is_not_repeated(monkeypatch):
+    on_the_wire = asyncio.Event()
+
     class Hanging(Room):
         async def send(self, **kwargs: Any) -> SendResult:
             await super().send(**kwargs)
+            on_the_wire.set()
             return await asyncio.Event().wait()
 
-    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), Hanging(), **short_turn)
+    _time_ends_at(monkeypatch, on_the_wire)
+    room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER), Hanging())
     assert len(room.texts) == 1 and trace.outcome != "recovered"
     assert _made(metrics, "in_doubt") == 1
 
