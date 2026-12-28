@@ -1,9 +1,11 @@
-"""What names a unit in its rows: its key, its rooms and its servers. A place that several units
+"""What names a unit in its rows: its key, its rooms and its servers. A room that several units
 had is known by stretches: from when until when which of them had it, so that a row which says only
-where it was written is told apart by the time it was written at."""
+where it was written is told apart by the time it was written at. A server that several units had
+rooms in is told apart by nothing, so nobody erases one of them."""
 
 from __future__ import annotations
 
+import re
 import time
 import tomllib
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
@@ -30,7 +32,7 @@ BoundIn = Callable[[str], tuple[Collection[str], Mapping[tuple[str, str], str]]]
 #: A room or a server: "room" or "space", the platform, and its own id there.
 Place = tuple[str, str, str]
 
-_POLICY = "policy.toml"
+_POLICY, _DISCORD = "policy.toml", "discord"
 # Before the first and after the last record of a place there is no other to tell apart from.
 _EVER, _NEVER = -(1 << 62), 1 << 62
 
@@ -75,6 +77,8 @@ class Erasing:
     taken: int = field(default=0, compare=False)
     # What a place that several units had is called, by that place.
     spelled: Mapping[Place, tuple[str, ...]] = field(default_factory=dict, compare=False)
+    # Its servers in which another unit has or had a room, or had the whole.
+    split: tuple[str, ...] = field(default=(), compare=False)
 
     @property
     def shared(self) -> frozenset[Place]:
@@ -83,9 +87,10 @@ class Erasing:
 
 def arrivals_of(erasing: Erasing) -> Callable[[str, str, int | None], bool | None]:
     """Tells whether what arrived in a room of a platform at a time is the unit's; None when
-    nobody can tell."""
+    nobody can tell. A room of its server is the unit's though no row ever named it."""
     def whose(platform: str, chat: str, at: int | None) -> bool | None:
-        if room_key(platform, chat) in erasing.rooms:
+        server = _guild(("room", platform, chat))
+        if room_key(platform, chat) in erasing.rooms or (server and server[2] in erasing.guilds):
             return True
         place = ("room", platform, chat)
         if place not in erasing.shared:
@@ -93,6 +98,10 @@ def arrivals_of(erasing: Erasing) -> Callable[[str, str, int | None], bool | Non
         return next((one.own for one in erasing.stretches if at is not None
                      and one.place == place and one.since <= at <= one.until), None)
     return whose
+
+
+#: Where a settings file has words and people, who may be called as a unit is.
+_WORDS = re.compile(r"(^|\.)(persons|name|label|description)(\[\d+\])?$")
 
 
 def naming(value: object, wanted: Collection[str], at: str = "") -> Iterator[str]:
@@ -106,7 +115,7 @@ def naming(value: object, wanted: Collection[str], at: str = "") -> Iterator[str
     elif isinstance(value, list):
         for number, inner in enumerate(value, 1):
             yield from naming(inner, wanted, f"{at}[{number}]")
-    elif isinstance(value, str) and value in wanted:
+    elif isinstance(value, str) and value in wanted and not _WORDS.search(at):
         yield at
 
 
@@ -129,17 +138,25 @@ async def find_places(
     texts, revisions, in_force = await _policies(conn, unit, bound_in, in_file)
     kept = frozenset() if before is None else before.shared
     private = await _private(conn)
-    said = {_place(*named) for text in texts for named, whose in text.places.items()
-            if whose == unit}
-    own = {place for place, _, own in registry.marks if own}
-    found = {place for place in {*own, *said, *await _spoken_in(conn, unit)}
+    said = {(_place(*named), whose == unit)
+            for text in texts for named, whose in text.places.items()}
+    named_so = {*said, *((place, own) for place, _, own in registry.marks)}
+    found = {place for place in {*(place for place, own in named_so if own),
+                                 *await _spoken_in(conn, unit)}
              if place not in kept and place[1:] not in private}
-    # A server that a room of the unit lies in is the unit's as far as no other has rooms there.
-    found |= {guild for place in found if (guild := _guild(place)) and guild not in kept}
-    stretches = await _stretches(
-        conn, unit, found, [*_registry_marks(registry, found), *_said_marks(texts, found, unit)])
+    # A server that a room of the unit lies in is the unit's, with every room of it.
+    servers = {guild for place in found if (guild := _guild(place))} | {
+        place for place in found if place[0] == "space"} | {
+        ("space", _DISCORD, one) for one in (() if before is None else before.guilds)}
+    rooms_there, split = await _in_servers(conn, unit, servers)
+    split |= {server for place, own in named_so if not own
+              and (server := _guild(place) or place) in servers}
+    found |= servers | rooms_there
+    apart = {place for place in found if place[0] == "room" and _guild(place) is None}
+    stretches = await _stretches(conn, unit, apart, [*registry.marks, *_said_marks(
+        texts, apart, unit)])
     several = {one.place for one in stretches if not one.own}
-    whole = found - several
+    whole = {place for place in found - several if (_guild(place) or place) not in split}
     doubled = await _doubled(conn, {place for place in found if place[0] == "room"}, whole)
 
     named = {unit, unit_address(unit).key, computer_unit_scope(unit)}
@@ -158,6 +175,7 @@ async def find_places(
         handles=_in_order(handles),
         stretches=tuple(one for one in stretches if one.place in several),
         doubled=_in_order(doubled), revisions=revisions, in_force=in_force,
+        split=_in_order(server[2] for server in split),
         spelled={place: _in_order((_spelled(place, registry) | _handles(place)) - doubled)
                  for place in several})
 
@@ -185,14 +203,14 @@ def _handles(place: Place) -> set[str]:
 
 def _place(platform: str, native: str) -> Place:
     """What an id in the settings names: a server of Discord has no slash in it."""
-    return ("space" if platform == "discord" and "/" not in native else "room", platform, native)
+    return ("space" if platform == _DISCORD and "/" not in native else "room", platform, native)
 
 
 def _guild(place: Place) -> Place | None:
     # A Signal room's id may have a slash of its own.
     kind, platform, native = place
     guild, slash, _ = native.partition("/")
-    return ("space", platform, guild) if (kind, platform) == ("room", "discord") and slash else None
+    return ("space", platform, guild) if (kind, platform) == ("room", _DISCORD) and slash else None
 
 
 #: When a place was which unit's, as one record says it: true for the unit under erasing.
@@ -257,16 +275,6 @@ async def _registry(conn: AsyncConnection, unit: str) -> _Registry:
                      frozenset(now), itself)
 
 
-def _registry_marks(registry: _Registry, found: Collection[Place]) -> list[_Mark]:
-    """A room that the registry does not name for itself is of the unit that has its server."""
-    unnamed: dict[Place, list[Place]] = {}
-    for place in found:
-        if (guild := _guild(place)) and place not in registry.keys:
-            unnamed.setdefault(guild, []).append(place)
-    return [*registry.marks, *((room, at, own) for place, at, own in registry.marks
-                               for room in unnamed.get(place, ()))]
-
-
 @dataclass(frozen=True, slots=True)
 class _Text:
     """What a policy.toml said, from when it was read until the next one was."""
@@ -296,22 +304,29 @@ async def _policies(
             in_use in has)
 
 
-def _said_marks(texts: Iterable[_Text], found: Collection[Place], unit: str) -> list[_Mark]:
-    marks: list[_Mark] = []
-    for text in texts:
-        inside: dict[tuple[str, str], set[str]] = {}
-        for (platform, native), whose in text.places.items():
-            inside.setdefault((platform, native.partition("/")[0]), set()).add(whose)
-        for place in found:
-            kind, platform, native = place
-            # A room with an entry of its own is not of its server's.
-            said = text.places.get((platform, native)) or text.places.get(
-                (platform, (_guild(place) or place)[2]))
-            units = inside.get((platform, native), set()) if kind == "space" else (
-                {said} if said else set())
-            marks += [(place, at, whose == unit)
-                      for whose in units for at in (text.since, text.until)]
-    return marks
+def _said_marks(texts: Iterable[_Text], rooms: Collection[Place], unit: str) -> list[_Mark]:
+    return [(room, at, said == unit) for text in texts for room in rooms
+            if (said := text.places.get(room[1:])) for at in (text.since, text.until)]
+
+
+async def _in_servers(
+    conn: AsyncConnection, unit: str, servers: Collection[Place],
+) -> tuple[set[Place], set[Place]]:
+    """Every room of these servers that a record names, and in which of them another unit is."""
+    rooms: set[Place] = set()
+    split: set[Place] = set()
+    if not servers:
+        return rooms, split
+    for row in await conn.execute(sa.text(f"""
+            SELECT id, bool_or(unit <> :unit) AS others FROM ({_RECORDS}) r
+            WHERE platform = :discord AND strpos(id, '/') > 0
+              AND split_part(id, '/', 1) = ANY(:servers) GROUP BY id
+            """).bindparams(sa.bindparam("servers", type_=pg.ARRAY(sa.Text))),  # noqa: S608
+            {"unit": unit, "discord": _DISCORD, "servers": [one[2] for one in servers]}):
+        rooms.add(room := ("room", _DISCORD, row.id))
+        if row.others and (server := _guild(room)):
+            split.add(server)
+    return rooms, split
 
 
 async def _spoken_in(conn: AsyncConnection, unit: str) -> set[Place]:
@@ -332,60 +347,43 @@ async def _private(conn: AsyncConnection) -> set[tuple[str, str]]:
         "FROM bridge_event WHERE conversation_type <> 'group'"))}
 
 
-# Every record of a place that says a unit, in the order of time; as often as that changes from
-# this unit to another or back, a new run begins. A room of a server is a record of the server too.
-_RUNS = """
-    WITH rooms AS (
-        SELECT platform, id FROM unnest(:kinds, :platforms, :ids) a(kind, platform, id)
-        WHERE kind = 'room'),
-    guilds AS (
-        SELECT id FROM unnest(:kinds, :platforms, :ids) a(kind, platform, id)
-        WHERE kind = 'space' AND platform = 'discord'),
-    records AS (
-        SELECT platform, conversation_id AS id, ts AS at, unit FROM messages
-        UNION ALL SELECT platform, conversation_id, received_ms, unit FROM platform_observation
-        UNION ALL SELECT platform, conversation_id, created_at, unit FROM tag_trace
-        UNION ALL SELECT platform, conversation_id, received_ms, payload #>> '{handoff,unit}'
-        FROM bridge_event),
+#: Every record of a room, when it was made and the unit that it says.
+_RECORDS = """
+    SELECT platform, conversation_id AS id, ts AS at, unit FROM messages
+    UNION ALL SELECT platform, conversation_id, received_ms, unit FROM platform_observation
+    UNION ALL SELECT platform, conversation_id, created_at, unit FROM tag_trace
+    UNION ALL SELECT platform, conversation_id, received_ms, payload #>> '{handoff,unit}'
+    FROM bridge_event"""
+# In the order of time; as often as the unit changes from this one to another or back, a new run
+# begins.
+_RUNS = f"""
+    WITH rooms AS (SELECT * FROM unnest(:platforms, :ids) a(platform, id)),
     marks AS (
-        SELECT 'room' AS kind, platform, id, at, unit = :unit AS own FROM records
-        WHERE unit IS NOT NULL AND ((platform, id) IN (SELECT platform, id FROM rooms)
-            OR platform = 'discord' AND split_part(id, '/', 1) IN (SELECT id FROM guilds))
-        UNION ALL SELECT * FROM unnest(:said_kinds, :said_platforms, :said_ids, :said_at,
-                                       :said_own)),
-    placed AS (
-        SELECT * FROM marks
-        UNION ALL SELECT 'space', platform, split_part(id, '/', 1), at, own FROM marks
-        WHERE kind = 'room' AND platform = 'discord' AND strpos(id, '/') > 0),
+        SELECT platform, id, at, unit = :unit AS own FROM ({_RECORDS}) r
+        WHERE unit IS NOT NULL AND (platform, id) IN (SELECT platform, id FROM rooms)
+        UNION ALL SELECT * FROM unnest(:said_platforms, :said_ids, :said_at, :said_own)),
     turns AS (
-        SELECT *, (own IS DISTINCT FROM lag(own) OVER w)::int AS turned FROM placed
-        WHERE (kind, platform, id) IN (SELECT * FROM unnest(:kinds, :platforms, :ids))
-        WINDOW w AS (PARTITION BY kind, platform, id ORDER BY at, own)),
+        SELECT *, (own IS DISTINCT FROM lag(own) OVER w)::int AS turned FROM marks
+        WINDOW w AS (PARTITION BY platform, id ORDER BY at, own)),
     runs AS (
-        SELECT *, sum(turned) OVER (PARTITION BY kind, platform, id ORDER BY at, own) AS run
-        FROM turns)
-    SELECT kind, platform, id, own, min(at) AS since, max(at) AS until FROM runs
-    GROUP BY kind, platform, id, run, own ORDER BY kind, platform, id, min(run)"""
+        SELECT *, sum(turned) OVER (PARTITION BY platform, id ORDER BY at, own) AS run FROM turns)
+    SELECT 'room' AS kind, platform, id, own, min(at) AS since, max(at) AS until FROM runs
+    GROUP BY platform, id, run, own ORDER BY platform, id, min(run)"""  # noqa: S608
 
 
 async def _stretches(
-    conn: AsyncConnection, unit: str, places: Collection[Place], marks: Collection[_Mark],
+    conn: AsyncConnection, unit: str, rooms: Collection[Place], marks: Collection[_Mark],
 ) -> list[Stretch]:
-    """Which unit had each place; between one's last record and another's first nobody can tell."""
-    asked = sorted(places)
-    # What the settings say of a server's rooms is asked of the server too.
-    said = [one for one in marks if one[0] in places or _guild(one[0]) in places]
-    texts, numbers = pg.ARRAY(sa.Text), pg.ARRAY(sa.BigInteger)
+    """Which unit had each room; between one's last record and another's first nobody can tell."""
+    said, texts = [one for one in marks if one[0] in rooms], pg.ARRAY(sa.Text)
     query = sa.text(_RUNS).bindparams(
         *(sa.bindparam(name, type_=texts) for name in (
-            "kinds", "platforms", "ids", "said_kinds", "said_platforms", "said_ids")),
-        sa.bindparam("said_at", type_=numbers),
+            "platforms", "ids", "said_platforms", "said_ids")),
+        sa.bindparam("said_at", type_=pg.ARRAY(sa.BigInteger)),
         sa.bindparam("said_own", type_=pg.ARRAY(sa.Boolean)))
     rows: list[Any] = list(await conn.execute(query, {
-        "unit": unit, **{name: [one[at] for one in asked]
-                         for at, name in enumerate(("kinds", "platforms", "ids"))},
-        **{name: [one[0][at] for one in said]
-           for at, name in enumerate(("said_kinds", "said_platforms", "said_ids"))},
+        "unit": unit, "platforms": [one[1] for one in rooms], "ids": [one[2] for one in rooms],
+        "said_platforms": [one[0][1] for one in said], "said_ids": [one[0][2] for one in said],
         "said_at": [one[1] for one in said], "said_own": [one[2] for one in said]}))
     found: list[Stretch] = []
     for number, row in enumerate(rows):

@@ -255,12 +255,6 @@ def _allow_servers_settings(old: dict, new: dict) -> None:
     old["redis"]["entrypoint"] = [
         part.replace("'user default off'", "'user default off resetpass ~* &* +@all'")
         for part in old["redis"]["entrypoint"]]
-    # The one that erases a unit has a user of its own, which is there only while it is given one.
-    if "NORA_REDIS_ERASER_PASSWORD" not in old["redis"]["environment"]:
-        assert new["redis"]["environment"].pop("NORA_REDIS_ERASER_PASSWORD") == ""
-        new["redis"]["entrypoint"] = [
-            re.sub(r'case "\$+NORA_REDIS_ERASER_PASSWORD".*?esac && ', "", part)
-            for part in new["redis"]["entrypoint"]]
 
 
 def _allow_database_settings(old_db, new_db):

@@ -21,7 +21,7 @@ from . import files, model, neighbours, prepare
 from .docker import StepError, docker, inspect, named, server
 from .objects import Objects
 from .postgres import Postgres
-from .queue import Queue
+from .queue import SWITCH, Queue
 from .record import (
     FOLDER,
     LABEL,
@@ -412,6 +412,22 @@ def delete(home: Installation, args: argparse.Namespace) -> int:
     return 0
 
 
+def eraser(home: Installation, args: argparse.Namespace) -> int:
+    """Make the queue's login that `nora units erase` needs, or take it away. Redis runs on."""
+    queue = Queue(home)
+    if not queue.shared():
+        if args.switch == "off":
+            return 0  # nobody could have made it
+        queue.make_keeper()
+        raise RefusedError(f"Redis takes no more logins as it runs. Put {SWITCH}=1 into the "
+                           "installation's .env and start Redis anew, once; then repeat this")
+    if args.switch == "on":
+        print(queue.let_erase())
+    else:
+        queue.end_erasing()
+    return 0
+
+
 def remove_folder(agent: Agent, image: str) -> None:
     """Most of it belongs to the user Nora's containers run as."""
     docker("run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{agent.folder}:/agent",
@@ -464,6 +480,10 @@ def parser() -> argparse.ArgumentParser:
     gone.add_argument("name")
     gone.add_argument("--confirm", metavar="NAME", help="its name again, instead of typing it")
     gone.set_defaults(act=delete)
+    erases = acts.add_parser("eraser", help="the queue's login for `nora units erase`: on makes "
+                             "it and prints its password, off takes it away")
+    erases.add_argument("switch", choices=("on", "off"))
+    erases.set_defaults(act=eraser)
     return made
 
 
@@ -472,6 +492,10 @@ def main(words: list[str] | None = None) -> int:
     known, rest = parser().parse_known_args(given) if "instance" in given else (
         _global_words(given))
     try:
+        if getattr(known, "act", None) is eraser and not rest:
+            # It needs the running Redis alone, so any copy of these files will do.
+            return eraser(Installation(root=HERE.parent, project=known.project or "nora",
+                                       compose=HERE.parent, control=HERE), known)
         home = installation(known.root, known.project, known.compose)
         if not hasattr(known, "act"):
             return run_inside(home, known.instance, rest)

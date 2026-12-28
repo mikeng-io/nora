@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import signal
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,6 +20,7 @@ from nora.app import units_cli
 from nora.app.bridge_reader import stream_name
 from nora.app.units_cli import run_erase
 from nora.config import load
+from nora.domain.computer import computer_unit_scope
 from nora.infra.blobs import FilesystemBlobStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import SqlUnitErasure
@@ -197,11 +199,13 @@ async def test_a_queue_that_fails_or_a_file_that_cannot_go_ends_the_run_too(
     assert await world.count("messages") == 3
     with monkeypatch.context() as patch:
         patch.setattr(FilesystemBlobStore, "delete", broken)
-        with pytest.raises(OSError, match="the disk"):
-            await world()
-    assert "erased:" not in capsys.readouterr().out
+        assert await world() == 1
+    told = capsys.readouterr().out
+    assert "the file store stopped at one of them (OSError)" in told and "erased:" not in told
+    assert "still there: 1 files" in told and "the disk" not in told
     assert await world.count("unit_erasure") == 1
     assert await world() == 0
+    assert "was begun and has not ended" in capsys.readouterr().out
     assert await world.blobs.get(key=sha("picture-wedding")) is None
 
 
@@ -294,6 +298,65 @@ async def test_it_refuses_while_a_settings_file_names_the_unit_or_its_room(
     assert await world() == 1
     assert f"{world.cfg.identity_file.name} names it or a room of it at" in capsys.readouterr().out
     assert await world.count("messages") == 3
+
+
+@pytest.mark.parametrize(("text", "why"), [
+    ('[persons.somebody]\nname = "wedding"\n[admin]\npersons = ["wedding"]\n', None),
+    ('persons = [', "cannot be read, so nobody can say what it names")])
+async def test_a_person_called_as_the_unit_is_no_reason_and_a_broken_file_is(
+    world, capsys, text: str, why: str | None,
+) -> None:
+    world.cfg.identity_file.write_text(text)
+    assert await world() == (0 if why is None else 1)
+    assert why is None or why in capsys.readouterr().out
+
+
+async def test_it_refuses_a_unit_whose_server_another_unit_has_a_room_in(world, capsys) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        await conn.execute(sa.text(
+            "UPDATE messages SET platform = 'discord', conversation_id = :room WHERE id = 22"),
+            {"room": f"{GOING.guild}/theirs"})
+    assert await world() == 1
+    told = capsys.readouterr().out
+    assert f"in the same Discord server ({GOING.guild})" in told and "nothing erased" in told
+    assert await world.count("unit_erasure") == 0 and await world.count("music_queue") == 3
+
+
+async def test_what_waits_from_a_channel_of_its_server_that_no_row_names_goes_too(
+    world, redis_client, capsys,
+) -> None:
+    stream = stream_name("discord", world.cfg.platforms.discord.account_key)
+    for unit in (GOING, NEXT):
+        await redis_client.xadd(stream, {"e": json.dumps(
+            {"platform": "discord", "conversation_id": f"{unit.guild}/new", "text": unit.words})})
+    assert await world() == 0
+    assert "queue: 4 arrivals of its rooms" in capsys.readouterr().out
+    [(_, left)] = await redis_client.xrange(stream)
+    assert NEXT.guild in left[b"e"].decode()
+
+
+async def test_what_another_unit_holds_is_never_fewer_by_the_count_the_guide_compares(
+    world, capsys,
+) -> None:
+    async def held() -> dict[str, int]:
+        await world(unit="wedding-2", yes=False)
+        said = capsys.readouterr().out.partition("\nfiles:")[0]
+        return {table: int(rows) + int(earlier or 0) for table, rows, earlier in re.findall(
+            r"^  (\w+): (\d+)(?: \(and (\d+) earlier)?", said, re.M)}
+
+    before = await held()
+    assert await world() == 0
+    capsys.readouterr()
+    after = await held()
+    assert len(before) > 150
+    assert {table for table, rows in before.items() if after.get(table, 0) < rows} == set()
+
+
+async def test_it_names_the_computer_so_that_it_can_be_taken_away(world, capsys) -> None:
+    assert await world(yes=False) == 0
+    scope = computer_unit_scope("wedding")
+    assert f"(nora-computer-{scope[:12]}, scope {scope})" in capsys.readouterr().out
 
 
 async def test_it_refuses_to_go_on_once_another_unit_was_given_its_room(world, capsys) -> None:
@@ -394,7 +457,7 @@ async def test_a_login_that_may_not_delete_arrivals_is_refused_before_anything_g
 
     monkeypatch.setattr(units_cli, "may_forget", no)
     assert await world() == 1
-    assert "NORA_REDIS_ERASER_PASSWORD" in capsys.readouterr().out
+    assert "`nora instance eraser on`" in capsys.readouterr().out
     assert await world.count("unit_erasure") == 0 and await world.count("messages") == 3
 
 

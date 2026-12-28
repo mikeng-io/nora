@@ -23,6 +23,7 @@ A host with one agent has nothing to do here: nothing of it changes until somebo
 | `nora instance list` | every agent with its address, by what runs |
 | `nora instance up [tim]` | brings one, or every one, to the release that is installed |
 | `nora instance stop tim` | stops one; it keeps all it holds |
+| `nora instance eraser on`, `off` | makes the queue's login for [erasing a unit](erase-a-unit.md) and prints its password, or takes it away |
 | `nora instance delete tim` | lists what a stopped one holds, asks for its name and deletes it; in a script, `--confirm tim` |
 | `nora --instance tim setup` | any other command of Nora, in that agent's container; without `--instance`, in the first one's |
 

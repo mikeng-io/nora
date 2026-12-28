@@ -1691,6 +1691,7 @@ AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
 AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
 AND pg_has_role(session_user, (SELECT relowner FROM pg_class
 AND place.lineage = s.lineage
+AND public.nora_erasing(a.unit, a.origin_room)) THEN
 AND public.nora_erasing(current_setting('nora.erasing_unit', true), ''))
 AND r.family = p_family AND r.native_key = p_native)
 AND r.state = 'live')
@@ -3940,6 +3941,8 @@ END IF;
 END IF;
 END IF;
 END IF;
+END IF;
+END IF;
 END LOOP;
 END LOOP;
 END LOOP;
@@ -4053,6 +4056,7 @@ IF NOT p_restored THEN
 IF NOT visible THEN
 IF OLD.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
 IF OLD.hidden_at IS NULL AND OLD.state <> 'hidden' THEN RETURN NULL; END IF;
+IF OLD.unit IS NULL AND EXISTS (
 IF TG_OP <> 'DELETE' AND NEW.state = 'live' THEN
 IF TG_OP <> 'DELETE' AND NEW.state = 'live' THEN
 IF TG_OP <> 'DELETE' THEN
@@ -4067,6 +4071,7 @@ IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
 IF TG_OP <> 'INSERT' THEN
+IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'nora_act_outcome' THEN
 IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND new_key <> old_key) THEN
 IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'DELETE' THEN
@@ -4599,6 +4604,7 @@ RETURN NULL;
 RETURN NULL;
 RETURN OLD;
 RETURN OLD;
+RETURN OLD;
 RETURN false;
 RETURN true;
 RETURN true;
@@ -4627,6 +4633,7 @@ SELECT * INTO entry FROM public.audit_log WHERE id = NEW.entry_id;
 SELECT * INTO newest FROM source_health_stretch s
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
+SELECT 1 FROM public.nora_act a WHERE a.id = to_jsonb(OLD)->>'act_id'
 SELECT 1 FROM public.unit_erasure e
 SELECT ARRAY(
 SELECT CASE

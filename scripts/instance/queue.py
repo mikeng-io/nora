@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import secrets
 
 from .docker import StepError, docker, server
 from .record import Agent, Installation, RefusedError
@@ -30,12 +31,17 @@ _LOAD = """\
 set -eu; umask 077; cd /data/agents
 [ "$2" = none ] && rm -f "$1.acl" || { cat > new; mv new "$1.acl"; }
 gather() {
-  { grep -E '^user (default|nq-(producer|consumer|inspector|eraser)) ' /run/acl/users.acl
+  { grep -E '^user (default|nq-(producer|consumer|inspector)) ' /run/acl/users.acl
     cat /data/agents/*.acl; } > /run/acl/next
   chown redis:redis /run/acl/next; mv /run/acl/next /run/acl/users.acl
   REDISCLI_AUTH=$(cat keeper) redis-cli --user nq-keeper --no-auth-warning ACL LOAD; }
 said=$(gather); echo "$said"; [ "$said" = OK ] || { rm -f "$1.acl"; gather > /dev/null; }
 """
+
+
+#: Whoever erases a unit may read and delete what waits, of every agent and nothing else. No name of
+#: an agent begins with `_`.
+_ERASER, ERASER_MAY = "_eraser", "~nq:in:* ~nq-*:in:* +xrange +xdel +ping"
 
 
 class Queue:
@@ -67,10 +73,20 @@ class Queue:
                 f"{agent.queue}-inspector", passwords["inspector"], f"{agent.queue}:probe"):
             return
         agent.will_make(f"queue {agent.queue}")
-        self._load(agent, lines)
+        self._load(agent.name, lines)
 
-    def _load(self, agent: Agent, lines: str | None) -> None:
-        said = docker("exec", "-i", self.container, "sh", "-c", _LOAD, "sh", agent.name,
+    def let_erase(self) -> str:
+        """Make the login that may delete arrivals, or give it another password, and tell that."""
+        password = secrets.token_hex(32)
+        self._load(_ERASER, f"user nq-eraser on #{hashlib.sha256(password.encode()).hexdigest()} "
+                            f"{ERASER_MAY}\n")
+        return password
+
+    def end_erasing(self) -> None:
+        self._load(_ERASER, None)
+
+    def _load(self, name: str, lines: str | None) -> None:
+        said = docker("exec", "-i", self.container, "sh", "-c", _LOAD, "sh", name,
                       "none" if lines is None else "these", given=lines,
                       step="give Redis its users")
         if said.strip() != "OK":
@@ -100,6 +116,6 @@ class Queue:
         """Take its users away first, so that nothing is written while its keys are deleted."""
         if f"queue {agent.queue}" not in agent.made:
             return
-        self._load(agent, None)
+        self._load(agent.name, None)
         self._keeper(f"cli --scan --pattern '{agent.queue}:*' | "
                      "while read -r key; do cli UNLINK \"$key\" >/dev/null; done")

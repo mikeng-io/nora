@@ -27,24 +27,35 @@ that belongs to their other units. Only the host can do it; no page, tool or cha
    `policy.toml`.
 3. **[Make a backup](backup-and-upgrade.md#take-a-backup).** It is the only way back, and a restore brings back
    everything of that moment, not this unit alone.
-4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. No release creates Redis
-   anew, so this is done by hand. Where [Redis still lacks its loading rights](bridge-operations.md#before-redis-first-starts-with-its-loading-rights),
-   do that step first: without it what waits is lost, or comes back later. Its last command then takes the login up as
-   well. Write a new password (`openssl rand -hex 32`) into the `.env` beside `docker-compose.yml` as
-   `NORA_REDIS_ERASER_PASSWORD`, with that file from the release that runs. Then open the shell that step describes, which a
-   failing command closes, and create Redis anew under the deploy lock:
+4. **Have Redis ready to take one more login**, for Nora's own may not delete what arrived. It is made for the erasing
+   alone, while Redis runs on. The program that makes it stands in the image; in a checkout it is `scripts/nora_host.py`:
 
    ```bash
+   mkdir -p "$HOME/nora-host"
+   docker cp nora:/app/host/. "$HOME/nora-host"
+   python3 "$HOME/nora-host/nora_host.py" instance eraser on > /dev/null && echo READY
+   python3 "$HOME/nora-host/nora_host.py" instance eraser off
+   ```
+
+   Where it says that Redis takes no more logins as it runs, Redis has to be started anew once, and never again for this.
+   The program has made ready what that start reads. Write `NORA_ADDED_AGENTS=1` into the `.env` beside
+   `docker-compose.yml`. Where [Redis still lacks its loading rights](bridge-operations.md#before-redis-first-starts-with-its-loading-rights),
+   follow that step, whose last command starts it anew. Everywhere else:
+
+   ```bash
+   bash
    set -euo pipefail
    cd "$HOME/workspace/nora"
    exec 9>>/tmp/nora-deploy.lock
    flock -w 900 9
-   grep -q "user nq-eraser" docker-compose.yml
    docker compose up -d --no-deps redis
    exit
    ```
 
-   Redis keeps what it holds, and the bridges what arrives in those seconds.
+   Redis keeps what it holds, and the bridges what arrives in those seconds. Then repeat the first four lines.
+
+**A Discord server in which another unit has or had a room too:** this command erases neither of the two, and names the
+server. What Nora keeps of a server says no unit, so nobody can tell whose it is.
 
 ## Try it on a copy first
 
@@ -83,12 +94,27 @@ try() {
 try -i "$OTHER" > "$TRIAL/before" || true   # it says why that one is not erased
 try -it "$UNIT" --yes
 try -i "$OTHER" > "$TRIAL/after" || true
-diff "$TRIAL/before" "$TRIAL/after" && echo "THE OTHER UNIT IS AS IT WAS"
+awk 'FNR == 1 {file++; counts = 1}
+  /^files:/ {counts = 0}
+  counts && /^  [a-z_]+: / {n = $2 + $4; if (file == 1) was[$1] = n; else is[$1] = n}
+  END {for (t in was) if (is[t] + 0 < was[t]) {print "FEWER in", t, was[t], "->", is[t] + 0; fewer = 1}
+    if (!was["messages:"]) {print "NOTHING COMPARED"; exit}
+    if (!fewer) print "NOTHING OF THE OTHER UNIT IS MISSING"}' "$TRIAL/before" "$TRIAL/after"
 ```
 
-`role "nora" already exists` is expected. It has ended well when the command says `erased:` and the other unit is as it was.
-What `diff` shows may only be fewer `revision_blob`, by the [settings files](#what-goes-that-others-may-miss) that had both,
-with the sums they are in. Anything else, a refusal or an error included, is a reason not to go on. A step
+`role "nora" already exists` is expected. It has ended well when the command says `erased:` and the last line says that nothing
+of the other unit is missing. What the two counts of the other unit may do:
+
+| in the counts | |
+|---|---|
+| a table with more rows, more files of its own, fewer that others have too, less that stays | right: what both had is the other's alone now |
+| other sums in the first line | right: they follow from the tables |
+| `FEWER in revision_blob` | right: [settings files](#what-goes-that-others-may-miss) that had both |
+| `FEWER in managed_operation` or `audit_log_target` | right where somebody changed something in both, or a place of the other's became this one's: of that, where it was goes |
+| `FEWER in` any other table | stop, and erase nothing |
+| `refused:` or an error at the unit that goes | stop: mend what it says, make a new backup and try again |
+
+A step
 that fails closes the shell. Remove the copy afterwards, in any case:
 
 ```bash
@@ -98,19 +124,19 @@ rm -r "$HOME/nora-trial"
 
 ## Erase it
 
-In a shell of its own, take the queue's password from where you wrote it, never typed. Then count. This changes nothing,
-and shows no word and no name:
+In a shell of its own, have the queue's login made; its password is neither shown nor written down. Then count. This changes
+nothing, and shows no word and no name:
 
 ```bash
 bash
-cd "$HOME/workspace/nora"
-export NORA_REDIS_ERASER_PASSWORD="$(sed -n 's/^NORA_REDIS_ERASER_PASSWORD=//p' .env)"
+NORA_REDIS_ERASER_PASSWORD="$(python3 "$HOME/nora-host/nora_host.py" instance eraser on)"
+export NORA_REDIS_ERASER_PASSWORD
 docker exec -it -e NORA_REDIS_ERASER_PASSWORD nora uv run --no-sync python -m nora units erase <key>
 ```
 
 It tells per table how many rows and earlier versions there are, how many files are the unit's own and how many others
-have too, what stays, and why it would refuse: the primary unit, a unit with a room or server in it, one that a settings
-file still names, or a login that may not do all of it. An installation with [a login for each process](configuration.md)
+have too, what stays, and why it would refuse: the primary unit, a unit with a room or server in it, one whose Discord
+server another unit has or had a room in, one that a settings file still names, or a login that may not do all of it. An installation with [a login for each process](configuration.md)
 gives this command the login that migrates, because no other one gets past the tables that refuse a deletion. Put its
 address into the shell so that it is neither shown nor in the history, and add `-e DATABASE_URL`, without a value, to
 both commands:
@@ -119,11 +145,10 @@ both commands:
 read -rsp "The owner's address: " DATABASE_URL && export DATABASE_URL
 ```
 
-Then erase, and leave the shell, so that neither secret stays in it:
+Then erase:
 
 ```bash
 docker exec -it -e NORA_REDIS_ERASER_PASSWORD nora uv run --no-sync python -m nora units erase <key> --yes
-exit
 ```
 
 It asks for the key once more. Nora goes on meanwhile: each step is a small transaction. Stop it whenever you like and
@@ -135,17 +160,11 @@ so.
 700,000 rows with 1.1 million earlier versions took four minutes on a busy laptop. No single step was longer than two
 seconds, and nothing that was written meanwhile waited longer than 0.2 seconds.
 
-Afterwards take the password out of `.env` and create Redis anew once more, so that nobody can delete arrivals. Do it in a
-new shell, opened as in step 4 before: Compose takes a password that is still in the shell over the one missing in `.env`,
-and would make the login again.
+Once it has said `erased:`, take the queue's login away again, and leave the shell, so that no secret stays in it. Redis runs on:
 
 ```bash
-set -euo pipefail
-cd "$HOME/workspace/nora"
-unset NORA_REDIS_ERASER_PASSWORD
-exec 9>>/tmp/nora-deploy.lock
-flock -w 900 9
-docker compose up -d --no-deps redis
+python3 "$HOME/nora-host/nora_host.py" instance eraser off
+rm -r "$HOME/nora-host"
 exit
 ```
 
@@ -197,7 +216,7 @@ such things there are.
 
 ## What the command does not reach
 
-- **The unit's computer.** The command prints its name. On its host, archives apart, remove it with
+- **The unit's computer.** The command prints its name and its scope. On its host, archives apart, remove it with
   `sbx rm <name>` and then `nora-computer scope revoke <scope>`; its workspace goes with it. Its
   [archives](backup-and-upgrade.md#computer-workspaces) are files of their own: delete those named after the scope.
 - **The bridges' journals and files**, under `state/bridge/`. Each holds what arrived in all rooms of its platform,

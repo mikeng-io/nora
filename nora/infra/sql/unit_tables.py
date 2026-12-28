@@ -191,6 +191,8 @@ def _at(*places: At) -> Held:
 
 _UNIT = "t.unit = :unit"
 _UNPLACED = "t.unit IS NULL"
+# No other unit ever was in a server that is erased.
+_SERVER = "t.guild_id = ANY(:guilds)"
 
 
 def _or_at(place: At) -> Held:
@@ -222,10 +224,6 @@ def _owner(key: str, *when: str) -> Held:
 def _hung(*when: str) -> Held:
     """What hangs on a message goes with it; one whose message is gone is known by its room."""
     return Held(_UNIT, (Through("message_id", "messages"),), (_origin(*when),))
-
-
-def _guild(*when: str) -> At:
-    return At("t.guild_id", "guilds", when)
 
 
 def _origin(*when: str, timed: bool = True) -> At:
@@ -262,9 +260,9 @@ ERASED: Mapping[str, Held] = _declared({
     "managed_observation": _scoped(_CREATED),
     # The registry's keys and ids are of whoever has the place now.
     "access_statement": Held(
-        "t.resource_kind IN ('unit', 'space', 'room') AND t.resource_key = ANY(:keys)",
+        "t.resource_kind IN ('unit', 'space', 'group_room') AND t.resource_key = ANY(:keys)",
         at=(_name("t.resource_key", _CREATED, "{until}",
-                  only="t.resource_kind IN ('space', 'room')"),)),
+                  only="t.resource_kind IN ('space', 'group_room')"),)),
     "tool_permit": Held("t.resource_id::text = ANY(:keys)", at=(
         _name("t.resource_id::text", "{since}", "{until}"),)),
     "consolidation_watermark": _owner("scope_id", _UPDATED, "{until}"),
@@ -302,8 +300,8 @@ ERASED: Mapping[str, Held] = _declared({
     "extraction_attempt": _of("extraction_id", "extraction"),
     "extraction_claim": _UNIT,
     "extraction": _UNIT,
-    "music_queue": _at(_guild(_time("added_at"))),
-    "music_session": _at(_guild(_UPDATED, "{until}")),
+    "music_queue": _SERVER,
+    "music_session": _SERVER,
     "music_work": _UNIT,
     "music_lists": _UNIT,
     "music_operations": _UNIT,
@@ -489,8 +487,8 @@ ERASED: Mapping[str, Held] = _declared({
         "coalesce((SELECT min(extract(epoch FROM r.observed_at) * 1000) FROM room_roster r "
         "WHERE r.platform = t.platform AND r.conversation_id = t.conversation_id "
         "AND r.observed_at > (t.observed_at)::timestamptz), {until})"))),
-    "resource_channel_observation": _at(_guild("{since}", "{until}")),
-    "resource_channel_listing": _at(_guild(_time("listed_at"), "{until}")),
+    "resource_channel_observation": _SERVER,
+    "resource_channel_listing": _SERVER,
     "platform_address": Held(
         "t.room_id::text = ANY(:keys) OR t.space_id::text = ANY(:keys)",
         at=(_name("coalesce(t.room_id, t.space_id)::text", "{since}", "{until}"),)),

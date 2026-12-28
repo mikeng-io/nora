@@ -14,6 +14,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.computer import computer_unit_scope
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import SqlUnitErasure
 from nora.infra.sql.unit_places import Erasing
@@ -240,8 +241,9 @@ async def test_what_the_registry_said_earlier_tells_whose_a_room_was(world: Worl
 async def test_a_channel_left_out_is_of_the_unit_that_has_its_server(world: World) -> None:
     for unit in (GOING, NEXT):
         await world.add("platform_address", native_id=f"{unit.guild}/left-out", use="excluded",
-                        room_id=None, space_id=unit.id)
-    ours, theirs = [await world.add("reminders", conversation_id=f"{unit.guild}/left-out")
+                        platform="discord", room_id=None, space_id=unit.id)
+    ours, theirs = [await world.add("reminders", conversation_id=f"{unit.guild}/left-out",
+                                    platform="discord")
                     for unit in (GOING, NEXT)]
 
     await world.erase()
@@ -421,10 +423,11 @@ async def test_a_right_in_a_room_is_of_whoever_has_the_room_now(world: World) ->
     await world.moved()
     place = (await world.add("room", unit_id=NEXT.id))["id"]
     await world.add("platform_address", native_id=ROOM, use="room", room_id=place, space_id=None)
-    room = {"resource_kind": "room", "resource_key": f"signal/{ROOM}"}
+    room = {"resource_kind": "group_room", "resource_key": f"signal/{ROOM}"}
     member = {"scope_kind": "room", "scope_id": f"signal/{ROOM}"}
     rows = [("access_statement", await world.add(
-                "access_statement", created_at=_day(1_500), **room)),
+                "access_statement", created_at=_day(1_500), action="view",
+                effect="allow", **room)),
             ("tool_permit", await world.add("tool_permit", resource_id=place)),
             ("managed_membership", await world.add(
                 "managed_membership", created_at=_day(9_500), **member))]
@@ -501,3 +504,86 @@ async def test_a_person_of_two_units_loses_nothing_in_the_other(world: World) ->
     after = await everything(world.engine)
     for table, rows in kept.items():
         assert not set(rows) - set(after[table]), table
+
+
+#: Tables that refuse every deletion, and each way in which a row there is the unit's.
+_REFUSING: dict[str, list[dict[str, Any]]] = {
+    "nora_act": [{"unit": OURS}, {"unit": None, "origin_room": f"signal:{GOING.chat}"}],
+    "nora_act_outcome": [
+        {"unit": OURS}, {"unit": None, "origin_room": f"signal:{GOING.chat}", "act_id": "x"},
+        {"unit": None, "origin_room": None, "act_id": GOING.words}],
+    "nora_pass_output": [{"unit": OURS}, {"unit": None, "origin_room": f"signal:{GOING.chat}"}],
+    "graph_replay_receipt": [{"unit": OURS}],
+    "computer_events": [
+        {"unit": OURS}, {"unit": None, "scope": computer_unit_scope(OURS)},
+        {"unit": None, "scope": "x", "platform": "signal", "conversation_id": GOING.chat}],
+    "computer_exports": [
+        {"scope": computer_unit_scope(OURS)},
+        {"scope": "x", "platform": "signal", "conversation_id": GOING.chat}],
+}
+
+
+async def test_what_refuses_every_deletion_lets_each_row_of_the_unit_go(world: World) -> None:
+    async with world.engine.connect() as conn:
+        refusing = set(await conn.scalars(sa.text(
+            "SELECT DISTINCT t.tgrelid::regclass::text FROM pg_trigger t "
+            "JOIN pg_proc p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal AND (t.tgtype & 8) = 8 "
+            "AND (t.tgtype & 2) = 2 AND p.prosrc LIKE '%RAISE EXCEPTION%'")))
+    # No unit's row is ever in the first, and of the second none is deleted.
+    assert refusing == {*_REFUSING, "credential_event", "managed_operation"}
+    rows = [(table, await world.add(table, **said))
+            for table, ways in _REFUSING.items() for said in ways]
+
+    await world.erase()
+
+    for table, row in rows:
+        assert not await world.has(table, row), (table, row)
+
+
+@pytest.mark.parametrize("by", ["registry", "policy", "message"])
+async def test_a_server_in_which_another_unit_has_or_had_a_room_is_named(
+    world: World, by: str,
+) -> None:
+    server = "200000000000000001"
+    await world.message(1_000, OURS, f"{server}/ours", platform="discord")
+    if by == "registry":
+        room = (await world.add("room", unit_id=NEXT.id))["id"]
+        await world.add("platform_address", platform="discord", native_id=f"{server}/theirs",
+                        use="room", room_id=room, space_id=None)
+    elif by == "message":
+        await world.message(9_000, THEIRS, f"{server}/theirs", platform="discord")
+    else:
+        await world.add("revision_blob", sha256=sha("both"), content=(
+            f'[[conversations]]\nplatform = "discord"\nid = "{server}/theirs"\n'
+            f'unit = "{THEIRS}"\n'))
+        await world.add("config_revision", content_sha256=sha("both"), file="policy.toml",
+                        loaded_at=_day(1))
+    rows = [(table, await world.add(table, guild_id=server)) for table in (
+        "music_queue", "music_session", "resource_channel_observation",
+        "resource_channel_listing")]
+
+    erasing = await world.erasure.names_of(OURS)
+    assert erasing.split == (server,)
+    assert server not in erasing.guilds
+    await world.erase()
+
+    # Whoever goes past the refusal still takes nothing of the server.
+    for table, row in rows:
+        assert await world.has(table, row), table
+
+
+async def test_a_server_of_the_unit_alone_goes_with_channels_that_nothing_placed(
+    world: World,
+) -> None:
+    server = "200000000000000001"
+    await world.message(1_000, OURS, f"{server}/ours", platform="discord")
+    await world.message(1_000, NOBODY, f"{server}/unplaced", platform="discord")
+    rows = [("music_queue", await world.add("music_queue", guild_id=server)),
+            ("reminders", await world.add("reminders", platform="discord",
+                                          conversation_id=f"{server}/unplaced"))]
+
+    erasing = await world.erase()
+
+    assert erasing.split == () and server in erasing.guilds
+    for table, row in rows:
+        assert not await world.has(table, row), table

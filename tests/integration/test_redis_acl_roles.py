@@ -18,6 +18,7 @@ from testcontainers.core.wait_strategies import LogMessageWaitStrategy
 
 from nora.platform.bridge.envelope import Envelope
 from scripts.ci_images import image_for_ci
+from scripts.instance.queue import ERASER_MAY
 
 COMPOSE = Path(__file__).resolve().parents[2] / "docker-compose.yml"
 
@@ -25,8 +26,6 @@ ROLE_VARS = {
     "nq-producer": "NORA_REDIS_PRODUCER_PASSWORD",
     "nq-consumer": "NORA_REDIS_CONSUMER_PASSWORD",
     "nq-inspector": "NORA_REDIS_INSPECTOR_PASSWORD",
-    # Whoever runs Nora gives it a password only while a unit is erased.
-    "nq-eraser": "NORA_REDIS_ERASER_PASSWORD",
 }
 
 
@@ -55,14 +54,15 @@ def _until_started(container: DockerContainer, starts: int) -> None:
 def _compose_redis(passwords: dict[str, str], **kwargs) -> DockerContainer:
     service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["redis"]
     [acl_directory] = service["tmpfs"]
-    # As Compose reads it: no agent beside the first, the eraser there, and `$$` for the shell's own
-    # `$`.
-    start = [re.sub(r"\$\{NORA_REDIS_ERASER_PASSWORD:\+(.*?&&)\}", r"\1", re.sub(
-        r"\$\{NORA_ADDED_AGENTS:\+.*?; \} &&\}", "", part)).replace("$$", "$")
-             for part in service["entrypoint"]]
+    # As Compose reads it, with `$$` for the shell's own `$`. In the place of what it adds for other
+    # agents stands the one login that `nora instance eraser on` adds.
+    eraser = f"printf '%s\\n' 'user nq-eraser on >{passwords['nq-eraser']} {ERASER_MAY}' " \
+        ">> /run/acl/users.acl &&"
+    start = [re.sub(r"\$\{NORA_ADDED_AGENTS:\+.*?; \} &&\}", lambda _: eraser, part).replace(
+        "$$", "$") for part in service["entrypoint"]]
     return (DockerContainer(image_for_ci(service["image"]))
             .with_exposed_ports(6379).waiting_for(LogMessageWaitStrategy(READY)).with_tmpfs_mount(acl_directory)
-            .with_envs(**{ROLE_VARS[name]: pw for name, pw in passwords.items()})
+            .with_envs(**{var: passwords[name] for name, var in ROLE_VARS.items()})
             .with_kwargs(entrypoint=start, **kwargs))
 
 
@@ -81,15 +81,13 @@ def test_entrypoint_refuses_unsafe_password_charset():
     guard = text.index("*[!A-Za-z0-9_-]*")
     render = text.index("> /run/acl/users.acl")
     for var in ROLE_VARS.values():
-        assert re.search(rf'case "\$+{var}"', text), f"no charset guard for {var}"
-    # The one that is there for a while only is not put into the container's own arguments.
-    assert 'case "$$NORA_REDIS_ERASER_PASSWORD"' in text
+        assert f'case "${var}"' in text, f"no charset guard for {var}"
     assert guard < render, "charset guard must precede the ACL file render"
 
 
 @pytest.fixture(scope="module")
 def passwords() -> dict[str, str]:
-    return {name: secrets.token_urlsafe(32) for name in ROLE_VARS}
+    return {name: secrets.token_urlsafe(32) for name in (*ROLE_VARS, "nq-eraser")}
 
 
 @pytest.fixture(scope="module")

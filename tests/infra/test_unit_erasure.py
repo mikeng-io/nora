@@ -112,13 +112,16 @@ async def test_a_row_of_several_units_stays_and_no_longer_names_this_one(engine)
         "unit_key", "pass_id", "trace_id", "occasion", "woken_by", "taken_up_by"}
 
 
-async def test_a_rule_that_refuses_a_change_stops_it_while_every_row_is_there(engine) -> None:
+@pytest.mark.parametrize("part", ["loosen", "erase_rows"])
+async def test_a_rule_that_refuses_a_change_stops_it_while_every_row_is_there(
+    engine, part: str,
+) -> None:
     await _run(engine, "ALTER TABLE model_call ADD CHECK (unit_key IS NOT NULL) NOT VALID")
     before = await everything(engine)
     erasure = SqlUnitErasure(engine, bound_in)
     erasing = await erasure.begin(await erasure.names_of(GOING.key))
     with pytest.raises(sa.exc.IntegrityError):
-        await erasure.loosen(erasing, lambda *_: None)
+        await getattr(erasure, part)(erasing, lambda *_: None)
     after = await everything(engine)
     assert {table for table in before if before[table] != after[table]} <= {
         *LOOSENED, "unit_erasure", "row_history"}
@@ -192,8 +195,9 @@ async def test_what_is_append_only_goes_only_in_an_erasing_of_its_own_unit(engin
     once_begun = [
         ("SELECT 1", "DELETE FROM nora_act WHERE unit = 'wedding'"),
         *((mark, f"DELETE FROM {table} WHERE unit = 'wedding-2'") for table in (
-            "nora_act", "nora_act_outcome", "nora_pass_output", "graph_replay_receipt",
+            "nora_act", "nora_pass_output", "graph_replay_receipt",
             "computer_events")),
+        (mark, f"DELETE FROM nora_act_outcome WHERE act_id = '{NEXT.words}'"),
         (mark, "DELETE FROM computer_exports WHERE conversation_id = 'chat-wedding-2.'"),
         (mark, "UPDATE nora_act SET unit = 'wedding-2' WHERE unit = 'wedding'"),
         (mark, "UPDATE computer_events SET tool = 'x' WHERE unit = 'wedding'"),
@@ -224,7 +228,7 @@ async def test_a_process_cannot_give_itself_the_right_with_a_table_of_its_own(en
             "DO $$ BEGIN IF to_regrole('a_process') IS NULL THEN CREATE ROLE a_process; END IF; "
             "END $$", "GRANT SELECT, DELETE ON nora_act, unit_erasure TO a_process",
             "SET LOCAL ROLE a_process",
-            "CREATE TEMP TABLE unit_erasure (unit text, names text[])",
+            "CREATE TEMP TABLE unit_erasure (slug text, names text[])",
             "INSERT INTO pg_temp.unit_erasure VALUES ('wedding', '{}')",
             "SELECT set_config('nora.erasing_unit', 'wedding', true)",
         ):

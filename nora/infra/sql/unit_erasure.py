@@ -129,6 +129,7 @@ class SqlUnitErasure:
             for name in ("names", "rooms", "chats", "guilds", "keys", "handles", "doubled")}
         return replace(before, **both, stretches=(*before.stretches, *now.stretches),
                        spelled={**now.spelled, **before.spelled}, revisions=now.revisions,
+                       split=now.split,
                        in_force=now.in_force, taken=taken)
 
     async def may_erase(self) -> bool:

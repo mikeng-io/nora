@@ -194,12 +194,19 @@ async def _erase(
 
 async def _delete_bytes(alone: Collection[str], others: int, blobs: BlobStore | None) -> int:
     """Delete the files nobody else's row names, and tell how many of them are still there."""
+    done: list[str] = []
     if blobs is None:
+        if alone:
+            print("no file store is set up here, so the unit's files stay")
         return len(alone)
-    done = [await blobs.delete(key=key, idle_seconds=PUT_GRACE_SECONDS) for key in sorted(alone)]
+    try:
+        for key in sorted(alone):
+            done.append(await blobs.delete(key=key, idle_seconds=PUT_GRACE_SECONDS))
+    except Exception as exc:  # noqa: BLE001 — each store fails in its own words, which may name one
+        print(f"the file store stopped at one of them ({type(exc).__name__})")
     print(f"files: {done.count('deleted')} deleted, {others} kept because something else names "
           "them")
-    return done.count("kept")
+    return len(alone) - len(done) + done.count("kept")
 
 
 def _untold(unsure: Mapping[str, int], echoes: Mapping[str, int]) -> dict[str, int]:
@@ -227,12 +234,15 @@ async def _tell(
     if not held and not erasing.begun:
         print(f"nothing is held of {erasing.unit}")
         if stayed := await erasure.erased_before(erasing.unit):
-            print("when it was erased, this stayed because nobody could tell it from others':")
+            print("when it was erased, this stayed: nobody could tell it from others', or it was "
+                  "another's and may repeat what was said here:")
             for table, rows in sorted(stayed.items()):
                 print(f"  {table}: {rows}")
         return False
     rows = sum(rows for table, (rows, _) in held.items() if table not in MADE)
     versions = sum(versions for _, versions in held.values())
+    if erasing.begun:
+        print("an erasing of it was begun and has not ended; this is what is left:")
     print(f"held of {erasing.unit}: {rows} rows and {versions} earlier versions "
           f"in {len(held)} tables, and what the database keeps with them")
     for table, (here, before) in sorted(held.items(), key=lambda one: -sum(one[1])):
@@ -255,9 +265,10 @@ async def _tell(
         print(f"stays: {cited} things other units know that were also said in its rooms")
     print("stays: what a person is by themselves, that calls were made and what they cost, and "
           "that somebody changed something, without what")
-    print(f"not reached: its computer, if it had one (nora-computer-"
-          f"{computer_unit_scope(erasing.unit)[:12]}), the bridges' journals, traces, "
-          "providers' logs, backups and the chat itself; see the operations guide")
+    scope = computer_unit_scope(erasing.unit)
+    print(f"not reached: its computer, if it had one (nora-computer-{scope[:12]}, scope {scope}), "
+          "the bridges' journals, traces, providers' logs, backups and the chat itself; see the "
+          "operations guide")
     return True
 
 
@@ -272,8 +283,13 @@ async def _refusals(
         reasons.append("it is the primary unit")
     if queue is not None and not await queue.may_forget():
         reasons.append(
-            f"this login may not delete arrivals from the queue. Set {ERASER_ENV}, create "
-            "Redis anew and give the password to this command; the operations guide says how")
+            "this login may not delete arrivals from the queue. `nora instance eraser on` makes "
+            f"one that may; give its password to this command as {ERASER_ENV}")
+    if erasing.split:
+        reasons.append(
+            f"another unit has or had a room in the same Discord server ({', '.join(erasing.split)}"
+            "). What belongs to a server says no unit, so nobody can tell whose it is, and this "
+            "command erases neither of the two")
     if places := await erasure.places_in(erasing.unit):
         # Imported once, the registry goes on having a room that only the file has lost.
         reasons.append(f"{places} rooms or servers are still in it in the database. Where "
@@ -288,7 +304,7 @@ async def _refusals(
         try:
             policy = load_policy(cfg.policy_file)
         except PolicyError:
-            reasons.append("policy.toml is not valid, so nobody can say what it names")
+            reasons.append("policy.toml is not valid, so nobody can say which units it has")
         else:
             if erasing.unit in policy.units():
                 reasons.append("policy.toml has the unit, or a room of it")
@@ -296,8 +312,13 @@ async def _refusals(
     for file in (config_path, cfg.identity_file, cfg.policy_file):
         path = file.expanduser()
         if path.exists():
+            try:
+                said = tomllib.loads(path.read_text("utf-8"))
+            except ValueError:
+                reasons.append(f"{file.name} cannot be read, so nobody can say what it names")
+                continue
             reasons += [f"{file.name} names it or a room of it at {where}"
-                        for where in naming(tomllib.loads(path.read_text("utf-8")), wanted)]
+                        for where in naming(said, wanted)]
     return reasons
 
 
@@ -332,8 +353,8 @@ class _Queue:
             await self.client.ping()
         except AuthenticationError:
             raise _RefusedError(
-                f"the queue does not take the password in {ERASER_ENV}: it is another one than in "
-                ".env, or Redis was not created anew since it was written there"
+                f"the queue does not take the password in {ERASER_ENV}; `nora instance eraser on` "
+                "gives a new one"
                 if os.environ.get(ERASER_ENV) else
                 "the queue does not take the login of Nora's own settings") from None
 

@@ -101,6 +101,17 @@ def _may(unit: str, *places: str) -> str:
             "RETURN OLD; END IF; END IF;")
 
 
+# What became of an act says no unit where it was written before every row did. The act does.
+_OF_ITS_ACT = """
+            IF TG_OP = 'DELETE' AND TG_TABLE_NAME = 'nora_act_outcome' THEN
+                IF OLD.unit IS NULL AND EXISTS (
+                    SELECT 1 FROM public.nora_act a WHERE a.id = to_jsonb(OLD)->>'act_id'
+                    AND public.nora_erasing(a.unit, a.origin_room)) THEN
+                    RETURN OLD;
+                END IF;
+            END IF;"""
+
+
 def upgrade() -> None:
     op.execute("""
         CREATE TABLE unit_erasure (
@@ -131,7 +142,7 @@ def upgrade() -> None:
     for before, after in (*zip(_WITH_ROOM, _WITHOUT_ROOM, strict=True), (_A_PERSON, _A_ROOM)):
         _replace("audit_log_keeps_what_happened", before, after)
     _entry_loses_room(" ON DELETE SET NULL")
-    op.execute(_acts(_may("OLD.unit", "to_jsonb(OLD)->>'origin_room'")))
+    op.execute(_acts(_may("OLD.unit", "to_jsonb(OLD)->>'origin_room'") + _OF_ITS_ACT))
     room = "OLD.platform || ':' || OLD.conversation_id"
     op.execute(_computer("computer_events", _may("OLD.unit", "OLD.scope", room)))
     op.execute(_computer("computer_exports", _may("NULL", "OLD.scope", room)))

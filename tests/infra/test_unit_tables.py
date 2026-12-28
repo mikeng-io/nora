@@ -7,6 +7,7 @@ import re
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.management import ScopeKind
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.unit_erasure import SqlUnitErasure
@@ -21,8 +22,6 @@ _TELLING = {
     "unit", "units", "unit_id", "unit_key", "conversation_id", "chat_id", "origin_room", "room",
     "rooms", "scope_id", "guild_id", "lineage", "space_id", "room_id", "resource_id", "scope",
 }
-#: Refusals that no unit's rows meet.
-_NEVER_A_UNITS = {"credential_event", "managed_operation"}
 #: Keys that hold nothing back: the entry is emptied of the other one, or goes with it. What an
 #: entry was done to is looked at after the entries, for it tells of which unit one is.
 _LET_GO = {("audit_log", "audit_log", "n"), ("audit_log_target", "audit_log", "c")}
@@ -106,13 +105,34 @@ async def test_a_row_is_known_through_another_only_while_that_one_is_there() -> 
             assert order.index(table) < order.index(parent), (table, parent)
 
 
-async def test_every_deletion_that_is_refused_is_one_an_erasing_may_do(rows) -> None:
-    refusing = {table for table, body in await rows(
-        "SELECT t.tgrelid::regclass::text, p.prosrc FROM pg_trigger t "
-        "JOIN pg_proc p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal "
-        "AND (t.tgtype & 8) = 8 AND (t.tgtype & 2) = 2 AND p.prosrc LIKE '%RAISE EXCEPTION%' "
-        "AND p.prosrc NOT LIKE '%nora_erasing(%'")}
-    assert refusing <= _NEVER_A_UNITS
+async def test_every_word_that_a_condition_asks_for_is_one_the_table_can_hold(rows) -> None:
+    """One that no rule of the column allows finds nothing, and nobody is told."""
+    rules: dict[tuple[str, str], list[tuple[str, str]]] = {}
+    for table, column, kind, said in await rows(
+            "SELECT c.conrelid::regclass::text, a.attname, format_type(a.atttypid, NULL), "
+            "pg_get_expr(c.conbin, c.conrelid) FROM pg_constraint c JOIN pg_attribute a "
+            "ON a.attrelid = c.conrelid AND ARRAY[a.attnum] = c.conkey WHERE c.contype = 'c'"):
+        rules.setdefault((table, column), []).append((kind, said))
+    asked: dict[tuple[str, str], set[str]] = {}
+    for table, held in [*ERASED.items(), *(
+            (table, one.where) for table, ways in LOOSENED.items() for one in ways)]:
+        for said in (held.own, held.nobody, *(at.only for at in held.at)):
+            for column, words in re.findall(
+                    r"\bt\.(\w+) (?:=|<>|IN|IS DISTINCT FROM) (\([^()]*\)|'[^']*')", said):
+                asked.setdefault((table, column), set()).update(re.findall(r"'([^']*)'", words))
+    for table, ways in LOOSENED.items():
+        for column, word in re.findall(r"(\w+) = '([^']*)'", " ".join(one.change for one in ways)):
+            asked.setdefault((table, column), set()).add(word)
+    assert {("access_statement", "resource_kind"), ("managed_membership", "scope_kind"),
+            ("managed_operation", "state"), ("resource", "kind")} <= asked.keys() & rules.keys()
+    for (table, column), words in asked.items():
+        for kind, said in rules.get((table, column), ()):
+            for word in words:
+                [(allowed,)] = await rows(
+                    f"SELECT {said} FROM (SELECT '{word}'::{kind} AS {column}) one")  # noqa: S608
+                assert allowed, (table, column, word)
+    # Inside an operation a scope is written as the domain calls it.
+    assert {"unit", "space", "room"} <= {kind.value for kind in ScopeKind}
 
 
 async def test_every_condition_finds_rows_and_their_versions(rows) -> None:

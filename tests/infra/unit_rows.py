@@ -18,6 +18,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.computer import computer_unit_scope
+from nora.domain.resource_registry import room_address
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.unit_tables import ERASED, LOOSENED
@@ -30,8 +31,9 @@ _PEOPLE = {"person_id", "person", "subject_id", "sender_id", "created_by", "requ
 #: Tables whose rows outlive the unit, so that no words in them are its own.
 _SHARED = {"source_health", "model_call", "managed_operation", "config_revision"}
 SHARED_WORDS = "words-of-nobody"
-#: Tables where an erasing changes rows that stay, so that these rows keep every rule of theirs.
-CHANGED = {*LOOSENED, "audit_log", "resource", "rollup_fold_state"}
+#: Tables whose rows keep every rule of theirs: an erasing changes some that stay, or finds them by
+#: a word that a rule allows.
+RULED = {*LOOSENED, "access_statement", "audit_log", "resource", "rollup_fold_state"}
 _AT = "2026-01-02T03:04:05+00:00"
 
 
@@ -108,13 +110,16 @@ class MadeUnit:
                 "chat_platform": "signal", "timestamp": _AT[:19]}.get(kind)
 
 
-#: What the rules of a table that an erasing changes let stand in a column.
+#: What the rules of such a table let stand in a column.
 _RULED: dict[str, dict[str, Any]] = {
     "social_perception": {"origin": "poll", "outcome": "ok", "faces": None},
     "source_health": {"event": "poll"},
     "model_call": {"outcome": "ok"},
     "managed_operation": {"state": "pending"},
     "resource": {"kind": "unit", "state": "active", "waiting_since": None, "waiting_for_id": None},
+    "access_statement": {"resource_kind": "group_room", "action": "speak", "effect": "allow"},
+    # Written before every row said its unit: only its act tells.
+    "nora_act_outcome": {"unit": None, "origin_room": None},
     "audit_log": {
         "kind": "pass.answer", "status": "success", "status_code": None, "error_type": None,
         "cause": "asked", "actor": "nora", "person_id": None, "parent_id": None,
@@ -150,6 +155,8 @@ def _named(unit: MadeUnit, table: str, column: str) -> Any:
         return sha(f"settings-{unit.key}")
     if (table, column) == ("config_revision", "file"):
         return "policy.toml"
+    if (table, column) == ("access_statement", "resource_key"):
+        return room_address("signal", unit.chat).key
     if (table, column) in (("unit_place", "id"), ("place_operation", "subject")):
         return unit.id
     if (table, column) == ("audit_log", "id") or (
@@ -209,15 +216,15 @@ async def _insert(
 
 async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
     """Write the rows. Their words are made up, so the rules of single columns are put away first,
-    but for those of a table in `CHANGED`."""
+    but for those of a table in `RULED`."""
     async with engine.begin() as conn:
         await conn.execute(sa.text("CREATE SCHEMA put_away"))
         await conn.execute(sa.text(
             "CREATE TABLE put_away.rules AS SELECT conrelid::regclass::text AS of, "
             "conname AS name, pg_get_constraintdef(oid) AS said FROM pg_constraint "
             "WHERE contype = 'c' AND conrelid <> 0 AND connamespace = 'public'::regnamespace "
-            "AND conrelid::regclass::text <> ALL(CAST(:changed AS text[]))"),
-            {"changed": sorted(CHANGED)})
+            "AND conrelid::regclass::text <> ALL(CAST(:ruled AS text[]))"),
+            {"ruled": sorted(RULED)})
         for table, name, _ in await _put_away(conn):
             await conn.execute(sa.text(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"'))
         # No trigger may add rows of its own, and a row may stand before the one it points at.
@@ -235,7 +242,7 @@ async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
         for whose in units:
             await conn.execute(sa.text(
                 "INSERT INTO platform_address (platform, native_id, use, space_id) "
-                "SELECT platform, :guild, 'space', id FROM space WHERE id = :id"),
+                "SELECT 'discord', :guild, 'space', id FROM space WHERE id = :id"),
                 {"guild": whose.guild, "id": whose.id})
         for table in HISTORY_TABLES:
             for op, until in (("insert", "now()"), ("update", "NULL")):
