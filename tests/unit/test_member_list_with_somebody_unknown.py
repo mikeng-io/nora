@@ -20,7 +20,7 @@ from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, RoomFacts,
 from nora.domain.managed import AccountState, ObservedMember, Outcome, OutcomeStatus, room_scope_id
 from nora.domain.management import Actor, ActorKind, Identifier, Scope, ScopeKind
 from nora.memory.adapters.query_engine_refusals import _may_recover
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.retrieval import ReadingRoom
@@ -417,17 +417,19 @@ async def unknown(world) -> _World:
 async def _asks(world, room, *, live=None, source="claim", **stated) -> bool:
     platform, chat = room
     everybody = LiveRoom(frozenset({await world.id("anna"), await world.id("ben")}))
-    target, scope, _ = await world.reader.authority(
+    _, scope, _ = await world.reader.authority(
         ReadingRoom(platform, chat, live or everybody), frozenset(), None)
-    return _permits(stated.get("lineage", {}), target, origin=stated.get("origin"), source=source,
-                    scope=scope)
+    return scope.clearance.permits(
+        stated.get("lineage", {}), origin=stated.get("origin"), source=source)
 
 
 async def test_the_words_of_the_room_stay_there_and_no_others_come_in(unknown):
     # The live list is left as if it had missed the account: the stored one is enough to refuse.
     assert await _asks(unknown, FRIENDS, origin="signal:friends")
     assert not await _asks(unknown, FRIENDS, origin="signal:games")
-    assert not await _asks(unknown, GAMES, origin="signal:friends")
+    assert await _asks(unknown, GAMES, origin="signal:friends"), "both were there when it was said"
+    joined = LiveRoom(frozenset({await unknown.id("anna"), "somebody of no other room"}))
+    assert not await _asks(unknown, GAMES, live=joined, origin="signal:friends")
     assert await _asks(unknown, GAMES, origin="signal:games")
 
 
@@ -468,7 +470,7 @@ async def test_a_thought_about_the_unit_counts_nobody_by_that_room_and_waits(unk
     await unknown.listed("anna", scope=_scope(GAMES), collection="games")
     whole = ReadingRoom("", "", expected_unit=UNIT.id, whole_unit=True)
     _, scope, _ = await unknown.reader.authority(whole, frozenset(), None)
-    assert scope.play_audience == frozenset()
+    assert scope.clearance.players == frozenset()
     played = [LineageEntry("play", await unknown.id("ben"))]
     assert await _waits(unknown, whole, entries=played), "it was taken as refused for good"
     assert not await _waits(unknown, whole, origin="signal:friends"), "no room decides this one"
@@ -491,8 +493,8 @@ async def test_a_refused_row_waits_only_where_the_room_with_somebody_unknown_dec
 async def test_the_room_itself_can_still_be_read_and_searched(unknown):
     anna, carl = await unknown.id("anna"), "somebody-who-may-not-view"
     asked = ReadingRoom(*FRIENDS)  # as a background read asks, with nobody seen there
-    target, scope, _ = await unknown.reader.authority(asked, frozenset(), None)
-    assert _permits({}, target, origin="signal:friends", source="claim", scope=scope)
+    _, scope, _ = await unknown.reader.authority(asked, frozenset(), None)
+    assert scope.clearance.permits({}, origin="signal:friends", source="claim")
 
     async def determine(reading, _historical):
         found = await unknown.reader.authority(reading, frozenset(), None)

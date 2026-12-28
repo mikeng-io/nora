@@ -211,7 +211,7 @@ async def test_third_source_coalesces_and_cites_scoped_coplay(world):
     result = await tools["activity_query"](at=at(80).isoformat())
     assert result["status"] == "ok", result
     assert len(result["timeline"]) == 2
-    for room, visible in [("first", True), ("second", False), (DIRECT, False), ("third", False)]:
+    for room, visible in [("first", True), ("second", True), (DIRECT, True), ("third", False)]:
         unit, ids = ROOMS[room]
         reading = memory.ReadingRoom("signal", room, LiveRoom(frozenset(ids)), unit)
         async with world.graph.open_audience(

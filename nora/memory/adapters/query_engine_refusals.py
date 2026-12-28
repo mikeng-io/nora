@@ -77,9 +77,10 @@ def _rests_on_unnamed(audience: _Audience, refs: tuple[str, ...], kinds: set[str
     unnamed = [room for room in audience.target.rooms if room.unnamed]
     if audience.scope.whole_unit:
         return bool(unnamed) and PLAY in kinds
-    here = audience.target.room
+    here, clearance = audience.target.room, audience.scope.clearance
+    closed = not refs and (clearance is None or not clearance.unit)
     return (here is not None and here.unnamed) or any(
-        not (refs or audience.scope.unit_present) or any(room.is_room(ref) for ref in refs)
+        closed or any(room.is_room(ref) for ref in refs)
         for room in unnamed)
 
 
