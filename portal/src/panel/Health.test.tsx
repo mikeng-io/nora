@@ -179,15 +179,16 @@ describe("what only somebody can mend", () => {
       for (const phone of [false, true]) { await everybody({ phone }); said.push(ways(row(page, "platform.whatsapp")).length); await leave(); }
       await accounts((await open("health")).client);
       said.push(ways(row(main(), "platform.whatsapp")).length);
+      for (const phone of [false, true]) for (const list of ["overview", "connections"] as const) { await open(list, { phone }); said.push(Number(text(main())!.includes("Connect it again to have it back."))); }
       await open("connections", { item: "whatsapp" });
       said.push(main().querySelectorAll(".again button").length);
       await gone();
       return said;
     };
     await serving(["relink"]);
-    expect(await everywhere()).toEqual([1, 1, 1, 1]);
+    expect(await everywhere()).toEqual(Array(8).fill(1));
     await serving([]);
-    expect(await everywhere()).toEqual([0, 0, 0, 0]);
+    expect(await everywhere()).toEqual(Array(8).fill(0));
   });
   test("is offered to nobody who could not do it", async () => {
     const client = await everybody({ keys: false }), asked = client.getQueryCache().getAll().filter((x) => x.queryKey.includes("connections") && x.state.status !== "pending");

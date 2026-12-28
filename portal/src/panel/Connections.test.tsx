@@ -620,6 +620,22 @@ test("a code is not shown any more once it was stopped or Nora does not answer",
   expect([linkSays(), state.relink!.looks, !!button(box, "Connect again")]).toEqual([undefined, looks, true]);
 }, 12_000);
 
+test("a code stays to its end though she is let in meanwhile, and how WhatsApp stands is asked again after it", async () => {
+  let linked = false;
+  const asked: string[] = [], items = () => SERVED.map((x) => (x.id === "whatsapp" && linked ? { ...x, state: "connected" as const, offers: [] } : x));
+  const { client } = await one("whatsapp", { real: (url) => serves(asked, items())(url), until: ".again" }), { sampleState } = await import("../api/sample/state");
+  Object.assign(sampleState, { signedInAgain: true, relink: { id: "", key: "", looks: 0, ends: "linked" } });
+  await press(button(box, "Connect again"));
+  await sees(() => expect(box.querySelector(".again .qr")).not.toBeNull());
+  linked = true;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "panel", "connections"] }); });
+  await sees(() => expect(main().querySelector(".cp-top .st")!.textContent).toBe("Works"));
+  expect([!!box.querySelector(".again .qr"), !!button(box, "Stop")]).toEqual([true, true]);
+  const before = asked.length;
+  sampleState.relink!.looks = 12;
+  await sees(() => expect([box.querySelector(".again"), asked.length > before]).toEqual([null, true]));
+}, 12_000);
+
 test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
   await one("whatsapp", { real, until: ".again" });
   const { sampleState } = await import("../api/sample/state");
