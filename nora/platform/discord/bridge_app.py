@@ -281,6 +281,7 @@ class DiscordBridge:
         key_version: int = 1,
         custody_dir: Path | None = None,
         projection: Callable[[], Mapping[str, Any]] = unread_list,
+        first_account: Callable[[], Mapping[str, Any]] = dict,
         manager: MusicPlayerManager | None = None,
         hub: VoiceControllerHub | None = None,
         voice_guild_ids: frozenset[str] = frozenset(),
@@ -306,7 +307,7 @@ class DiscordBridge:
         self._custody_dir = custody_dir
         self.custody = Custody(custody_dir, source=f"{PLATFORM}-bridge",
                                max_bytes=MAX_ATTACHMENT_BYTES)
-        self._projection = projection
+        self._projection, self._first_account = projection, first_account
         self._unknown_access = UnknownAccessDrops(PLATFORM, metrics)
         self._manager = manager
         self._hub = hub
@@ -793,7 +794,7 @@ class DiscordBridge:
         if not proj.get("enabled"):
             return
         if msg.conversation_id not in set(proj.get("rooms") or ()) and not admits_command(
-                proj, msg, now_ms=int(time.time() * 1000)):
+                proj, self._first_account, msg):
             return
         # No sink: drop the admitted event rather than write outside the durable collaborator.
         if self._capture_sink is None:

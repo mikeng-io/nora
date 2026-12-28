@@ -629,6 +629,8 @@ test('a stranger is taken for the one command of a first account, and only while
   try {
     const publish = (more) => writeFileSync(path.join(dir, 'whatsapp.json'), JSON.stringify({
       revision: 1, enabled: true, rooms: [], dm_allowed_senders: [], ...more }));
+    const waits = (told) => writeFileSync(path.join(dir, 'whatsapp.first-account.json'),
+      typeof told === 'string' ? told : JSON.stringify(told));
     const said = (body, over = {}) => ({ type: 'message', id: `m-${body}-${over.id ?? ''}`,
       chat_jid: '15550100001@s.whatsapp.net', is_group: false, from_me: false,
       sender_jid: '15550100001@s.whatsapp.net', sender_phone: '+15550100001', sender_lid: '900100',
@@ -644,16 +646,18 @@ test('a stranger is taken for the one command of a first account, and only while
     };
     publish({});
     assert.equal(await taken(said('!!!link')), 0);
-    publish({ first_account: { link_until_ms: Date.now() - 1, unlink_senders: ['+15550100009'] } });
+    waits({ link_until_ms: Date.now() - 1, unlink_senders: ['+15550100009'] });
     assert.equal(await taken(said('!!!link'), said('!!!unlink')), 0);
-    publish({ first_account: { link_until_ms: Date.now() + 60000, unlink_senders: ['+15550100001'] } });
+    waits('{"link_until_ms":');
+    assert.equal(await taken(said('!!!link')), 0);
+    waits({ link_until_ms: Date.now() + 60000, unlink_senders: ['+15550100001'] });
     assert.equal(await taken(said('hello'), said('!!!link please'), said('!!!link', { edit_of: 'x' }),
       said('!!!link', { chat_jid: '1@g.us', is_group: true })), 0);
     assert.equal(journal.recover().length, 0);
     assert.equal(await taken(said(' !!!Link '), said('!!!unlink')), 2);
     assert.equal(stream[0].conversation_type, 'dm');
     assert.equal(stream[0].message.raw.sender_lid, '900100');
-    publish({ enabled: false, first_account: { link_until_ms: Date.now() + 60000, unlink_senders: [] } });
+    publish({ enabled: false });
     assert.equal(await taken(said('!!!link', { id: 'again' })), 2);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

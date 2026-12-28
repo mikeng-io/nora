@@ -131,7 +131,7 @@ class _Delivery:
         self.answers: list[bool | str] = []
         self.asked = 0
 
-    async def reaches(self, account: Any) -> bool:
+    async def reaches(self, account: Any, _conversation: str | None = None) -> bool:
         return account.platform == "signal"
 
     async def deliver(self, _account: Any, _text: str) -> bool:

@@ -171,12 +171,13 @@ class AwaitAccountOperation(_OwnChoice):
 
 class ClaimAccountOperation(_OwnChoice):
     """Typed request body for `claim_account`: the code Nora gave in the private chat. Without
-    `confirmed` it changes nothing and is rejected as `account_unconfirmed` with the `account`
-    it came from; `confirmed` says that the person knows that account as their own."""
+    `confirmed` it is rejected as `account_unconfirmed` with the `account` it came from. An
+    `account_unproven` may be one that Nora knows by its other address, until a list tells both."""
 
     kind: Literal["claim_account"]
     code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
-    confirmed: bool = False
+    confirmed: Annotated[bool, Field(
+        description="The person knows the `account` they were shown as their own.")] = False
 
 
 class _SeenLink(BaseModel):
@@ -261,12 +262,11 @@ class SubjectProofItem(BaseModel):
 
 
 class ReachedAtItem(BaseModel):
-    """One platform on which Nora can be written to in private: her account there where it is
-    known, and an address that opens the chat where the platform has one."""
+    """One platform on which Nora can be written to in private, and her account there where it
+    is known."""
 
     platform: str
     account: str | None = None
-    url: str | None = None
 
 
 class ClaimedAccountItem(BaseModel):

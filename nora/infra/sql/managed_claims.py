@@ -66,6 +66,15 @@ class SqlFirstAccounts:
                     MANAGED_IDENTIFIER, held.account_id == account.account_id))
                 .where(account.account_id.in_(named)).order_by(account.account_id))).all())
 
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        one, held = MANAGED_ACCOUNT.c, MANAGED_IDENTIFIER.c
+        async with self._reads.connect() as conn:
+            return bool(await conn.scalar(sa.select(sa.exists().where(
+                one.platform == account.platform, one.account_id != account.account_id,
+                ~sa.exists().where(
+                    held.account_id == one.account_id,
+                    held.kind.in_(sorted({i.kind for i in account.identifiers})))))))
+
     async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
         said = MANAGED_OPERATION.c
         # ponytail: walks the journal, once for each right code that is typed; index it if it shows.

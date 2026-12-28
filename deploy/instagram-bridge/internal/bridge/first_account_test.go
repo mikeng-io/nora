@@ -1,7 +1,9 @@
 package bridge
 
 import (
-	"encoding/json"
+	"context"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -9,10 +11,24 @@ import (
 // while it is asked for; a claimed account for the one that undoes it.
 func TestAdmitsCommand(t *testing.T) {
 	const now = int64(1_700_000_000_000)
-	var open Projection
-	if err := json.Unmarshal([]byte(`{"enabled":true,"first_account":{"link_until_ms":1700000060000,"unlink_senders":["claimed"]}}`), &open); err != nil {
-		t.Fatal(err)
+	source := func(list, beside string) *ProjectionSource {
+		dir := t.TempDir()
+		for name, said := range map[string]string{
+			"instagram.json": list, "instagram.first-account.json": beside,
+		} {
+			if said == "" {
+				continue
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(said), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		read := NewProjectionSource(dir, "instagram")
+		read.Poll(context.Background())
+		return read
 	}
+	const waits = `{"link_until_ms":1700000060000,"unlink_senders":["claimed"]}`
+	open := source(`{"enabled":true}`, waits)
 	said := func(sender, body string, more map[string]any) *Envelope {
 		message := map[string]any{
 			"body": body, "media": refsList(nil), "quote": quoteOf(nil), "edit_of": nil,
@@ -44,12 +60,13 @@ func TestAdmitsCommand(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
 	}
-	shut := Projection{Enabled: true}
-	off := open
-	off.Enabled = false
-	for _, p := range []*Projection{nil, &shut, &off} {
-		if p.AdmitsCommand(said("s", "!!!link", nil), now) {
-			t.Error("taken while nobody waits or the list is off")
+	for name, shut := range map[string]*ProjectionSource{
+		"no source": nil, "no list": source("", waits), "nobody waits": source(`{"enabled":true}`, ""),
+		"the list is off": source(`{"enabled":false}`, waits),
+		"cannot be read":  source(`{"enabled":true}`, `{"link_until_ms":`),
+	} {
+		if shut.AdmitsCommand(said("s", "!!!link", nil), now) {
+			t.Errorf("%s: a stranger was taken", name)
 		}
 	}
 }

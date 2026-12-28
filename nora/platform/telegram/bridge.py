@@ -310,7 +310,7 @@ class TelegramBridge:
         proj = await self._admission()
         if not admitted(proj, conversation_id=msg.conversation_id, sender_id=msg.sender_id,
                         conversation_type=msg.conversation_type) and not admits_command(
-                            proj, msg, now_ms=int(time.time() * 1000)):
+                            proj, self._admission_list.first_account, msg):
             self._count("denied", "admission")
             return
         with bt.producer_span(PLATFORM, kind="message") as carrier:

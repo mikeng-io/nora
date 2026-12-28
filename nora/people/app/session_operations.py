@@ -58,6 +58,7 @@ ManagementRejection = Literal[
     "subject_without_second_factor", "last_administrator", "own_last_management_action",
     "subject_proofs_unconfirmed",
     "not_waiting", "account_taken", "account_restricted", "account_unconfirmed", "account_held",
+    "account_unproven",
 ]
 REASONS: Mapping[str, ManagementRejection] = MappingProxyType(
     {reason: reason for reason in get_args(ManagementRejection)})
@@ -68,12 +69,10 @@ _STANDING: dict[str, LinkStanding] = {"waiting": "waiting", "linked": "linked"}
 
 @dataclass(frozen=True)
 class ReachedAt:
-    """One account Nora is written to at in private, None where only its platform is known, and
-    an address that opens the chat where the platform has one."""
+    """One account Nora is written to at in private, None where only its platform is known."""
 
     platform: str
     account: str | None = None
-    url: str | None = None
 
 
 @dataclass(frozen=True)

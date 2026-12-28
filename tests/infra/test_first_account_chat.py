@@ -286,8 +286,9 @@ class _Delivery:
     def __init__(self) -> None:
         self.told: list[tuple[str, str]] = []
 
-    async def reaches(self, account: Any) -> bool:
-        return account.platform == "whatsapp"
+    async def reaches(self, account: Any, conversation_id: str | None = None) -> bool:
+        return account.platform == (
+            "whatsapp" if conversation_id is None else "telegram") and account.person_id != "gus"
 
     async def deliver(self, holder: Any, said: str) -> bool:
         self.told.append((holder.person_id, said))
@@ -331,6 +332,42 @@ async def test_everybody_else_who_manages_is_told_once_and_nobody_other(world):
                for _, text in others)
 
 
+async def test_a_manager_is_told_on_telegram_and_the_log_says_who_can_be_told_nowhere(
+        world, caplog):
+    for person, *accounts in (
+            ("ben", Identifier("telegram", "user_id", "2002")),
+            ("cleo", Identifier("discord", "user_id", "3003")),
+            ("dan", Identifier("telegram", "user_id", "2004"),
+             Identifier("whatsapp", "phone", "+15550100011"))):
+        for account in accounts:
+            await world.account(person, account)
+        await world.manage(person)
+    await world.newcomer("fay")
+    await _claimed(world)
+    delivery = _Delivery()
+    sender = world.sender(delivery)
+    await sender.send_owed()
+    await sender.send_owed()
+    told = [who for who, text in delivery.told if "added a first chat" in text]
+    assert sorted(told) == ["2002", "dan"]
+    said = [one.getMessage() for one in caplog.records if "no chat where" in one.getMessage()]
+    assert len(said) == 2, "cleo and fay, once each"
+    assert not any(name in line for line in said for name in ("cleo", "fay", "3003"))
+
+
+async def test_the_real_sender_reaches_a_manager_on_telegram_in_their_own_chat(world, caplog):
+    await world.account("ben", Identifier("telegram", "user_id", "2002"))
+    await world.manage("ben")
+    await _claimed(world)
+    telegram = _Chat()
+    telegram.platform, telegram.health = "telegram", _well
+    world.notices._adapters = {"signal": world.signal, "telegram": telegram}
+    await world.sender().send_owed()
+    [(target, text)] = telegram.sent
+    assert (target.conversation_id, target.conversation_type) == ("2002", "dm")
+    assert "Ada added a first chat" in text
+
+
 async def test_a_claim_undone_before_it_was_told_is_not_told_as_done(world):
     await _claimed(world)
     await world.arrives(_said("!!!unlink", 1_700_000_000_900))
@@ -361,7 +398,7 @@ async def test_the_real_sender_writes_in_the_chat_whatever_the_account_may_do(wo
 
 
 async def _well() -> AdapterHealth:
-    return AdapterHealth(connected=True)
+    return AdapterHealth("telegram", connected=True)
 
 
 def _raw(**fields: Any) -> NormalizedMessage:

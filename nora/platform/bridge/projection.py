@@ -23,7 +23,7 @@ from nora.config_reload import ReloadFiles
 from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
+from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason, first_account_file
 from nora.platform.bridge.calls import (
     BridgeCalls,
     BridgeEndpoint,
@@ -74,15 +74,6 @@ _CONTRACT_KEYS = frozenset({
     "receipt_emoji", "room_receipt_senders", "music_channels",
 })
 
-#: Beside those, only while somebody waits for a first account or has claimed one.
-FIRST_ACCOUNT = "first_account"
-
-
-def _is_a_list(projection: Any) -> bool:
-    return (isinstance(projection, dict)
-            and set(projection) - {FIRST_ACCOUNT} == _CONTRACT_KEYS)
-
-
 #: Contract bound: revision must survive JSON round-trips in JS exactly.
 _MAX_JS_SAFE_INT = (1 << 53) - 1
 
@@ -124,7 +115,7 @@ def projected_room_unit(target: Path, projection: dict[str, Any], room: str) -> 
         units = json.loads(_unit_artifact(target).read_bytes())
     except (OSError, ValueError):
         raise BridgePlacementError("bridge room units unavailable") from None
-    if (not _is_a_list(projection)
+    if (not isinstance(projection, dict) or set(projection) != _CONTRACT_KEYS
             or projection["enabled"] is not True
             or not isinstance(projection["rooms"], list) or not isinstance(units, dict)
             or any(r not in projection["rooms"] or not isinstance(u, str) or not u
@@ -199,17 +190,7 @@ def _semantic(
         "room_receipt_senders": room_receipt_senders,
         # Outbound destinations only: they confer no inbound grant.
         "music_channels": dict(policy.music_channels(platform)) if platform == "discord" else {},
-        **_first_account(senders),
     }
-
-
-def _first_account(senders: AdmittedSenders) -> dict[str, Any]:
-    if senders.link_until is None and not senders.unlink:
-        return {}
-    return {FIRST_ACCOUNT: {
-        "link_until_ms": (0 if senders.link_until is None
-                          else int(senders.link_until.timestamp() * 1000)),
-        "unlink_senders": list(senders.unlink)}}
 
 
 def _withheld(account_key: str, reason: UnknownReason) -> dict[str, Any]:
@@ -291,7 +272,7 @@ class _LastGood:
         except (OSError, ValueError):
             return None
         revision, age = self._confirmed()
-        good = (_is_a_list(held)
+        good = (isinstance(held, dict) and set(held) == _CONTRACT_KEYS
                 and held["account_key"] == account_key and held["revision"] == revision
                 and abs(age) < KEEP_LAST_GOOD_SECONDS)
         return held if good else None
@@ -324,6 +305,7 @@ class ProjectionPublisher:
         self.metrics = metrics if metrics is not None else Metrics()
         self._bridge_url, self._credential = bridge_url, credential
         self._grants = ManagedGrants(platform, read_senders)
+        self._waits: AdmittedSenders | None = None
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
         self._directory = BridgeChannelDirectory()
@@ -550,7 +532,7 @@ class ProjectionPublisher:
         else:
             await self._refresh_directory()
             await self._refresh_self()
-        senders = await self._senders()
+        senders = self._waits = await self._senders()
         if senders is None:
             return _withheld(self.account_key, "grants_unreadable")
         return _semantic(
@@ -561,6 +543,27 @@ class ProjectionPublisher:
     async def tick(self) -> None:
         """One poll-and-publish cycle; every failure keeps the loop alive and
         fails closed through the withheld artifact or the last-good file."""
+        self._waits = None
+        await self._tick()
+        try:
+            self._publish_first_account(self._waits)
+        except OSError:
+            log.exception("who waits for a first account could not be written")
+
+    def _publish_first_account(self, senders: AdmittedSenders | None) -> None:
+        """Beside the list: an older bridge refuses a list that has a key it does not know."""
+        path = first_account_file(self.target)
+        if senders is None or (senders.link_until is None and not senders.unlink):
+            path.unlink(missing_ok=True)
+            return
+        said = _canonical({
+            "link_until_ms": (0 if senders.link_until is None
+                              else int(senders.link_until.timestamp() * 1000)),
+            "unlink_senders": list(senders.unlink)}) + b"\n"
+        if not path.exists() or path.read_bytes() != said:
+            _write_atomic(path, said)
+
+    async def _tick(self) -> None:
         if loaded := self._ensure_sources():
             self._settings_are("loaded")
             self._reloads.poll()  # swaps only validated candidates; last-good survives refusal

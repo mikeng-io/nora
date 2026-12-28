@@ -118,6 +118,9 @@ class FileBindingStore(BindingStore):
     ) -> tuple[ManagedAccount, ...]:
         return ()
 
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        return False
+
     async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
         return ()
 

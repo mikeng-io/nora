@@ -206,6 +206,9 @@ class FirstAccounts:
             if await self._checks.talked(chat, await self._ids(account.person_id),
                                          await self._ids(person_id)):
                 return ClaimResult(denied("account-taken"), shown)
+            # Unknown is not nobody's, and as two identities it would stop a room's member list.
+            if await self._bindings.known_otherwise(account):
+                return ClaimResult(denied("account-unproven"), shown)
             if not confirmed:
                 return ClaimResult(denied("account-unconfirmed"), shown)
             brought = await self._bindings.claim_account(

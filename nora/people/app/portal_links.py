@@ -166,6 +166,7 @@ _REFUSALS: dict[str, ManagementRejection] = {
     "codes-not-set-up": "linking_not_set_up", "account-brought-in": "account_brought_in",
     "not-waiting": "not_waiting", "account-taken": "account_taken", "account-held": "account_held",
     "account-restricted": "account_restricted", "account-unconfirmed": "account_unconfirmed",
+    "account-unproven": "account_unproven",
     "not-allowed": "not_allowed",
 }
 

@@ -9,6 +9,7 @@ from types import MappingProxyType
 
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
+    AccountState,
     IdentifierConflictError,
     ObservedMember,
     OperationConflictError,
@@ -99,6 +100,11 @@ class RosterProvisioning:
             recorded = await self.bindings.record_operation(record)
             if recorded.status is not OutcomeStatus.COMPLETE:
                 return recorded
+        # An unlinked account is nobody's and stays so: it is no member, and stops no other.
+        known = await self.bindings.accounts_naming(frozenset().union(*ordered))
+        ordered = [group for group in ordered if not (
+            named := [one for one in known if group & one.identifiers])
+            or any(one.state is AccountState.BOUND for one in named)]
         for group in ordered:
             outcome = await self._account(key, actor, group)
             if outcome.status is not OutcomeStatus.COMPLETE:

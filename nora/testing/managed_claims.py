@@ -37,6 +37,13 @@ class FakeFirstAccounts:
         return tuple(self.accounts[one] for one in sorted(
             {self.owners[i] for i in identifiers if i in self.owners}))
 
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        self._up()
+        kinds = {i.kind for i in account.identifiers}
+        return any(one.platform == account.platform and one.account_id != account.account_id
+                   and not kinds & {i.kind for i in one.identifiers}
+                   for one in self.accounts.values())
+
     async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
         self._up()
         return tuple(r for r in self.operations.values() if {

@@ -3903,7 +3903,8 @@
          "account_taken",
          "account_restricted",
          "account_unconfirmed",
-         "account_held"
+         "account_held",
+         "account_unproven"
         ],
         "type": "string"
        },
@@ -8806,7 +8807,7 @@
     "type": "object"
    },
    "ReachedAtItem": {
-    "description": "One platform on which Nora can be written to in private: her account there where it is\nknown, and an address that opens the chat where the platform has one.",
+    "description": "One platform on which Nora can be written to in private, and her account there where it\nis known.",
     "properties": {
      "account": {
       "anyOf": [
@@ -8823,18 +8824,6 @@
      "platform": {
       "title": "Platform",
       "type": "string"
-     },
-     "url": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Url"
      }
     },
     "required": [
@@ -15687,7 +15676,7 @@
    },
    "management_operations.claim_account": {
     "additionalProperties": false,
-    "description": "Typed request body for `claim_account`: the code Nora gave in the private chat. Without\n`confirmed` it changes nothing and is rejected as `account_unconfirmed` with the `account`\nit came from; `confirmed` says that the person knows that account as their own.",
+    "description": "Typed request body for `claim_account`: the code Nora gave in the private chat. Without\n`confirmed` it is rejected as `account_unconfirmed` with the `account` it came from. An\n`account_unproven` may be one that Nora knows by its other address, until a list tells both.",
     "properties": {
      "code": {
       "maxLength": 64,
@@ -15697,6 +15686,7 @@
      },
      "confirmed": {
       "default": false,
+      "description": "The person knows the `account` they were shown as their own.",
       "title": "Confirmed",
       "type": "boolean"
      },

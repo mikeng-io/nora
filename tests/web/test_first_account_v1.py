@@ -4,12 +4,16 @@ chat is answered have theirs beside those."""
 
 from __future__ import annotations
 
+import itertools
+import time
 from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
 import pytest
 
+from nora.app.public_door import _reached_at
+from nora.config import load
 from nora.domain.access_contract import (
     Action,
     Effect,
@@ -22,7 +26,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.first_account import PrivateChat
 from nora.domain.identity import Identifier
-from nora.domain.managed import ManagedPerson, OutcomeStatus, PersonLifecycle
+from nora.domain.managed import ManagedPerson, ObservedMember, OutcomeStatus, PersonLifecycle
 from nora.domain.management import (
     AccountObservation,
     Actor,
@@ -33,6 +37,7 @@ from nora.domain.management import (
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.people.app.roster_provisioning import RosterProvisioning
 from tests.web.link_door_helpers import ACCOUNTS, OPERATIONS, UNIT, LinkWorld
 
 NEW = Identifier("signal", "uuid", "c0000001-0000-4000-8000-000000000001")
@@ -111,8 +116,8 @@ async def test_the_whole_way_from_a_passkey_to_an_account_and_back(world):
     waits = await world.do(ada, "await_account")
     assert (waits["outcome"], waits["reason"]) == ("complete", None)
     assert waits["until"] and waits["reach"] == [
-        {"platform": "signal", "account": "+15550199999", "url": None},
-        {"platform": "telegram", "account": None, "url": None}]
+        {"platform": "signal", "account": "+15550199999"},
+        {"platform": "telegram", "account": None}]
 
     [offer] = await world.holder.first.offers(CHAT)
     assert offer.whose == "Ada"
@@ -406,6 +411,61 @@ async def test_two_accounts_in_one_chat_are_not_one_to_claim(world):
     assert (await world.claim(ada, await world.code()))["reason"] == "account_taken"
 
 
+#: Each list is read later than the one before.
+_READ = itertools.count(int(time.time() * 1000))
+
+
+async def _listed(world: FirstWorld, *members: set[Identifier]) -> OutcomeStatus:
+    """A room's whole member list, read anew."""
+    of = world.services
+    return (await RosterProvisioning(
+        of.bindings, of.registry, of.topology, of.registration, of.authority).apply(
+            operation_id=str(uuid4()), actor=Actor(
+                ActorKind.SERVICE, service_id="synthetic", sources=frozenset({"signal"})),
+            scope=UNIT, collection="a-group",
+            members=[ObservedMember(frozenset(member), "person") for member in members],
+            complete_roster=True, observed_ms=next(_READ))).status
+
+
+OTHER = Identifier("signal", "uuid", "c0000001-0000-4000-8000-000000000009")
+
+
+@pytest.mark.parametrize("known, proved", [(PHONE, NEW), (NEW, PHONE)], ids=["phone", "uuid"])
+async def test_a_chat_that_shows_one_address_waits_until_a_list_tells_whose_the_other_is(
+        world, known, proved):
+    """Claimed at once, one account would be two identities, and stop the room's member list."""
+    assert await _listed(world, {known}, {OTHER}) is OutcomeStatus.COMPLETE
+    older = await world.holder_of(known)
+    chat = PrivateChat("signal", PHONE.value, frozenset({proved}))
+    ada = await world.newcomer("ada")
+    await world.do(ada, "await_account")
+    code = await world.code(chat)
+    for confirmed in (False, True):
+        assert (await world.claim(ada, code, confirmed=confirmed))["reason"] == "account_unproven"
+    assert (await world.holder_of(proved), await world.holder_of(known)) == (None, older)
+
+    assert await _listed(world, {known, proved}, {OTHER}) is OutcomeStatus.COMPLETE
+    assert await world.holder_of(proved) == older
+    assert (await world.claim(ada, code))["outcome"] == "complete"
+    assert await world.holder_of(known) == await world.holder_of(proved) == "ada"
+    assert await _listed(world, {known, proved}, {OTHER}) is OutcomeStatus.COMPLETE
+
+
+@pytest.mark.parametrize("told", [{NEW}, {NEW, PHONE}], ids=["as it was", "with its number"])
+async def test_a_claim_that_was_undone_stops_no_member_list(world, told):
+    assert await _listed(world, {NEW}, {OTHER}) is OutcomeStatus.COMPLETE
+    ada = await world.newcomer("ada")
+    await world.do(ada, "await_account")
+    chat = PrivateChat("signal", PHONE.value, frozenset({NEW}))
+    assert (await world.claim(ada, await world.code(chat)))["outcome"] == "complete"
+    assert (await world.holder.undo_claim(chat, asked_by="m1")).status is OutcomeStatus.COMPLETE
+
+    late = Identifier("signal", "uuid", "c0000001-0000-4000-8000-000000000010")
+    assert await _listed(world, told, {OTHER}, {late}) is OutcomeStatus.COMPLETE
+    assert await world.holder_of(late), "the rest of the list was not read"
+    assert await world.holder_of(NEW) is None, "a list gave an unlinked account to somebody"
+
+
 async def test_a_claim_by_the_wrong_person_is_undone_in_the_chat_and_claimed_anew(world):
     """Somebody who was talked out of their code is not shut out for good."""
     mallory, ada = await world.newcomer("mallory"), await world.newcomer("ada")
@@ -440,3 +500,18 @@ async def test_a_wait_that_is_over_is_closed_and_a_running_one_is_not(world):
     await world.holder.first.end_lapsed()
     [left] = await world.bindings.incomplete_operations()
     assert left.snapshot["person_id"] == "ben"
+
+
+def test_the_page_offers_the_platforms_where_a_private_message_reaches_her(example_config_path):
+    cfg = load(example_config_path, require_secrets=False)
+    named = cfg.platforms.signal.model_copy(update={"enabled": True, "account": "+15550199999"})
+    others = {name: one.model_copy(update={"enabled": name == "telegram"})
+              for name, one in cfg.platforms if name != "signal"}
+
+    def offered(mode: str) -> list[tuple[str, str]]:
+        platforms = cfg.platforms.model_copy(update={
+            **others, "signal": named.model_copy(update={"mode": mode})})
+        return _reached_at(cfg.model_copy(update={"platforms": platforms}))
+
+    assert offered("bridge") == [("signal", "+15550199999"), ("telegram", "")]
+    assert offered("direct") == [("telegram", "")], "it drops every private message there"

@@ -410,7 +410,7 @@ class Bridge:
                              else "group")
         if not _admitted(proj, conversation_id, sender_id,
                          conversation_type) and not (msg is not None and admits_command(
-                             proj, msg, now_ms=int(time.time() * 1000))):
+                             proj, self._admission.first_account, msg)):
             return  # denied room: no body, no attachment bytes, no capture
         # A message and its first observation ride ONE envelope/obligation;
         # any further observations are observation-only envelopes on their

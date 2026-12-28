@@ -148,6 +148,22 @@ async def test_accounts_are_named_by_any_identifier_also_once_they_were_unlinked
     assert await store.accounts_naming(()) == ()
 
 
+async def test_another_account_may_be_the_same_where_it_is_known_by_other_kinds_alone(
+        store: BindingStore) -> None:
+    by_uuid, by_phone = _account("owner", UUID_ID), _account("owner", PHONE)
+    assert not await store.known_otherwise(by_uuid)
+    held = await _held(store, "third", OTHER)
+    assert not await store.known_otherwise(by_uuid), "another uuid is another account"
+    assert await store.known_otherwise(by_phone)
+    assert not await store.known_otherwise(_account("owner", UUID_ID, PHONE))
+    assert not await store.known_otherwise(held), "an account stood in its own way"
+    elsewhere = ManagedAccount(str(uuid4()), "owner", "whatsapp", frozenset(
+        {Identifier("whatsapp", "phone", PHONE.value)}), AccountState.BOUND)
+    assert not await store.known_otherwise(elsewhere)
+    await store.revoke_binding(account=OTHER)
+    assert await store.known_otherwise(by_phone), "an unlinked account keeps its addresses"
+
+
 async def test_an_unlinked_account_is_bound_again_by_a_claim(store: BindingStore) -> None:
     await _held(store, "stranger", UUID_ID)
     await store.revoke_binding(account=UUID_ID)

@@ -98,7 +98,12 @@ account. Its first is **claimed**, not linked, because there is no second holder
 - **All of it is checked again when it is confirmed**, and a few wrong codes end the wait.
 - **She answers strangers only while somebody waits**, for some minutes. The code is as short-lived and used once as
   any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
-- It is recorded as the person's act. The other holders of a management action are told.
+- **Where a chat shows one of an account's two addresses**, a number or the platform's own id, and Nora knows an account
+  there by the other kind alone, nobody can say whether they are the same. The claim is refused until a member list tells
+  both: one account is never two identities.
+- It is recorded as the person's act. The other holders of a management action are told in private, on Signal,
+  WhatsApp or Telegram, or where they claimed their own first account. Whoever has only Discord, Instagram or a
+  passkey is told nowhere, and the log says that somebody was not.
 
 ## In the portal
 

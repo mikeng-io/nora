@@ -332,7 +332,9 @@ async def test_a_denied_room_or_sender_leaves_nothing_and_is_still_confirmed(wor
 
 async def test_a_stranger_is_read_for_the_one_command_of_a_first_account_while_somebody_waits(
         world):
-    world.project(first_account={"link_until_ms": 4_000_000_000_000, "unlink_senders": []})
+    world.project()
+    (world.tmp / "proj" / "telegram.first-account.json").write_text(
+        json.dumps({"link_until_ms": 4_000_000_000_000, "unlink_senders": []}))
     for said in ("hello", "!!!link me", "!!!unlink", "!!!link"):
         last = world.fake.push(message=_message(STRANGER, said, STRANGER_USER))
     bridge = world.bridge()

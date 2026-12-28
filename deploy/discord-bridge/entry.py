@@ -202,7 +202,7 @@ async def main() -> None:
         journal=JOURNAL,
         correlation_key=CORRELATION_KEY, key_version=KEY_VERSION,
         custody_dir=CUSTODY_DIR,
-        projection=admission.read,
+        projection=admission.read, first_account=admission.first_account,
         manager=manager, hub=hub, voice_guild_ids=voice_guild_ids,
         command_acts=command_acts,
     )

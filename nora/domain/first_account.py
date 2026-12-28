@@ -35,6 +35,11 @@ class FirstAccountStore(Protocol):
         """Every account that holds one of these identifiers, bound or not."""
         ...
 
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        """Whether another account on its platform, bound or not, has no identifier of a kind that
+        `account` has. It may be the very same one, known by its other address."""
+        ...
+
     async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
         """The journal's records of how this identity was registered and of each sign-in to it."""
         ...

@@ -61,9 +61,11 @@ class DirectNotices:
         self._metrics = metrics
         self._slots = slots
 
-    async def reaches(self, account: ManagedAccount) -> bool:
+    async def reaches(self, account: ManagedAccount, conversation_id: str | None = None) -> bool:
         adapter = self._adapters.get(account.platform)
-        if adapter is None or direct_account_target(account.bound_account()) is None:
+        if adapter is None or (
+                direct_account_target(account.bound_account()) is None if conversation_id is None
+                else not hasattr(adapter, "answering")):
             return False
         try:
             return bool((await adapter.health()).connected)
@@ -141,8 +143,12 @@ class DirectNotices:
             if await handle.deliverer.deliver(text, source=audience, record_text=hidden):
                 return True
             # A send that timed out is a plain failure here, and may still have arrived.
-            return (handle.deliverer.last_outcome in ("send_failed", "send_uncertain")
+            over = (handle.deliverer.last_outcome in ("send_failed", "send_uncertain")
                     and not adapter.took_nothing)
+            if over:
+                log.warning("%s refused a private notice or lost its answer; it is not sent again",
+                            target.platform)
+            return over
         except Exception as error:  # noqa: BLE001 — an error may quote the account
             log.error("link notice send failed: %s", type(error).__name__)
             return False

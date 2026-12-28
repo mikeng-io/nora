@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
@@ -138,16 +139,20 @@ def admitted(proj: Mapping[str, Any], *, conversation_id: str,
             and sender_id in set(proj.get("dm_allowed_senders") or ()))
 
 
-def admits_command(proj: Mapping[str, Any], message: NormalizedMessage, *, now_ms: int) -> bool:
+def admits_command(
+    proj: Mapping[str, Any], first_account: Callable[[], Mapping[str, Any]],
+    message: NormalizedMessage,
+) -> bool:
     """Whether this is one of the two private messages of a first account, from somebody who may
-    send it now. It opens nothing else: no other message of theirs, no receipt and no bytes."""
-    opened = proj.get("first_account")
-    if not proj.get("enabled") or not isinstance(opened, dict):
+    send it now. It opens nothing else: no other message of theirs, no receipt and no bytes.
+    `first_account` reads what the publisher wrote beside the list, for such a message alone."""
+    command = link_command(message) if proj.get("enabled") else None
+    if command is None:
         return False
-    command = link_command(message)
+    opened = first_account()
     if command == "unlink":
         return message.sender_id in set(opened.get("unlink_senders") or ())
-    return command == "link" and now_ms < int(opened.get("link_until_ms") or 0)
+    return int(time.time() * 1000) < int(opened.get("link_until_ms") or 0)
 
 
 def receipt_intent_ids(journal: Journal) -> frozenset[str]:

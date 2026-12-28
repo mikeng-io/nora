@@ -43,8 +43,9 @@ _PLATFORM_NAMES = {"signal": "Signal", "whatsapp": "WhatsApp", "discord": "Disco
 class LinkNoticeDelivery(Protocol):
     """Private delivery of a fixed notice to one exact account."""
 
-    async def reaches(self, account: ManagedAccount) -> bool:
-        """Whether this process holds the platform of `account` and it answers now."""
+    async def reaches(self, account: ManagedAccount, conversation_id: str | None = None) -> bool:
+        """Whether this process holds the platform of `account`, it answers now, and the account
+        can be written to there: at its own address, or in the private chat named."""
         ...
 
     async def deliver(self, account: ManagedAccount, text: str) -> bool:
@@ -106,6 +107,8 @@ class LinkNotices:
         self._failing = False
         #: The notices the platform refused here: when each is tried again, and the wait after.
         self._waiting: dict[str, tuple[datetime, timedelta]] = {}
+        #: What was logged as told to nobody, once for each notice.
+        self._untold: set[str] = set()
 
     async def send_forever(
         self, *, interval_seconds: float,
@@ -153,7 +156,7 @@ class LinkNotices:
             account = await self._bindings.account_record(said["account_id"])
             if (account is not None and account.state is AccountState.BOUND
                     and account.person_id == said["person_id"] and await self._is_owed(key, now)):
-                await self._tell(account, CLAIMED_TEXT, key, now, rooms)
+                await self._tell(account, CLAIMED_TEXT, key, now, said["conversation"])
             if self._managers is None:
                 continue
             who, shown = await self._bindings.person(said["person_id"]), first.shown(claim)
@@ -167,20 +170,26 @@ class LinkNotices:
     async def _tell_manager(
         self, person_id: str, text: str, key: str, now: datetime, rooms: Mapping[str, str],
     ) -> None:
-        """On the first of their accounts that can be reached now; none may be."""
+        """On the first of their accounts that can be reached now, or say that there is none."""
         if await self._bindings.person_lifecycle(person_id) is not PersonLifecycle.ACTIVE:
             return
-        for account in sorted(await self._bindings.bound_accounts((person_id,)),
-                              key=lambda one: (one.platform, one.account_id)):
-            if await self._delivery.reaches(account) or account.account_id in rooms:
-                await self._tell(account, text, key, now, rooms)
+        accounts = sorted(await self._bindings.bound_accounts((person_id,)),
+                          key=lambda one: (one.platform, one.account_id))
+        chats = {one.account_id: rooms.get(one.account_id) or _own_chat(one) for one in accounts}
+        ways = [(one, None) for one in accounts] + [
+            (one, room) for one in accounts if (room := chats[one.account_id]) is not None]
+        for account, room in ways:
+            if await self._delivery.reaches(account, room):
+                await self._tell(account, text, key, now, room)
                 return
+        if key not in self._untold:
+            self._untold.add(key)
+            log.warning("somebody who manages has no chat where Nora can tell them that a first "
+                        "account was claimed")
 
     async def _tell(
-        self, account: ManagedAccount, text: str, key: str, now: datetime,
-        rooms: Mapping[str, str],
+        self, account: ManagedAccount, text: str, key: str, now: datetime, room: str | None,
     ) -> None:
-        room = rooms.get(account.account_id)
         await self._deliver(key, now, lambda: (
             self._delivery.deliver(account, text) if room is None
             else self._delivery.told_in(account, room, text)))
@@ -227,6 +236,11 @@ class LinkNotices:
             else:
                 return False
             return written.status is OutcomeStatus.COMPLETE
+
+
+def _own_chat(account: ManagedAccount) -> str | None:
+    """The private chat with an account where its own id names it, as on Telegram."""
+    return next((one.value for one in account.identifiers if one.platform == "telegram"), None)
 
 
 def _record(key: str, outcome: str) -> OperationRecord:
