@@ -8,7 +8,18 @@
 .cp-new { display: grid; max-width: 720px; } .cp-new > .cp-asks { margin-bottom: 20px; } .cp-native { font-family: var(--mono, ui-monospace, monospace); font-size: 14px; }
 @media (pointer: coarse) { .cp-tools label { min-height: 44px; } }
 @container (max-width: 620px) { .cp-line { grid-template-columns: minmax(0, 1fr); } .cp-line .cp-holds { justify-items: start; max-width: none; text-align: left; } .cp-acts > li:has(.cp-to-unit) { flex-wrap: wrap; } .cp-to-unit { justify-content: flex-start; } }
-.cp-inside .cp-entry { padding-left: 50px; min-height: 48px; } .cp-server [data-slot=item-title] { font-weight: 650; }
+/* The table of the rooms, with one body for each server. */
+.cp-rooms .dt [data-names] { width: 30%; }
+.cp-rooms .dt [data-names] > div > span:first-child { flex: none; } .cp-rooms [data-names] .brand { width: 20px; height: 20px; margin-top: 1px; }
+.cp-rooms .dt [data-names] .soft { display: block; font-size: 13px; }
+.cp-rooms .dt th:has(.cp-inside-mark) { padding-left: 28px; }
+.cp-rooms .cp-do { display: block; max-width: 34ch; margin-top: 2px; }
+.cp-server-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .cp-server-head .brand { width: 18px; height: 18px; } .cp-server-head > span { font-weight: 400; } .cp-server-head a { min-height: 24px; } .cp-server-head a:hover { text-decoration: underline; text-underline-offset: 4px; } .cp-waits { flex: 1 0 100%; }
+.cp-rooms .cp-lines > li:has(.cp-server-mark) [data-slot=item-title] { font-weight: 650; }
+/* On a phone a server stands above the rows of its rooms, which stand in from it. */
+.cp-rooms .cp-part:has(.cp-server-head) .cp-entry { padding-left: 50px; min-height: 48px; }
+.cp-rooms .cp-part > h2 a { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-size: 16px; font-weight: 650; color: var(--ink); } .cp-rooms .cp-part > h2 a .i { width: 18px; height: 18px; }
+.cp-room-is { max-width: 62ch; margin: -14px 0 24px; }
 @media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
   .cp-acts .cp-to-unit { grid-column: 1 / -1; margin-top: 8px; }
   .cp .blk > .cp-lead { min-height: 0; margin: 0; }

@@ -87,7 +87,7 @@ describe("one fault", () => {
     // What works is among those of its group there.
     if (is !== "Works") words.push(word(listed("Health", "Telegram")));
     await open("connections");
-    words.push(word([...main().querySelectorAll(".cp-way")].find((li) => li.textContent!.includes("Telegram"))));
+    words.push(word([...main().querySelectorAll("tbody tr:not([data-group])")].find((li) => li.textContent!.includes("Telegram"))));
     for (const phone of [false, true]) { await accounts((await open("health", { phone })).client); words.push(word(row(main(), "platform.telegram"))); }
     await gone();
     for (const phone of [false, true]) { await everybody({ phone }); words.push(word(row(page, "platform.telegram"))); }
@@ -104,9 +104,10 @@ describe("one fault", () => {
     await open("overview");
     const said = [text(main().querySelector(".cp-needs .small"))];
     await open("connections");
-    said.push(text(main().querySelector(".cp-way .cp-do"))!.replace(/ Connect again$/, ""));
+    said.push(text(main().querySelector("tbody .cp-do"))!.replace(/ Connect again$/, ""));
     await open("connections", { item: "telegram" });
-    said.push(text(main().querySelector(".note.bad")));
+    // Its own page says first what happened and when, and then that reason.
+    said.push(text(main().querySelector(".note.bad"))!.replace(/^Telegram (let her go today at|has not let her in since) [^.]+\. /, ""));
     await accounts((await open("health")).client);
     said.push(text(row(main(), "platform.telegram").querySelector(".says .small")), text(main().querySelector("header p")));
     await gone();
@@ -124,7 +125,7 @@ test("what a newer Nora says that this page has no word for is not checked, ever
   await open("overview");
   expect([text(main().querySelector(".cp-how")), word(listed("Connections", "Telegram")), word(listed("Connections", "Tavily")), word(listed("Health", "Telegram")), word(listed("Health", "File storage")), main().querySelector(".cp-needs")]).toEqual([expect.stringMatching(/^Nora answers people\. .*can't be checked\./), ...Array(4).fill("Not checked"), null]);
   await open("connections");
-  expect([...main().querySelectorAll(".cp-way")].filter((li) => word(li) === "Not checked").map((li) => text(li.querySelector("a")))).toEqual(["Telegram", "Tavily"]);
+  expect([...main().querySelectorAll("tbody tr:not([data-group])")].filter((li) => word(li) === "Not checked").map((li) => text(li.querySelector("a")))).toEqual(["Telegram", "Tavily"]);
   for (const phone of [false, true]) { await everybody({ phone }); expect(["platform.telegram", "files"].map((id) => word(row(page, id)))).toEqual(["Not checked", "Not checked"]); }
 });
 
@@ -181,14 +182,14 @@ describe("what only somebody can mend", () => {
   test.each([["a key that was turned away", "needs_you", "Give a new key"], ["a key that is missing", "no_key", "Give a key"], ["a key that somebody paused", "paused", "Go on with the key"]])("is called what is done there: %s", async (_what, state, does) => {
     await standing({ "models.openrouter": state }, { parts: { model: state === "needs_you" ? ["unavailable", "refused"] : "unavailable" } });
     await everybody();
-    expect([word(row(page, "model")), ways(row(page, "model"))]).toEqual(["Needs you", [[does, "/panel/connections/models.openrouter"]]]);
+    expect([word(row(page, "model")), ways(row(page, "model"))]).toEqual(["Needs you", [[does, "/panel/connections/openrouter"]]]);
   });
   test("has no way where it is done on her own machine, and is asked of whoever runs Nora", async () => {
     await standing({ instagram: "needs_you" }, { parts: { "platform.instagram": ["unavailable", "signed_out"] } });
     await everybody();
     expect([word(row(page, "platform.instagram")), ways(page), text(row(page, "platform.instagram").querySelector(".says .small"))]).toEqual(["Needs you", [], expect.stringContaining(THEIRS.en[0])]);
     await open("connections");
-    const why = text([...main().querySelectorAll(".cp-way")].find((li) => li.textContent!.includes("Instagram"))!.querySelector(".cp-do"));
+    const why = text([...main().querySelectorAll("tbody tr:not([data-group])")].find((li) => li.textContent!.includes("Instagram"))!.querySelector(".cp-do"));
     expect(why).toMatch(/so whoever runs Nora has to connect it again\. It is connected again on her own machine\.$/);
   });
   test("is asked of whoever has the way to it beside it, and of whoever runs Nora by everybody else, in every language", async () => {

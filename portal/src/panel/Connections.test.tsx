@@ -3,6 +3,8 @@ import { expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { Place } from "../api/managed";
 import type { Connection } from "../api/panel";
+import { addressOfWay } from "./Connections";
+import { priceName } from "./names";
 import { answering, box, button, controls, gone, main, open, press, proven, sees, standing, type } from "./inTest";
 
 const field = () => main().querySelector<HTMLInputElement>("form input");
@@ -20,23 +22,32 @@ const demo = async () => (await import("../api/demo")).demo;
 /** The sample with something else about one of its connections. */
 const having = (id: string, more: Partial<Connection>) => answering(({ connections }) => ({ connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === id ? { ...c, ...more } : c)) }; } }));
 
+/** The rows of the table, and what one of them goes by. */
+const rows = () => [...main().querySelectorAll("tbody tr:not([data-group])")];
+const calls = (row: Element) => row.querySelector("th a")!.textContent!;
+const way = (name: string) => rows().find((row) => calls(row) === name)!;
+/** What a row has in one column, by the name over it. */
+const under = (row: Element, column: string) => row.children[[...main().querySelectorAll("thead th")].findIndex((th) => th.textContent === column)];
+/** Its rows by what stands over them. */
+const bodies = () => Object.fromEntries([...main().querySelectorAll("tbody")].map((body) => [body.querySelector("th[scope=rowgroup]")!.textContent, [...body.querySelectorAll("tr:not([data-group])")].map(calls)]));
+
 /* the list */
 
 test("a chat that no longer lets her in and a key that is refused stand first, and each leads to where it is mended", async () => {
   await standing({ telegram: "needs_you", google_maps: "needs_you" });
   await open("connections");
-  expect([...main().querySelectorAll(".cp-ways")].map((all) => all.querySelector(".cp-way a")!.textContent)).toEqual(["Telegram", "Google Maps"]);
-  expect([...main().querySelectorAll(".cp-do")].map((d) => [d.textContent, d.closest("li")!.querySelector("a")!.getAttribute("href")])).toEqual([
-    ["What is written on Telegram doesn't reach her, and she can't answer there. Connect again", "/panel/connections/telegram"], ["The service no longer takes her key, so she can't use it. Give a new key", "/panel/connections/google_maps"],
+  expect([bodies()["Where people reach her"]![0], bodies()["What she works with"]![0]]).toEqual(["Telegram", "Google Maps"]);
+  expect([...main().querySelectorAll(".cp-do")].map((d) => [d.textContent, d.closest("tr")!.querySelector("a")!.getAttribute("href")])).toEqual([
+    ["What is written on Telegram doesn't reach her, and she can't answer there. Connect again", "/panel/connections/telegram"], ["The service no longer takes her key, so she can't use it. Give a new key", "/panel/connections/google-maps"],
   ]);
 });
 
 test("of each it is told whose account it is, since when there is a key and by whom, and those that are not connected stand apart", async () => {
   await open("connections");
-  const way = (name: string) => [...main().querySelectorAll(".cp-way")].find((li) => li.querySelector("a")!.textContent === name)!;
-  expect([...way("Telegram").querySelectorAll(".cp-name")].map((n) => n.textContent!.trim())).toEqual(["Account", "Key", "Since", "Last message"]);
+  expect([...main().querySelectorAll("thead th")].map((th) => th.textContent)).toEqual(["Service", "State", "Since", "Account", "Key", "Last message"]);
   expect([way("Telegram").textContent, way("Google Maps").textContent]).toEqual([expect.stringContaining("@nora_sample_bot"), expect.stringMatching(/Given .*, by Theo/)]);
-  expect([...main().querySelectorAll(".cp-rest li")].map((li) => [li.querySelector("a")!.textContent, li.querySelector(".cp-go")!.textContent])).toEqual([["anthropic", "Connect"], ["Exa", "Connect"], ["Threads", "Connect"]]);
+  expect(bodies()["Not connected"]).toEqual(["Anthropic", "Exa", "Threads"]);
+  expect(bodies()["Not connected"]!.map((name) => way(name).querySelector(".cp-go")!.textContent)).toEqual(["Connect", "Connect", "Connect"]);
   expect(controls()).toEqual([]);
 });
 
@@ -238,7 +249,7 @@ test("one that a phone was linked to needs that phone again, and the only provid
   await one("signal");
   expect((await sure("Disconnect")).says["To come back"]).toBe("The phone with her Signal has to scan a code.");
   await gone();
-  await one("models.openrouter");
+  await one("openrouter");
   expect((await sure("Disconnect")).says["What stops"]).toBe("She can't answer anybody.");
 });
 
@@ -344,9 +355,9 @@ test("nobody is sent to sign in at an address that a browser doesn't open safely
 });
 
 test("a key that was only not turned away is not said to work, and what nothing uses yet leads to where it is chosen", async () => {
-  await one("models.anthropic");
+  await one("anthropic");
   await give("a-key-123");
-  await sees(() => expect(said()).toBe("anthropic didn't turn the key away. Whether it works shows once she uses it."));
+  await sees(() => expect(said()).toBe("Anthropic didn't turn the key away. Whether it works shows once she uses it."));
   // The way there shows once the list was read again and nothing is being tried, which can be after the answer.
   await sees(() => expect([main().querySelector(".cp-top .st")?.textContent, main().querySelector(".note:not([role]) a")?.getAttribute("href")]).toEqual(["Off, not used yet", "/panel/behaviour/llm.provider"]));
 }, 15_000);
@@ -407,15 +418,18 @@ const serves = (asked: string[] = [], items = SERVED) => (url: URL) => {
 
 test("what Nora serves stands with whose it is, how it is held and since when", async () => {
   await open("connections", { real: serves() });
-  expect([...main().querySelectorAll(".cp-way")].map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent, [...w.querySelectorAll(".cp-told")][1]!.textContent])).toEqual([
-    ["WhatsApp", "Needs you", "Key Linked by a phone"], ["Telegram", "Works", expect.stringContaining("by Theo")], ["Discord", "Works", "Key In the file on Nora's own machine"], ["Signal", "Works", "Key Linked by a phone"],
-    ["Life360", "Not checked", "Key In the file on Nora's own machine"], ["openrouter", "Works", expect.stringMatching(/^Key Given .+/)],
+  const shown = rows().filter((row) => under(row, "Key")!.textContent !== "Doesn't apply");
+  expect(shown.map((row) => [calls(row), row.querySelector(".st")!.textContent, under(row, "Key")!.textContent])).toEqual([
+    ["WhatsApp", "Needs you", "Linked by a phone"], ["Telegram", "Works", expect.stringContaining("by Theo")], ["Discord", "Works", "In the file on Nora's own machine"], ["Signal", "Works", "Linked by a phone"],
+    ["Life360", "Not checked", "In the file on Nora's own machine"], ["OpenRouter", "Works", expect.stringMatching(/^Given .+/)],
   ]);
-  expect([...main().querySelectorAll(".cp-rest a")].map((a) => a.textContent)).toEqual(["Instagram", "Exa"]);
+  expect(bodies()["Not connected"]).toEqual(["Instagram", "Exa"]);
+  // Nothing is wrong with one that is merely not set up: only what can be done from here is named.
+  expect(bodies()["Not connected"]!.map((name) => way(name).querySelector(".cp-go")?.textContent)).toEqual([undefined, "Connect"]);
   expect(main().querySelector(".unserved, .note.bad")).toBeNull();
 });
 
-const stands = () => Object.fromEntries([...main().querySelectorAll(".cp-way")].map((w) => [w.querySelector("a")!.textContent, [w.querySelector(".st")!.textContent, w.querySelector(".cp-do")?.textContent]]));
+const stands = () => Object.fromEntries(rows().filter((w) => w.querySelector(".st")!.textContent !== "Not set up").map((w) => [calls(w), [w.querySelector(".st")!.textContent, w.querySelector(".cp-do")?.textContent]]));
 
 test("one that is down says so with what that means and why, in the words of Health, and one that is tried does not", async () => {
   const items: Outside[] = [
@@ -427,7 +441,7 @@ test("one that is down says so with what that means and why, in the words of Hea
   expect(stands()).toEqual({ Life360: ["Down", LOST], Telegram: ["Down", "What is written on Telegram doesn't reach her, and she can't answer there."], Discord: ["Not checked, connecting", undefined] });
   await gone();
   await one("life360", { real: serves([], items) });
-  expect([main().querySelector(".cp-top .st")!.textContent, main().querySelector(".note.bad")!.textContent, facts().Since]).toEqual(["Down", LOST, expect.stringMatching(/./)]);
+  expect([main().querySelector(".cp-top .st")!.textContent, main().querySelector(".note.bad")!.textContent, facts()["Out since"]]).toEqual(["Down", LOST, expect.stringMatching(/./)]);
 });
 
 test("why one is out is asked of whoever has the way to mend it beside it, and of whoever runs Nora by somebody who has none", async () => {
@@ -460,9 +474,9 @@ test("the key that she answers with says what follows from it while it is paused
   const paused: Outside = { ...plain, id: "models.openrouter", kind: "models", name: "openrouter", asks: ["key"], state: "paused", health_part: "model", credential: { since: "2026-12-20T08:00:00Z", by: null }, offers: ["replace", "resume", "disconnect"] };
   await open("connections", { real: serves([], [paused, { ...paused, id: "models.other", name: "other", health_part: null }]) });
   const why = "Whatever she hears, she can't answer. She can again once somebody goes on with the key.";
-  expect(stands()).toEqual({ openrouter: ["Needs you, paused", `${why} Look`], other: ["Off, paused", undefined] });
+  expect(stands()).toEqual({ OpenRouter: ["Needs you, paused", `${why} Go on with the key`], other: ["Off, paused", undefined] });
   await gone();
-  await one("models.openrouter", { real: serves([], [paused]) });
+  await one("openrouter", { real: serves([], [paused]) });
   expect([main().querySelector(".note.bad")!.textContent, !!button(main(), "Go on")]).toEqual([why, true]);
 });
 
@@ -470,10 +484,10 @@ test("of one that nothing watches it is said that nothing checks it, and never t
   const items: Outside[] = [{ ...plain, ...HELD, id: "google_maps", kind: "maps", name: "Google Maps", state: "unwatched" }, { ...plain, ...HELD, id: "exa", kind: "search", name: "Exa", state: "unwatched", used: false }];
   await open("connections", { real: serves([], items) });
   expect(stands()).toEqual({ "Google Maps": ["Not checked", undefined], Exa: ["Off, not used yet", undefined] });
-  const row = [...main().querySelectorAll(".cp-way")][0]!;
-  expect([row.querySelector(".st")!.className, [...row.querySelectorAll(".cp-told")].map((x) => x.textContent)]).toEqual(["st soft", expect.arrayContaining(["Key In the file on Nora's own machine"])]);
+  const row = rows()[0]!;
+  expect([row.querySelector(".st")!.className, under(row, "Key")!.textContent]).toEqual(["st soft", "In the file on Nora's own machine"]);
   await gone();
-  await one("google_maps", { real: serves([], items) });
+  await one("google-maps", { real: serves([], items) });
   expect([main().querySelector(".note")!.textContent, main().querySelector(".note.bad"), main().textContent!.includes("stands in the file on Nora's own machine, and is changed there.")]).toEqual(["Nothing checks whether it works.", null, true]);
 });
 
@@ -484,9 +498,9 @@ test("a key that is turned away says why, and what she can't do without it where
   ];
   await open("connections", { real: serves([], items) });
   const why = "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.";
-  expect(stands()).toEqual({ openrouter: ["Needs you", `${why} Give a new key`], Life360: ["Needs you", "She doesn't know where anybody is now. It no longer accepts her key, so whoever runs Nora has to renew it. It is connected again on her own machine."] });
+  expect(stands()).toEqual({ OpenRouter: ["Needs you", `${why} Give a new key`], Life360: ["Needs you", "She doesn't know where anybody is now. It no longer accepts her key, so whoever runs Nora has to renew it. It is connected again on her own machine."] });
   await gone();
-  await one("models.openrouter", { real: serves([], items) });
+  await one("openrouter", { real: serves([], items) });
   // What was given is replaced right there.
   expect([main().querySelector(".note.bad")!.textContent, main().querySelectorAll("input[type=password]").length]).toEqual([why, 1]);
   await gone();
@@ -517,7 +531,7 @@ test("of one that is not set up nothing stands beside it, not even what a last m
 test("a phone that is linked at her own machine is linked again here where there is a route for it, and is said to be done there where not", async () => {
   const HOST = "It is done on her own machine.", FILE = "in the file on Nora's own machine", says = () => [HOST, FILE].filter((x) => main().textContent!.includes(x));
   await one("whatsapp", { real: serves(), until: ".again" });
-  expect([controls().map((c) => c.textContent), says()]).toEqual([["Link again"], []]);
+  expect([controls().map((c) => c.textContent), says()]).toEqual([["Connect again"], []]);
   await gone();
   await one("signal", { real: serves() });
   expect([controls(), says()]).toEqual([[], [HOST]]);
@@ -541,7 +555,7 @@ test("a key is given to Nora herself by the operation of the contract, and follo
 test("whoever does not manage her accounts and keys is told so and not asked for: how each stands is all there is", async () => {
   const asked: string[] = [], less = (all: Place[]) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_grants"] as never } : x)), OTHERS = "is told only to whoever manages her accounts and keys.";
   await open("connections", { real: serves(asked), places: less });
-  expect([main().querySelectorAll(".cp-way, .cp-rest li").length, main().querySelector(".cp-ways")!.hasAttribute("data-short"), main().textContent!.includes(OTHERS), asked]).toEqual([6, true, true, []]);
+  expect([rows().length, [...main().querySelectorAll("thead th")].map((th) => th.textContent), main().textContent!.includes(OTHERS), asked]).toEqual([6, ["Service", "State", "Since", "Last message"], true, []]);
   await gone();
   await one("telegram", { real: serves(asked), places: less });
   expect([controls(), main().textContent!.includes(OTHERS), main().textContent!.includes("own machine"), asked]).toEqual([[], true, false, []]);
@@ -558,12 +572,12 @@ test("what is too short to be a key is not sent, for Nora takes none below eight
 
 const real = (url: URL) => (url.pathname === "/v1/management/connections" ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null);
 const linkSays = () => box.querySelector(".again [role=status]")?.textContent;
-/** Presses *Link again* as somebody who proved who they are, and has the page look for the `looks`th time. */
+/** Presses *Connect again* as somebody who proved who they are, and has the page look for the `looks`th time. */
 async function linking(ends = "linked", looks = 1) {
   await one("whatsapp", { real, until: ".again" });
   const { sampleState } = await import("../api/sample/state");
   Object.assign(sampleState, { signedInAgain: true, relink: { id: "", key: "", looks: 0, ends } });
-  await press(button(box, "Link again"));
+  await press(button(box, "Connect again"));
   await sees(() => expect(linkSays()).toBe("Asking WhatsApp for a code."));
   sampleState.relink!.looks = looks;
   return sampleState;
@@ -599,14 +613,14 @@ test("a code is not shown any more once it was stopped or Nora does not answer",
   await press(button(box, "Stop"));
   const { looks } = state.relink!;
   await act(async () => { await new Promise((told) => setTimeout(told, 2_200)); });
-  expect([linkSays(), state.relink!.looks, !!button(box, "Link again")]).toEqual([undefined, looks, true]);
+  expect([linkSays(), state.relink!.looks, !!button(box, "Connect again")]).toEqual([undefined, looks, true]);
 }, 12_000);
 
 test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
   await one("whatsapp", { real, until: ".again" });
   const { sampleState } = await import("../api/sample/state");
   Object.assign(sampleState, { signedInAgain: false, relink: null });
-  await press(button(box, "Link again"));
+  await press(button(box, "Connect again"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   expect(sampleState.relink).toBeNull();
 });
@@ -614,11 +628,73 @@ test("linking WhatsApp again asks who it is first, and nothing is asked of Whats
 test("the provider of models without a name of its own is called by what it is wherever a service is named", async () => {
   const items = SERVED.map((x) => (x.id === "models.openrouter" ? { ...x, id: "models", name: "models", state: "needs_you" as const } : x)), called = (within: string) => [...main().querySelectorAll(within)].map((x) => x.textContent);
   await open("connections", { real: serves([], items) });
-  expect(called(".cp-ways[data-kind=provider] .cp-over")).toContain("Model provider");
+  expect(bodies()["What she works with"]).toContain("Model provider");
   await gone();
   await open("connections", { item: "models", real: serves([], items) });
   expect(called("h1")).toEqual(["Model provider"]);
   await gone();
   await open("overview", { real: serves([], items) });
   expect([called(".cp-needs b").join(), called(".cp-list .cp-who")]).toEqual([expect.stringContaining("Model provider"), expect.arrayContaining(["Model provider"])]);
+});
+
+test("one that is being tried, or that waits, is to be finished, in the words of Health", async () => {
+  const tried: Outside = { ...plain, id: "telegram", name: "Telegram", asks: ["token"], state: "needs_you", being_tried: true };
+  await open("connections", { real: serves([], [tried]) });
+  expect(way("Telegram").querySelector(".cp-go")!.textContent).toBe("Finish connecting");
+});
+
+test("without a route for the connections the page says of a phone what it offers to do about it", async () => {
+  await one("whatsapp", { real, until: ".again" });
+  const said = main().querySelector(".note.bad")!.textContent!;
+  expect([said.endsWith("Connect it again to have it back."), said.includes("on her own machine"), !!button(main(), "Connect again")]).toEqual([true, false, true]);
+});
+
+test("one that has been out for days says since when", async () => {
+  await having("whatsapp", { since: new Date(Date.now() - 2 * 86_400_000).toISOString() });
+  await one("whatsapp");
+  expect(main().querySelector(".note.bad")!.textContent).toMatch(/^WhatsApp has not let her in since [A-Z][a-z]{2} \d\d:\d\d\. /);
+});
+
+test.each([false, true])("a state of a connection that this version doesn't know leaves the page standing (on a phone: %s)", async (phone) => {
+  const real_ = serves([], [{ ...plain, id: "signal", kind: "chat", name: "Signal", state: "somewhere" as never, offers: ["pause"] }]);
+  await open("connections", { real: real_, phone });
+  expect(main().textContent).toContain("Signal");
+  await gone();
+  await one("signal", { real: real_, phone });
+  expect(main().querySelector(".cp-top")!.textContent).toContain("Signal");
+});
+
+test.each([false, true])("a kind of connection that this version doesn't know is told as that, and the page stands (on a phone: %s)", async (phone) => {
+  const real_ = serves([], [{ ...plain, id: "calendar", kind: "calendar" as never, name: "Calendar", state: "connected", offers: ["pause", "disconnect"] }]);
+  await open("connections", { real: real_, phone });
+  expect(main().textContent).toMatch(/Calendar ?Something this version has no name for/);
+  await gone();
+  await one("calendar", { real: real_, phone });
+  expect(main().querySelector(".cp-top")!.textContent).toContain("Something this version has no name for");
+});
+
+
+test("every connection has a short address of its own, whatever a provider of models is called", () => {
+  const ids = ["telegram", "exa", "google_maps", "models", "models.openrouter", "models.anthropic", "models.exa", "models.google-maps", "models.models", "models.OpenRouter", "models.openrouter ", "models.my_proxy", "models.my-proxy", "models.a.b", "models.中", "models.漢"];
+  const addresses = ids.map(addressOfWay);
+  expect(addresses.filter((a) => !/^\/panel\/connections\/[a-z0-9._~-]+$/.test(a))).toEqual([]);
+  expect(new Set(addresses).size).toBe(ids.length);
+  expect(["google_maps", "models.openrouter", "models.anthropic"].map(addressOfWay)).toEqual(["/panel/connections/google-maps", "/panel/connections/openrouter", "/panel/connections/anthropic"]);
+});
+
+test("a name that isn't plain in an address is told there as a model's price is", () => {
+  expect(addressOfWay("models.Open Router")).toBe(`/panel/connections/${priceName("Open Router")}`);
+  expect(addressOfWay("models.Open Router")).toMatch(/\/open-router~[0-9a-f]{8}$/);
+});
+
+test("a provider of models that is called as a service is has the sum behind its name, and each of the two opens its own page", async () => {
+  const items: Outside[] = [{ ...plain, id: "exa", kind: "search", name: "Exa", state: "connected", offers: ["pause"] }, { ...plain, id: "models.exa", kind: "models", name: "exa", state: "connected", offers: ["pause"] }];
+  await open("connections", { real: serves([], items) });
+  const links = rows().map((row) => row.querySelector("th a")!.getAttribute("href")!).sort();
+  expect(links).toEqual(["/panel/connections/exa", expect.stringMatching(/^\/panel\/connections\/exa~[0-9a-f]{8}$/)]);
+  for (const [link, purpose] of [[links[0]!, "Web search"], [links[1]!, "Models"]]) {
+    await gone();
+    await one(link!.split("/").at(-1)!, { real: serves([], items) });
+    expect(main().querySelector(".cp-top")!.textContent).toContain(purpose);
+  }
 });
