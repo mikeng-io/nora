@@ -52,9 +52,7 @@ Who may know what is decided by the [golden principles](../principles.md), with 
 - The **origin room** binds where an act about a row lands. A named room that does not
   resolve is refused, and so is a delivery without one; neither is redirected.
 - **Nora keeps nothing from those who may know it.** The people of a room share all that comes
-  from it. Beyond the check, exposure, what somebody asked her to forget, disputed or opted out
-  of, what is held about another person on a [member's pages](query-engine.md#authority) and a
-  feature's own stricter limits narrow it. Something that must be kept from a member
+  from it. Only the [stricter limits](../principles.md#stricter-limits) of the principles narrow it. Something that must be kept from a member
   does not belong with her in that room.
 - **A row shows where all of its evidence may show.** A row drawn from rooms that share no
   such place shows in none, though a pass over the unit still reads it. A row with no origin
@@ -64,7 +62,8 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   [document](../documents/lifecycle.md#owner-and-audience) shared with the unit, a
   [relay](../identity/rooms.md#addressing-and-relay) and a matter changed on request, below.
 - **Exposure**: external rows may reach a room through the guards. Location rows
-  may reach rooms with location enabled and stay internal elsewhere. Nora reads
+  may reach a place where [location is on](../principles.md#what-may-cross-and-only-when-somebody-asks) for everybody they rest on, a private chat
+  included, and read elsewhere as rows that do not exist. Nora reads
   internal rows without sharing them, but for the account of a
   [deed](observation.md#deeds) on a [thread](../web/threads.md#who-sees-a-thread).
   Operator rows are outside her reads.

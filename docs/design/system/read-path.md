@@ -46,9 +46,8 @@ flowchart TB
 | **store** | answers within a clearance, through the one adapter that opens its tables or its provider | decide who may know, or be opened by anybody else |
 
 **Clearance stands in front of the engine and works inside it.** It is a part of its own, so the rules are
-read, tested and changed without touching a query. What it hands over is a condition and no filter: the engine
-searches only within it. Were the answer filtered afterwards, what may not be shown would push out
-what may, and *nothing found* would be untrue.
+read, tested and changed without touching a query. What it hands over limits the search itself: the engine searches only within it. If the answer were only cleaned up afterwards,
+forbidden records would push out allowed ones, and *nothing found* would be untrue.
 
 ## Readers
 
@@ -61,8 +60,10 @@ what may, and *nothing found* would be untrue.
 | a page of the web app, a client | the one who is signed in |
 | a message, a draft or a result that goes somewhere | the people where it **arrives**, asked again just before it leaves |
 | thinking over a unit, or one private chat | nobody; what is made of it keeps its sources |
+| a job | the people where it was asked for; and where its result arrives, asked again there |
 
-A list of people that could not be read is not an empty one: the clearance is then *not known*, and the answer *could not look*.
+A list of people that could not be read is not an empty one. It closes what depends on it, and the answer says that it
+could not look there. The place's own records still answer.
 
 ## A clearance
 
@@ -70,12 +71,18 @@ A clearance is made of what the principles speak of and of nothing else:
 
 | part | holds |
 |---|---|
-| **rooms** | the place itself, always; and the rooms whose people include every reader: for one identity, every room it is in and its own private chats |
+| **rooms**, of the place's unit alone | the place itself, always; and every group whose people include every reader. An identity's private chats only in a private chat or call of its own |
 | **the unit's things** | whether every reader is known and in the unit |
-| **location** | of whom the readers may be told where they are |
-| **stricter limits** | what was forgotten, opted out of or kept for the operator, each stated in the principles with its reason |
+| **location and play** | of whom the readers may be told it |
+| **stricter limits** | those the [principles](../principles.md#stricter-limits) list, and no others |
 
-A record is within a clearance when **each of its sources** is.
+When nobody reads, it is the unit's groups, or one private chat with the groups its identity is in, as the
+[principles](../principles.md#one-check) say.
+
+In the graph a clearance is the *scope* that a [read context](../cognition/query-engine.md#requests) carries.
+
+A record is within a clearance when **each of its sources** is, and everybody whose location or play it rests on
+may be told of.
 
 ## Asked three times
 
@@ -83,26 +90,29 @@ Clearance is asked at three moments, each against what the one before it cannot 
 
 | when | what for |
 |---|---|
-| **before** the search, as a condition | what may not be shown takes no place and is not counted |
+| **before** a record takes a place, as a condition: in the search itself where the store can, else on one record after another while the places are filled | what may not be shown takes no place and is not counted |
 | **after** it, record by record, on what the store really holds | an index that is behind, a provider's live answer, a mistake in a condition |
 | **before it leaves**, where something is sent or shown later | somebody has joined or left, or it goes to another place than it was asked in |
 
 **The second is a guard and no filter: it should never find anything.** When it does, the condition was wrong. The
-record is kept back, the fault is reported, and the answer is *could not look*, never *nothing*. So the
+record is kept back, the fault is reported, and the answer is *partial*, never *nothing*. So the
 condition and the guard are written apart, and a test gives both the same records and wants the same verdict.
+Passing over a record while the places are filled is the condition at work and no fault.
 
 ## Asking
 
 - **One question, several stores.** *What did I do last night?* is one question by time and person. The engine
-  asks every store that can answer it, so where somebody was comes back together with what is remembered of that evening.
+  asks every store that can answer it, so where somebody was comes back together with
+  what is remembered of that evening.
 - **What Nora understood comes first**, in a search by meaning too. A note found by meaning says so, and whether it
   answers is judged by who asked.
-- **What it means before what it is.** An answer leads with the event, its people and its place as people
+- **The event first, the data beside it.** An answer leads with the event, its people and its place as people
   call it. Addresses, coordinates and times stand beside it as data, for a page to show and not for a voice to read out.
 - **An answer says how far it looked**: found; nothing, when everything of that kind within the clearance was
-  looked at; partial, when it stopped before the end; could not look. It never counts, hints at or names what lies
-  outside the clearance. *Nothing* is not said for a store that was not asked.
-- When a guest or an unread list closes the unit's things, Nora is told so once for the whole place, and never which record it kept back.
+  looked at; partial, when it stopped before the end or one of several stores did not answer, and which; could
+  not look. It never counts, hints at or names what lies outside the clearance. *Nothing* is not said for a store that was not asked.
+- When a guest or an unread list closes the unit's things, Nora's context says so, and never that a certain
+  record was kept back. She may say it when asked, as may the page of that room.
 
 ## Recording
 
@@ -113,8 +123,11 @@ Clearance can only be as right as the sources a record carries. So sources are k
 - **Everything made keeps every source it was made from**: a document and each revision of it, a file, a job
   and its result as much as a note. A known room stays that room; it is never turned into *not known*.
 - **Adding never takes away.** What comes from a smaller circle does not go into a note that a larger one may see. It
-  becomes a note of its own, joined to the first, and shows where it may.
-- A record whose sources cannot be told is not written.
+  becomes a note of its own, joined to the first, and shows where it may. Whoever may see both is told that the newer
+  one corrects the older.
+- **What crosses to another place is written there.** The turn that writes it is given only what was asked to cross,
+  and has the clearance of the place it is for. So its words cannot hold what those people may not know.
+- A record whose sources cannot be told is a fault: it is kept, reported and shown to nobody.
 
 ## What keeps it one
 

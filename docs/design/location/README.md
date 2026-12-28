@@ -49,8 +49,8 @@ writes one thing: a place a person [saves](#place-resolution). People's position
   has one reader, so there the audience is not a room's: where somebody is, and was on a day, is
   what [their map](../web/map.md#who-sees-whom) shows them at that moment, asked anew for each
   answer. Whoever is not on it reads as somebody unknown, and the usual places, hours and routes
-  told there are the person's own alone. The room does not become one where locations are told:
-  notes about places keep their limits in it, and what was told stays in it, as
+  told there are the person's own alone. A note that rests on where people were is told there by the
+  same [principle](../principles.md#what-may-cross-and-only-when-somebody-asks), so the map, the answer and the note agree. What was told stays in it, as
   [everything said there](../cognition/boundaries.md#scope) does.
 
 ### The map read

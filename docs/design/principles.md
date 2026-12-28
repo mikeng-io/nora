@@ -47,9 +47,10 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 10. **What belongs to the unit is open to the unit, and to nobody else**: what was given to the
     whole unit, such as a saved place, a member's post, where somebody is or what they play as
     far as they let it be seen, or a document somebody shared with it. It is used only where
-    everybody is known and in the unit: one guest she does not know closes it for that room, for as
-    long as they are there. The one it is about need not be there. What Nora makes herself is the unit's only when all of
-    its sources are.
+    everybody is known and in the unit. A **guest** is anybody there who is not: an account Nora
+    cannot place, or somebody of no room of the unit, human or bot. One guest closes it in that
+    room for as long as they are there, and nowhere else. The one it is about need not be there.
+    What Nora makes herself is the unit's only when all of its sources are.
 
 ## What may cross, and only when somebody asks
 
@@ -65,14 +66,16 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 ## One check
 
 Every record's **sources** can be told from it: the room it was written in, every room it was made
-from, or the unit it was given to. Every search, call, note, page and message asks one question
+from, what of the unit it rests on, and whose location or play that is. Every search, call, note, page and message asks one question
 before anything is shown:
 
 > Is everybody here among the people of each source?
 
 - Yes: it may be used. No: it reads as a record that does not exist. When it could not be decided,
-  because a list could not be read, Nora could not look, and that is never *nothing*.
-- In the one room it came from, a record may always be used, whoever is there. The people of the
+  because a list could not be read, Nora could not look there, and that is never *nothing*. It closes
+  only what depends on that list.
+- In the one room it came from, a record may always be used, whoever is there. What it also takes from
+  the unit, such as where somebody was, follows 10 and 12 in that room too. The people of the
   unit are those its rooms allow by name to look, never whoever an open room lets in. A record without a source is used nowhere.
 - When nobody is here, as when she thinks over what came in, she may use the rooms of one unit
   together, or one private chat with the rooms its identity is in; never a private chat with
@@ -82,10 +85,22 @@ before anything is shown:
 - It is asked with the people of today. Whoever leaves a room loses what came from it, in their
   private chat too. Whoever joins gains it.
 - It is code, never an instruction to Nora to keep something to herself.
-- No feature answers this question for itself: everything asks
-  **Clearance**, on the one [read path](system/read-path.md).
-  A stricter limit, such as what a person asked her to forget, is stated on this page with its reason, and
-  nothing lifts this one.
+- No feature answers this question for itself: everything asks **Clearance**, on the one
+  [read path](system/read-path.md). Nothing lifts its answer.
+
+## Stricter limits
+
+These narrow the answer further, for everybody or for a page. There are no others, and a feature adds none
+of its own.
+
+| what | who may be shown it | why |
+|---|---|---|
+| what was forgotten, hidden or deleted | nobody | it was asked for |
+| somebody's posts, play, location or face, where they opted out or do not share | nobody they do not share it with, and nothing made from it | it is theirs to give |
+| a note that the one it is about disputes | nobody, until a new one no longer says it | it is about them |
+| what Nora concluded about somebody else | in talk, where it fits; not laid out on another member's page | a page would be a file on a person |
+| what Nora keeps for her own work, such as a note from one turn to her next | Nora alone | it says how she works and tells nobody anything |
+| what the operator needs to run her | the operator, without anybody's words | it is about the machine |
 
 ## What it means
 
