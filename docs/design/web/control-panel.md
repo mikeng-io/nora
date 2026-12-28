@@ -135,14 +135,17 @@ hand. Pages, addresses and what each holds are the same. What is not in sight st
   A table is such a list, each row with what it comes to, and opens to all its columns.
 - **What needs somebody is first, with why**, by itself and above the rest. What is as it should be says that in a word.
 - **A list is narrowed from below.** One button says by how many it is narrowed, and holds all it can be narrowed and put in order by.
-- **One thing opens from below**, over the page and at the thumb: a setting, or what a figure is made of. The way back closes it,
-  and the page is where it was. What has a page of its own, such as a connection, a room or a person, opens that.
+- **One thing opens from below**, over the page and at the thumb: a setting, or what a figure is made of. The way back closes it
+  as every other way out of it does, and the page is where it was. What has a page of its own, such as a connection, a room or
+  a person, opens that.
 - **A setting is changed there**, one of Nora's and one of a room alike. It shows what it does, all that can be chosen, who set it
   and, quietly, the way back to the default. A choice, and a switch pressed in its row as well, is asked about there and counts once
-  it is saved. While it is on its way it stays open, since the answer is told there.
+  it is saved. Whatever closes it drops what was not saved. While it is on its way nothing closes it, since the answer is told there.
 - **So is what somebody may.** Each place is a row that says in words what holds there and from where. It opens to the choices written
   out, each with what it means, for a mark alone tells nobody that.
-- **What is folded is not read** until somebody unfolds it. Its line says what it comes to, or that it cannot be read.
+- **The page behind it says only what holds.** What is meant and not yet Nora's word stands in what is open and nowhere else.
+- **What is folded is not read** until somebody unfolds it, but for what its line says: what it comes to, from when that is where
+  it could not be read anew, or that it cannot be read. A figure that is not all of it says so where it stands.
 
 | page | first | one tap deeper |
 |---|---|---|
