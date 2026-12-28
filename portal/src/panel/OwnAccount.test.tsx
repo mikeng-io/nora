@@ -83,9 +83,10 @@ const why = () => box()?.querySelector("[role=alert]")?.textContent, note = () =
 const open = async () => { await page("set-up", { item: "own_account", real: answer, until: ".cp-own, .cp-doing, .cp-left" }); };
 /** Called before a wait begins. What the page does at the end of that quarter of an hour is then done when this is called, and never by itself. */
 function ending() {
-  const soon = setTimeout;
+  const soon = setTimeout, never = clearTimeout, MINE = -1;
   let end: (() => void) | undefined;
-  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => (ms > 14 * MINUTE && ms <= 15 * MINUTE ? ((end = does), 0) : soon(does, ms)));
+  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => (ms > 14 * MINUTE && ms <= 15 * MINUTE ? ((end = does), MINE) : soon(does, ms)));
+  vi.stubGlobal("clearTimeout", (which?: number) => { if (which === MINE) end = undefined; else never(which); });
   return () => act(async () => { her.wait!.until = 0; end!(); });
 }
 async function waits() { await press(button("I'm about to write to her")); await sees(() => expect(field()).not.toBeNull()); }
