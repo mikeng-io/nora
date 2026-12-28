@@ -59,7 +59,8 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.scripted_agent import _invoke_tool
-from tests.fakes import SkippedTime, ends
+from tests.fakes import SkippedTime
+from tests.hang_guard import ends
 
 MILES = PersonRef(person_id="miles", name="Miles")
 PERSONS = Persons(by_person={"miles": MILES}, index={("signal", "+852111"): "miles"})

@@ -11,8 +11,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
-from contextlib import ExitStack, contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 
 from scripts import ci_ledger, ci_plan, ci_shards, release_alert
@@ -57,7 +57,7 @@ def _parts(tests: int) -> dict[str, list[str]]:
     parts = {"the tests": _below(tests)}
     for line in _lines("docker", "ps", "--format", "{{.ID}} {{.Image}}"):
         container, image = line.split(maxsplit=1)
-        parts[image] = _lines("docker", "top", container, "-eo", "pid")[1:]
+        parts[f"{image} {container}"] = _lines("docker", "top", container, "-eo", "pid")[1:]
     return {name: pids for name, pids in parts.items() if pids}
 
 
@@ -67,7 +67,14 @@ def _signal(name: str, pids: list[str]) -> None:
                    stderr=subprocess.DEVNULL, check=False)  # some have ended since
 
 
-def _stand_still(tests: int, over: threading.Event) -> None:
+def _stopped(pids: list[str]) -> bool:
+    states = _lines("ps", "-o", "stat=", "-p", ",".join(pids))
+    return any(state.startswith("T") for state in states)
+
+
+def _stand_still(tests: int, over: threading.Event) -> int:
+    """Stop one part after another for a moment; how often one was seen to stand still."""
+    seen = 0
     while not over.wait(random.uniform(*_BETWEEN_SECONDS)):  # noqa: S311 - no secret
         parts = _parts(tests)
         if not parts:
@@ -79,29 +86,26 @@ def _stand_still(tests: int, over: threading.Event) -> None:
         weights = [weight if kind else 0 for weight, kind in zip((2, 2, 1), kinds, strict=True)]
         name = random.choice(random.choices(kinds, weights)[0])  # noqa: S311 - no secret
         print(f"{time.strftime('%H:%M:%S')} {name} stands still", flush=True)
-        _signal("STOP", parts[name])
         try:
+            _signal("STOP", parts[name])
+            seen += _stopped(parts[name])
             over.wait(_STILL_SECONDS)
         finally:
             _signal("CONT", parts[name])
-
-
-@contextmanager
-def standing_still_at_times(tests: int) -> Iterator[None]:
-    """Stop one part after another for a moment, while the others and every clock go on."""
-    over = threading.Event()
-    stops = threading.Thread(target=_stand_still, args=(tests, over))
-    stops.start()
-    try:
-        yield
-    finally:
-        over.set()
-        stops.join()
+    return seen
 
 
 def with_stops(command: list[str]) -> int:
-    with subprocess.Popen(command) as tests, standing_still_at_times(tests.pid):  # noqa: S603
-        return tests.wait()
+    over = threading.Event()
+    with subprocess.Popen(command) as tests, ThreadPoolExecutor(1) as aside:  # noqa: S603
+        stops = aside.submit(_stand_still, tests.pid, over)
+        try:
+            result = tests.wait()
+        finally:
+            over.set()
+        seen = stops.result()
+    print(f"{seen} times a part stood still")
+    return result if seen else result or 1  # A run that nothing disturbed proves nothing.
 
 
 def _readable(reports: Path) -> list[ci_ledger.Results]:

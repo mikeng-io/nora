@@ -7,17 +7,14 @@ import base64
 import copy
 import heapq
 import json
-import signal
 import time
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import discord
-import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from nora.app.otp import OtpService
@@ -607,33 +604,3 @@ class SkippedTime:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._selector, name)
-
-
-def _waiting() -> Iterator[str]:
-    """Each task of the running loop, and the line where it waits."""
-    try:
-        tasks = asyncio.all_tasks()
-    except RuntimeError:  # no loop runs
-        return
-    for task in tasks:
-        at: Any = task.get_coro()
-        while (deeper := getattr(at, "cr_await", None)) is not None and hasattr(deeper, "cr_frame"):
-            at = deeper
-        if (frame := getattr(at, "cr_frame", None)) is not None:
-            yield f"{task.get_name()}: {frame.f_code.co_filename}:{frame.f_lineno}"
-
-
-@contextmanager
-def ends(seconds: int = 120) -> Iterator[None]:
-    """Break off what would never end. It is no measure: give the code so much that the right
-    way takes a second and the wrong way hours."""
-    def stop(*_: object) -> None:  # `except Exception` does not hold what it raises
-        pytest.fail("\n  ".join([f"still at work after {seconds} seconds", *_waiting()]))
-
-    before = signal.signal(signal.SIGALRM, stop)
-    outer = signal.alarm(seconds)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGALRM, before)
-        signal.alarm(outer)  # one around this one goes on

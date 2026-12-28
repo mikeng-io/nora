@@ -19,7 +19,8 @@ import pytest
 
 from scripts.ci_shards import NAMED_TEST_FILES
 from tests import hang_guard
-from tests.fakes import SkippedTime, ends
+from tests.fakes import SkippedTime
+from tests.hang_guard import ends
 from tests.ports import lease_port
 
 ROOT = Path(__file__).resolve().parents[2]
