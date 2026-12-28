@@ -39,7 +39,7 @@ from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError, until_writable
 from nora.platform.bridge.operations import BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
-from nora.platform.bridge.queue import StreamProducer
+from nora.platform.bridge.queue import StreamProducer, stream_name
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.bridge.service import (
     DurableActionService,
@@ -96,7 +96,7 @@ class TelegramBridgeConfig:
 
     @property
     def stream(self) -> str:
-        return f"nq:in:{PLATFORM}:{self.account_key}"
+        return stream_name(PLATFORM, self.account_key)
 
     @property
     def lock_path(self) -> Path:
