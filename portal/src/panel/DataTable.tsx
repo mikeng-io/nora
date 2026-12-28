@@ -1,18 +1,17 @@
 import { createPaginatedRowModel, createSortedRowModel, rowPaginationFeature, rowSortingFeature, tableFeatures, useTable, type ColumnDef, type RowData, type SortFn } from "@tanstack/react-table";
-import { Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@portal/ui/table";
-import { language } from "../i18n";
 import { onPhone } from "../shell/phone";
 import { Below } from "./Below";
 import { Line, Lines } from "./Line";
 import { Narrow } from "./Narrow";
 import { useOver } from "./over";
-import { Facts } from "./parts";
-import { Finds, Over, SortBy, useSorts, type By } from "./sort";
-import { useView } from "./view";
-import { p, pn } from "./words";
+import { Facts, has } from "./basics";
+import { Finds, inOrder, Over, SortBy, useSorts, type By } from "./sort";
+import { useOnward, useView } from "./view";
+import { p, pn } from "./words/common";
 
 /** How many rows a page of a table has. */
 export const PAGE = 25;
@@ -22,9 +21,9 @@ export type Column<Row> = {
   id: string;
   /** What stands over it, with the unit of a number in it. */
   name: string;
-  /** What a row has there. Nothing means that it doesn't apply to this row; what is not known is to be said. */
+  /** What a row has there. Nothing means that it doesn't apply to this row, and a zero is something; what is not known is to be said. */
   cell: (row: Row) => ReactNode;
-  /** The column that a row goes by, which exactly one is: it heads the row, leads to its page, and is all of it on a phone. */
+  /** The column that a row goes by: it heads the row, leads to its page, and is all of it on a phone. Without one marked it is the first. */
   names?: true;
   number?: boolean;
   /** What the rows are put in order by. A number begins with the largest, and so does what is marked `down`, such as a day. Only of a table that is here whole. */
@@ -67,51 +66,67 @@ type Asks<Row> = {
 } & ({ /** All there are. */ rows: Row[]; part?: undefined } | { part: Part<Row>; rows?: undefined });
 
 const features = tableFeatures({ rowSortingFeature, rowPaginationFeature, sortedRowModel: createSortedRowModel(), paginatedRowModel: createPaginatedRowModel() });
-const inOrder: SortFn<typeof features, never> = (a, b, id) => {
+const compared: SortFn<typeof features, never> = (a, b, id) => {
   const x = a.getValue(id), y = b.getValue(id);
-  return typeof x === "number" && typeof y === "number" ? x - y : new Intl.Collator(language.get(), { numeric: true, sensitivity: "base" }).compare(String(x), String(y));
+  return typeof x === "number" && typeof y === "number" ? x - y : inOrder().compare(String(x), String(y));
 };
 const none: never[] = [];
-/** The page of a table, in the address or for one beside another on this page alone. */
+/** The page of a table, in the address or for one beside another on this page alone. Turning it is a step of its own, so the way back leads to the page before. */
 export function usePage(alone = false): [number, (to: number) => void] {
   const [view, show] = useView(), [own, setOwn] = useState(1), asked = Number(view.page);
-  return alone ? [own, setOwn] : [Number.isSafeInteger(asked) && asked > 0 ? asked : 1, (to) => show({ page: to > 1 ? to : undefined })];
+  return alone ? [own, setOwn] : [Number.isSafeInteger(asked) && asked > 0 ? asked : 1, (to) => show({ page: to > 1 ? to : undefined }, true)];
 }
-/** All of a row is pressed for what its name leads to. The link alone is what a keyboard and a screen reader have, and what else is in the row is pressed by itself. */
-function follow(e: MouseEvent<HTMLTableRowElement>) {
-  if ((e.target as Element).closest("a, button, input, label") || getSelection()?.isCollapsed === false) return;
-  e.currentTarget.querySelector<HTMLElement>("[data-names] a")?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey }));
+/** Begins a table at its first page again once it is ordered or narrowed otherwise. What does so in the address has that turned back by itself (view.ts), and a step to another address is no choice made here. */
+function useFirst([page, turn]: ReturnType<typeof usePage>, alone: boolean, by: unknown[]) {
+  const [{ page: _, over: __, ...view }, show] = useView(), address = JSON.stringify(view), is = JSON.stringify(by), was = useRef({ address, is });
+  useLayoutEffect(() => {
+    const chosen = was.current.is !== is && (alone || was.current.address === address);
+    was.current = { address, is };
+    if (chosen && page > 1) (alone ? turn(1) : show({}));
+  });
 }
+const OWN = "a, button, input, select, textarea, label, summary, [role=switch], [role=checkbox], [role=radio], [role=combobox], [role=option], [role=menuitem]";
+/** Whether a press on a row means its page. What is in the row is pressed by itself, and so is what it opened elsewhere; text that is chosen is no press; and with a key or another button the link alone does what the browser does with it. */
+const leads = (e: MouseEvent<HTMLElement>) => !e.defaultPrevented && e.button === 0 && !(e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && e.currentTarget.contains(e.target as Node) && !(e.target as Element).closest(OWN) && getSelection()?.isCollapsed !== false;
 
 /** Every table of the panel: a real one, whose heading stays in sight, whose rows each lead to their own page, and which says by itself how it is ordered. On a phone it is a list of the same rows. */
 export function DataTable<Row extends RowData>({ label, columns, rows, part, id, to, mark, says, short, group, filters, find, count, empty, busy = false, alone = false }: Asks<Row>) {
   const bys = useMemo(() => (part ? [] : columns.flatMap(({ by, id, name, number, down }): By[] => (by ? [{ by: id, name, down: down ?? number }] : []))), [columns, !part]);
-  const sorts = useSorts(bys, alone), { sort } = sorts, [asked, setPage] = usePage(alone), phone = onPhone.use(), sheet = useOver(), top = useRef<HTMLDivElement>(null);
-  const all = part?.rows ?? rows ?? none, pages = part ? part.page + Number(part.more) : Math.max(1, Math.ceil(all.length / PAGE)), page = part?.page ?? Math.min(asked, pages);
-  const defs = useMemo(() => columns.map(({ id, by }): ColumnDef<typeof features, Row> => ({ id, accessorFn: (row) => by?.(row) ?? undefined, sortFn: inOrder as never, sortUndefined: "last" })), [columns]);
+  const sorts = useSorts(bys, alone), { sort } = sorts, phone = onPhone.use(), sheet = useOver(), top = useRef<HTMLDivElement>(null), go = useNavigate(), onward = useOnward();
+  // Of several tables each has a name of its own for what it opens, for the same thing can be a row of two.
+  const mine = useId().replace(/\W/g, ""), own = (what: string) => (alone ? `${mine}-${what}` : what);
+  const all = part?.rows ?? rows ?? none, chosen = filters?.chosen ?? 0, typed = find?.value.trim() ?? "", narrowed = chosen > 0 || !!typed, [asked, setPage] = usePage(alone);
+  useFirst([asked, setPage], alone, [sort, typed, chosen, narrowed && !part && all.length]);
+  const pages = part ? part.page + Number(part.more) : Math.max(1, Math.ceil(all.length / PAGE)), page = part?.page ?? Math.min(asked, pages);
+  const defs = useMemo(() => columns.map(({ id, by }): ColumnDef<typeof features, Row> => ({ id, accessorFn: (row) => { const is = by?.(row); return is === "" || is === null || Number.isNaN(is) ? undefined : is; }, sortFn: compared as never, sortUndefined: "last" })), [columns]);
   const table = useTable({
     features, columns: defs, data: all, getRowId: id, autoResetPageIndex: false, manualSorting: !!part, manualPagination: !!part, pageCount: pages,
     state: { sorting: sort ? [{ id: sort.by, desc: sort.down }] : [], pagination: { pageIndex: page - 1, pageSize: PAGE } },
   });
-  const seen = table.getRowModel().rows.map((row) => row.original), shown = columns.filter((c) => !c.rare || seen.some((row) => c.cell(row))), named = columns.find((c) => c.names)!;
+  const seen = table.getRowModel().rows.map((row) => row.original), shown = columns.filter((c) => !c.rare || seen.some((row) => has(c.cell(row)))), named = columns.find((c) => c.names) ?? columns[0]!;
   // What has them in common are rows as they stand by themselves. Put in another order, they are one after the other for another reason.
   const groups = seen.reduce<{ is: ReturnType<NonNullable<typeof group>> | null; of: Row[] }[]>((all, row) => { const is = (!sort && group?.(row)) || null, last = all.at(-1); if (last && last.is?.id === is?.id) last.of.push(row); else all.push({ is, of: [row] }); return all; }, []);
-  const chosen = filters?.chosen ?? 0, narrowed = chosen > 0 || !!find?.value.trim(), clear = filters && <Button variant="ghost" onClick={filters.onClear}>{p("did.clear")}</Button>, orders = bys.length > 0 && all.length > 1;
-  const told = count ?? (narrowed && !part && pn("table.found", all.length)), turn = (next: number) => { (part?.onPage ?? setPage)(next); top.current?.scrollIntoView({ block: "start" }); };
+  const orders = bys.length > 0 && all.length > 1, clear = <Button variant="ghost" onClick={() => { if (typed) find!.onFind(""); if (chosen) filters!.onClear(); }}>{p(!typed ? "table.clearFilters" : chosen ? "table.clear" : "table.clearFind")}</Button>;
+  const told = count ?? (narrowed && !part && pn("table.found", all.length)), turn = (next: number) => {
+    // A step of the address begins at the top by itself (../router.tsx).
+    if (alone) top.current?.scrollIntoView({ block: "start" });
+    (part?.onPage ?? setPage)(next);
+  };
   const bar = phone
-    ? (filters || orders) && <Narrow chosen={chosen + Number(!!sort)} onClear={() => { filters?.onClear(); sorts.to(null); }}>{filters?.controls}{orders && <SortBy of={bys} sorts={sorts} />}</Narrow>
-    : <>{filters?.controls}{chosen > 0 && clear}</>;
+    ? (filters || orders) && <Narrow id={own("filters")} name={p(!filters ? "sort.by" : orders ? "table.filtersAndOrder" : "table.filters")} chosen={chosen + Number(!!sort)} onClear={() => { filters?.onClear(); sorts.to(null); }}>{filters?.controls}{orders && <SortBy of={bys} sorts={sorts} />}</Narrow>
+    : <>{filters?.controls}{chosen > 0 && seen.length > 0 && clear}</>;
+  const words = typed ? p(chosen ? "table.notFoundHere" : "table.notFound", { typed }) : p("table.none");
   return (
     <div className="dt" ref={top}>
       {find ? <Finds {...find} says={told}>{bar}</Finds> : (filters || count || (phone && orders)) && <div className="cp-find">{bar}<span className="small soft" role="status">{told}</span></div>}
-      {!seen.length ? (narrowed ? <div className="cp-empty"><p>{p("did.none")}</p>{phone && chosen > 0 && clear}</div> : empty)
-        : phone ? <div aria-busy={busy}>{groups.map(({ is, of }) => (
+      <div className="dt-rows" aria-busy={busy}>{!seen.length ? (narrowed ? <div className="cp-empty"><p>{words}</p>{clear}</div> : empty)
+        : phone ? groups.map(({ is, of }) => (
           <Lines key={is?.id ?? ""} title={is?.name} label={is ? undefined : label}>{of.map((row) => {
-            const at = to?.(row), key = id(row), { says, value } = short(row), name = named.cell(row);
+            const at = to?.(row), key = own(id(row)), { says, value } = short(row), name = named.cell(row);
             return <li key={key}><Line name={name} media={mark?.(row)} says={says} value={value} {...(at ? { to: at } : { onOpen: () => sheet.to(key) })} />{!at && <Below id={key} title={name} sheet={sheet}><Facts all={shown.filter((c) => c !== named).map((c) => [c.name, c.cell(row)])} /></Below>}</li>;
           })}</Lines>
-        ))}</div>
-        : <Table aria-busy={busy}>
+        ))
+        : <Table>
           <caption className="sr">{label}</caption>
           <TableHeader><TableRow>{shown.map(({ id, name, number, wide }) => {
             const by = orders && bys.find((x) => x.by === id);
@@ -122,15 +137,15 @@ export function DataTable<Row extends RowData>({ label, columns, rows, part, id,
               {is && <TableRow data-group><TableHead scope="rowgroup" colSpan={shown.length}>{is.name}</TableHead></TableRow>}
               {of.map((row) => {
                 const at = to?.(row);
-                return <TableRow key={id(row)} data-leads={at ? true : undefined} onClick={at ? follow : undefined}>{shown.map((c) => {
+                return <TableRow key={id(row)} data-leads={at ? true : undefined} onClick={at ? (e) => { if (leads(e)) void go({ to: at, ...onward } as never); } : undefined}>{shown.map((c) => {
                   const cell = c.cell(row), of = { "data-number": c.number || undefined, "data-wide": c.wide || undefined };
-                  if (c === named) return <TableHead key={c.id} scope="row" data-names><div>{mark?.(row)}<span>{at ? <Link to={at as never} search={true as never}>{cell}</Link> : <b>{cell}</b>}{says && <> <span className="soft">{says(row)}</span></>}</span></div></TableHead>;
-                  return <TableCell key={c.id} {...of}>{cell || <span className="sr">{p("table.notThis")}</span>}</TableCell>;
+                  if (c === named) return <TableHead key={c.id} scope="row" data-names><div>{mark?.(row)}<span>{at ? <Link to={at as never} {...onward}>{cell}</Link> : <b>{cell}</b>}{says && has(says(row)) && <> <span className="soft">{says(row)}</span></>}</span></div></TableHead>;
+                  return <TableCell key={c.id} {...of}>{has(cell) ? cell : <span className="sr">{p("table.notThis")}</span>}</TableCell>;
                 })}</TableRow>;
               })}
             </TableBody>
           ))}
-        </Table>}
+        </Table>}</div>
       {pages > 1 && <nav className="dt-pages" aria-label={p("table.pages", { of: label })}>
         <Button variant="outline" focusableWhenDisabled disabled={page <= 1} onClick={() => turn(page - 1)}>{p(part ? "table.newer" : "table.before")}</Button>
         <span className="small soft">{seen.length > 0 && p(part ? "table.place" : "table.placeOf", { from: (page - 1) * PAGE + 1, to: (page - 1) * PAGE + seen.length, of: all.length })}</span>

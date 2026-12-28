@@ -31,7 +31,7 @@ export function Persons({ stands, people, anyone, unit, rooms, places }: { stand
     // Of a room it says whether that was given around it, and whether they are there at all.
     const there = room && own && [since(stands(who, room.id).filter((s) => s.action === "speak" || s.action === "view"), places), ...around(stands, who, places, room), notYet(own), away && t(away)];
     const says = member?.suspended ? t("manage.suspended") : there ? parts(there) : member ? rooms.length > 0 && sum(stands, member, places).short : t("manage.anyoneNote");
-    return { is, row: <li key={who}><Line to={`/panel/people/${encodeURIComponent(who)}`} media={<Face of={member} />} name={member ? names([member]) : t("manage.anyone")} mark={keeps && <KeyRound className="i" role="img" aria-label={t("manage.keeps", { unit: keptBy(stands, who, places, unit) })} />} says={says} value={is !== "none" && <Stand is={is} />} /></li> };
+    return { is, row: <li key={who}><Line within to={`/panel/people/${encodeURIComponent(who)}`} media={<Face of={member} />} name={member ? names([member]) : t("manage.anyone")} mark={keeps && <KeyRound className="i" role="img" aria-label={t("manage.keeps", { unit: keptBy(stands, who, places, unit) })} />} says={says} value={is !== "none" && <Stand is={is} />} /></li> };
   };
   const all = [...people, ...(anyone ? [null] : [])].map(row), has = all.filter(({ is }) => is !== "none"), list = (some: typeof all) => <ul className="cp-souls">{some.map((x) => x.row)}</ul>;
   return (

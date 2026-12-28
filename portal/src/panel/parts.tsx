@@ -1,11 +1,12 @@
 import { ArrowUpRight, Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, Server, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import type { Spent, Standing } from "../api/panel";
 import { inLanguage } from "../i18n";
 import { secure } from "../shell/secure";
 import { Title } from "./title";
 import { en, p, type Word } from "./words";
+
+export { Choice, Facts, has } from "./basics";
 
 /** The head of a page: what it is, what it answers, and what is chosen for all of it. */
 export const Head = ({ title, lede, children }: { title: ReactNode; lede?: ReactNode; children?: ReactNode }) => (
@@ -43,19 +44,6 @@ export const needs = (state: Standing) => state === "needs_you" || state === "wa
 const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" || state === "unwatched" || state === "yet" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
 /** Those that need somebody first, then what else is not as it should be, and what is not there last. */
 export const byNeed = <T extends { state: Standing }>(all: T[]) => [...all].sort((a, b) => weight(a.state) - weight(b.state));
-
-/** One thing to choose from a list. */
-export function Choice<T extends string>({ label, value, items, onChoose, onOpen, named = false }: { label: string; value: T; items: { value: T; label: string }[]; onChoose: (to: T) => void; onOpen?: () => void; /** Whether what is chosen says what it is of: "Result: any". */ named?: boolean }) {
-  return (
-    <Select items={items} value={value} onValueChange={(to) => { if (to !== null) onChoose(to); }} onOpenChange={(open) => { if (open) onOpen?.(); }}>
-      <SelectTrigger aria-label={label}><SelectValue>{named ? (to: T) => p("did.filter", { of: label, is: items.find((i) => i.value === to)?.label ?? to }) : undefined}</SelectValue></SelectTrigger>
-      <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
-    </Select>
-  );
-}
-
-/** What is known, by its name; what is not is left out. */
-export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 
 const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
 const MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l)), purse = (currency: string, digits?: number) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, ...(digits !== undefined && { minimumFractionDigits: digits, maximumFractionDigits: digits }) }), digitsOf = (currency: string) => purse(currency).resolvedOptions().maximumFractionDigits ?? 2;

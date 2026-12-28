@@ -21,7 +21,6 @@ export const activity = inEach({
     "did.outcome.silent": "Stayed silent",
     "did.outcome.failed": "Failed",
     "did.day.all": "any",
-    "did.none": "Nothing matches these filters.",
     "did.earlier": "Show earlier",
     "did.answer": "Answer",
     "did.reflection": "Reflection",
@@ -72,8 +71,6 @@ export const activity = inEach({
     "change.version": "New version",
 
     "did.nothing": "She hasn't done anything yet, and nobody changed anything. What she does appears here by itself.",
-    "did.filter": "{of}: {is}",
-    "did.clear": "Clear filters",
     "did.changesOnly": "Only changes have a name beside them, so what she did herself is left out.",
     "did.when": "When",
     "did.what": "What",
@@ -90,8 +87,6 @@ export const activity = inEach({
     "change.group_changed": "Changed a group: {what}",
     "change.price": "Set a price: {what}",
     "did.failedOnly": "Failed only",
-    "did.filters": "Filters",
-    "did.filtersOn": "Filters ({count})",
     "change.priceBack": "Took its price back: {what}",
 
     "deed.unknown": "There is no such record. It may be older than what is kept.",
@@ -156,7 +151,6 @@ export const activity = inEach({
     "did.outcome.silent": "沒有發言",
     "did.outcome.failed": "失敗",
     "did.day.all": "任何",
-    "did.none": "沒有符合這些篩選條件的紀錄。",
     "did.earlier": "顯示較早的",
     "did.answer": "回答",
     "did.reflection": "反思",
@@ -207,8 +201,6 @@ export const activity = inEach({
     "change.version": "新版本",
 
     "did.nothing": "她還未做過任何事，也沒有人更改過甚麼。之後的紀錄會自動在這裏出現。",
-    "did.filter": "{of}：{is}",
-    "did.clear": "清除篩選",
     "did.changesOnly": "只有更改才有名字，所以這裏不顯示她自己做過的事。",
     "did.when": "時間",
     "did.what": "內容",
@@ -225,8 +217,6 @@ export const activity = inEach({
     "change.group_changed": "更改了群組：{what}",
     "change.price": "設定了價格：{what}",
     "did.failedOnly": "只看失敗",
-    "did.filters": "篩選",
-    "did.filtersOn": "篩選（{count}）",
     "change.priceBack": "收回了價格：{what}",
 
     "deed.unknown": "沒有這項記錄，可能已超出保存期限。",
@@ -291,7 +281,6 @@ export const activity = inEach({
     "did.outcome.silent": "没有发言",
     "did.outcome.failed": "失败",
     "did.day.all": "任何",
-    "did.none": "没有符合这些筛选条件的记录。",
     "did.earlier": "显示更早的",
     "did.answer": "回答",
     "did.reflection": "反思",
@@ -342,8 +331,6 @@ export const activity = inEach({
     "change.version": "新版本",
 
     "did.nothing": "她还没做过任何事，也没有人更改过什么。之后的记录会自动在这里出现。",
-    "did.filter": "{of}：{is}",
-    "did.clear": "清除筛选",
     "did.changesOnly": "只有更改才有名字，所以这里不显示她自己做过的事。",
     "did.when": "时间",
     "did.what": "内容",
@@ -360,8 +347,6 @@ export const activity = inEach({
     "change.group_changed": "更改了群组：{what}",
     "change.price": "设置了价格：{what}",
     "did.failedOnly": "只看失败",
-    "did.filters": "筛选",
-    "did.filtersOn": "筛选（{count}）",
     "change.priceBack": "收回了价格：{what}",
 
     "deed.unknown": "没有这项记录，可能已超出保存期限。",

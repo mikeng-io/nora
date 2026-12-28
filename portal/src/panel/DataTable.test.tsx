@@ -1,5 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, press } from "./inTest";
 import type { Column } from "./DataTable";
@@ -22,15 +24,19 @@ beforeEach(() => { scrolled.mockClear(); Element.prototype.scrollIntoView = scro
 afterEach(async () => { await act(async () => root?.unmount()); root = undefined; });
 
 async function shows(more: object = { rows: FILES }, { phone = false, search = {} }: { phone?: boolean; search?: Record<string, string> } = {}) {
-  const [{ DataTable }, { onPhone }] = await Promise.all([import("./DataTable"), import("../shell/phone")]);
-  const Any = DataTable as unknown as (all: Record<string, unknown>) => ReactNode;
+  const { onPhone } = await import("../shell/phone");
   onPhone.set(phone);
   at.search = search;
   at.went.length = 0;
   if (root) await act(async () => root!.unmount());
   document.body.replaceChildren((box = document.createElement("div")));
   root = createRoot(box);
-  await act(async () => root!.render(<Any label="Files" columns={COLUMNS} id={(r: Row) => r.id} to={(r: Row) => r.page} short={(r: Row) => ({ says: r.day, value: r.size })} {...more} />));
+  await again(more);
+}
+/** The same table with something else, as when what is typed above it changes. Two of them are two on one page. */
+async function again(...tables: object[]) {
+  const { DataTable } = await import("./DataTable"), Any = DataTable as unknown as (all: Record<string, unknown>) => ReactNode;
+  await act(async () => root!.render(tables.map((more, i) => <Any key={i} label="Files" columns={COLUMNS} id={(r: Row) => r.id} to={(r: Row) => r.page} short={(r: Row) => ({ says: r.day, value: r.size })} {...more} />)));
 }
 const names = () => [...box.querySelectorAll("tbody th[scope=row]")].map((th) => th.textContent), headings = () => [...box.querySelectorAll("thead th")];
 const by = (name: string) => headings().find((th) => th.textContent === name)!;
@@ -65,7 +71,7 @@ test("what is read in parts is ordered by nothing here, for the largest would be
   expect([box.querySelectorAll("thead button").length, names()]).toEqual([0, ["Timetable 10", "Timetable 9", "album"]]);
   expect([pages().map((b) => b.textContent), box.querySelector("nav span")!.textContent]).toEqual([["Newer", "Older"], "26 to 28"]);
   for (const b of pages()) await press(b);
-  expect([turned, scrolled.mock.calls.length]).toEqual([[1, 3], 2]);
+  expect(turned).toEqual([1, 3]);
 });
 
 test("of one that is here whole 25 rows are shown, the page is in the address, and ordered otherwise it begins again", async () => {
@@ -83,15 +89,26 @@ test("of one that is here whole 25 rows are shown, the page is in the address, a
 });
 
 test("a row has one link, to its page, and pressed anywhere it leads there; what else is in it is pressed by itself", async () => {
+  const went = () => at.went.splice(0);
   await shows({ rows: FILES.map((r) => (r.id === "f1" ? { ...r, page: undefined } : r.id === "f2" ? { ...r, note: "Look" } : r)), columns: COLUMNS.map((c) => (c.id === "note" ? { ...c, cell: (r: Row) => r.note && <button type="button">{r.note}</button> } : c)) });
   const rows = [...box.querySelectorAll("tbody tr")], links = rows.map((r) => [...r.querySelectorAll("a")].map((a) => a.getAttribute("href")));
   expect(links).toEqual([["/panel/files/f3"], [], ["/panel/files/f2"]]);
-  const led: string[] = [];
-  box.addEventListener("click", (e) => { const a = (e.target as Element).closest("a"); if (a) { e.preventDefault(); led.push(a.getAttribute("href")!); } });
-  await press(rows[0]!.querySelector("td"));
-  await press(rows[1]!.querySelector("td"));
-  await press(rows[2]!.querySelector("button"));
-  expect(led).toEqual(["/panel/files/f3"]);
+  const cell = rows[0]!.querySelector("td")!, pressed = (on: Element, how: MouseEventInit = {}) => act(async () => { on.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...how })); });
+  await pressed(cell);
+  expect(went()).toEqual(["/panel/files/f3"]);
+  await pressed(rows[1]!.querySelector("td")!);
+  await pressed(rows[2]!.querySelector("button")!);
+  // With a key or another button it is the browser's, which knows what to do with a link alone.
+  for (const how of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }]) await pressed(cell, how);
+  for (const role of ["switch", "combobox"]) { const own = cell.appendChild(document.createElement("span")); own.setAttribute("role", role); await pressed(own); own.remove(); }
+  const label = cell.appendChild(document.createElement("label")); await pressed(label); label.remove();
+  const taken = cell.appendChild(document.createElement("span")); taken.addEventListener("click", (e) => e.preventDefault()); await pressed(taken); taken.remove();
+  expect(went()).toEqual([]);
+  // To choose text in a row is no press on it.
+  getSelection()!.selectAllChildren(cell);
+  await pressed(cell);
+  getSelection()!.removeAllRanges();
+  expect(went()).toEqual([]);
 });
 
 test("a column that is empty in every row in sight isn't there, and an empty cell says that it doesn't apply", async () => {
@@ -127,8 +144,116 @@ test("on a phone it is a list: each row its name, one line and how it stands, wi
   await shows({ rows: FILES.map((r) => (r.id === "f1" ? { ...r, page: undefined } : r)) }, { phone: true });
   expect([box.querySelector("table"), box.querySelector("ul")!.getAttribute("aria-label")]).toEqual([null, "Files"]);
   expect([...box.querySelectorAll("li")].map((li) => [li.querySelector("a")?.getAttribute("href"), li.textContent])).toEqual([["/panel/files/f3", "Timetable 10Today900"], [undefined, "Timetable 9Today"], ["/panel/files/f2", "albumYesterday12000"]]);
-  expect([...box.querySelectorAll(".cp-find button")].map((b) => b.textContent)).toEqual(["Filters"]);
+  expect([...box.querySelectorAll(".cp-find button")].map((b) => b.textContent)).toEqual(["Order"]);
   // One without a page of its own opens all of its columns from below.
   await press(box.querySelectorAll("li")[1]!.querySelector("button"));
   expect(document.querySelector(".cp-below")!.textContent).toContain("KBNot known");
+});
+
+test("a zero is something: it stands in its cell, keeps its column and is told on a phone", async () => {
+  const none = FILES.map((r) => ({ ...r, size: 0 })), columns = COLUMNS.map((c) => (c.id === "size" ? { ...c, rare: true } : c));
+  await shows({ rows: none, columns });
+  expect([headings().map((th) => th.textContent), [...box.querySelectorAll("tbody td:last-child")].map((td) => td.textContent)]).toEqual([["When", "File", "KB"], ["0", "0", "0"]]);
+  await shows({ rows: none.map(({ page: _, ...r }) => r) }, { phone: true });
+  expect(box.querySelector("li .cp-worth")!.textContent).toBe("0");
+  await press(box.querySelector("li button"));
+  expect(document.querySelector(".cp-below")!.textContent).toContain("KB0");
+});
+
+test("what is no number and what is empty stand last like what is not known, whichever way round", async () => {
+  const rows = [NaN, 5, null, 0, 9].map((size, i): Row => ({ id: `f${i}`, name: ["b", "", "c", "a", "d"][i]!, size, day: "Today" }));
+  await shows({ rows, columns: COLUMNS.map((c) => (c.id === "size" ? { ...c, cell: (r: Row) => String(r.size) } : c)) });
+  const sizes = () => [...box.querySelectorAll("tbody td[data-number]")].map((td) => td.textContent);
+  await press(by("KB").querySelector("button"));
+  expect([sizes().slice(0, 3), new Set(sizes().slice(3))]).toEqual([["9", "5", "0"], new Set(["NaN", "null"])]);
+  await press(by("KB").querySelector("button"));
+  expect([sizes().slice(0, 3), new Set(sizes().slice(3))]).toEqual([["0", "5", "9"], new Set(["NaN", "null"])]);
+  await press(by("File").querySelector("button"));
+  expect(names()).toEqual(["a", "b", "c", "d", ""]);
+});
+
+test("a search without a match says what was sought and has one way to clear it, which clears the filters too where there are any", async () => {
+  const cleared: string[] = [], find = { label: "Find a file", value: "zzz", onFind: (to: string) => cleared.push(`find ${to}`) }, filters = { controls: null, chosen: 1, onClear: () => cleared.push("filters") };
+  const ways = () => [...box.querySelectorAll("button")].filter((b) => b.textContent!.startsWith("Clear"));
+  await shows({ rows: [], find });
+  expect([box.querySelector(".cp-empty p")!.textContent, ways().map((b) => b.textContent)]).toEqual(["Nothing matches “zzz”.", ["Clear the search"]]);
+  await press(ways()[0]);
+  expect(cleared.splice(0)).toEqual(["find "]);
+  for (const phone of [false, true]) {
+    await shows({ rows: [], find, filters }, { phone });
+    expect([box.querySelector(".cp-empty p")!.textContent, ways().map((b) => b.textContent)]).toEqual(["Nothing matches “zzz” with these filters.", ["Clear all"]]);
+    await press(ways()[0]);
+    expect(cleared.splice(0)).toEqual(["find ", "filters"]);
+  }
+});
+
+test("each of two tables on a page opens its own from below", async () => {
+  const filters = { controls: null, chosen: 0, onClear: () => {} }, rows = FILES.map(({ page: _, ...r }) => r);
+  await shows({ rows: [] }, { phone: true });
+  await again({ rows, filters, alone: true }, { rows, filters, alone: true });
+  const open = () => [...document.querySelectorAll(".cp-below")].filter((x) => !x.hasAttribute("data-closed"));
+  await press([...box.querySelectorAll("button")].filter((b) => b.textContent === "Filters and order")[1]);
+  expect(open()).toHaveLength(1);
+  // The same thing is a row of both.
+  await shows({ rows: [] }, { phone: true });
+  await again({ rows, alone: true }, { rows, alone: true });
+  await press(box.querySelectorAll("ul")[1]!.querySelector("li button"));
+  expect(open()).toHaveLength(1);
+});
+
+test("one of two tables begins at its first page once it is ordered or narrowed otherwise, and stays there", async () => {
+  const third = async () => { await press(pages()[1]); await press(pages()[1]); expect(names()[0]).toMatch(/^File (51|10)$/); };
+  await shows({ rows: many, alone: true });
+  await third();
+  // Its address stays, so it brings its own top into sight.
+  expect(scrolled).toHaveBeenCalledTimes(2);
+  await press(by("KB").querySelector("button"));
+  expect([names()[0], at.search]).toEqual(["File 60", {}]);
+  await third();
+  const find = { label: "Find a file", value: "file", onFind: () => {} };
+  await again({ rows: many, alone: true, find });
+  expect(names()[0]).toBe("File 60");
+  await again({ rows: many, alone: true });
+  expect(names()[0]).toBe("File 60");
+});
+
+test("what is typed above a table and held by the page itself begins it at its first page too", async () => {
+  await shows({ rows: many }, { search: { page: "3" } });
+  expect(names()[0]).toBe("File 51");
+  await again({ rows: many, find: { label: "Find a file", value: "file", onFind: () => {} } });
+  expect([names()[0], at.search.page]).toEqual(["File 1", undefined]);
+});
+
+test("without a column that is marked for it the first one heads the row", async () => {
+  await shows({ rows: FILES, columns: COLUMNS.map(({ names: _, ...c }) => c) });
+  expect([...box.querySelectorAll("tbody th[scope=row]")].map((th) => [th.textContent, th.querySelector("a")?.getAttribute("href")])[0]).toEqual(["Today", "/panel/files/f3"]);
+});
+
+test("that it is read again is told of all it holds, also of nothing", async () => {
+  for (const rows of [FILES, []]) { await shows({ rows, busy: true, empty: "No file yet" }); expect(box.querySelector("[aria-busy=true]")!.textContent).toContain(rows.length ? "album" : "No file yet"); }
+});
+
+test("the button on a phone is called after what it holds", async () => {
+  const filters = { controls: null, chosen: 1, onClear: () => {} }, name = () => box.querySelector(".cp-find button")!.textContent;
+  await shows({ rows: FILES }, { phone: true });
+  expect(name()).toBe("Order");
+  await shows({ rows: FILES, filters }, { phone: true, search: { sort: "-size" } });
+  expect(name()).toBe("Filters and order (2)");
+  await shows({ rows: FILES, filters, columns: COLUMNS.map(({ by: _, ...c }) => c) }, { phone: true });
+  expect(name()).toBe("Filters (1)");
+});
+
+test("the table draws in the words that all parts share and none of any one part, for pages outside of the panel have it too", () => {
+  const seen = new Set<string>(), here = import.meta.dirname;
+  const read = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    // What is imported for its type alone is gone once it is built.
+    for (const [, from] of readFileSync(join(here, file), "utf8").matchAll(/^import (?!type )[^;]*?from "(\.\.?\/[^"]+)";$/gm)) {
+      const next = join(file, "..", from!), found = [".tsx", ".ts", "/index.ts"].map((end) => next + end).find((at) => existsSync(join(here, at)));
+      if (found && !found.startsWith("..")) read(found);
+    }
+  };
+  read("DataTable.tsx");
+  expect([...seen].filter((file) => file.startsWith("words/")).sort()).toEqual(["words/common.ts", "words/in-each.ts", "words/shared.ts"]);
 });
