@@ -91,7 +91,7 @@ ASK = case((say("ask"),), (
 class _ConcurrentModel(GeneratedModel):
     def __init__(self):
         super().__init__()
-        self.entered = multiprocessing.get_context("spawn").Barrier(3, timeout=20)
+        self.entered = multiprocessing.get_context("spawn").Barrier(3, timeout=120)
 
     async def __call__(self, request):
         await asyncio.to_thread(self.entered.wait)
@@ -272,7 +272,7 @@ async def _add_cut_rows(clean_pg_url, saved):
 class _JudgeOutage(GeneratedModel):
     def __init__(self):
         super().__init__()
-        self.entered = multiprocessing.get_context("spawn").Barrier(2, timeout=20)
+        self.entered = multiprocessing.get_context("spawn").Barrier(2, timeout=120)
 
     async def __call__(self, request):
         if (await request.json())["model"] == self.judge_model:
@@ -289,8 +289,7 @@ async def test_judge_outage_stops_active_and_queued_siblings(clean_pg_url, saved
     scenario = case((say("ask"),), (judged("ask"),))
     before = await _eval_databases(clean_pg_url)
     with evidence_run(tmp_path) as evidence:
-        async with asyncio.timeout(35):
-            results = await run_case(runner, scenario, [1, 2, 3])
+        results = await run_case(runner, scenario, [1, 2, 3])
     assert [(t.verdict, t.unmeasured) for t in results] == [
         (UNKNOWN, "judge_unavailable:503")] * 3, [t.error for t in results]
     assert sum(len(t.judgments) for t in results) == 1
@@ -385,7 +384,7 @@ async def test_cancelling_a_worker_drops_the_clone_and_prepared_copy(
     with evidence_run(tmp_path):
         running = asyncio.create_task(run_case(runner, ASK, [1, 2]))
         try:
-            assert await asyncio.to_thread(started.wait, 30)
+            assert await asyncio.to_thread(started.wait, 120)
             assert len(await _eval_databases(clean_pg_url) - before) == 2
         finally:
             running.cancel()

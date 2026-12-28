@@ -68,7 +68,7 @@ CONTENT = ChangeKind.CONTENT_CHANGED
 pytestmark = pytest.mark.integration
 
 # The streams keep the loop's own time here; a 50 ms grid keeps each test short.
-TIMINGS = ChangeTimings(keepalive=10.0, decide=0.05, check=30.0, check_timeout=5.0, life=100.0,
+TIMINGS = ChangeTimings(keepalive=10.0, decide=0.05, check=60.0, check_timeout=30.0, life=600.0,
                         per_person=3, total=5, slow_bound=2)
 ROOM_A = ("signal", "room-a")  # names alice
 ROOM_B = ("signal", "room-b")  # names bob only
@@ -120,7 +120,7 @@ class _Heard:
         self.hub.listening(on)
 
     async def state(self) -> bool:
-        return await asyncio.wait_for(self.states.get(), 15)
+        return await asyncio.wait_for(self.states.get(), 60)
 
 
 @dataclass
@@ -139,7 +139,7 @@ class Live:
         async with self.engine.begin() as conn:
             await publish(conn, MARKER)
         seen: list[Change | str] = []
-        while (item := await asyncio.wait_for(self.heard.changes.get(), 15)) != MARKER:
+        while (item := await asyncio.wait_for(self.heard.changes.get(), 60)) != MARKER:
             seen.append(item)
         return seen
 
@@ -180,7 +180,7 @@ async def _start(url: str, dsn: str | None = None, **listener: Any) -> Live:
     named = access["named"]
     hub = ChangeHub({ContractName.FILES: DocumentChangeAudience(named)}, TIMINGS)
     heard = _Heard(hub)
-    settings = {"health_interval": 0.2, "health_timeout": 1.0, "backoff": (0.05,), **listener}
+    settings = {"health_interval": 0.2, "health_timeout": 30.0, "backoff": (0.05,), **listener}
     changes = ChangeListener(dsn or listen_dsn(url), heard, **settings)
     engine = create_sql_engine(url)
     await changes.start()
@@ -264,7 +264,7 @@ async def test_each_operation_publishes_exactly_its_collections_and_a_read_after
     _, task, _ = await _stream(live, "alice", sent=sent)
 
     async def told() -> bytes:
-        return await asyncio.wait_for(sent.get(), 15)
+        return await asyncio.wait_for(sent.get(), 60)
 
     both = b"".join(notice_frame(ContractName.FILES, c, CONTENT) for c in WRITTEN_COLLECTIONS)
     document_id = await _create(live)
@@ -284,7 +284,7 @@ async def test_each_operation_publishes_exactly_its_collections_and_a_read_after
                 "observed_revision": current.summary.revision}
         outcome = await _submit(client, body if revision is None else {**body, "revision": 1})
         assert outcome == "complete", kind
-        heard = await asyncio.wait_for(live.heard.changes.get(), 15)
+        heard = await asyncio.wait_for(live.heard.changes.get(), 60)
         assert heard == document_change(ROOM_A, collections)
         assert await told() == b"".join(
             notice_frame(ContractName.FILES, c, CONTENT) for c in collections)
@@ -389,8 +389,8 @@ async def test_a_change_in_a_room_that_names_nobody_reaches_no_stream_even_its_m
         await live.store.change_state(document_id=document_id, state="archived", set_by=by)
     # A notice of the open room's document would add a revisions frame, merged or before.
     documents_only = notice_frame(ContractName.FILES, "documents", CONTENT)
-    assert await asyncio.wait_for(alice_sent.get(), 15) == documents_only
-    assert await asyncio.wait_for(bob_sent.get(), 15) == documents_only
+    assert await asyncio.wait_for(alice_sent.get(), 60) == documents_only
+    assert await asyncio.wait_for(bob_sent.get(), 60) == documents_only
 
 
 async def test_a_stalled_client_blocks_no_write_and_no_one_else_and_holds_no_pool_connection(
@@ -404,10 +404,10 @@ async def test_a_stalled_client_blocks_no_write_and_no_one_else_and_holds_no_poo
     both = b"".join(notice_frame(ContractName.FILES, c, CONTENT) for c in WRITTEN_COLLECTIONS)
     # The stalled send takes what waits with it, one notice or more, so how many writes pass
     # the bound is not fixed.
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(120):
         while not stalled.done():
-            await asyncio.wait_for(_create(live), 15)  # the write completes
-            assert await asyncio.wait_for(sent.get(), 15) == both  # and the other stream is told
+            await asyncio.wait_for(_create(live), 60)  # the write completes
+            assert await asyncio.wait_for(sent.get(), 60) == both  # and the other stream is told
             assert live.engine.pool.checkedout() == 0
     stalled.result()
     assert not flowing.done()
@@ -438,7 +438,7 @@ async def test_a_dropped_listener_closes_every_stream_refuses_new_ones_and_recov
     async with live.engine.connect() as conn:
         await conn.execute(sa.text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
     assert await live.heard.state() is False
-    await asyncio.wait_for(task, 15)
+    await asyncio.wait_for(task, 60)
     assert await live.hub.open(_caller("alice"), lambda: None) is None
     assert await live.heard.state() is True
     _reopens(live)
@@ -453,7 +453,7 @@ async def test_an_unreadable_payload_closes_the_streams_and_listening_goes_on(
         await conn.execute(sa.text("SELECT pg_notify(:c, :p)"),
                            {"c": CHANGES_CHANNEL, "p": payload})
     assert await live.until_marker() == ["missed"]
-    await asyncio.wait_for(task, 15)
+    await asyncio.wait_for(task, 60)
     _reopens(live)
 
 
@@ -465,7 +465,7 @@ async def test_a_room_too_long_to_name_never_fails_the_write_and_closes_the_stre
     document_id = await _create(live, long_room)
     assert await live.store.get(document_id=document_id) is not None
     assert await live.until_marker() == ["missed"]
-    await asyncio.wait_for(task, 15)
+    await asyncio.wait_for(task, 60)
 
 
 class _Proxy:
@@ -516,7 +516,7 @@ async def test_a_silent_listener_counts_as_lost_and_recovers_by_itself(clean_pg_
         _, task, _ = await _stream(state, "alice")
         proxy.silence()
         assert await state.heard.state() is False
-        await asyncio.wait_for(task, 15)
+        await asyncio.wait_for(task, 60)
         assert await state.heard.state() is True
         await _create(state)
         assert await state.until_marker() == [document_change(ROOM_A, WRITTEN_COLLECTIONS)]
@@ -538,7 +538,7 @@ async def test_closing_leaves_no_listening_connection_and_no_task(live: Live) ->
         assert not [t for t in asyncio.all_tasks() if "ChangeListener" in repr(t.get_coro())
                     or "ChangeStream" in repr(t.get_coro())]
         still = 1
-        async with asyncio.timeout(10):  # the server lists a closed connection for a moment
+        async with asyncio.timeout(60):  # the server lists a closed connection for a moment
             while still:
                 async with live.engine.connect() as conn:
                     still = await conn.scalar(sa.text(

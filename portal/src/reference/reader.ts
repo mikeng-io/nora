@@ -57,6 +57,16 @@ function mainAsSection(node: ReactNode, R: ReactLike): ReactNode {
   return kids ? R.cloneElement(node, null, ...kids) : node;
 }
 
+/** The page has its own first heading, so the document's title is a second one; and the list of servers is named by nothing. */
+function named(node: ReactNode, R: ReactLike): ReactNode {
+  if (!R.isValidElement(node)) return node;
+  const { children, ...rest } = node.props as Record<string, unknown>;
+  const kids = children === undefined ? [] : R.Children.map(children as ReactNode, (c) => named(c, R));
+  if (node.type === "h1") return R.createElement("h2", rest, ...kids);
+  if (node.type === "select" && rest.id === "servers") return R.cloneElement(node, { "aria-label": "Server" }, ...kids);
+  return children === undefined ? node : R.cloneElement(node, null, ...kids);
+}
+
 /** What only reads. A change needs an id that is kept until it is answered, the person's name and often fresh proof, which only the portal's own
     way of sending has (src/api/submit.ts); the stream of notices never ends, and this page shows the document already. */
 const READS = new Set(["list", "item", "sub_list", "sub_item", "query", "operation_record", "blob"]);
@@ -80,6 +90,11 @@ export function draw(box: Element, spec: Described): () => void {
           authorizeOperationBtn: hidden,
           BaseLayout: (Original: new (...a: unknown[]) => { render(): ReactNode }, system: { React: ReactLike }) =>
             class extends Original { render() { return mainAsSection(super.render(), system.React); } },
+          // The contract is OpenAPI 3.1, whose title has a component of its own.
+          OAS31Info: (Original: (props: Record<string, unknown>) => ReactNode, system: { React: ReactLike }) =>
+            (props: Record<string, unknown>) => named(Original(props), system.React),
+          Servers: (Original: (props: Record<string, unknown>) => ReactNode, system: { React: ReactLike }) =>
+            (props: Record<string, unknown>) => named(Original(props), system.React),
           DeepLink: (Original: ComponentType<Record<string, unknown>>, system: { React: ReactLike }) =>
             (props: { text?: unknown; [k: string]: unknown }) =>
               system.React.createElement(Original, typeof props.text === "string" && props.text in GROUP_TITLES ? { ...props, text: GROUP_TITLES[props.text] } : props),

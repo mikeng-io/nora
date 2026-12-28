@@ -1,5 +1,31 @@
 # Changelog
 
+## [8.0.65](https://github.com/mikeng-io/nora/compare/v8.0.64...v8.0.65) (2026-12-28)
+
+
+### Features
+
+* **portal:** show Files as a DataTable on desktop ([def5ab2](https://github.com/mikeng-io/nora/commit/def5ab2f559a027533421fba5f349d7c38533f36))
+* **portal:** tell in the audit log what happened and what came of it ([cf55eb2](https://github.com/mikeng-io/nora/commit/cf55eb2cef31401535b88075e25df0c4874f4e21))
+
+
+### Bug Fixes
+
+* **bridges:** a restart of Redis keeps the messages that wait ([d1d033b](https://github.com/mikeng-io/nora/commit/d1d033b4c2fecfdc34fcbcb7d11a8e7c06905c55))
+* **instance:** leave a Redis that could not load its file alone after a run that was cut short too ([ee2ccb9](https://github.com/mikeng-io/nora/commit/ee2ccb98784351d41ab80292de1538d6020fa3b3))
+* **portal:** address review points on the pages for everybody ([24680b5](https://github.com/mikeng-io/nora/commit/24680b5a76b36b39336c22ca66add731946639d1))
+* **portal:** begin a turned page of a table at the top of that table ([58eb454](https://github.com/mikeng-io/nora/commit/58eb454de84f8ef6d850d33a0be5e4b9cb7da8b1))
+* **portal:** call the web app and this Nora in the menu as everywhere else ([d9a4ca7](https://github.com/mikeng-io/nora/commit/d9a4ca74bb0fe17796a7e120e2bc1a3f3fda1852))
+* **portal:** draw no empty frame where there are no facts to tell ([c66a79b](https://github.com/mikeng-io/nora/commit/c66a79b88fc93943d4dfd14d10cc693a86e4c995))
+* **portal:** keep Documents tab active and preserve list state on File back link ([07470be](https://github.com/mikeng-io/nora/commit/07470be2ddaca7591d27999d76bb30274a284200))
+* **portal:** repair conventions on the pages for everybody ([8409a74](https://github.com/mikeng-io/nora/commit/8409a7470df272edab8f0cccfeac2046fd39ef02))
+* **portal:** say "silent once" of today, not "silent 1 time" ([14c3fcf](https://github.com/mikeng-io/nora/commit/14c3fcf43e1400904454db58a2ed687f3cd89abc))
+* **portal:** say in the audit log what a friend would say ([2776a2d](https://github.com/mikeng-io/nora/commit/2776a2d1064efc06ade0ee8375df407e904f1fd3))
+* **portal:** say of an unknown change only what is known ([e10586a](https://github.com/mikeng-io/nora/commit/e10586aed06fb8771271b6d24c05249369297720))
+* **portal:** say the day where a pass was taken up again on another one ([7cb84ca](https://github.com/mikeng-io/nora/commit/7cb84ca92db9ea94a8f9bf8ff9138937881271bd))
+* **portal:** show every entry of the audit log and call nothing done that isn't known ([8dd4d1f](https://github.com/mikeng-io/nora/commit/8dd4d1fea02d5fbd7cb9147f544337e6a1a55719))
+* **portal:** wait for page content and Yes/No visibility in FacesAsked ([506f8a0](https://github.com/mikeng-io/nora/commit/506f8a092c86daf3fae2dbd60c0ff40afaf89967))
+
 ## [8.0.64](https://github.com/mikeng-io/nora/compare/v8.0.63...v8.0.64) (2026-12-28)
 
 

@@ -26,6 +26,10 @@ test("the list of what happened leads on by its new name, with what was chosen t
   expect(["/panel/activity", "/panel/activity?outcome=failed&page=2", "/en/panel/activity/pass-wake%3Aa1#b", "/panel/activity-of-old"].map(moved)).toEqual(["/panel/audit-log", "/panel/audit-log?outcome=failed&page=2", "/panel/audit-log/pass-wake%3Aa1#b", null]);
 });
 
+test("a set-up step leads on to its address without a low line", () => {
+  expect(["/panel/set-up/own_account", "/en/panel/set-up/second_model", "/panel/set-up/own-account"].map(moved)).toEqual(["/panel/set-up/own-account", "/panel/set-up/second-model", null]);
+});
+
 test("what still has its address only loses the language, and an address that never was one stays unknown", () => {
   expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/files/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/files/a1", "/nowhere"]);
   expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);

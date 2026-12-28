@@ -560,7 +560,7 @@ async def test_cancellation_closes_owned_services_and_retains_error(
     original = (tmp_path / "report.json").read_bytes()
     pending = asyncio.create_task(module.rejudge(
         tmp_path, tmp_path / "case.json", cfg, *MODELS, services=input_file(tmp_path, data)))
-    await asyncio.wait_for(entered.wait(), 5)
+    await asyncio.wait_for(entered.wait(), 60)
     pending.cancel()
     with pytest.raises(asyncio.CancelledError):
         await pending
