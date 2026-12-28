@@ -206,9 +206,10 @@ def _scoped(*when: str) -> Held:
         "t.scope_id", *when, "{until}", only="t.scope_kind IN ('space', 'room')"),))
 
 
-def _culture(key: str, *when: str) -> Held:
-    """The key is a unit's or a room's, and may add whose it is or about whom."""
-    return _at(_name(f"regexp_replace(t.{key}, '#(unit|nora|character:.*)$', '')", *when))
+def _owner(key: str, *when: str) -> Held:
+    """The key is a unit's or a room's, and may add about whom it is and from which source."""
+    return _at(_name(
+        f"regexp_replace(t.{key}, '(#(unit|nora|character:[^\\x1f]*))?(\\x1f.*)?$', '')", *when))
 
 
 def _hung(*when: str) -> Held:
@@ -253,8 +254,8 @@ ERASED: Mapping[str, Held] = _declared({
                   only="t.resource_kind IN ('space', 'room')"),)),
     "tool_permit": Held("t.resource_key = ANY(:keys)", at=(
         _name("t.resource_key", "{since}", "{until}"),)),
-    "consolidation_watermark": _at(_name("t.scope_id", _UPDATED, "{until}")),
-    "dream_schedule_state": _at(_name("t.scope_id", _UPDATED, "{until}")),
+    "consolidation_watermark": _owner("scope_id", _UPDATED, "{until}"),
+    "dream_schedule_state": _owner("scope_id", _UPDATED, "{until}"),
     "room_hold": _at(_name("t.room", _time("held_until"))),
     "work_hold": _at(_name("t.work", _time("held_until"))),
     "tag_debounce_state": _at(_room(_UPDATED, "{until}")),
@@ -413,9 +414,9 @@ ERASED: Mapping[str, Held] = _declared({
     "memo_revision": _of("memo_id", "memo"),
     "memo": _UNIT,
     "self_tension": _UNIT,
-    "culture": _culture("key", _ms("updated_at"), "{until}"),
+    "culture": _owner("key", _ms("updated_at"), "{until}"),
     # The one in use stays as long as what uses it.
-    "culture_revision": _culture("culture_key", _ms("written_at"), (
+    "culture_revision": _owner("culture_key", _ms("written_at"), (
         f"(SELECT {_NOW} FROM culture c WHERE c.head_revision_id::text = t.id::text)")),
     "standing_revision": _at(_room(_ms("updated_at"))),
     "standing": _at(_room(_ms("updated_at"))),

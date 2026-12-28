@@ -180,6 +180,28 @@ async def test_a_process_cannot_give_itself_the_right_with_a_table_of_its_own(en
             await conn.execute(sa.text("DELETE FROM nora_act WHERE unit = 'wedding'"))
 
 
+@pytest.mark.parametrize("own_login", [False, True])
+async def test_only_the_erasing_leaves_readings_of_a_deleted_message_as_they_are(
+    engine, own_login: bool,
+) -> None:
+    """A process that says it erases is none: what was read from a message goes when it goes."""
+    erasure = SqlUnitErasure(engine, bound_in)
+    await erasure.begin(await erasure.names_of("wedding"))
+    await _run(engine, "UPDATE extraction SET state = 'built', source_ids = '{11}' WHERE id = 22")
+    async with engine.begin() as conn:
+        for statement in (
+            "DO $$ BEGIN IF to_regrole('a_process') IS NULL THEN CREATE ROLE a_process; END IF; "
+            "END $$", "GRANT SELECT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO a_process",
+            "SELECT set_config('nora.erasing_unit', 'wedding', true)",
+            *(["SET LOCAL ROLE a_process"] if own_login else []),
+        ):
+            await conn.execute(sa.text(statement))
+        await conn.execute(sa.text("DELETE FROM bridge_action WHERE message_id = 11"))
+        await conn.execute(sa.text("DELETE FROM messages WHERE id = 11"))
+    assert await _values(engine, "SELECT state FROM extraction WHERE id = 22") == [
+        "retired" if own_login else "built"]
+
+
 async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
     erasure = SqlUnitErasure(engine, bound_in)
     first = await erasure.begin(await erasure.names_of("wedding"))

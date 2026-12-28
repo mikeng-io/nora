@@ -283,6 +283,27 @@ async def test_words_that_are_only_spelled_as_the_unit_are_somebody_elses(world:
     assert not await world.has("managed_operation", ours)
 
 
+async def test_a_key_that_adds_a_person_or_a_source_is_of_the_unit_it_begins_with(
+    world: World,
+) -> None:
+    def keys(unit: str) -> list[str]:
+        return [unit, f"{unit}#nora", f"{unit}#character:{OURS}", f"{unit}#character:a\x1fsocial",
+                f"{unit}\x1fmessage"]
+
+    rows = {unit: [(table, await world.add(table, scope_id=key)) for key in keys(unit)
+                   for table in ("consolidation_watermark", "dream_schedule_state")]
+            for unit in (OURS, THEIRS)}
+    # Nobody's: it only begins as the unit does.
+    other = await world.add("consolidation_watermark", scope_id=f"{OURS}s")
+
+    await world.erase()
+
+    for unit, there in ((OURS, False), (THEIRS, True)):
+        for table, row in rows[unit]:
+            assert await world.has(table, row) is there, row["scope_id"]
+    assert await world.has("consolidation_watermark", other)
+
+
 async def test_a_link_of_two_accounts_keeps_all_but_the_units_scope(world: World) -> None:
     supports = {f"unit:{OURS}": ["a"], f"unit:{THEIRS}": ["b"], f"person:{OURS}": ["c"]}
     row = await world.add("managed_operation", kind="link", state="pending", snapshot={

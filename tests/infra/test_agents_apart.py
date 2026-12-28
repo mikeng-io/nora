@@ -34,7 +34,8 @@ from scripts.instance.record import Agent, Installation, RefusedError
 from tests.conftest import PG_IMAGE, RUSTFS_IMAGE
 
 COMPOSE = Path(__file__).resolve().parents[2] / "docker-compose.yml"
-REDIS_ENV = {f"NORA_REDIS_{role.upper()}_PASSWORD": f"of-the-first-{role}" for role in ROLES}
+REDIS_ENV = {f"NORA_REDIS_{role.upper()}_PASSWORD": f"of-the-first-{role}"
+             for role in (*ROLES, "eraser")}
 
 
 def _agent(home: Installation, name: str, number: int = 0) -> Agent:
@@ -59,9 +60,11 @@ def home(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Installation]:
     made = Installation(root=root, project=f"apart{secrets.token_hex(4)}", compose=COMPOSE,
                         control=root / "control")
     redis = yaml.safe_load(COMPOSE.read_text())["services"]["redis"]
-    # As Compose reads it once `.env` has the line.
-    start = re.sub(rf"\$\{{{queue.SWITCH}:\+(.*?;) \}} &&\}}", r"\1 } &&", redis["entrypoint"][-1])
-    assert start != redis["entrypoint"][-1]
+    # As Compose reads it once `.env` has both lines.
+    start, switched = re.subn(
+        rf"\$\{{{queue.SWITCH}:\+(.*?;) \}} &&\}}", r"\1 } &&", redis["entrypoint"][-1])
+    start, given = re.subn(r"\$\{NORA_REDIS_ERASER_PASSWORD:\+(.*?&&)\}", r"\1", start)
+    assert (switched, given) == (1, 1)
     servers = [
         _server(made, "db", PG_IMAGE, ("/var/lib/postgresql", "size=1g"), {
             "POSTGRES_USER": "nora", "POSTGRES_DB": "nora", "POSTGRES_PASSWORD": "of-the-server"}),
@@ -358,6 +361,22 @@ def test_an_agents_users_reach_the_keys_of_its_own_queue_and_no_other(home, pair
         reached = {(role, theirs) for role, password in passwords.items() for theirs in users
                    if shared.opens(f"{mine}-{role}", password, f"{theirs}:probe")}
         assert reached == {("producer", mine), ("inspector", mine)}, mine  # a consumer has no GET
+
+
+def test_whoever_erases_a_unit_reaches_the_arrivals_of_every_agent_and_nothing_else(home, pair):
+    """The user is there on after an agent was added, for that has Redis read them all again."""
+    shared, agent = Queue(home), pair["tim"][0]
+    _allow(home, agent)
+
+    def ask(*said: str) -> str:
+        return docker("exec", "-e", "REDISCLI_AUTH", shared.container, "redis-cli", "--user",
+                      "nq-eraser", "--no-auth-warning", *said, step="ask as the eraser",
+                      env={"REDISCLI_AUTH": REDIS_ENV["NORA_REDIS_ERASER_PASSWORD"]})
+
+    for prefix in ("nq", agent.queue):
+        assert ask("XDEL", f"{prefix}:in:signal:one", "0-0").strip().endswith("0")
+        assert "NOPERM" in ask("XRANGE", f"{prefix}:dedupe:x", "-", "+")
+    assert "NOPERM" in ask("GET", "nq:in:signal:one")
 
 
 def test_forgetting_one_queue_leaves_every_other_and_shuts_its_users_out(home, pair):
