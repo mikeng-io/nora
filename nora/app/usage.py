@@ -16,7 +16,7 @@ from nora.domain.usage import ModelCall, keep_usage, usage_unit
 from nora.infra.list_prices import Price, list_prices
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.usage import CallRow, SqlUsage
-from nora.memory import active_act_authority
+from nora.memory import active_act_authority, pass_woken_by
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import attached
 
@@ -77,7 +77,9 @@ class UsageRecord:
             if len(self._rows) >= _WAITING:
                 self._metrics.inc("nora_errors_total", stage=_STAGE)
                 return
-            self._rows.append(CallRow(call, *whose()))
+            unit, pass_id, occasion = whose()
+            self._rows.append(CallRow(
+                call, unit, pass_id, occasion, None if pass_id is None else pass_woken_by()))
             if not self._writing:
                 writing = self._write()
                 try:

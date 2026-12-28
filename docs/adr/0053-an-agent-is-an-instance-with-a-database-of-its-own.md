@@ -44,6 +44,9 @@ Three facts of the present design decide what can be shared:
 5. **A name chooses the instance** in every command, with a default.
 6. **One is added by one command of the deployment**, never through a door.
 7. **What a bot or another agent says wakes nobody.**
+8. **An installation is prepared for a second agent once, by a command of its own.** It gives the first agent users of
+   its own and makes room on the servers. It only goes forward: each step looks at what is there, and the same command goes
+   on after a stop. Adding an agent refuses until that is done, and touches no other.
 
 ## Consequences
 
@@ -77,6 +80,8 @@ Three facts of the present design decide what can be shared:
 - **A Redis for each.** It would keep one agent's backlog from filling another's memory. The operator chose one
   server to run.
 - **A PostgreSQL server for each.** It costs more memory and isolates little that the database user does not.
+- **Preparing within the first `add`, with a way back.** Roles, the owner of the tables, two servers, a file and every
+  container are no transaction. The way back had to guess where a run had stopped, and failed where a server was down.
 - **Adding one from the web app.** The app would have to start containers, which is control of the host.
 
 Reopen the shared sign-in if several agents are meant for the same people and signing in to each is what they

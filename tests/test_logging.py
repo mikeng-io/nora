@@ -19,6 +19,8 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from nora.obs.logging import bind_tag_id, clear_tag_id, never_log, setup_logging
 
 
@@ -104,6 +106,16 @@ def test_every_line_says_when_in_utc_milliseconds_and_from_which_process(tmp_pat
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", record["timestamp"])
     assert record["service.name"] == "nora"
     assert record["severity_number"] == 9
+
+
+@pytest.mark.parametrize(("told", "agent"), [
+    ("deployment.environment=x,service.namespace=tim", "tim"), ("service.namespace=", None),
+    ("", None)])
+def test_a_line_says_which_agent_of_the_host_wrote_it(tmp_path, monkeypatch, told, agent):
+    monkeypatch.setenv("OTEL_RESOURCE_ATTRIBUTES", told)
+    path = _configure(tmp_path)
+    logging.getLogger("nora.test").info("x")
+    assert _last_line(path).get("service.namespace") == agent
 
 
 def test_the_services_with_an_image_of_their_own_write_the_same_record():

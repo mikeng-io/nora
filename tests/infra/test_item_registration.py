@@ -12,7 +12,7 @@ from nora.domain.fetched_page import FetchedPage
 from nora.domain.graph_registration import identities_column
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.media import MediaBlob
-from nora.domain.models import NormalizedMessage, PersonRef, Quote
+from nora.domain.models import EditTarget, NormalizedMessage, PersonRef, Quote, Touch
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.presence_events import PresenceEvent
@@ -590,6 +590,29 @@ async def test_a_person_item_raises_a_stimulus_and_nora_s_own_item_raises_none(
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(GRAPH_STIMULUS))).mappings().all()
     assert [(row["kind"], row["source"]) for row in rows] == [("new_item", "social_item")]
+
+
+async def test_what_a_bot_says_changes_or_reacts_with_is_recorded_and_wakes_nobody(
+    engine: AsyncEngine,
+) -> None:
+    writer = _Writer(engine, _registration())
+    store = SqlRecordStore(engine, registration=writer.registration)
+    raised = sa.select(sa.func.count()).select_from(GRAPH_STIMULUS)
+    for by_bot in (True, False):
+        said = replace(writer._message(), timestamp=_MS + by_bot, by_bot=by_bot)
+        row = await store.append(message=said, person_id=_PERSON)
+        changed = replace(said, body="Another", edit_of=EditTarget(sent_ts=said.timestamp))
+        await store.append_edit(message_id=row, message=changed)
+        await store.append_reaction(message_id=row, message=replace(
+            said, body="", touch=Touch("reaction", EditTarget(sent_ts=said.timestamp), emoji="+")),
+            person_id=_PERSON)
+        await SqlObservationStore(engine, registration=writer.registration).append(
+            event_id=f"generated-{by_bot}", source_digest=f"{by_bot}", observation=Observation(
+                "poll", SourceScope("signal", "generated", _ROOM), f"poll:{by_bot}", "create",
+                PollPayload(question="Where?", options=(("1", "Here"),)), by_bot=by_bot))
+        async with engine.connect() as conn:
+            assert await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)) == 2 - by_bot
+            assert await conn.scalar(raised) == (0 if by_bot else 4)
 
 
 async def test_observe_resolves_repeated_stable_source_keys_to_one_entity(engine):

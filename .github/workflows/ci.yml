@@ -68,6 +68,8 @@ jobs:
       - &end_stopped
         name: End the fetch that a stopped checkout leaves running
         if: steps.checkout.outcome != 'success'
+        # A job's own folder does not exist before its checkout.
+        working-directory: ${{ github.workspace }}
         run: pkill -9 '^git' || true
       - &checkout_again
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +89,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &shallow
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          persist-credentials: false
+      - *end_stopped
+      - &shallow_again
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-python-env
@@ -204,9 +217,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 8 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *shallow
+      - *end_stopped
+      - *shallow_again
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.1'
@@ -220,9 +233,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *shallow
+      - *end_stopped
+      - *shallow_again
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.1'
@@ -249,7 +262,20 @@ jobs:
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &blobless
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - *end_stopped
+      - &blobless_again
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -283,9 +309,9 @@ jobs:
       matrix:
         module: [deploy/instagram-bridge, deploy/http-egress]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *shallow
+      - *end_stopped
+      - *shallow_again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
@@ -313,9 +339,9 @@ jobs:
       run:
         working-directory: deploy/aws
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *shallow
+      - *end_stopped
+      - *shallow_again
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.1'
@@ -333,9 +359,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # It compares through GitHub's API and reads no file, so it needs no checkout.
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         if: github.event_name == 'pull_request'
         with:
@@ -354,10 +378,9 @@ jobs:
       security-events: write
       packages: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout
+      - *end_stopped
+      - *checkout_again
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: python
@@ -380,10 +403,9 @@ jobs:
       security-events: write
       packages: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout
+      - *end_stopped
+      - *checkout_again
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: javascript-typescript
@@ -409,10 +431,9 @@ jobs:
       matrix:
         module: [deploy/instagram-bridge, deploy/http-egress]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout
+      - *end_stopped
+      - *checkout_again
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ matrix.module }}/go.mod
@@ -441,10 +462,9 @@ jobs:
       security-events: write
       packages: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+      - *checkout
+      - *end_stopped
+      - *checkout_again
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: actions
@@ -461,7 +481,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 8 }}
     permissions:
       contents: read
       actions: read
@@ -470,11 +490,9 @@ jobs:
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
+      - *blobless
+      - *end_stopped
+      - *blobless_again
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         if: github.event_name == 'workflow_dispatch'
@@ -613,18 +631,16 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (github.event_name == 'workflow_dispatch' || needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['ory-journey']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 5 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 90 || 8 }}
     permissions:
       contents: read
       actions: read
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
+      - *blobless
+      - *end_stopped
+      - *blobless_again
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI

@@ -84,10 +84,12 @@ class CommandError(RuntimeError):
         super().__init__(f'{stage} failed (exit {returncode}); {detail}')
 
 
-def run(command: list[str], *, stage: str, output: bool = False) -> str:
+def run(command: list[str], *, stage: str, output: bool = False,
+        env: dict[str, str] | None = None) -> str:
     # Capture subprocess output: Compose config and validation errors can quote secrets.
     result = subprocess.run(  # noqa: S603 -- validated Compose argv, no shell
-        command, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        command, stdin=subprocess.DEVNULL, capture_output=True, check=False,
+        env=None if env is None else {**os.environ, **env})
     if result.returncode:
         diagnostic = None
         try:
@@ -648,6 +650,8 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     release = release_model(prefix, 'portal-release-config') if door else {}
     portal = release.get(PORTAL_EXTENSION)
     if portal:
+        if (told := runtime / 'instances/.neighbours').is_dir():  # who else is here, to read
+            portal['services']['public-door']['volumes'].append(f'{told}:/app/instances:ro')
         added, options = portal_parts(
             release, manifest, door.get('portal_origin', ''),
             delivery.public_door_credentials(settings, delivery.source(runtime)), private,
@@ -698,6 +702,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     verifier._docker = lambda *args: run(['docker', *args], stage='readback', output=True)
     baseline = {row['container_id']: row['restarts']
                 for row in verifier.containers_for_services(project, set(images))}
+    migrate_apart(prefix, delivery.source(runtime))
     teardown_switched_off(project, portal=portal, issuer=issuer, social=social, ory=ory,
                           live_call=live_call)
     if ory:
@@ -712,6 +717,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     temporary.chmod(0o600)
     temporary.replace(marker)
     print('RECONCILE: owned services; explicit config reload if requested', flush=True)
+    verifier.clear_unstarted(project, set(images))
     reconcile_services(prefix, images, reload)
     print('READBACK: exact service membership, image IDs, health and version', flush=True)
     verifier.verify_services(project, images, baseline=baseline)
@@ -728,6 +734,20 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         request.unlink()  # consumed only after the whole cohort and stamp are verified
     marker.unlink()  # only a fully verified transaction clears the outstanding attempt
     print(f'VERIFIED: deployed {manifest["version"]}; receipt recorded on host')
+
+
+def migrate_apart(prefix: list[str], values: dict[str, str]) -> None:
+    """Where the schema has its own owner (`nora instance`), no process of hers can migrate."""
+    if owner := values.get('NORA_OWNER_DATABASE_URL'):
+        run([*prefix, 'run', '--rm', '-T', '--no-deps', '-e', 'DATABASE_URL', 'nora',
+             '--config', 'config.toml', 'migrate'], stage='migrate', env={'DATABASE_URL': owner})
+
+
+def bring_the_others(manifest: dict, runtime: Path, project: str, *, well: bool) -> None:
+    """The agents beside the first (scripts/instance), where this host has the program for them."""
+    if Path(__file__).with_name('instance').is_dir():
+        importlib.import_module(f'{"scripts." if __package__ else ""}instance.beside').follow(
+            manifest, runtime, project, Path(__file__).parent, well=well)
 
 
 def main() -> None:
@@ -753,7 +773,15 @@ def main() -> None:
                             '/run/nora-deploy.lock',  # same host inode; non-sticky parent
                             sys.executable, __file__, *sys.argv[1:]], env)
     manifest = json.loads(Path('release.json').read_text())
-    apply_release(prefix, manifest, args.runtime_root, args.project)
+    faults, where = [], (manifest, args.runtime_root, args.project)
+    for step in (lambda: apply_release(prefix, *where),
+                 lambda: bring_the_others(*where, well=not faults)):
+        try:
+            step()
+        except (Exception, SystemExit) as exc:  # noqa: BLE001 -- told once all had their turn
+            faults.append(exc)
+    if faults:
+        raise faults[0]
 
 
 if __name__ == '__main__':

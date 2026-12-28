@@ -46,21 +46,18 @@ class OpenAIImageGenerator(GptImageGenerator):
 
     async def _send(
         self, payload: dict[str, object], endpoint: str,
-    ) -> tuple[int | None, bytes] | ImageResult:
+    ) -> tuple[int, bytes] | ImageResult:
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
-        try:
-            timeout = aiohttp.ClientTimeout(total=self._timeout)
-            async with (
-                aiohttp.ClientSession(timeout=timeout) as session,
-                session.post(f"{self._url}/{endpoint}", headers=headers, json=payload) as resp,
-            ):
-                return resp.status, await resp.read()
-        except (aiohttp.ClientError, TimeoutError):
-            return None, b""
+        timeout = aiohttp.ClientTimeout(total=self._timeout)
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as session,
+            session.post(f"{self._url}/{endpoint}", headers=headers, json=payload) as resp,
+        ):
+            return resp.status, await resp.read()
 
     async def health(self) -> bool:
         """A key is present; whether it is live is only known from a call."""

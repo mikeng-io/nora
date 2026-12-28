@@ -14,7 +14,7 @@ export const at = held;
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search: _s, state: _st, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; state?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
-  useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
+  CatchBoundary: ({ children }: { children: ReactNode }) => children, useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
 }));
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
@@ -84,8 +84,9 @@ export const card = (name: string) => [...main().querySelectorAll("[role=region]
 export const figureOf = (name: string) => [...main().querySelectorAll(".cp-figures > section")].find((s) => s.querySelector("h2, h3")?.textContent === name)!;
 /** What such a figure is, and what is said below it. */
 export const figure = (name: string) => [figureOf(name).querySelector(".cp-figure")!.textContent, figureOf(name).querySelector(".cp-change")!.textContent];
-/** What did she do and who changed what, row by row. */
-export const rows = () => [...main().querySelectorAll(".cp-row:not(.cp-heads)")];
+/** What happened, row by row, and each of them in the words of its cells. */
+export const rows = () => [...main().querySelectorAll(".dt tbody tr:not([data-group])")];
+export const said = (row: Element | undefined) => [...(row?.children ?? [])].map((cell) => cell.textContent!.trim());
 /** The sample with something else for some of its reads. */
 export async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
 /** The connections, steps and parts of the sample, made into others. */
