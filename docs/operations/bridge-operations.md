@@ -41,8 +41,8 @@ done; a `docker compose up -d` without them does make it again. Bridges and Nora
 Redis is away the bridges keep what arrives in their journals.
 
 No release writes the `docker-compose.yml` of the runtime root, not even one that Komodo deploys: Komodo keeps the release's
-own file elsewhere, and leaves Redis alone. So fetch it there first, from the release that
-runs or a later one (`git show vX.Y.Z:docker-compose.yml`), and keep what you changed in yours. Then open a shell of its own, which a failing command closes:
+own file elsewhere, and leaves Redis alone. So [fetch it there first](#what-a-bridge-keeps-and-its-first-clearing), as in step 1
+of the first clearing. Then open a shell of its own, which a failing command closes:
 
 ```bash
 bash
@@ -66,6 +66,7 @@ cd "$HOME/workspace/nora"
 exec 9>>/tmp/nora-deploy.lock
 flock -w 900 9
 grep -q "user default off resetpass" docker-compose.yml
+grep "user nq-producer" docker-compose.yml | grep -qF "+xinfo|groups"
 docker compose config -q
 docker stop -t 60 nora-redis
 docker logs --tail 2 nora-redis 2>&1 | grep "DB saved on disk"
@@ -115,28 +116,51 @@ them](../design/platform/README.md#what-a-bridge-keeps). It looks a minute after
 its log what it cleared. An installation that has its bridges from before this release is asked first, because the
 bridge may hold the only copy of a file that Nora could not store:
 
-1. Give the bridges' login its new rights, `+xinfo|groups` and `+xpending`. No release creates Redis anew, and until it is,
-   each bridge that uses the queue says `nothing is cleared for now` and no more. Do it once by hand, with the
-   `docker-compose.yml` of the release in the runtime root. Where Redis [still lacks its loading rights](#before-redis-first-starts-with-its-loading-rights),
-   do that step instead: its last command gives these as well, and this one alone would lose what waits or bring it back
-   later. Otherwise, in the shell which that step opens:
+1. Fetch the release's `docker-compose.yml` into the runtime root. Set the release that runs, or a later one:
 
    ```bash
-   set -euo pipefail
    cd "$HOME/workspace/nora"
-   exec 9>>/tmp/nora-deploy.lock
-   flock -w 900 9
-   grep "user nq-producer" docker-compose.yml | grep -q "+xinfo|groups"
-   docker compose up -d --no-deps redis
-   exit
+   RELEASE=vX.Y.Z
+   curl -fsSL "https://raw.githubusercontent.com/mikeng-io/nora/$RELEASE/docker-compose.yml" -o docker-compose.yml.new
+   diff docker-compose.yml docker-compose.yml.new
    ```
 
-   Bridges keep what arrives in those seconds and hand it over afterwards.
-   The logins of [added agents](instances.md) lie in Redis' volume and are written anew when their agent takes the release:
-   nothing is to be done for them by hand.
-2. The bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
+   Carry what you changed in yours over into the new one. Then put it in place, which it does only for a file with all that
+   Redis needs: the rights to load its file, passwords that do not stand in its command, and what a bridge asks of its queue.
+
+   ```bash
+   grep -qF "user default off resetpass" docker-compose.yml.new &&
+     grep -qF 'case "$$NORA_REDIS_PRODUCER_PASSWORD"' docker-compose.yml.new &&
+     grep "user nq-producer" docker-compose.yml.new | grep -qF "+xinfo|groups" &&
+     cp -p docker-compose.yml docker-compose.yml.before && mv docker-compose.yml.new docker-compose.yml && echo "IN PLACE"
+   ```
+
+2. Make Redis anew, **once**. No release does it, and until then each bridge that uses the queue says `nothing is cleared for
+   now` and no more. Ask which of two ways is yours:
+
+   ```bash
+   docker inspect nora-redis | grep -c "default off resetpass" || true
+   ```
+
+   - **`0`:** follow [the steps for the loading rights](#before-redis-first-starts-with-its-loading-rights) to their end, and come
+     back to step 3. Their `docker compose up` gives everything at once. The commands below alone would bring back days-old messages.
+   - **Anything else:** in the shell that those steps open, only this:
+
+     ```bash
+     set -euo pipefail
+     cd "$HOME/workspace/nora"
+     exec 9>>/tmp/nora-deploy.lock
+     flock -w 900 9
+     docker compose config -q
+     docker compose up -d --no-deps redis
+     exit
+     ```
+
+   Bridges keep what arrives in those seconds and hand it over afterwards. The logins of [added agents](instances.md) lie in
+   Redis' volume and are written anew when their agent takes the release: nothing is to be done for them by hand.
+3. Within ten minutes the bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
    start. Until then nothing goes from any bridge, neither a file nor a line of a journal.
-3. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
+4. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
 
    ```bash
    docker exec nora uv run --no-sync python -m nora bridges only-copies
@@ -153,7 +177,7 @@ bridge may hold the only copy of a file that Nora could not store:
 
    A message counts where her database has no record that it arrived. What is older than seven days is what a clearing can
    take for good. It fails where a place is missing or cannot be read, and then the count is not whole.
-4. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
+5. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
 
    ```bash
    (
@@ -164,7 +188,8 @@ bridge may hold the only copy of a file that Nora could not store:
      find "${places[@]}" -path '*/attachments/*' -type f -mmin +60 -print0 | sort -z | xargs -0r sha256sum > "$KEEP/files.sha256"
      tar -cf "$KEEP/bridges.tar" "${places[@]}" || [ $? = 1 ]   # 1: a journal grew meanwhile
      tar -C "$KEEP/tried" -xf "$KEEP/bridges.tar"
-     (cd "$KEEP/tried" && sha256sum --quiet --strict -c "$KEEP/files.sha256")
+     if [ -s "$KEEP/files.sha256" ]; then (cd "$KEEP/tried" && sha256sum --quiet --strict -c "$KEEP/files.sha256")
+     else echo "no file is older than an hour: only the journals are compared"; fi
      for journal in bridge/*/journal/*.jsonl; do cmp -n "$(stat -c %s "$KEEP/tried/$journal")" "$KEEP/tried/$journal" "$journal"; done
      echo "RESTORED AND THE SAME: $(wc -l < "$KEEP/files.sha256") files, in $KEEP"
    )
@@ -172,10 +197,10 @@ bridge may hold the only copy of a file that Nora could not store:
 
    Go on only after `RESTORED AND THE SAME`. Remove `tried` afterwards and keep `bridges.tar` like any
    [backup](backup-and-upgrade.md#what-belongs-to-the-set): it holds what people sent.
-5. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
+6. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
 
    ```bash
-   touch state/bridge/signal/journal/clearing-allowed
+   touch "$HOME/workspace/nora/state/bridge/signal/journal/clearing-allowed"
    ```
 
    To stop it, take the file away: no clearing begins any more, also not after a restart. One that has begun ends first, within moments; `docker stop` of
