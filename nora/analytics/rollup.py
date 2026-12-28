@@ -60,6 +60,9 @@ class MobilityStore(Protocol):
         state: FoldState,
     ) -> None: ...
     async def mark_derived(self, *, subject_id: str, tags_sha256: str) -> None: ...
+    async def for_each_unit(
+        self, *, subject_id: str,
+    ) -> Sequence[tuple[str | None, MobilityStore]]: ...
     async def stays_for_subject(self, *, subject_id: str) -> list[Stay]: ...
     async def trips_for_subject(self, *, subject_id: str) -> list[Trip]: ...
     async def places_for_subject(self, *, subject_id: str) -> list[DerivedPlace]: ...
@@ -134,7 +137,8 @@ class FoldRun:
     open_before: Stay | None
     open_after: Stay | None
     logical_now_ms: int
-    anomalous: tuple[Stay, ...] = ()
+    #: The unusual ones, each with the unit for whose record of the person it is unusual.
+    anomalous: tuple[tuple[str | None, Stay], ...] = ()
 
     @property
     def changed(self) -> bool:
@@ -243,34 +247,47 @@ class MobilityRollup:
     async def _derive(
         self, *, subject_id: str, circle_id: str, state: FoldState,
         new_stays: list[Stay], advanced: bool,
-    ) -> list[Stay]:
+    ) -> list[tuple[str | None, Stay]]:
         """Replan on changed stays, trips or tags, else relabel; return new anomalous stays."""
         if not advanced and state.tags_sha256 is not None:
             return []
-        now = state.logical_now_ms
+        anomalous: list[tuple[str | None, Stay]] = []
         # The fold is committed. A cleared tags_sha256 forces a retry if planning fails.
         try:
             tags = await self._store.tagged_places()
             digest = tags_sha256(tags)
-            all_stays = await self._store.stays_for_subject(subject_id=subject_id)
-            if state.tags_sha256 == digest:
-                await self._recheck_labels(
-                    subject_id=subject_id, all_stays=all_stays, now_ms=now,
-                )
-                return []
-            anomalous = await self._reconcile_places(
-                subject_id=subject_id, circle_id=circle_id, all_stays=all_stays,
-                new_stays=new_stays, tags=tags, now_ms=now,
-            )
-            await self._derive_corridors(subject_id=subject_id)
-            await self._store.mark_derived(subject_id=subject_id, tags_sha256=digest)
-            return anomalous
+            # Each from the stays it holds itself, whatever another unit holds or lacks.
+            for unit, store in await self._store.for_each_unit(subject_id=subject_id):
+                own = MobilityRollup(store=store, config=self._cfg, metrics=self._metrics,
+                                     geocode_cache=self._geocode_cache)
+                anomalous += [(unit, stay) for stay in await own._derive_unit(
+                    subject_id=subject_id, circle_id=circle_id, new_stays=new_stays,
+                    tags=None if state.tags_sha256 == digest else tags,
+                    now_ms=state.logical_now_ms)]
+            if state.tags_sha256 != digest:
+                await self._store.mark_derived(subject_id=subject_id, tags_sha256=digest)
         except Exception:
             log.exception(
                 "place/corridor derivation failed for %s — the fold is committed; "
                 "the next run derives again", subject_id,
             )
+        return anomalous
+
+    async def _derive_unit(
+        self, *, subject_id: str, circle_id: str, new_stays: list[Stay],
+        tags: list[TaggedPlace] | None, now_ms: int,
+    ) -> list[Stay]:
+        """Without `tags` nothing changed that a place comes from."""
+        all_stays = await self._store.stays_for_subject(subject_id=subject_id)
+        if tags is None:
+            await self._recheck_labels(subject_id=subject_id, all_stays=all_stays, now_ms=now_ms)
             return []
+        anomalous = await self._reconcile_places(
+            subject_id=subject_id, circle_id=circle_id, all_stays=all_stays,
+            new_stays=new_stays, tags=tags, now_ms=now_ms,
+        )
+        await self._derive_corridors(subject_id=subject_id)
+        return anomalous
 
     async def _place_label(
         self, *, lat: float, lng: float, tag_name: str | None,

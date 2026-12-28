@@ -79,6 +79,11 @@ class FakeMobilityStore:
     def scoped(self, build_id: int) -> FakeMobilityStore:
         return FakeMobilityStore(build_id=build_id, _tables=self._t)
 
+    async def for_each_unit(
+        self, *, subject_id: str,
+    ) -> tuple[tuple[str | None, FakeMobilityStore], ...]:
+        return ((None, self),)
+
     def unbound(self) -> FakeMobilityStore:
         """The readers' view: every read resolves the current build."""
         return FakeMobilityStore(build_id=None, _tables=self._t)

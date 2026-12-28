@@ -261,8 +261,10 @@ class PresenceStore:
                         table.c.circle_id == circle_id, table.c.state == "live",
                     ).distinct())
                 ).all()
+                on = scope.units_on() if scope else prior_units
                 for unit in prior_units:
-                    if unit not in placements:
+                    # Somebody left it. One that is off keeps its places as they were.
+                    if unit not in placements and (unit is None or unit in on):
                         await self._write_place_heads(conn, circle_id, unit, {}, False, (), ())
                         told += [unit] if unit is not None else []
             for unit in told:
