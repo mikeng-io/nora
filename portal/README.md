@@ -15,6 +15,12 @@ npm run build    # static files in dist/
 It runs in Chrome 116, Safari 17.4, Firefox 128 and newer, over https or on this machine:
 one page at a time sends what a person wrote, which needs the browser's locks.
 
+## Conventions
+
+Every page follows the [web app's conventions](../docs/design/web/conventions.md). `src/conventions.test.ts` opens each page of
+the sample from the real router, at a desk, on a phone and unreadable, and holds it to them; `src/conventions.red.ts` lists what
+is broken today, and only gets shorter. A new page is added to its `PAGES` with a word of the sample's that only the drawn page shows.
+
 ## Types from the contract
 
 `contract/v1.json` is the public door's contract document. After a change to a

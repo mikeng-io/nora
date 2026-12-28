@@ -26,6 +26,8 @@ from scripts import ci_plan
     ("Makefile", {"python"}),
     ("plugins/hk/nora_hk/weather/records.py", {"python", "codeql-python"}),
     ("tests/fixtures/group_music.json", {"portal-static", "python"}),
+    ("nora/agent/catalog/entries/__init__.py",
+     {"portal-static", "python", "codeql-python", "graph-reader-pins"}),
     (".github/workflows/affected.yml", {"codeql-actions", "dependency-review"}),
     (".github/dependabot.yml", {"codeql-actions"}),
 ])

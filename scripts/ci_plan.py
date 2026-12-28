@@ -59,7 +59,7 @@ _READ_BY = {
     "portal-static": (
         "deploy/portal/", "nora/documents/", ".release-please-manifest.json",
         "tests/fixtures/group_music.json", "assets/nora-emblem.svg",
-        "assets/nora-emblem-small.svg",
+        "assets/nora-emblem-small.svg", "nora/agent/catalog/entries/__init__.py",
     ),
     "ory": ("deploy/postgres/",),
     "aws": (
