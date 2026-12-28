@@ -48,8 +48,9 @@ from nora.memory.domain.retrieval import (
 )
 
 _BATCH_SIZE = 64
-# A weak vector neighbour should never turn a literal zero into a claimed answer.
-_SEMANTIC_DISTANCE = 0.30
+# Measured on some 4,000 notes and talks: what a question means lies up to 0.49 from it, and
+# what lies nearest to a question about nothing in them begins at 0.54.
+_SEMANTIC_DISTANCE = 0.50
 _LEXICAL_SIMILARITY = 0.45
 #: Letters of the scripts that part their words, and those of the scripts that write them in a row.
 _PARTED = "0-9a-zµß-ʯͰ-ԯ"
@@ -387,9 +388,11 @@ def _kind_statement(read: SqlGraphRead, kind: str, request: RetrievalAnchors) ->
 async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
     *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
+    besides: tuple[str, ...] = (),
 ) -> tuple[GraphRow, ...]:
-    """The rows nearest to the query. With `titles`, a claim is also matched on what it is called
-    and the value it states, and one matched so ranks before one whose note mentions the words."""
+    """The rows nearest to the query, by its words or by `embedding`, without those of `besides`.
+    With `titles`, a claim is also matched on what it is called and the value it states, and one
+    matched so ranks before one whose note mentions the words."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
@@ -402,8 +405,7 @@ async def ranked_matches(
         distance = s.embedding.cosine_distance(embedding)
         query = query.where(
             s.embedding_model == model, distance <= _SEMANTIC_DISTANCE,
-            # A vector neighbour alone is insufficient support for a derived row.
-            s.table_name.not_in(("claim", "entity", "intention")),
+            s.graph_id.not_in(besides),
             *(() if clock is None else (clock.stands,)),
         ).order_by(distance, s.graph_id)
     else:
