@@ -74,3 +74,13 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
   } else await back();
   await sees(() => expect([first(), here()]).toEqual(["f35", "/panel/usage?sort=-size&page=2"]));
 }, 30_000);
+
+test.each([["/panel/rooms?platform=telegram", "Kyoto in March"], ["/panel/connections?sort=-since", "Discord"]])("the page of a thing leads back to its list as that was chosen: %s", async (list, name) => {
+  await go(list);
+  const row = () => [...main().querySelectorAll("tbody th a")].find((a) => a.textContent === name);
+  await sees(() => expect(row()).toBeDefined());
+  await press(row());
+  await sees(() => expect(here()).not.toBe(list));
+  await press(main().querySelector(".cp-back-to"));
+  await sees(() => expect(here()).toBe(list));
+}, 30_000);

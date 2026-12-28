@@ -15,7 +15,7 @@ import { Line, Lines } from "./Line";
 import { Choice, Is } from "./parts";
 import { addressOfPlace, changes, whyNot } from "./registry";
 import { MANY, named } from "./sort";
-import { useView } from "./view";
+import { useOnward, useView } from "./view";
 import { p, pn, type Word } from "./words";
 
 /** Whether it is there, and what is missing where it is not. */
@@ -33,6 +33,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
   // What goes with its server is told with the server.
   const lies = (x: Place) => every.find((s) => s.id === x.parent && s.kind === "space"), here = all.filter((x) => !x.removed && !lies(x)?.removed), gone = [...all.filter((x) => x.removed && !lies(x)?.removed), ...every.filter((x) => x.kind === "unit" && x.removed)];
   const [{ platform, sort }, show] = useView(), [find, setFind] = useState(""), rooms = here.filter((x) => x.kind === "room"), on = [...new Set(rooms.map((x) => x.platform ?? ""))], only = on.find((x) => x === platform), phone = onPhone.use();
+  const onward = useOnward();
   const columns: Column<Place>[] = [
     { id: "name", name: p("rooms.name"), names: true, cell: nameOf, by: nameOf },
     { id: "stands", name: p("rooms.stands"), cell: (x) => <HowItStands place={x} />, by: standsAs },
@@ -89,7 +90,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
           <ul className="cp-rest">{gone.map((x) => (
             <li key={x.id}>
               <span className="tile"><Brand of={x.platform ?? ""} /></span>
-              <span><Link to={addressOfPlace(x.id) as never} className="cp-over">{nameOf(x)}</Link><span className="small soft">{x.kind === "unit" ? p("rooms.kind.unit") : platformName(x.platform ?? "")}</span></span>
+              <span><Link to={addressOfPlace(x.id) as never} {...onward} className="cp-over">{nameOf(x)}</Link><span className="small soft">{x.kind === "unit" ? p("rooms.kind.unit") : platformName(x.platform ?? "")}</span></span>
               <ArrowRight className="i soft" aria-hidden="true" />
             </li>
           ))}</ul>
@@ -120,7 +121,7 @@ function HowItStands({ place }: { place: Place }) {
 function ServerHead({ server }: { server: Place }) {
   return (
     <span className="cp-server-head">
-      <Brand of={server.platform ?? ""} /><Link to={addressOfPlace(server.id) as never}>{nameOf(server)}</Link>
+      <Brand of={server.platform ?? ""} /><Link to={addressOfPlace(server.id) as never} {...useOnward()}>{nameOf(server)}</Link>
       {isHere(server) && !server.retired ? server.server?.takes_new_channels && <span className="small soft">{p("rooms.set.takes")}</span> : <StandsThere place={server} />}
       {server.listing === "unavailable" && <span className="small danger">{t("manage.notListed")}</span>}
       {server.waiting && <span className="small cp-waits">{p("rooms.waitsShort")}</span>}

@@ -34,8 +34,8 @@ test("rooms are narrowed by what is typed, which no address holds, and by where 
   await type(search(), "crag");
   expect([listed(), main().querySelector(".cp-find [role=status]")!.textContent, at.search]).toEqual([["#general", "#topos", "#lifts", "#summer-trip"], "4 rooms", {}]);
   await type(search(), "nobody's");
-  expect(main().querySelector(".cp-empty")!.textContent).toContain("Nothing matches these filters.");
-  await type(search(), "");
+  expect(main().querySelector(".cp-empty")!.textContent).toContain("Nothing matches “nobody's”.");
+  await press(main().querySelector(".cp-empty button"));
   expect([listed(), search().value]).toEqual([TREE, ""]);
   await choose("Service", "Telegram");
   expect([listed(), at.search]).toEqual([["Kyoto in March", "Sunday table"], { platform: "telegram" }]);

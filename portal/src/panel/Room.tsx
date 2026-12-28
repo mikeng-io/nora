@@ -33,10 +33,11 @@ import { hears, StandsThere, tellsWhere, toolNames } from "./Rooms";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
 import { p, type Word } from "./words";
+import { useCameFrom } from "./view";
 
 /** How often it is looked whether somebody gave the sign that one waits for, in ms. */
 const LOOKS_MS = 10_000;
-export const BackToRooms = () => <Link to={"/panel/rooms" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.rooms")}</Link>;
+export const BackToRooms = () => <Link to={"/panel/rooms" as never} search={useCameFrom("/panel/rooms") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.rooms")}</Link>;
 
 /** One group, server or room at its own address: how it is set, who is there, and whatever can be done with it. */
 export function RoomPage({ id }: { id: string }) {

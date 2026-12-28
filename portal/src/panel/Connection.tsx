@@ -25,6 +25,7 @@ import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
 import { p } from "./words";
+import { useCameFrom } from "./view";
 
 /** One connection at its own address: how it stands, and whatever can be done with it. */
 export function Connection({ told, id }: { told: Parameters<typeof useConnections>[0]; id: string }) {
@@ -32,7 +33,7 @@ export function Connection({ told, id }: { told: Parameters<typeof useConnection
   if (way) return <One key={id} way={way} all={read.items} everything={told.everything} others={read.others} />;
   return <><Back /><Head title={p("page.connections")} /><Held read={read} what={p("read.connections")} many={3}>{() => <p className="soft">{p("con.unknown")}</p>}</Held></>;
 }
-const Back = () => <Link to={"/panel/connections" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.connections")}</Link>;
+const Back = () => <Link to={"/panel/connections" as never} search={useCameFrom("/panel/connections") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.connections")}</Link>;
 
 /** One that this page asked for. `key`: what opens its code, held by this page alone. */
 type Own = { id: string; key?: CryptoKey; /** Where she would have somebody sign in, which no browser should open. */ unsafe?: string };
