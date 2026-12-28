@@ -662,6 +662,9 @@ async def test_a_refused_row_waits_only_where_the_room_with_somebody_unknown_dec
     assert not await _waits(unknown, here), "everybody here is of the unit all the same"
     guest = ReadingRoom(*GAMES, LiveRoom(known.person_ids | {"known only from friends"}))
     assert await _waits(unknown, guest), "the guest may be of the unit by that room"
+    posted = [LineageEntry("social", await unknown.id("ben"))]
+    assert await _waits(unknown, guest, origin="signal:games", entries=posted)
+    assert not await _waits(unknown, here, origin="signal:games", entries=posted)
 
 
 async def test_the_room_itself_can_still_be_read_and_searched(unknown):

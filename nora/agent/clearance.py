@@ -3,7 +3,7 @@ What they may know is decided in `nora.domain.clearance`; here only the lists it
 
 from __future__ import annotations
 
-import asyncio
+from collections.abc import Mapping
 from dataclasses import replace
 
 from nora.access import IdentityAccess
@@ -30,23 +30,27 @@ class Readers:
         if here is None:
             return target, for_room(target)
         rooms = tuple(r for r in target.rooms if r.unit == here.unit and r.platform != PORTAL)
-        direct = {of: await self._access.direct_addresses(of) for of in {r.platform for r in rooms}}
-        chats = tuple(r for r in rooms if r.ids & direct[r.platform])
+        direct = await self._access.direct_addresses_on({r.platform for r in rooms})
+        # Its holder, or nobody while they may not use it: it is no less private then.
+        chats = {
+            r: held if r.ids & direct[r.platform] else None for r in rooms
+            if (held := await self._access.direct_owner(r.platform, r.primary_id)) is not None}
         private = frozenset(ref for r in chats for ref in r.references)
         if here.platform != PORTAL and not here.references & private:
             return target, for_room(target, private)
         return await self._held(target, here, chats, private)
 
     async def _held(
-        self, target: RenderRoom, here: RoomFacts, chats: tuple[RoomFacts, ...],
+        self, target: RenderRoom, here: RoomFacts, holders: Mapping[RoomFacts, str | None],
         private: frozenset[str],
     ) -> tuple[RenderRoom, Clearance]:
         """A private chat, with who holds each one: its member list may name nobody."""
-        if here.platform == PORTAL:
-            holder = here.primary_id if here.persons else None  # or they may not use it now
-        else:
-            holder = await self._holder(here)
-        holders = dict(zip(chats, await asyncio.gather(*map(self._holder, chats)), strict=True))
+        if here.platform != PORTAL:
+            holder = next((who for r, who in holders.items() if r.references & here.references),
+                          None)
+        else:  # Without anybody its holder may not use it now.
+            holder = (await self._access.canonical_person(here.primary_id)
+                      if here.persons else None)
         rooms = tuple(
             replace(r, persons=frozenset({who} if (who := holders[r]) is not None else ()))
             if r in holders else r for r in target.rooms if r.platform != PORTAL)
@@ -69,9 +73,6 @@ class Readers:
             return target, for_room(target, private)
         return target, for_oneself(
             target, holder, here.references.union(*(r.references for r in own)), private)
-
-    async def _holder(self, room: RoomFacts) -> str | None:
-        return await self._access.direct_owner(room.platform, room.primary_id)
 
 
 def _joined(live: LiveRoom | None, holder: str) -> bool:

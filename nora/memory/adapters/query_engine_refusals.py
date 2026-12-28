@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from nora.domain.lineage import PLAY, PORTAL, PRESENCE, Lineage, split_room
+from nora.domain.lineage import PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, read_live_structure
 
 if TYPE_CHECKING:
@@ -57,8 +57,11 @@ def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
     entries = tuple(Lineage.from_json(image.get("lineage"), origin=origin).entries())
     kinds = {entry.kind for entry in entries}
     refs = tuple(ref for ref in (origin, *(entry.origin for entry in entries)) if ref)
-    if audience.target.unknown_members or (PLAY in kinds and scope.unsettled) or (
-            _rests_on_unnamed(audience, refs, kinds)):
+    unit = scope.clearance is not None and scope.clearance.unit
+    # What the unit's people decide: it opens once everybody here is known to be of the unit.
+    of_unit = PLAY in kinds or (not unit and (not refs or SOCIAL in kinds))
+    if audience.target.unknown_members or (of_unit and scope.unsettled) or (
+            _rests_on_unnamed(audience, refs, of_unit)):
         return True
     if not scope.whole_unit and (
         live is None or not live.available or live.degraded or live.unnamed > 0
@@ -71,16 +74,15 @@ def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
     )
 
 
-def _rests_on_unnamed(audience: _Audience, refs: tuple[str, ...], kinds: set[str]) -> bool:
+def _rests_on_unnamed(audience: _Audience, refs: tuple[str, ...], of_unit: bool) -> bool:
     """Whether a room with somebody unknown on its list could change the answer."""
     # Such a room is the one that is read, one the row is from, or one whose people are counted.
     unnamed = [room for room in audience.target.rooms if room.unnamed]
     if audience.scope.whole_unit:
-        return bool(unnamed) and PLAY in kinds
-    here, clearance = audience.target.room, audience.scope.clearance
-    closed = not refs and (clearance is None or not clearance.unit)
+        return bool(unnamed) and of_unit
+    here = audience.target.room
     return (here is not None and here.unnamed) or any(
-        closed or any(room.is_room(ref) for ref in refs)
+        of_unit or any(room.is_room(ref) for ref in refs)
         for room in unnamed)
 
 
