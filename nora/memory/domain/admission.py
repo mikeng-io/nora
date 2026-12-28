@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, cast, get_args
 
+from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.graph_registration import (
     Exposure,
     InputScope,
@@ -49,7 +50,7 @@ from nora.memory.domain.review_admission import (
 )
 from nora.memory.domain.sightings import SightingRefusal, is_sighting, misplaced_sighting
 from nora.memory.domain.time_trigger import same_schedule
-from nora.memory.domain.told_of import acquaintances_in, as_a_source, with_told_of
+from nora.memory.domain.told_of import acquaintances_in, as_a_source, links_two, with_told_of
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -330,6 +331,9 @@ class _Admission:
             not evidence or not any(link.type != "cites" for link in links)
         ):
             raise _RefusalError("orphan_entity", "links")
+        if isinstance(data, CreateClaim) and data.attribute == SAME_PERSON and not links_two(
+                candidate, base, links, self.rows):
+            raise _RefusalError("invalid_field", "attribute")
         inputs = restricting_inputs(
             (*grounding, *endpoints, *((base,) if base is not None else ())))
         if not sourced_row:

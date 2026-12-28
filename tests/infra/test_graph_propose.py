@@ -59,8 +59,8 @@ def about(target="generated-topic"):
     return {"target": target, **BASIS}
 
 
-async def propose(scenario, operations, **admitting):
-    tool = next(tool for tool in surface(scenario, **admitting).bind(SCOPE, NOW, lambda: None)
+async def propose(scenario, operations, scope=SCOPE, **admitting):
+    tool = next(tool for tool in surface(scenario, **admitting).bind(scope, NOW, lambda: None)
                 if tool.tool_name == "graph_propose")
     return await _call(tool, operations=operations)
 

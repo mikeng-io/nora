@@ -1,10 +1,12 @@
 """Parse reflection's inferred proposals before admission checks graph facts."""
 
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import replace
 from datetime import date
 from typing import Literal, NotRequired, TypedDict, get_args
 from uuid import uuid4
 
+from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.prompt import HKT
 from nora.domain.time_text import read_time
 from nora.memory.domain.admission import Refusal
@@ -229,13 +231,18 @@ def parse_graph_operation(
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
         raw, unnamed = read_revision(raw) if op == "revise" else (raw, frozenset())
         said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part)
+        # The reflection loop alone may say it: whoever only names what is held never links two.
+        links_two = part == "fact" and raw.get("attribute") == SAME_PERSON
+        if links_two and said.value is None:
+            said = replace(said, value=said.title or "the same person")
         claim = CreateClaim(
             **shared, id=graph_id, part=part, content=content,
             prediction=_string(raw, "prediction") if "prediction" in raw else None,
             window_end=_instant(raw, "window_end"),
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
-            title=said.title, summary=said.summary, attribute=said.attribute,
+            title=said.title, summary=said.summary,
+            attribute=SAME_PERSON if links_two else said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
             places=said.places, owed_by=said.owed_by, owed_to=said.owed_to,
             due=_due(raw) if part == "situation" else None,

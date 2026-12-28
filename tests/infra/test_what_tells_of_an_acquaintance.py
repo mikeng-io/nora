@@ -4,6 +4,7 @@ Postgres."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -14,9 +15,18 @@ from nora.agent.lineage import records_closed_to
 from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.lineage import ACQUAINTANCE, Lineage
 from nora.infra.sql.cognitive_graph_schema import CLAIM, ENTITY
-from nora.memory import wire
+from nora.memory import ActAuthority, ReadingRoom, act_pass, wire
 from nora.memory.app.act_scope import resolve_graph_handle
-from tests.infra.test_graph_propose import PERSON, about, claim_payload, propose, topic, wake_scope
+from tests.infra.test_graph_propose import (
+    PERSON,
+    SCOPE,
+    WAKE,
+    about,
+    claim_payload,
+    propose,
+    topic,
+    wake_scope,
+)
 from tests.infra.test_graph_propose import scenario as scenario
 from tests.infra.test_retrieval_scope import UNIT
 
@@ -38,8 +48,8 @@ async def _told_of(world: Any, table: sa.Table, key: str) -> set[str | None]:
             if entry.kind == ACQUAINTANCE}
 
 
-async def _written(world: Any, *operations: dict[str, Any]) -> list[str]:
-    answer = await propose(world, list(operations))
+async def _written(world: Any, *operations: dict[str, Any], scope: Any = SCOPE) -> list[str]:
+    answer = await propose(world, list(operations), scope)
     assert {entry["status"] for entry in answer["operations"]} == {"admitted"}, answer
     return [resolve_graph_handle(entry["id"]) for entry in answer["operations"]]
 
@@ -51,6 +61,17 @@ async def _full(world: Any, table: sa.Table) -> list[str]:
 
 def _of(sort: str = "noticed", **changes: Any) -> dict[str, Any]:
     return claim_payload(**{"part": "situation", "sort": sort, "about": [about()], **changes})
+
+
+def _is_a_member(**changes: Any) -> dict[str, Any]:
+    return claim_payload(**{"content": "They are the member.", "attribute": SAME_PERSON,
+                            "about": [about(), about("entity-person")], **changes})
+
+
+async def _closed(world: Any) -> frozenset[str]:
+    access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
+    wire.tell_acquaintances(world.engine, access)
+    return await records_closed_to(access, PERSON, [UNIT])
 
 
 async def test_what_tells_of_a_person_says_so_and_what_is_made_from_it_too(world) -> None:
@@ -111,19 +132,39 @@ async def test_an_entry_that_does_not_say_what_it_is_for_is_not_made(world, what
 
 async def test_what_she_wrote_is_closed_to_the_person_once_they_are_linked(world) -> None:
     """The writer and the readers agree: what is marked here is what a link closes."""
-    with wake_scope(*SHOWN):
+    # As she runs: over the whole unit. In a room with them the link would be closed to her too.
+    alone = replace(SCOPE, room=ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
+    everywhere = ActAuthority(WAKE.unit, pass_context=replace(WAKE, room=None))
+    with act_pass(everywhere, shown=frozenset(SHOWN)):
         who, note, plan, link = await _written(
             world, topic(what="person"), _of(content="They are divorced."),
             _of("plan", content="Dinner with them.", citations=["later-source"]),
-            claim_payload(content="They are the member.", about=[about(), about("entity-person")]))
-    async with world.engine.begin() as conn:  # She cannot say yet that a note is a link.
-        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == link).values(
-            attribute=SAME_PERSON, value="Ben"))
-    access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
-    wire.tell_acquaintances(world.engine, access)
-    closed = await records_closed_to(access, PERSON, [UNIT])
-    assert {who, note, link, "observed-source"} <= closed
-    assert not {plan, "later-source"} & closed
+            _is_a_member(), scope=alone)
+        assert {who, note, link, "observed-source"} <= await _closed(world)
+        assert not {plan, "later-source"} & await _closed(world)
+        doubted, = await _written(world, claim_payload(
+            op="revise", base=link, content="Perhaps they are the member.",
+            confidence="low"), scope=alone)
+        assert not await _closed(world), "she no longer thinks it likely"
+        await _written(world, claim_payload(op="revise", base=doubted, content="It is them.",
+            confidence="high"), scope=alone)
+        assert note in await _closed(world)
+
+
+@pytest.mark.parametrize("ends", [
+    [], [about()], [about("entity-person")], [about("other-topic"), about("entity-person")],
+    [about(), about("other-person")], [about(), about("other-topic")], [about(), about("entity-person"), about("other-topic")],
+], ids=["nobody", "no member", "no entry", "a thing", "two entries", "an entry and a thing", "a third"])
+async def test_a_link_is_between_one_entry_and_one_member(world, ends) -> None:
+    with wake_scope(*SHOWN):
+        answer = await propose(world, [
+            topic(what="person"), topic("other-person", "person"), topic("other-topic"),
+            _of(), _of(about=[about("other-person"), about("other-topic")]),
+            _is_a_member(about=ends)])
+    assert [one["status"] for one in answer["operations"]] == ["admitted"] * 5 + ["refused"]
+    assert "one entry of a person who is no member and one member" in answer["operations"][-1][
+        "note"]
+    assert not await _closed(world)
 
 
 async def test_she_is_shown_that_somebody_is_no_member(world) -> None:

@@ -619,6 +619,9 @@ def _field_note(field: str, raw: dict) -> str:
     if field == "what":
         return ("Say what the entry is for: person for somebody who is no member, place, game, or "
                 "subject for anything else.")
+    if field == "attribute":
+        return ("same_person links two: put in about one entry of a person who is no member and "
+                "one member, and nothing else. Make one such fact for each entry.")
     trigger = raw.get("trigger")
     trigger = trigger if isinstance(trigger, dict) else {}
     if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"))) is not None:

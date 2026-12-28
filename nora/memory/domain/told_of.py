@@ -1,12 +1,13 @@
 """Which acquaintances a new row tells something of, and so whom it may be closed to one day
 (docs/design/cognition/acquaintances.md). Code adds it; whoever writes the row only says that an
-entity is a person who is no member."""
+entity is a person who is no member, or that one of them is a member after all."""
 
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
+from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.lineage import ACQUAINTANCE, ROW, Lineage, LineageEntry
 from nora.memory.domain.admission_proposals import (
     CreateClaim,
@@ -18,12 +19,25 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.matters import PLAN
 
-__all__ = ["acquaintances_in", "as_a_source", "with_told_of"]
+__all__ = ["acquaintances_in", "as_a_source", "links_two", "with_told_of"]
 
 
 def acquaintances_in(lineage: Lineage) -> frozenset[str]:
     return frozenset(entry.subject for entry in lineage.entries()
                      if entry.kind == ACQUAINTANCE and entry.subject is not None)
+
+
+def links_two(
+    row: RowFacts, base: RowFacts | None, links: Iterable[Link], rows: Mapping[str, RowFacts],
+) -> bool:
+    """Whether a row that calls two the same person is about one acquaintance and one identity:
+    with more of either, it would close to somebody what tells of another."""
+    about = [rows[link.target] for link in links
+             if link.type == "about" and link.source == row.id and link.target in rows]
+    if not about and base is not None:  # It keeps what the version before was about.
+        return base.parts.get("attribute") == SAME_PERSON
+    return (len(about) == 2 and sum(one.pointer_kind == "identity" for one in about) == 1
+            and sum(one.id in acquaintances_in(one.lineage) for one in about) == 1)
 
 
 def as_a_source(data: ProposalFields, row: RowFacts) -> RowFacts:
