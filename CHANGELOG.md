@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.79](https://github.com/mikeng-io/nora/compare/v8.0.78...v8.0.79) (2026-12-28)
+
+
+### Bug Fixes
+
+* **memory:** check each known end of an edge, and leave one gate to the engine ([4a06828](https://github.com/mikeng-io/nora/commit/4a06828dce78ce8ac986dd199a1b376f024256f6))
+
 ## [8.0.78](https://github.com/mikeng-io/nora/compare/v8.0.77...v8.0.78) (2026-12-28)
 
 
