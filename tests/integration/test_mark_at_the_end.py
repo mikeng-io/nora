@@ -4,12 +4,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.reply_access import ReplyAccess
 from nora.engagement.pipeline import EngagementPipeline
 from nora.engagement.slots import RoomHold
 from nora.engagement.stages import indicate
@@ -219,13 +221,50 @@ async def test_where_an_answer_may_have_arrived_nothing_says_that_none_comes(
 
 @pytest.mark.parametrize("emoji", [EYES, GAVE_UP])
 async def test_a_mark_that_never_comes_back_keeps_no_turn_open(scenes, monkeypatch, emoji):
+    """The time for the marks is over once the platform hangs, and not before."""
     scene = await scenes("group", (ANSWER,))
     await _last_try(scene)
-    monkeypatch.setattr(indicate, "MARK_SECONDS", 0.01)
-    _stops_at(monkeypatch, emoji, remove=False, after=False)
+    hangs, limits = _stops_at(monkeypatch, emoji, remove=False, after=False), []
+
+    def timeout(_: float) -> asyncio.Timeout:
+        limits.append(asyncio.timeout(0 if hangs.is_set() else None))
+        return limits[-1]
+
+    async def time_is_over() -> None:
+        await hangs.wait()
+        for limit in limits:
+            with contextlib.suppress(RuntimeError):  # one that has ended already
+                limit.reschedule(asyncio.get_running_loop().time())
+
+    monkeypatch.setattr(indicate, "asyncio", SimpleNamespace(**vars(asyncio) | {
+        "timeout": timeout}))
+    over = asyncio.create_task(time_is_over())
     async with asyncio.timeout(60):
         await scene.nora.run_next()
+        await over
     assert (await scene.row())["state"] == "failed_retained"
+    assert scene.bridge.seen == ([] if emoji == EYES else [EYES, f"-{EYES}"])
+
+
+async def test_a_send_that_is_recorded_while_access_is_asked_leaves_no_warning(
+    scenes, monkeypatch,
+):
+    scene = await scenes("group", (ANSWER,))
+    await _last_try(scene)
+    ask, store, asked = ReplyAccess.ask, scene.world.bridge, []
+
+    async def ask_meanwhile(self: Any) -> bool | None:
+        asked.append("generated")
+        async with scene.world.engine.begin() as conn:
+            assert (await store.reserve_action(
+                conn, action_id=f"w-{scene.work}:send:1", platform="signal",
+                account_key="generated", owner_kind="work", owner_id=f"w-{scene.work}",
+                owner_generation=1, op="send", request={"text": ANSWER}))[0] == "execute"
+        return await ask(self)
+
+    monkeypatch.setattr(ReplyAccess, "ask", ask_meanwhile)
+    await scene.look()
+    assert (len(asked), scene.bridge.seen) == (1, [EYES, f"-{EYES}"])
 
 
 async def test_a_reply_refused_for_a_lost_hold_shows_that_nothing_comes(scenes, monkeypatch):
