@@ -6,6 +6,7 @@ from typing import Any
 
 import redis.asyncio as aioredis
 
+from nora.agent import no_model
 from nora.app.bridge_queue import BridgeRuntime, StreamReader, WorkRunner
 from nora.app.portal_turns import PortalTurns
 from nora.domain.lineage import PORTAL
@@ -64,7 +65,8 @@ async def runtime(
         # stays pending until its identity is registered. The portal is always live.
         live_platforms=lambda: live() | {PORTAL},
         portal=PortalTurns(access=access, policy=allowlist, lines=SqlTranscriptHistory(engine),
-                           acts=getattr(audit, "delivery_acts", None)),
+                           acts=getattr(audit, "delivery_acts", None),
+                           has_model=cfg.endpoint("tag")[0] != no_model.ADDRESS),
         metrics=metrics,
         # Absorption is a PER-MESSAGE admission fact, never a wiring constant: each obligation
         # carries the value canonical policy computed at ingest, and the deferred executor

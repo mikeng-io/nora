@@ -171,6 +171,34 @@ async def test_a_provider_nothing_is_sent_to_yet_is_listed_and_its_key_is_tried(
         assert (await trial(SecretValue(GOOD))).end == end
 
 
+@pytest.mark.parametrize(("provider", "which"), [("", "models"), ("small", "models.small")])
+async def test_a_key_is_tried_at_its_provider_before_anybody_gave_her_a_model(
+    example_config: Any, service: tuple[Service, str], tmp_path: Path, provider: str, which: str,
+) -> None:
+    """The file names an address of its own, or she started between the provider and the model."""
+    there, url = service
+    cfg = _cfg(example_config, url, tmp_path, model_routes={})
+    cfg = override_config(cfg, {"llm": cfg.llm.model_copy(update={
+        "provider": provider, "model": "",
+        "base_url": f"{url}/{provider or 'own'}/v1"})})
+    assert which in {s.id for s in known_services(cfg) if s.connects}
+    trial = trials(cfg)[which]
+    assert (await trial(SecretValue(GOOD))).end == "works"
+    path, _, body = there.asked[-1]
+    assert (path, body["model"]) == (f"/{provider or 'own'}/v1/chat/completions", "listed-one")
+    assert (await trial(SecretValue(BAD))).end == "turned_away"
+
+
+def test_while_no_provider_is_chosen_nothing_without_a_name_is_listed(
+    example_config: Any, tmp_path: Path,
+) -> None:
+    cfg = _cfg(example_config, "http://stand-in.invalid", tmp_path, model_routes={})
+    cfg = override_config(cfg, {"llm": cfg.llm.model_copy(update={
+        "provider": "", "model": "", "base_url": ""})})
+    assert [s.id for s in known_services(cfg) if s.use == "models"] == [
+        "models.big", "models.small"]
+
+
 async def test_a_service_nobody_answers_at_is_no_answer(
     example_config: Any, tmp_path: Path, unused_tcp_port: int,
 ) -> None:

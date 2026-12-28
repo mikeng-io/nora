@@ -22,6 +22,7 @@ from pydantic import (
     model_validator,
 )
 
+from nora.agent import no_model as nowhere
 from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
 from nora.config_custody import OutsideKeys
@@ -31,9 +32,8 @@ from nora.config_live_call import LiveCallConfig, check_live_call
 from nora.config_models import (
     ModelRoute,
     ProviderConfig,
-    check_bedrock_purposes,
+    check_models_together,
     check_named_media_providers,
-    validate_media_providers,
 )
 from nora.config_plugins import (
     PluginsConfig,
@@ -46,6 +46,7 @@ from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
 from nora.config_settings import (
     SettingsConfig,
+    no_model,
     read_config,
     settings_unread,
     with_credentials,
@@ -1744,6 +1745,8 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
         selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
+        if not self.llm.model and not (route.provider and selected):
+            return nowhere.ADDRESS, nowhere.KEY, selected
         address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
         return address, self.key_for(
             model_service(provider), self.credentials.get(endpoint.api_key_env, "")), selected
@@ -1763,17 +1766,8 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
 
     @model_validator(mode="after")
     def _the_models_hold_together(self, info: ValidationInfo) -> Config:
-        if settings_unread(info):
-            return self
-        if self.llm.provider and self.llm.provider not in self.providers:
-            raise ValueError("unknown default model provider")
-        if not self.llm.provider and not self.llm.base_url:
-            raise ValueError("llm requires provider or base_url")
-        for route in self.model_routes.values():
-            if route.provider and route.provider != self.llm.provider and not route.model:
-                raise ValueError("a changed provider requires an explicit model")
-        validate_media_providers(self)
-        check_bedrock_purposes(self)
+        if not settings_unread(info):
+            check_models_together(self, none=no_model(info))
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -2109,6 +2103,5 @@ def load(
     `reads_settings=False`. More: docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
     cfg = read_config(path, source, reads_settings=reads_settings)
-    unknown = not reads_settings and cfg.settings.source == "database" and not cfg.llm.provider
     return with_credentials(cfg, path.parent, require_secrets=require_secrets, starting=starting,
-                            main_model=not unknown)
+                            reads_settings=reads_settings)

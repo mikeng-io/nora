@@ -188,7 +188,11 @@ def test_a_model_named_alone_does_not_switch_picture_reading_off(example_config_
     assert (image.model, image.enabled) == ("stored/eyes", True)
 
 
-def test_a_required_setting_that_is_nowhere_stops_the_start(example_config_path, rows):
+def test_a_required_setting_that_is_nowhere_stops_the_start(
+    example_config_path, rows, monkeypatch,
+):
+    """Only one who never had a model may start without."""
+    monkeypatch.setattr("nora.infra.sql.settings.had_model", lambda url: True)
     _held_in_database(example_config_path)
     del rows["llm.model"]
     with pytest.raises(ConfigError, match=r"llm\.model"):

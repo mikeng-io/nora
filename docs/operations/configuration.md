@@ -104,6 +104,12 @@ once whether she speaks up by herself, the one setting declared so; switched on,
 and the default holds, or, for a setting that guards something, the value that keeps it shut. A
 database that cannot be read stops the start.
 
+A new installation has no model, and starts: Nora logs `no model is set` and answers nobody. Once both a
+provider and a model are set she begins again by herself, as the same process, so nothing has to be
+restarted. A model alone is enough where `[llm] base_url` names an address. She starts so only while no start on
+record had a model: with stored settings that are gone, or were never imported, the start is refused.
+With `source = "file"` a model is always demanded.
+
 So restart every service after a change that counts at the next start, not Nora alone: the public door
 goes by the time zone and by whether positions are on, the position collector by the latter. The
 collector is the one exception, and only towards off: it asks the database before each look and before

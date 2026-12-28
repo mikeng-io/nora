@@ -164,11 +164,11 @@ def _item(attempt: Attempt) -> ConnectionChange:
         account=None if attempt.account is None else attempt.account.name)
 
 
-def _refusal(
+async def _refusal(
     connections: Connections, body: Any, facts: ConnectionFacts, *, everything: bool,
 ) -> ConnectionRefusal | None:
     """Why it can't be done, as far as that is known before anything is recorded."""
-    service = next((s for s in connections.services if s.id == body.subject), None)
+    service = next((s for s in await connections.known() if s.id == body.subject), None)
     if service is None or not service.connects:
         return "at_host" if facts.at_host else "not_offered"
     if facts.at_host:
@@ -218,7 +218,7 @@ def connection_operations_route(
                 body.subject, ConnectionFacts())
             if kind == GIVE and not connections.reads.seals:
                 return _answer(OperationOutcome.UNAVAILABLE)
-            reason = _refusal(connections, body, facts, everything=everything)
+            reason = await _refusal(connections, body, facts, everything=everything)
             if reason is not None:
                 return _answer(OperationOutcome.REJECTED, ConnectionChange(
                     id=str(body.id), kind=kind, subject=body.subject, reason=reason,

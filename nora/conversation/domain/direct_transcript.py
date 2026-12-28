@@ -58,14 +58,18 @@ class OwedTurn:
     working: bool
     ended: bool
     step: TurnStep | None = None
+    #: It waits because she has no model, and she has none now.
+    lacks_model: bool = False
 
 
 @dataclass(frozen=True)
 class ShownAnswer:
-    """Where the answer a line is owed stands, and while she works on it her step, if any."""
+    """Where the answer a line is owed stands, while she works on it her step, if any, and while
+    it waits what has to be there first, if that is known."""
 
     state: AnswerState
     step: TurnStep | None = None
+    waits_for: Literal["model"] | None = None
 
 
 class OwedTurns(Protocol):
