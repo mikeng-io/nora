@@ -7,17 +7,14 @@ import base64
 import copy
 import heapq
 import json
-import signal
 import time
-from collections.abc import Awaitable, Callable, Iterator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import discord
-import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from nora.app.otp import OtpService
@@ -607,19 +604,3 @@ class SkippedTime:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._selector, name)
-
-
-@contextmanager
-def ends(seconds: int = 120) -> Iterator[None]:
-    """Break off what would never end. It is no measure: give the code so much that the right
-    way takes a second and the wrong way hours."""
-    def stop(*_: object) -> None:
-        pytest.fail(f"still at work after {seconds} seconds")  # no `except Exception` holds it
-
-    before = signal.signal(signal.SIGALRM, stop)
-    signal.alarm(seconds)
-    try:
-        yield
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, before)

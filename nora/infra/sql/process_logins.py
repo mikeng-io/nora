@@ -27,15 +27,21 @@ PROCESSES: dict[str, str | None] = {
     "telegram_bridge": None,
 }
 
-#: `nora_process` is what they share. The default privileges are for what later migrations add,
-#: when the login that ran this runs them.
+#: `nora_process` is what they share. The default privileges are for what later migrations add, as
+#: the login that owns the tables now.
 _RIGHTS = """
     GRANT USAGE ON SCHEMA public TO nora_process;
     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO nora_process;
     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO nora_process;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public
-        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nora_process;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO nora_process;
+    DO $$
+    DECLARE owner name := (SELECT tableowner FROM pg_tables
+                            WHERE schemaname = 'public' AND tablename = 'alembic_version');
+    BEGIN
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
+                       'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nora_process', owner);
+        EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public '
+                       'GRANT USAGE, SELECT ON SEQUENCES TO nora_process', owner);
+    END $$;
     -- Only the roles of the custody reach these.
     REVOKE ALL ON connection, credential, credential_event, host_connection FROM nora_process;
     -- A trigger writes the first with its owner's rights, a migration the second.
@@ -110,7 +116,7 @@ def make_process_logins(url: str, *, renew: bool = False) -> dict[str, str]:
                     for process, custody in PROCESSES.items()]
             conn.execute(text("SELECT set_config('nora.logins', :made, true)"),
                          {"made": json.dumps(made)})
-            conn.exec_driver_sql(_RIGHTS)
+            conn.execute(text(_RIGHTS))
             conn.execute(text(_LOGINS))
     finally:
         engine.dispose()

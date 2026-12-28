@@ -146,6 +146,8 @@ class NormalizedMessage:
     # The platform's own structured "everyone" tag, set by the parser and never read from the
     # body. It names nobody, so it stays out of `mentions`.
     tags_everyone: bool = False
+    # The platform marks the account as a bot's. It is recorded like any message and wakes nobody.
+    by_bot: bool = False
 
     def addressed_by_tag(self, self_ids: Collection[str]) -> Literal["mention", "everyone"] | None:
         """The one rule for whether the message's own tags address Nora: her id among the

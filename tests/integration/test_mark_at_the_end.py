@@ -46,6 +46,11 @@ def _no_end_by_the_clock(monkeypatch: Any) -> None:
     monkeypatch.setattr(indicate, "MARK_SECONDS", 600.0)
 
 
+def _answered_and_marked(seen: list[str], *end: str) -> None:
+    """The 👀 is sent beside the turn: a quick answer may come before it, the end after both."""
+    assert (sorted(seen[:2]), seen[2:]) == (sorted([EYES, ANSWER]), list(end))
+
+
 async def _last_try(scene: Scene) -> None:
     """The turn has one try left, and it fails."""
     async with scene.world.engine.begin() as conn:
@@ -118,7 +123,8 @@ async def test_an_answered_message_has_its_closing_mark_when_its_turn_ends(scene
 
     monkeypatch.setattr(SqlBridgeStore, "finish_work", finish_work)
     await scene.look()
-    assert seen == scene.bridge.seen == [EYES, ANSWER, f"-{EYES}", indicate.DONE]
+    assert seen == scene.bridge.seen
+    _answered_and_marked(seen, f"-{EYES}", indicate.DONE)
 
 
 @pytest.mark.parametrize("why", ["deleted", "right gone", "access away"])
@@ -218,7 +224,7 @@ async def test_where_an_answer_may_have_arrived_nothing_says_that_none_comes(
     monkeypatch.setattr(DurableActionService, "_terminal", _terminal)
     await scene.look()
     await scene.look_again()
-    assert scene.bridge.seen == [EYES, ANSWER, f"-{EYES}"]
+    _answered_and_marked(scene.bridge.seen, f"-{EYES}")
 
 
 @pytest.mark.parametrize("emoji", [EYES, GAVE_UP])

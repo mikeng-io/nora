@@ -25,6 +25,13 @@ async def room_held(conn: AsyncConnection, room: str) -> bool:
     return found is not None
 
 
+async def work_held(conn: AsyncConnection, work: str) -> bool:
+    """`room_held` for a unit or an operation identity."""
+    found = await conn.scalar(sa.select(sa.literal(1)).where(
+        WORK_HOLD.c.work == work, WORK_HOLD.c.held_until >= sa.func.now()))
+    return found is not None
+
+
 class SqlRoomHolds:
     """Satisfies `nora.domain.room_hold.RoomHolds`; `work=True` holds units and identities."""
 
@@ -89,5 +96,4 @@ class SqlRoomHolds:
         async with self._engine.connect() as conn:
             if self._table is ROOM_HOLD:
                 return await room_held(conn, room)
-            return await conn.scalar(sa.select(sa.literal(1)).where(
-                WORK_HOLD.c.work == room, WORK_HOLD.c.held_until >= sa.func.now())) is not None
+            return await work_held(conn, room)

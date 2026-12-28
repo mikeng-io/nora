@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import { Navigate } from "@tanstack/react-router";
 import { useDeferredValue, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Switch } from "@portal/ui/switch";
@@ -18,7 +19,7 @@ import { addressOfWay, whereKeys, type KeyAt } from "./Connections";
 import { Line } from "./Line";
 import { useOver } from "./over";
 import { Facts, Head } from "./parts";
-import { declared, SettingRow } from "./Setting";
+import { addressOfSetting, declared, SettingRow } from "./Setting";
 import { Finds } from "./sort";
 import { ifTheirs } from "./steady";
 import { useView } from "./view";
@@ -47,7 +48,7 @@ export function sides(groups: Group[]): [Group[], Group[]] {
 export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: string | undefined; may: boolean; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
   const read = ifTheirs(may, useQuery({ ...panel.settings, enabled: may })), layers = ifTheirs(may, useQuery({ ...panel.layers, enabled: may })), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), phone = onPhone.use(), sought = useDeferredValue(find.trim());
-  const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
+  const all = read.data?.payload?.items ?? [], opened = all.find((s) => s.slug === item || s.id === item), found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
     const way = ways.items.find((c) => c.id === `models.${name}` || c.id === name);
@@ -57,7 +58,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: 
   const area = (of: Setting["area"]): Group => {
     // What is not looked for is out of sight and stays as it is, with what was begun in it.
     const some = all.filter((s) => s.area === of), out = !some.some((s) => found.includes(s));
-    return [some.length, <section key={of} hidden={out}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} out={!found.includes(s)} sought={s.id === item} phone={phone} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>, out];
+    return [some.length, <section key={of} hidden={out}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} out={!found.includes(s)} sought={s === opened} phone={phone} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>, out];
   };
   const goesBy = may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved)));
   const groups: Group[] = [
@@ -69,6 +70,8 @@ export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: 
   ];
   return (
     <>
+      {/* The address of a setting named it by its whole name before. */}
+      {opened?.slug && opened.id === item && <Navigate to={addressOfSetting(opened) as never} search={((was: object) => was) as never} replace viewTransition={false} />}
       <Head title={p("page.behaviour")} lede={p("lede.behaviour")} />
       {all.length > 0 && (
         <Finds label={p("find.setting")} value={find} onFind={(to) => show({ find: to || undefined })} says={sought && pn("find.found", found.length)} />
@@ -88,7 +91,8 @@ function GoesBy({ read: { data, error, dataUpdatedAt } }: { read: UseQueryResult
   const { items = [], complete = true } = data?.payload ?? {};
   return (
     <>
-      {items.length > 0 && <Facts all={items.map(({ id, version, since }) => [p(`doctrine.${id}`), <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></>])} />}
+      {items.length > 0 && <Facts all={items.map(({ id, version, since }) => [p(`doctrine.${id}`), /* A release's number says something to a reader. A mark made of the words themselves does not, and is shown to whoever rests on it. */
+        /^\d+\.\d+/.test(version) ? <>{p("doctrine.version", { version })} <span className="soft">{p("doctrine.since", { when: clock(since) })}</span></> : <span title={p("doctrine.version", { version })}>{p("doctrine.loaded", { when: clock(since) })}</span>])} />}
       {!complete && <p className="soft" role="status">{p("doctrine.untold")}</p>}
       <ReadNotice error={error} what={p("area.doctrine")} shownAt={data && dataUpdatedAt} />
     </>

@@ -9,7 +9,9 @@ from nora.agent.ports import OUTPUT_STATUSES
 from nora.memory.domain.audit_kinds import TOOL_ENDS
 
 ROOT = Path(__file__).resolve().parents[2]
-_NAMES_A_TABLE = re.compile(r"\bAUDIT_LOG(_[A-Z]+)?\b|\b(FROM|INTO|UPDATE|JOIN) audit_log")
+_NAMES_A_TABLE = re.compile(
+    r"\bAUDIT_LOG(_[A-Z]+)?\b|\bSERVICE_INSTANCE\b"
+    r"|\b(?i:from|into|update|join)\s+(public\.)?(audit_log|service_instance)\b(?! import)")
 _DOORS = {
     "nora/infra/sql/audit_log.py", "nora/infra/sql/audit_log_reads.py",
     # These make the tables, and say which login may do what with them.

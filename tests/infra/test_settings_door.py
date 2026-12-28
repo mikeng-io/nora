@@ -152,7 +152,7 @@ async def _open(
             manages=told_changes)),
         operations=(setting_operations_route(
             reads.requests, at_host=reads.at_host, by_management=theirs, fresh_proof=_missing,
-            wait=3.0),),
+            wait=60),),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     return made
 

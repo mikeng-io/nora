@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 from uuid import UUID
 
@@ -74,14 +74,20 @@ class SqlAuditLog:
         """Say that this run ended in order, and close what it leaves open."""
         async with self._engine.begin() as conn:
             await self._sign(conn)
+            now = sa.func.clock_timestamp()
             await conn.execute(sa.update(SERVICE_INSTANCE).where(
-                SERVICE_INSTANCE.c.id == self.id).values(ended_at=sa.func.clock_timestamp()))
-        await self.close_left()
+                SERVICE_INSTANCE.c.id == self.id).values(ended_at=now))
+            await conn.execute(sa.update(AUDIT_LOG).where(
+                AUDIT_LOG.c.service_instance_id == self.id, AUDIT_LOG.c.status.is_(None),
+            ).values(status="failure", status_code="restart",
+                     ended_at=sa.func.greatest(now, AUDIT_LOG.c.began_at)))
 
     async def close_left(self) -> int:
-        """Close the entries of every run that ended or gave no sign for its time."""
+        """Close the entries of every other run that ended or gave no sign for its time. Only the
+        main process may: the rest end what their own login wrote."""
         async with self._engine.begin() as conn:
-            return await conn.scalar(sa.select(sa.func.audit_log_close_left(NO_SIGN_FOR))) or 0
+            return await conn.scalar(sa.select(
+                sa.func.audit_log_close_left(NO_SIGN_FOR, self.id))) or 0
 
     async def forget_old(self) -> int:
         """Delete the entries that are older than they are kept."""
@@ -112,11 +118,12 @@ class SqlAuditLog:
             for row in rows:
                 if not row.new and row.ending is not None and (await conn.execute(
                     sa.update(AUDIT_LOG).where(AUDIT_LOG.c.id == row.entry.id).values(
-                        _ended(row.ending)))).rowcount:
+                        _ended(row)))).rowcount:
                     there.add(row.entry.id)
             for row in rows:
                 if row.entry.id in there and (counts := await _counts(conn, row)):
-                    await conn.execute(sa.insert(AUDIT_LOG_COUNT), [
+                    # What was counted at its beginning is not counted again at its end.
+                    await conn.execute(pg_insert(AUDIT_LOG_COUNT).on_conflict_do_nothing(), [
                         {"entry_id": row.entry.id, "part": part, "sort": sort, "n": n}
                         for (part, sort), n in counts.items()])
         return Lost(len({row.entry.id for row in rows} - there), wholes)
@@ -154,7 +161,7 @@ class SqlAuditLog:
             "room_id": room.id if room is not None else None,
             "unplaced": place.unit is not None and unit is None,
             "parent_id": entry.parent, "pass_id": entry.pass_id,
-            "trace_id": entry.trace_id, "span_id": entry.span_id, **_ended(row.ending)}
+            "trace_id": entry.trace_id, "span_id": entry.span_id, **_ended(row)}
 
 
 class _Room(NamedTuple):
@@ -180,11 +187,14 @@ async def _places(
     return units, {(row.platform, row.native_id): _Room(row.id, row.slug) for row in rooms}
 
 
-def _ended(ending: Ending | None) -> dict[str, Any]:
+def _ended(row: Written) -> dict[str, Any]:
+    """How it ended: where the clock was set back meanwhile, at the moment it began."""
+    ending = row.ending
     if ending is None:
         return dict.fromkeys(("ended_at", "duration_ms", "status", "status_code", "error_type"))
-    return {"ended_at": ending.at, "duration_ms": ending.duration_ms, "status": ending.status,
-            "status_code": ending.reason, "error_type": ending.error}
+    began = datetime.fromtimestamp((row.entry.id.int >> 80) / 1000, UTC)
+    return {"ended_at": max(ending.at, began), "duration_ms": ending.duration_ms,
+            "status": ending.status, "status_code": ending.reason, "error_type": ending.error}
 
 
 async def _counts(conn: AsyncConnection, row: Written) -> Counts:

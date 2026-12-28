@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import re
+import signal
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -17,7 +18,9 @@ from pathlib import Path
 import pytest
 
 from scripts.ci_shards import NAMED_TEST_FILES
+from tests import hang_guard
 from tests.fakes import SkippedTime
+from tests.hang_guard import ends
 from tests.ports import lease_port
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -238,6 +241,20 @@ def test_a_leased_port_is_nobody_elses() -> None:
         cwd=ROOT, capture_output=True, text=True, check=True).stdout)
     assert len(mine | {other}) == 3
     assert max(*mine, other) < 32_768, "the kernel and Docker give out ports from here on"
+
+
+def test_what_hangs_is_broken_off_and_says_where_it_waits(request: pytest.FixtureRequest) -> None:
+    assert request.config.pluginmanager.is_registered(hang_guard)
+
+    async def hangs() -> None:
+        asyncio.current_task().set_name("the one that hangs")
+        await asyncio.Event().wait()
+
+    with ends(100):
+        with pytest.raises(pytest.fail.Exception) as told, ends(1):
+            asyncio.run(hangs())
+        assert 90 < signal.alarm(0) <= 100, "the guard around it goes on"
+    assert "the one that hangs: " in str(told.value) and "locks.py" in str(told.value)
 
 
 async def test_skipped_time_is_exact_and_refuses_an_open_socket() -> None:

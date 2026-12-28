@@ -30,6 +30,10 @@ ROWS = ("SELECT", "INSERT", "UPDATE", "DELETE")
 WITHHELD = tuple(table.name for table in (
     CONNECTION, CREDENTIAL, CREDENTIAL_EVENT, HOST_CONNECTION))
 READ_ONLY = ("row_history", "alembic_version")
+#: What each may do to a whole row of the audit log. The rest it may to some columns only.
+ADDED_TO = {"audit_log_target": {"SELECT", "INSERT"}, "audit_log_count": {"SELECT", "INSERT"},
+            "audit_log_usage": {"SELECT", "INSERT"}, "audit_log": {"SELECT"},
+            "service_instance": {"SELECT"}}
 
 
 @pytest.fixture
@@ -56,10 +60,12 @@ def test_a_process_works_with_every_row_but_the_history_and_the_custody(process,
               FROM pg_tables, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) right_
              WHERE schemaname = 'public'"""):
         rights.setdefault(table, set()).update({right} if has else ())
-    narrow = {table: rights.pop(table) for table in (*WITHHELD, *READ_ONLY, "managed_operation")}
+    narrow = {table: rights.pop(table)
+              for table in (*WITHHELD, *READ_ONLY, *ADDED_TO, "managed_operation")}
     assert len(rights) > 50
     assert {table for table, held in rights.items() if held != set(ROWS)} == set()
     assert [narrow[table] for table in READ_ONLY] == [{"SELECT"}, {"SELECT"}]
+    assert {table: narrow[table] for table in ADDED_TO} == ADDED_TO
     assert narrow["managed_operation"] == (
         {"SELECT", "INSERT", "UPDATE"} if process in ("main", "door") else {"SELECT"})
     of_custody = {
@@ -81,6 +87,22 @@ def test_a_table_a_later_migration_adds_is_there_for_each_process(clean_pg_url, 
     _rows(clean_pg_url, "CREATE TABLE later (id serial, said text)")
     _rows(logins["presence"], "INSERT INTO later (said) VALUES ('here')")
     assert _rows(logins["door"], "SELECT said FROM later") == [("here",)]
+
+
+def test_only_the_owner_writes_without_leaving_history(clean_pg_url, logins) -> None:
+    def kept(url: str, subject: str) -> list[tuple]:
+        with psycopg.connect(listen_dsn(url)) as conn:
+            conn.execute("SET LOCAL nora.row_history = 'off'")
+            conn.execute("INSERT INTO analytics_watermark (deriver_name, subject_id) "
+                         "VALUES ('generated', %s)", (subject,))
+            conn.execute("DELETE FROM analytics_watermark WHERE subject_id = %s", (subject,))
+        rows = _rows(clean_pg_url, "SELECT row_key->>'subject_id', op FROM row_history "
+                                   "WHERE table_name = 'analytics_watermark' ORDER BY id")
+        return [(op,) for whose, op in rows if whose == subject]
+
+    assert kept(clean_pg_url, "of-the-owner") == []
+    for process in ("main", "door", "analytics"):
+        assert kept(logins[process], process) == [("insert",), ("delete",)]
 
 
 def test_a_login_connects_where_the_database_is_closed_to_everybody(clean_pg_url, logins) -> None:

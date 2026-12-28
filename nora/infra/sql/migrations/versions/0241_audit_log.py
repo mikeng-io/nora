@@ -20,7 +20,8 @@ CREATE TABLE service_instance (
     version      text NOT NULL
         CONSTRAINT ck_service_instance_version CHECK (version ~ '^[A-Za-z0-9._+-]+$'),
     last_sign_at timestamptz NOT NULL DEFAULT now(),
-    ended_at     timestamptz
+    ended_at     timestamptz,
+    written_by   text NOT NULL DEFAULT SESSION_USER
 );
 CREATE INDEX service_instance_service ON service_instance (service, id DESC);
 
@@ -58,6 +59,7 @@ CREATE TABLE audit_log (
     written_by     text NOT NULL DEFAULT SESSION_USER,
     CONSTRAINT ck_audit_log_id CHECK (uuid_extract_version(id) = 7),
     CONSTRAINT ck_audit_log_ended CHECK ((ended_at IS NULL) = (status IS NULL)),
+    CONSTRAINT ck_audit_log_order CHECK (ended_at >= uuid_extract_timestamp(id)),
     CONSTRAINT ck_audit_log_goes_on
         CHECK (status IS NOT NULL OR num_nonnulls(duration_ms, status_code) = 0),
     CONSTRAINT ck_audit_log_error
@@ -154,10 +156,21 @@ CREATE TRIGGER audit_log_finds_its_place BEFORE INSERT ON audit_log
 """
 
 #: What may still come is that somebody took it up, and the true end of what was unknown or was
-#: closed by another. A person, a parent and what took it up are emptied when they are deleted.
+#: closed by another. A person, a parent and what took it up are emptied when they are deleted,
+#: which runs with the owner's right. A login ends only what it wrote, of runs and of entries.
 _KEEPS_WHAT_HAPPENED = """
 CREATE FUNCTION audit_log_keeps_what_happened() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    by_owner boolean := CURRENT_USER = (
+        SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 BEGIN
+    IF NOT by_owner AND OLD.written_by <> SESSION_USER THEN
+        RAISE EXCEPTION 'another login wrote this'
+            USING ERRCODE = 'integrity_constraint_violation';
+    END IF;
+    IF TG_TABLE_NAME = 'service_instance' THEN
+        RETURN NEW;
+    END IF;
     IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id, NEW.room_id,
         NEW.unplaced, NEW.pass_id, NEW.trace_id, NEW.span_id, NEW.written_by)
        IS DISTINCT FROM
@@ -165,7 +178,8 @@ BEGIN
         OLD.unplaced, OLD.pass_id, OLD.trace_id, OLD.span_id, OLD.written_by)
        OR NEW.person_id IS NOT NULL AND NEW.person_id IS DISTINCT FROM OLD.person_id
        OR NEW.parent_id IS NOT NULL AND NEW.parent_id IS DISTINCT FROM OLD.parent_id
-       OR NEW.taken_up_by_id IS NOT NULL AND NEW.taken_up_by_id <> OLD.taken_up_by_id
+       OR NEW.taken_up_by_id IS DISTINCT FROM OLD.taken_up_by_id AND OLD.taken_up_by_id IS NOT NULL
+          AND NOT (by_owner AND NEW.taken_up_by_id IS NULL)
        OR (NEW.status, NEW.status_code, NEW.error_type, NEW.ended_at, NEW.duration_ms)
           IS DISTINCT FROM
           (OLD.status, OLD.status_code, OLD.error_type, OLD.ended_at, OLD.duration_ms)
@@ -181,6 +195,8 @@ BEGIN
     RETURN NEW;
 END $$;
 CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON audit_log
+    FOR EACH ROW EXECUTE FUNCTION audit_log_keeps_what_happened();
+CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON service_instance
     FOR EACH ROW EXECUTE FUNCTION audit_log_keeps_what_happened();
 """
 
@@ -200,10 +216,12 @@ CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON audit_log_count
     FOR EACH ROW EXECUTE FUNCTION audit_log_allows_a_part();
 """
 
-#: Only of a run that ended or gave no sign for so long. Its last sign is the last moment anything
-#: is known of.
+#: Only of a run that ended or gave no sign for so long, and never of the one that asks. The last
+#: sign is the last moment anything is known of. It runs with its owner's right, as a login ends
+#: only what it wrote.
 _CLOSE_LEFT = """
-CREATE FUNCTION audit_log_close_left(no_sign_for interval) RETURNS bigint LANGUAGE sql AS $$
+CREATE FUNCTION audit_log_close_left(no_sign_for interval, asks uuid) RETURNS bigint
+LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
     WITH closed AS (
         UPDATE audit_log l SET
             status      = CASE WHEN i.ended_at IS NULL THEN 'unknown' ELSE 'failure' END,
@@ -211,7 +229,7 @@ CREATE FUNCTION audit_log_close_left(no_sign_for interval) RETURNS bigint LANGUA
             ended_at    = greatest(coalesce(i.ended_at, i.last_sign_at),
                                    uuid_extract_timestamp(l.id))
         FROM service_instance i
-        WHERE i.id = l.service_instance_id AND l.status IS NULL
+        WHERE i.id = l.service_instance_id AND l.status IS NULL AND i.id <> asks
           AND (i.ended_at IS NOT NULL OR i.last_sign_at < now() - no_sign_for)
         RETURNING 1)
     SELECT count(*) FROM closed
@@ -223,8 +241,8 @@ $$;
 _FORGET_OLD = """
 CREATE FUNCTION audit_log_first_id(moment timestamptz) RETURNS uuid
 LANGUAGE sql IMMUTABLE STRICT AS $$
-    SELECT rpad(lpad(to_hex(floor(extract(epoch FROM moment) * 1000)::bigint), 12, '0'),
-                32, '0')::uuid
+    SELECT rpad(lpad(to_hex(floor(extract(epoch FROM greatest(moment, 'epoch')) * 1000)::bigint),
+                     12, '0'), 32, '0')::uuid
 $$;
 CREATE FUNCTION audit_log_forget_old(batch integer) RETURNS bigint
 LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -252,8 +270,10 @@ GRANT INSERT (id, ended_at, duration_ms, kind, status, status_code, error_type, 
               trace_id, span_id),
       UPDATE (ended_at, duration_ms, status, status_code, error_type, taken_up_by_id)
     ON audit_log TO nora_process;
-REVOKE ALL ON FUNCTION audit_log_forget_old(integer) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION audit_log_forget_old(integer) TO nora_credential_opener;
+REVOKE ALL ON FUNCTION audit_log_forget_old(integer), audit_log_close_left(interval, uuid)
+    FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION audit_log_forget_old(integer), audit_log_close_left(interval, uuid)
+    TO nora_credential_opener;
 """
 
 
@@ -265,7 +285,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP FUNCTION audit_log_forget_old(integer), audit_log_first_id(timestamptz), "
-               "audit_log_close_left(interval)")
+               "audit_log_close_left(interval, uuid)")
     op.execute("DROP TABLE audit_log_usage, audit_log_count, audit_log_target, audit_log, "
                "service_instance")
     op.execute("DROP FUNCTION audit_log_finds_its_place(), audit_log_keeps_what_happened(), "

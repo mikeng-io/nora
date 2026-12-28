@@ -245,6 +245,8 @@ class WorkDoorProcess:
         await asyncio.Event().wait()
 
     async def shutdown(self) -> None:
+        if self.deps.audit_log is not None:
+            self.deps.audit_log.stopping()
         for call in self._calls:
             call.cancel()
         await asyncio.gather(*self._calls, return_exceptions=True)

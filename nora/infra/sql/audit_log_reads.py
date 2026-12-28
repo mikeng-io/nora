@@ -115,6 +115,8 @@ class SqlAuditReads:
         ).join_from(AUDIT_LOG, SERVICE_INSTANCE, _RUN.id == _A.service_instance_id).outerjoin(
             _UNIT, _UNIT.c.id == _A.unit_id,
         ).where(_seen(viewer), *which).order_by(_A.id.desc()).limit(limit))).mappings().all()
+        if not rows:
+            return []
         ids = [row["id"] for row in rows]
         targets: dict[UUID, list[str]] = {id_: [] for id_ in ids}
         counts: dict[UUID, dict[tuple[str, str], int]] = {id_: {} for id_ in ids}

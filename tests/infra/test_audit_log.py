@@ -4,6 +4,7 @@ tools and calls of models, who may see an entry, and how entries are closed and 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 from collections.abc import AsyncIterator
@@ -19,13 +20,13 @@ from opentelemetry import trace
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
 from nora.agent.telemetry import protect_strands_telemetry
-from nora.app.audit_log import start_audit_log
+from nora.app.audit_log import AuditLogRecord, start_audit_log
 from nora.app.runtime import BackgroundTasks
 from nora.app.usage import start_usage
-from nora.domain.audit_log import AuditKind, Place, begin, happened, new_id
+from nora.domain.audit_log import AuditKind, Ending, Entry, Place, begin, happened, new_id
 from nora.domain.usage import measured, usage_of_unit
 from nora.engagement.pipeline import _settle_turn_pass
-from nora.infra.sql.audit_log import NO_SIGN_FOR, SqlAuditLog
+from nora.infra.sql.audit_log import NO_SIGN_FOR, Lost, SqlAuditLog
 from nora.infra.sql.audit_log_reads import LoggedEntry, SqlAuditReads, Viewer
 from nora.infra.sql.engine import create_sql_engine
 from nora.memory import WakeClosed, begin_pass_tool, note_pass_end, record_pass_tool
@@ -192,6 +193,16 @@ async def test_a_pass_that_breaks_names_the_error_and_closes_its_tool(logged, er
     whole, [tool] = await logged.story()
     assert (whole.status_code, whole.error_type) == (reason, type(error).__name__)
     assert (tool.status, tool.status_code) == ("failure", "stopped")
+
+
+@pytest.mark.parametrize(("error", "reason"), [
+    (ConnectionError("words"), "provider"), (TimeoutError("words"), "timeout"),
+    (type("Throttled", (Exception,), {})("words"), "rate_limited"), (ValueError("words"), "error")])
+async def test_a_call_that_failed_says_why(logged, error, reason):
+    with a_pass(), contextlib.suppress(type(error)), measured("talking", "made-up-model"):
+        raise error
+    _, [call] = await logged.story()
+    assert (call.status, call.status_code) == ("failure", reason)
 
 
 async def test_a_reflection_says_what_woke_it_what_it_saw_and_what_came_of_it(
@@ -389,6 +400,82 @@ async def test_a_run_that_stops_leaves_nothing_open_and_the_next_release_is_name
         entry.gen.throw(GeneratorExit)
 
 
+class HungStore:
+    """A database that takes what it is asked and never answers, from `until` rows on."""
+
+    def __init__(self, until: int) -> None:
+        self.until, self.wrote, self.ended = until, 0, False
+
+    async def write(self, rows: Any) -> Lost:
+        if self.wrote >= self.until:
+            await asyncio.Event().wait()
+        self.wrote += len(rows)
+        return Lost()
+
+    async def end_run(self) -> None:
+        self.ended = True
+        await asyncio.Event().wait()
+
+
+@pytest.mark.parametrize(("until", "lost"), [(0, 1000), (400, 600), (1000, 0)])
+async def test_a_stop_waits_once_for_a_database_that_hangs(monkeypatch, until, lost):
+    monkeypatch.setattr("nora.app.audit_log._WRITE_SECONDS", 0.2)
+    metrics, store = Metrics(), HungStore(until)
+    record = AuditLogRecord(store, metrics, spawn=lambda writing: writing.close())  # type: ignore[arg-type]
+    for _ in range(1000):
+        record.add(Entry(new_id(), AuditKind("garden.watered", SAYS, (6003, 99)), Place(),
+                         "service", ending=Ending()))
+    async with asyncio.timeout(0.35):
+        await record.close()
+    assert store.ended is (lost == 0)
+    assert metrics.get("nora_errors_total", stage="audit_log") == lost
+
+
+async def test_a_process_that_was_paused_does_not_close_its_own_work(logged):
+    entry = a_pass()
+    entry.__enter__()
+    await logged.background.drain()
+    paused = "UPDATE service_instance SET last_sign_at = now() - interval '25 minutes'"
+    await logged.run(paused)
+    await logged.record.prune_all()
+    # Nor does another process, which now hears that it goes on.
+    assert await SqlAuditLog(logged.engine, "nora", "1.0.1").close_left() == 0
+    assert [one.status for one in await logged.seen()] == [None]
+    await logged.run(paused)
+    assert await logged.record._store.close_left() == 0
+    entry.__exit__(None, None, None)
+    assert [one.status for one in await logged.seen()] == ["success"]
+
+
+async def test_an_end_is_never_before_its_beginning(logged):
+    kind, before = AuditKind("garden.watered", SAYS, (6003, 99)), timedelta(hours=1)
+    happened(kind, actor="service", began=datetime.now(UTC) + before)
+    going_on = begin(kind, Place(), actor="service")
+    logged.record.end(going_on.entry, Ending(at=datetime.now(UTC) - before))
+    written = begin(kind, Place(), actor="service")
+    await logged.background.drain()
+    logged.record.end(written.entry, Ending(at=datetime.now(UTC) - before))
+    entries = await logged.seen()
+    assert [one.ended_at == one.began_at for one in entries] == [True] * 3
+    assert not logged.lost()
+
+
+async def test_what_is_counted_twice_leaves_nothing_open(logged):
+    kind = AuditKind("garden.watered", SAYS, (6003, 99))
+    going_on = begin(kind, Place(), actor="service", counts={("came", "litre"): 2})
+    await logged.background.drain()
+    going_on.end(counts={("came", "litre"): 3, ("came", "leaf"): 1})
+    [entry] = await logged.seen()
+    assert (entry.status, entry.counts) == ("success", {("came", "litre"): 2, ("came", "leaf"): 1})
+
+
+async def test_an_error_whose_name_is_no_plain_word_costs_the_name_alone(logged):
+    going_on = begin(AuditKind("garden.watered", SAYS, (6003, 99)), Place(), actor="service")
+    going_on.end("failure", "error", error=type("a made-up name", (Exception,), {})())
+    [entry] = await logged.seen()
+    assert (entry.status, entry.error_type) == ("failure", None)
+
+
 async def test_entries_go_after_thirteen_months_and_what_pointed_at_them_stays(logged, monkeypatch):
     monkeypatch.setattr("nora.infra.sql.audit_log._BATCH", 10)
     run = SqlAuditLog(logged.engine, "nora", "1.0.0")
@@ -426,12 +513,74 @@ async def test_each_process_writes_by_its_login_and_none_can_delete_or_rewrite(
                 "DELETE FROM audit_log", "UPDATE audit_log SET kind = 'x.y'",
                 "UPDATE audit_log SET written_by = 'x'", "UPDATE audit_log_count SET n = 0",
                 "DELETE FROM audit_log_usage", "SELECT audit_log_forget_old(1)",
+                "SELECT audit_log_close_left(interval '0', uuidv7())",
+                "UPDATE service_instance SET written_by = 'x'",
             ):
                 with pytest.raises(ProgrammingError, match="permission denied"):
                     await other.run(statement)
         finally:
             await main.dispose()
             await bridge.dispose()
+
+
+async def test_a_process_ends_only_what_its_own_login_wrote(logged, clean_pg_url):
+    going = a_pass()
+    ends = "UPDATE audit_log SET ended_at = now() + interval '1 hour', status = 'success'"
+    stops = "UPDATE service_instance SET ended_at = now()"
+    with own_logins(clean_pg_url) as logins:
+        main, bridge = create_sql_engine(logins["main"]), create_sql_engine(logins["presence"])
+        try:
+            other, process = Logged(bridge), Logged(main)
+            going.__enter__()
+            await process.background.drain()
+            for statement in (ends, stops):
+                with pytest.raises(IntegrityError, match="another login"):
+                    await other.run(statement)
+            # A table of its own session does not make it the owner.
+            with pytest.raises(IntegrityError, match="another login"):
+                async with bridge.begin() as conn:
+                    await conn.execute(sa.text(
+                        "CREATE TEMP TABLE pg_class AS SELECT 'public.audit_log'::regclass::oid "
+                        "AS oid, CURRENT_USER::regrole::oid AS relowner"))
+                    await conn.execute(sa.text(ends))
+            assert [one.status for one in await process.seen()] == [None]
+            # Its own it ends, by itself and without the right to close what others left.
+            [[run]] = await other.run("INSERT INTO service_instance (id, service, version) VALUES "
+                                      "(uuidv7(), 'presence', '1.0.0') RETURNING id")
+            left = SqlAuditLog(bridge, "presence", "1.0.0")
+            left.id = left._run["id"] = run
+            await other.run(NORA.format(run=run, ours=OURS))
+            await left.end_run()
+            told = {one.kind: one.status_code for one in await process.seen()
+                    if one.status is not None}
+            assert told == {"pass.answer": "restart"}
+            # What a bridge left when it died is closed by the main process.
+            await other.run(NORA.format(run=run, ours=OURS))
+            assert await process.record._store.close_left() == 1
+        finally:
+            await main.dispose()
+            await bridge.dispose()
+
+
+async def test_nobody_takes_back_that_something_was_taken_up(logged, clean_pg_url):
+    with own_logins(clean_pg_url) as logins:
+        main = create_sql_engine(logins["main"])
+        try:
+            process = Logged(main)
+            with a_pass():
+                await use_tool()
+            await process.background.drain()
+            await process.run("UPDATE audit_log SET taken_up_by_id = parent_id")
+            with pytest.raises(IntegrityError, match="not written again"):
+                await process.run("UPDATE audit_log SET taken_up_by_id = NULL "
+                                  "WHERE parent_id IS NOT NULL")
+        finally:
+            await main.dispose()
+
+
+async def test_the_first_id_of_a_moment_before_1970_is_the_first_of_all(logged):
+    [[first]] = await logged.run("SELECT audit_log_first_id('1969-12-31 00:00:00+00')")
+    assert first == UUID(int=0)
 
 
 E_ = "INSERT INTO audit_log (kind, actor, service_instance_id"
@@ -455,6 +604,8 @@ NORA = E_ + ", unit_id) VALUES ('pass.answer', 'nora', '{run}', '{ours}')"
     (E_ + ", cause) VALUES ('model.call', 'nora', '{run}', 'called')", "ck_audit_log_private"),
     (E_ + ", unit_id, unplaced) VALUES ('x.y', 'nora', '{run}', '{ours}', true)",
      "ck_audit_log_unplaced"),
+    ("UPDATE audit_log SET status = 'success', ended_at = began_at - interval '1 second' "
+     "WHERE id = '{whole}'", "ck_audit_log_order"),
     ("UPDATE audit_log SET kind = 'x.y'", "not written again"),
     ("UPDATE audit_log SET parent_id = '{private}' WHERE id = '{whole}'", "not written again"),
     ("INSERT INTO audit_log_count VALUES ('{private}', 'woke', 'message', 1)", "has no"),

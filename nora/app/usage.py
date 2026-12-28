@@ -18,7 +18,7 @@ from nora.domain.usage import MODEL_CALL_KIND, ModelCall, keep_usage, usage_unit
 from nora.infra.list_prices import Price, list_prices
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.usage import CallRow, SqlUsage
-from nora.memory import active_act_authority
+from nora.memory import active_act_authority, pass_woken_by
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import attached
 
@@ -28,6 +28,9 @@ log = logging.getLogger("nora.app.usage")
 _STAGE = "usage_record"
 _WAITING = 1000
 _WRITE_SECONDS = 10.0
+#: The log's words for why a call failed.
+_WHY = {"restarted": "restart", "provider_error": "provider", "provider_timeout": "timeout",
+        "rate_limited": "rate_limited", "error": "error"}
 
 
 class _Store(Protocol):
@@ -56,7 +59,7 @@ def log_call(call: ModelCall, unit: str | None) -> None:
     happened(
         MODEL_CALL_KIND, Place(unit, private=unit is None),
         status="success" if call.outcome == "ok" else "failure",
-        reason={"timeout": "timeout", "failed": "error"}.get(call.outcome),
+        reason="timeout" if call.outcome == "timeout" else _WHY.get(call.error_type or ""),
         usage=Usage(call.job, call.model, call.served_model, input_tokens=call.input_tokens,
                     cached_tokens=call.cached_tokens, output_tokens=call.output_tokens),
         began=call.at, duration_ms=call.duration_ms,
@@ -94,7 +97,8 @@ class UsageRecord:
             if len(self._rows) >= _WAITING:
                 self._metrics.inc("nora_errors_total", stage=_STAGE)
                 return
-            self._rows.append(CallRow(call, unit, pass_id, occasion))
+            self._rows.append(CallRow(
+                call, unit, pass_id, occasion, None if pass_id is None else pass_woken_by()))
             if not self._writing:
                 writing = self._write()
                 try:

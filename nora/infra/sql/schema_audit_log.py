@@ -43,6 +43,8 @@ SERVICE_INSTANCE = sa.Table(
               server_default=sa.func.now()),
     # It stopped in order. Empty where it died.
     sa.Column("ended_at", sa.DateTime(timezone=True)),
+    # Only this login may say that it ended.
+    sa.Column("written_by", sa.Text, nullable=False, server_default=sa.text("SESSION_USER")),
     sa.CheckConstraint("service ~ '^[a-z][a-z0-9_-]*$'", name="ck_service_instance_service"),
     sa.CheckConstraint("version ~ '^[A-Za-z0-9._+-]+$'", name="ck_service_instance_version"),
 )
@@ -95,6 +97,7 @@ AUDIT_LOG = sa.Table(
     sa.CheckConstraint("span_id ~ '^[0-9a-f]{16}$' AND span_id !~ '^0+$'",
                        name="ck_audit_log_span"),
     sa.CheckConstraint("(ended_at IS NULL) = (status IS NULL)", name="ck_audit_log_ended"),
+    sa.CheckConstraint("ended_at >= uuid_extract_timestamp(id)", name="ck_audit_log_order"),
     sa.CheckConstraint("status IS NOT NULL OR num_nonnulls(duration_ms, status_code) = 0",
                        name="ck_audit_log_goes_on"),
     sa.CheckConstraint("error_type IS NULL OR status IS NOT NULL AND status <> 'success'",

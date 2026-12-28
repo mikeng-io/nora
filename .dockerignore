@@ -24,3 +24,5 @@ secret.toml
 secret-migration-*/
 state/
 policy.toml
+# Agents added beside the first: their settings, keys and state.
+instances/

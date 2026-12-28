@@ -255,6 +255,8 @@ async def test_a_pass_is_told_without_its_words(door):
     assert told == {
         "id": "p1", "began_at": told["began_at"], "seconds": 5.0, "unit": "family",
         "unit_name": "Family", "occasion": "called", "rule": None, "outcome": "done",
+        "reason": None, "took_up": None, "taken_up_again": None,
+        "looks": [{"kind": "web", "count": 2}], "kept": {"claims": 0, "intentions": 0},
         "kind": "answer", "models": [
             {"name": "big", "served_model": None, "calls": 2,
              "input_tokens": 2_000_000, "output_tokens": 20_000},
@@ -365,7 +367,6 @@ async def test_passes_are_narrowed_by_kind_outcome_and_day_and_the_cursor_holds_
 
 
 async def test_a_long_look_for_few_passes_ends_and_says_where_to_go_on(door, monkeypatch):
-    monkeypatch.setattr(usage_store, "_FIRST_LOOK", 2)
     monkeypatch.setattr(usage_store, "_MOST_LOOKED", 3)
     await did(door, "quiet", CALL.at, "silent")
     await door.record.add_calls([

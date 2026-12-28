@@ -153,6 +153,8 @@ answer without a shell.
   address and says when nothing answers at it.
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model
   she says in the web app that she cannot answer yet.
+- **A second model checks what she learns**, and never the one she thinks with. It is named at the host. It stands among
+  the steps until it has answered a check, for until then nothing that has to be checked is kept.
 - **The command line does the same steps**, each the same operation. At the host it uses the operator's credential;
   the first person is then registered with a set-up link as here, because a passkey is made in a browser.
 - **Nothing is allowed before.** Until a statement allows it nobody is answered, wherever she is added.
