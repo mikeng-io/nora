@@ -260,6 +260,16 @@ async def test_what_is_about_two_people_needs_one_group_that_may_hear_of_both() 
         assert await _asks(ANNAS, lineage=_whereabouts(*who), **asked) is shown
 
 
+async def test_a_post_is_the_units_and_what_names_nobody_is_nobodys() -> None:
+    posted = Lineage.of({ROW: [LineageEntry("social", BEN)]})
+    assert await _open_to(lineage=posted) == ALL
+    assert not await _asks(FRIENDS, live=WITH_GUEST, lineage=posted)
+    assert not await _asks(DORA, lineage=posted)
+    for kind in ("social", "presence"):
+        unnamed = Lineage.of({ROW: [LineageEntry(kind)]})
+        assert await _open_to(lineage=unnamed, on={FRIENDS}, circles=SHARING) == set()
+
+
 async def test_play_is_the_units_and_has_no_switch() -> None:
     known = {"source": "activity_session", "lineage": _played(ANNA, BEN)}
     assert await _open_to(**known) == ALL
@@ -285,6 +295,12 @@ async def test_a_guest_closes_nothing_in_the_private_chats_of_who_is_in_that_gro
 async def test_a_private_chat_is_its_holders_whatever_its_platforms_list_says(live) -> None:
     assert await _asks(ANNAS, live=live or UNASKED, origin=G)
     assert await _asks(ANNAS, live=live or UNASKED, origin=WEB)
+
+
+async def test_a_stranger_in_a_private_chat_closes_what_was_said_elsewhere() -> None:
+    for live in (LiveRoom(frozenset({ANNA}), unnamed=1), LiveRoom(frozenset(), unnamed=2)):
+        assert await _asks(ANNAS, live=live, origin=A)
+        assert not await _asks(ANNAS, live=live, origin=G)
 
 
 async def test_somebody_in_no_room_still_sees_where_they_were_themselves() -> None:
