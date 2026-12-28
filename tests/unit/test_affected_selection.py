@@ -81,7 +81,7 @@ def builders_repo(tmp_path: Path) -> Path:
     root = Path(__file__).resolve().parents[2]
     repo = _repo(tmp_path, {
         path: (root / path).read_text()
-        for path in ("tests/test_config.py", "tests/test_whereis.py", "tests/builders.py")
+        for path in ("tests/test_config.py", "tests/test_room_tools.py", "tests/builders.py")
     } | {"tests/test_fixture_consumer.py": _EMPTY})
     usage = FixtureUsage()
     usage.tests = {

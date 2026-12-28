@@ -142,6 +142,15 @@ class ManagedPresenceAccounts:
                         if person in states and states[person].verdict is Verdict.ALLOWED}
         raise RuntimeError("managed presence identity changed during resolution")
 
+    async def circles_or_none(self) -> dict[str, frozenset[str]] | None:
+        """`current_circles`, none where there is no source of them, and None where unread."""
+        if self._observations is None:
+            return {}
+        try:
+            return await self.current_circles()
+        except Exception:  # noqa: BLE001 — unread circles authorize nobody's location
+            return None
+
     async def current_circles(self) -> dict[str, frozenset[str]]:
         """Resolve each current observed circle to its active canonical people without taking
         the managed mutation lock. Unresolved accounts are nobody; unreadable identity state,

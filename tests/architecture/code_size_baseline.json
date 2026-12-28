@@ -108,7 +108,7 @@
  },
  "nora/agent/whereis.py": {
   "functions": {
-   "Whereis.locate": 182
+   "Whereis.locate": 132
   }
  },
  "nora/app/bridge_queue.py": {
@@ -123,9 +123,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1005,
+  "file_lines": 1003,
   "functions": {
-   "_compose_dependencies": 712
+   "_compose_dependencies": 710
   }
  },
  "nora/app/computer_queue.py": {
@@ -242,7 +242,7 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1506
+  "file_lines": 1477
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1377,
@@ -535,9 +535,6 @@
  "tests/contract/test_reminder_store_contract.py": {
   "comment_blocks": 3,
   "file_lines": 1051,
-  "internal_docstrings": 1
- },
- "tests/contract/test_roster_source_contract.py": {
   "internal_docstrings": 1
  },
  "tests/contract/test_search_provider_contract.py": {
@@ -845,7 +842,7 @@
  },
  "tests/test_location_query.py": {
   "comment_blocks": 2,
-  "file_lines": 916,
+  "file_lines": 915,
   "internal_docstrings": 1
  },
  "tests/test_logging.py": {
@@ -952,7 +949,7 @@
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1236
+  "file_lines": 1041
  },
  "tests/tool_helpers.py": {
   "comment_blocks": 3,

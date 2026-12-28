@@ -246,7 +246,7 @@ class Room:
             return RoomView(available=False)
         people: dict[str, PersonRef] = {}
         unnamed = 0
-        for account in roster.members:
+        for account in roster.readers:
             if account & self._self_ids:
                 continue                      # Nora is in the room; she is not a member of it
             ref = None

@@ -24,6 +24,7 @@ from nora.persons import Life360Membership
 from nora.policy import Conversation, Policy
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
+from tests.builders import room_lineage
 from tests.infra.test_item_registration import _AT, _FixedRevisions
 from tests.test_whereis import (
     CIRCLE,
@@ -56,6 +57,11 @@ def _registration(people, scope=_ROLES):
     return SqlItemRegistration(RegistrationScope(policy, people), _FixedRevisions())
 
 
+def _lineage(people, registration, room_id):
+    return room_lineage(people, room_id, circles=(CIRCLE,),
+                        unit=registration.scope.room_unit("signal", room_id))
+
+
 async def _tool_sees_place(store, people, registration, room_id, tool_name):
     route = _RecordingRoute()
     room = Room(
@@ -68,6 +74,7 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
         persons=people, deliverer=None, metrics=Metrics(), room=room,
         presence_source=store, presence_circles=(CIRCLE,),
         route_source=route, unit_for=registration.scope.room_unit,
+        lineage=_lineage(people, registration, room_id),
     )}
     if tool_name == "location_read":
         result = await tools[tool_name].call("Miles")
@@ -182,6 +189,7 @@ def _mobility_tools(people, registration, store, room_id):
         persons=people, deliverer=None, metrics=Metrics(), room=room,
         presence_circles=(CIRCLE,), mobility=store,
         route_source=route, unit_for=registration.scope.room_unit, clock=lambda: ROUTINE_NOW,
+        lineage=_lineage(people, registration, room_id),
     )}
     return tools, route
 
