@@ -88,6 +88,26 @@ async def test_an_added_claim_is_stored_with_its_place_its_evidence_and_its_supp
         assert await conn.scalar(sa.select(CLAIM_SUPPORT.c.support_count)) == 1
 
 
+@pytest.mark.parametrize(("by", "shown", "refusal"), [
+    (OPERATOR, ("item-1",), Refusal("occasion_basis", "basis")),
+    (PASS, (), Refusal("citation_not_shown", "citations")),
+    (PASS, ("item-1",), None),
+], ids=["no-authority", "not-shown", "allowed"])
+async def test_what_a_writer_may_not_write_is_refused_and_leaves_nothing(
+    engine, by, shown, refusal,
+) -> None:
+    persons, policy, _guard = _authority()
+    rows = await SqlAdmissionRows(engine, AdmissionIdentity(persons, policy)).read(
+        "u", frozenset({"item-1"}))
+    decided = decide_admission(
+        CLAIM_PROPOSAL, PASS, ("item-1",), rows, ResolvedReferences({}, {}))
+    writes = SqlGraphWriteEngine(engine, SqlCognitiveGraph(engine))
+    answer = await writes.write(WriteContext.of_pass(by, shown), decided)
+    assert answer == (refusal or Stored("claim-1"))
+    assert (await _rows(engine, CLAIM)).keys() == (set() if refusal else {"claim-1"})
+    assert ((await _rows(engine, REGISTRY)).keys() == {"item-1"}) is (refusal is not None)
+
+
 async def test_an_edge_joins_two_rows_and_changes_neither(engine) -> None:
     await _held(engine, {"id": "a"}, {"id": "b"})
     before = await _rows(engine, CLAIM)
@@ -205,7 +225,11 @@ async def test_two_writers_hold_nothing_while_they_wait_for_the_units_claims(eng
 async def test_another_writer_joins_rows_on_its_own_connection_and_takes_it_all_back(
     engine,
 ) -> None:
-    await _held(engine, {"id": "a"}, {"id": "b"})
+    await _held(engine, {"id": "a"}, {"id": "b"}, {"id": "rests-on-a"})
+    await _held(engine, {
+        "id": "rests", "type": "draws_on", "src_id": "rests-on-a", "dst_id": "a", "state": "live",
+    }, table=EDGE)
+    told = sa.select(GRAPH_STIMULUS.c.graph_id, GRAPH_STIMULUS.c.dependents)
     edge = {
         "id": "computed", "unit": "u", "kind": "edge", "basis": "computed", "state": "live",
         "type": "cites", "src_id": "a", "dst_id": "item-1", "writer": "fixture",
@@ -213,12 +237,20 @@ async def test_another_writer_joins_rows_on_its_own_connection_and_takes_it_all_
     }
     async with engine.connect() as conn:
         await write_edges(conn, [edge], {"a": "claim", "item-1": "item"})
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(EDGE)) == 1
+        assert await conn.scalar(sa.select(EDGE.c.src_id).where(EDGE.c.id == "computed")) == "a"
         await note_dependents(conn, unit="u", base="a", revision="b", room=None, at=None)
+        assert (await conn.execute(told)).all() == [("a", ["rests-on-a"])]
         await conn.rollback()
-    assert not await _rows(engine, EDGE)
+        assert (await conn.execute(told)).all() == []
+    assert (await _rows(engine, EDGE)).keys() == {"rests"}
+
+
+@pytest.mark.parametrize(("basis", "kinds"), [
+    ("computed", {"a": "claim", "item-1": "claim"}), ("computed", {"item-1": "claim"}),
+    ("computed", {"a": "item"}), ("observed", {}),
+], ids=["both-ends-known", "wrong-target-alone", "wrong-source-alone", "wrong-basis"])
+async def test_an_edge_its_type_does_not_allow_is_not_written(engine, basis, kinds) -> None:
+    edge = {"id": "wrong", "type": "cites", "basis": basis, "src_id": "a", "dst_id": "item-1"}
     async with engine.connect() as conn:
-        for wrong, kinds in ((edge, {"a": "claim", "item-1": "claim"}),
-                             (dict(edge, basis="observed"), {})):
-            with pytest.raises(ValueError, match="cites"):
-                await write_edges(conn, [wrong], kinds)
+        with pytest.raises(ValueError, match="cites"):
+            await write_edges(conn, [edge], kinds)

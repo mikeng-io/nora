@@ -20,7 +20,6 @@ from nora.memory.adapters.write_engine import SqlGraphWriteEngine
 from nora.memory.domain.admission import Refusal, decide_admission
 from nora.memory.domain.admission_proposals import ResolvedReferences
 from nora.memory.domain.sightings import SIGHTING_PART, recognition_context, sighting_claim
-from nora.memory.domain.write_engine import WriteContext
 
 _C, _E = CLAIM.c, EDGE.c
 
@@ -81,7 +80,7 @@ class SqlToldSightings:
         await SqlCognitiveGraph.identity_pointer_in(conn, unit, person)
         # `within` media's transaction, which holds the person's lock and asked who may be named.
         await self._writes.persist_admitted_proposal(
-            decided, WriteContext.of_pass(context, (item,)), within=conn)
+            decided, context, within=conn)
         # Said only of a new name: that a known one was confirmed is nobody else's to hear.
         if all(r.state != "live" for r in own):
             await tell_media(

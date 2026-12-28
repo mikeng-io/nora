@@ -123,7 +123,7 @@ class SqlGraphWriteEngine:
             return refusal
         try:
             if isinstance(write, Admitted):
-                return await self.persist_admitted_proposal(write, context)
+                return await self.persist_admitted_proposal(write, context.by)
             if isinstance(write, CloseIntention):
                 return await self._close(write.id, write.witness, context.by)
             return await self._answer_deed(write, context.by)
@@ -246,12 +246,10 @@ class SqlGraphWriteEngine:
             raise AdmissionWriteRefusedError(Refusal(cast(RefusalReason, reason), "content"))
 
     async def persist_admitted_proposal(
-        self, decision: Admitted, written_by: WriteContext, *,
-        within: AsyncConnection | None = None,
+        self, decision: Admitted, context: PassContext, *, within: AsyncConnection | None = None,
     ) -> Stored:
         """Write a proposal and all that belongs to it in one transaction, or in the one open on
         `within`, which has to fall when this raises. The result has the trigger it now runs by."""
-        context = written_by.by
         semantic_at = _write_clock(self._engine, context)
         now = semantic_at or datetime.now(UTC)
         _refuse_missed(decision, now)

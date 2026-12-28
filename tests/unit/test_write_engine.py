@@ -14,6 +14,7 @@ from nora.memory.domain.admission_proposals import (
     CloseIntention,
     CreateClaim,
     Link,
+    MergeEntities,
     Occasion,
     PassContext,
     Retire,
@@ -21,7 +22,7 @@ from nora.memory.domain.admission_proposals import (
     RowFacts,
     Scope,
 )
-from nora.memory.domain.write_engine import WriteContext, refused
+from nora.memory.domain.write_engine import WriteContext, action_of, refused
 
 PASS = PassContext(
     "u", None, False, "wake", "writer", "pass-1", "", "", "", "", "", "", "", "",
@@ -45,6 +46,16 @@ WRITES = {
     "revise": _decided(Revise(base="held", replacement=CLAIM), base=HELD),
     "end": _decided(Retire(id="new", base="held", **SAID), base=HELD),
 }
+
+
+@pytest.mark.parametrize(("write", "action"), [
+    *((write, name) for name, write in WRITES.items()),
+    (_decided(MergeEntities(id="new", source="held", survivor="other", **SAID)), "join"),
+    (CloseIntention(id="held", witness="other", **SAID), "end"),
+    (AnswerDeed(id="new", deed_id="held", revision=1, **SAID), "add"),
+])
+def test_each_write_is_one_of_the_actions(write, action) -> None:
+    assert action_of(write) == action
 
 
 @pytest.mark.parametrize(("occasion", "may"), [

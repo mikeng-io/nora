@@ -17,7 +17,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import dependent_claims
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory import basis_legal, endpoints_legal
+from nora.memory import EDGES, basis_legal
 
 Row = Mapping[str, Any]
 
@@ -40,12 +40,14 @@ async def register(conn: AsyncConnection, rows: Sequence[Row]) -> None:
 async def write_edges(
     conn: AsyncConnection, edges: Sequence[Row], kinds: Mapping[str, str],
 ) -> None:
-    """Register and write edges. `kinds` says what the ends are, as far as the caller knows them;
-    an edge its type does not allow is a fault of the caller's and raises ValueError."""
+    """Register and write edges. `kinds` says what the ends are, as far as the caller knows them,
+    and each of those is checked. An edge its type does not allow is the caller's fault and
+    raises ValueError."""
     for edge in edges:
         type_, source, target = edge["type"], kinds.get(edge["src_id"]), kinds.get(edge["dst_id"])
-        if not basis_legal(type_, edge["basis"]) or (
-                source and target and not endpoints_legal(type_, source, target)):
+        if (not basis_legal(type_, edge["basis"])
+                or (source is not None and source not in EDGES[type_].source_kinds)
+                or (target is not None and target not in EDGES[type_].target_kinds)):
             raise ValueError(f"no {edge['basis']} {type_} edge may join {source} and {target}")
     if edges:
         await register(conn, edges)
