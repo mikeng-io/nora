@@ -151,7 +151,7 @@ def _reads(scenario: Scenario) -> DirectTranscriptReads:
     return DirectTranscriptReads(
         access=IdentityAccess.for_files(scenario.persons, scenario.policy),
         primary_unit=lambda: UNIT, rows=SqlTranscriptHistory(scenario.engine),
-        screen=lambda _text: None, clock=lambda: LATER,
+        screen=lambda _text: None, clock=lambda: LATER, read_timeout=60,
     )
 
 

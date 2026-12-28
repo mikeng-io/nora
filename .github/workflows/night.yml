@@ -1,13 +1,12 @@
-# The whole suite on busy machines, to find the tests whose result depends on the machine. No
-# release and no pull request waits for it, and it takes at most nine machines at once.
+# The whole suite on machines that are busy and stand still at times, to find the tests whose
+# result depends on the machine. No release and no pull request waits for it, and it takes at most
+# nine machines at once.
 name: Night
 
 on:
   schedule:
     - cron: '30 21 * * *' # 05:30 in Hong Kong, after Complete's own nightly run.
   workflow_dispatch:
-  push:
-    branches: [ci/night-freezes] # the trial
 
 permissions:
   contents: read
