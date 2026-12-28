@@ -256,6 +256,14 @@ async def test_how_long_she_was_waited_for_and_every_hole_in_her_voice_are_count
     assert call.host.told_after == [pytest.approx(1.7 + 0.4)]
 
 
+async def test_a_line_that_never_sounded_says_nothing_of_how_far_the_page_is(call):
+    await call.says(NoraSaid("Well."), TurnOver())
+    call.page.come.put_nowait(Heard(type="heard", line=call.written("said")[-1].line, ms=0))
+    await call.settle()
+    assert [m.heard for m in call.written("line_ended")] == [False]
+    assert call.host.told_after == []
+
+
 async def test_what_was_heard_so_far_is_told_as_it_grows(call):
     await call.says(_sound(2), NoraSaid("At seven by the quay"), _sound(3),
                     NoraSaid(" and bring a coat"))

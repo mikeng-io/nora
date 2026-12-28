@@ -252,7 +252,7 @@ class HostCall:
                 case Heard():
                     line = self._lines.get(told.line)
                     if line is not None and (line.cut or line.whole):
-                        if not line.cut:
+                        if not line.cut and line.first_played_at is not None:
                             self.told_after.append(self._clock() - line.ends_at())
                         await self._settle(line, told.ms)
                 case Stay():
@@ -314,7 +314,7 @@ class HostCall:
                 case Read():
                     if (line := self._lines.get(told.line)) is not None:
                         line.was_read()
-                        if not line.cut:
+                        if not line.cut and line.first_played_at is not None:
                             await self._show(line)
                             await self._let_play(line)
                 case StopLine():
