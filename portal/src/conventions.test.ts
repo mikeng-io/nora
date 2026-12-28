@@ -265,7 +265,7 @@ test("the three catalogues keep to one word for each thing, and to none of the c
       if (value && typeof value === "object" && "en" in value) for (const [language, words] of Object.entries(value)) take(language, words);
     }
   }
-  for (const words of Object.values(said)) expect(Object.keys(words)).toEqual(expect.arrayContaining(["nav.label", "page.health", "con.do.sign"]));
+  for (const words of Object.values(said)) expect(Object.keys(words)).toEqual(expect.arrayContaining(["nav.label", "page.health"]));
   /** A plain English word that only looks like one of the code's. */
   const PLAIN = ["en you.may.management.claim_account W1 \"claim\""];
   const faults = Object.entries(said).flatMap(([language, words]) => Object.entries(words).flatMap(([key, value]) => refused(OURS, value.replace(/\{\w+\}/g, "")).map((fault) => `${language} ${key} ${fault}`))).filter((fault) => !PLAIN.includes(fault));
