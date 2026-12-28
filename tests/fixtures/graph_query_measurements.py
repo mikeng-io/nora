@@ -211,7 +211,9 @@ def _lexical_read_parts(plan):
     keys = [(kind, rows) for kind, idx, rows in plan["access"]
             if idx == "idx_graph_search_lexical_room_time" and rows]
     scored = sum(rows for _, idx, rows in plan["access"] if idx == "pk_graph_search")
-    examined = sum(rows for name, _, rows in plan["relation_scans"] if name == "graph_search")
+    # The rows that hold an asked word are found through the index of words, a bitmap of its own.
+    examined = sum(rows for name, kind, rows in plan["relation_scans"]
+                   if name == "graph_search" and kind != "Bitmap Heap Scan")
     assert keys and all(kind == "Index Only Scan" for kind, _ in keys), plan
     counted = sum(rows for _, rows in keys)
     assert counted + scored == examined, plan

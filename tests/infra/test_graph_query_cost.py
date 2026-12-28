@@ -24,7 +24,7 @@ from nora.memory import GraphReadBudget, wire
 from nora.memory.adapters.query_engine_matches import time_matches
 from nora.memory.adapters.query_engine_replay import ready_page_statement
 from nora.memory.adapters.query_engine_review import due_guesses
-from nora.memory.adapters.query_engine_search import _permitted_room_keys, lexical_candidates
+from nora.memory.adapters.query_engine_search import _permitted_room_keys, lexical_ranks
 from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import (
@@ -149,19 +149,18 @@ async def test_due_discovery_work_ignores_future_guesses(scenario, record_proper
 
 
 async def test_common_term_search_work_is_bounded(scenario, record_property):
-    statement = lexical_candidates(
-        UNIT,
-        GraphReadTime(REVIEW_PROBE_NOW),
-        None,
-        COMMON_REVIEW_TERM,
-    )
+    ranks = lexical_ranks(UNIT, GraphReadTime(REVIEW_PROBE_NOW), None, COMMON_REVIEW_TERM)
+    statement = sa.select(ranks.rows.c.graph_id)
     async with scenario.engine.begin() as conn:
         readings = []
         for first, last in [(1, 300), (301, 3000)]:
             unit = UNIT if first == 1 else "other-lexical-unit"
             await seed_review_probe(conn, unit, first, last)
             assert len((await conn.scalars(statement)).all()) == 300
-            readings.append(await _measure(conn, _sql(statement)))
+            reading = await _measure(conn, _sql(statement))
+            # Of the table alone: how often a plan passes over a few words it holds is its choice.
+            reading["rows"] = sum(rows for _, _, rows in reading["relation_scans"])
+            readings.append(reading)
     _require_bounded_growth(*readings, _LEXICAL_INDEX, record_property,
                             alternate_index=_SEARCH_SCOPE_INDEX)
     _assert_portable_lexical(readings[1], room_keys=0)
@@ -211,7 +210,7 @@ async def test_audience_common_term_search_work_is_bounded(scenario, record_prop
                 result = await read.lexical(COMMON_REVIEW_TERM)
             assert result.status == "ok" and len(result.values) == 12
             query, params = next(
-                entry for entry in statements if "scoped_lexical_candidates" in entry[0]
+                entry for entry in statements if "word_ranks" in entry[0]
             )
             readings.append(_plan_receipt(await _executed_plan(read._conn, query, params)))
             room_keys = len(_permitted_room_keys(read._audience.scope))
@@ -242,7 +241,7 @@ async def test_lexical_scope_seeks_before_unrelated_rooms(scenario, record_prope
                 result = await read.lexical(term)
             assert [row.graph_id for row in result.values] == [key], result
             sql, args = next(
-                entry for entry in statements if "scoped_lexical_candidates" in entry[0]
+                entry for entry in statements if "word_ranks" in entry[0]
             )
             readings.append(_plan_receipt(await _executed_plan(read._conn, sql, args)))
             room_keys = len(_permitted_room_keys(read._audience.scope))

@@ -71,6 +71,8 @@ _DESC_EXPRESSION_INDEXES = frozenset({
     # with its row in `EXPECTED_DESC_INDEXES`.
     "idx_memory_node_unembedded",
     "idx_q_history_graph_at",
+    # The words of a search row and of what a claim is called (0242), as above.
+    "idx_graph_search_words", "idx_claim_called_words",
 })
 
 

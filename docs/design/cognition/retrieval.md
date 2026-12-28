@@ -176,8 +176,14 @@ the read partial.
 - **What a claim is about ranks before what it mentions.** Among the claims a query's
   words match, one matched by its title or its attribute's value comes first: a long
   content mentions many things in passing. These parts can also bring in a claim whose
-  content is too long to resemble the query. They remove no match, and exact-term
+  content does not hold the words. They remove no match, and exact-term
   coverage stays over the content. An instance turns this on.
+- **A rare word says more than a common one.** The words of a query are weighed by how few rows
+  hold them, and a long row counts for less than a short one with the same words. So the words of a
+  whole talk find the earlier talk about the same thing. How rare a word is, is counted only over
+  rows that surely may be told: a row that is kept back shifts no order and no weight.
+- **Words and meaning find different things, and both are always asked.** What prefetch starts from
+  is joined by rank, so neither takes every place; a search names what meaning alone found as near.
 - A search score is not the probability that something is true, and never
   outranks a row's current revision.
 - A claim is returned with the newest items about its subject recorded after

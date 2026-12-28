@@ -145,11 +145,8 @@ class _EngineRetrieval:
             cause = statement_failure("search_scan", exc, started)
             raise RetrievalUnavailableError(cause) from exc
         primary = {row.graph_id: row for row in (*exact, *ranked)}
-        order = {"claim": 0, "entity": 1, "aggregate": 2, "intention": 3, "item": 4}
-        derived = sorted(
-            (row for row in primary.values() if row.kind != "item"),
-            key=lambda row: order[row.kind],
-        )
+        # Each search gives its best rows first; only the records it rests on come after them.
+        derived = [row for row in primary.values() if row.kind != "item"]
         raw = [row for row in exact if row.kind == "item"]
         if not derived:
             raw = [row for row in primary.values() if row.kind == "item"]
@@ -158,7 +155,7 @@ class _EngineRetrieval:
         optional = max(0, limit - len(exact))
         prioritized = tuple(row for row in (*derived, *raw) if row.graph_id in exact_ids)
         extra = tuple(row for row in (*derived, *raw) if row.graph_id not in exact_ids)[:optional]
-        picked = tuple(sorted((*prioritized, *extra), key=lambda row: order[row.kind]))[:limit]
+        picked = tuple(sorted((*prioritized, *extra), key=lambda row: row.kind == "item"))[:limit]
         self._claim_keys.update(row.graph_id for row in picked if row.kind == "claim")
         returned_exact = len({row.graph_id for row in exact} & {row.graph_id for row in picked})
         return SearchMatches(

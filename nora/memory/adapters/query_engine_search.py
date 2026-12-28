@@ -13,7 +13,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
 from nora.memory.adapters.query_engine_clock import ClockSearch, clock_search
 from nora.memory.adapters.query_engine_rows import GraphReadError
-from nora.memory.domain.attributes import OTHER
+from nora.memory.adapters.query_engine_words import WordRanks, word_ranks
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.query_engine import (
     EXACT_VECTOR_SCOPE_ROWS,
@@ -135,14 +135,12 @@ async def lexical_ids(
 ) -> SeedCandidates:
     scope = _lexical_key_count(unit, time, audience)
     clock = None if time.event_ceiling is None else clock_search(unit, time.event_ceiling)
-    ranked = lexical_candidates(
-        unit, time, audience, query, scope=scope, clock=clock, titles=titles,
-    ).order_by(None)
-    matches = ranked.subquery("scoped_lexical_candidates")
+    ranks = lexical_ranks(unit, time, audience, query, scope=scope, clock=clock, titles=titles)
+    matches = ranks.rows
     ids = sa.select(sa.func.array_agg(aggregate_order_by(
-        matches.c.graph_id, matches.c.similarity.desc(), matches.c.graph_id,
+        matches.c.graph_id, matches.c.score.desc(), matches.c.graph_id,
     ))).scalar_subquery()
-    outside = _window_candidates(unit, time, audience, (), query, scope, clock)
+    outside = _window_candidates(unit, time, audience, (), ranks, scope, clock)
     columns = () if outside is None else _witness_columns(outside)
     result = (await conn.execute(sa.select(scope.c.size, ids, *columns).where(sa.text("""
         EXISTS (SELECT 1 FROM pg_index
@@ -183,17 +181,14 @@ def _lexical_key_count(
     ).prefix_with("MATERIALIZED", dialect="postgresql")
 
 
-def called_text(ceiling: datetime | None) -> sa.ColumnElement[str]:
-    """A claim's title, attribute and value in one line; at a past clock, none given after it."""
-    c = CLAIM.c
-    line = sa.func.concat_ws(" ", c.title, sa.func.nullif(c.attribute, OTHER), c.value)
+def called_by(ceiling: datetime | None) -> sa.ColumnElement[bool]:
+    """Whether what a claim is called counts: at a past clock, not when it was given after it."""
     if ceiling is None:
-        return line
-    return sa.case((sa.or_(c.parts_checked_at.is_(None), c.parts_checked_at <= ceiling), line),
-                   else_="")
+        return sa.true()
+    return sa.or_(CLAIM.c.parts_checked_at.is_(None), CLAIM.c.parts_checked_at <= ceiling)
 
 
-def lexical_candidates(
+def lexical_ranks(
     unit: str,
     time: GraphReadTime,
     audience: RetrievalScope | None,
@@ -202,7 +197,7 @@ def lexical_candidates(
     scope: sa.CTE | None = None,
     clock: ClockSearch | None = None,
     titles: bool = False,
-) -> sa.Select[Any]:
+) -> WordRanks:
     """Rank text after fetching only the keys in the scope's newest prefix. With `titles`, a
     claim is also matched on what it is called and the value it states."""
     s = GRAPH_SEARCH.c
@@ -214,23 +209,21 @@ def lexical_candidates(
     # A single array seek over these keys avoids scanning the heap and sorting
     # the whole scope to find its prefix, or descending the primary key per row.
     ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
-    # At a replay clock a row is matched on its text then, never on later text.
-    text = s.text if clock is None else clock.text
-    near, matched = sa.func.similarity(text, query), text.bool_op("%")(query)
-    rows = GRAPH_SEARCH if clock is None else clock.joined()
-    if titles:
-        rows = rows.outerjoin(CLAIM, sa.and_(
-            s.table_name == "claim", CLAIM.c.unit == s.unit, CLAIM.c.id == s.graph_id))
-        called = called_text(time.event_ceiling)
-        near = sa.func.greatest(near, sa.func.similarity(called, query))
-        matched = sa.or_(matched, called.bool_op("%")(query))
-    similarity = near.label("similarity")
-    ranked = sa.select(s.graph_id, similarity).where(
+    rows = sa.select(s.graph_id).select_from(
+        GRAPH_SEARCH if clock is None else clock.joined(),
+    ).where(
         s.unit == unit, s.graph_id == sa.any_(ids),
-        sa.case((sa.and_(*_search_scope(unit, time, audience)), matched),
-                else_=sa.false()),
-    ).order_by(similarity.desc(), s.graph_id)
-    return ranked.select_from(rows)
+        sa.case((sa.and_(*_search_scope(unit, time, audience)), sa.true()), else_=sa.false()),
+    )
+    return word_ranks(unit, query, asked_rooms(audience), rows, audience, clock=clock,
+                      called=called_by(time.event_ceiling) if titles else None)
+
+
+def asked_rooms(audience: RetrievalScope | None) -> tuple[str, ...] | None:
+    """The lineage rooms a search may look in, None for all."""
+    if audience is None or audience.search_rooms is None:
+        return None
+    return _permitted_room_keys(audience)
 
 
 def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> sa.Select[Any]:
@@ -290,7 +283,7 @@ def _outside_sides(window: SeedWindow, ceiling: datetime | None) -> tuple[Any, .
 
 def _window_candidates(
     unit: str, time: GraphReadTime, audience: RetrievalScope | None,
-    model_rows: tuple[Any, ...], query: str | None, scope: sa.CTE,
+    model_rows: tuple[Any, ...], words: WordRanks | None, scope: sa.CTE,
     clock: ClockSearch | None = None,
 ) -> sa.CTE | None:
     window = time.seed_window
@@ -324,10 +317,10 @@ def _window_candidates(
     checked = sa.select(s.graph_id).where(
         s.graph_id == sa.any_(selected), *_search_scope(unit, time, audience, outside=True),
     )
-    if query is not None and clock is not None:
-        checked = checked.select_from(clock.joined()).where(clock.text.bool_op("%")(query))
-    elif query is not None:
-        checked = checked.where(s.text.bool_op("%")(query))
+    if words is not None and clock is not None:
+        checked = checked.select_from(clock.joined()).where(words.holds(clock.text))
+    elif words is not None:
+        checked = checked.where(words.holds(s.text))
     return sa.select(
         sa.select(sa.func.array_agg(checked.subquery().c.graph_id)).scalar_subquery().label("ids"),
         sa.select(sa.func.count() > OUTSIDE_SEED_KEYS).select_from(sampled)

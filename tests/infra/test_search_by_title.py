@@ -18,9 +18,9 @@ from tests.infra.test_retrieval_scope import AT, BOUNDS, READ
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 #: A note that mentions the words asked for in passing, and the note that is about them.
-LIFT = "The lift inspector came on Monday and said the boiler repair has to wait for the lift."
+LIFT = "The lift inspector came on Monday and said the boiler repair must wait until it works."
 BOILER = "The plumber changes the pump on Tuesday if the part has come."
-RELEASE = "Everything is built; the client has yet to agree to the cover."
+RELEASE = "We built all of it; the client has yet to agree to the cover."
 
 
 async def _claims(scenario) -> None:
@@ -64,13 +64,13 @@ async def test_a_title_without_spaces_is_found_by_a_word_in_it(scenario):
     assert await _searched(scenario, titles=False, query="旅行") == []
 
 
-@pytest.mark.parametrize("query,on", [
-    ("when does the boiler repair happen", ["boiler"]),
-    ("where is release 8.0.3 at", ["release"]),
+@pytest.mark.parametrize("query,off,on", [
+    ("when does the boiler repair happen", ["a-lift"], ["boiler", "a-lift"]),
+    ("where is release 8.0.3 at", [], ["release"]),
 ])
-async def test_a_whole_question_reaches_a_long_note_by_its_title(scenario, query, on):
+async def test_a_whole_question_reaches_a_long_note_by_its_title(scenario, query, off, on):
     await _claims(scenario)
-    for titles, expected in ((False, []), (True, on)):
+    for titles, expected in ((False, off), (True, on)):
         found = await _reader(scenario, titles).retrieve(
             READ, RetrievalAnchors(query=query), BOUNDS)
         assert found.status != "unavailable", found.cause

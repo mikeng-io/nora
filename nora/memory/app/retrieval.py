@@ -28,6 +28,8 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
 
 _EMBED_SECONDS = 3
+#: The usual offset of reciprocal rank fusion: the first few ranks of one search weigh alike.
+_RANK_OFFSET = 60
 
 
 @dataclass(slots=True)
@@ -280,12 +282,11 @@ class RetrievalService:
         if not query:
             return None
         try:
-            lexical = await graph.lexical(query)
+            by_words = await graph.lexical(query)
         except RetrievalUnavailableError as exc:
             if not walk.distances:
                 raise
             return str(exc)
-        walk.collect(lexical, 0)
         try:
             if asked.vector is None:
                 raise RetrievalUnavailableError("query_embedder_unavailable")
@@ -295,11 +296,25 @@ class RetrievalService:
                 raise TimeoutError
             vector = await asked.vector
         except Exception as exc:
+            walk.collect(by_words, 0)
             if not walk.distances:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return "query_embedding_failed"
-        walk.collect(await graph.vector(vector), 0)
+        walk.collect(_fused(by_words, await graph.vector(vector)), 0)
         return None
+
+
+def _fused(*searches: Candidates) -> Candidates:
+    """What the searches found, by reciprocal rank, so that none takes every place."""
+    scores: dict[str, float] = {}
+    for found in searches:
+        for rank, graph_id in enumerate(found.ids, 1):
+            scores[graph_id] = scores.get(graph_id, 0.0) + 1 / (_RANK_OFFSET + rank)
+    return Candidates(
+        tuple(sorted(scores, key=lambda graph_id: -scores[graph_id])),
+        any(found.outside_window for found in searches),
+        next((found.cause for found in reversed(searches) if found.cause is not None), None),
+    )
 
 
 async def _embed(

@@ -10,7 +10,7 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
-from nora.infra.sql import activity_schema
+from nora.infra.sql import activity_schema, graph_words
 from nora.infra.sql.graph_deed_schema import attach_deed_keys, graph_deed_table
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
@@ -453,7 +453,7 @@ sa.Index(
     postgresql_using="hnsw",
     postgresql_ops={"embedding_256": "halfvec_cosine_ops"},
 )
-
+graph_words.index_words(GRAPH_SEARCH, CLAIM)
 
 WATCH_RESULT = sa.Table(
     "watch_result", METADATA,

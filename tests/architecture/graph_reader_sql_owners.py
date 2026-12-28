@@ -133,7 +133,7 @@ ENGINE_SQL_OWNERS = (
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
-            "lexical_candidates",
+            "lexical_ranks",
             "lexical_ids",
             "_lexical_key_count",
             "_lexical_range",
@@ -148,6 +148,9 @@ ENGINE_SQL_OWNERS = (
             "_note_lexical_only",
         )
     }
+    # The rows of a scope the search above selected, by the words they hold.
+    | {("nora.memory.adapters.query_engine_words", name)
+       for name in ("surely_told", "word_ranks", "_held", "_named")}
     | {
         ("nora.memory.adapters.query_engine_ranges", name)
         for name in (
