@@ -432,9 +432,14 @@ async def test_a_right_in_a_room_is_of_whoever_has_the_room_now(world: World) ->
             ("managed_membership", await world.add(
                 "managed_membership", created_at=_day(9_500), **member))]
     await world.run("UPDATE messages SET ts = 9e12 WHERE ts = 10000")
+    # A room of the unit alone, which the registry has no longer.
+    await world.message(1_000, OURS, "let-go")
+    ours = await world.add("access_statement", action="view", effect="allow", **{
+        **room, "resource_key": "signal/let-go"})
 
     await world.erase()
 
+    assert not await world.has("access_statement", ours)
     for table, row in rows:
         assert await world.has(table, row), table
 
