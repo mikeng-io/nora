@@ -456,6 +456,7 @@
 | way to stand | one of the six words, each with its mark, that every page of the portal has for how something is now: works, slow, needs you, down, off, not checked |  | [design/web/status.md](design/web/status.md) |
 | wayfinding |  |  | [design/location/README.md](design/location/README.md) |
 | ways to read | the views the portal gives of one document: page, slides, paper, an older version and its list of contents, none of them another format |  | [design/documents/README.md](design/documents/README.md) |
+| web app convention | a numbered rule that the pages for everybody and the control panel both follow |  | [design/web/conventions.md](design/web/conventions.md) |
 | whatsapp bridge | the service that holds the dedicated account's companion session and normalises its native events |  | [design/platform/whatsapp.md](design/platform/whatsapp.md) |
 | where each identity fact is held |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | who sees whom | whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves |  | [design/identity/access.md](design/identity/access.md) |

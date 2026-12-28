@@ -15,7 +15,8 @@ One rule for each thing that two pages could do differently. Each has a number, 
 
 Over the built-in sample, `portal/src/conventions.test.ts` holds A1 to A5, W1 to W3, T2, S7 and what an
 accessibility checker can judge without laying a page out, and `conventions.browser.ts` holds contrast and
-accessible names in a real browser. `conventions.red.ts` beside them lists each thing that breaks a rule, by
+accessible names in a real browser; where it can't work a contrast out, as of words over a drawing, nothing
+is seen. `conventions.red.ts` beside them lists each thing that breaks a rule, by
 name: one that is not listed fails, and so does a listed one that no page shows any more. The other rules are
 judged in review.
 
@@ -77,8 +78,7 @@ privacy and terms texts change only with their next real change of text.
 - **T7** The heading stays while the page scrolls.
 - **T8** A list read in parts shows 25 rows, with "Newer" and "Older" and the place in the address.
 - **T9** A row opens one way: its name is a link to its own page, and the whole row can be pressed.
-- **T10** On a phone a table is a list of name, one line and how it stands, the rest on the thing's page.
-  Sorting and filters are behind one button.
+- **T10** On a phone a table is a list, on every page as [on the control panel](control-panel.md#on-a-phone).
 
 ## Information, not data
 
@@ -101,9 +101,9 @@ privacy and terms texts change only with their next real change of text.
 - **S3** Three figures and a short unit in text and cards, all figures in the table that is there for them.
   Money with its currency, and "under US$0.01" below a cent. None, not known and does not apply are three
   different things.
-- **S4** An empty place says what will stand there and what brings it, with the one step that does; a search
-  without a match offers "Clear".
+- **S4** A place with nothing is [an empty page](README.md#an-empty-page). A search without a match offers
+  "Clear".
 - **S5** What can't be shown is said once for each cause, with what it means and "Try again".
-- **S6** The page's name stands at once, and after a second of waiting the shape of that page. What was shown
-  stays while it is read again.
+- **S6** Waiting and reading again go as [Nothing reloads](README.md#nothing-reloads) says. A shape comes only
+  after a second.
 - **S7** Every page has one first-level heading and one main region, also one that is not there or can't be read.
