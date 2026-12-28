@@ -17,8 +17,7 @@ import { hourMinute } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange, type Refused } from "./change";
 import { asks, brought, endOf, keepWait, lasting, lastsOf, useWait, type Lasts } from "./waits";
-import { p, type Word } from "./words";
-import { en } from "./words/en";
+import { en, p, type Word } from "./words";
 
 /** Where a chat shows her the number too, once its owner lets it. */
 const NUMBERED = ["signal", "whatsapp"];
