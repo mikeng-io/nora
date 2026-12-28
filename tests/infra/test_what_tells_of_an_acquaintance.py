@@ -153,8 +153,10 @@ async def test_what_she_wrote_is_closed_to_the_person_once_they_are_linked(world
 
 @pytest.mark.parametrize("ends", [
     [], [about()], [about("entity-person")], [about("other-topic"), about("entity-person")],
-    [about(), about("other-person")], [about(), about("other-topic")], [about(), about("entity-person"), about("other-topic")],
-], ids=["nobody", "no member", "no entry", "a thing", "two entries", "an entry and a thing", "a third"])
+    [about(), about("other-person")], [about(), about("other-topic")],
+    [about(), about("entity-person"), about("other-topic")],
+], ids=["nobody", "no member", "no entry", "a thing", "two entries", "an entry and a thing",
+        "a third"])
 async def test_a_link_is_between_one_entry_and_one_member(world, ends) -> None:
     with wake_scope(*SHOWN):
         answer = await propose(world, [
