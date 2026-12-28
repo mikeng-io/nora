@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Literal
 
-from nora.agent.room import find_by_name
+from nora.agent.room import who_is_meant
 from nora.agent.toolkit.results import _record, _record_room
 from nora.agent.toolkit.rooms import _asked_about, _miss
 from nora.agent.toolkit.spec import _spec
@@ -128,7 +128,7 @@ def _activity_tools(deps):
                 asker = deps.room.tagger
                 refs = tuple(p for p in refs if asker and p.person_id == asker.person_id)
             if names is not None:
-                refs = tuple(p for name in names for p in find_by_name(refs, name))
+                refs = tuple(p for name in names for p in who_is_meant(refs, name))
             people = {ref.person_id: ref.name for ref in refs}
             if not people:
                 return finish(missing)

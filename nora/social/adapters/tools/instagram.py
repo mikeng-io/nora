@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 from nora.agent.egress import scan_outside
+from nora.agent.room import who_is_meant
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
 from nora.agent.toolkit.media import media_look
 from nora.agent.toolkit.results import _record
@@ -337,7 +338,7 @@ async def _instagram_fetch__read(c):
                 },
             )
         c.spoken = cast(str, c.person)
-        c.matches = c.view.find(c.spoken)
+        c.matches = who_is_meant(c.view.people, c.spoken)
         if not c.matches:
             if c.view.degraded:
                 _record(

@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.ports import ToolSpec
-from nora.agent.room import Room, RoomView, find_by_name
+from nora.agent.room import Room, RoomView, who_is_meant
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
@@ -204,7 +204,8 @@ class GraphReadTools:
                 or room.platform != held.reading.platform
                 or not here.is_room(conversation_id) or not view.available):
             raise RetrievalUnavailableError("person_lookup_unavailable")
-        matches = tuple(p for p in view.people if p.person_id == name) or view.find(name)
+        matches = tuple(p for p in view.people if p.person_id == name) or who_is_meant(
+            view.people, name)
         if here.persons is not None or here.unnamed:
             members = {target.canonical(member) for member in here.persons or here.in_room}
             matches = tuple(p for p in matches if target.canonical(p.person_id) in members)
@@ -214,7 +215,6 @@ class GraphReadTools:
         self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
         here: Sequence[PersonRef] = (),
     ) -> tuple[PersonRef, ...]:
-        matches = {}
         groups = [here]
         try:
             for facts in rooms:
@@ -222,12 +222,11 @@ class GraphReadTools:
                     groups.append(await self._access.room_refs(facts.platform, facts.primary_id))
         except Exception as exc:
             raise RetrievalUnavailableError(read_cause(exc)) from exc
-        for people in groups:
-            for person in people:
-                if person.person_id == name:
-                    return (person,)
-            matches.update((person.person_id, person) for person in find_by_name(people, name))
-        return tuple(matches.values())
+        everyone = [person for people in groups for person in people]
+        for person in everyone:
+            if person.person_id == name:
+                return (person,)
+        return tuple({p.person_id: p for p in who_is_meant(everyone, name)}.values())
 
     async def transcript_history(
         self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime,

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, Protocol
@@ -15,7 +16,7 @@ from ..domain.clearance import Clearance
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
 from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m, within_place
-from .room import Room, find_by_name
+from .room import Room, find_by_name, who_is_meant
 
 log = logging.getLogger("nora.agent.whereis")
 
@@ -175,6 +176,15 @@ def presence_refusal(clearance: Clearance | None) -> Literal["unread", "off"] | 
     return "unread" if clearance is None or clearance.unread else "off"
 
 
+def asked_about(
+    name: str, circle: Sequence[PersonRef], here: Sequence[PersonRef], clearance: Clearance,
+) -> tuple[PersonRef, ...]:
+    """Whom `name` means of a circle and a room. A part of a name finds nobody absent whom these
+    readers may not locate: the answer would tell them the rest of it."""
+    located = (ref for ref in circle if clearance.locates((ref.person_id,)))
+    return _dedupe(find_by_name((*circle, *here), name) or who_is_meant((*located, *here), name))
+
+
 def count_refusal(metrics: Any, tool: str, reason: str | None) -> None:
     if metrics is not None:
         metrics.inc("nora_presence_disclosure_refusals_total", reason=reason)
@@ -264,7 +274,7 @@ class Whereis:
         # The room gates the audience. Search both the circle and room so absent circle members
         # resolve and known outsiders get a missing-location answer instead of an unknown-person
         # answer.
-        matches = _dedupe(find_by_name(self._circle.people, person) + view.find(person))
+        matches = asked_about(person, self._circle.people, view.people, clearance)
         if not matches:
             return {
                 "status": "not_found",
