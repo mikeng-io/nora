@@ -277,6 +277,21 @@ async def test_a_login_that_may_not_delete_arrivals_is_refused_before_anything_g
     assert await world.count("unit_erasure") == 0 and await world.count("messages") == 3
 
 
+async def test_the_command_logs_in_to_the_queue_as_the_eraser_where_it_has_its_password(
+    example_config_path: Path, monkeypatch,
+) -> None:
+    monkeypatch.setenv("NORA_REDIS_URL", "redis://nq-consumer:of-nora@redis:6379/0")
+
+    def login() -> tuple[str, str, str, int, int]:
+        queue = units_cli._queue(load(example_config_path, require_secrets=False))
+        held = queue.client.connection_pool.connection_kwargs
+        return tuple(held[name] for name in ("username", "password", "host", "port", "db"))
+
+    assert login() == ("nq-consumer", "of-nora", "redis", 6379, 0)
+    monkeypatch.setenv("NORA_REDIS_ERASER_PASSWORD", "of-the-eraser")
+    assert login() == ("nq-eraser", "of-the-eraser", "redis", 6379, 0)
+
+
 @pytest.mark.parametrize("begun", [False, True])
 async def test_a_run_that_somebody_stops_says_how_to_go_on(
     world, capsys, monkeypatch, begun: bool,

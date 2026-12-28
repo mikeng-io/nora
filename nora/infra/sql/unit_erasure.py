@@ -125,14 +125,13 @@ class SqlUnitErasure:
         gone or whose server was taken away is out of it too."""
         async with self._engine.connect() as conn:
             return int(await conn.scalar(sa.text("""
-                WITH there AS (SELECT kind, key FROM resource
-                               WHERE state NOT IN ('removed', 'retired'))
+                WITH gone AS (SELECT kind, key FROM resource WHERE state IN ('removed', 'retired'))
                 SELECT (SELECT count(*) FROM space s WHERE s.unit_key = :unit
-                        AND ('space', s.key) IN (SELECT kind, key FROM there))
+                        AND ('space', s.key) NOT IN (SELECT kind, key FROM gone))
                      + (SELECT count(*) FROM room r WHERE r.unit_key = :unit
-                        AND ('room', r.key) IN (SELECT kind, key FROM there)
+                        AND ('room', r.key) NOT IN (SELECT kind, key FROM gone)
                         AND (r.space_key IS NULL
-                             OR ('space', r.space_key) IN (SELECT kind, key FROM there)))"""),
+                             OR ('space', r.space_key) NOT IN (SELECT kind, key FROM gone)))"""),
                 {"unit": unit}) or 0)
 
     async def count(self, erasing: Erasing) -> dict[str, tuple[int, int]]:
