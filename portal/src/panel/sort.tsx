@@ -2,9 +2,9 @@ import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-group";
 import { inLanguage } from "../i18n";
-import { Choice } from "./parts";
+import { Choice } from "./basics";
 import { useView } from "./view";
-import { p } from "./words";
+import { p } from "./words/common";
 
 /** By which column a list stands, and whether from its other end. Null is the order it has by itself. */
 export type Sort = { by: string; down: boolean } | null;

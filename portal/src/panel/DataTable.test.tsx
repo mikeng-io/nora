@@ -1,5 +1,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { at, press } from "./inTest";
 import type { Column } from "./DataTable";
@@ -142,7 +144,7 @@ test("on a phone it is a list: each row its name, one line and how it stands, wi
   await shows({ rows: FILES.map((r) => (r.id === "f1" ? { ...r, page: undefined } : r)) }, { phone: true });
   expect([box.querySelector("table"), box.querySelector("ul")!.getAttribute("aria-label")]).toEqual([null, "Files"]);
   expect([...box.querySelectorAll("li")].map((li) => [li.querySelector("a")?.getAttribute("href"), li.textContent])).toEqual([["/panel/files/f3", "Timetable 10Today900"], [undefined, "Timetable 9Today"], ["/panel/files/f2", "albumYesterday12000"]]);
-  expect([...box.querySelectorAll(".cp-find button")].map((b) => b.textContent)).toEqual(["Filters"]);
+  expect([...box.querySelectorAll(".cp-find button")].map((b) => b.textContent)).toEqual(["Order"]);
   // One without a page of its own opens all of its columns from below.
   await press(box.querySelectorAll("li")[1]!.querySelector("button"));
   expect(document.querySelector(".cp-below")!.textContent).toContain("KBNot known");
@@ -190,7 +192,7 @@ test("each of two tables on a page opens its own from below", async () => {
   await shows({ rows: [] }, { phone: true });
   await again({ rows, filters, alone: true }, { rows, filters, alone: true });
   const open = () => [...document.querySelectorAll(".cp-below")].filter((x) => !x.hasAttribute("data-closed"));
-  await press([...box.querySelectorAll("button")].filter((b) => b.textContent === "Filters")[1]);
+  await press([...box.querySelectorAll("button")].filter((b) => b.textContent === "Filters and order")[1]);
   expect(open()).toHaveLength(1);
   // The same thing is a row of both.
   await shows({ rows: [] }, { phone: true });
@@ -229,4 +231,29 @@ test("without a column that is marked for it the first one heads the row", async
 
 test("that it is read again is told of all it holds, also of nothing", async () => {
   for (const rows of [FILES, []]) { await shows({ rows, busy: true, empty: "No file yet" }); expect(box.querySelector("[aria-busy=true]")!.textContent).toContain(rows.length ? "album" : "No file yet"); }
+});
+
+test("the button on a phone is called after what it holds", async () => {
+  const filters = { controls: null, chosen: 1, onClear: () => {} }, name = () => box.querySelector(".cp-find button")!.textContent;
+  await shows({ rows: FILES }, { phone: true });
+  expect(name()).toBe("Order");
+  await shows({ rows: FILES, filters }, { phone: true, search: { sort: "-size" } });
+  expect(name()).toBe("Filters and order (2)");
+  await shows({ rows: FILES, filters, columns: COLUMNS.map(({ by: _, ...c }) => c) }, { phone: true });
+  expect(name()).toBe("Filters (1)");
+});
+
+test("the table draws in the words that all parts share and none of any one part, for pages outside of the panel have it too", () => {
+  const seen = new Set<string>(), here = import.meta.dirname;
+  const read = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    // What is imported for its type alone is gone once it is built.
+    for (const [, from] of readFileSync(join(here, file), "utf8").matchAll(/^import (?!type )[^;]*?from "(\.\.?\/[^"]+)";$/gm)) {
+      const next = join(file, "..", from!), found = [".tsx", ".ts", "/index.ts"].map((end) => next + end).find((at) => existsSync(join(here, at)));
+      if (found && !found.startsWith("..")) read(found);
+    }
+  };
+  read("DataTable.tsx");
+  expect([...seen].filter((file) => file.startsWith("words/")).sort()).toEqual(["words/common.ts", "words/in-each.ts", "words/shared.ts"]);
 });

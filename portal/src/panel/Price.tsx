@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate } from "@tanstack/react-router";
-import { ArrowLeft, Check } from "lucide-react";
+import { Navigate } from "@tanstack/react-router";
+import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
@@ -16,7 +16,7 @@ import { Box, Shown } from "./dash";
 import { DataTable, type Column } from "./DataTable";
 import { priceName } from "./names";
 import { Head, Is, rate } from "./parts";
-import { useCameFrom } from "./view";
+import { WayBack } from "./WayBack";
 import { p } from "./words";
 
 /** Where one model's price is. */
@@ -49,8 +49,7 @@ export function Prices() {
   );
 }
 
-// The way back has the month and the order of the page that it leads back to.
-const Back = () => <Link to={"/panel/usage" as never} search={useCameFrom("/panel/usage") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.usage")}</Link>;
+const Back = () => <WayBack to="usage" />;
 /** One model's price at its own address: what holds, what its maker lists, and what is to hold instead. */
 export function PricePage({ model }: { model: string }) {
   const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => priceName(x.id) === model);

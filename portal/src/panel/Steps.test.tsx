@@ -71,6 +71,23 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
     const way = () => box.querySelector(".cp-bar a");
     await sees(() => expect(way()?.getAttribute("href")).toBe("/panel/usage?sort=-size&page=2"));
     await press(way());
-  } else await back();
+  } else {
+    const way = main().querySelector(".cp-back-to")!;
+    expect(way.getAttribute("href")).toBe("/panel/usage?sort=-size&page=2");
+    await press(way);
+  }
   await sees(() => expect([first(), here()]).toEqual(["f35", "/panel/usage?sort=-size&page=2"]));
+}, 30_000);
+
+test.each([["kind=change", null], ["outcome=failed", ".cp-one .cp-go"]])("one thing of Activity has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen, opens) => {
+  await go(`/panel/activity?${chosen}`);
+  await sees(() => expect(main().querySelector(".cp-row:not(.cp-heads)")).not.toBeNull());
+  // A pass unfolds first, and leads on from there.
+  if (opens) await press(main().querySelector(".cp-row:not(.cp-heads)"));
+  await sees(() => expect(main().querySelector(opens ?? ".cp-row .cp-over")).not.toBeNull());
+  await press(main().querySelector(opens ?? ".cp-row .cp-over"));
+  await sees(() => expect(main().querySelector(".cp-back-to")).not.toBeNull());
+  expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/activity\/(pass|change)-/), ""]);
+  await press(main().querySelector(".cp-back-to"));
+  await sees(() => expect(here()).toBe(`/panel/activity?${chosen}`));
 }, 30_000);

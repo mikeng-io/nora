@@ -8,10 +8,10 @@ import { Below } from "./Below";
 import { Line, Lines } from "./Line";
 import { Narrow } from "./Narrow";
 import { useOver } from "./over";
-import { Facts, has } from "./parts";
+import { Facts, has } from "./basics";
 import { Finds, inOrder, Over, SortBy, useSorts, type By } from "./sort";
 import { useOnward, useView } from "./view";
-import { p, pn } from "./words";
+import { p, pn } from "./words/common";
 
 /** How many rows a page of a table has. */
 export const PAGE = 25;
@@ -106,16 +106,16 @@ export function DataTable<Row extends RowData>({ label, columns, rows, part, id,
   const seen = table.getRowModel().rows.map((row) => row.original), shown = columns.filter((c) => !c.rare || seen.some((row) => has(c.cell(row)))), named = columns.find((c) => c.names) ?? columns[0]!;
   // What has them in common are rows as they stand by themselves. Put in another order, they are one after the other for another reason.
   const groups = seen.reduce<{ is: ReturnType<NonNullable<typeof group>> | null; of: Row[] }[]>((all, row) => { const is = (!sort && group?.(row)) || null, last = all.at(-1); if (last && last.is?.id === is?.id) last.of.push(row); else all.push({ is, of: [row] }); return all; }, []);
-  const orders = bys.length > 0 && all.length > 1, clear = <Button variant="ghost" onClick={() => { if (typed) find!.onFind(""); if (chosen) filters!.onClear(); }}>{p(!typed ? "did.clear" : chosen ? "table.clear" : "table.clearFind")}</Button>;
+  const orders = bys.length > 0 && all.length > 1, clear = <Button variant="ghost" onClick={() => { if (typed) find!.onFind(""); if (chosen) filters!.onClear(); }}>{p(!typed ? "table.clearFilters" : chosen ? "table.clear" : "table.clearFind")}</Button>;
   const told = count ?? (narrowed && !part && pn("table.found", all.length)), turn = (next: number) => {
     // A step of the address begins at the top by itself (../router.tsx).
     if (alone) top.current?.scrollIntoView({ block: "start" });
     (part?.onPage ?? setPage)(next);
   };
   const bar = phone
-    ? (filters || orders) && <Narrow id={own("filters")} chosen={chosen + Number(!!sort)} onClear={() => { filters?.onClear(); sorts.to(null); }}>{filters?.controls}{orders && <SortBy of={bys} sorts={sorts} />}</Narrow>
+    ? (filters || orders) && <Narrow id={own("filters")} name={p(!filters ? "sort.by" : orders ? "table.filtersAndOrder" : "table.filters")} chosen={chosen + Number(!!sort)} onClear={() => { filters?.onClear(); sorts.to(null); }}>{filters?.controls}{orders && <SortBy of={bys} sorts={sorts} />}</Narrow>
     : <>{filters?.controls}{chosen > 0 && seen.length > 0 && clear}</>;
-  const words = typed ? p(chosen ? "table.notFoundHere" : "table.notFound", { typed }) : p("did.none");
+  const words = typed ? p(chosen ? "table.notFoundHere" : "table.notFound", { typed }) : p("table.none");
   return (
     <div className="dt" ref={top}>
       {find ? <Finds {...find} says={told}>{bar}</Finds> : (filters || count || (phone && orders)) && <div className="cp-find">{bar}<span className="small soft" role="status">{told}</span></div>}
