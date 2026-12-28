@@ -472,7 +472,7 @@ def test_permit_vocabularies_match_the_declared_model():
     assert frozenset({Action.SPEAK, Action.VIEW, Action.DIRECT}) == ACCESS_ACTIONS
     assert frozenset(
         {Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.MANAGE_SETTINGS,
-         Action.MANAGE_CREDENTIALS, Action.DELEGATE}
+         Action.MANAGE_CREDENTIALS, Action.MANAGE_ROOMS, Action.DELEGATE}
     ) == MANAGEMENT_ACTIONS
 
 
