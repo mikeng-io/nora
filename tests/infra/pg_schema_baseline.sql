@@ -1601,7 +1601,6 @@ AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR 
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject = ANY(a.persons))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject = ANY(a.persons))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject IN (a.person_a, a.person_b))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
-AND c.relowner = current_user::regrole
 AND c.state = 'hidden'
 AND cardinality(nora_graph_notice_sent('content_changed')) >= 16
 AND coalesce((SELECT state FROM document_state WHERE document_id = d.id
@@ -1624,6 +1623,8 @@ AND o.key_value = m.id::text
 AND o.key_value = p_key)
 AND o.verdict = 'done' AND (nora_document_anchor(a.destination)).graph_id = p_id
 AND o.verdict = 'done' AND o.graph_id IS NOT NULL
+AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
+AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
 AND pg_has_role(session_user, (SELECT relowner FROM pg_class
 AND place.lineage = s.lineage
 AND r.family = p_family AND r.native_key = p_native)
@@ -3778,6 +3779,7 @@ END IF;
 END IF;
 END IF;
 END IF;
+END IF;
 END LOOP;
 END LOOP;
 END LOOP;
@@ -3868,6 +3870,7 @@ FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
 IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
 IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
+IF EXISTS (SELECT 1 FROM public.unit_erasure e
 IF EXISTS (SELECT FROM claim
 IF NEW.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
 IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at
@@ -4052,6 +4055,7 @@ JOIN message_delete d ON d.message_id = p.id
 JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
+JOIN pg_catalog.pg_class c
 JOIN pg_catalog.pg_class c ON c.oid = 'public.unit_erasure'::regclass
 JOIN public.managed_account account ON ((((account.account_id)::text = (said.snapshot ->> 'account_id'::text)) AND (account.person_id = (said.snapshot ->> 'person_id'::text)) AND (account.state = 'bound'::text))))
 JOIN public.managed_identifier held ON ((held.account_id = account.account_id)))
@@ -4281,6 +4285,7 @@ ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
+ON c.oid = 'public.unit_erasure'::regclass
 OR (TG_OP <> 'INSERT' AND OLD.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect')))
 OR (p_state = 'retired' AND p_part = 'situation'))
 OR EXISTS (SELECT FROM edge e
@@ -4394,6 +4399,7 @@ RETURN NULL;
 RETURN NULL;
 RETURN NULL;
 RETURN NULL;
+RETURN OLD;
 RETURN OLD;
 RETURN false;
 RETURN true;
@@ -4768,6 +4774,7 @@ WHERE current_setting('nora.graph_visibility', true) IS DISTINCT FROM 'held'
 WHERE e->>0 = place ORDER BY 1
 WHERE e.type IN ('cites', 'draws_on', 'rests_on', 'serves', 'closed_by') AND nora_graph_notice_shown('edge', e.state, e.exposure, NULL)
 WHERE e.unit = current_setting('nora.erasing_unit', true)
+WHERE e.unit = current_setting('nora.erasing_unit', true)) THEN
 WHERE e.unit = p_unit AND e.src_id = p_intention
 WHERE e.unit = p_unit AND e.src_id = p_intention AND e.state = 'live'
 WHERE extraction_id = ANY(retired) AND retired_at IS NULL;
@@ -5477,6 +5484,7 @@ document_id uuid NOT NULL,
 document_id uuid NOT NULL,
 done_when jsonb,
 done_when_form text,
+doubled text[] NOT NULL,
 draws_on uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 drop_when jsonb,
 drop_when_form text,
@@ -5505,6 +5513,7 @@ duration_ms integer NOT NULL,
 dwell_ms bigint DEFAULT 0,
 e.identities, e.lineage),
 e.unit, e.graph_id, p_source, to_jsonb(e), ARRAY['text']
+echoes jsonb NOT NULL,
 edits integer,
 effect text NOT NULL,
 effect text NOT NULL,
@@ -5772,6 +5781,7 @@ guild_id text NOT NULL,
 guild_id text NOT NULL,
 guild_id text NOT NULL,
 guilds text[] NOT NULL,
+handles text[] NOT NULL,
 handoff_note_id text,
 hashes text[] DEFAULT '{}'::text[] NOT NULL,
 head constant text := '{"contract":"graph","collections":["holdings","threads"],"scope":[';
@@ -6064,6 +6074,7 @@ key uuid NOT NULL,
 key_kind text NOT NULL,
 key_value text NOT NULL
 keys jsonb;
+keys text[] NOT NULL,
 kind text CONSTRAINT entity_kind_not_null NOT NULL,
 kind text CONSTRAINT entity_kind_not_null1 NOT NULL,
 kind text CONSTRAINT graph_refusal_kind_not_null NOT NULL,
@@ -7826,6 +7837,7 @@ spans jsonb NOT NULL,
 spans jsonb NOT NULL,
 spec jsonb NOT NULL,
 speed_kmh double precision,
+spelled jsonb NOT NULL,
 src_id text CONSTRAINT relation_src_id_not_null NOT NULL,
 src_id text NOT NULL,
 src_id text NOT NULL,
@@ -7956,6 +7968,7 @@ stopped_at_detail jsonb DEFAULT '{}'::jsonb NOT NULL,
 stream text NOT NULL,
 stream_id text NOT NULL,
 strength jsonb DEFAULT '{}'::jsonb NOT NULL,
+stretches jsonb NOT NULL,
 strike integer DEFAULT 0 NOT NULL,
 strike integer NOT NULL,
 strikes integer DEFAULT 0 NOT NULL,

@@ -360,6 +360,8 @@ async def test_a_picture_that_a_neighbour_has_stays_with_all_that_was_made_of_it
 
 async def test_a_persons_private_chat_is_theirs_but_for_what_says_the_unit(world: World) -> None:
     await world.message(1_000, OURS, "private", conversation_type="dm")
+    # A reaction there says the unit as well; the chat is no room of the unit for that.
+    await world.add("platform_observation", unit=OURS, conversation_id="private")
     reminder = await world.add("reminders", conversation_id="private", created_at=_day(1_000))
 
     erasing = await world.erase()

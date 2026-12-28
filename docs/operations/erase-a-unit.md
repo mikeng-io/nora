@@ -18,23 +18,21 @@ that belongs to their other units. Only the host can do it; no page, tool or cha
 ## Before
 
 1. **Take its rooms and servers away.** Where the groups are in the database, that is in the web app: Manage, the group,
-   each room and server. After `nora registry import` it is not enough to take them out of `policy.toml`, and no command
-   of the host does it. Otherwise take them out of `policy.toml`. Take the unit itself out of `policy.toml`,
-   `identity.toml` and `config.toml` too. Leave the chat with Nora's account as well: somebody may give her a room back
-   that she is still in, and what she sends there stays in the bridges' tables.
+   each server, with which its rooms go, and each room that lies in none. After `nora registry import` it is not enough to
+   take them out of `policy.toml`, and no command of the host does it. Everywhere else take them out of `policy.toml`.
+   Take the unit itself out of `policy.toml`, `identity.toml` and `config.toml` too. Leave the chat with Nora's account as
+   well: somebody may give her a room back that she is still in, and what is sent from it later is kept again in the
+   tables of the bridges.
 2. **Start Nora again**, so that nothing she still holds in memory writes for the unit.
 3. **[Make a backup](backup-and-upgrade.md#take-a-backup).** It is the only way back, and a restore brings back
    everything of that moment, not this unit alone.
-4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. Write a new password as
-   `NORA_REDIS_ERASER_PASSWORD` into `.env`, or into `secret.toml` on a release host, of the letters, digits, `-` and `_`
-   alone (`openssl rand -hex 32`). No release creates Redis anew, so do it by hand, with the Compose files of the release.
-   Bridges keep what arrives in those seconds:
+4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. Write a new password
+   (`openssl rand -hex 32`) into `.env` as `NORA_REDIS_ERASER_PASSWORD`. No release creates Redis anew, so do it by hand,
+   with the Compose files of the release. Redis keeps what it holds, and the bridges what arrives in those seconds:
 
    ```bash
    docker compose up -d --no-deps redis
    ```
-
-   Look at Nora's log afterwards. If it repeats `NOPERM`, start Nora again.
 
 ## Erase it
 
@@ -59,13 +57,13 @@ unset NORA_REDIS_ERASER_PASSWORD
 It asks for the key once more. Nora goes on meanwhile: each step is a small transaction. Stop it whenever you like and
 repeat the command; it goes on from what is left. At the end it counts again. What is still there it says, and fails.
 `nothing of the unit is left in the database` it says only when that count is zero and nothing stays of which nobody can
-tell whose it is. A file somebody sent within the last
-hour is kept that long, so repeat the command later when it says so.
+tell whose it is. A file somebody sent within the last hour is kept that long, so repeat the command later when it says
+so.
 
-500,000 rows with 800,000 earlier versions took three minutes on a laptop, and no single step longer than about two
-seconds.
+700,000 rows with 1.1 million earlier versions took four minutes on a busy laptop. No single step was longer than two
+seconds, and nothing that was written meanwhile waited longer than 0.2 seconds.
 
-Afterwards take the password out again and create Redis anew once more, so that nobody can delete arrivals.
+Afterwards take the password out of `.env` and create Redis anew once more, so that nobody can delete arrivals.
 
 ## A room that was another unit's too
 
