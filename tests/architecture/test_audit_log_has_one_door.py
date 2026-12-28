@@ -14,6 +14,8 @@ _NAMES_A_TABLE = re.compile(
     r"|\b(?i:from|into|update|join)\s+(public\.)?(audit_log|service_instance)\b(?! import)")
 _DOORS = {
     "nora/infra/sql/audit_log.py", "nora/infra/sql/audit_log_reads.py",
+    # This says which entries go with a unit that is erased.
+    "nora/infra/sql/unit_tables.py",
     # These make the tables, and say which login may do what with them.
     "nora/infra/sql/schema_audit_log.py", "nora/infra/sql/schema.py",
 }

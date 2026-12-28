@@ -32,12 +32,14 @@ GOES_WITH_THEM = frozenset({
 #: Where the names stand as words: in the lists of every table there is, kept whole for as long as
 #: the tables are, and in the old index's words for its kinds. SQL and table objects count here too.
 LISTS = frozenset({
-    f"{_SQL}blob_refs.py", f"{_SQL}history.py",
+    f"{_SQL}blob_refs.py", f"{_SQL}history.py", f"{_SQL}unit_tables.py",
     "nora/memory/domain/registration.py", "nora/domain/memory_graph.py",
     "nora/domain/memory_index.py", "nora/obs/metric_specs.py",
 })
-#: What takes the words of a deleted source out of the old index, and the tables it does that in.
-DELETES = {"nora/infra/sql/old_index.py": {"memory_node", "memory_edge"}}
+#: What takes the words of a deleted source out of the old index, and what erases a unit out of
+#: every table: the tables each reads for it.
+DELETES = {"nora/infra/sql/old_index.py": {"memory_node", "memory_edge"},
+           "nora/infra/sql/unit_tables.py": {"memory_node", "culture"}}
 #: Where the tables are defined and made, and the evals, which run Nora and are no part of it.
 _NOT_RUNNING = (f"{_SQL}schema.py", f"{_SQL}migrations/", "nora/subject/", "nora/testing/")
 
@@ -192,4 +194,4 @@ def test_the_lists_name_files_that_are_there_and_only_shrink() -> None:
     named = GOES_WITH_THEM | LISTS | set(DELETES)
     gone = sorted(name for name in named if not (ROOT / name).is_file())
     assert not gone, f"{gone} went; take them out of the list"
-    assert (len(GOES_WITH_THEM), len(LISTS), len(DELETES), len(_NOT_RUNNING)) == (23, 6, 1, 4)
+    assert (len(GOES_WITH_THEM), len(LISTS), len(DELETES), len(_NOT_RUNNING)) == (23, 7, 2, 4)
