@@ -27,7 +27,7 @@ from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
 from nora.domain.usage import ModelCall
-from nora.infra.sql.setting_reads import ConfigurationChange
+from nora.infra.sql.setting_reads import ConfigurationChange, change_id
 from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
@@ -479,7 +479,7 @@ class _HeldChanges:
         self, *, kinds: Any, limit: int, before: Any = None,
     ) -> tuple[Any, ...]:
         left = [r for r in self.rows
-                if before is None or (r.at, r.operation_id, r.name) < before]
+                if before is None or (r.at, change_id(r)) < before]
         return tuple(left[:limit])
 
 

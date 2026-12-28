@@ -257,9 +257,10 @@ class DoorSettings:
         people = await self._people(one.by for one in found)
         return Page(
             items=tuple(self._change(one, people) for one in found),
+            # Only what the item tells: the operation's own id opens more than this list does.
             order="at desc", next_cursor=encode_cursor({
-                "v": 1, "at": found[-1].at.astimezone(UTC).isoformat(),
-                "o": found[-1].operation_id, "n": found[-1].name}) if more else None)
+                "v": 2, "at": found[-1].at.astimezone(UTC).isoformat(),
+                "id": change_id(found[-1])}) if more else None)
 
     async def change(self, kinds: frozenset[str], id_: str) -> ConfigurationChangeItem | None:
         # The search goes through every change, so nothing else is looked for.
@@ -286,14 +287,13 @@ class DoorSettings:
         return {one: PersonRef(id=one, name=names.get(one)) for one in asked}
 
 
-def _before(cursor: str | None) -> tuple[datetime, str, str] | None:
+def _before(cursor: str | None) -> tuple[datetime, str] | None:
     if cursor is None:
         return None
     data = decode_cursor(cursor)
-    at, operation, name = data.get("at"), data.get("o"), data.get("n")
-    if (set(data) != {"v", "at", "o", "n"} or data["v"] != 1 or not isinstance(at, str)
-            or not isinstance(operation, str) or not isinstance(name, str)
-            or "\0" in operation + name):
+    at, id_ = data.get("at"), data.get("id")
+    if (set(data) != {"v", "at", "id"} or data["v"] != 2 or not isinstance(at, str)
+            or not isinstance(id_, str) or _CHANGE_ID.fullmatch(id_) is None):
         raise InvalidCursorError("invalid configuration changes cursor")
     try:
         when = datetime.fromisoformat(at)
@@ -301,7 +301,7 @@ def _before(cursor: str | None) -> tuple[datetime, str, str] | None:
         raise InvalidCursorError("invalid configuration changes cursor") from exc
     if when.utcoffset() != timedelta(0):
         raise InvalidCursorError("invalid configuration changes cursor")
-    return when, operation, name
+    return when, id_
 
 
 def settings_routes(

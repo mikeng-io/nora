@@ -23,6 +23,7 @@ from nora.domain.connections import (
     RESUME,
     ConnectionRefusal,
 )
+from nora.infra.sql.connections import not_removed, was_put_in_use
 from nora.infra.sql.prices import SET, UNSET
 from nora.infra.sql.schema import DEPLOY_REVISION, DOCTRINE_REVISION, REVISION_BLOB
 from nora.infra.sql.schema_credentials import CREDENTIAL_EVENT
@@ -103,15 +104,13 @@ def _change_id(operation_id: Any, name: Any) -> sa.ColumnElement[str]:
 
 def _replaced() -> sa.ColumnElement[bool]:
     """Whether another credential was in use when the operation gave one."""
-    gave, used, after = (CREDENTIAL_EVENT.alias(name) for name in ("gave", "used", "after"))
-    before = [sa.and_(one.c.service == gave.c.service, one.c.name == gave.c.name,
-                      one.c.id < gave.c.id, one.c.failure.is_(None)) for one in (used, after)]
-    ended = sa.exists().where(before[1], after.c.id > used.c.id, sa.or_(
-        after.c.act == "replace",
-        sa.and_(after.c.act == "remove", after.c.version == used.c.version)))
+    gave, used, last = (CREDENTIAL_EVENT.alias(name) for name in ("gave", "used", "last"))
+    latest = sa.select(sa.func.max(last.c.id)).where(
+        last.c.service == gave.c.service, last.c.name == gave.c.name, last.c.id < gave.c.id,
+        was_put_in_use(last.c)).correlate(gave).scalar_subquery()
     return sa.exists().where(
         gave.c.service == _O.snapshot["subject"].astext, gave.c.version == _O.operation_id,
-        gave.c.act == "give", before[0], used.c.act == "replace", ~ended)
+        gave.c.act == "give", used.c.id == latest, not_removed(used.c, gave.c.id))
 
 
 def _change(row: Any) -> ConfigurationChange:
@@ -154,26 +153,27 @@ class SqlSettingReads:
 
     async def configuration_changes(
         self, *, kinds: Collection[str], limit: int,
-        before: tuple[datetime, str, str] | None = None, only: str | None = None,
+        before: tuple[datetime, str] | None = None, only: str | None = None,
     ) -> tuple[ConfigurationChange, ...]:
-        """The latest changes by operations of these `kinds`, those after the one `before` names,
-        or the one whose id is `only`. What is of other kinds is not looked at."""
+        """The latest changes by operations of these `kinds`, those after the time and id of
+        `before`, or the one whose id is `only`. What is of other kinds is not looked at."""
         changed = sa.func.jsonb_each(sa.case(
             (_O.kind.in_(CHANGES_OF_CONNECTIONS),
              sa.func.jsonb_build_object(_O.snapshot["subject"].astext, None)),
             else_=_O.snapshot["changes"])).table_valued(
             sa.column("key", sa.Text), sa.column("value", pg.JSONB)).lateral("changed")
-        place = sa.tuple_(_O.created_at, _O.operation_id, changed.c.key)
+        id_ = _change_id(_O.operation_id, changed.c.key)
         query = sa.select(
             _O.operation_id, _O.kind, changed.c.key, changed.c.value, _BY.label("by"),
             _O.created_at, _O.state, _O.outcome, _O.detail,
             sa.case((_O.kind == GIVE, _replaced()), else_=False).label("replaced"),
         ).select_from(_ASKED.join(changed, sa.true())).where(_O.kind.in_(kinds)).order_by(
-            _O.created_at.desc(), _O.operation_id.desc(), changed.c.key.desc()).limit(limit)
+            _O.created_at.desc(), id_.desc()).limit(limit)
         if only is not None:
-            query = query.where(_change_id(_O.operation_id, changed.c.key) == only)
+            query = query.where(id_ == only)
         if before is not None:
-            query = query.where(place < sa.tuple_(*(sa.literal(part) for part in before)))
+            query = query.where(sa.tuple_(_O.created_at, id_) < sa.tuple_(
+                *(sa.literal(part) for part in before)))
         async with self._engine.connect() as conn:
             rows = (await conn.execute(query)).all()
         return tuple(_change(row) for row in rows)

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import datetime
 from typing import Any
 from uuid import uuid4
 
@@ -12,7 +13,7 @@ import pytest
 
 from nora.app.connection_trials import Tried
 from nora.domain.access_contract import Action, Effect
-from nora.domain.api import decode_cursor
+from nora.domain.api import decode_cursor, encode_cursor
 from nora.domain.resource_registry import INSTANCE
 from tests.infra.test_connection_operations_door import (
     ANOTHER,
@@ -28,7 +29,7 @@ from tests.infra.test_connection_operations_door import (
 from tests.infra.test_connection_operations_door import logins as logins
 from tests.infra.test_connection_operations_door import nora as nora
 from tests.infra.test_one_pass_door import said
-from tests.web.test_management_reach_api import _allow
+from tests.web.test_management_reach_api import _allow, _h
 
 CHANGES = "configuration-changes"
 
@@ -100,6 +101,16 @@ async def test_a_key_is_replaced_only_where_one_was_in_use(nora: Nora) -> None:
         ("credential_replaced", "tavily", "done", None)]
 
 
+async def test_a_key_given_after_a_disconnect_replaces_none_of_those_before(nora: Nora) -> None:
+    nora.answers.update({VALUE: Tried("works"), OTHER: Tried("works")})
+    for value in (VALUE, OTHER):
+        await nora.done(await nora.give("tavily", value))
+    await nora.done(await nora.ask("disconnect", "tavily"))
+    await nora.done(await nora.give("tavily", VALUE))
+    assert [one["change"] for one in await nora.items(CHANGES)][::-1] == [
+        "credential_given", "credential_replaced", "disconnected", "credential_given"]
+
+
 async def test_an_account_that_is_meant_and_one_that_is_left_are_told_once_each(nora) -> None:
     nora.answers[VALUE] = Tried("works", HERS)
     given = await nora.give("telegram", VALUE)
@@ -157,9 +168,50 @@ async def test_each_reader_has_their_own_kinds_whole_and_no_sign_of_the_others(n
             assert said(await nora.read(f"{CHANGES}/{one['id']}", person)) == nothing
     # A cursor names the last that was told, and one of the other kind opens nothing.
     first = await nora.read(f"{CHANGES}?limit=1", SETTER)
-    assert decode_cursor(first["payload"]["next_cursor"])["n"] == "m2"
+    assert decode_cursor(first["payload"]["next_cursor"])["id"] == whole[1]["id"]
     beyond = (await nora.read(f"{CHANGES}?limit=1"))["payload"]["next_cursor"]
     assert await nora.items(f"{CHANGES}?cursor={beyond}", SETTER) == whole[1::2]
+
+
+async def test_no_cursor_holds_more_than_the_items_tell_and_an_attempt_is_not_found_by_it(
+    nora,
+) -> None:
+    nora.answers.update({VALUE: Tried("works", HERS), OTHER: Tried("works", ANOTHER)})
+    await nora.connect_telegram()
+    await nora.done(await nora.give("telegram", OTHER))
+    await _price(nora, "m")
+    # Changes of one moment, whose order is by their ids alone.
+    await nora.sql("UPDATE managed_operation SET created_at = '2026-05-06T07:08:09.000120Z'")
+    whole = await nora.items(CHANGES)
+    assert [one["id"] for one in whole] == sorted((one["id"] for one in whole), reverse=True)
+    for person, count in ((EVERYTHING, 4), (MANAGER, 3), (SETTER, 1)):
+        path, seen, cursors = f"{CHANGES}?limit=1", [], 0
+        while path:
+            page = (await nora.read(path, person))["payload"]
+            seen += page["items"]
+            [shown], path = page["items"], ""
+            if page["next_cursor"] is not None:
+                told, cursors = decode_cursor(page["next_cursor"]), cursors + 1
+                assert set(told) == {"v", "at", "id"} and told["id"] == shown["id"]
+                assert datetime.fromisoformat(told["at"]) == datetime.fromisoformat(shown["at"])
+                body = await nora.read(f"operations/{told['id']}", person)
+                assert HERS.name not in json.dumps(body) and body.get("payload") is None
+                path = f"{CHANGES}?limit=1&cursor={page['next_cursor']}"
+        assert (len(seen), cursors) == (count, count - 1)
+        assert [one for one in whole if one in seen] == seen
+
+
+@pytest.mark.parametrize("of", [
+    {"v": 1, "at": "2026-05-06T07:08:09+00:00", "o": str(uuid4()), "n": "tavily"},
+    {"v": 1, "at": "2026-05-06T07:08:09+00:00", "id": "0" * 32},
+    {"v": 2, "at": "2026-05-06T07:08:09+00:00", "id": str(uuid4())},
+    {"v": 2, "at": "2026-05-06T07:08:09+08:00", "id": "0" * 32},
+    {"v": 2, "at": "2026-05-06T07:08:09", "id": "0" * 32},
+    {"v": 2, "at": "soon", "id": "0" * 32}, {"v": 2, "at": 1, "id": ["0" * 32]}])
+async def test_a_cursor_of_another_form_is_refused_and_not_an_error_of_ours(nora, of) -> None:
+    response = await nora.client.get(
+        f"/v1/management/{CHANGES}?cursor={encode_cursor(of)}", headers=_h(EVERYTHING))
+    assert response.status == 400, await response.text()
 
 
 async def test_who_may_make_none_reads_nothing_and_an_empty_list_tells_no_other(nora) -> None:
