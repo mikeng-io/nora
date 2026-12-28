@@ -117,6 +117,10 @@ class Policy:
         object.__setattr__(self, "statements", statements)
         object.__setattr__(self, "registry", registry)
 
+    async def refresh(self) -> None:
+        """Have the rooms as they are on record now. Whoever lets somebody in by them, and asks
+        access nothing, awaits it first. A policy of its own has no record behind it."""
+
     def location_unit(self, platform: str, conversation_id: str) -> str | None:
         """A room's unit where location may be told in the room, else None."""
         room = self.conversation(platform, conversation_id)

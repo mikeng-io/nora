@@ -16,6 +16,7 @@ from nora.people.domain.member_lists import MemberList
 from tests.infra.registry_desk import (
     CLUBS,
     FRIENDS,
+    HOME,
     LABS,
     NEW_GROUP,
     allow,
@@ -57,7 +58,8 @@ async def test_a_room_added_by_its_id_waits_until_somebody_says_it_inside(desk):
         "proactive": True})) == ("rejected", "waiting")
 
     told = SaidInside("whatsapp", NEW_GROUP, "Late crew", closed=True)
-    assert (await inside(desk, "granter", told)).reason == "not_allowed"
+    # Whoever may not manage rooms there is told what a room gets that nobody added.
+    assert (await inside(desk, "granter", told)).reason == "no_such_unit"
     asked = await inside(desk, "clubber", told)
     assert asked.reason == "unconfirmed" and asked.effects.new_people is None
     assert (await inside(desk, "clubber", told, yes=True)).outcome.value == "complete"
@@ -116,15 +118,32 @@ async def test_a_sign_counts_only_while_whoever_added_it_may_still_add_it(desk, 
     assert desk.policy.conversation("whatsapp", NEW_GROUP) is not None
 
 
+async def test_a_server_is_confirmed_only_for_whoever_may_add_servers(desk):
+    await desk.ask("top", "add_space", platform="discord", native_id=SERVER, unit=CLUBS,
+                   confirmed=True)
+    desk.lists.held["discord", SERVER] = MemberList(frozenset({"top"}))
+    held = allow("top", Action.MANAGE_ROOMS, HOME)
+    await desk.services.statements.change(
+        release=[held], add=[replace(held, resource=CLUBS)], operation_id="only-the-group")
+    await desk.services.authority.publish()
+    assert await desk.services.signs_from_inside.reconcile() == ()
+    assert (await row_on(desk, space_address("discord", SERVER))).state == "waiting"
+    await desk.give(held)
+    assert len(await desk.services.signs_from_inside.reconcile()) == 1
+
+
 async def test_a_room_that_waits_for_another_group_is_registered_to_neither(desk):
     await desk.ask("clubber", "add_room", platform="whatsapp", native_id=NEW_GROUP, unit=CLUBS,
                    confirmed=True)
     await desk.give(allow("bo", Action.MANAGE_ROOMS, LABS))
     told = SaidInside("whatsapp", NEW_GROUP, "Late crew", resource_id(LABS), closed=True)
-    for person, unit, reason in (("bo", LABS, "other_unit"), ("bo", CLUBS, "no_such_unit"),
-                                 ("top", LABS, "other_unit"), ("bo", None, "not_allowed")):
+    for person, unit, reason in (("bo", LABS, "no_such_place"), ("bo", CLUBS, "no_such_unit"),
+                                 ("top", LABS, "other_unit"), ("bo", None, "no_such_unit")):
         named = replace(told, unit=None if unit is None else resource_id(unit))
         assert (await inside(desk, person, named, yes=True)).reason == reason
+        if person == "bo" and unit != LABS:  # as for one that nobody added
+            unknown = replace(named, native_id="120360000000000078@g.us")
+            assert (await inside(desk, person, unknown, yes=True)).reason == reason
     assert (await row_on(desk, NEW_ROOM)).state == "waiting"
     # Whoever manages rooms on the instance can have it wait there, and then it is that group's.
     assert said(await desk.ask(

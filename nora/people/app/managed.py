@@ -48,7 +48,6 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.domain.presence_circles import CircleObservations, CircleRecord
-from nora.domain.registry_rows import RegistryRecord
 from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
@@ -102,7 +101,6 @@ class ManagedServices:
         record_circles: CircleRecord | None = None,
         proofs: ProofAuthority | None = None,
         client_sign_ins: ClientSignInCleanup | None = None,
-        registry_record: RegistryRecord | None = None,
         member_lists: MemberListReads | None = None,
         tool_servers: Mapping[str, str] | None = None,
     ) -> None:
@@ -121,8 +119,7 @@ class ManagedServices:
             bindings, statements, grants, topology, self.freshness
         )
         self.registry_changes = RegistryChanges(
-            bindings, statements, topology, self.authority, registry_record, member_lists,
-            tool_servers or {})
+            bindings, statements, topology, self.authority, member_lists, tool_servers or {})
         self.signs_from_inside = SignsFromInside(self.registry_changes, registry)
         self.publication = LinkPublicationService(
             bindings, statements, self.authority, registry, links, unlinked,

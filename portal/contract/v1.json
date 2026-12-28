@@ -8627,6 +8627,19 @@
        }
       ],
       "default": null
+     },
+     "words_inside": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of a group: words said in a room put it there (`docs/design/identity/administration.md`). Missing: she takes none.",
+      "title": "Words Inside"
      }
     },
     "required": [

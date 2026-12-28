@@ -8,7 +8,10 @@ from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.management import Scope, ScopeKind
 
 
-async def _current(bindings: BindingStore, canonical: str) -> tuple[Scope, ...]:
+async def _current(
+    bindings: BindingStore, topology: TopologySource, canonical: str,
+) -> tuple[Scope, ...]:
+    await topology.refresh()  # somebody is let in, or their sign-ins end, by where each lies
     return tuple(held.scope for held in await bindings.memberships_for(canonical)
                  if held.state is MembershipState.MEMBER)
 
@@ -26,14 +29,14 @@ async def member_lists(
     bindings: BindingStore, topology: TopologySource, canonical: str,
 ) -> frozenset[tuple[Scope, str]]:
     """Every one of them, with the unit it belongs to."""
-    return frozenset([(scope, unit) for scope in await _current(bindings, canonical)
+    return frozenset([(scope, unit) for scope in await _current(bindings, topology, canonical)
                       if (unit := await _unit_of(topology, scope)) is not None])
 
 
 async def on_any_list(bindings: BindingStore, topology: TopologySource, canonical: str) -> bool:
     """Whether there is one: a list that cannot be placed matters only where no other can."""
     unread: Exception | None = None
-    for scope in await _current(bindings, canonical):
+    for scope in await _current(bindings, topology, canonical):
         try:
             if await _unit_of(topology, scope) is not None:
                 return True

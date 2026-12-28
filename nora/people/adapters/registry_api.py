@@ -252,5 +252,6 @@ def managed_fields(told: Managed | None) -> dict[str, Any]:
             "since": waits.since, "by": {"id": waits.by[0], "name": waits.by[1]},
             "member_list": waits.listed},
         "removed": told.removed or None,
+        "words_inside": told.words_inside or None,
         "tool_servers": None if told.tool_servers is None else [
             {"id": key, "name": name} for key, name in told.tool_servers]}

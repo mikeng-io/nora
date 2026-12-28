@@ -255,10 +255,10 @@ def process(
     recorded = RecordedTree(
         record, statements, held, channels=held.current._channels,
         discovery=held.current._discovery) if by_rows else None
+    topology = FileTopologySource(held, keeps_rooms=True, recorded=recorded)
     return ManagedServices(
-        SqlBindingStore(engine), statements, grants,
-        FileTopologySource(held, keeps_rooms=True, recorded=recorded), identities,
-        FakeLinkRequests(), registry_record=record if by_rows else None, member_lists=lists,
+        SqlBindingStore(engine, before_change=topology.refresh), statements, grants, topology,
+        identities, FakeLinkRequests(), member_lists=lists,
         tool_servers={"weather": "Weather", "maps": "Maps", "trains": "Trains"})
 
 
@@ -290,8 +290,7 @@ async def open_desk(
                 bindings=services.bindings, sessions=sessions, topology=services.topology,
                 authority=services.authority, statement_reads=SqlStatementReads(engine),
                 statements=services.statements, registry=RegistryReads(
-                    services.topology, services.bindings, services.statements,
-                    record if by_rows else None, tools)),
+                    services.topology, services.bindings, services.statements, tools)),
             operations=public_operations(
                 bindings=services.bindings, sessions=sessions, statements=services.statements,
                 fresh_proof_seconds=300, registry=operations),

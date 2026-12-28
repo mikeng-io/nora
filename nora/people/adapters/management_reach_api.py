@@ -142,6 +142,9 @@ class ResourceItem(BaseModel):
     waiting: WaitingItem | None = None
     removed: bool | None = Field(default=None, description=(
         "Somebody took it away. It is `retired`, and `restore_resource` brings it back."))
+    words_inside: bool | None = Field(default=None, description=(
+        "Of a group: words said in a room put it there (`docs/design/identity/administration.md`). "
+        "Missing: she takes none."))
     tool_servers: list[ToolServerItem] | None = Field(default=None, description=(
         "The tool servers there are to choose from; of the instance alone."))
 

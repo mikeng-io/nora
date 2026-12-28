@@ -210,9 +210,9 @@ answers it changes, so an answer read across it is asked again.
   published, whoever publishes. Where the tree or a statement gives somebody less than what is
   published, their answers are unavailable from the moment it is recorded until a publish has
   ended. What is only added waits for nothing: until it is published it is denied.
-- **An answer belongs to one tree.** A process that has another tree than the record reads it anew
-  before it asks. Where the tree moves on while it asks, it asks once more and then says that it
-  cannot tell. So no answer joins one tree's rooms with another one's grants.
+- **An answer belongs to one tree.** Whoever asks, takes the lock of a change or lets somebody in
+  has the tree on record first. Where it moves on while a process asks, it asks once more, then says
+  that it cannot tell. So no answer joins one tree's rooms with another one's grants.
 - **The grant store holds no provenance.** Nora publishes one grant per statement in
   force, and withdraws a grant only when its last source lets go.
 - **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the

@@ -286,7 +286,7 @@ def managed_services(
         engine=engine, membership_left=left,
         linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
         sign_ins_ended=None if hydra is None else client_sign_ins_ended,
-        lock_engine=lock_engine,
+        lock_engine=lock_engine, before_change=topology.refresh,
     )
     return ManagedServices(
         bindings=bindings,

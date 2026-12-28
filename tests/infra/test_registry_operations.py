@@ -18,6 +18,7 @@ from nora.domain.access_contract import (
     Statement,
     derived_from,
 )
+from nora.domain.api import Caller, CallerKind
 from nora.domain.authentication import SessionProof
 from nora.domain.managed import (
     Verdict,
@@ -25,7 +26,9 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import room_address
-from nora.people.app.management_reach import resource_id
+from nora.people import RegistryReads
+from nora.people.adapters.registry_api import managed_fields
+from nora.people.app.management_reach import read_reach, resource_id
 from nora.people.app.registry_inside import SaidInside
 from nora.people.app.registry_stage import revision_of
 from nora.people.domain.member_lists import MemberList
@@ -533,6 +536,20 @@ async def test_whoever_looks_after_something_else_is_told_no_more_than_before(de
         "name": "Mine"})) == ("denied", "not_allowed")
     top = await desk.shown("top", HOME)
     assert [one["id"] for one in top["tool_servers"]] == ["maps", "trains", "weather"]
+
+
+@pytest.mark.parametrize("taken", [False, True])
+async def test_a_group_says_that_words_put_a_room_there_only_where_they_are_heard(desk, taken):
+    assert "words_inside" not in await desk.shown("top", CLUBS)  # nobody hears them yet
+    services, caller = desk.services, Caller(CallerKind.PERSON, "top")
+    _, reach = await read_reach(
+        caller, topology=services.topology, authority=services.authority)
+    _, told = await RegistryReads(
+        services.topology, services.bindings, services.statements, {}, words_inside=taken,
+    ).told(caller, reach)
+    kinds = {item.kind for item in reach.resources
+             if managed_fields(told.get(item.id)).get("words_inside")}
+    assert kinds == ({"unit"} if taken else set())
 
 
 async def test_a_denial_on_a_room_that_was_taken_away_counts_for_who_brings_it_back(desk):

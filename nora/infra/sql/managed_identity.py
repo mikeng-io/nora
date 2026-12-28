@@ -100,6 +100,7 @@ class SqlBindingStore(SqlClientSignIns):
         self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
         linked: Linked | None = None, sign_ins_ended: SignInsEnded | None = None,
         lock_engine: AsyncEngine | None = None,
+        before_change: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
         self._engine, self._reads = engine, reading(engine)
         # Holds the locks while the reads and writes under them use `engine`: a store whose engine
@@ -111,6 +112,7 @@ class SqlBindingStore(SqlClientSignIns):
         self._membership_left = membership_left
         self._linked = linked
         self._sign_ins_ended = sign_ins_ended
+        self._before_change = before_change
 
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
@@ -119,6 +121,8 @@ class SqlBindingStore(SqlClientSignIns):
             await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0),
             )))
+            if self._before_change is not None:
+                await self._before_change()
             yield
 
     @asynccontextmanager

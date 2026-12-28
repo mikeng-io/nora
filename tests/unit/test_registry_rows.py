@@ -464,6 +464,16 @@ def test_what_names_a_resource_keeps_it_registered():
         "a nickname names room signal/abc, which is not registered",
         "a statement names space discord/8, which is not registered",
     ]
+    # Those that are there already keep nobody from another change; one it would bring about does.
+    assert refusals(SMALL, [*known, *gone], standing=SMALL) == []
+    without = replace(SMALL, rooms=frozenset(), addresses=frozenset(
+        row for row in SMALL.addresses if row.room_key is None))
+    lost = ["a membership names room discord/1/2, which is not registered",
+            "a statement names room discord/1/2, which is not registered"]
+    assert refusals(without, [*known, *gone], standing=SMALL) == lost
+    # Also of a channel that only its server's listing gave until now.
+    assert refusals(without, [*known, *gone], standing=without, before=SMALL) == lost
+    assert refusals(without, [*known, *gone], standing=without) == []
 
 
 def test_a_rooms_own_permit_wins_over_its_servers():

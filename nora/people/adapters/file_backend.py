@@ -50,6 +50,7 @@ from nora.domain.managed_ports import (
     TopologySource,
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
+from nora.domain.registry_rows import RegistryRecord
 from nora.domain.resource_registry import PolicyRegistry
 from nora.people.app.recorded_tree import RecordedTree
 from nora.people.domain.grant_store import GrantStore
@@ -300,8 +301,8 @@ class FileTopologySource(TopologySource):
         self._keeps_rooms, self._recorded = keeps_rooms, recorded
 
     @property
-    def rooms_on_record(self) -> bool:
-        return self._recorded is not None
+    def record(self) -> RegistryRecord | None:
+        return None if self._recorded is None else self._recorded.record
 
     async def refresh(self, *, anew: bool = False) -> str | None:
         return None if self._recorded is None else await self._recorded.refresh(anew=anew)

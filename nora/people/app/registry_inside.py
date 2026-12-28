@@ -38,6 +38,7 @@ from nora.people.app.registry_stage import (
     Effects,
     RegistryAsked,
     Stage,
+    instance_of,
     is_unit,
     parent_of,
     row_of,
@@ -127,11 +128,15 @@ class SignsFromInside:
         place = room_address(said.platform, said.native_id)
         row = row_of(stage.rows, place)
         done = Edited(stage.rows, place)
-        if row is not None and row.state == "waiting" and said.unit is not None:
-            named = stage.known.get(said.unit)
-            if named is None or not is_unit(stage.rows, named) or not stage.may(named):
+        if row is not None and row.state == "waiting":
+            named = stage.known.get(said.unit or "")
+            known = named is not None and is_unit(stage.rows, named) and stage.may(named)
+            # Out of their reach, it is answered as an id is that nobody added or that is taken.
+            if not known and (said.unit is not None or not stage.may(place)):
                 raise ChangeRefusedError("no_such_unit")
-            if named != parent_of(stage.rows, place):
+            if not stage.may(place):
+                raise ChangeRefusedError("no_such_place")
+            if known and named != parent_of(stage.rows, place):
                 raise ChangeRefusedError("other_unit")  # it waits for another one than they mean
         if row is None or row.state != "waiting":
             done = decide(stage, RegistryAsked(
@@ -185,7 +190,10 @@ class SignsFromInside:
             read = await self._changes.stage(held, person)
             # Taken away or registered meanwhile, or they may not any more: it goes on waiting.
             if (read is None or (place, by, wanted) not in _waiting(read[0].rows)
-                    or not read[0].may(place)):
+                    or not read[0].may(place)
+                    # A server is added by whoever manages rooms on the instance, and by no other.
+                    or (place.kind is ResourceKind.SPACE
+                        and not read[0].may(instance_of(read[0].rows)))):
                 return None
             await self._changes.store(held, read[0], Edited(
                 let_in(read[0].rows, place, name=None), place), "room_seen_inside", key, person, {})

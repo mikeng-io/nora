@@ -55,6 +55,15 @@ class _Live(Generic[T]):
 
 class LivePolicy(_Live[Policy], Policy):
     _field_names = frozenset(f.name for f in fields(Policy))
+    _record: Callable[[], Awaitable[object]] | None = None
+
+    def follow(self, record: Callable[[], Awaitable[object]]) -> None:
+        """`record` swaps in what is on record whenever that is another than what is held."""
+        object.__setattr__(self, "_record", record)
+
+    async def refresh(self) -> None:
+        if self._record is not None:
+            await self._record()
 
 
 class LivePersons(_Live[Persons], Persons):

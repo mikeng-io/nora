@@ -11,7 +11,7 @@ from datetime import datetime
 from nora.domain.access_contract import Action, ResourceAddress, ResourceKind
 from nora.domain.api import Caller
 from nora.domain.managed_ports import BindingStore, TopologySource
-from nora.domain.registry_rows import RegistryRecord, RegistryRows, RoomRow, SpaceRow, UnitRow
+from nora.domain.registry_rows import RegistryRows, RoomRow, SpaceRow, UnitRow
 from nora.domain.resource_registry import PolicyRegistry
 from nora.people.app.management_reach import Reach, ReachedResource, address_parts, resource_id
 from nora.people.app.registry_stage import (
@@ -62,20 +62,23 @@ class Managed:
     own: tuple[str, ...] | None = None
     waiting: WaitsFor | None = None
     removed: bool = False
+    #: Of a group: whether words said in a room put it there.
+    words_inside: bool = False
     tool_servers: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(frozen=True)
 class RegistryReads:
-    """Reads the rows for whoever may change them; without `record` the host's file holds them and
+    """Reads the rows for whoever may change them; without a record the host's file holds them and
     there is nothing to tell."""
 
     topology: TopologySource
     bindings: BindingStore
     statements: StatementRecord
-    record: RegistryRecord | None
     #: Every tool server there is, by its id, with what it is called.
     tool_servers: Mapping[str, str]
+    #: Whether whoever says in a room that she is part of it is heard (`registry_inside.py`).
+    words_inside: bool = False
 
     async def told(
         self, caller: Caller, reach: Reach,
@@ -83,10 +86,11 @@ class RegistryReads:
         """What is in the caller's sight that nobody else asks for, for it is not registered, and
         what is told of each resource they may manage rooms on, by its id."""
         registry = await self.topology.registry()
-        if (self.record is None or caller.person_id is None
+        record = self.topology.record
+        if (record is None or caller.person_id is None
                 or not isinstance(registry, PolicyRegistry)):
             return (), {}
-        rows, _ = with_discovered(await self.record.read(), registry.described())
+        rows, _ = with_discovered(await record.read(), registry.described())
         statements = frozenset(await self.statements.all_statements())
         may = may_manage_rooms(rows, reach, registry, caller.person_id, statements)
         ids = {item.id for item in reach.resources}
@@ -114,7 +118,7 @@ class RegistryReads:
         label = row.name if isinstance(row, UnitRow) else row.label
         told = Managed(revision_of(rows, place), label, removed=row.state == "removed")
         if isinstance(row, UnitRow):
-            return told
+            return replace(told, words_inside=self.words_inside and row.state == "active")
         if row.waiting is not None:
             person = await self.bindings.person(row.waiting.by)
             told = replace(told, waiting=WaitsFor(

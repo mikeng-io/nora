@@ -796,12 +796,12 @@ class WorkRunner:
         if self._observations is None:
             await finish("failed_retained", {}, reason="observation store unwired")
             return
-        room = (self._allowlist.conversation(
-                    work.platform, work.conversation_id)
+        if self._allowlist is not None:
+            await self._allowlist.refresh()
+        room = (self._allowlist.conversation(work.platform, work.conversation_id)
                 if self._allowlist is not None else None)
         if envelope.conversation_type == "dm" or room is None or not room.absorbed:
-            await finish("intentional_skip",
-                         {"reason": "scope_refused"}, reason="scope_refused")
+            await finish("intentional_skip", {"reason": "scope_refused"}, reason="scope_refused")
             return
         unit = room.unit
         if payload.get("observation_row_id") is not None:

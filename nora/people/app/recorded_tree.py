@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from nora.domain.access_contract import Statement
@@ -15,9 +16,12 @@ from nora.policy import Policy
 
 
 class PolicyHolder(Protocol):
-    """Where every part of this process reads the policy, so one swap reaches them all."""
+    """Where every part of this process reads the policy, so one swap reaches them all, and each
+    can have it look at the record again."""
 
     def swap(self, value: Policy) -> None: ...
+
+    def follow(self, record: Callable[[], Awaitable[object]]) -> None: ...
 
 
 class RecordedTree:
@@ -27,25 +31,26 @@ class RecordedTree:
         self, record: RegistryRecord, statements: StatementRecord, held: PolicyHolder, *,
         channels: ChannelDirectory | None, discovery: DiscoveredRooms | None,
     ) -> None:
-        self._record, self._statements, self._held = record, statements, held
+        self.record, self._statements, self._held = record, statements, held
         self._channels, self._discovery = channels, discovery
         self._reading = asyncio.Lock()
         self._revision: str | None = None
         self._listed: tuple[Statement, ...] | None = None
+        held.follow(self.refresh)
 
     async def refresh(self, *, anew: bool = False) -> str | None:
         """Have what is on record, and answer its revision. `anew` also looks at the statements,
         which say who is listed in a room and move no revision."""
         # The revision is read before the rows. A change in between makes this one look old at the
         # next call, and never the other way round.
-        now = await self._record.registry_revision()
+        now = await self.record.registry_revision()
         if now == self._revision and not anew:
             return now
         async with self._reading:
             statements = await self._statements.all_statements()
             if now != self._revision or statements != self._listed:
                 self._held.swap(policy_from_rows(
-                    await self._record.read(), statements,
+                    await self.record.read(), statements,
                     channels=self._channels, discovery=self._discovery))
                 self._revision, self._listed = now, statements
             return now

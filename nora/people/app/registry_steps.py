@@ -92,18 +92,21 @@ def _now_utc() -> datetime:
 
 @dataclass(frozen=True)
 class RegistryChanges:
-    """What every change of the registry goes through. Without `record` the host's file holds the
+    """What every change of the registry goes through. Without a `record` the host's file holds the
     rooms, and there is nothing to change."""
 
     bindings: BindingStore
     statements: StatementRecord
     topology: TopologySource
     authority: AuthorityService
-    record: RegistryRecord | None = None
     member_lists: MemberListReads | None = None
     #: Every tool server there is, by its id, with what it is called.
     tool_servers: Mapping[str, str] = MappingProxyType({})
     clock: Callable[[], datetime] = _now_utc
+
+    @property
+    def record(self) -> RegistryRecord | None:
+        return self.topology.record
 
     async def stage(
         self, held: RegistryTransaction, person: str,
@@ -142,7 +145,7 @@ class RegistryChanges:
             outcome=OperationOutcome.COMPLETE.value if before == after else "",
             snapshot=MappingProxyType({**snapshot, "resource": resource_id(done.place)}),
             actor=actor)
-        if not await store_change(held, wanted, operation):
+        if not await store_change(held, wanted, operation, before=stage.rows):
             await self.bindings.record_operation(operation)  # it was so already
             return OperationOutcome.COMPLETE
         await held.write_statements(add=done.add, release=done.release, operation_id=key)

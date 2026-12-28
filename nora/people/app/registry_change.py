@@ -46,12 +46,14 @@ async def change_registry(
 
 
 async def store_change(
-    held: RegistryTransaction, wanted: RegistryRows, operation: OperationRecord,
+    held: RegistryTransaction, wanted: RegistryRows, operation: OperationRecord, *,
+    before: RegistryRows | None = None,
 ) -> bool:
-    """Check `wanted` whole and store it within the change that `held` is."""
+    """Check `wanted` whole and store it within the change that `held` is. `before`: what stands
+    with the rooms that only a server's listing gives."""
     if wanted == held.standing:
         return False
-    if reasons := refusals(wanted, held.named, standing=held.standing):
+    if reasons := refusals(wanted, held.named, standing=held.standing, before=before):
         raise RegistryRefusedError(*reasons)
     await held.write_registry(wanted, operation)
     return True
@@ -70,10 +72,11 @@ def name_refusal(rows: RegistryRows, standing: RegistryRows) -> str | None:
 
 def refusals(
     rows: RegistryRows, named: Collection[NamedResource] = (), *,
-    standing: RegistryRows | None = None,
+    standing: RegistryRows | None = None, before: RegistryRows | None = None,
 ) -> list[str]:
-    """Why the registry may not be so: what a constraint of one table cannot see. A name that is
-    unclear in `standing` already refuses nothing: a platform may call a channel as it likes."""
+    """Why the registry may not be so: what a constraint of one table cannot see. What is wrong in
+    `standing` already refuses nothing: a platform may call a channel as it likes, and one name of
+    something that is not registered would keep everybody from every other change."""
     reasons = []
     if rows.instance is None and rows.units:
         reasons.append("there are units and no instance they belong to")
@@ -86,9 +89,9 @@ def refusals(
                 f"and {NOTE_LENGTH} is the most"
                 for room in rows.rooms if room.note is not None and len(room.note) > NOTE_LENGTH]
     standing = standing or RegistryRows()
-    unclear, before = _unclear_names(rows), _unclear_names(standing)
-    reasons += [reason for clash, reason in unclear.items() if clash not in before]
-    reasons += _misplaced(rows) + _unregistered(rows, named, standing)
+    unclear, known = _unclear_names(rows), _unclear_names(standing)
+    reasons += [reason for clash, reason in unclear.items() if clash not in known]
+    reasons += _misplaced(rows) + _unregistered(rows, named, standing, before or standing)
     return sorted(reasons)
 
 
@@ -176,7 +179,23 @@ def _unclear_names(rows: RegistryRows) -> dict[tuple[str, ...], str]:
 
 def _unregistered(
     rows: RegistryRows, named: Collection[NamedResource], standing: RegistryRows,
+    before: RegistryRows,
 ) -> list[str]:
+    missing = _missing(rows, named)
+    if before.instance is not None:  # the first import takes in whatever is named, or nothing
+        missing &= {*named} - _missing(before, named)
+    # One the file does not name: what stands on it counted for nobody until now.
+    closed = {space.key for space in rows.spaces if not space.takes_new_channels} - {
+        space.key for space in standing.spaces}
+    return [f"a {one.source} names {one.kind} {one.key}, which is not registered"
+            for one in missing] + [
+        f"a statement names space {one.key}, which takes no new channels: "
+        "it did not count so far, and would from now on"
+        for one in named if one.source == "statement" and one.kind == "space"
+        and one.key in closed]
+
+
+def _missing(rows: RegistryRows, named: Collection[NamedResource]) -> set[NamedResource]:
     held = rows.resources()
     rooms = {f"{address.platform}/{address.native_id}": address.room_key
              for address in rows.addresses}
@@ -191,12 +210,4 @@ def _unregistered(
             return space_address(platform, server).key
         return (unit_address if one.kind == "unit" else workspace_address)(one.key).key
 
-    # One the file does not name: what stands on it counted for nobody until now.
-    closed = {space.key for space in rows.spaces if not space.takes_new_channels} - {
-        space.key for space in standing.spaces}
-    return [f"a {one.source} names {one.kind} {one.key}, which is not registered"
-            for one in named if (one.kind, key(one)) not in held] + [
-        f"a statement names space {one.key}, which takes no new channels: "
-        "it did not count so far, and would from now on"
-        for one in named if one.source == "statement" and one.kind == "space"
-        and one.key in closed]
+    return {one for one in named if (one.kind, key(one)) not in held}

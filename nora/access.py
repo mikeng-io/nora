@@ -608,6 +608,7 @@ class IdentityAccess:
         if self._policy is not None:
             return self._policy.conversation(platform, conversation_id) is not None
         scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
+        await self._topology.refresh()
         return await self._topology.scope_exists(scope)
 
     # ------------------------------------------------------------------
