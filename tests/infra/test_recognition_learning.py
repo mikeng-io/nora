@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Collection
+from collections.abc import AsyncIterator, Callable, Collection
 from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
@@ -24,7 +24,14 @@ from nora.media.app.face_learning_run import LearningRun, RunLimits
 from nora.media.app.face_naming import Named
 from nora.media.app.recognition_loop import GIVE_UP_AFTER, SECOND_LOOKS, RecognitionLoop
 from nora.memory import wire
-from tests.infra.recognition_world import FAMILY, FRIENDS, World, learn_here, policy_of
+from tests.infra.recognition_world import (
+    FAMILY,
+    FRIENDS,
+    World,
+    learn_here,
+    policy_of,
+    remove,
+)
 from tests.unit.face_fixtures import SETTINGS, Album
 
 
@@ -183,6 +190,34 @@ async def test_leaving_deletes_a_persons_references_and_hides_their_sightings_th
     assert await world.sighted("both", FAMILY) == ["ada"]
 
 
+def _family_is_off(world: World) -> Callable[[], None]:
+    """Have the policy name `FAMILY` no more; the answer puts it back."""
+    policy = policy_of({FRIENDS: ("ada", "bea", "cy")})
+    scope = world.engine.get_execution_options()["item_registration"].scope
+    before = scope._policy, world.access
+    scope._policy = policy
+    world.access = type(world.access)(file_persons=world.persons, file_policy=policy)
+
+    def _put_back() -> None:
+        scope._policy, world.access = before
+
+    return _put_back
+
+
+async def test_whoever_removes_the_last_face_they_can_see_is_off_and_nothing_is_kept(
+    world: World,
+) -> None:
+    await world.learned("ada", units=(FRIENDS, FAMILY))
+    r = FACE_REFERENCE.c
+    async with world.engine.begin() as conn:  # `FAMILY` has some that `FRIENDS` has not.
+        [last, *others] = (await conn.scalars(sa.select(r.id).where(r.unit == FRIENDS))).all()
+        await conn.execute(sa.delete(FACE_REFERENCE).where(r.id.in_(others)))
+    _family_is_off(world)
+    removed = await remove(world.references, "ada", last)
+    assert removed is not None and removed.turned_off
+    assert (await world.held(FRIENDS), await world.held(FAMILY)) == ({}, {})
+
+
 async def test_a_unit_that_is_off_keeps_what_was_learned_and_loses_only_a_post_taken_back(
     world: World,
 ) -> None:
@@ -193,11 +228,7 @@ async def test_a_unit_that_is_off_keeps_what_was_learned_and_loses_only_a_post_t
     await world.post("missed", "ada", world.picture("ada"))
     await world.perception().tick()
     world.finder.down = False
-    policy = policy_of({FRIENDS: ("ada", "bea", "cy")})
-    scope = world.engine.get_execution_options()["item_registration"].scope
-    with_family, scope._policy = scope._policy, policy
-    everyone = world.access
-    world.access = type(everyone)(file_persons=world.persons, file_policy=policy)
+    put_back = _family_is_off(world)
     assert (await world.items.units(), await world.items.current_units()) == (
         (FAMILY, FRIENDS), (FRIENDS,))
     runs: list[str] = []
@@ -218,8 +249,11 @@ async def test_a_unit_that_is_off_keeps_what_was_learned_and_loses_only_a_post_t
     assert await world.held(FAMILY) == {"ada": 13}, "only the one from the post taken back"
     assert await world.sighted("missed") == ["ada"]
     assert await world.sighted("missed", FAMILY) == []
+    assert not await world.naming.known(FAMILY), "nobody is compared with them"
 
-    scope._policy, world.access = with_family, everyone
+    put_back()
+    assert await world.naming.known(FAMILY)
+    assert await world.held(FAMILY) == {"ada": 13}
     await _loop(world).tick()
     assert "ada" in await world.held(FAMILY)
     assert await world.sighted("both", FAMILY) == ["ada"]

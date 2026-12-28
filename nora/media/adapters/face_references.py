@@ -20,6 +20,7 @@ from nora.domain.sightings import TakenBack
 from nora.infra.sql.changes import publish
 from nora.infra.sql.cognitive_graph_schema import MEDIA_ITEM
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
+from nora.infra.sql.item_registration import of_units_on
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.room_pictures import named_in_rooms
 from nora.infra.sql.schema import SOCIAL_ITEM
@@ -347,9 +348,12 @@ class SqlFaceReferences:
             return None
         await self._refuse(conn, ids, picture)
         await publish(conn, references_changed(ids[0]))
-        if await conn.scalar(sa.select(sa.exists().where(_R.person_id.in_(ids)))):
+        # One in a unit that is off is shown to nobody, so the last they see is their last.
+        if await conn.scalar(sa.select(sa.exists().where(
+                _R.person_id.in_(ids), of_units_on(self._engine, _R.unit)))):
             return Removed(turned_off=False)
         await self._choices.record_off(conn, ids[0], set_by=ids[0])
+        await self._erasure.erase(conn, ids, unit=None)
         await self._sightings.erase(conn, ids, unit=None)
         return Removed(turned_off=True)
 
