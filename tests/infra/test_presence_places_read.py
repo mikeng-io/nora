@@ -28,7 +28,17 @@ from nora.persons import Life360Membership
 from nora.policy import Policy
 from tests.infra.test_clock_projection import _held_since, _read
 from tests.infra.test_pass_anchors import NOW, pointers, reader
-from tests.infra.test_retrieval_scope import AT, BOUNDS, OTHER, PERSON, READ, ROOM, UNIT, references
+from tests.infra.test_retrieval_scope import (
+    AT,
+    BOUNDS,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    READ,
+    ROOM,
+    UNIT,
+    references,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, _prompt_blocks, claim, runner
 
@@ -43,10 +53,17 @@ def presence(person: str) -> object:
     return Lineage.of({ROW: (LineageEntry(PRESENCE, person),)}).to_json()
 
 
+def _rooms(scenario, *, together: bool) -> Policy:
+    """Location is on in every room; the other room holds both members or OTHER alone."""
+    people = frozenset({PERSON, OTHER}) if together else frozenset({OTHER})
+    return Policy(tuple(
+        replace(room, location=True, persons=people if room.primary_id == OTHER_ROOM
+                else room.persons) for room in scenario.policy.rooms()))
+
+
 def share(scenario) -> None:
-    """Both members share where they are with each other, in rooms that may tell it."""
-    scenario.policy = Policy(tuple(
-        replace(room, location=True) for room in scenario.policy.rooms()))
+    """Both members share where they are, and are in one room together that may tell it."""
+    scenario.policy = _rooms(scenario, together=True)
     scenario.persons = replace(scenario.persons, life360=tuple(
         Life360Membership(person, f"generated-{person}", "generated-circle")
         for person in (PERSON, OTHER)))
@@ -194,18 +211,12 @@ async def test_a_stay_says_whose_home_or_workplace_it_stands_at(scenario) -> Non
     assert f"Workplace of {OTHER}" in shown["generated-stay-work"]
 
 
-@pytest.mark.parametrize("shared_circle", [False, True], ids=["apart", "together"])
+@pytest.mark.parametrize("together", [False, True], ids=["apart", "together"])
 async def test_a_room_that_may_place_one_member_never_marks_their_stay_at_anothers_home(
-    scenario, shared_circle,
+    scenario, together,
 ) -> None:
-    scenario.policy = Policy(tuple(
-        replace(room, location=room.primary_id == ROOM) for room in scenario.policy.rooms()
-    ))
-    scenario.persons = replace(scenario.persons, life360=(
-        Life360Membership(PERSON, "generated-member", "generated-circle"),
-        Life360Membership(OTHER, "generated-other-member",
-                          "generated-circle" if shared_circle else "generated-other-circle"),
-    ))
+    share(scenario)
+    scenario.policy = _rooms(scenario, together=together)
     built = await build(scenario)
     await place(scenario, built, "generated-their-home", subject=OTHER)
     await stay(scenario, built, "generated-visit")
@@ -217,7 +228,7 @@ async def test_a_room_that_may_place_one_member_never_marks_their_stay_at_anothe
     assert result.status == "ok", result
     rows = {row.graph_id: row for row in result.rows}
     assert "generated-visit" in rows
-    if shared_circle:
+    if together:
         assert "generated-their-home" in rows
         assert rows["generated-visit"].content["home_of"] == [OTHER]
     else:
