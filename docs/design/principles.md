@@ -49,7 +49,8 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     far as they let it be seen, or a document somebody shared with it. It is used only where
     everybody is known and in the unit. A **guest** is anybody there who is not: an account Nora
     cannot place, or somebody of no room of the unit, human or bot. One guest closes it in that
-    room for as long as they are there, and nowhere else. The one it is about need not be there.
+    room for as long as they are there, and nowhere else: what the room's own people know from it
+    stays theirs, in their private chats too. The one it is about need not be there.
     What Nora makes herself is the unit's only when all of its sources are.
 
 ## What may cross, and only when somebody asks
