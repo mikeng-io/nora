@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, nullcontext
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -119,6 +119,7 @@ async def test_a_reflection_leaves_one_row_for_each_call_with_nothing_traced(sce
     assert await runner(scenario, model).run(wake) == WakeClosed()
     rows = await kept.rows()
     assert len(rows) == len(model.seen) == 2
+    assert all(row.wake_kinds == ["message"] and row.wake_key for row in rows)
     assert {(row.unit_key, row.pass_id, row.outcome, row.trace_id) for row in rows} == {
         (UNIT, wake.pass_id, "ok", None)}
 
@@ -231,7 +232,8 @@ async def test_a_call_that_is_cancelled_leaves_a_row(kept):
     asked.cancel()
     with pytest.raises(asyncio.CancelledError):
         await asked
-    assert [(row.model, row.outcome) for row in await kept.rows()] == [("slow", "failed")]
+    assert [(row.model, row.outcome, row.error_type) for row in await kept.rows()] == [
+        ("slow", "failed", "error")]
 
 
 async def test_nothing_leads_from_a_private_rooms_call_to_anybody(kept, _strands_provider):
@@ -352,3 +354,100 @@ def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(c
         command.upgrade(config, "0230_model_usage")
     finally:
         engine.dispose()
+
+
+async def test_only_a_stop_signal_makes_a_cancelled_call_a_restart(kept, monkeypatch):
+    import signal
+
+    from nora.app.stopping import until_stopped
+
+    handlers = {}
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "add_signal_handler",
+                        lambda sig, callback, *args: handlers.update({sig: (callback, args)}))
+    monkeypatch.setattr(loop, "remove_signal_handler", lambda sig: handlers.pop(sig, None))
+
+    async def running():
+        with within(a_pass()), measured("talking", "model"):
+            callback, args = handlers[signal.SIGTERM]
+            loop.call_soon(callback, *args)
+            await asyncio.Event().wait()
+
+    assert await until_stopped(running())
+    [call] = await kept.rows()
+    assert (call.outcome, call.error_type) == ("failed", "restarted")
+
+
+async def test_only_the_same_occurrences_in_the_same_unit_link_a_later_pass(kept):
+    from dataclasses import replace
+
+    from nora.app.usage import took_up
+    from nora.app.usage_api import PassesQuery, UsageReads
+    from nora.infra.sql.usage import SqlUsage
+
+    start = a_call().at
+    first = observation("generated")
+    post = replace(first, source="social_item", graph_id="post")
+    items = (first, post, replace(first, graph_id="second"))
+    for i, (name, unit, agenda) in enumerate((
+        ("first", "family", items), ("private", "family", items),
+        ("near", "family", (*items[:-1], replace(items[-1], occurrence="later"))),
+        ("away", "north", items), ("again", "family", tuple(reversed(items))),
+        ("last", "family", items), ("empty", "family", ()), ("empty2", "family", ()),
+    )):
+        context = replace(a_pass(name, direct=name == "private", occasion="wake"), unit=unit)
+        with within(context), took_up(name, agenda):
+            record_usage(replace(a_call(), at=start + timedelta(minutes=i)))
+    rows = await kept.rows()
+    assert rows[1].wake_key is rows[1].wake_kinds is None
+    reads = UsageReads(SqlUsage(kept.engine), "UTC", str)
+    all_passes = (await reads.passes(PassesQuery(), None, 50)).items
+    assert {p.id: p.taken_up_again.id if p.taken_up_again else None for p in all_passes} == {
+        "first": "again", "near": None, "away": None, "again": "last", "last": None,
+        "empty": None, "empty2": None}
+    one = await reads.one("first")
+    assert one.taken_up_again.began_at == start + timedelta(minutes=4)
+    assert [(w.kind, w.count) for w in one.woken_by] == [("message", 2), ("post", 1)]
+    assert (one.outcome, one.reason) == ("failed", "error")
+    assert first.graph_id not in one.model_dump_json()
+
+
+async def test_a_proactive_call_keeps_the_due_occurrence(scenario):
+    from tests.infra.test_proactive_claims import seed_due
+    from tests.infra.test_proactive_pass import ScriptedRunner, setup
+
+    class MeasuringRunner(ScriptedRunner):
+        async def invoke(self, **call):
+            record_usage(a_call())
+            return await super().invoke(**call)
+
+    kept = Kept(scenario.engine)
+    await seed_due(scenario)
+    poller, _, _ = setup(scenario, MeasuringRunner(()))
+    await poller.poll()
+    [call] = await kept.rows()
+    assert call.wake_key and call.wake_kinds == ["due"]
+
+
+async def test_only_the_triggering_message_can_link_answers_and_a_late_helper_cannot(kept):
+    from dataclasses import replace
+
+    from nora.app.usage_api import UsageReads
+    from nora.infra.sql.usage import SqlUsage
+    from nora.memory import record_pass_started_by
+
+    start = a_call().at
+    for i, name in enumerate(("first", "second", "first", "private", "other")):
+        with within(a_pass(name, direct=name == "private")):
+            await record_pass_started_by("generated" if name != "other" else None)
+            record_usage(replace(a_call(), at=start + timedelta(seconds=i),
+                                 job="helping" if i == 2 else "talking"))
+    rows = await kept.rows()
+    assert rows[3].wake_key is rows[3].wake_kinds is None
+    reads = UsageReads(SqlUsage(kept.engine), "UTC", str)
+    first = await reads.one("first")
+    assert [(w.kind, w.count) for w in first.woken_by] == [("message", 1)]
+    assert first.taken_up_again.id == "second"
+    assert first.reason is None
+    assert (await reads.one("second")).taken_up_again is None
+    assert (await reads.one("other")).woken_by is None

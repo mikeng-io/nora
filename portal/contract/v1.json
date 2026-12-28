@@ -3839,6 +3839,25 @@
     "title": "InterruptionItem",
     "type": "object"
    },
+   "LaterPass": {
+    "properties": {
+     "began_at": {
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "began_at"
+    ],
+    "title": "LaterPass",
+    "type": "object"
+   },
    "LinkEffectItem": {
     "description": "What the link does once both sides have approved, as each side is told it.",
     "properties": {
@@ -3998,6 +4017,38 @@
      "until"
     ],
     "title": "LongestStay",
+    "type": "object"
+   },
+   "LookCount": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "chat",
+       "memory",
+       "people",
+       "places",
+       "web",
+       "social",
+       "media",
+       "music",
+       "documents",
+       "computer",
+       "jobs",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "LookCount",
     "type": "object"
    },
    "LookItem": {
@@ -8664,6 +8715,14 @@
       "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
       "title": "Kind"
      },
+     "looked_at": {
+      "description": "Each kind of lookup and how many times.",
+      "items": {
+       "$ref": "#/components/schemas/LookCount"
+      },
+      "title": "Looked At",
+      "type": "array"
+     },
      "models": {
       "items": {
        "$ref": "#/components/schemas/PassModelItem"
@@ -8700,6 +8759,27 @@
       ],
       "title": "Outcome",
       "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "restarted",
+         "provider_timeout",
+         "provider_error",
+         "rate_limited",
+         "refused",
+         "error",
+         "not_delivered"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, otherwise null.",
+      "title": "Reason"
      },
      "rule": {
       "anyOf": [
@@ -8743,6 +8823,17 @@
       "description": "Whether what it sent arrived. Null: it sent nothing.",
       "title": "Sent"
      },
+     "taken_up_again": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LaterPass"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The next pass of this unit that took up the same inputs, where known."
+     },
      "tools": {
       "description": "The names of the tools it used, each once.",
       "items": {
@@ -8777,6 +8868,21 @@
       },
       "title": "Uses",
       "type": "array"
+     },
+     "woken_by": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What she took up. Null where the inputs were not recorded.",
+      "title": "Woken By"
      }
     },
     "required": [
@@ -8789,6 +8895,11 @@
      "kind",
      "rule",
      "outcome",
+     "reason",
+     "woken_by",
+     "looked_at",
+     "kept",
+     "taken_up_again",
      "models",
      "tools",
      "sent",
@@ -8797,7 +8908,6 @@
      "uses",
      "sendings",
      "acts",
-     "kept",
      "costs",
      "calls_without_tokens",
      "calls_without_price"
@@ -8818,6 +8928,9 @@
       "title": "Id",
       "type": "string"
      },
+     "kept": {
+      "$ref": "#/components/schemas/PassKept"
+     },
      "kind": {
       "anyOf": [
        {
@@ -8834,6 +8947,14 @@
       ],
       "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
       "title": "Kind"
+     },
+     "looked_at": {
+      "description": "Each kind of lookup and how many times.",
+      "items": {
+       "$ref": "#/components/schemas/LookCount"
+      },
+      "title": "Looked At",
+      "type": "array"
      },
      "models": {
       "items": {
@@ -8872,6 +8993,27 @@
       "title": "Outcome",
       "type": "string"
      },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "restarted",
+         "provider_timeout",
+         "provider_error",
+         "rate_limited",
+         "refused",
+         "error",
+         "not_delivered"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, otherwise null.",
+      "title": "Reason"
+     },
      "rule": {
       "anyOf": [
        {
@@ -8907,6 +9049,17 @@
       "description": "Whether what it sent arrived. Null: it sent nothing.",
       "title": "Sent"
      },
+     "taken_up_again": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LaterPass"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The next pass of this unit that took up the same inputs, where known."
+     },
      "tools": {
       "description": "The names of the tools it used, each once.",
       "items": {
@@ -8934,6 +9087,21 @@
      "unit_name": {
       "title": "Unit Name",
       "type": "string"
+     },
+     "woken_by": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What she took up. Null where the inputs were not recorded.",
+      "title": "Woken By"
      }
     },
     "required": [
@@ -8946,6 +9114,11 @@
      "kind",
      "rule",
      "outcome",
+     "reason",
+     "woken_by",
+     "looked_at",
+     "kept",
+     "taken_up_again",
      "models",
      "tools",
      "sent",
@@ -9080,6 +9253,94 @@
       "title": "At",
       "type": "string"
      },
+     "does": {
+      "anyOf": [
+       {
+        "enum": [
+         "looks",
+         "changes"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Does"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "enum": [
+         "timeout",
+         "refused",
+         "not_found",
+         "error"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "chat",
+         "memory",
+         "people",
+         "places",
+         "web",
+         "social",
+         "media",
+         "music",
+         "documents",
+         "computer",
+         "jobs",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "result_size": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ResultSize"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Bytes of result text where measured."
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seconds"
+     },
+     "state": {
+      "enum": [
+       "done",
+       "failed",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     },
      "tool": {
       "description": "Its name.",
       "title": "Tool",
@@ -9088,7 +9349,13 @@
     },
     "required": [
      "at",
-     "tool"
+     "tool",
+     "kind",
+     "does",
+     "state",
+     "seconds",
+     "result_size",
+     "error"
     ],
     "title": "PassToolItem",
     "type": "object"
@@ -10905,6 +11172,28 @@
      }
     },
     "title": "ResourceSettings",
+    "type": "object"
+   },
+   "ResultSize": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "unit": {
+      "enum": [
+       "things",
+       "bytes"
+      ],
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "unit",
+     "amount"
+    ],
+    "title": "ResultSize",
     "type": "object"
    },
    "RideGuessed": {
@@ -14338,6 +14627,39 @@
      "member_list"
     ],
     "title": "WaitingItem",
+    "type": "object"
+   },
+   "WakeCount": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "message",
+       "message_changed",
+       "file",
+       "post",
+       "whereabouts",
+       "activity",
+       "room_changed",
+       "own_act",
+       "due",
+       "job",
+       "watched",
+       "memory",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "WakeCount",
     "type": "object"
    },
    "access_changes.list": {

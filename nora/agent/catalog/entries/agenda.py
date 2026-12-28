@@ -30,3 +30,12 @@ TOOLS = {
         level=2,
     ),
 }
+
+WAKE_VERB_NAMES = {
+    "graph_propose": NativeTool(
+        4, tool_class="graph", internal_group="memory",
+        side_effect_state="confirmed", idempotency="non_idempotent",
+        retry="never", output_contract="three_state", level=3,
+    ),
+    "graph_commit": TOOLS["graph_commit"],
+}

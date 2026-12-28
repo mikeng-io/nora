@@ -18,10 +18,12 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import call_request_tools
 from nora.app.proactive_poller import ClaimStore
+from nora.app.usage import took_up
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.audience import PROACTIVE
 from nora.domain.blocks import ContextBlock
 from nora.domain.documents import DocumentAuthority
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import PlatformIdentity
 from nora.domain.lineage import LiveRoom, room_key
 from nora.domain.managed import room_scope_id
@@ -386,7 +388,10 @@ class ProactiveFire:
                 self._still_shown, target, destination_room, destination_room.asked, scope, live,
             ),
         )
-        with act_pass(authority, self._acts):
+        due = claim.due
+        item = GraphStimulus(due.unit, "intention_due", due.intention, due.eligible_at,
+                             due.source, occurrence=due.occurrence)
+        with act_pass(authority, self._acts), took_up(claim.pass_id, (item,)):
             try:
                 handle = deliver.build(
                     store=room.records, adapter=adapter, target=target, doctrine=doctrine,

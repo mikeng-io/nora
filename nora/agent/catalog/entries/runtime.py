@@ -6,6 +6,7 @@ TOOLS = {
     "clock_read": NativeTool(
         8,
         tool_class="look",
+        internal_group="other",
         room_disclosed=True,
         same_from_any_room=True,
         as_of=True,
@@ -37,6 +38,7 @@ TOOLS = {
     "tool_load": NativeTool(
         6,
         tool_class="runtime",
+        internal_group="other",
         terminal=False,
         time_shiftable=None,
         read_only=True,
@@ -50,6 +52,7 @@ TOOLS = {
     "skills": NativeTool(
         4,
         tool_class="runtime",
+        internal_group="other",
         terminal=False,
         time_shiftable=None,
         per_pass=True,

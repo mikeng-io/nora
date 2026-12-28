@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import time
 from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -101,7 +102,7 @@ class ActPass:
     answered: str | None = None
     commit_refused: bool = False
     vetoed: bool = False
-    running_tools: dict[str, tuple[dict[str, Any], bool]] = field(default_factory=dict)
+    running_tools: dict[str, tuple[dict[str, Any], bool, float]] = field(default_factory=dict)
     started_by: str | None = None
     started_stored: bool = False
     saw_do_not_share: bool = False
@@ -425,7 +426,7 @@ def record_commit_status(status: str) -> None:
 def begin_pass_tool(tool_use: dict[str, Any], *, native: bool = False) -> None:
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
-        active.running_tools[tool_use["toolUseId"]] = (tool_use, native)
+        active.running_tools[tool_use["toolUseId"]] = (tool_use, native, time.monotonic())
 
 
 def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
@@ -443,13 +444,14 @@ async def record_pass_tool(
     if active is None or active.envelope is None:
         return
     active.vetoed = status == "cancelled"
-    _, native = active.running_tools.pop(tool_use.get("toolUseId", ""), (None, False))
+    _, native, started = active.running_tools.pop(
+        tool_use.get("toolUseId", ""), (None, False, None))
     ordinal = active.ordinals["tool_call"]
     active.ordinals["tool_call"] += 1
     try:
         await active.envelope.record_tool(
             active.authority, ordinal, _without_handoff_note(tool_use), status, result,
-            native=native,
+            native=native, seconds=None if started is None else time.monotonic() - started,
         )
     except Exception:
         active.lost_tool_records += 1
@@ -459,7 +461,7 @@ async def record_pass_tool(
 async def record_interrupted_pass_tools() -> None:
     active = _active_pass.get()
     if active is not None:
-        for tool_use, _ in tuple(active.running_tools.values()):
+        for tool_use, _, _ in tuple(active.running_tools.values()):
             await record_pass_tool(tool_use, "cancelled", None)
 
 

@@ -11,12 +11,11 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import split_room
 from nora.infra.sql.cognitive_graph_schema import (
-    CLAIM,
-    INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
@@ -63,13 +62,24 @@ class ActDone:
     did: Deed | None = None
 
 
+ToolError = Literal["timeout", "refused", "not_found", "error"]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolUse:
+    at: datetime
+    tool: str
+    state: Verdict
+    seconds: float | None
+    size: int | None
+    error: ToolError | None
+
+
 @dataclass(frozen=True, slots=True)
 class PassSteps:
     calls: tuple[CallMade, ...]
-    uses: tuple[tuple[datetime, str], ...]
+    uses: tuple[ToolUse, ...]
     acts: tuple[ActDone, ...]
-    claims: int
-    intentions: int
 
 
 def verdict_of() -> sa.ColumnElement[str]:
@@ -92,7 +102,14 @@ async def pass_steps(conn: AsyncConnection, unit: str, id_: str) -> PassSteps:
         _C.at, _C.job, _C.model, _C.served_model, _C.duration_ms, _C.outcome, _C.input_tokens,
         _C.cached_tokens, _C.output_tokens,
     ).where(_C.pass_id == id_, _C.unit_key == unit).order_by(_C.at, _C.id))).all()
-    uses = (await conn.execute(sa.select(_OUT.asserted_at, tool_of().label("tool")).where(
+    # Old or interrupted receipts may not parse. Only the fixed fields can cross this read.
+    raw = _OUT.content[0].astext
+    receipt = sa.case((sa.func.pg_input_is_valid(raw, "jsonb"), sa.cast(raw, pg.JSONB)))
+    uses = (await conn.execute(sa.select(
+        _OUT.asserted_at, tool_of().label("tool"), receipt["status"].astext.label("status"),
+        sa.func.jsonb_extract_path(receipt, "seconds").label("seconds"),
+        sa.func.jsonb_extract_path(receipt, "bytes").label("size"),
+    ).where(
         _OUT.unit == unit, _OUT["pass"] == id_, _OUT.output_kind == "tool_call",
         _OUT.state == "live", graph_visible(NORA_PASS_OUTPUT),
     ).order_by(_OUT.asserted_at, _OUT.id))).all()
@@ -101,17 +118,33 @@ async def pass_steps(conn: AsyncConnection, unit: str, id_: str) -> PassSteps:
         sa.case((_ACT.destination == _ACT.origin_room, _ACT.destination)).label("here"),
     ).where(_ACT.unit == unit, _ACT["pass"] == id_, _ACT.state == "live",
             graph_visible(NORA_ACT)).order_by(_ACT.asserted_at, _ACT.id))).all()
-    kept = (await conn.execute(sa.select(
-        _kept(CLAIM, unit, id_).label("claims"), _kept(INTENTION, unit, id_).label("intentions"),
-    ))).one()
     return PassSteps(
         tuple(CallMade(*row) for row in calls),
-        tuple((row.asserted_at, row.tool) for row in uses if row.tool is not None),
-        tuple(_done(row) for row in acts if row.act_kind == "delivery" or row.executor in DID),
-        kept.claims, kept.intentions)
+        tuple(_use(row) for row in uses if row.tool is not None),
+        tuple(_done(row) for row in acts if row.act_kind == "delivery" or row.executor in DID))
 
 
-def _kept(table: sa.Table, unit: str, id_: str) -> sa.ScalarSelect[int]:
+def _use(row: Any) -> ToolUse:
+    error: ToolError | None = None
+    state: Verdict = "failed"
+    if row.status in ("ok", "success", "done"):
+        state = "done"
+    elif row.status in ("nothing_found", "not_found"):
+        state, error = "done", "not_found"
+    elif row.status in ("refused", "denied", "veto"):
+        error = "refused"
+    elif row.status == "timeout":
+        error = "timeout"
+    elif row.status in ("failed", "unavailable", "error"):
+        error = "error"
+    else:
+        state = "uncertain"
+    return ToolUse(row.asserted_at, row.tool, state,
+                   row.seconds if type(row.seconds) in (int, float) else None,
+                   row.size if type(row.size) is int else None, error)
+
+
+def kept(table: sa.Table, unit: Any, id_: Any) -> sa.ScalarSelect[int]:
     """How many it wrote. One that was forgotten since is not counted."""
     return sa.select(sa.func.count()).select_from(table).where(
         table.c.unit == unit, table.c["pass"] == id_, table.c.state != "tombstoned",

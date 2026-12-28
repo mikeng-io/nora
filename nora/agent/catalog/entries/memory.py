@@ -50,6 +50,7 @@ TOOLS = {
     "checkpoint_update": NativeTool(
         2,
         tool_class="runtime",
+        internal_group="other",
         read_only=False,
         side_effect_state="confirmed",
         idempotency="idempotent",
@@ -60,6 +61,7 @@ TOOLS = {
     "version_list": NativeTool(
         2,
         tool_class="look",
+        internal_group="other",
         same_from_any_room=True,
         source_tier="confirmed",
         read_only=True,
@@ -72,6 +74,7 @@ TOOLS = {
     "version_read": NativeTool(
         4,
         tool_class="look",
+        internal_group="other",
         same_from_any_room=True,
         source_tier="confirmed",
         read_only=True,

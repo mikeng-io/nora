@@ -17,6 +17,7 @@ from nora.memory.app.act_scope import mark_social_act as mark_social_act
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
 from nora.memory.app.act_scope import pass_social_act as pass_social_act
+from nora.memory.app.act_scope import pass_started_by as pass_started_by
 from nora.memory.app.act_scope import portal_corpus as portal_corpus
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression

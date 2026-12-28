@@ -8,8 +8,7 @@ from typing import Annotated, Any
 
 from pydantic import PlainSerializer, WrapValidator
 
-from nora.agent.catalog.entries.agenda import TOOLS as AGENDA_TOOLS
-from nora.agent.catalog.model import NativeTool
+from nora.agent.catalog.entries.agenda import WAKE_VERB_NAMES as WAKE_VERB_NAMES
 from nora.agent.ports import adapt
 from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
@@ -52,13 +51,6 @@ from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.obs.metrics import Metrics
 
-WAKE_VERB_NAMES = {
-    "graph_propose": NativeTool(
-        4, tool_class="graph", side_effect_state="confirmed", idempotency="non_idempotent",
-        retry="never", output_contract="three_state", level=3,
-    ),
-    "graph_commit": AGENDA_TOOLS["graph_commit"],
-}
 WAKE_READ_TOOLS = frozenset({"graph_search", "graph_read"})
 REVIEW_TOOLS = WAKE_READ_TOOLS | {"graph_propose"}
 WAKE_TOOLS = REVIEW_TOOLS | {"graph_commit"}

@@ -10,6 +10,8 @@ import sys
 from collections.abc import Awaitable, Sequence
 from typing import Protocol
 
+from nora.domain.usage import observe_stop
+
 log = logging.getLogger("nora.__main__")
 
 #: The signals that stop the process gracefully. `docker stop` (and so a compose
@@ -30,11 +32,12 @@ async def until_stopped(
     process 1 of a container nothing else ends it. Restore default handlers so a second signal can
     force exit."""
     loop = asyncio.get_running_loop()
-    serving = asyncio.ensure_future(running)
-    stopping: list[signal.Signals] = []
+    stop = asyncio.Event()
+    with observe_stop(stop):
+        serving = asyncio.ensure_future(running)
 
     def _stop(received: signal.Signals) -> None:
-        stopping.append(received)
+        stop.set()
         log.warning("received %s: stopping (a second signal ends the process at once)",
                     received.name)
         for sig in signals:
@@ -46,12 +49,12 @@ async def until_stopped(
     try:
         await serving
     except asyncio.CancelledError:
-        if not stopping:
+        if not stop.is_set():
             raise
     finally:
         for sig in signals:
             loop.remove_signal_handler(sig)
-    return bool(stopping)
+    return stop.is_set()
 
 
 async def run_until_stopped(

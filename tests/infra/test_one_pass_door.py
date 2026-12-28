@@ -22,6 +22,7 @@ from tests.infra.test_prices_door import CHANGES
 from tests.infra.test_prices_door import door as priced_door  # noqa: F401 — a fixture
 from tests.infra.test_retrieval_scope import UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_situation_staleness import intention
 from tests.infra.test_usage_door import CALL, PASSES, USAGE, costing, did, row
 from tests.infra.test_usage_door import clock as clock
 from tests.infra.test_usage_door import door as door
@@ -104,16 +105,19 @@ async def test_what_a_pass_wrote_down_is_a_number_and_what_was_forgotten_is_in_n
     await _stored_message(scenario, "generated-said", WORDS)
     for name in ("generated-one", "generated-two"):
         await scenario.inferred_claim(name, "generated-said")
+    await intention(scenario, "generated-plan", **{"pass": "pass"})
     reads = UsageReads(record, "UTC", str)
     one, other = await reads.one("pass"), await reads.one("other")
     assert one is not None and other is not None
-    assert (one.kept.claims, one.kept.intentions, other.kept.claims) == (2, 0, 0)
+    assert (one.kept.claims, one.kept.intentions, other.kept.claims) == (2, 1, 0)
     assert not [word for word in ("generated-", WORDS) if word in one.model_dump_json()]
     async with scenario.engine.begin() as conn:
         await conn.execute(sa.text(
             "UPDATE claim SET state = 'tombstoned', content = NULL WHERE id = 'generated-one'"))
     after = await reads.one("pass")
     assert after is not None and after.kept.claims == 1
+    listed, _ = await record.unit_passes(limit=10)
+    assert {p.id: (p.claims, p.intentions) for p in listed} == {"pass": (1, 1), "other": (0, 0)}
 
 
 async def test_no_such_pass_is_one_answer_whatever_the_reason(door):
@@ -183,3 +187,110 @@ async def test_one_change_is_told_as_the_list_has_it_and_only_to_who_may_see_the
     finally:
         async with door.engine.begin() as conn:
             await conn.execute(sa.text("ALTER TABLE away RENAME TO managed_operation"))
+
+
+async def test_a_failed_pass_tells_only_a_known_reason_and_ignores_recovered_calls(door):
+    await did(door, "lost", CALL.at, "lost")
+    await did(door, "maybe", CALL.at, "unsure")
+    await did(door, "old", CALL.at, "nothing", outcome="failed")
+    await did(door, "quiet", CALL.at, "silent")
+    acts = memory.wire.act_envelope(door.engine)
+    for name, failure in (("declined", "refused_commit"), ("other", WORDS)):
+        await did(door, name, CALL.at, "nothing")
+        await acts.record_failure(ActAuthority("family", pass_context=a_pass(name)), failure)
+    await door.record.add_calls([
+        row("family", "retry", occasion="review", outcome="failed", error_type="rate_limited"),
+        row("family", "retry", occasion="review", at=CALL.at + timedelta(seconds=5)),
+        row("family", "retry", job="helping", at=CALL.at + timedelta(seconds=6),
+            outcome="failed", error_type="provider_error"),
+        row("family", "cut", occasion="wake", outcome="failed", error_type="restarted"),
+        row("family", "cut", job="helping", at=CALL.at + timedelta(seconds=1)),
+        row("family", "unknown", outcome="failed", error_type=WORDS),
+        row("family", "waiting")])
+    items = await door.items(PASSES)
+    assert WORDS not in json.dumps(items)
+    assert {one["id"]: (one["outcome"], one["reason"]) for one in items} == {
+        "lost": ("failed", "not_delivered"), "maybe": ("done", None),
+        "old": ("failed", "error"), "quiet": ("silent", None),
+        "declined": ("failed", "refused"), "other": ("failed", "error"),
+        "retry": ("done", None), "cut": ("failed", "restarted"),
+        "unknown": ("failed", "error"), "waiting": ("unknown", None)}
+    assert (await door.get(f"{PASSES}/cut"))["payload"]["reason"] == "restarted"
+
+
+async def test_a_recovered_claim_proves_failure_but_no_restart(scenario):
+    from tests.infra.test_retrieval_scope import AT
+    from tests.infra.test_wake_claims import GROUP, POLICY, claim_store, stimulus
+
+    await stimulus(scenario, "generated")
+    store = claim_store(scenario)
+    claim = await store.claim(GROUP, AT, POLICY)
+    assert claim
+    record = SqlUsage(scenario.engine)
+    await record.add_calls([row(UNIT, claim.pass_id, "wake")])
+    reads = UsageReads(record, "UTC", str)
+    before = await reads.one(claim.pass_id)
+    assert (before.outcome, before.reason) == ("running", None)
+    await store.recover(AT + timedelta(hours=1), timedelta(minutes=1))
+    after = await reads.one(claim.pass_id)
+    assert (after.outcome, after.reason, after.taken_up_again) == ("failed", "error", None)
+
+
+async def test_each_lookup_counts_but_a_change_does_not_and_only_measurements_are_told(door):
+    await door.record.add_calls([row("family", "p1")])
+    authority = ActAuthority("family", pass_context=a_pass())
+    with memory.act_pass(authority, memory.wire.act_envelope(door.engine)):
+        for index, (name, state) in enumerate((
+            ("graph_read", "ok"), ("graph_search", "nothing_found"),
+            ("graph_propose", "refused"), ("web_fetch", "timeout"),
+            ("message_send", "unavailable"), ("outside", WORDS),
+        )):
+            use = {"name": name, "toolUseId": str(index), "input": {"words": WORDS}}
+            if index == 0:
+                memory.begin_pass_tool(use, native=True)
+            await memory.record_pass_tool(use, state, [{"text": WORDS + "é"}] if not index else [])
+    [listed] = await door.items(PASSES)
+    assert listed["looked_at"] == [{"kind": "memory", "count": 2}, {"kind": "web", "count": 1}]
+    detail = (await door.get(f"{PASSES}/p1"))["payload"]
+    assert WORDS not in json.dumps([listed, detail])
+    uses = detail["uses"]
+    assert [(u["kind"], u["does"], u["state"], u["error"]) for u in uses] == [
+        ("memory", "looks", "done", None), ("memory", "looks", "done", "not_found"),
+        ("memory", "changes", "failed", "refused"), ("web", "looks", "failed", "timeout"),
+        ("chat", "changes", "failed", "error"), (None, None, "uncertain", None)]
+    assert uses[0]["seconds"] >= 0
+    assert uses[0]["result_size"] == {"unit": "bytes", "amount": len(WORDS) + 2}
+    assert all(u["seconds"] is None and u["result_size"] is None for u in uses[1:])
+
+
+@pytest.mark.parametrize("outcome", [None, "failed"])
+async def test_a_whole_page_including_its_cursor_takes_one_query(door, outcome):
+    await door.record.add_calls([row("family", f"p{i}", outcome="failed") for i in range(51)])
+    statements = []
+
+    def saw_statement(*args):
+        statements.append(args[2])
+
+    sa.event.listen(door.engine.sync_engine, "before_cursor_execute", saw_statement)
+    try:
+        page, cursor = await door.record.unit_passes(limit=50, outcome=outcome)
+    finally:
+        sa.event.remove(door.engine.sync_engine, "before_cursor_execute", saw_statement)
+    assert len(page) == 50 and cursor == (page[-1].began, page[-1].id)
+    assert len(statements) == 1
+
+
+async def test_the_stop_mark_on_a_recovered_reminder_cannot_prove_a_restart(scenario):
+    from nora.memory.adapters.proactive_claims import SqlProactiveClaims
+    from tests.infra.test_proactive_claims import DUE, seed_due
+
+    await seed_due(scenario)
+    store = SqlProactiveClaims(scenario.engine)
+    [due] = await store.due_intentions(DUE)
+    claim = await store.claim(due, DUE)
+    assert claim
+    record = SqlUsage(scenario.engine)
+    await record.add_calls([row(UNIT, claim.pass_id, "proactive")])
+    await store.recover(DUE + timedelta(hours=1), timedelta(minutes=1))
+    after = await UsageReads(record, "UTC", str).one(claim.pass_id)
+    assert (after.outcome, after.reason) == ("failed", "error")

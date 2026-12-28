@@ -4,19 +4,23 @@ so a database that is slow or away costs the row and never the call."""
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
-from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Iterator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.app.runtime import BackgroundTasks
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.usage import ModelCall, keep_usage, usage_unit
 from nora.infra.list_prices import Price, list_prices
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.usage import CallRow, SqlUsage
-from nora.memory import active_act_authority
+from nora.infra.sql.usage import CallRow, SqlUsage, WakeKind
+from nora.memory import active_act_authority, pass_started_by
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import attached
 
@@ -48,6 +52,51 @@ def whose() -> tuple[str | None, str | None, str | None]:
     return context.unit, context.pass_id, context.occasion
 
 
+_INPUTS: ContextVar[tuple[str, str, tuple[WakeKind, ...]] | None] = ContextVar(
+    "usage_inputs", default=None)
+
+
+def _kind(item: GraphStimulus) -> WakeKind:
+    if item.kind in ("deadline", "review_time", "valid_to", "intention_due"):
+        return "due"
+    if item.kind in ("leftovers", "failed_act"):
+        return "own_act"
+    if item.kind == "job_outcome":
+        return "job"
+    if item.kind in ("watched_source_changed", "absence"):
+        return "watched"
+    if item.kind in ("dependency", "verdict", "aggregate_crossing"):
+        return "memory"
+    if item.kind == "presence_change":
+        return "whereabouts"
+    sources: dict[str, WakeKind] = {
+        "messages": "message", "message_edit": "message_changed",
+        "message_reaction": "message_changed", "message_delete": "message_changed",
+        "media_item": "file", "social_item": "post", "social_item_count": "post",
+        "social_item_state": "post", "presence_event": "whereabouts",
+        "activity_event": "activity", "platform_observation": "room_changed",
+        "nora_act_outcome": "own_act", "watch_result": "watched", "dispute": "memory",
+        "forget_request": "memory",
+    }
+    return sources.get(item.source, "other")
+
+
+@contextmanager
+def took_up(pass_id: str, items: Sequence[GraphStimulus]) -> Iterator[None]:
+    """Keep the actual agenda, before a retry takes over its claims. Only an exact set of
+    occurrences within the same unit can identify that retry."""
+    if not items:
+        yield
+        return
+    keys = sorted((s.unit, s.kind, s.graph_id, s.occurrence) for s in items)
+    key = hashlib.sha256(json.dumps(keys).encode()).hexdigest()
+    token = _INPUTS.set((pass_id, key, tuple(map(_kind, items))))
+    try:
+        yield
+    finally:
+        _INPUTS.reset(token)
+
+
 class UsageRecord:
     """Takes measurements and writes them, those that came meanwhile together."""
 
@@ -77,7 +126,12 @@ class UsageRecord:
             if len(self._rows) >= _WAITING:
                 self._metrics.inc("nora_errors_total", stage=_STAGE)
                 return
-            self._rows.append(CallRow(call, *whose()))
+            unit, pass_id, occasion = whose()
+            inputs = _INPUTS.get()
+            key, kinds = inputs[1:] if inputs and inputs[0] == pass_id else (None, None)
+            if occasion == "called" and (message := pass_started_by()):
+                key, kinds = hashlib.sha256(message.encode()).hexdigest(), ("message",)
+            self._rows.append(CallRow(call, unit, pass_id, occasion, key, kinds))
             if not self._writing:
                 writing = self._write()
                 try:

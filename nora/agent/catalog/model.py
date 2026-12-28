@@ -62,6 +62,8 @@ class NativeTool:
     # What people read of the tool (`system` `tools`); a tool without it is her own plumbing and is
     # told to nobody.
     for_people: ForPeople | None = field(default=None, kw_only=True)
+    # For plumbing without a SystemTool. A public tool always uses its SystemTool group.
+    internal_group: ToolGroup | None = field(default=None, kw_only=True)
     # Do not cache results whose disclosure depends on the room or person at call time.
     cacheable: bool = False
     # Background research may look but cannot act outside the turn.

@@ -11,6 +11,7 @@ from nora.agent.dreamer import AdaptorBudget, as_strands_tools
 from nora.agent.pass_tools import PassToolRecorder
 from nora.agent.surface import deferred_surface
 from nora.app.cognition_agent_runner import CognitionAgentRunner
+from nora.app.usage import took_up
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import room_key
@@ -204,25 +205,27 @@ class WakePassRunner:
                 blocks = (*assembled.blocks, render_tool_catalogue(catalogue))
                 deadline = asyncio.timeout(self._budget.timeout_seconds)
                 try:
-                    async with deadline:
-                        result = await self._agent.run(
-                            system_prompt=instruction.text,
-                            prompt=assemble(tuple(
-                                replace(block, order=_ORDER[block.name]) for block in blocks
-                            )),
-                            tools=surface, budget=self._budget,
-                            trace_attributes={
-                                "wake.unit": scope.unit, "wake.pass_id": context.pass_id,
-                                "wake.lane": wake_lane(scope.unit),
-                            },
-                        )
-                        if not busy and result.stop_reason == "end_turn":
-                            writes = active.wake_writes
-                            if writes is not None and await writes.confirmed():
-                                return WakeClosed(observed=assembled.observed, left_out=left_out,
-                                                  unreadable=unreadable,
-                                                  access_unread=assembled.access_unread)
-                            return WakeFailed("error")
+                    with took_up(context.pass_id, assembled.agenda_stimuli):
+                        async with deadline:
+                            result = await self._agent.run(
+                                system_prompt=instruction.text,
+                                prompt=assemble(tuple(
+                                    replace(block, order=_ORDER[block.name]) for block in blocks
+                                )),
+                                tools=surface, budget=self._budget,
+                                trace_attributes={
+                                    "wake.unit": scope.unit, "wake.pass_id": context.pass_id,
+                                    "wake.lane": wake_lane(scope.unit),
+                                },
+                            )
+                            if not busy and result.stop_reason == "end_turn":
+                                writes = active.wake_writes
+                                if writes is not None and await writes.confirmed():
+                                    return WakeClosed(
+                                        observed=assembled.observed, left_out=left_out,
+                                        unreadable=unreadable,
+                                        access_unread=assembled.access_unread)
+                                return WakeFailed("error")
                 except TimeoutError:
                     if busy:
                         return WakeFailed("room_busy")

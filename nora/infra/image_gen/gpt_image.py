@@ -171,7 +171,7 @@ class GptImageGenerator:
                 return sent
             status, body = sent
             if status != 200:
-                call.refused()
+                call.refused(status)
             else:
                 call.read(body, input="input_tokens", output=("output_tokens",))
         if status is None:

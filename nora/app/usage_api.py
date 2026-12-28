@@ -5,6 +5,7 @@ person or a room, and of private rooms only one sum for a whole month."""
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -20,6 +21,9 @@ from pydantic import (
     model_validator,
 )
 
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.entries.agenda import WAKE_VERB_NAMES
+from nora.agent.catalog.model import ToolGroup
 from nora.app.status_api import ByManagement, managed_read
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -32,7 +36,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.infra.sql.one_pass import Deed
+from nora.infra.sql.one_pass import Deed, ToolError, Verdict
 from nora.infra.sql.prices import plain
 from nora.infra.sql.usage import (
     KEPT,
@@ -42,9 +46,11 @@ from nora.infra.sql.usage import (
     PassKind,
     PassOccasion,
     PassPlace,
+    PassReason,
     SqlUsage,
     UsageBy,
     Used,
+    WakeKind,
 )
 from nora.web.v1 import CollectionRoute
 
@@ -138,6 +144,28 @@ class PassModelItem(BaseModel):
     output_tokens: int | None = Field(description="Null where a provider did not tell.")
 
 
+class PassKept(BaseModel):
+    """How much it wrote down that is still held, and nothing of what."""
+
+    claims: int = Field(description="What she took to be so.")
+    intentions: int = Field(description="What she means to do.")
+
+
+class WakeCount(BaseModel):
+    kind: WakeKind
+    count: int
+
+
+class LookCount(BaseModel):
+    kind: ToolGroup
+    count: int
+
+
+class LaterPass(BaseModel):
+    id: str
+    began_at: datetime
+
+
 class PassItem(BaseModel):
     """One pass of a unit that asked a model."""
 
@@ -155,6 +183,13 @@ class PassItem(BaseModel):
     outcome: PassEnd = Field(
         description="`failed` also where nothing it sent arrived. Where that is uncertain it is "
         "`done`, and `sent` says so.")
+    reason: PassReason | None = Field(description="Why it failed, otherwise null.")
+    woken_by: list[WakeCount] | None = Field(
+        description="What she took up. Null where the inputs were not recorded.")
+    looked_at: list[LookCount] = Field(description="Each kind of lookup and how many times.")
+    kept: PassKept
+    taken_up_again: LaterPass | None = Field(
+        description="The next pass of this unit that took up the same inputs, where known.")
     models: list[PassModelItem]
     tools: list[str] = Field(description="The names of the tools it used, each once.")
     sent: Arrival | None = Field(description="Whether what it sent arrived. Null: it sent nothing.")
@@ -176,11 +211,33 @@ class PassCallItem(BaseModel):
     output_tokens: int | None = Field(description="Null where the provider did not tell.")
 
 
+class ResultSize(BaseModel):
+    unit: Literal["things", "bytes"]
+    amount: int
+
+
+ToolEffect = Literal["looks", "changes"]
+
+
+def _tool(name: str) -> tuple[ToolGroup | None, ToolEffect | None]:
+    entry = NATIVE_TOOLS.get(name) or WAKE_VERB_NAMES.get(name)
+    if entry is None:
+        return None, None
+    group = entry.for_people.group if entry.for_people else entry.internal_group
+    return group, "looks" if entry.side_effect_state == "none" else "changes"
+
+
 class PassToolItem(BaseModel):
     """One use of a tool. What was asked of it and what it gave are not told."""
 
     at: datetime
     tool: str = Field(description="Its name.")
+    kind: ToolGroup | None
+    does: ToolEffect | None
+    state: Verdict
+    seconds: float | None
+    result_size: ResultSize | None = Field(description="Bytes of result text where measured.")
+    error: ToolError | None
 
 
 class PassSendingItem(BaseModel):
@@ -200,13 +257,6 @@ class PassActItem(BaseModel):
     state: Literal["done", "failed", "uncertain"]
 
 
-class PassKept(BaseModel):
-    """How much it wrote down that is still held, and nothing of what."""
-
-    claims: int = Field(description="What she took to be so.")
-    intentions: int = Field(description="What she means to do.")
-
-
 class PassDetail(PassItem):
     """All that the record may tell of one pass: each thing in the order of time."""
 
@@ -214,7 +264,6 @@ class PassDetail(PassItem):
     uses: list[PassToolItem]
     sendings: list[PassSendingItem]
     acts: list[PassActItem]
-    kept: PassKept
     costs: list[Cost] = Field(description="Empty where nothing is priced, which is not free.")
     calls_without_tokens: int = Field(
         description="With any, the cost is not whole.")
@@ -353,12 +402,15 @@ class UsageReads:
                 "seconds": call.duration_ms / 1000, "outcome": call.outcome,
                 "input_tokens": call.input_tokens, "cached_tokens": call.cached_tokens,
                 "output_tokens": call.output_tokens} for call in steps.calls],
-            "uses": [{"at": at, "tool": tool} for at, tool in steps.uses],
+            "uses": [{
+                "at": use.at, "tool": use.tool, "kind": kind, "does": does, "state": use.state,
+                "seconds": use.seconds, "error": use.error,
+                "result_size": None if use.size is None else {"unit": "bytes", "amount": use.size},
+            } for use in steps.uses for kind, does in (_tool(use.tool),)],
             "sendings": [{"at": act.at, "platform": act.platform, "verdict": sent[act.verdict]}
                          for act in steps.acts if act.did is None],
             "acts": [{"at": act.at, "act": act.did, "state": act.verdict}
                      for act in steps.acts if act.did is not None],
-            "kept": {"claims": steps.claims, "intentions": steps.intentions},
             "costs": _costs(used), "calls_without_tokens": used.without_tokens,
             "calls_without_price": used.without_price})
 
@@ -397,7 +449,17 @@ class UsageReads:
         return datetime(day.year, day.month, day.day, tzinfo=ZoneInfo(self.timezone))
 
     def _pass(self, one: PassFacts) -> PassItem:
+        looks = Counter(kind for tool in one.tools for kind, does in (_tool(tool),)
+                        if kind and does == "looks")
         return PassItem(
+            reason=one.reason,
+            woken_by=None if one.wake_kinds is None else [
+                WakeCount(kind=kind, count=count)
+                for kind, count in Counter(one.wake_kinds).items()],
+            looked_at=[LookCount(kind=kind, count=count) for kind, count in looks.items()],
+            kept=PassKept(claims=one.claims, intentions=one.intentions),
+            taken_up_again=None if one.taken_up_again is None else LaterPass(
+                began_at=one.taken_up_again[0], id=one.taken_up_again[1]),
             id=one.id, began_at=one.began,
             seconds=one.seconds, unit=one.unit, unit_name=self.unit_name(one.unit),
             occasion=one.occasion, kind=one.kind, rule=one.trigger_rule, outcome=one.outcome,

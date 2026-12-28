@@ -27,6 +27,13 @@ MODEL_CALL = sa.Table(
     # What woke her for that pass.
     sa.Column("occasion", sa.Text),
     sa.Column("trace_id", sa.Text),
+    sa.Column("error_type", sa.Text),
+    sa.Column("wake_key", sa.Text),
+    sa.Column("wake_kinds", sa.ARRAY(sa.Text)),
+    sa.CheckConstraint("pass_id IS NOT NULL OR (wake_key IS NULL AND wake_kinds IS NULL)",
+                       name="ck_model_call_inputs"),
+    sa.Index("model_call_wake", "unit_key", "wake_key", "at",
+             postgresql_where=sa.text("wake_key IS NOT NULL")),
     sa.CheckConstraint("input_tokens >= 0", name="ck_model_call_input"),
     sa.CheckConstraint("cached_tokens >= 0 AND cached_tokens <= input_tokens",
                        name="ck_model_call_cached"),

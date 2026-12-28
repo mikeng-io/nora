@@ -101,11 +101,13 @@ class ActEnvelope:
     async def record_tool(
         self, authority: ActAuthority, ordinal: int,
         tool_use: dict[str, Any], status: str, result: object, *, native: bool = False,
+        seconds: float | None = None,
     ) -> None:
         """`native`: the tool is Nora's own, so its name may be said in a deed."""
         name = tool_use.get("name", "")
         arguments = tool_use.get("input", {})
         texts = authored_text(without_reasoning(result))
+        measurements = {}
         if name.startswith("document_"):
             arguments = _document_reference(arguments)
             receipts = []
@@ -126,11 +128,15 @@ class ActEnvelope:
             receipts = [json.dumps(STORY_RECEIPT)]
         else:
             receipts = [self._tool_text(text) for text in texts]
+            # A redacted receipt deliberately tells nothing else of its result.
+            measurements = {"seconds": seconds,
+                            "bytes": sum(len(t.encode()) for t in texts) if texts else None}
         content = {
             "tool": name,
             "native": native,
             "arguments": without_reasoning(arguments),
             "status": status,
+            **measurements,
             "result": receipts,
         }
         await self._store.append_pass(

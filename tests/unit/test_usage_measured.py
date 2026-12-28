@@ -66,6 +66,7 @@ async def test_a_refused_call_is_a_failed_one_with_no_tokens(took):
         200, {"base_resp": {"status_code": 1004}})).speak(text="hello")
     assert [_numbers(call) for call in took] == [
         ("speaking", "voice", "failed", None, None), ("speaking", "cn", "failed", None, None)]
+    assert [call.error_type for call in took] == ["rate_limited", "refused"]
 
 
 @pytest.mark.parametrize(("status", "outcome"), [(0, "ok"), (1026, "failed")])
@@ -98,3 +99,77 @@ async def test_a_picture_that_was_never_asked_for_is_no_call(took, sent, told):
     await Lane(model="gpt", standard_quality="medium", high_quality="high", timeout_seconds=1,
                max_reference_images=None).generate(prompt="a cat")
     assert [_numbers(call) for call in took] == told
+
+
+def test_calls_keep_only_the_error_class_even_through_a_provider_wrapper(took):
+    from nora.domain.usage import Measured
+
+    for code in (429, 503, 504):
+        failure = RuntimeError("generated private text")
+        failure.__cause__ = httpx.HTTPStatusError(
+            "generated", request=httpx.Request("POST", "https://example.org"),
+            response=httpx.Response(code))
+        call = Measured("remembering", "m")
+        call.end(failure)
+        call.end()
+    Measured("talking", "m").end(TimeoutError())
+    Measured("talking", "m").end()
+    assert [call.error_type for call in took] == [
+        "rate_limited", "provider_error", "provider_timeout", "provider_timeout", None]
+    assert "generated" not in repr(took)
+
+
+def test_every_native_tool_declares_its_group_and_effect():
+    from typing import get_args
+
+    from nora.agent.catalog.entries import NATIVE_TOOLS
+    from nora.agent.catalog.entries.agenda import WAKE_VERB_NAMES
+    from nora.agent.catalog.model import SIDE_EFFECT_STATES, ToolGroup
+    from nora.app.usage_api import _tool
+
+    for name, tool in (NATIVE_TOOLS | WAKE_VERB_NAMES).items():
+        kind, does = _tool(name)
+        assert kind in get_args(ToolGroup), name
+        assert tool.side_effect_state in SIDE_EFFECT_STATES, name
+        assert does == ("looks" if tool.side_effect_state == "none" else "changes"), name
+        if tool.for_people:
+            assert kind == tool.for_people.group, name
+
+
+async def test_speech_reports_the_http_failure_even_when_it_returns_no_clip(took):
+    await MiniMaxTtsSpeaker(api_key="k", voice="v", transport=_answers(429, {})).speak(text="a")
+    [call] = took
+    assert call.error_type == "rate_limited"
+
+
+def test_the_agenda_tells_the_kind_of_change_without_its_source_or_words():
+    from datetime import UTC, datetime
+
+    from nora.app.usage import _kind
+    from nora.domain.graph_stimuli import GraphStimulus
+
+    for kind, source, expected in (
+        ("new_item", "messages", "message"), ("strong_cue", "message_edit", "message_changed"),
+        ("new_item", "media_item", "file"), ("new_item", "social_item", "post"),
+        ("presence_change", "presence_event", "whereabouts"),
+        ("new_item", "activity_event", "activity"),
+        ("new_item", "platform_observation", "room_changed"),
+        ("failed_act", "messages", "own_act"), ("deadline", "messages", "due"),
+        ("job_outcome", "jobs", "job"), ("watched_source_changed", "watch", "watched"),
+        ("dependency", "claim", "memory"), ("new_item", "generated", "other"),
+    ):
+        assert _kind(GraphStimulus("unit", kind, "id", datetime.now(UTC), source)) == expected
+
+
+def test_neither_a_local_error_nor_a_turn_deadline_is_blame_for_the_provider(took):
+    import asyncio
+
+    from nora.domain.turn_deadline import turn_deadline
+    from nora.domain.usage import Measured
+
+    Measured("talking", "m").end(ValueError())
+    Measured("talking", "m").end(httpx.ConnectError("generated"))
+    with turn_deadline(0):
+        Measured("talking", "m").end(asyncio.CancelledError())
+    assert [(c.outcome, c.error_type) for c in took] == [
+        ("failed", "error"), ("failed", "provider_error"), ("timeout", "error")]
