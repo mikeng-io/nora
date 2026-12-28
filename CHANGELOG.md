@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.67](https://github.com/mikeng-io/nora/compare/v8.0.66...v8.0.67) (2026-12-28)
+
+
+### Features
+
+* **memory:** the graph asks Clearance who may know what ([cff9653](https://github.com/mikeng-io/nora/commit/cff96532c53882e28894ce7af5a1e12e87375033))
+
+
+### Bug Fixes
+
+* **memory:** a person whose two identities were just joined keeps their whole web chat ([ba45924](https://github.com/mikeng-io/nora/commit/ba45924eaceac87cca9d3c42f0df97e0575aa3e9))
+* **memory:** a suspended person's chat stays private, and a former id opens one's own ([e748b56](https://github.com/mikeng-io/nora/commit/e748b5651833947919cc112028c9f2e544aad98c))
+* **memory:** people nobody registered close no location, and a room's address says if it is private ([7d3e4cf](https://github.com/mikeng-io/nora/commit/7d3e4cf44ba31ffa425f52f435c6e1e624ca644f))
+* **memory:** where somebody is counts as something they said in their groups ([3a0b921](https://github.com/mikeng-io/nora/commit/3a0b921105edfabcafedbee8c574a32c9a8c612a))
+* **memory:** who is in a room is never taken from who may look at it ([4c9ea5d](https://github.com/mikeng-io/nora/commit/4c9ea5d9d399ca11a6f08c4221ca60cb09fc2103))
+
 ## [8.0.66](https://github.com/mikeng-io/nora/compare/v8.0.65...v8.0.66) (2026-12-28)
 
 

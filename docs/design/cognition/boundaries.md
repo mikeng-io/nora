@@ -122,7 +122,7 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   screens — follow
   the repository's content-check operating mode, off by default
   ([ADR 0030](../../adr/0030-content-filters-are-disabled-by-default-and-reversible.md)).
-  When enabled they fail closed. Who may be told where somebody is, and what somebody unknown closes, is no
+  When enabled they fail closed. Who may be told where somebody is, and what a guest closes, is no
   content check but a [principle](../principles.md). It, scope, consent, availability and the
   three-state results never switch off.
 - Silence is a valid outcome of every delivering pass.

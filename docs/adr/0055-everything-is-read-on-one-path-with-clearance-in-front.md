@@ -6,9 +6,7 @@ owns: []
 
 # 0055 · Everything is read on one path, with Clearance in front
 
-- **Status:** accepted (operator, 2026-12-28); the same day Decision 5 was withdrawn for location and saved places,
-  by the condition that reopens it, and Decision 4 made general: where somebody is counts as said by them in their groups
-  ([principle 12](../design/principles.md))
+- **Status:** accepted (operator, 2026-12-28)
 - **Date:** 2026-12-28
 - **Reverses, in part:** [0030](0030-content-filters-are-disabled-by-default-and-reversible.md), for the
   location audience and unknown people alone. Its other content checks stay off by default.
