@@ -771,10 +771,10 @@ class IdentityAccess:
         asked = tuple(s for s in scopes if split_room_scope_id(s.id)[0] != PORTAL)
         listed_unnamed = await rooms_with_unnamed(self._bindings, self._topology, asked)
         views = iter(await self._views(asked, identities))
-        aliases = {}
-        for identity in identities:
-            for former in await self._bindings.former_persons(identity.person_id):
-                aliases[former] = identity.person_id
+        standings = await self._bindings.standings_of([i.person_id for i in identities])
+        aliases = {former: standing.identity_ids[0]
+                   for standing in standings.values() for former in standing.identity_ids[1:]}
+        rosters = await self._bindings.rosters_of(asked)
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
@@ -793,7 +793,7 @@ class IdentityAccess:
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             present[scope.id] = (members[scope.id] or frozenset()) & {
                 aliases.get(row.person_id, row.person_id)
-                for row in await self._bindings.members_of(scope)}
+                for row in rosters[scope]}
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,
