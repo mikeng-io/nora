@@ -46,6 +46,29 @@ people said:
 - **What names another point is a link.** Where somebody was, whom a promise was made to, which game was played: a
   field or a word in a sentence can be read, but nothing can be reached through it.
 
+## Everything is joined in the same way
+
+What people write is one source among many. A picture of a pizza joins the evening to the pizza as well as a sentence does, and what is in
+Nora's own mind hangs in the same graph:
+
+| comes from | becomes | is joined to | among friends | at work |
+|---|---|---|---|---|
+| **what is written or said**, in a chat or a call | a talk | who spoke, what it is about, the happening it belongs to | "who has the photo?" to the dinner | "where are the notes?" to the release |
+| **a picture, a video, a story, a post** | an item, with what is seen in it | what and whom it shows, where and when it was taken, who shared it, what it is part of | Ana's story to the pizza, the grill and the dinner | a photo of the whiteboard to the plan drawn on it |
+| **where people are** | a stay, an outing | who, the place, the happening | Ben and Ana to the grill | the team to the client's office |
+| **what people do**: play, listen, react, answer a poll | a session, an item | who, the game or the song, what it answers | Carl to the game, and to who played with him | Mia's yes to the date |
+| **what is made**: a document, a list, a page that was read | an item | who made it, what it is about, where it is used | the packing list to the trip | the draft to the release |
+| **what Nora did** | a [deed](observation.md#deeds) | what it was for, for whom, what came of it | her suggestion to the grill | her reminder to the draft |
+| **what somebody took on** | a [commitment](commitments.md) | who, for whom, what, which day, why | Ben to the table | Tom to the draft |
+| **what is still open** | a [situation](claims.md#situations) that asks for something | what it hangs on, who could answer it | who has the photo | who reviews |
+| **what Nora means to come back to** | an [intention](graph.md#intentions) with its moment | what was left open, and when to look again | asks about the photo on Sunday | looks on Friday whether the draft is there |
+| **what Nora makes of it**: a belief, a guess, a want, an expectation, a lesson | a [claim](claims.md) | what it rests on, what it is about, what speaks against it | perhaps the soup was why | perhaps nobody asked Tom |
+
+- **What is seen in a picture is joined to what it shows**, by the [reading](../media/comprehension.md) that looked at it, and is held as
+  what was seen and not as what somebody said.
+- **Seen once is seen once.** That a pizza is in Ana's picture does not say that Ana likes pizza. Three pizzas on three evenings may.
+- **No source is joined less than another because it has no words.** One that brings points and no links is not finished.
+
 ## The kinds of links
 
 The list is closed and reviewed, because code checks each one. What they join is open.
@@ -57,6 +80,7 @@ The list is closed and reviewed, because code checks each one. What they join is
 | **part of** | anything → what it belongs to | the talk to the evening, the question to the matter, the evening to the Friday dinners | code by form; Nora by meaning |
 | **came of** | anything → what it came from | it followed from that, and not only after it | Nora, as a guess with its reason |
 | **about** | anything → any point | what it concerns: a person, a thing, a happening, a matter | code from what a row names; Nora by meaning |
+| **shows** | a picture, a video, a story, a post → a thing, a place, a person, a happening | what can be seen in it; a person only as [recognition](../media/recognition.md) allows | the reading of the picture, as a guess with how sure it is |
 | **owed by, owed to** | a [commitment](commitments.md) → a person, a group | who took it on, and for whom | whoever writes the promise |
 | **serves** | an intention, a commitment → a want, or a larger intention | what it is for | Nora |
 | **rests on** | an intention → a belief | why it makes sense | Nora |

@@ -84,19 +84,24 @@ Happenings that share something are laid next to each other, part by part:
 | **when** | Friday | Friday | the same |
 | **after it** | who has the photo? | who has the photo? | the same |
 
-Four things can be seen only in this way:
+Five things can be seen only in this way:
 
 | she sees | it says | among friends | at work |
 |---|---|---|---|
 | **what is the same** | what to count on | Fridays, with Ben | Tom writes the draft |
 | **where ways meet** | what may come again | each time the photo is asked for afterwards | each time the notes are asked for |
 | **what differs** | a question: why? | why two places and not one? | why a call with one, and a document with the other? |
+| **what is shared without being together** | a bridge | Ana and Carl never met at a table, and both post a pizza when they are out with Ben | the client and the designer never spoke, and both ask for the same example |
 | **what is missing** | a question: why never? | Ana and Carl were never at one table | the client and the designer were never in one review |
 
 **Code lays them out; what it means is Nora's to find.** Why there were two dinners could be many things: Ana and Carl
 hardly know each other, the days did not suit both, Ana does not eat meat, Ben likes to see people one by one,
 or there is something between them. She holds the ones that fit as [guesses](claims.md#parts-of-a-profile), and looks
 for [what would tell them apart](story.md#what-the-graph-adds): were both ever asked for the same evening?
+
+**A bridge and a missing link belong together.** Ana and Carl are joined to Ben and to the pizza, and not to each other. The more they
+share, the more the missing link says, and what they share is where something could begin: a pizza with all of them. Nobody wrote that. It
+stands in two pictures, two evenings and a want of Nora's.
 
 ## Direct, indirect, related
 
