@@ -45,7 +45,7 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors, Retrieva
 from nora.memory.wire import admission, retrieval
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 
 UNIT = "retrieval-unit"

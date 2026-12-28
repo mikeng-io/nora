@@ -179,7 +179,11 @@ account. Agents sharing that account must leave approval to the operator.
    a message from a room neither maps, as the run would. If a window ends too
    soon, the refusal gives the first eligible poll. Without a saved database the
    planner reads the source database. The runner requires a saved database for
-   windows.
+   windows. Each window names in `recorded_deliveries` the messages Nora had sent in
+   it on a reminder of before the graph, so that the run hides them; `[]` says that
+   there are none, and a window without the line is refused. `keep_delivery` names one
+   that stays, because the case asks about it. Each must be a message Nora sent, in the
+   window and in its unit, or the trial stops before a model is asked.
 
    Set `NORA_EVAL_SOURCE_URL` and the required `NORA_EVAL_REVOCATION_AUTHORITY_URL`
    privately for plan, template builds, and run. The plan records the authority's

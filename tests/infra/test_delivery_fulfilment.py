@@ -11,7 +11,6 @@ from nora.domain.ports import ReactionResult
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, NORA_ACT, NORA_ACT_OUTCOME
 from nora.memory import wire
 from nora.memory.adapters.delivery_arbitration import DeliveryReadError, SqlDeliveryHistory
-from nora.memory.adapters.legacy_agenda import seed_scheduled_intention
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
@@ -98,14 +97,6 @@ async def test_words_are_owed_only_where_a_person_stands_behind_the_intention(
         await write_edge(scenario, "opened", cited, "cites")
     history = SqlDeliveryHistory(scenario.engine)
     assert [await history.owes_words(UNIT, key, NOW) for key in ("opened", "moved")] == [owed, owed]
-
-
-async def test_an_imported_reminder_owes_its_words(scenario):
-    async with scenario.engine.begin() as conn:
-        imported = await seed_scheduled_intention(
-            conn, unit=UNIT, room=f"signal:{ROOM}", requester=PERSON,
-            text="Generated reminder", created_at=NOW, due_at=NOW)
-    assert await SqlDeliveryHistory(scenario.engine).owes_words(UNIT, imported, NOW)
 
 
 async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenario):

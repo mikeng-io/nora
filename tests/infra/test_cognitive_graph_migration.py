@@ -8,8 +8,8 @@ from sqlalchemy.engine import make_url
 from nora.infra.sql.migrations_runner import (
     alembic_config,
     prepare_graph_query_schema,
-    run_migrations,
 )
+from tests.infra.old_tables import up_to_the_drop
 
 _REGISTRY = "0164_resource_registry"
 
@@ -39,7 +39,7 @@ def test_registry_upgrade_keeps_history_and_revokes_hidden_inputs(empty_pg_url, 
 
     if prepare:
         prepare_graph_query_schema(empty_pg_url, reader_indexes=True)
-    run_migrations(empty_pg_url)
+    up_to_the_drop(empty_pg_url)
     with psycopg.connect(dsn) as conn:
         assert conn.execute("SELECT id FROM legacy_entity").fetchall() == [("former",)]
         assert conn.execute("""

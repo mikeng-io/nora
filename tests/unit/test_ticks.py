@@ -47,38 +47,3 @@ def test_the_drivers_wait_to_a_cadence_boundary_not_a_fixed_interval():
     assert seconds_to_boundary(60, at=1_800_000_000.25) == pytest.approx(59.75)
 
 
-async def test_the_fake_reminder_store_spells_the_same_tick_the_column_computes():
-    """Reminder `due()` parity: a row due mid-tick is NOT due at its own
-    instant, IS due at the next boundary; a boundary row is due in its tick."""
-    import uuid
-
-    from nora.domain.reminders import Reminder, ReminderState
-    from nora.testing.reminders import FakeReminderStore
-
-    t0 = datetime(2026, 8, 8, 12, 0, 0, tzinfo=UTC)
-    store = FakeReminderStore()
-    mid = Reminder(
-        id=uuid.uuid4(), requester_person_id="p", platform="signal",
-        conversation_id="c", conversation_type="group", text="mid",
-        created_at=t0, due_at=t0 + timedelta(minutes=40, seconds=30),
-        state=ReminderState.PENDING, fired_at=None, outcome=None,
-    )
-    edge = Reminder(
-        id=uuid.uuid4(), requester_person_id="p", platform="signal",
-        conversation_id="c", conversation_type="group", text="edge",
-        created_at=t0, due_at=t0 + timedelta(minutes=41),
-        state=ReminderState.PENDING, fired_at=None, outcome=None,
-    )
-    await store.create(mid)
-    await store.create(edge)
-    # At the mid row's own instant it is NOT due (upward rounding).
-    assert [r.text for r in await store.due(now=mid.due_at, limit=10)] == []
-    # At the next boundary both are: mid's tick is the 12:41 tick, edge's is too.
-    boundary = t0 + timedelta(minutes=41)
-    assert [r.text for r in await store.due(now=boundary, limit=10)] == ["mid", "edge"]
-    # Just before the boundary, neither.
-    assert await store.due(now=boundary - timedelta(milliseconds=1), limit=10) == []
-    # Long overdue: still exactly the pending set.
-    late = await store.due(now=t0 + timedelta(days=1), limit=10)
-    assert {r.id for r in late} == {mid.id, edge.id}
-    await store.aclose()

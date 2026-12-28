@@ -9,6 +9,7 @@ import tomllib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 import sqlalchemy as sa
 import tomli_w
 from aiohttp import web
@@ -54,6 +55,7 @@ async def _model(env, aiohttp_server, answer) -> list[dict]:
     return asked
 
 
+@pytest.mark.before_the_drop
 async def test_the_reviser_is_run_by_hand_on_a_database_from_before_it(
     env, clean_pg_url, scenario, aiohttp_server,
 ):

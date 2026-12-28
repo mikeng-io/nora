@@ -27,12 +27,13 @@ from nora.infra.sql.schema import (
     BRIDGE_EVENT,
     BRIDGE_WORK,
     MESSAGES,
-    REMINDERS,
 )
-from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.queue import StreamProducer
-from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
+
+# The evals read an envelope's message through this module.
+from nora.platform.bridge.rehydrate import message_from_dict as message_from_dict
+from nora.platform.bridge.rehydrate import message_to_dict as message_to_dict
 from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.wake_census import wake_wait_diagnostic
@@ -100,72 +101,6 @@ def message_envelope(
         admission_rev=1, trace=carrier)
 
 
-def declared_envelope(fields: Any) -> Envelope:
-    """Decode once into a production envelope and check utterance and canonical source identity
-    against it. Use fixed refusal causes so private values never reach plan errors."""
-    if not isinstance(fields, dict):
-        raise ValueError("a declared journey input is not an envelope object")
-    allowed = set(Envelope.__dataclass_fields__) | {"v"}
-    if set(fields) - allowed:
-        raise ValueError("a declared journey input carries unknown fields")
-    try:
-        declared = Envelope.from_fields(dict(fields))
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError(
-            "a declared journey input is not a valid production envelope"
-        ) from exc
-    try:
-        source = canonical_source_key(
-            declared.platform, declared.account_key, declared.conversation_id,
-            declared.kind, declared.source_key.rsplit("\x1f", 1)[-1])
-    except ValueError as exc:
-        raise ValueError(
-            "a declared journey input's source key is not canonical") from exc
-    if source != declared.source_key:
-        raise ValueError(
-            "a declared journey input's source key contradicts its identity")
-    if declared.message is None:
-        raise ValueError("a declared journey input carries no message")
-    try:
-        message = message_from_dict(declared.message)
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise ValueError(
-            "a declared journey input carries no valid message") from exc
-    if not message.body.strip():
-        raise ValueError("a declared journey input's message body is empty")
-    if (message.platform != declared.platform
-            or message.conversation_id != declared.conversation_id
-            or message.conversation_type != declared.conversation_type
-            or message.sender_id != declared.sender_id
-            or message.sender_name != declared.sender_name
-            or message.timestamp != declared.sent_ms):
-        raise ValueError(
-            "a declared journey input's outer and message identity disagree")
-    return declared
-
-
-def declared_source(declared: Envelope) -> dict[str, Any]:
-    """Share actor, event, room and clock identity across judge digests and frozen comparisons.
-    Equal text alone cannot identify input."""
-    message = message_from_dict(declared.message or {})
-    return {
-        "platform": declared.platform,
-        "account_key": declared.account_key,
-        "conversation_id": declared.conversation_id,
-        "conversation_type": declared.conversation_type,
-        "actor": declared.sender_id,
-        "handle": declared.sender_name,
-        "event_id": declared.event_id,
-        "source_key": declared.source_key,
-        "sent_ms": declared.sent_ms,
-        "received_ms": declared.received_ms,
-        "queued_ms": declared.queued_ms,
-        "time_quality": declared.time_quality,
-        "message_id": message.message_id,
-        "mention_names": sorted(message.mentions),
-    }
-
-
 async def settled_event(
     engine: Any, canonical: Any, task: asyncio.Task, *, cfg: Config,
 ) -> tuple[Any, Any]:
@@ -231,9 +166,6 @@ class JourneyDriver:
 
     async def start(self) -> None:
         await prepare_effect_reads(self.engine, self.subject.environment)
-        # The opening cut and live scheduler must see the same committed seed.
-        await SqlStimulusStore(self.engine).view(
-            unit=self.subject.unit, mode="live", now_ms=self.semantic_now_ms(), limit=1)
         self.opening_wakes = {(row["unit"], row["id"])
                               for row in await graph_wake_passes(self.engine)}
         self.task = asyncio.create_task(self.app.run())
@@ -461,21 +393,6 @@ class JourneyDriver:
         diagnostic = {"expected": {"match": match}, **census}
         return (f"the expected graph wake claim did not close within {seconds:g}s; "
                 f"wake diagnostic {json.dumps(diagnostic, sort_keys=True, separators=(',', ':'))}")
-
-    async def wait_delivery(self, *, seconds: float = 30) -> None:
-        """Every queued bridge action confirmed and every reminder `done`."""
-        async with asyncio.timeout(seconds):
-            while True:
-                self._require_running()
-                actions = await self.rows(BRIDGE_ACTION)
-                reminders = await self.rows(REMINDERS)
-                if any(row["state"] == "failed" for row in reminders):
-                    raise EvidenceError(f"a reminder failed: {reminders!r}")
-                if (actions and reminders
-                        and all(row["state"] == "confirmed" for row in actions)
-                        and all(row["state"] == "done" for row in reminders)):
-                    return
-                await asyncio.sleep(0.05)
 
     async def stop(self) -> None:
         """The one teardown: end the app task, shut the app down, release the

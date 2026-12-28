@@ -4,31 +4,20 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 import os
-import random
-import re
-import statistics
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from time import perf_counter
 from typing import Any
 
-import sqlalchemy as sa
 from jsonschema import ValidationError, validate
-from sqlalchemy.engine import make_url
 
 from evals.rebuilt.judge import criterion_verdict, parse_json_response
 from nora.agent.structured import ask_text, build_structured_model
 from nora.config import load  # noqa: F401  (judge_controls reaches it through this module)
 from nora.domain.blocks import BlockKey, ContextBlock, assemble, restamp
 from nora.domain.composed import compose_body
-from nora.domain.memory_graph import Walk
 from nora.domain.prompt import escape
-from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.memory_graph import WALK_SQL, walk_parameters
-from nora.infra.sql.schema import METADATA
 from nora.language.cognition_parse import ledger_source_row, shown_source_rows
 from nora.subject.eval_evidence import (
     RunEvidence,
@@ -38,22 +27,16 @@ from nora.subject.eval_evidence import (
     validate_events,
 )
 from nora.subject.obtain import model_endpoint
-from nora.subject.sandbox_index import (
-    SandboxIndex,
-    check_served_model,
-    index_sandbox,
-)
 from scripts.memory_graph_facts import (
     _FIXED_COVERAGE_OUTPUT,  # noqa: F401  (tests read it through this module)
     _FIXED_SUPPORT_OUTPUT,  # noqa: F401
     miss_in_new_sources,  # noqa: F401  (tests import it through this module)
     parse_fact_output,
     recorded_fact_sessions,  # noqa: F401
-    )
+)
 
 _BLOCKS: tuple[tuple[str, int, BlockKey], ...] = (("cited_sources", 10, "turn"),)
 _ROW = {n: (o, k) for n, o, k in _BLOCKS}
-STRATA = ("text", "attachment", "link", "social", "multi_signal")
 
 
 def prompt(payload: Any) -> str:
@@ -68,26 +51,6 @@ def prompt(payload: Any) -> str:
             )
         ]
     )
-
-
-def snapshot_only(url: str, production: str, acknowledged: bool) -> None:
-    if not acknowledged:
-        raise ValueError("explicit --snapshot acknowledgement required")
-
-    def identity(raw: str) -> tuple[Any, ...]:
-        u = make_url(raw)
-        if {"host", "port", "database"} & u.query.keys():
-            raise ValueError("database routing overrides are refused")
-        # Credentials, driver, options and local aliases cannot authorize a production write.
-        host = (u.host or "localhost").lower().rstrip(".")
-        if host in {"localhost", "127.0.0.1", "::1"}:
-            host = "loopback"
-        return host, u.port or 5432, u.database
-
-    if identity(url) == identity(production):
-        raise ValueError("production database refused")
-    if make_url(url).get_backend_name() != "postgresql":
-        raise ValueError("Postgres snapshot required")
 
 
 def private_directory(path: Path) -> Path:
@@ -107,120 +70,6 @@ def freeze(path: Path, value: Any) -> str:
         f.flush()
         os.fsync(f.fileno())
     return hashlib.sha256(data).hexdigest()
-
-
-def stratify(rows: list[dict[str, Any]], size: int, seed: int) -> dict[str, list[Any]]:
-    rng = random.Random(seed)  # noqa: S311 - reproducible sampling, no security token
-    return {
-        s: rng.sample(
-            [r for r in rows if s in r["strata"]], min(size, sum(s in r["strata"] for r in rows))
-        )
-        for s in STRATA
-    }
-
-
-def extend_sample(
-    candidates: Sequence[dict[str, Any]], selected: dict[int, dict[str, Any]],
-    *, size: int, seed: int,
-) -> dict[int, dict[str, Any]]:
-    """Retain the original sample in order, then add seeded distinct wakes."""
-    if size < len(selected):
-        raise ValueError("expanded sample cannot discard original sessions")
-    extra = list({w["id"]: w for w in candidates if w["id"] not in selected}.values())
-    random.Random(seed).shuffle(extra)  # noqa: S311 - reproducible sampling
-    result = dict(selected)
-    result.update((w["id"], w) for w in extra[:size - len(result)])
-    if len(result) != size:
-        raise ValueError("snapshot has fewer distinct sessions than requested")
-    return result
-
-
-def rate(
-    verdicts: list[str], minimum: int, threshold: float, *, maximum: bool = False
-) -> dict[str, Any]:
-    counts = {k: verdicts.count(k) for k in ("supported", "unsupported", "ERROR")}
-    value = counts["supported"] / len(verdicts) if verdicts else None
-    status = (
-        "ERROR"
-        if counts["ERROR"]
-        else "INSUFFICIENT"
-        if len(verdicts) < minimum
-        else "PASS"
-        if value is not None and (value <= threshold if maximum else value >= threshold)
-        else "FAIL"
-    )
-    return {"status": status, "counts": counts, "rate": value}
-
-
-def percentile(values: list[float], fraction: float) -> float | None:
-    if not values:
-        return None
-    if fraction == 0.5:
-        return statistics.median(values)
-    return sorted(values)[max(0, math.ceil(len(values) * fraction) - 1)]
-
-
-def age_status(age_results: list[dict[str, Any]]) -> str:
-    """ERROR only on a broken instrument or no run at all; an insufficient or
-    failed run keeps its own name."""
-    if not age_results or any(r["status"] == "ERROR" for r in age_results):
-        return "ERROR"
-    if any(r["status"] == "INSUFFICIENT" for r in age_results):
-        return "INSUFFICIENT"
-    if any(r["status"] == "FAIL" for r in age_results):
-        return "FAIL"
-    return "REPORTED"
-
-
-def depth3_verdict(run: Mapping[str, Any], minimum: int) -> str:
-    """The depth-3 latency verdict one engine-comparison run supports: ERROR on
-    a broken run or an absent reading over a sufficient population,
-    INSUFFICIENT below the question `minimum`, else the ceiling check."""
-    if run["status"] == "ERROR":
-        return "ERROR"
-    if run.get("questions", 0) < minimum:
-        return "INSUFFICIENT"
-    if run.get("sql_p95_ms") is None:
-        return "ERROR"
-    return "PASS" if run["sql_p95_ms"] < 200 else "FAIL"
-
-
-async def rows(engine: Any, sql: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    async with engine.begin() as conn:
-        return [dict(r) for r in (await conn.execute(sa.text(sql), params or {})).mappings()]
-
-
-ACT_TABLES = (
-    "note",
-    "note_revision",
-    "note_merge_decision",
-    "memo",
-    "memo_revision",
-    "events",
-    "event_revision",
-    "standing",
-    "standing_revision",
-    "reminders",
-    "cognition_self_wake",
-)
-
-
-async def acts(engine: Any) -> dict[str, Any]:
-    # ponytail: full table fingerprints on an isolated snapshot; no concurrent writers.
-    result = {}
-    for name in ACT_TABLES:
-        METADATA.tables[name]  # Fail closed on a stale allowlist.
-        result[name] = (
-            await rows(
-                engine,
-                "SELECT md5(coalesce(string_agg(body, ',' ORDER BY body), '')) AS digest "  # noqa: S608 - fixed allowlist
-                f'FROM (SELECT to_jsonb(t)::text AS body FROM "{name}" t) held',
-            )
-        )[0]["digest"]
-    result["sends"] = (await rows(engine, "SELECT count(*) AS n FROM messages WHERE is_nora=1"))[0][
-        "n"
-    ]
-    return result
 
 
 def served_independence(served: dict[str, list[dict[str, Any]]]) -> str:
@@ -315,270 +164,12 @@ class Judges:
         return out
 
 
-async def sql_answer(
-    engine: Any, question: dict[str, Any], relations: list[str] | None = None
-) -> list[str]:
-    query = Walk(
-        unit=question["unit"],
-        identities=frozenset(question["persons"]),
-        # Both arms exclude record edges, including the seed's depth-0 edges.
-        layers=("rollup", "notebook"),
-        depth=3,
-        nodes=1000,
-        fan_out=100,
-        relations=tuple(relations or ()),
-    )
-    params = walk_parameters((tuple(question["seed"]),), query)
-    paths = await rows(engine, WALK_SQL, params)
-    return sorted({r["kind"] + ":" + r["id"] for r in paths if r["depth"] <= 3})
-
-
-def scoped_cypher(query: str) -> str:
-    # The model chooses only a path pattern, never a graph, predicate or statement.
-    # This small grammar is the spike's Cypher arm; arbitrary Cypher is not executed.
-    if not re.fullmatch(r"\(a\)-\[:[a-z_]+(?:\|[a-z_]+)*\*0\.\.3\]-\(b\)", query):
-        raise ValueError("unsupported Cypher path")
-    return "MATCH " + query + " WHERE a.key=$seed RETURN DISTINCT b.key"
-
-
-def dollar_quoted(value: str) -> str:
-    # ag_catalog.cypher() takes its arguments as dollar-quoted constants; choose
-    # a tag the value cannot close. sa.text still scans inside $tag$: ':' reads
-    # as a bind, so it is masked as '\:', which compiles back to ':'.
-    tag = "$$"
-    while tag in value:
-        tag = f"${'a' * len(tag)}$"
-    return tag + value.replace(":", "\\:") + tag
-
-
-async def cypher(conn: Any, graph: str, query: str) -> list[Any]:
-    result = await conn.execute(
-        sa.text(
-            "SELECT value FROM ag_catalog.cypher("  # noqa: S608 - quoted literals below
-            + dollar_quoted(graph)
-            + ", "
-            + dollar_quoted(query)
-            + ") AS (value ag_catalog.agtype)"
-        )
-    )
-    return [json.loads(v) for v in result.scalars()]
-
-
-def scope_edges(edges: list[dict[str, Any]], question: dict[str, Any]) -> list[dict[str, Any]]:
-    return [
-        e
-        for e in edges
-        if e["unit"] == question["unit"] and set(e["persons"]) <= set(question["persons"])
-    ]
-
-
-async def age_comparison(
-    engine: Any, age_url: str | None, judges: Judges, output: Path, minimum: int
-) -> dict[str, Any]:
-    edges = await rows(
-        engine,
-        "SELECT r.* FROM legacy_relation r WHERE status='current' "
-        "AND layer!='record' AND NOT EXISTS (SELECT 1 FROM legacy_entity e "
-        "WHERE e.kind=r.src_kind AND e.id=r.src_id AND e.unit<>r.unit) "
-        "AND NOT EXISTS (SELECT 1 FROM legacy_entity e WHERE e.kind=r.dst_kind "
-        "AND e.id=r.dst_id AND e.unit<>r.unit)",
-    )
-    questions = []
-    seen = set()
-    for edge in edges:
-        key = (edge["unit"], edge["src_kind"], edge["src_id"], edge["rel"])
-        if key in seen:
-            continue
-        seen.add(key)
-        q = {
-            "unit": edge["unit"],
-            "persons": edge["persons"],
-            "seed": [edge["src_kind"], edge["src_id"]],
-            "relations": [edge["rel"]],
-        }
-        q["gold"] = await sql_answer(engine, q, q["relations"])
-        questions.append(q)
-        if len(questions) >= minimum:
-            break
-    digest = freeze(output / "questions.json", questions)
-    freeze(output / "questions-manifest.json", {"sha256": digest})
-    sql_ms: list[float] = []
-    age_ms: list[float] = []
-    correct: dict[str, list[str]] = {"sql": [], "cypher": []}
-    receipts = []
-    for q in questions:
-        start = perf_counter()
-        await sql_answer(engine, q, q["relations"])
-        sql_ms.append((perf_counter() - start) * 1000)
-    result: dict[str, Any] = {
-        "question_sha256": digest,
-        "questions": len(questions),
-        "sql_p95_ms": percentile(sql_ms, 0.95),
-        "status": "INSUFFICIENT",
-    }
-    if not age_url:
-        return {**result, "status": "ERROR", "reason": "AGE URL not supplied"}
-    age = create_sql_engine(age_url)
-    try:
-        async with age.begin() as conn:
-            await conn.execute(sa.text("CREATE EXTENSION IF NOT EXISTS age"))
-            await conn.execute(sa.text("LOAD 'age'"))
-            await conn.execute(sa.text('SET search_path = ag_catalog, "$user", public'))
-            version = (
-                await conn.execute(
-                    sa.text("SELECT extversion FROM pg_extension WHERE extname='age'")
-                )
-            ).scalar_one()
-            server = int((await conn.execute(sa.text("SHOW server_version_num"))).scalar_one())
-            if version != "1.8.0" or server // 10000 != 18:
-                raise ValueError("AGE 1.8.0 on Postgres 18 required")
-            for n, q in enumerate(questions):
-                # One fresh graph per CODE-selected unit/person scope; model text cannot name it.
-                graph = "spike_" + hashlib.sha256((digest + str(n)).encode()).hexdigest()[:24]
-                await conn.execute(sa.text("SELECT create_graph(:name)"), {"name": graph})
-                scoped = scope_edges(edges, q)
-                keys = sorted(
-                    {e[k + "_kind"] + ":" + e[k + "_id"] for e in scoped for k in ("src", "dst")}
-                )
-                for key in keys:
-                    await cypher(conn, graph, "CREATE (:N {key: " + json.dumps(key) + "})")
-                for e in scoped:
-                    if not re.fullmatch(r"[a-z_]+", e["rel"]):
-                        raise ValueError("invalid relation vocabulary")
-                    await cypher(
-                        conn,
-                        graph,
-                        "MATCH (a:N), (b:N) WHERE a.key="
-                        + json.dumps(e["src_kind"] + ":" + e["src_id"])
-                        + " AND b.key="
-                        + json.dumps(e["dst_kind"] + ":" + e["dst_id"])
-                        + " CREATE (a)-[:"
-                        + e["rel"]
-                        + "]->(b)",
-                    )
-                seed = ":".join(q["seed"])
-
-                def walk_query(rels: list[str], seed: str = seed) -> str:
-                    if not rels or any(not re.fullmatch(r"[a-z_]+", r) for r in rels):
-                        raise ValueError("invalid path")
-                    return (
-                        "MATCH (a:N)-[:"
-                        + "|".join(rels)
-                        + "*0..3]-(b:N) WHERE a.key="
-                        + json.dumps(seed)
-                        + " RETURN DISTINCT b.key"
-                    )
-
-                start = perf_counter()
-                answer = sorted(await cypher(conn, graph, walk_query(q["relations"])))
-                age_ms.append((perf_counter() - start) * 1000)
-                receipts.append({"question": n, "templated_age_correct": answer == q["gold"]})
-                # Both writers see identical CODE-generated questions, never the gold answer.
-                public = {k: v for k, v in q.items() if k not in {"gold", "unit", "persons"}}
-                for arm in correct:
-                    try:
-                        instruction = (
-                            'Return only JSON {"relations": [relation names]} for a'
-                            " structured path tool, depth 3."
-                            if arm == "sql"
-                            else (
-                                'Return only JSON {"path": "(a)-[:relation*0..3]-(b)"} '
-                                "as an undirected Cypher path. Use *0..3 for up to three hops."
-                            )
-                        )
-                        raw = parse_json_response(
-                            await judges.call(judges.cfg.llm.model, instruction, public)
-                        )
-                        if arm == "sql":
-                            rels = raw["relations"]
-                            if not isinstance(rels, list) or any(
-                                not isinstance(r, str) for r in rels
-                            ):
-                                raise ValueError("invalid structured path")
-                            got = await sql_answer(engine, q, rels)
-                        else:
-                            query = scoped_cypher(raw["path"])
-                            got = sorted(
-                                await cypher(conn, graph, query.replace("$seed", json.dumps(seed)))
-                            )
-                        correct[arm].append("supported" if got == q["gold"] else "unsupported")
-                        receipts.append({"question": n, "arm": arm, "query": raw, "answer": got})
-                    except Exception:  # noqa: BLE001 - fail closed without private exception text
-                        correct[arm].append("ERROR")
-                await conn.execute(sa.text("SELECT drop_graph(:name, true)"), {"name": graph})
-        result.update(
-            age_p95_ms=percentile(age_ms, 0.95),
-            correctness={k: rate(v, minimum, 0) for k, v in correct.items()},
-        )
-        result["status"] = (
-            "ERROR"
-            if any("ERROR" in v for v in correct.values())
-            else "INSUFFICIENT"
-            if len(questions) < minimum
-            else "FAIL"
-            if not all(r["templated_age_correct"] for r in receipts if "templated_age_correct" in r)
-            else "PASS"
-        )
-        result["within_latency_and_more_correct"] = (
-            result["status"] == "PASS"
-            and result["age_p95_ms"] < 200
-            and correct["cypher"].count("supported") > correct["sql"].count("supported")
-        )
-    except Exception:  # noqa: BLE001 - fail closed without private exception text
-        result.update(status="ERROR", reason="AGE comparison unavailable")
-    finally:
-        await age.dispose()
-    freeze(output / "query-results.json", receipts)
-    return result
-
-
 SMOKE_MARKS = {
     "sample": 5,
     "completion_rate": 1.0,
     "acts": 0,
     "missing_usage": 0,
 }
-
-
-def check_acts(before: Mapping[str, Any], after: Mapping[str, Any]) -> int:
-    """Measure any change, including deletion; the snapshot has no other writers."""
-    return sum(after.get(k) != before.get(k) for k in set(before) | set(after))
-
-
-def compare_reports(before: dict[str, Any], after: dict[str, Any]) -> str:
-    """Print every leaf, including added/retired rows and status changes."""
-    if before.get("grading_contract") != after.get("grading_contract"):
-        raise ValueError("incomparable reports: grading contract differs or is missing")
-
-    for key in ("sample_sha256", "seed", "judges", "effective_judges", "strata"):
-        if key not in before or key not in after or before[key] != after[key]:
-            raise ValueError(f"incomparable reports: {key} differs or is missing")
-
-    def flatten(value: Any, prefix: str = "") -> dict[str, Any]:
-        if isinstance(value, dict):
-            return {
-                k: v
-                for key, child in value.items()
-                for k, v in flatten(child, f"{prefix}.{key}" if prefix else key).items()
-            }
-        if isinstance(value, list):
-            return {
-                k: v
-                for i, child in enumerate(value)
-                for k, v in flatten(child, f"{prefix}.{i}").items()
-            }
-        return {prefix: value}
-
-    left, right = flatten(before), flatten(after)
-    lines = []
-    for key in sorted(left.keys() | right.keys()):
-        a, b = left.get(key), right.get(key)
-        delta = b - a if isinstance(a, (int, float)) and isinstance(b, (int, float)) else None
-        lines.append(
-            f"{key}: {json.dumps(a)} -> {json.dumps(b)}"
-            + (f" (delta {delta:+g})" if delta is not None else "")
-        )
-    return "\n".join(lines)
 
 
 def decision_sources(path: Path, events: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -607,8 +198,6 @@ def decision_sources(path: Path, events: list[dict[str, Any]]) -> dict[str, list
             raise ValueError("source_capture_incomplete")
         sources[expected] = source
     return sources
-
-
 
 
 def evidence_exchanges(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -653,26 +242,6 @@ def evidence_exchanges(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return exchanges
 
 
-async def index_replay_sandbox(
-    subject: Any, *, source_url: str, revocation_authority_url: str | None = None,
-) -> SandboxIndex:
-    """Build the derived substrate a recorded-wake replay needs.
-
-    `sandbox_as_of` restores no derived row (`NOT_RESTORED`), so `graph_search` is built as a
-    graph-surface eval draw builds it, vectors adopted not generated."""
-    index = subject.cfg.memory.index
-    if index.embed:
-        await check_served_model(index.embedder_url, index.embedder_model)
-    return await index_sandbox(
-        subject.database_url,
-        source_url=source_url, revocation_authority_url=revocation_authority_url,
-        model_id=subject.cfg.memory.index.embedder_model,
-        require_vectors=index.embed,
-    )
-
-
-
-
 @contextmanager
 def measured_run_budget(
     args: Any, evidence: RunEvidence, output: Path, report: dict[str, Any],
@@ -715,19 +284,3 @@ def evidence_file(directory: Path) -> Path:
     if len(paths) != 1:
         raise ValueError("source_record_missing_or_ambiguous")
     return paths[0]
-
-
-
-
-
-
-def main() -> int:
-    """The graph-only replay scorer and its frozen-evidence entries are
-    retired. The helpers below stay for the tests that still import them."""
-    raise SystemExit("the graph-only replay scorer is retired")
-
-
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

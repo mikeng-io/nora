@@ -71,7 +71,6 @@ _ALLOWED: frozenset[str] = frozenset(
         "test_evals_rubric.py",
         "test_exa.py",
         "test_factory.py",
-        "test_gatherings_domain.py",
         "test_geocode.py",
         "test_giphy.py",
         "test_giphy_deploy.py",

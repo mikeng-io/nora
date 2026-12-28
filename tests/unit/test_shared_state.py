@@ -1,19 +1,11 @@
-"""The shared cognitive state: dedupe, projection, coverage, render.
+"""What Nora did lately in a unit: an unread source is never taken for an empty one."""
 
-`docs/design/cognition/graph.md`'s generated
-scenarios, at unit grain: the same act in two rooms is ONE act (never a
-citation-set match), an unread source is `unavailable` never
-`nothing_found`, and a send the row could not record is `unknown`, never
-`sent` and never retried silently.
-"""
 from __future__ import annotations
 
-import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from nora.agent.shared_state import read_shared
-from nora.domain.cognition_remind import PendingRemind, RemindContext, check_remind
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 
 T0_MS = 1_780_000_000_000
@@ -21,97 +13,6 @@ T0 = datetime.fromtimestamp(T0_MS / 1000, UTC)
 ROOM_A = ("signal", "room-a")
 ROOM_B = ("signal", "room-b")
 ROOMS = (ROOM_A, ROOM_B)
-
-
-def _pending(
-    *, platform: str = "signal", conversation_id: str = "room-a",
-    subject: tuple[str, str] | None = ("note", "n-1"), action: str = "tell",
-    rows: tuple[str, ...] = ("m1",),
-) -> PendingRemind:
-    return PendingRemind(
-        reminder_ref=str(uuid.uuid4()), platform=platform,
-        conversation_id=conversation_id, subject_rows=rows,
-        subject=subject, action=action,
-    )
-
-
-def _check(**kw):
-    args = {
-        "subject_rows": ["m1"], "intent": "tell", "platform": "signal",
-        "conversation_id": "room-a", "pending": (),
-        "context": RemindContext(),
-    }
-    args.update(kw)
-    return check_remind(**args)
-
-
-def test_same_subject_and_action_in_another_room_is_a_conflict():
-    """The incident case: the unit already waits to `tell` note:n-1 in
-    room-b; a second room-a act for it is refused and names room-b."""
-    refusal = _check(
-        subject=("note", "n-1"),
-        pending=[_pending(conversation_id="room-b")],
-    )
-    assert refusal is not None and refusal.reason == "conflict_other_room"
-    assert "room-b" in refusal.detail
-
-
-def test_an_act_pending_everywhere_asked_is_a_duplicate():
-    refusal = _check(
-        subject=("note", "n-1"),
-        pending=[_pending(conversation_id="room-a")],
-    )
-    assert refusal is not None and refusal.reason == "duplicate_pending"
-
-
-def test_explicit_multi_destination_is_the_producers_intent():
-    """room-b already waits on this act; a bare room-a call is refused, and
-    naming room-b in `also_rooms` IS the explicit intent that lets room-a
-    join — while asking only for the already-pending destination is a plain
-    duplicate."""
-    refusal = _check(
-        subject=("note", "n-1"),
-        pending=[_pending(conversation_id="room-b")],
-        extra_destinations=[("signal", "room-b")],
-    )
-    assert refusal is None
-    refusal = _check(
-        subject=("note", "n-1"), conversation_id="room-b",
-        pending=[_pending(conversation_id="room-b")],
-    )
-    assert refusal is not None and refusal.reason == "duplicate_pending"
-
-
-def test_a_different_action_on_the_same_subject_is_another_act():
-    refusal = _check(
-        subject=("note", "n-1"), intent="ask",
-        pending=[_pending(conversation_id="room-b", action="tell")],
-    )
-    assert refusal is None
-
-
-def test_citation_inequality_is_never_uniqueness_and_never_identity():
-    """Different citation rows, same subject+action: still a conflict. Same
-    citation rows, different subject: still another act."""
-    refusal = _check(
-        subject=("note", "n-1"), subject_rows=["m9", "m8"],
-        pending=[_pending(conversation_id="room-b", rows=("m1", "m2"))],
-    )
-    assert refusal is not None and refusal.reason == "conflict_other_room"
-    refusal = _check(
-        subject=("decision", "d-7"), subject_rows=["m1"],
-        pending=[_pending(subject=("note", "n-1"), rows=("m1",))],
-    )
-    assert refusal is None
-
-
-def test_an_unresolved_new_row_falls_back_to_the_legacy_room_rule():
-    refusal = _check(
-        pending=[_pending(subject=None, rows=("m1",))],
-    )
-    assert refusal is not None and refusal.reason == "duplicate_pending"
-
-
 
 
 def _send(message_id: int, at_ms: int, text: str = "already said it"):
@@ -125,12 +26,6 @@ def _send(message_id: int, at_ms: int, text: str = "already said it"):
             body=text, is_nora=True, delivery_status="sent", raw_json=None,
         ),
     )
-
-
-
-
-
-
 
 
 class _Sends:
@@ -153,23 +48,19 @@ class _Broken:
         return _boom
 
 
-
-
-
-
 async def test_a_source_that_raises_is_unavailable_never_nothing_found():
     """An unread premise must not degrade to «the unit is empty»: the
     source's own status names which read failed."""
     view = await read_shared(
         unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
-        ledger=_Broken(),
+        transcript_history=_Broken(),
     )
     assert view.status == "unavailable"
-    assert ("ledger", "unavailable") in view.sources
+    assert ("sends", "unavailable") in view.sources
+
 
 async def test_a_unit_read_sees_every_room():
-    """The session's read is the unit itself (DEC-231): nothing is
-    withheld — the same stores, one boundary wider."""
+    """The session reads the unit itself: nothing is withheld."""
     room_b_send = _send(11, T0_MS - 60_000)
     room_b_send = SimpleNamespace(
         platform="signal", conversation_id="room-b", row=room_b_send.row,
@@ -178,7 +69,7 @@ async def test_a_unit_read_sees_every_room():
         unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS,
         transcript_history=_Sends([_send(10, T0_MS - 30_000), room_b_send]),
     )
-    assert all(e.permitted for e in view.entries)
+    assert {e.scope for e in view.entries} == {"signal:room-a", "signal:room-b"}
 
 
 async def test_an_unresolved_remind_persists_until_a_newer_ok_discharges_it():
@@ -306,26 +197,6 @@ async def test_closed_history_does_not_poison_the_fact_read():
     assert view.status == "ok"
     assert view.unresolved and "note:gone" in view.unresolved[0]
     assert ("turns", "ok") in view.sources
-async def test_an_expired_finding_stays_out():
-    """R2-1: the 48h TTL runs on the shared read too: a 72h finding is not presented."""
-    from nora.domain.standing import Standing, WorkingSetItem
-    from nora.testing import InMemoryStandingStore
-
-    store = InMemoryStandingStore()
-    stale = WorkingSetItem(what="expired option", source="old-tool",
-                           found_at=T0_MS - 72 * 3_600_000, bears_on="topic")
-    live = WorkingSetItem(what="current option", source="live-source",
-                          found_at=T0_MS - 1000)
-    await store.write(standing=Standing(
-        platform="signal", conversation_id="room-a",
-        body="the position", fold_count=1, updated_at=T0_MS,
-        working_set=(stale, live)))
-    view = await read_shared(
-        unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS, standing=store)
-    whats = [e.subject for e in view.entries if e.kind == "finding"]
-    assert "current option" in whats and "expired option" not in whats
-    src = next(e for e in view.entries if e.subject == "current option")
-    assert "live-source" in src.detail and src.at_ms == live.found_at
 
 
 async def test_the_reader_keeps_an_unresolved_only_view():

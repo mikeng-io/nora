@@ -11,7 +11,6 @@ from nora.agent.markdown import render_markdown
 from nora.agent.outbound import OutboundComposer
 from nora.agent.tools import build_tools
 from nora.domain.models import PersonRef
-from nora.domain.notes import note_handle
 from nora.domain.utf16 import utf16_len
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -463,13 +462,6 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
 
 
 # ---- a note title survives the trip through the index -----------------------
-
-
-def test_the_handle_still_ignores_case_and_surrounding_space():
-    """The properties that hold alongside it — a
-    model that types the line back with a trailing space, or in another case,
-    has not named a different note."""
-    assert note_handle("  Dinner & Drinks  ") == note_handle("dinner & drinks")
 
 
 def test_a_quote_finds_the_platform_id_under_EITHER_spelling():

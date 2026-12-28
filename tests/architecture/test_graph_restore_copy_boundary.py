@@ -91,7 +91,7 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
     _TRIM: "d8dcc8494e2c7de9208d",
-    _SAVED: "7199b5a42b3d3fdbf82b",
+    _SAVED: "90bc34f6fea5de32e1f2",
     _HEADS: "c3e048f8a5a97f58c614",
     _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
@@ -106,7 +106,7 @@ _COPY_BODIES = {
     _SURVEY: "f4c8f9be57fd0014949c",
     _PREPARE: "66f8f613668c0e777057",
     _SURVEY_GATE: "4a6086f4e7c161e32b9e",
-    "nora.subject.sandbox_trial._trim": "de072099e6ebe1622220",
+    "nora.subject.sandbox_trial._trim": "8d51edbbeb2f30e7574a",
     "evals.runner.Runner.prepare_moments": "28d8143ebd55d97f2e9f",
     "evals.runner.Runner._moment_templates": "3a11bad7907acf2f8814",
     # Shared setup owns rewind and cut verification. Restore still gates composition on setup.

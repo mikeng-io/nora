@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
-import sqlalchemy as sa
 
 from nora.app.graph_observe import graph_observe
 from nora.domain.graph_stimuli import GraphStimulus
@@ -12,7 +11,6 @@ from nora.domain.ticks import TICK_SECONDS
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.schema import COGNITION_SESSION, STIMULUS
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.wire import graph_clock
@@ -111,7 +109,7 @@ async def test_deadline_keeps_its_stored_instant_when_display_zone_changes(engin
     assert due.kind == "deadline"
 
 
-async def test_due_detection_runs_without_a_model_pass_or_legacy_time_stimulus(engine):
+async def test_due_detection_runs_without_a_model_pass(engine):
     deadline = _INSTANT + timedelta(seconds=TICK_SECONDS // 2)
     await _schedule(engine, "deadline", deadline)
     clock = FakeClock(_INSTANT.timestamp())
@@ -132,9 +130,6 @@ async def test_due_detection_runs_without_a_model_pass_or_legacy_time_stimulus(e
     assert (intention["state"], intention["ending"], intention["ended_at"]) == (
         "ended", "unknown", deadline,
     )
-    async with engine.connect() as conn:
-        for table in (STIMULUS, COGNITION_SESSION):
-            assert await conn.scalar(sa.select(sa.func.count()).select_from(table)) == 0
 
 
 async def test_observe_does_not_advance_to_or_evaluate_forgotten_schedules(engine):

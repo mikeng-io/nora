@@ -8,7 +8,6 @@ import asyncio
 from dataclasses import dataclass
 
 from nora.domain.models import NormalizedMessage, TagContext
-from nora.domain.notes import Note
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.engagement.stages import invoke
 from nora.obs.metrics import Metrics
@@ -19,18 +18,8 @@ class _Doctrine:
     sha256: str = "deadbeef"
 
 
-def _note(note_id: str) -> Note:
-    return Note(
-        id=note_id, unit="ridgeline", title=f"note {note_id}",
-        description="one line about it", uncertainty="not settled",
-        closing_condition="somebody decides", established_in="g1",
-        created_at=1, head_revision_id=f"{note_id}-r1", anchor_date=20261011,
-    )
-
-
 def _ctx(
     tag_id: str = "tag-1", conversation_id: str = "g1",
-    notes: tuple[Note, ...] = (),
 ) -> TagContext:
     msg = NormalizedMessage(
         platform="signal", conversation_id=conversation_id, conversation_type="group",
@@ -179,7 +168,6 @@ async def test_trace_attributes_are_computed_from_ctx_and_doctrine():
     attrs = runner.calls[0]["trace_attributes"]
     assert attrs == {
         "tag_id": "tag-42", "conversation_id": "g9", "doctrine_sha256": "cafef00d",
-        "note_index_entries": 0,
     }
 
 

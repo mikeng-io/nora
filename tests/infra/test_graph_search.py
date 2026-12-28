@@ -9,7 +9,6 @@ from aiohttp.test_utils import TestServer
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
-from nora.infra.sql import memory_index
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
@@ -17,7 +16,6 @@ from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
-    MEMORY_NODE,
     MESSAGES,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_FIXES,
@@ -222,38 +220,17 @@ async def test_rebuild_matches_incremental_after_revision_hide_and_tombstone(eng
     assert await _indexed(engine) == before
 
 
-async def test_worker_embeds_graph_search_without_embedding_the_legacy_index(engine, llama):
+async def test_the_worker_embeds_a_row_of_the_graph_from_its_text(engine, llama):
     _, url = llama
-    message_id = await _message(engine)
-    graph_id = await _exchange(engine, message_id)
-    async with engine.begin() as conn:
-        row_id = await conn.scalar(sa.select(MESSAGES.c.id).where(
-            MESSAGES.c.graph_id == message_id,
-        ))
-        await memory_index.project(conn, "message", row_id)
-    search_row = GRAPH_SEARCH.c.graph_id == graph_id
-    async with engine.connect() as conn:
-        graph_before = (await conn.execute(sa.select(GRAPH_SEARCH.c.embedding).where(
-            search_row,
-        ))).one()
-        legacy_before = (await conn.execute(sa.select(MEMORY_NODE.c.embedding).where(
-            MEMORY_NODE.c.kind == "message",
-        ))).one()
-    assert graph_before.embedding is None and legacy_before.embedding is None
+    graph_id = await _exchange(engine, await _message(engine))
+    assert (await _graph_row(engine, graph_id))["embedding"] is None
 
     assert await worker(engine, url).run_once() == 3
 
-    async with engine.connect() as conn:
-        row = (await conn.execute(sa.select(
-            GRAPH_SEARCH.c.embedding, GRAPH_SEARCH.c.embedding_model, GRAPH_SEARCH.c.embed_input,
-        ).where(search_row))).one()
-        legacy = (await conn.execute(sa.select(MEMORY_NODE.c.embedding).where(
-            MEMORY_NODE.c.kind == "message",
-        ))).one()
-    assert len(row.embedding) == 2048
-    assert row.embedding_model == MODEL
-    assert row.embed_input == "text"
-    assert legacy.embedding is None
+    row = await _graph_row(engine, graph_id)
+    assert len(row["embedding"]) == 2048
+    assert (row["embedding_model"], row["embed_input"]) == (MODEL, "text")
+
 
 async def test_an_unavailable_embedder_never_gives_a_node_up(engine, llama):
     """An outage backs a graph row off, never past the cap; it embeds when the server returns."""

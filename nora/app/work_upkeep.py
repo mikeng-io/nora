@@ -40,6 +40,8 @@ class Upkeep:
                 ("first_account_where", functools.partial(say_where, deps))]
             if cfg.identity.managed.sign_in_providers:
                 self._passes.append(("provider_accounts", self._provide_accounts))
+        # The one that can take long goes last; cut off, the next sweep goes on with it.
+        self._passes.append(("prune", deps.dropped_history.prune_all))
 
     async def run(self) -> None:
         for stage, once in self._passes:

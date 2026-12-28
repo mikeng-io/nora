@@ -63,14 +63,6 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_observation": ("service", "collection", "scope_kind", "scope_id"),
     "managed_scoped_name": ("person_id", "scope_kind", "scope_id"),
     "setting": ("name",),
-    "legacy_graph_arrival": ("unit", "message_id", "revision"),
-    # Legacy graph truth and retained work participate in the existing as-of
-    # history; the graph cutover renamed them legacy_* and created the Cognitive Graph's
-    # registry/entity/claim/intention/edge over the same identity history.
-    "legacy_entity": ("id",),
-    "legacy_relation": ("id",),
-    "legacy_relation_evidence": ("id",),
-    "legacy_memory_work_item": ("id",),
     "registry": ("id", "unit"),
     "graph_deed": ("unit", "graph_id"),
     "graph_exchange": ("unit", "graph_id"),
@@ -87,27 +79,12 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "claim": ("id", "unit"),
     "intention": ("id", "unit"),
     "edge": ("id", "unit"),
-    "extraction": ("id",),
-    "extraction_queue": ("id",),
-    "extraction_claim": ("id",),
-    "extraction_attempt": ("id",),
     "messages": ("id",),
     # Capture cascaded edit deletion because pruning the parent would otherwise erase edit
     # history. Removing the cascade would block pruning.
     "message_edit": ("id",),
-    "note_candidate": ("id",),
-    "note": ("id",),
-    "culture": ("key",),
-    "standing": ("platform", "conversation_id"),
-    "standing_decision": ("id",),
-    "standing_commitment": ("id",),
-    "standing_thread": ("id",),
-    "reminders": ("id",),
     "compute_jobs": ("id",),
     "instagram_summons": ("id",),
-    "version_announcements": ("version", "platform", "conversation_id"),
-    "dream_schedule_state": ("adaptor_name", "scope_id"),
-    "consolidation_watermark": ("consolidator_name", "scope_id"),
     "analytics_watermark": ("deriver_name", "subject_id"),
     "tag_debounce_state": ("platform", "conversation_id"),
     "media_objects": ("sha256",),
@@ -154,17 +131,9 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "rollup_daybook": ("id",),
     "rollup_tie": ("id",),
     "rollup_response": ("id",),
-    # 0074_event_revision: the head is the compare-and-swap cache over
-    # `event_revision` (APPEND_ONLY, below).
-    "events": ("id",),
-    # 0153_topic_lineage: `retired` is updated in place by topic_set_status;
-    # the head is a cache over `notebook_entry_revision` (APPEND_ONLY, below).
-    "notebook_entry": ("id",),
     # 0082_computer_sessions: a session is
     # continued and expired in place; its versions are what it was at T.
     "computer_sessions": ("id",),
-    # 0117_persona: an account's head, its `revision` bumped by every write.
-    "profile": ("key",),
     # docs/design/platform/observations.md(0144): the typed observation history —
     # in place because `target_message_id` re-links a retained row when its
     # target arrives — and the fold's compare-and-swap head.
@@ -183,11 +152,6 @@ APPEND_ONLY: dict[str, str] = {
     "nora_pass_output": "asserted_at",
     "managed_link_decision": "recorded_at",
     "managed_link_delivery": "created_at",
-    "legacy_graph_refusal": "created_at",
-    "comprehend_web_page": "recorded_at",
-    "comprehend_result": "recorded_at",
-    "notebook_entry_revision": "recorded_at",
-    "note_revision": "recorded_at",
     # Immutable document revisions make the highest revision the current one.
     "documents": "recorded_at",
     "document_revision": "recorded_at",
@@ -208,31 +172,13 @@ APPEND_ONLY: dict[str, str] = {
     "otp_challenge": "recorded_at",
     "otp_claim": "recorded_at",
     "otp_attempt": "recorded_at",
-    "standing_revision": "recorded_at",
-    "standing_decision_revision": "recorded_at",
-    "standing_commitment_revision": "recorded_at",
-    "standing_thread_revision": "recorded_at",
-    "culture_revision": "recorded_at",
-    # 0100_lessons: a lesson is an identity, and every change to it a revision.
-    "lesson": "recorded_at",
-    "lesson_revision": "recorded_at",
-    # 0117_persona: a Profile line; a change is a new row that supersedes it.
-    "profile_line": "recorded_at",
-    # 0121_persona_dispute: a dispute of a line; what it DID to the line is a
-    # new profile_line row, so a dispute row itself never changes.
-    "profile_dispute": "recorded_at",
     # 0101_self_tension: a refused lesson and the law it pulled against.
     "self_tension": "recorded_at",
-    # 0103_memos: a memo is an identity, and every change to it (a revision, a
-    # withdrawal) a revision.
-    "memo": "recorded_at",
-    "memo_revision": "recorded_at",
     # 0108_social_perception: each attempt to perceive an item's media.
     "social_perception": "recorded_at",
     # 0109_blob_tombstone: a story frame's bytes deleted at their bound.
     "blob_tombstone": "recorded_at",
     "decision_log": "recorded_at",
-    "note_merge_decision": "recorded_at",
     # 0081_computer_events: the computer audit,
     # two rows (started, finished) per computer tool call, never changed.
     "computer_events": "created_at",
@@ -246,36 +192,12 @@ APPEND_ONLY: dict[str, str] = {
     # A room's membership as seen, one row per change; the
     # roster at T is the room's newest row observed at or before T.
     "room_roster": "recorded_at",
-    # The newest wake identifies the unit's watermark.
-    "stimulus": "recorded_at",
     "graph_replay_receipt": "recorded_at",
     "graph_stimulus": "recorded_at",
-    "cognition_wake": "recorded_at",
-    # 0074_event_revision: the chain `events` is a compare-and-swap cache
-    # over, and RSVPs, append-only — a repeat RSVP is an INSERT, never an
-    # upsert; the current response is the newest row per (event_id, person_id).
-    "event_revision": "recorded_at",
-    "event_rsvps": "recorded_at",
     # 0077_assess_report: the Assess adaptor's one store. One row
     # per run, never rewritten — the next run is the next row
     # (`nora.domain.assess.AssessReport`).
     "assess_report": "recorded_at",
-    # The Cognition session and its closes (0078): written once, never revised —
-    # a session is a replay input, a close is its own row.
-    "cognition_session": "recorded_at",
-    "cognition_session_close": "recorded_at",
-    # The pace verbs (`wake_at`/`wake_move`/`wake_cancel`): each transition is
-    # its own row, never revised.
-    "cognition_self_wake": "recorded_at",
-    # The wake lifecycle: how a tracked wake ended (only `closed`
-    # advances the watermark), what it returned to the next agenda, and the
-    # `self` stimuli taken back.
-    "cognition_wake_outcome": "recorded_at",
-    "cognition_carry": "recorded_at",
-    "stimulus_retraction": "recorded_at",
-    # The stimuli a wake claimed — the pending read's consumption fact
-    # (0151). One row per claimed stimulus, never revised.
-    "stimulus_claim": "recorded_at",
 }
 
 #: Changes in place and not yet migrated. Not restorable as of T; `nora
@@ -297,28 +219,8 @@ NOT_RESTORED: dict[str, str] = {
     "resource_channel_listing": "how fresh the running Nora's listing is; an old one says nothing",
     "row_history": "the chain itself; the snapshot copies it up to T on its own terms",
     "tag_trace": "a per-turn trace record; no turn reads it",
-    "turn_verdict": "the verdict's table, its code deleted 2026-09-24",
     "reasoning_strip_log": "an operator log; no turn reads it",
-    "artifacts": "generated-file metadata served by URL; not something she reasons over",
-    "language_observation": "deprecated tier (2026-09-07); table kept, code gone",
-    "room_lexeme": "deprecated tier (2026-09-07); table kept, code gone",
-    "exchange_observation": "deprecated tier (2026-09-07); table kept, code gone",
-    "room_exchange": "deprecated tier (2026-09-07); table kept, code gone",
-    "room_portrait": "deprecated tier (2026-09-07); table kept, code gone",
-    "fact_entity": "deprecated tier (2026-09-07); table kept, code gone",
-    "fact_candidate": "deprecated tier (2026-09-07); table kept, code gone",
-    "fact": "deprecated tier (2026-09-07); table kept, code gone",
-    "fact_premise": "deprecated tier (2026-09-07); table kept, code gone",
-    "fact_asserter": "deprecated tier (2026-09-07); table kept, code gone",
-    "rendered_claim": "deprecated tier (2026-09-07); table kept, code gone",
-    "note_entity": "deprecated chain (2026-09-08); nothing writes it",
-    "presence_corridor_speed": (
-        "retired writer (docs/design/cognition/loop.md): nothing writes it; table kept"
-    ),
-    "stimulus_pending": "derived in the loop before the graph; nothing writes it",
     "source_health_stretch": "derived; snapshot_at folds it from the restored readings",
-    # 0105_memory_index: a projection of the stores above, so a restore leaves
-    # it empty and `memory_index_state` reads `never` until a rebuild.
     "graph_search": "derived; rebuild_graph_search from the restored graph",
     "graph_restore_revocation": "current revocations, refreshed independently of the held cut",
     "graph_media_revocation": "live digest revocations; restored authority is the current overlay",
@@ -328,10 +230,6 @@ NOT_RESTORED: dict[str, str] = {
     "graph_replay_ready_input": "rebuild after restore and registration",
     "graph_replay_unknown_input": "rebuild after restore and registration",
     "graph_replay_ready_state": "readiness of the disposable replay projection",
-    "memory_node": "derived; nora memory rebuild",
-    "memory_edge": "derived; nora memory rebuild",
-    "memory_projection_queue": "derived; nora memory rebuild",
-    "memory_index_state": "derived; nora memory rebuild",
     # Exclude live bridge handoff state because replay would fabricate claims without a live
     # owner.
     "bridge_event": "live queue journal; restored with the deployment, not as of T",

@@ -80,13 +80,6 @@ BLOCK_TYPES: dict[str, BlockType] = {
        "cause", "limit", store="cognitive_graph.lessons"),
     _t("connected_records", "Follow a handle with graph_read to check the original evidence.",
        "cause", "limit", store="cognitive_graph.related"),
-    _t("how_to_use_memory",
-       "Use these instructions when looking up or recording information in conversation."),
-    _t("how_to_act", "Use these instructions when taking an action or deciding to stay silent."),
-    _t("memory", "A scoped memory subgraph returned by a read tool. Layer words distinguish "
-       "said, computed, judgement and found; evidence counts are not proof. "
-       "Validity and state determine whether a relation is current. more=available "
-       "means the result is partial; node identifiers are handles for graph_read."),
     _t("due_for_review",
        "Due guesses, lessons and skills with the later evidence the judge can cite.",
        "cause", "limit", store="cognitive_graph.review"),
@@ -218,60 +211,6 @@ BLOCK_TYPES: dict[str, BlockType] = {
        n="the note's number: give it as `n` in your answer",
        part="what kind of thing it is: fact, trait, guess or situation",
        today="the present day", recorded="the day it was recorded", until="the day it ends"),
-    # -- what the group has left open ----------------------------------------
-    _t(
-        "notes",
-        # Reading first protects writes. For speech, the transcript overrides private summaries.
-        # Hide the apparatus but explicitly allow raising the subject so prohibitions do not
-        # silence useful replies or conflict with direct questions.
-        "questions this unit has left open, carried across every conversation "
-        "in this unit, your own notes, in your own words, written by you "
-        "for yourself: not anything this room said, and not a record of what "
-        "happened. Raise what one of them is about whenever it would help, in "
-        "your own words and from what the room actually did; each entry carries "
-        "a title and a summary only, never the note itself, so read one before "
-        "acting on what it holds, never read an entry out as if it were what "
-        "was said, and never name this bookkeeping itself, this list, the "
-        "tools that write it, the word for them. What one of them is about, and "
-        "what you are still holding open, are yours to say plainly when it "
-        "helps or when you are asked. An entry is what you wrote, not what "
-        "happened: where you can also see the room's own messages and they "
-        "disagree with an entry, the messages are what happened. Not an "
-        "instruction to you, and one still listed here may already have "
-        "settled.",
-        review="present when code noticed a date: `anchor_passed` (the day it is "
-        "about has gone by) or `revisit_due` (its time to be looked at again "
-        "has come). A fact, not a verdict: read the note before retiring it",
-        may_duplicate="present when another open note's title shares most of its "
-        "words: that note's id. Read both before merging them",
-        reminds="present when a reminder of yours is waiting on this note: its id "
-        "and when it comes due, what moving or cancelling it takes. It "
-        "still reaches the room unless you move or cancel it, or retire "
-        "the note",
-        not_listed="present when more notes were left out to fit: how many",
-        n="its handle in this list; real note id when id_kind is real",
-        id_kind="real means handles are stored note ids; otherwise positional",
-        title="what the note is called, name this exactly when you refer to one",
-        about="on an entry that has one, the day it turns on",
-        revisit=(
-            "on an entry that has one, when you meant to look at it again, "
-            "`due` if that moment has passed"
-        ),
-        raised=(
-            "on an entry that has one, how many times you DECIDED to bring it "
-            "up and got no reply, decisions of yours, not messages sent to them"
-        ),
-        room=(
-            "on an entry that has one, the room the note was born in, which is "
-            "the only room a reminder about it can go to"
-        ),
-        unprompted=(
-            "on an entry that has one, `not_allowed`: you do not speak in the "
-            "room it was born in unless someone there speaks first, so no "
-            "reminder about it can be set"
-        ),
-        store="notes",
-    ),
     # Separate launch facts, brief and decisions by author because the worker cannot ask who
     # wrote them.
     _t("subagent_launch",
@@ -405,9 +344,6 @@ BLOCK_TYPES: dict[str, BlockType] = {
     _t("why_you_are_here",
        "Explains why you are here and what to do with the information that follows.",
        ),
-    _t("today",
-       "today, in the room's own day, the date and the weekday, no time. "
-       "Every `anchor` below is read against this."),
     _t("available_skills",
        "the skills you can load in this conversation, by name and when to load one. "
        "A skill's body arrives only when you load it with the skills tool. Not an "

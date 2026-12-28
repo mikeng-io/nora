@@ -7,9 +7,6 @@ interpreted, and the line structure is kept.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
-import evals.__main__ as m
 from evals.terminal import terminal_safe
 
 
@@ -21,17 +18,3 @@ def test_control_characters_and_escapes_are_shown_not_interpreted() -> None:
 
 def test_newlines_and_tabs_are_kept_so_the_layout_survives() -> None:
     assert terminal_safe("one\n\ttwo\n") == "one\n\ttwo\n"
-
-
-class _Case:
-    name = "c1"
-    metadata = None
-
-    def model_copy(self, update: dict) -> _Case:
-        return self
-
-
-class _Shown:
-    def __call__(self, _case: object) -> dict:
-        shown = SimpleNamespace(name=m.NORA_SHOWN, state="room says\x1b[2J\x1b]0;pwned\x07")
-        return {"environment_state": [shown]}

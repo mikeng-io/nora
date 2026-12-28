@@ -51,7 +51,6 @@ DELIVERY_PROJECTIONS = {
 
 HELD_BUILD_IMAGE = Site("nora.subject.evidence", "_current_build", "7ada7aea428178ac338f")
 
-_EFFECT_BOUNDARY = Site("nora.subject.effects", "effect_boundary", "b607eb1b4cd6eddfbf02")
 _GRADE_EXISTS = Site("nora.memory.adapters.review_grades", "check_grade", "9d829b6a1a03017a859f")
 _REACTION_PLACEMENT = Site("nora.infra.sql.record_store", "SqlRecordStore.append_reaction",
                            "14b9f39d2eedb2f26096")
@@ -310,7 +309,15 @@ def computed_registration_writes(
 
 
 # Reads moved to another symbol of their own module: the new site and the old one.
+#: A module that is gone; one read of it was kept elsewhere.
+_RECONSTRUCTION = "nora.infra.sql.snapshot"
 _RELOCATED_READERS = {
+    # The same visible receipt, now the only kind of row the effects still read.
+    Site("nora.subject.effects", "_visible_receipt", "bf9e9b439bff268571cb"):
+        Site("nora.subject.effects", "_visible_effect_source", "bf9e9b439bff268571cb"),
+    # A trial's transcript at an instant, all that was kept of the old reconstruction.
+    Site("nora.subject.sandbox", "_transcript_at", "43d11fa0f89f771fd8b0"):
+        Site(_RECONSTRUCTION, "_transcript", "43d11fa0f89f771fd8b0"),
     # The dispute's locked claim read, now shared with the intake operation path, which
     # narrows it to a row the shared claim rule still allows.
     Site("nora.memory.adapters.memory_intake", "_lock_claim", "6002ba50f96c6cb64e51"):
@@ -334,14 +341,18 @@ def relocated_readers(
     current: Counter[Site], prior: Counter[Site], before: dict[Site, dict],
     after: dict[Site, dict],
 ) -> Counter[Site]:
-    """A relocated read keeps its count and classification, and its module or else its symbol and
-    statement; each pair is named."""
+    """A relocated read keeps its classification and never grows, and keeps its module or else its
+    symbol and statement; each pair is named."""
     moved: Counter[Site] = Counter()
     for new in current - prior:
         if (old := _RELOCATED_READERS.get(new)) is None:
             continue
-        assert old.module == new.module or old == new._replace(module=old.module), (old, new)
-        assert old not in current and prior[old] == current[new], (old, new)
+        if old.module == _RECONSTRUCTION:
+            gone = Path(__file__).parents[2] / f"{old.module.replace('.', '/')}.py"
+            assert not gone.exists(), (old, new)
+        else:
+            assert old.module == new.module or old == new._replace(module=old.module), (old, new)
+        assert old not in current and prior[old] >= current[new], (old, new)
         assert reader_classification(before[old]) == reader_classification(after[new]), (old, new)
         moved[new] = current[new]
     return moved
@@ -409,16 +420,11 @@ def require_bound_structural_statement(site: Site, load: Callable[[str], str | N
         return
     if site == _EMPTY_RESTORE:
         require_trusted_restore_copy_boundary()
-        assert node_fingerprint(site.module, "copied_tables", load) == "05fa54d3c176eec81c35"
+        assert node_fingerprint(site.module, "copied_tables", load) == "411af0c46ab8a52fc857"
         return
-    if site == _EFFECT_BOUNDARY:
-        bindings = {"_numeric": "2bb7072fe501e41fb5b9", "SOURCES": "1cf1d86fd30283aa7e9a"}
-    elif site == _GRADE_EXISTS:
-        bindings = {"current_grade": "c6ff7a04fcb7b1254d60"}
-    else:
-        return
-    for name, digest in bindings.items():
-        assert node_fingerprint(site.module, name, load) == digest, (site, name)
+    if site == _GRADE_EXISTS:
+        grade = node_fingerprint(site.module, "current_grade", load)
+        assert grade == "c6ff7a04fcb7b1254d60", site
 
 
 def _require_portal_delete_boundary(source: str) -> None:

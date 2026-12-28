@@ -12,13 +12,8 @@ from nora.domain.lineage import (
     KINDS,
     PERCEPTION,
     PRESENCE,
-    ROW,
-    Lineage,
     LineageEntry,
-    message,
-    room_key,
 )
-from nora.domain.note_body import NoteBodyError, citations_in
 from nora.domain.tag_trace import TagTrace
 
 
@@ -130,23 +125,3 @@ def turn_items(
         requirements=tuple(DisclosureRequirement.from_json(r)
                            for r in requirements.get(c["toolUseId"], ())),
     ) for c in calls)
-
-
-def turn_handles_in(body: str) -> frozenset[str]:
-    return frozenset(c[5:-1] for c in citations_in(body) if c.startswith("turn("))
-
-
-def cited_turn_lineage(trace: TagTrace | None, *, unit: str) -> Lineage:
-    """A citation reaches every item, never just the subset one room could open."""
-    if trace is None or not unit or trace.unit != unit:
-        raise NoteBodyError("unknown_turn", "the cited turn cannot be resolved in this unit")
-    origins = ((room_key(trace.platform, trace.conversation_id),)
-               if trace.platform else trace.bound_rooms)
-    if not origins:
-        raise NoteBodyError("unknown_turn", "the cited turn has no resolved room")
-    entries = [message(origin) for origin in origins]
-    for item in turn_items(trace.messages, trace.requirements):
-        if not item.requirements or not all(r.known for r in item.requirements):
-            raise NoteBodyError("unknown_turn", "the cited turn's requirements are unresolved")
-        entries.extend(r.entry() for r in item.requirements)
-    return Lineage.of({ROW: entries})

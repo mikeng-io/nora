@@ -1,18 +1,7 @@
-"""The recurrence calendar (DEC-85) — `occurrence_at` / `plan_successor`.
+"""The calendar of a recurrence: every case is a date the naive arithmetic gets wrong.
 
-WHY THIS IS A SEPARATE FILE FROM THE CONTRACT SUITE
----------------------------------------------------
-`tests/contract/test_reminder_store_contract.py` holds both stores to the same
-chain; this holds the ARITHMETIC they both call to the calendar. The split
-matters because the interesting inputs here — a spring-forward gap, 29 February,
-the 31st of a short month, a three-day outage — are properties of dates rather
-than of storage, and expressing each one as a stored row would be four extra
-Postgres round trips to assert something neither store is responsible for.
-
-Every case below is a date the naive implementation gets wrong:
-`due_at + timedelta(days=1)` walks an hour at every DST boundary, and stepping
-from the previous occurrence instead of from the series anchor turns a monthly
-reminder set on the 31st into one that fires on the 28th forever.
+Adding a day walks an hour at every change of the clock, and stepping from the last
+occurrence turns a monthly reminder of the 31st into one of the 28th for ever.
 """
 
 from __future__ import annotations
@@ -25,7 +14,6 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from nora.domain.reminders import (
-    DURATION_UNITS,
     MAX_INTERVAL,
     MIN_PERIOD_SECONDS,
     UNIT_SECONDS,
@@ -37,7 +25,6 @@ from nora.domain.reminders import (
     Series,
     UnknownRecurrenceZoneError,
     occurrence_at,
-    plan_successor,
 )
 
 HK = "Asia/Hong_Kong"
@@ -242,135 +229,8 @@ def test_a_weekly_reminder_keeps_its_weekday():
 
 # ── catch-up ─────────────────────────────────────────────────────────────────
 
-def test_the_successor_of_an_on_time_fire_is_the_very_next_occurrence():
-    """The ordinary case, and the control for the catch-up tests below: when
-    nothing was missed, nothing is skipped."""
-    rule = _rule(Recurrence.DAILY, count=10)
-    anchor = _local(HK, 2026, 8, 8, 9, 0)
-    row = _reminder(anchor=anchor, rule=rule)
-
-    successor = plan_successor(row, now=row.due_at)
-
-    assert successor is not None
-    assert successor.series is not None
-    assert successor.series.occurrence == 1
-    assert successor.due_at == occurrence_at(anchor=anchor, rule=rule, index=1)
-
-
-def test_a_long_outage_skips_the_missed_occurrences_instead_of_bursting():
-    """Ten days down: ONE row fires, and the next is tomorrow — not ten rows.
-
-    The alternative is a group chat receiving ten «食藥」 messages in ten
-    consecutive ticks, every one of them about a moment that has passed. The
-    skipped occurrences are CONSUMED — index 11, not index 1 — so an outage
-    cannot lengthen the series past the two weeks it was asked for.
-
-    `now` is an hour PAST the tenth occurrence, so ten have gone by and the
-    first one still in the future is the eleventh.
-    """
-    rule = _rule(Recurrence.DAILY, count=30)
-    anchor = _local(HK, 2026, 8, 8, 9, 0)
-    row = _reminder(anchor=anchor, rule=rule)
-
-    successor = plan_successor(row, now=anchor + timedelta(days=10, hours=1))
-
-    assert successor is not None
-    assert successor.series is not None
-    assert successor.series.occurrence == 11
-    assert successor.due_at == occurrence_at(anchor=anchor, rule=rule, index=11)
-    assert successor.due_at > anchor + timedelta(days=10, hours=1)
-
-
-def test_an_outage_longer_than_the_series_ends_it_rather_than_replaying_it():
-    """Down for longer than the whole series: it is over, and nothing fires.
-
-    The failure this rules out is the worse half of the burst — a fortnight's
-    countdown to a wedding anniversary, all fourteen messages arriving the week
-    after the wedding.
-    """
-    rule = _rule(Recurrence.DAILY, count=5)
-    anchor = _local(HK, 2026, 8, 8, 9, 0)
-    row = _reminder(anchor=anchor, rule=rule)
-
-    assert plan_successor(row, now=anchor + timedelta(days=40)) is None
-
-
-def test_a_yearly_series_catches_up_without_walking_a_year_of_dates():
-    """Catch-up is arithmetic, not iteration: a decade skipped in one step.
-
-    Not a performance test — a correctness one. `_floor_index` must FLOOR for
-    every rule, and a floor that overshoots would silently drop occurrences
-    from the series' own count.
-    """
-    rule = _rule(Recurrence.YEARLY, count=60)
-    anchor = _local(HK, 2026, 2, 24, 9, 0)
-    row = _reminder(anchor=anchor, rule=rule)
-
-    successor = plan_successor(row, now=_local(HK, 2036, 6, 1, 9, 0))
-
-    assert successor is not None
-    assert successor.series is not None
-    assert successor.series.occurrence == 11
-    assert successor.due_at == _local(HK, 2037, 2, 24, 9, 0)
-
 
 # ── bounds ───────────────────────────────────────────────────────────────────
-
-def test_a_one_shot_has_no_successor():
-    row = Reminder(
-        id=uuid.uuid4(), requester_person_id="miles", platform="signal",
-        conversation_id="conv-1", conversation_type="group", text="洗衫",
-        created_at=datetime(2026, 8, 8, 1, 0, tzinfo=UTC),
-        due_at=datetime(2026, 8, 8, 13, 0, tzinfo=UTC),
-        state=ReminderState.PENDING, fired_at=None, outcome=None,
-    )
-    assert plan_successor(row, now=row.due_at) is None
-
-
-def test_the_count_bound_ends_the_series():
-    rule = _rule(Recurrence.DAILY, count=3)
-    anchor = _local(HK, 2026, 8, 8, 9, 0)
-    row = _reminder(anchor=anchor, rule=rule, occurrence=2)
-
-    assert plan_successor(row, now=row.due_at) is None
-
-
-def test_the_until_bound_ends_the_series_before_the_count_does():
-    rule = _rule(
-        Recurrence.DAILY, count=30, until=_local(HK, 2026, 8, 10, 23, 59),
-    )
-    anchor = _local(HK, 2026, 8, 8, 9, 0)
-
-    on_the_9th = plan_successor(
-        _reminder(anchor=anchor, rule=rule, occurrence=1), now=anchor + timedelta(days=1),
-    )
-    assert on_the_9th is not None
-    assert on_the_9th.series is not None
-    assert on_the_9th.series.occurrence == 2
-
-    past_the_bound = plan_successor(
-        _reminder(anchor=anchor, rule=rule, occurrence=2), now=anchor + timedelta(days=2),
-    )
-    assert past_the_bound is None
-
-
-def test_the_successors_id_is_derived_so_a_double_mint_collides():
-    """`uuid5(series_id, occurrence)`, not `uuid4`.
-
-    A fresh id would make a second mint of the same occurrence a duplicate
-    REMINDER — the same thing said twice, which at-most-once (R-37b) exists to
-    prevent. A derived one makes it a primary-key collision the database
-    refuses, so the mistake cannot reach a person.
-    """
-    rule = _rule(Recurrence.DAILY, count=5)
-    anchor = _local(HK, 2026, 8, 8, 9, 0)
-    row = _reminder(anchor=anchor, rule=rule)
-
-    first = plan_successor(row, now=row.due_at)
-    again = plan_successor(row, now=row.due_at)
-
-    assert first is not None and again is not None
-    assert first.id == again.id == uuid.uuid5(SERIES, "1")
 
 
 # ── sub-day recurrence ────────────────────────────────────────────────
@@ -473,113 +333,6 @@ def test_a_calendar_rule_has_no_period_and_says_so():
         assert rule.period_seconds is None, unit
 
 
-def test_catch_up_on_a_sub_day_series_skips_rather_than_replays():
-    """A minutely series that outran the machine must not dump its backlog into
-    the room when it catches up. `plan_successor` takes the first occurrence
-    strictly AFTER now, so the ones slept through are consumed — a burst of
-    ten "lap 12 of 53" messages about moments that have passed is worse than
-    the silence it repairs."""
-    hk = ZoneInfo("Asia/Hong_Kong")
-    anchor = datetime(2026, 9, 6, 21, 10, tzinfo=hk).astimezone(UTC)
-    rule = RecurrenceRule(
-        every=Recurrence.MINUTELY, tz="Asia/Hong_Kong", count=12, interval=10,
-    )
-    row = _reminder(anchor=anchor, rule=rule)
-    # Half an hour late: occurrences 1, 2 and 3 were all missed.
-    now = datetime(2026, 9, 6, 21, 45, tzinfo=hk).astimezone(UTC)
-    nxt = plan_successor(row, now=now)
-    assert nxt is not None
-    assert nxt.series is not None
-    assert nxt.series.occurrence == 4
-    assert nxt.due_at.astimezone(hk).strftime("%H:%M") == "21:50"
-
-
-def test_a_long_outage_resumes_a_sub_day_series_instead_of_ending_it():
-    """`_floor_index`'s DURATION branch, and the only test that enters it.
-
-    `plan_successor` walks forward from the floor for at most
-    `_MAX_CATCHUP_WALK` (8) steps. A test that is only a few periods late never
-    leaves the walk, so it exercises the walk and not the floor: replacing the whole duration branch
-    with `return 0` would leave it green.
-
-    Past ~8 periods the walk exhausts, `plan_successor` falls to its `else` and
-    returns None, and the series STOPS with nothing said anywhere. For a
-    ten-minute race series that is the 「promised eleven updates, delivered
-    zero」 failure again, arriving 90 minutes into an outage.
-
-    Two hours late on a ten-minute series is twelve periods — comfortably past
-    the walk budget, so the floor must do the arithmetic.
-    """
-    hk = ZoneInfo(HK)
-    anchor = datetime(2026, 9, 6, 21, 10, tzinfo=hk).astimezone(UTC)
-    rule = RecurrenceRule(
-        every=Recurrence.MINUTELY, tz=HK, count=40, interval=10,
-    )
-    row = _reminder(anchor=anchor, rule=rule)
-
-    nxt = plan_successor(
-        row, now=datetime(2026, 9, 6, 23, 10, tzinfo=hk).astimezone(UTC),
-    )
-
-    assert nxt is not None, "a long outage must resume the series, not end it"
-    assert nxt.series is not None
-    assert nxt.series.occurrence == 13
-    assert nxt.due_at.astimezone(hk).strftime("%H:%M") == "23:20"
-
-
-def test_a_long_outage_on_an_interval_calendar_series_does_not_overshoot():
-    """The `// rule.interval` in `_floor_index`'s calendar branches.
-
-    Dropping it from all four would leave other tests green. An every-3-days
-    series ten days behind would then floor at index 10 instead of 3 and
-    silently consume six occurrences the requester asked for — `rule.count`
-    spends them either way, so the series would end six firings early with
-    nothing raised.
-    """
-    hk = ZoneInfo(HK)
-    anchor = datetime(2026, 1, 5, 9, 0, tzinfo=hk).astimezone(UTC)
-    rule = RecurrenceRule(every=Recurrence.DAILY, tz=HK, count=20, interval=3)
-    row = _reminder(anchor=anchor, rule=rule)
-
-    nxt = plan_successor(
-        row, now=datetime(2026, 1, 15, 9, 0, tzinfo=hk).astimezone(UTC),
-    )
-
-    assert nxt is not None
-    assert nxt.series is not None
-    # 5, 8, 11, 14 are past; 17 Jan is the first still ahead — index 4, not 10.
-    assert nxt.series.occurrence == 4
-    assert nxt.due_at.astimezone(hk).date().isoformat() == "2026-01-17"
-
-
-def test_an_until_bound_ends_a_sub_day_series_at_the_right_occurrence():
-    """`plan_successor` and `until` on a SUB-DAY rule: the two halves tested together.
-
-    Testing `until` only through `occurrence_at`, or `plan_successor` with no `until`, would miss a
-    series that ends early because of `until`.
-    """
-    hk = ZoneInfo(HK)
-    anchor = datetime(2026, 9, 6, 21, 10, tzinfo=hk).astimezone(UTC)
-    rule = RecurrenceRule(
-        every=Recurrence.MINUTELY, tz=HK, count=40, interval=10,
-        until=datetime(2026, 9, 6, 21, 40, tzinfo=hk).astimezone(UTC),
-    )
-    row = _reminder(anchor=anchor, rule=rule)
-
-    at_2120 = plan_successor(
-        row, now=datetime(2026, 9, 6, 21, 20, tzinfo=hk).astimezone(UTC),
-    )
-    assert at_2120 is not None
-    assert at_2120.due_at.astimezone(hk).strftime("%H:%M") == "21:30"
-
-    # 21:40 is the bound and IS a firing (until is inclusive); nothing follows.
-    last = _reminder(anchor=anchor, rule=rule, occurrence=3)
-    assert last.due_at.astimezone(hk).strftime("%H:%M") == "21:40"
-    assert plan_successor(
-        last, now=datetime(2026, 9, 6, 21, 40, tzinfo=hk).astimezone(UTC),
-    ) is None
-
-
 def test_an_interval_below_one_is_refused_by_the_type():
     """`interval=0` makes `occurrence_at` return the same instant forever, and
     the structural floor cannot catch it on a CALENDAR rule — those have no
@@ -607,5 +360,4 @@ def test_every_per_unit_table_covers_every_recurrence():
     repeating = set(Recurrence) - {Recurrence.NONE}
     # UNIT_SECONDS is deliberately PARTIAL — a calendar unit has no fixed
     # period — so it is checked as a subset with the sub-day units required.
-    assert set(UNIT_SECONDS) == DURATION_UNITS
-    assert repeating > DURATION_UNITS
+    assert set(UNIT_SECONDS) == {Recurrence.MINUTELY, Recurrence.HOURLY} < repeating

@@ -7,7 +7,7 @@ import json
 from aiohttp import web
 
 from nora.subject.platform_bridge import signal_bridge
-from nora.testing.causal_protocol import completion
+from nora.testing.chat_completions import completion
 from nora.testing.signal_daemon import FakeSignalDaemon
 
 MODELS = ["generated-a", "generated-b"]

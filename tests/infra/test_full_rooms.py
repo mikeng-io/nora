@@ -63,7 +63,6 @@ async def _bare_rooms(engine) -> dict[str, list[str]]:
         columns = (await conn.execute(sa.text("""
             SELECT table_name, column_name FROM information_schema.columns
             WHERE table_schema = 'public' AND column_name IN ('origin_room', 'room')
-              AND table_name NOT LIKE 'legacy\\_%' AND table_name <> 'memory_node'
         """))).all()
         found: dict[str, list[str]] = {}
         for table, column in columns:

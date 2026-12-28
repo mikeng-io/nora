@@ -13,9 +13,7 @@ from typing import Any, Literal
 
 #: `either` accepts a reply or a deliberate silence, never an unrun turn.
 Expectation = Literal["speak", "silence", "reply", "no_reply", "either"]
-Entry = Literal[
-    "tag", "public_summons", "autonomous_journey",
-]
+Entry = Literal["tag", "public_summons"]
 
 
 @dataclass(frozen=True, slots=True)

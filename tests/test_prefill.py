@@ -21,7 +21,6 @@ from nora.domain.models import (
     TagContext,
     TranscriptRow,
 )
-from nora.domain.notes import Note
 from nora.domain.prompt import escape_attr
 from nora.domain.subagents_context import SubagentLine, SubagentsView
 
@@ -65,18 +64,6 @@ def _computer() -> ComputerView:
     return ComputerView(
         now=now, caps=ComputerContextCaps(),
         files=(StateFile("projects/p/report.html", 2048, now),), tmux=(),
-    )
-
-
-def _note(title="9 Sept dinner") -> Note:
-    return Note(
-        id="0191f2c4-0000-7000-8000-00000000000a", unit="nora", title=title,
-        description="Three venues on the table; nobody has picked one.",
-        uncertainty="which venue, and whether the 9th still works",
-        closing_condition="a venue is booked, or the date is abandoned",
-        established_in="g1", created_at=1,
-        head_revision_id="0191f2c4-0000-7000-8000-00000000000b",
-        anchor_date=20260909,
     )
 
 
@@ -227,7 +214,6 @@ def test_every_injected_block_says_it_is_not_an_instruction():
             assert tag == "<clock>"
         elif name not in {"presence", "what_you_can_read"}:
             assert any(p in tag for p in _NOT_AN_INSTRUCTION), name
-
 
 
 def test_the_served_block_set_has_not_quietly_emptied():
@@ -620,7 +606,6 @@ def test_the_header_names_no_tool_at_all():
         )
 
 
-
 def test_no_block_in_this_table_belongs_in_the_cached_head():
     """`BlockKey`'s rule, asserted rather than argued: anything keyed narrower
     than `global` is served per turn.
@@ -686,28 +671,6 @@ def test_the_platform_is_not_in_the_cached_prefix():
 # ---- <notes>: the note tier's index ----------------------------------------
 
 
-def test_the_notes_index_says_which_day_each_note_is_about():
-    """The anchor was on the row and rendered nowhere, in the one block two
-    readers are asked to judge against it.
-
-    The note-candidates pass is told not to propose «something already in the
-    notebook you were shown». The key it judges sameness on is the title the
-    model names, and the date stays on the line for the two things it still answers:
-    which of two similarly-titled notes this is, and this block's own hedge
-    that a listed note «may already have settled», unanswerable from the
-    block without it.
-    """
-    import dataclasses
-
-    from nora.language.note_render import render_notes
-
-    dated = dataclasses.replace(_note(), anchor_date=20260912)
-    assert 'about="Sat 12 Sep, in 2 days"' in render_notes((dated,), today=20260910).render()
-    assert 'about="Sat 12 Sep, yesterday"' in render_notes((dated,), today=20260913).render()
-    # No clock: the bare date rather than a distance, never a wrong distance.
-    assert 'about="20260912"' in render_notes((dated,)).render()
-
-
 async def test_the_header_is_byte_identical_whatever_blocks_this_turn_has():
     bare = _ctx(_rows("hi"))
     full = _ctx(_rows("hi"), tagger=PersonRef("miles", "Miles"), computer=_computer())
@@ -733,7 +696,6 @@ def test_every_declared_block_actually_renders_in_the_full_fixture():
     served = {name for _, text in _whole_turn() for name in _served_blocks(text)}
     missing = {name for name, *_ in _BLOCKS} - served
     assert not missing, f"declared but not rendered by the fixture: {sorted(missing)}"
-
 
 
 def test_the_newest_message_is_last_and_carries_the_smallest_age():

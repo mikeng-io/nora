@@ -22,7 +22,7 @@ from nora.memory import AnchorItem, CalledInput, ProactiveInput, wire
 from nora.memory.adapters import retrieval_store
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.obs.metrics import Metrics
-from nora.testing.memory_index import FakeQueryEmbedder, bag_of_words
+from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_retrieval_scope import PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -655,7 +655,7 @@ async def _run_briefly(app, *, until, polls: int = 100) -> None:
             await task
 
 
-async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
+async def test_app_embeds_graph_search(
     env, clean_pg_url, aiohttp_server,
 ):
     import sqlalchemy as sa
@@ -664,7 +664,6 @@ async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
     from nora.infra.embedder import fingerprint
     from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
     from nora.infra.sql.engine import create_sql_engine
-    from nora.infra.sql.schema import MEMORY_NODE
     from tests.unit.test_embedder import FakeLlamaServer
 
     model_id = "model-a.gguf@0000"
@@ -691,19 +690,15 @@ async def test_app_embeds_graph_search_and_stops_projecting_legacy_messages(
         return row is not None and row.embedding is not None
 
     try:
-        record_id = await app.store.append(message=NormalizedMessage(
+        await app.store.append(message=NormalizedMessage(
             "signal", "Z3JvdXA=", "group", "+852111", None, 1_800_000_000_000,
             "Generated graph vector input.", {},
         ), person_id="miles")
         await _run_briefly(app, until=target_is_indexed)
         async with engine.connect() as conn:
             graph = (await conn.execute(graph_query)).one()
-            legacy = await conn.scalar(sa.select(MEMORY_NODE.c.id).where(
-                MEMORY_NODE.c.kind == "message", MEMORY_NODE.c.source_id == str(record_id),
-            ))
         assert graph.embedding is not None
         assert len(graph.embedding) == 2048 and graph.embedding_model == model
-        assert legacy is None
     finally:
         try:
             await app.shutdown()
@@ -757,7 +752,8 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                            link_holder=None,
                            registry=SimpleNamespace(adapters={}), record_store=None,
                            doctrine_store=None, lapsed_files=object(), drafts=_Drafts(),
-                           slots=None, usage=object(), audit_log=_AuditLog())
+                           slots=None, usage=object(), audit_log=_AuditLog(),
+                           dropped_history=object())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))
@@ -789,7 +785,8 @@ def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_hol
     deps = SimpleNamespace(
         background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
         health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
-        audit_log=None, proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
+        audit_log=None, dropped_history=None,
+        proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="file"))
     live = SimpleNamespace(changes=changes, value_of={"heartbeat.enabled": False}.get,

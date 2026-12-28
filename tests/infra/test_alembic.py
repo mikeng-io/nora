@@ -9,8 +9,6 @@ There are no per-revision batch-rebuild tests: Postgres has no batch mode.
 
 from __future__ import annotations
 
-import json
-
 import pytest
 import sqlalchemy as sa
 from alembic import command
@@ -23,6 +21,7 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
     sync_url_for,
 )
+from tests.infra.old_tables import BEFORE
 
 ALEMBIC_INI = __import__("pathlib").Path(__file__).resolve().parents[2] / "alembic.ini"
 
@@ -140,97 +139,6 @@ def test_alembic_ini_does_not_point_at_the_production_database():
     assert not any("nora-db" in ln for ln in url_lines), url_lines
 
 
-def test_0065_working_set_column_defaults_to_an_empty_array(clean_pg_url):
-    """`working_set` is NOT NULL DEFAULT '[]'::jsonb on both `standing` and
-    `standing_revision` — no backfill, migration 0059's own argument one field
-    over: nothing before this column existed could have written anything
-    else."""
-    run_migrations(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    try:
-        with engine.connect() as conn:
-            conn.execute(sa.text(
-                "INSERT INTO standing (platform, conversation_id, body, "
-                "fold_count, updated_at) VALUES "
-                "('signal', 'pre-0065', 'a position', 1, 1000)"
-            ))
-            conn.commit()
-            working_set = conn.execute(sa.text(
-                "SELECT working_set FROM standing "
-                "WHERE conversation_id = 'pre-0065'"
-            )).scalar_one()
-    finally:
-        engine.dispose()
-    assert working_set == []
-
-
-def test_0065_the_ceiling_check_refuses_an_oversized_working_set(clean_pg_url):
-    """The absolute ceiling actually binds in Postgres, not just in
-    `Standing.__post_init__` — the two-layer split `test_the_operating_cap_
-    sits_below_the_database_ceiling` (tests/unit/test_standing.py) asserts
-    only as a relation between constants."""
-    run_migrations(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    oversized = json.dumps([{"what": f"x{i}", "source": "s", "found_at": 1}
-                             for i in range(21)])
-    try:
-        with engine.connect() as conn, pytest.raises(Exception, match="check"):
-            conn.execute(sa.text(
-                "INSERT INTO standing (platform, conversation_id, body, "
-                "fold_count, updated_at, working_set) VALUES "
-                "('signal', 'over-0065', 'a position', 1, 1000, "
-                "CAST(:working_set AS jsonb))"
-            ), {"working_set": oversized})
-            conn.commit()
-    finally:
-        engine.dispose()
-
-
-def test_0076_an_existing_head_migrates_with_both_new_sections_null(clean_pg_url):
-    """A pre-0076 head keeps every fact it held and gains two empty sections
-    — the additive migration `0076_standing_sections`'s own argument, and
-    the read-back that shows an existing row is not rewritten: `NULL` is
-    "not revised", not a placeholder written by the migration."""
-    run_migrations(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    try:
-        with engine.connect() as conn:
-            conn.execute(sa.text(
-                "INSERT INTO standing (platform, conversation_id, body, "
-                "fold_count, updated_at) VALUES "
-                "('signal', 'pre-0076', 'a position', 1, 1000)"
-            ))
-            conn.commit()
-            row = conn.execute(sa.text(
-                "SELECT body, hold_open, i_owe FROM standing "
-                "WHERE conversation_id = 'pre-0076'"
-            )).one()
-    finally:
-        engine.dispose()
-    assert row.body == "a position"
-    assert row.hold_open is None
-    assert row.i_owe is None
-
-
-def test_0076_the_check_refuses_a_blank_section_given_rather_than_omitted(clean_pg_url):
-    """The absolute schema check actually binds in Postgres: a section
-    written blank (not `NULL`) is refused — the same "given must not be
-    blank" rule `Standing.__post_init__` asserts in the domain layer,
-    checked here as a database property rather than only a Python one."""
-    run_migrations(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
-    try:
-        with engine.connect() as conn, pytest.raises(Exception, match="check"):
-            conn.execute(sa.text(
-                "INSERT INTO standing (platform, conversation_id, body, "
-                "fold_count, updated_at, hold_open) VALUES "
-                "('signal', 'blank-0076', 'a position', 1, 1000, '   ')"
-            ))
-            conn.commit()
-    finally:
-        engine.dispose()
-
-
 def _document_state_exists(url: str) -> bool:
     engine = sa.create_engine(sync_url_for(url))
     try:
@@ -259,9 +167,9 @@ def test_0087_builds_document_state_on_a_clean_database(clean_pg_url):
     assert "(document_id, id)" in index
 
 
-def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
-    cfg = alembic_config(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
+def test_a_database_that_holds_an_authority_block_cannot_go_back(before_the_drop_url):
+    cfg = alembic_config(before_the_drop_url)
+    engine = sa.create_engine(sync_url_for(before_the_drop_url))
     try:
         with engine.begin() as conn:
             conn.exec_driver_sql(
@@ -276,9 +184,9 @@ def test_a_database_that_holds_an_authority_block_cannot_go_back(clean_pg_url):
         engine.dispose()
 
 
-def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
-    cfg = alembic_config(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
+def test_stops_come_and_go_with_their_table_until_one_is_recorded(before_the_drop_url):
+    cfg = alembic_config(before_the_drop_url)
+    engine = sa.create_engine(sync_url_for(before_the_drop_url))
     record = (
         "INSERT INTO memory_operation (actor, id, kind, unit, subject, digest, outcome) VALUES "
         "('generated-person', gen_random_uuid(), 'stop', 'u', 'generated-thread', "
@@ -288,7 +196,7 @@ def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
         with (pytest.raises(sa.exc.IntegrityError, match="ck_memory_operation_kind"),
               engine.begin() as conn):
             conn.exec_driver_sql(record)
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, BEFORE)
         with engine.begin() as conn:
             conn.exec_driver_sql(record)
         with pytest.raises(RuntimeError, match="recorded stops"):
@@ -306,9 +214,11 @@ def test_stops_come_and_go_with_their_table_until_one_is_recorded(clean_pg_url):
         engine.dispose()
 
 
-def test_an_intentions_event_comes_and_goes_and_leaves_stored_rows_as_they_were(clean_pg_url):
-    cfg = alembic_config(clean_pg_url)
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
+def test_an_intentions_event_comes_and_goes_and_leaves_stored_rows_as_they_were(
+    before_the_drop_url,
+):
+    cfg = alembic_config(before_the_drop_url)
+    engine = sa.create_engine(sync_url_for(before_the_drop_url))
     stored = "SELECT to_jsonb(i) - 'event' FROM intention i"
     event = "UPDATE intention SET event = '%s'"
     try:
@@ -323,12 +233,12 @@ def test_an_intentions_event_comes_and_goes_and_leaves_stored_rows_as_they_were(
                 "'u', 'intention', 'committed', 'open', 'external', 'w', 'nora', 'nora', "
                 "'achieve', 'Plan', 'act_event', '{}', 'when_it_comes_up')")
             before = conn.exec_driver_sql(stored).scalar_one()
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, BEFORE)
         with engine.connect() as conn:
             assert conn.exec_driver_sql(stored).scalar_one() == before
             assert conn.exec_driver_sql("SELECT event FROM intention").scalar_one() is None
         command.downgrade(cfg, "0201_file_uploads")
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, BEFORE)
         with (pytest.raises(sa.exc.IntegrityError, match="ck_intention_event"),
               engine.begin() as conn):
             conn.exec_driver_sql(event % "[]")
@@ -340,10 +250,10 @@ def test_an_intentions_event_comes_and_goes_and_leaves_stored_rows_as_they_were(
         engine.dispose()
 
 
-def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
-    cfg = alembic_config(clean_pg_url)
+def test_unfinished_passes_move_to_the_wake_queue_at_cutover(before_the_drop_url):
+    cfg = alembic_config(before_the_drop_url)
     command.downgrade(cfg, "0165_cognitive_graph_cutover")
-    engine = sa.create_engine(sync_url_for(clean_pg_url))
+    engine = sa.create_engine(sync_url_for(before_the_drop_url))
     try:
         with engine.begin() as conn:
             conn.exec_driver_sql("""
@@ -365,7 +275,7 @@ def test_unfinished_passes_move_to_the_wake_queue_at_cutover(clean_pg_url):
                 ('y', 'y', 'u', 'a', 'tool_call', '[]', NULL),
                 ('z', 'z', 'u', 'b', 'silence', NULL, 'egress_block')
             """)
-        command.upgrade(cfg, "head")
+        command.upgrade(cfg, BEFORE)
         with engine.connect() as conn:
             assert not sa.inspect(conn).has_table("debrief_obligation")
             rows = conn.exec_driver_sql("""

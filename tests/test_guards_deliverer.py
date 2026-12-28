@@ -378,27 +378,6 @@ async def test_a_key_shaped_string_is_refused(store, doctrine):
     assert m.get("nora_egress_blocks_total", kind="keylike") == 1
 
 
-async def test_a_key_kept_verbatim_in_a_memo_is_still_refused_in_a_reply(store, doctrine):
-    """DEC-226 (R-18 amended): a memo's `## Kept` line may hold a key-shaped value
-    verbatim (D5, DEC-306), and the memo validator and the store accept it; the
-    reply that quotes it back is still refused at egress, like any key."""
-    from nora.testing.memo_store import InMemoryMemoStore
-
-    key = "sk-abcdefghijklmnopqrstuvwx"
-    body = f"## Kept\n- the router key is {key} [101]"
-    memos = InMemoryMemoStore()
-    memo = await memos.create(
-        unit="u", platform="signal", conversation_id="g1", title="router key",
-        body=body, citations=("101",), mode="told", established_by="cognition:u",
-        model=None, now_ms=1,
-    )
-    kept = (await memos.get(unit="u", memo_id=memo.id)).head.body
-    assert key in kept, "positive control: the memo holds the key verbatim"
-    ok, sink, m = await _deliver_text(f"個 router key 係 {key}", store, doctrine)
-    assert ok is False and sink.sent == []
-    assert m.get("nora_egress_blocks_total", kind="keylike") == 1
-
-
 async def test_a_reply_naming_a_model_is_delivered_after_the_veto_was_disabled(store, doctrine):
     """The model-name veto is OFF (see `egress.py`): a reply that names a model — including
     relaying what an `social_fetch` post said about one — must reach the group."""

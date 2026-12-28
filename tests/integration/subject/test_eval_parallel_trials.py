@@ -188,7 +188,7 @@ async def _checkpoint_case(source, saved, name):
     await save_checkpoint(source, url, name, Checkpoint(
         "generated-build", "prefix", CUT_MS, CUT_MS + 1_000, "generated-run"))
     scenario = case((
-        Stimulus("wait", window=Window(until_ms=CUT_MS + 30_000)),
+        Stimulus("wait", window=Window(until_ms=CUT_MS + 30_000, recorded_deliveries=())),
         Stimulus("ask", message=Replay(saved[1], replace_reply=reply_id)),
     ), (), world=World({}, {}, {}, {}),
         seed=Seed(documents=(DocumentSeed(UUID(int=13), "Generated plan", "Generated text"),)))

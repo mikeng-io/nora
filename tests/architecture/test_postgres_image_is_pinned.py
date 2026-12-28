@@ -19,7 +19,7 @@ OWNER = "deploy/postgres/image"
 PIN = re.compile(r"pgvector/pgvector:[\w.-]+@sha256:[0-9a-f]{64}")
 REFERENCE = re.compile(r"pgvector/pgvector(?::[\w.-]+)?(?:@sha256:[0-9a-f]{64})?")
 DIGEST = re.compile(r"@sha256:([0-9a-f]{64})$")
-COMPOSE_FILES = ("docker-compose.yml", "deploy/memory-graph-spike/compose.yaml")
+COMPOSE_FILES = ("docker-compose.yml",)
 NOT_PULL_INSTRUCTIONS = (
     "tests/architecture/test_postgres_image_is_pinned.py",
 )
@@ -28,7 +28,6 @@ NOT_PULL_INSTRUCTIONS = (
 KNOWN_REFERENCE_FILES = {
     "deploy/postgres/image",
     "docker-compose.yml",
-    "deploy/memory-graph-spike/compose.yaml",
 }
 
 

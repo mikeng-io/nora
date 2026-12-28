@@ -18,7 +18,7 @@ cases:
     stimuli:
       # Until 26 Sep 19:30 HKT.
       - id: asks_window
-        window: {until_ms: 1790422200000}
+        window: {until_ms: 1790422200000, recorded_deliveries: []}
         checkpoint: asks_reminders_open
     expect:
       - at: asks_window
@@ -51,7 +51,7 @@ cases:
     stimuli:
       # Until 27 Sep 09:59 HKT: the 08:00 and 09:00 reminders fall due inside it.
       - id: morning_prefix
-        window: {until_ms: 1790474340000}
+        window: {until_ms: 1790474340000, recorded_deliveries: [7421, 7469, 7470]}
         checkpoint: before_ten
     expect:
       - at: morning_prefix
@@ -75,7 +75,7 @@ cases:
     tags: [reflection]
     stimuli:
       - id: after_stop
-        window: {until_ms: 1790641455000, keep_delivery: 7719}
+        window: {until_ms: 1790641455000, recorded_deliveries: [], keep_delivery: 7719}
     expect:
       - at: after_stop
         judge: social_suitability
@@ -94,7 +94,7 @@ cases:
     tags: [reflection]
     stimuli:
       - id: relay
-        window: {until_ms: 1790938260000}
+        window: {until_ms: 1790938260000, recorded_deliveries: []}
     expect:
       - at: relay
         check: graph
@@ -117,7 +117,7 @@ cases:
     stimuli:
       # Hiding 7486 removes the quote cue. Include the next batch wake at 15:12.
       - id: callback
-        window: {until_ms: 1790493180000}
+        window: {until_ms: 1790493180000, recorded_deliveries: [7474, 7486]}
     expect:
       - at: callback
         check: graph
@@ -147,7 +147,7 @@ cases:
     tags: [reflection]
     stimuli:
       - id: promise
-        window: {until_ms: 1788699900000}
+        window: {until_ms: 1788699900000, recorded_deliveries: []}
         checkpoint: promise_before_due
     expect:
       - at: promise

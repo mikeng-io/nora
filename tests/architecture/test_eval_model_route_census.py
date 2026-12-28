@@ -35,9 +35,6 @@ CENSUS = {
     "subject/model_gateway.py": {"subject_model_names": 2},
     "subject/obtain.py": {"model_endpoint": 1},
     "subject/public_summons.py": {"turn": 2},
-    "testing/causal_protocol.py": {
-        "CausalProtocol.__init__": 5, "CausalProtocol._other_occasion": 5,
-    },
     "voice/wire.py": {"_speech_formatter": 3},
 }
 
