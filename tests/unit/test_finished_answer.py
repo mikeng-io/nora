@@ -7,7 +7,6 @@ import asyncio
 import json
 from collections.abc import AsyncIterable
 from functools import partial
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -22,7 +21,7 @@ from nora.app.agent_runner import LiveAgentRunner
 from nora.domain.ports import SendResult
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME
 from nora.obs.metrics import Metrics
-from tests.fakes import FixedModelSource
+from tests.fakes import FixedModelSource, limits_end_once
 from tests.unit.test_engagement_pipeline import _build_pipeline, _drain, _FakeAdapter, _request
 
 ANSWER = "今晚七點半得，**唔使**帶嘢"
@@ -212,27 +211,10 @@ async def test_the_text_of_a_cancelled_call_is_not_her_answer():
     assert room.texts == [] and _made(metrics, "not_sent") == 0
 
 
-def _time_ends_at(monkeypatch, there: asyncio.Event) -> list[float]:
+def _time_ends_at(monkeypatch, there: asyncio.Event) -> list[float | None]:
     """The call's time is over once `there` is set. Gives the limits Nora asked for."""
-    limits: list[float] = []
-
-    async def wait_for(call, limit):
-        limits.append(limit)
-        async with asyncio.timeout(None) as time:
-            async def end() -> None:
-                await there.wait()
-                time.reschedule(asyncio.get_running_loop().time())
-
-            ending = asyncio.ensure_future(end())
-            try:
-                return await call
-            finally:
-                ending.cancel()
-
-    monkeypatch.setattr(agent_runner, "asyncio", SimpleNamespace(
-        **{**vars(asyncio), "wait_for": wait_for}))
     monkeypatch.setattr(agent_runner, "seconds_left", lambda: 12.0)
-    return limits
+    return limits_end_once(monkeypatch, agent_runner, there)
 
 
 def _slow_first(monkeypatch, wait) -> None:

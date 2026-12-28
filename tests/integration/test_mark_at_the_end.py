@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from types import SimpleNamespace
 from typing import Any
 
@@ -17,6 +16,7 @@ from nora.engagement.stages import indicate
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.bridge.service import DurableActionService
+from tests.fakes import limits_end_once
 from tests.integration.test_answer_after_a_stop import (
     ANSWER,
     GAVE_UP,
@@ -231,24 +231,9 @@ async def test_a_mark_that_never_comes_back_keeps_no_turn_open(scenes, monkeypat
     """The time for the marks is over once the platform hangs, and not before."""
     scene = await scenes("group", (ANSWER,))
     await _last_try(scene)
-    hangs, limits = _stops_at(monkeypatch, emoji, remove=False, after=False), []
-
-    def timeout(_: float) -> asyncio.Timeout:
-        limits.append(asyncio.timeout(0 if hangs.is_set() else None))
-        return limits[-1]
-
-    async def time_is_over() -> None:
-        await hangs.wait()
-        for limit in limits:
-            with contextlib.suppress(RuntimeError):  # one that has ended already
-                limit.reschedule(asyncio.get_running_loop().time())
-
-    monkeypatch.setattr(indicate, "asyncio", SimpleNamespace(**vars(asyncio) | {
-        "timeout": timeout}))
-    over = asyncio.create_task(time_is_over())
+    limits_end_once(monkeypatch, indicate, _stops_at(monkeypatch, emoji, remove=False, after=False))
     async with asyncio.timeout(60):
         await scene.nora.run_next()
-        await over
     assert (await scene.row())["state"] == "failed_retained"
     assert scene.bridge.seen == ([] if emoji == EYES else [EYES, f"-{EYES}"])
 

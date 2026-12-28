@@ -619,3 +619,40 @@ class SkippedTime:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._selector, name)
+
+
+class _EndsOnce(asyncio.Timeout):  # type: ignore[misc]  # final to a type checker only
+    def __init__(self, there: asyncio.Event) -> None:
+        super().__init__(None)
+        self._there = there
+
+    async def __aenter__(self) -> asyncio.Timeout:
+        await super().__aenter__()
+        self._ending = asyncio.ensure_future(self._end())
+        return self
+
+    async def _end(self) -> None:
+        await self._there.wait()
+        self.reschedule(asyncio.get_running_loop().time())
+
+    async def __aexit__(self, *raised: Any) -> bool | None:
+        self._ending.cancel()
+        return await super().__aexit__(*raised)
+
+
+def limits_end_once(monkeypatch: Any, module: Any, there: asyncio.Event) -> list[float | None]:
+    """Every limit `module` sets is over once `there` is set, and never by the clock, however slow
+    the machine is before that. Gives the limits it asked for."""
+    asked: list[float | None] = []
+
+    def timeout(limit: float | None) -> asyncio.Timeout:
+        asked.append(limit)
+        return _EndsOnce(there)
+
+    async def wait_for(work: Awaitable[Any], limit: float | None) -> Any:
+        async with timeout(limit):
+            return await work
+
+    monkeypatch.setattr(module, "asyncio", SimpleNamespace(
+        **{**vars(asyncio), "timeout": timeout, "wait_for": wait_for}))
+    return asked
