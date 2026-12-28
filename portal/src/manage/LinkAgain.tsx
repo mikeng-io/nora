@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { acted, api, read, SignedOut, type Schemas } from "../api/client";
+import { panel } from "../api/panel";
 import type { Done } from "../api/proposed";
 import { q } from "../api/queries";
 import { t } from "../i18n";
@@ -44,7 +45,7 @@ export function LinkAgain({ out }: { out: boolean }) {
       if (!on) return;
       setSeen(now);
       if (open(now.state)) next = setTimeout(() => void look(), LOOK_MS);
-      else void client.invalidateQueries({ queryKey: q.setup.queryKey });
+      else for (const { queryKey } of [q.setup, panel.connections]) void client.invalidateQueries({ queryKey });
     };
     void look();
     return () => { on = false; clearTimeout(next); };

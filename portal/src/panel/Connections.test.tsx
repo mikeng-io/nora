@@ -402,7 +402,7 @@ const HELD = { at_host: true, bound: true, credential: { since: null, by: null }
 const SERVED: Outside[] = [
   { ...plain, id: "telegram", name: "Telegram", asks: ["token"], bound: true, account: "@nora_bot", state: "connected", since: "2026-12-20T08:00:00Z", credential: { since: "2026-12-20T08:00:00Z", by: { id: "person-theo", name: "Theo" } }, offers: ["replace", "pause", "disconnect"], revision: "r1" },
   { ...plain, ...HELD, id: "discord", name: "Discord", asks: ["token"], state: "connected", since: "2026-12-20T08:00:00Z" },
-  { ...plain, ...HELD, id: "whatsapp", name: "WhatsApp", way: "scan", account: "… 5530", state: "needs_you", since: "2026-12-28T05:00:00Z" },
+  { ...plain, ...HELD, id: "whatsapp", name: "WhatsApp", way: "scan", account: "… 5530", state: "needs_you", since: "2026-12-28T05:00:00Z", offers: ["relink"] },
   { ...plain, ...HELD, id: "signal", name: "Signal", way: "scan", state: "connected", since: "2026-12-20T08:00:00Z" },
   { ...plain, id: "instagram", name: "Instagram", way: "host", state: "not_set_up", used: false },
   { ...plain, id: "models.openrouter", kind: "models", name: "openrouter", asks: ["key"], state: "connected", credential: { since: "2026-12-20T08:00:00Z", by: null }, offers: ["replace", "pause", "disconnect"] },
@@ -445,14 +445,18 @@ test("one that is down says so with what that means and why, in the words of Hea
 });
 
 test("why one is out is asked of whoever has the way to mend it beside it, and of whoever runs Nora by somebody who has none", async () => {
-  // Without her accounts and keys, what is seen of them is what her set-up tells. The phone she had before can be linked again from there.
+  // Without her accounts and keys, what is seen of them is what her set-up tells.
   const sample = await import("../api/sample/manage"), out = ["unavailable", "signed_out"] as [string, string], set = sample.setupList();
   vi.doMock("../api/sample/manage", () => ({ ...sample, setupList: () => ({ ...set, payload: { ...set.payload!, items: set.payload!.items.map((s) => ({ ...s, connections: s.connections.map((c) => (c.id === "telegram" ? { ...c, state: "needs_you" } : c)) })) } }) }));
   await standing({ telegram: "needs_you", whatsapp: "needs_you" }, { parts: { "platform.telegram": out, "platform.whatsapp": out } });
   const LOST = (name: string) => `What is written on ${name} doesn't reach her, and she can't answer there. Its account was signed out`, YOURS = ". Connect it again to have it back. Connect again", THEIRS = ", so whoever runs Nora has to connect it again.";
+  const others = (all: Place[]) => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_credentials") }));
   const why = async (places?: (all: Place[]) => Place[]) => { await open("connections", places && { places }); const all = stands(); await gone(); return [all.Telegram, all.WhatsApp].map((x) => x![1]); };
   expect(await why()).toEqual([LOST("Telegram") + YOURS, LOST("WhatsApp") + YOURS]);
-  expect(await why((all) => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_credentials") })))).toEqual([LOST("Telegram") + THEIRS, LOST("WhatsApp") + YOURS]);
+  expect(await why(others)).toEqual([LOST("Telegram") + THEIRS, LOST("WhatsApp") + THEIRS]);
+  // Nor is the phone she had before linked again by somebody whom Nora would refuse.
+  await one("whatsapp", { places: others });
+  expect([button(main(), "Connect again"), main().querySelector(".note.bad")!.textContent]).toEqual([undefined, expect.stringContaining("so whoever runs Nora has to connect it again.")]);
   vi.doUnmock("../api/sample/manage");
 });
 
@@ -614,6 +618,22 @@ test("a code is not shown any more once it was stopped or Nora does not answer",
   const { looks } = state.relink!;
   await act(async () => { await new Promise((told) => setTimeout(told, 2_200)); });
   expect([linkSays(), state.relink!.looks, !!button(box, "Connect again")]).toEqual([undefined, looks, true]);
+});
+
+test("a code stays to its end though she is let in meanwhile, and how WhatsApp stands is asked again after it", async () => {
+  let linked = false;
+  const asked: string[] = [], items = () => SERVED.map((x) => (x.id === "whatsapp" && linked ? { ...x, state: "connected" as const, offers: [] } : x));
+  const { client } = await one("whatsapp", { real: (url) => serves(asked, items())(url), until: ".again" }), { sampleState } = await import("../api/sample/state");
+  Object.assign(sampleState, { signedInAgain: true, relink: { id: "", key: "", looks: 0, ends: "linked" } });
+  await press(button(box, "Connect again"));
+  await sees(() => expect(box.querySelector(".again .qr")).not.toBeNull());
+  linked = true;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "panel", "connections"] }); });
+  await sees(() => expect(main().querySelector(".cp-top .st")!.textContent).toBe("Works"));
+  expect([!!box.querySelector(".again .qr"), !!button(box, "Stop")]).toEqual([true, true]);
+  const before = asked.length;
+  sampleState.relink!.looks = 12;
+  await sees(() => expect([box.querySelector(".again"), asked.length > before]).toEqual([null, true]));
 });
 
 test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
