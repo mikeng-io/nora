@@ -50,14 +50,16 @@ async def _reacts(deliverer: Any) -> Any:
     return await deliverer.react(emoji="\N{THUMBS UP SIGN}", row=ROW, quote=OutboundQuote(1, "a"))
 
 
-
-
 async def _sends(deliverer: Any) -> Any:
     return await deliverer.deliver("Fixture answer")
 
 
 async def _asks(deliverer: Any) -> Any:
     return await deliverer.poll(question="Fixture?", options=("a", "b"), multiple=False)
+
+
+async def _votes(deliverer: Any) -> Any:
+    return await deliverer.vote(poll="1", options=("0",))
 
 
 SAYS = pytest.mark.parametrize("says", [_sends, _asks])
@@ -75,13 +77,14 @@ def _bound(store: Any, doctrine: Any, acts: _Acts, *, alive: bool) -> tuple[Any,
 
 
 @pytest.mark.parametrize("alive", [True, False])
-@pytest.mark.parametrize("says", [_sends, _asks, _reacts])
+@pytest.mark.parametrize("says", [_sends, _asks, _reacts, _votes])
 async def test_a_lapsed_hold_is_told_apart_from_a_failed_send(store, doctrine, says, alive):
     acts = _Acts()
     deliverer, sink = _bound(store, doctrine, acts, alive=alive)
     sink.react = AsyncMock(return_value=SendResult(ok=True))  # type: ignore[attr-defined]
     await says(deliverer)
     assert [told.never_left for told in acts.told] == [not alive]
+    assert (deliverer._hold.spoke, deliverer._hold.lost) == (alive, not alive)
 
 
 @SAYS
@@ -95,6 +98,21 @@ async def test_a_message_stopped_before_it_was_asked_for_leaves_no_row_open(stor
         await running
     [row] = await store.recent(conversation_id="g1", limit=5)
     assert row.delivery_status.value == "failed"
+
+
+@SAYS
+async def test_a_stop_stays_a_stop_where_its_row_cannot_be_closed(store, doctrine, says):
+    acts = _Acts(hangs=True)
+    deliverer, _ = _bound(store, doctrine, acts, alive=True)
+    closing = AsyncMock(side_effect=OSError("the store is away"))
+    deliverer._store = SimpleNamespace(
+        append=store.append, set_delivery_outcome=closing, recent=store.recent)
+    running = asyncio.ensure_future(says(deliverer))
+    await acts.there.wait()
+    running.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await running
+    closing.assert_awaited_once()
 
 
 @SAYS

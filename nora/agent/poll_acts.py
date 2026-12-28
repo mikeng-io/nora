@@ -63,7 +63,11 @@ class PollActs:
 
     async def _never_left(self, row_id: int) -> None:
         """Close the row of a message nobody was asked to send: a bridge looks for the one open."""
-        await self._store.set_delivery_outcome(row_id=row_id, status=DeliveryStatus.FAILED)
+        # The turn is being stopped: an error here may not take the stop's place.
+        try:
+            await self._store.set_delivery_outcome(row_id=row_id, status=DeliveryStatus.FAILED)
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("a message that never left stays open", error)
 
     def _hold_lapsed(self) -> bool:
         """Whether a stall voided the hold (lost, not cancelled); otherwise this send speaks."""
@@ -191,8 +195,8 @@ class PollActs:
             return self._last_outcome
 
         async def cast() -> SendResult:
-            if self._hold is not None and not self._hold.alive():
-                return SendResult(ok=False)
+            if self._hold_lapsed():
+                return SendResult(ok=False, never_left=True)
             return await self._adapter.vote(target=self._target, poll=poll, options=options)
 
         self._votes += 1

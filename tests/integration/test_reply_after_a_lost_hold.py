@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.app import turn_access
 from nora.domain.room_hold import CURRENT_HOLD
 from nora.engagement.slots import RoomHold
 from nora.engagement.stages import indicate
@@ -107,6 +108,45 @@ async def test_a_reply_that_never_left_twice_is_still_sent_once(scenes, monkeypa
     for _ in range(4):
         await scene.look_again()
     assert (scene.bridge.seen, scene.model.invocations) == (ONCE, 3)
+
+
+async def _due_in(scene: Scene) -> float:
+    async with scene.world.engine.connect() as conn:
+        return float((await conn.execute(sa.text(
+            "SELECT extract(epoch FROM due_at - updated_at) FROM bridge_work WHERE id = :id"),
+            {"id": scene.work})).scalar_one())
+
+
+@pytest.mark.parametrize(("lost", "asked", "marks"), [
+    ("after it was confirmed", 6, [EYES, f"-{EYES}", indicate.GAVE_UP]),
+    ("before she is asked", 0, [])])
+async def test_a_room_lost_on_every_run_ends_the_turn_after_the_last_try(
+    scenes, monkeypatch, lost, asked, marks,
+):
+    """It waits longer each time, as after a failure of its own. Then its mark says that none comes,
+    where one was put."""
+    scene = await scenes("group", (ANSWER,))
+    scene.model.hold.set()
+    if lost == "after it was confirmed":
+        _stalls(monkeypatch, 100)
+    else:
+        real = SqlBridgeStore.record_admission
+
+        async def record_admission(self: Any, *of: Any, **more: Any) -> bool:
+            CURRENT_HOLD.get().lose()
+            return bool(await real(self, *of, **more))
+
+        monkeypatch.setattr(SqlBridgeStore, "record_admission", record_admission)
+    waits = []
+    for _ in range(12):
+        await scene.look_again()
+        if (await scene.row())["state"] != "pending":
+            break
+        waits.append(await _due_in(scene))
+    assert waits == [*turn_access._PAUSES, 0.0]
+    assert (await scene.row())["state"] == "uncertain"
+    assert scene.model.invocations == asked
+    assert scene.bridge.seen == marks
 
 
 @pytest.mark.parametrize("reached", [False, True])

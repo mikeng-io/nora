@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -134,7 +135,7 @@ class SqlActStore:
             inserted = (await conn.execute(stmt.values(**planes).returning(ACT.c.id))).scalar()
             if inserted is None:
                 await attempt.rollback()
-        # Kept again in the store before it is begun, so that no third time can follow.
+        # In doubt again before it is begun: only a try that never left either lets another follow.
         return inserted is not None or await self.observe(act, Outcome("uncertain"), again=True)
 
     def _owned(self, act: Act) -> sa.ColumnElement[bool]:
@@ -143,8 +144,9 @@ class SqlActStore:
             ACT.c.guarantee == act.guarantee, ACT.c.idempotency_key == act.key,
         )
 
-    async def latest(self, act: Act) -> Outcome | None:
-        async with self._engine.connect() as conn:
+    async def latest(self, act: Act, *, on: AsyncConnection | None = None) -> Outcome | None:
+        """`on`: the connection that holds the act's lock, where the caller does."""
+        async with nullcontext(on) if on else self._engine.connect() as conn:
             row = (await conn.execute(
                 sa.select(OUTCOME.c.verdict, OUTCOME.c.result)
                 .select_from(ACT.outerjoin(OUTCOME, ACT.c.id == OUTCOME.c.act_id))
@@ -164,17 +166,17 @@ class SqlActStore:
                 if again:
                     return False
                 raise LookupError(act.identity.id)
-            latest = (await conn.execute(
-                sa.select(OUTCOME.c.verdict).where(OUTCOME.c.act_id == parent["id"])
-                .order_by(OUTCOME.c.id.desc()).limit(1),
-            )).scalar()
             if again:
-                # Read under the lock above: nobody else can begin it in between.
-                last = await self.latest(act) if latest == "failed" else None
+                last = await self.latest(act, on=conn)
                 if last is None or last.result != NEVER_LEFT:
                     return False
-            elif latest is not None and (latest != "uncertain" or outcome.verdict == latest):
-                return False
+            else:
+                latest = (await conn.execute(
+                    sa.select(OUTCOME.c.verdict).where(OUTCOME.c.act_id == parent["id"])
+                    .order_by(OUTCOME.c.id.desc()).limit(1),
+                )).scalar()
+                if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
+                    return False
             at = self._registration.semantic_now()
             settled_deed = (
                 await _settled_deed_id(conn, parent["unit"], parent["pass"])

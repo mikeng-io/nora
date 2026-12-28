@@ -406,6 +406,11 @@ async def test_lanes_ingest_progresses_while_turn_suspended(
     assert h.sink.texts == []
 
 
+async def _pause_over(store) -> None:
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.text("UPDATE bridge_work SET due_at = now()"))
+
+
 async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
         bridge, redis_client, harness_factory, caplog, exported_spans, monkeypatch):
     """The room's hold, for real: its row expires and a peer process takes the room mid-phase,
@@ -469,6 +474,7 @@ async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
     h.set_script(FakeAgentRunner([ScriptedTurn(
         tool_calls=[("message_send", {"text": "recovered"})],
         final_text="recovered")], on_call=h._calls.append))
+    await _pause_over(store)
     live = await store.claim_next(owner="w-test", lease_seconds=30)
     assert live is not None and live.generation > turn.generation
     await runner._execute(live)
@@ -504,6 +510,7 @@ async def test_a_reply_refused_by_a_stall_past_the_hold_is_still_owed(
         await runner._execute(turn)
     assert h.sink.texts == []
     assert (await _work_row(store, turn.id))["state"] == "pending"
+    await _pause_over(store)
 
     h.set_script(FakeAgentRunner([ScriptedTurn(
         tool_calls=[("message_send", {"text": "hello"})], final_text="hello")]))

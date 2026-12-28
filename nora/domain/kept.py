@@ -12,8 +12,9 @@ T = TypeVar("T")
 
 
 async def kept(work: Awaitable[T], take_back: Callable[[T], Awaitable[None]]) -> T:
-    """The result of `work`, which runs to its end also when the caller is cancelled meanwhile:
-    then `take_back` gets it, since only here is it known that nothing was begun after it."""
+    """The result of `work`, which also runs to its end when the caller is cancelled meanwhile:
+    then `take_back` gets it, since only here is it known that nothing was begun after it. A second
+    cancel stops both, and what is kept by then stays in doubt."""
     doing = asyncio.ensure_future(work)
     try:
         return await asyncio.shield(doing)
