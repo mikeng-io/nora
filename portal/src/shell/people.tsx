@@ -62,6 +62,9 @@ const PLATFORMS: Record<string, MessageKey> = {
   telegram: "platform.telegram", instagram: "platform.instagram", portal: "platform.portal",
 };
 
+/** Whether somebody is written with there. An account that only tells where they are is none of a chat. */
+export const isChat = (platform: string) => platform !== "portal" && Object.hasOwn(PLATFORMS, platform);
+
 /** A chat platform's name; one this list does not know is shown as it came. */
 export function platformName(platform: string): string {
   const key = PLATFORMS[platform];

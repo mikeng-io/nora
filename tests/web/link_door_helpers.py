@@ -39,7 +39,6 @@ from nora.people import AccountSessions, PortalLinks
 from nora.people.app.first_account import FirstAccountChecks
 from nora.people.app.holder_link import HolderLinkService
 from nora.people.app.managed import ManagedServices
-from nora.people.app.session_operations import ReachedAt
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,
@@ -93,6 +92,8 @@ class LinkWorld:
         #: Who turned recognition or the reading of their social accounts off.
         self.said_no: set[str] = set()
         self.talked: set[str] = set()
+        self.found_at: dict[str, str | None] | None = {
+            "signal": "+15550199999", "telegram": "nora_test_bot"}
 
         async def said_no(person_id: str) -> bool:
             return person_id in self.said_no
@@ -104,9 +105,18 @@ class LinkWorld:
         self.portal = PortalLinks(
             bindings=self.bindings, sessions=self.sessions, links=self.links,
             publication=self.services.publication, service=self.holder, clock=self.now,
-            reach=[ReachedAt("signal", "+15550199999"), ReachedAt("telegram")])
+            reach=["signal", "telegram"], sleep=self._she_looks)
         self._registered = datetime(2026, 1, 1, tzinfo=UTC)
         self.client: Any = None
+
+    async def _she_looks(self, _seconds: float) -> None:
+        """The running Nora takes her turn while the door waits; None where she is away."""
+        if self.found_at is not None and self.holder.first is not None:
+            await self.holder.first.say_where(self._found_at)
+
+    async def _found_at(self) -> dict[str, str | None]:
+        assert self.found_at is not None
+        return self.found_at
 
     async def _talked(self, chat: Any, holder: Any, own: Any) -> bool:
         # The fakes keep no transcript: a test of theirs says who talked with Nora in private.

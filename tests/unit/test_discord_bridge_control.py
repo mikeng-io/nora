@@ -174,6 +174,7 @@ async def test_adapter_delegates_identity_and_health(control, server):
     assert identity.primary == "999"
     health = await adapter.health()
     assert health.connected is True
+    assert await adapter.own_address() == await adapter.own_handle() is not None
 
 
 async def test_a_discord_facade_answers_the_one_private_chat_and_keeps_its_owner(

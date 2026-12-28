@@ -11,11 +11,11 @@ export function settle(next: HTMLElement | null | undefined) {
 
 /** `useAct`, after which the keyboard is back on what was pressed: a button cannot hold it while it waits, nor can one behind the window that asks for proof. */
 export function useActHere(why?: Partial<Record<string, MessageKey>>): ReturnType<typeof useAct> {
-  const { act, busy, failure } = useAct(why), pressed = useRef<HTMLElement | null>(null);
+  const { act, busy, failure, forget } = useAct(why), pressed = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (busy) return;
     settle(pressed.current);
     pressed.current = null;
   }, [busy]);
-  return { busy, failure, act: (work) => { pressed.current = document.activeElement as HTMLElement | null; return act(work); } };
+  return { busy, failure, forget, act: (work) => { pressed.current = document.activeElement as HTMLElement | null; return act(work); } };
 }

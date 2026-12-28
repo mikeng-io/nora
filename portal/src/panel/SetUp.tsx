@@ -16,7 +16,8 @@ import { Connect } from "./Connection";
 import { useConnections, type Asking as Told } from "./connected";
 import { nameOfWay, whereKeys } from "./Connections";
 import type { PageName } from "./names";
-import { OwnAccount } from "./OwnAccount";
+import { NoneYet } from "./FirstAccount";
+import { Brought, OwnAccount } from "./OwnAccount";
 import { onIt } from "./pages";
 import { Choice, Head, Is, Stands } from "./parts";
 import { changes, whyNot } from "./registry";
@@ -30,8 +31,8 @@ const addressOf = (id: Step["id"]) => `/panel/set-up/${id}`;
 const LOOKS_MS = 5_000;
 /** What somebody must hold on the whole of her to say of a step that it can wait. Of the others whoever manages anything says it. */
 const TAKES: Partial<Record<Step["id"], Place["actions"][number]>> = { model: "manage_settings", account: "manage_credentials", group: "delegate", room: "delegate" };
-/** What a step is for, and what isn't possible while it is left. */
-export const aboutStep = ({ id, keeps }: Step) => sentences([p(`step.${id}.note`), keeps.length > 0 && p("step.keeps", { what: listed(keeps.map((what) => p(`keeps.${what}`))) })]);
+/** What a step is for, and what isn't possible while it is left. That she doesn't know somebody yet is all there is to say of their own account. */
+export const aboutStep = ({ id, keeps }: Step) => { const rest = keeps.filter((what) => what !== "being_known_in_chats"); return sentences([p(`step.${id}.note`), rest.length > 0 && p("step.keeps", { what: listed(rest.map((what) => p(`keeps.${what}`))) })]); };
 /** Where each is changed once it is done. */
 const PAGE: Partial<Record<Step["id"], [to: string, name: () => string]>> = { model: ["/panel/behaviour", () => p("page.behaviour")], group: ["/panel/rooms", () => p("page.rooms")], account: ["/panel/connections", () => p("page.connections")], room: ["/panel/rooms", () => p("page.rooms")] };
 
@@ -52,6 +53,7 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
     <>
       <Head title={p("page.set-up")} lede={p("lede.set-up")} />
       <p className="cp-left" role="status">{gone && <>{p(gone.state === "done" ? "step.over" : "step.waits", { step: p(`step.${gone.id}`) })} </>}{left ? pn("step.left", left) : p(all.every((s) => s.state === "done") ? "step.allDone" : "step.onlyAside")}</p>
+      <Brought keys={!left} />
       <ol className="cp-steps">
         {all.map((one) => {
           const { id, state } = one, on = id === open?.id, page = PAGE[id];
@@ -87,7 +89,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
     model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} heard={heard} /> : null),
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
-    own_account: () => (account ? <OwnAccount /> : <p className="note"><span>{p("own.noAccount")} <Link className="cp-go" to={addressOf("account") as never}>{p("own.toAccount")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
+    own_account: () => (account ? <OwnAccount may={keys} /> : <NoneYet may={keys} />),
     room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOf("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
     answer: () => <Answer told={told} may={onIt(places, "manage_settings")} />,
   };

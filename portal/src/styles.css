@@ -1637,7 +1637,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .row1 strong { color: var(--ink); font-weight: 550; }
 /* Accounts that are being linked, and what somebody proves themselves with while it is added. */
 .ways { display: flex; flex-wrap: wrap; gap: 8px; }
-.kindof > .ways { margin-top: 16px; } .kindof > .rows + p { margin-top: 12px; }
+.kindof > .ways { margin-top: 16px; } .kindof > .rows + p, .nochat { margin-top: 12px; }
 .adding { display: grid; gap: 14px; justify-items: start; margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--p3); }
 .adding form { display: grid; gap: 12px; justify-items: start; }
 .adding :is(form, .field) { width: 100%; }

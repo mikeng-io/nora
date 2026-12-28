@@ -2,17 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from typing import Protocol
 
-from nora.domain.identity import Identifier
+from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import ManagedAccount, OperationRecord, Outcome
+from nora.domain.registry_rows import CHAT_PLATFORMS
 
 #: The journal kind of a carried-out claim.
 CLAIM_FIRST_ACCOUNT = "claim_first_account"
 #: The journal kind of a wait for a first account.
 FIRST_ACCOUNT_WAIT = "first_account_wait"
+
+
+def holds_chat(accounts: Iterable[ManagedAccount | BoundAccount]) -> bool:
+    """Whether one of them is a chat account. One that only tells where somebody is leaves the
+    first still to be claimed."""
+    return any(account.platform in CHAT_PLATFORMS for account in accounts)
 
 
 @dataclass(frozen=True)

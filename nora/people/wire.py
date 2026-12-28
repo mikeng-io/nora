@@ -354,19 +354,18 @@ def asked_about(
 
 def portal_links(
     services: ManagedServices, sessions: SessionAuthority, *, code_key: bytes = b"",
-    engine: AsyncEngine | None = None, reach: Sequence[tuple[str, str]] = (),
+    engine: AsyncEngine | None = None, reach: Sequence[str] = (),
 ) -> PortalLinks:
     """A signed-in person's links, over the same link service that the private chat uses. A
-    link code is made from `code_key`. `reach`: the platforms Nora is written to on, each with
-    her account there or nothing where this process does not know it."""
+    link code is made from `code_key`. `reach`: the platforms Nora is written to on in
+    private."""
     from nora.people.app.portal_links import PortalLinks
-    from nora.people.app.session_operations import ReachedAt
 
     return PortalLinks(
         bindings=services.bindings, sessions=sessions, links=services.links,
         publication=services.publication, service=holder_links(
             services, code_key=code_key, engine=engine),
-        reach=[ReachedAt(platform, account or None) for platform, account in reach])
+        reach=reach)
 
 
 def link_notices(

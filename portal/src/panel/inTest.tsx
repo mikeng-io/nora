@@ -20,7 +20,7 @@ vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
 let root: Root | undefined;
 export let box: HTMLElement;
-type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL) => Response | null; oneGroup?: boolean; /** Whether it is seen on a phone. */ phone?: boolean; /** What was read on the page before. */ read?: QueryClient };
+type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL, request: Request) => Response | null | Promise<Response | null>; oneGroup?: boolean; /** Whether it is seen on a phone. */ phone?: boolean; /** What was read on the page before. */ read?: QueryClient };
 /** One page of the panel beside its menu, over a fresh sample or, with `real`, over a Nora who answers as the sample but where that says otherwise. */
 export async function open(page: PageName, { item, search = {}, until = "h1, [data-sent]", places, real, oneGroup = false, phone = false, read }: Asks = {}) {
   vi.restoreAllMocks();
@@ -28,7 +28,7 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   at.went.length = 0;
   if (real) {
     vi.stubEnv("VITE_NORA_DATA", "api");
-    vi.stubGlobal("fetch", async (request: Request) => real(new URL(request.url)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
+    vi.stubGlobal("fetch", async (request: Request) => (await real(new URL(request.url), request)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
   }
   const [{ default: PanelPage }, { default: Menu }, { addressOf }, { ProofAsked }, { session }, { demo }, { standing }, { onAnnounce }, { newCache }, { onPhone }] = await Promise.all([
     import("./PanelPage"), import("./Menu"), import("./pages"), import("../shell/proof"), import("../shell/session"), import("../api/demo"), import("../api/sample/manage"), import("../api/sample/state"), import("../api/cache"), import("../shell/phone"),

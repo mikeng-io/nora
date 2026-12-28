@@ -8,6 +8,7 @@ different kinds, so neither is ever found as the other."""
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -15,7 +16,12 @@ from typing import Any
 from uuid import uuid4
 
 from nora.domain.access_contract import Effect, Identity, SourceKind
-from nora.domain.first_account import CLAIM_FIRST_ACCOUNT, FIRST_ACCOUNT_WAIT, PrivateChat
+from nora.domain.first_account import (
+    CLAIM_FIRST_ACCOUNT,
+    FIRST_ACCOUNT_WAIT,
+    PrivateChat,
+    holds_chat,
+)
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -45,7 +51,7 @@ from nora.people.domain.statement_record import StatementRecord
 #: A wait ends with this many wrong codes.
 WRONG_CODES = 5
 
-_CODE = "claim_code_issued"
+_CODE, _WHERE = "claim_code_issued", "first_account_where"
 _BY_ITSELF = "observe_account"
 #: Memberships that no member list gave.
 _BY_SOMEBODY = frozenset({MEMBER_BY_HAND, "registration"})
@@ -55,6 +61,9 @@ SaidNo = Callable[[str], Awaitable[bool]]
 #: Whether this chat, or its account's holder under these ids, has private words with Nora on
 #: record that are none of the claimer's own ids, the last argument.
 Talked = Callable[[PrivateChat, Collection[str], Collection[str]], Awaitable[bool]]
+#: By platform, what a person needs to open a private chat with Nora; None where that cannot be
+#: told now.
+Where = Mapping[str, str | None]
 
 
 class UnreadError(Exception):
@@ -100,6 +109,14 @@ class ClaimResult:
     account: ClaimedFrom | None = None
 
 
+def _wait_id(asked_by: str) -> str:
+    return f"{asked_by}:wait"
+
+
+def _where_id(wait_id: str) -> str:
+    return f"{wait_id}:where"
+
+
 def _chat_of(snapshot: Mapping[str, Any]) -> PrivateChat:
     return PrivateChat(
         snapshot["platform"], snapshot["conversation"],
@@ -132,7 +149,7 @@ class FirstAccounts:
 
     async def wait(self, person_id: str, *, asked_by: str) -> Wait | Outcome:
         """Begin to wait, in place of a wait they had. The same operation answers the same one."""
-        record_id = f"{asked_by}:wait"
+        record_id = _wait_id(asked_by)
         async with self._bindings.mutation():
             held = await self._bindings.operation(record_id)
             if held is not None:
@@ -156,6 +173,27 @@ class FirstAccounts:
         """The waits a message is answered for now, the oldest first."""
         return tuple([wait for wait in await self._live()
                       if await self._may_not_wait(wait.person_id) is None])
+
+    async def say_where(self, ask: Callable[[], Awaitable[Where]]) -> None:
+        """Answer each wait once with where Nora can be written to now. For the process that
+        holds the platforms: that it answers also says that somebody there gives codes."""
+        untold = [wait for wait in await self.waiting()
+                  if await self._bindings.operation(_where_id(wait.record.operation_id)) is None]
+        if not untold:
+            return
+        told = [{"platform": name, "account": account} for name, account in (await ask()).items()]
+        for wait in untold:
+            with suppress(OperationConflictError):  # another process of hers was first
+                await self._written(self._bindings.record_operation(OperationRecord(
+                    _where_id(wait.record.operation_id), _WHERE, OperationJournalState.COMPLETE,
+                    MappingProxyType({}), outcome="told",
+                    snapshot=MappingProxyType({"reach": told}))))
+
+    async def where(self, *, asked_by: str) -> Where | None:
+        """What the wait of that operation was answered, None while it was not."""
+        said = await self._bindings.operation(_where_id(_wait_id(asked_by)))
+        return None if said is None else {
+            one["platform"]: one["account"] for one in said.snapshot["reach"]}
 
     async def offers(self, chat: PrivateChat) -> tuple[OfferedCode, ...]:
         """A code for this chat for each person who waits: nobody can say which of them it is.
@@ -259,7 +297,7 @@ class FirstAccounts:
             return "not-allowed"
         if await self._bindings.identity_held(person_id):
             raise UnreadError("identity-publication-pending")
-        if await self._bindings.bound_accounts((person_id,)):
+        if holds_chat(await self._bindings.bound_accounts((person_id,))):
             return "account-held"
         if not await self._publication.managers(frozenset({person_id})):
             return "not-allowed"

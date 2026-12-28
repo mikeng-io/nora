@@ -40,7 +40,7 @@ export const sampleState = {
   relink: null as { id: string; key: string; looks: number; ends: string } | null,
   linkedAgain: false,
   /** Whether she is one who was only just set up, whether she answered anybody since, and whether the person brought their first chat account. */
-  anew: false, answered: false, claimed: false,
+  anew: false, answered: false, claimed: false, first: null as components["schemas"]["ClaimedAccountItem"] | null,
   /** Whether she runs without a model, for nobody gave her one yet, and when she started since the page was opened. */
   lacksModel: false, started: null as number | null,
   /** The pictures are switched on in the sample, so that they can be looked at. */

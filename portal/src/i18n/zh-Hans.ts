@@ -1215,6 +1215,8 @@ export const hans: Catalogue = {
   "faces.removeYes": "移除",
   "faces.wasLast": "那是最后一张照片，所以 Nora 不再认出你。",
   "you.accounts": "Nora 在哪里认得你",
+  "you.noAccount": "Nora 还没有在任何聊天软件认得你。",
+  "you.noAccountNote": "打理 Nora 某些事项的人可以在这里加入自己的第一个账户，而这样的人也可以让你打理。",
   "you.ways": "你怎么登录",
   "you.devices": "已登录的设备",
   "you.thisDevice": "这台设备",

@@ -20,7 +20,7 @@ export type Refused = Told & { reason: string };
 /** Changes something of Nora's after fresh proof, says what she said against it, and reads all of it again whatever the answer was. `own` says a reason better where a page can, or takes it on itself with `null`.
     One that she has only taken note of is said to be on its way until it has ended, and never to be done before. `drafts`: it is a form that shows what is meant in place of what holds, and is done with it once that is read. */
 export function useChange(own: (refused: Refused) => ReactNode | undefined = () => undefined, drafts = false) {
-  const client = useQueryClient(), { act, busy, failure } = useActHere(), [refused, setRefused] = useState<ReactNode>(null), [noted, setNoted] = useState(false), [stored, setStored] = useState(false), left = useRef<AbortController | null>(null);
+  const client = useQueryClient(), { act, busy, failure, forget } = useActHere(), [refused, setRefused] = useState<ReactNode>(null), [noted, setNoted] = useState(false), [stored, setStored] = useState(false), left = useRef<AbortController | null>(null);
   // Whoever leaves the page no longer asks after it. It is done or not all the same, and read anew when they come back.
   useEffect(() => () => left.current?.abort(), []);
   const ask = async (asked: Parameters<typeof change>[1], by?: string): Promise<Came | null> => {
@@ -48,6 +48,6 @@ export function useChange(own: (refused: Refused) => ReactNode | undefined = () 
     return came;
   };
   const says = noted ? <p className="small cp-noted" role="status"><LoaderCircle className="i" aria-hidden="true" />{p("do.noted")}</p> : stored ? <p className="small soft" role="status">{p("do.finishing")}</p> : refused ? <p className="small danger" role="alert">{refused}</p> : failure;
-  return { ask, busy, /** Whether one is on its way. */ noted, /** Forgets what was said of the last one. */ forget: () => setRefused(null), /** What is to be said of it: that it is on its way, or why it was not done. */ says };
+  return { ask, busy, /** Whether one is on its way. */ noted, /** Forgets what was said of the last one. */ forget: () => { setRefused(null); forget(); }, /** What is to be said of it: that it is on its way, or why it was not done. */ says };
 }
 export type { Asked };

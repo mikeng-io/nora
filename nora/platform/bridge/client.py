@@ -7,6 +7,7 @@ import asyncio
 import functools
 import hashlib
 import logging
+import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from dataclasses import replace
 from typing import Any, TypeVar
@@ -118,6 +119,11 @@ def _that_fit(mentions: Iterable[Mention], text: str) -> list[Mention]:
 def file_key(name: str) -> str:
     """The key of a file that is sent with an act: the same each time the act is tried."""
     return str(uuid5(NAMESPACE_URL, f"nora:bridge-file:{name}"))
+
+
+#: Where people write to a phone number, and how one is written. An id of digits is none.
+_NUMBERED = frozenset({"signal", "whatsapp"})
+_NUMBER = re.compile(r"\+\d{8,15}")
 
 
 class BridgeAdapter(DegradeLatch):
@@ -306,6 +312,18 @@ class BridgeAdapter(DegradeLatch):
             return None
         name = accounts[0].get("name") if accounts else None
         return name if isinstance(name, str) else None
+
+    async def own_address(self) -> str | None:
+        """What a person needs to open a private chat with Nora: her number where the platform
+        goes by one, else her public name. None when the bridge does not tell it now."""
+        if self.platform not in _NUMBERED:
+            return await self.own_name() or None
+        try:
+            accounts = await self._calls.own_accounts()
+        except BridgeUnavailableError:
+            return None
+        forms = (accounts[0].get("accounts") or ()) if accounts else ()
+        return next((form for form in map(str, forms) if _NUMBER.fullmatch(form)), None)
 
     async def listen(self, *, on_message: Callable[[NormalizedMessage],
                                                    Awaitable[None]]) -> None:
