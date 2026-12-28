@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator
 
-from tests.fakes import ends
+from tests.hang_guard import ends
 
 DOCS = Path(__file__).resolve().parents[2] / "nora" / "documents"
 SCHEMA: dict[str, Any] = json.loads((DOCS / "document.schema.json").read_text())
