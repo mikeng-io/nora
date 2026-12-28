@@ -9,7 +9,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from nora.agent.lasting_calls import NOT_RECORDED, LastingCalls
-from nora.agent.reply_access import ACCESS_UNAVAILABLE, UNANSWERED, ReplyAccess
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, TIMED_OUT, UNANSWERED, ReplyAccess
 from nora.memory import ActRefused
 
 from .stages import deliver
@@ -34,9 +34,13 @@ class RunAgain:
         self._keeps_lines = keeps_lines
         self.calls = LastingCalls(self.begin)
         self.cut_off = False  # by whoever stops her, and not by a deadline or a fault of the turn
-        self.ended = ""  # the run's outcome, once it has one
+        self._ended, self._slow = "", False
         self._note, self._begun, self._one = note, note is None, asyncio.Lock()
         self._last_try, self._unrecorded = last_try, False
+
+    def end(self, disposition: dict[str, str] | None, spent: float) -> None:
+        """The run's outcome, and the share of its time that the model took."""
+        self._ended, self._slow = (disposition or {}).get("value", ""), spent > 0.5
 
     async def begin(self) -> bool:
         """Before anything that may last: have it kept once, or let it not be done."""
@@ -73,7 +77,7 @@ class RunAgain:
     @property
     def again(self) -> bool:
         """Whether the turn runs again whole, so that its mark stays."""
-        failed = self.disposition(self.ended) in _FAILED and not self._last_try
+        failed = self.disposition(self._ended) in _FAILED and not self._last_try
         return self.put_off or (failed and self.left_nothing)
 
     @property
@@ -90,4 +94,6 @@ class RunAgain:
     def disposition(self, ended: str) -> str:
         if self._unrecorded and ended in ("vetoed", "silent"):
             ended = "handler_error"  # nothing was refused: it could not be done now
+        if self._slow and ended in _FAILED:
+            ended = TIMED_OUT
         return ACCESS_UNAVAILABLE if self.waits else UNANSWERED if self.owed else ended

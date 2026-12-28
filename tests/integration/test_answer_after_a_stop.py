@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from nora.engagement.stages import indicate
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.platform.bridge.client import BridgeAdapter
 from nora.platform.bridge.inspection import QueueInspector
+from nora.platform.bridge.rehydrate import message_from_dict
 from nora.platform.bridge.service import DurableActionService
 from tests.integration.portal_world import GROUP, due, owe_on_signal, process, turn_row
 from tests.integration.test_portal_answer_state import HEADS_UP
@@ -161,6 +163,16 @@ async def test_the_ledger_is_believed_before_the_turns_own_word(scenes, monkeypa
             "UPDATE bridge_work SET result = result || :said").bindparams(said))
     await _starts_again(scene)
     assert (await scene.said(), (await scene.row())["state"]) == ([ANSWER], "uncertain")
+
+
+async def test_a_stop_while_the_note_is_written_is_kept_as_the_end_of_the_turn(scenes, monkeypatch):
+    """Its write may have landed, and then no later run says how the turn ended."""
+    scene = await scenes("group", (ANSWER,))
+    scene.model.hold.set()
+    await _ended(scene, "stopped", _hang(monkeypatch, SqlBridgeStore, "set_owed_again", after=True))
+    assert "failure" in await scene.kept_of_the_pass()
+    await _starts_again(scene)
+    assert (await scene.said(), (await scene.row())["state"]) == ([], "uncertain")
 
 
 @HOW
@@ -414,3 +426,69 @@ async def test_a_private_chat_goes_on_after_a_first_line(scenes, monkeypatch, ho
     assert await scene.said() == [HEADS_UP["text"], ANSWER]
     assert (await scene.row())["state"] == "done"
 
+
+@pytest.mark.parametrize("room", ["group", "direct"])
+async def test_a_model_that_fails_late_is_not_run_again(scenes, room):
+    scene = await scenes(room, (ANSWER,))
+    scene.nora.runner._engagement._timeout_seconds = 1.0
+    tries = []
+
+    async def late(**_: Any) -> Any:
+        tries.append("generated")
+        await asyncio.sleep(0.6)
+        raise RuntimeError("generated")
+
+    scene.model.invoke = late
+    for _ in range(2):
+        await scene.look_again()
+    row = await scene.row()
+    assert (row["state"], row["result"]["disposition"]) == ("failed_retained", "timed_out")
+    assert len(tries) == 1
+
+
+async def _delete(scene: Scene) -> None:
+    row = (await scene.row())["payload"]["message_row_id"]
+    assert await scene.nora.store.hide_message(message_id=row, now_ms=MS)
+
+
+async def _failed_once(scene: Scene) -> None:
+    _breaks(scene, 1)
+    await scene.look()
+
+
+async def _stopped_once(scene: Scene) -> None:
+    await _ended(scene, "stopped", scene.model.entered)
+    scene.model.hold.set()
+
+
+async def _found_the_room_busy(scene: Scene) -> None:
+    scene.model.hold.set()
+    slots, key = scene.nora.runner._slots, ("signal", GROUP)
+    assert await slots.try_acquire(key) is not None
+    await scene.look()
+    assert (await scene.row())["result"]["waiting_for"] == "speaking_slot_busy"
+    await slots.release_and_dispatch(key)
+
+
+@pytest.mark.parametrize(("waits", "marks"), [
+    (_failed_once, [EYES, f"-{EYES}"]), (_stopped_once, [EYES, f"-{EYES}"]),
+    (_found_the_room_busy, [])])
+async def test_a_message_deleted_while_its_turn_waits_is_not_answered(scenes, waits, marks):
+    scene = await scenes("group", (ANSWER,))
+    await waits(scene)
+    before = scene.model.invocations
+    await _delete(scene)
+    await scene.look_again()
+    row = await scene.row()
+    assert (row["state"], row["result"]["admission"]) == ("intentional_skip", "message_deleted")
+    assert (scene.model.invocations, await scene.said(), scene.bridge.seen) == (before, [], marks)
+
+
+async def test_an_edited_message_whose_turn_waits_is_still_answered(scenes):
+    scene = await scenes("group", (ANSWER,))
+    await _failed_once(scene)
+    payload = (await scene.row())["payload"]
+    await scene.nora.store.append_edit(message_id=payload["message_row_id"], message=replace(
+        message_from_dict(payload["message"]), body="Fixture edited", timestamp=MS + 1))
+    await scene.look_again()
+    assert await scene.said() == [ANSWER]

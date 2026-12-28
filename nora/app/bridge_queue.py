@@ -957,7 +957,6 @@ class WorkRunner:
             state, result = "done", {"tag_id": payload["tag_id"],
                                      "disposition": disposition}
         elif disposition in (turn_access.UNANSWERED, turn_access.TIMED_OUT):
-            # One that hung would hang the workers every other room waits for again.
             state, result = "failed_retained", {"disposition": disposition}
         elif disposition in ("rejected", "queue_full"):
             state, result = "intentional_skip", {"admission": disposition}

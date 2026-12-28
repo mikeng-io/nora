@@ -19,7 +19,7 @@ NOT_ALLOWED = "not_allowed"
 ACCESS_UNAVAILABLE = "access_unavailable"
 #: The turn's answer was kept back and it may not run again.
 UNANSWERED = "unanswered"
-#: The outcome of a run that used up its time. It is not tried again: it would take as long.
+#: The outcome of a run that failed late, or never ended. Another would hold a worker as long.
 TIMED_OUT = "timed_out"
 
 #: Seconds between the questions of one send that gets no answer: a change to somebody's access

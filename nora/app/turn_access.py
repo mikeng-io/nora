@@ -59,10 +59,26 @@ async def put_back(runner: Any, work: Any) -> None:
     await runner._repark(work, seconds=None, waiting_for=ACCESS_UNAVAILABLE)
 
 
+async def _skip(
+    runner: Any, work: Any, why: str, request: EngagementRequest, marked: Any,
+) -> bool:
+    """End the turn unanswered, its mark taken back on the adapter that placed one."""
+    if marked is not None:
+        await runner._engagement.take_mark_back(request, marked)
+    if await runner._finish(work, "intentional_skip", {"admission": why}):
+        await runner._ack(work)
+    return False
+
+
 async def may_run(runner: Any, work: Any, request: EngagementRequest, adapter: Any) -> bool:
-    """Whether the claimed turn may run. When not, it has been ended or put back. A portal turn
-    was asked about before it took its slot."""
-    if not owed_again(work):
+    """Whether the claimed turn may run. When not, it has been ended or put back. One that ran or
+    waited before may have lost its message meanwhile. A portal turn was asked about before it took
+    its slot."""
+    ran = owed_again(work)
+    if ((ran or (work.result or {}).get("waiting_for"))
+            and await runner._ingest.withdrawn(request.message, request.message_row_id)):
+        return await _skip(runner, work, "message_deleted", request, adapter if ran else None)
+    if not ran:
         return True
     if work.platform != PORTAL and runner._access is not None:
         allowed = await ReplyAccess.of_sender(
@@ -71,9 +87,5 @@ async def may_run(runner: Any, work: Any, request: EngagementRequest, adapter: A
             await runner._repark(work, seconds=None, waiting_for=ACCESS_UNAVAILABLE)
             return False
         if not allowed:
-            await runner._engagement.take_mark_back(request, adapter)
-            if await runner._finish(
-                    work, "intentional_skip", {"admission": "sender_not_allowed"}):
-                await runner._ack(work)
-            return False
+            return await _skip(runner, work, "sender_not_allowed", request, adapter)
     return True

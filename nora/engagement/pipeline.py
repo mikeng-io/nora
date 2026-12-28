@@ -22,7 +22,7 @@ from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
-from nora.agent.reply_access import TIMED_OUT, Pause, ReplyAccess
+from nora.agent.reply_access import Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
 from nora.agent.surface import turn_reach
 from nora.agent.toolkit.results import send_message_text
@@ -96,10 +96,12 @@ def _turn_failure_reason(
 
 async def _settle_turn_pass(
     *, failure_reason: str | None, handle: deliver.DeliveryHandle | None,
-    act_scope: ExitStack, tag_id: str,
+    act_scope: ExitStack, tag_id: str, put_off: bool,
 ) -> None:
     try:
-        if failure_reason is not None:
+        if put_off:
+            pass  # the run that takes its place has the outcome
+        elif failure_reason is not None:
             await record_pass_failure(reason=failure_reason)
         elif handle is not None and not handle.deliverer.called:
             await record_pass_silence()
@@ -460,7 +462,6 @@ class EngagementPipeline:
         failure_reason: str | None = None
         # Bind before assembly so cleanup can count deliveries even on an early exception.
         handle: deliver.DeliveryHandle | None = None
-        # Bound BEFORE the `try` for the same reason `handle` is: the
         # Save a trace when invocation returns one, even on refusal or failure.
         trace: TagTrace | None = None
         ctx: TagContext | None = None
@@ -616,8 +617,7 @@ class EngagementPipeline:
                         trace.outcome if trace is not None and trace.outcome else "llm_error"
                     )
                     if disposition is not None:
-                        disposition["value"] = (
-                            TIMED_OUT if trace.outcome == "timeout" else "llm_error")
+                        disposition["value"] = "llm_error"
                     return
 
             # Recover an outstanding answer before counting the outcome. A budget
@@ -732,10 +732,9 @@ class EngagementPipeline:
                 )
             trace = None
         finally:
-            again.ended = (disposition or {}).get("value", "")
+            again.end(disposition, llm_elapsed / self._timeout_seconds)
             await _settle_turn_pass(
-                failure_reason=None if again.put_off else failure_reason,
-                handle=None if again.put_off else handle,
+                failure_reason=failure_reason, handle=handle, put_off=again.put_off,
                 act_scope=act_scope, tag_id=request.tag_id,
             )
             # Settle the indicator on every exit, including timeouts and guard vetoes.
