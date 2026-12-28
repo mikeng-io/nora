@@ -66,13 +66,15 @@ test("what people sent in a room stands with what Nora made for it, newest first
   await open(LIST);
   await shows(() => expect(names().slice(0, 4)).toEqual(["ridge-walk-kit-list.pdf", "peak-trail.pdf", "birdsong-at-the-reservoir.wav", "the-view-from-the-ridge.png"]));
   expect(asked.mock.results.map((r) => r.value.payload.items.length)).toContain(0);
-  const before = names().length, small = [...box.querySelectorAll(".list .small")].map((s) => s.textContent);
-  expect([small[0], small[1]]).toEqual([expect.stringMatching(/^PDF · .* · sent by Mei · /), expect.stringMatching(/^PDF · .* · made by Nora · /)]);
+  const before = names().length;
+  expect([...box.querySelectorAll("thead th[scope=col]")].map((th) => th.textContent)).toEqual(["Name", "Kind", "Size", "From", "Day"]);
+  const rowCells = (i: number) => [...box.querySelectorAll("tbody tr")[i]!.querySelectorAll("td")].map((td) => td.textContent);
+  expect([rowCells(0)[0], rowCells(0)[2], rowCells(1)[0], rowCells(1)[2]]).toEqual(["PDF", "sent by Mei", "PDF", "made by Nora"]);
   await press();
   await shows(() => expect([names().at(-1), further()]).toEqual(["sunday-walk-1.gpx", null]));
   expect([new Set(names()).size, names().length > before]).toEqual([names().length, true]);
   // The button is gone, so the keyboard stands on the first of those that came.
-  expect(document.activeElement).toBe(box.querySelectorAll(".list a")[before]);
+  expect(document.activeElement).toBe(box.querySelectorAll("tbody a")[before]);
 });
 
 test("a list that goes on without end is asked for a few pages at a time, and is not called empty", async () => {
@@ -155,8 +157,8 @@ test("what one of the two cannot read leaves the other standing, and both togeth
 test("a file's name is text and nothing else, and stands in no address", async () => {
   await open(LIST);
   await shows(() => expect(names()).toEqual(expect.arrayContaining(["<img src=x onerror=alert(1)>.html", "دليل المسار إلى القمة.pdf", t("file.unnamed")])));
-  expect(box.querySelector(".list img")).toBeNull();
-  expect([...box.querySelectorAll(".list a")].map((a) => a.getAttribute("href")!).filter((to) => !/^\/files\/(came-\d+|file-\w+)$/.test(to))).toEqual([]);
+  expect(box.querySelector("table img")).toBeNull();
+  expect([...box.querySelectorAll("tbody a")].map((a) => a.getAttribute("href")).filter((to) => !/^\/files\/(came-\d+|file-\w+)$/.test(to ?? ""))).toEqual([]);
   expect([...box.querySelectorAll(".filename")].every((b) => b.getAttribute("dir") === "auto")).toBe(true);
 });
 
@@ -188,7 +190,7 @@ test("a room that is not there for whoever opens the address shows nothing of it
 });
 
 test("the files of a room that somebody has left go at once, from the list and from a page that shows one", async () => {
-  for (const [address, there] of [[LIST, ".list .filename"], ["/files/came-2", ".onefile audio"]] as const) {
+  for (const [address, there] of [[LIST, "tbody .filename"], ["/files/came-2", ".onefile audio"]] as const) {
     await open(address);
     stop = listen(client);
     await shows(() => expect(box.querySelector(there)).not.toBeNull());

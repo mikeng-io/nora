@@ -11,6 +11,7 @@ import * as merged from "../api/sample/merged";
 import { people } from "../api/sample/common";
 import { t } from "../i18n";
 import { askAgain, present } from "../shell/session";
+import { onPhone } from "../shell/phone";
 import DocumentsPage from "./DocumentsPage";
 import FilePage from "./FilePage";
 
@@ -52,7 +53,7 @@ beforeEach(() => {
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
-  await act(async () => { root.unmount(); demo.offline.set(false); });
+  await act(async () => { root.unmount(); demo.offline.set(false); onPhone.set(false); });
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -121,10 +122,22 @@ async function fileOf(media_type: string) {
   return [box.querySelector(".onefile :is(img, audio, video, iframe, object, embed)")?.tagName, !!box.querySelector(".onefile a[target]")];
 }
 
-test("a file in the list leads to its page, which gives it to keep", async () => {
-  const { go } = await open("/documents?tab=files");
-  await shows(() => expect(box.querySelector("a[href='/files/file-view']")?.textContent).toContain("the-view-from-the-ridge.png"));
-  await go("/files/file-view");
+test("a file in the list leads to its page, which gives it to keep; desktop is a real sortable table and phone is a list", async () => {
+  await open("/documents?tab=files");
+  await shows(() => expect(box.querySelector("table")).not.toBeNull());
+  expect([...box.querySelectorAll("thead th[scope=col]")].map((th) => th.textContent)).toEqual(["Name", "Kind", "Size", "Room", "Day"]);
+  const link = [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => a.getAttribute("href") === "/files/file-view");
+  expect(link?.textContent).toContain("the-view-from-the-ridge.png");
+  // Sorting by Size puts the largest file first.
+  await act(async () => [...box.querySelectorAll<HTMLButtonElement>("thead th button")].find((b) => b.textContent === "Size")!.click());
+  await shows(() => expect(box.querySelector("tbody th[scope=row]")?.textContent).toContain("every-photograph-of-the-flat"));
+  // On a phone the same rows stand as a list, with no table and clean row addresses.
+  await act(async () => onPhone.set(true));
+  await shows(() => expect([box.querySelector("table"), box.querySelectorAll(".cp-lines li a").length]).toEqual([null, 5]));
+  expect([...box.querySelectorAll<HTMLAnchorElement>(".cp-lines li a")].map((a) => a.getAttribute("href"))).toContain("/files/file-view");
+  await act(async () => onPhone.set(false));
+  await shows(() => expect(box.querySelector("table")).not.toBeNull());
+  await act(async () => [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => a.getAttribute("href") === "/files/file-view")!.click());
   await shows(() => expect(box.querySelector<HTMLAnchorElement>("a[download]")?.download).toBe("the-view-from-the-ridge.png"));
 });
 
@@ -188,6 +201,39 @@ test("a file that is gone says so with a heading, and one that cannot be read is
   await open("/files/file-trail");
   await shows(() => expect(box.querySelector(".note.bad span")?.textContent).toBe(t("read.cantRead", { what: t("read.file") })));
   expect([box.querySelector("h1")?.textContent, box.textContent!.includes(t("file.notThere"))]).toEqual([t("read.file"), false]);
+});
+
+test("the active tab stays marked when sort, page or over stand in the address", async () => {
+  for (const address of ["/documents?tab=files&sort=-size", "/documents?tab=files&page=2", "/documents?tab=files&over=filters"]) {
+    await open(address);
+    await shows(() => expect(box.querySelector("table")).not.toBeNull());
+    expect([...box.querySelectorAll(".tabs [aria-current=page]")].map((a) => a.textContent)).toEqual(["Files"]);
+    await act(async () => root.unmount());
+  }
+  root = createRoot(box);
+});
+
+test("the way back from a file keeps the list's order, page and room, also when the file is gone", async () => {
+  await open("/documents?tab=files");
+  await shows(() => expect(box.querySelector("table")).not.toBeNull());
+  await act(async () => [...box.querySelectorAll<HTMLButtonElement>("thead th button")].find((b) => b.textContent === "Size")!.click());
+  await shows(() => expect(box.querySelector("tbody th[scope=row]")?.textContent).toContain("every-photograph-of-the-flat"));
+  await act(async () => [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => a.getAttribute("href") === "/files/file-view")!.click());
+  await shows(() => expect(box.querySelector(".back")).not.toBeNull());
+  const backUrl = new URL(box.querySelector<HTMLAnchorElement>(".back")!.getAttribute("href")!, location.origin);
+  expect([backUrl.pathname, backUrl.searchParams.get("tab"), backUrl.searchParams.get("sort")]).toEqual(["/documents", "files", "-size"]);
+  // Also on the missing/unreadable branch (line 42), room, order and page are kept from where the reader came.
+  await act(async () => root.unmount());
+  const top = createRootRoute({ staticData: { called: "lost.title" }, component: Outlet });
+  const list = createRoute({ getParentRoute: () => top, path: "/documents", staticData: { called: "nav.documents" }, component: () => "list" });
+  const file = createRoute({ getParentRoute: () => top, path: "/files/$id", staticData: { called: "files.tab" }, component: () => <FilePage id={(file.useParams() as { id: string }).id} /> });
+  const router = createRouter({ routeTree: top.addChildren([list, file]), history: createMemoryHistory({ initialEntries: ["/documents?tab=files&room=room-hikers&sort=-size&page=2"] }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
+  await act(async () => { await router.navigate({ to: "/files/$id", params: { id: "abc123def456" }, state: { from: { path: "/documents", view: { tab: "files", room: "room-hikers", sort: "-size", page: 2 } } } as never }); });
+  await shows(() => expect(box.querySelector("h1")?.textContent).toBe(t("file.notThere")));
+  const goneBack = new URL(box.querySelector<HTMLAnchorElement>(".back")!.getAttribute("href")!, location.origin);
+  expect([goneBack.pathname, goneBack.searchParams.get("tab"), goneBack.searchParams.get("room"), goneBack.searchParams.get("sort"), goneBack.searchParams.get("page")]).toEqual(["/documents", "files", "room-hikers", "-size", "2"]);
 });
 
 test("a file is not called unreadable while the second of its two reads is still under way", async () => {
