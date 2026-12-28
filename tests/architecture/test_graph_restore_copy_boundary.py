@@ -117,9 +117,9 @@ _COPY_BODIES = {
     _BUILDER: "55b7635e8c9ed562012b",
     _COPY_HISTORY: "fa011e621c18bc6faf73",
     _SEED: "27b8100901e211582bf5",
-    f"{_COPY}._refuse_a_target_that_holds_rows": "e8b7e3055090459c9345",
+    f"{_COPY}._refuse_a_target_that_holds_rows": "6be197e48a8a8de9bfa0",
     "nora.app.cli.cmd_snapshot": "d4ccb7d76a2cfbc0f559",
-    "nora.subject.sandbox_restore.sandbox_as_of": "f125baf955859ebad335",
+    "nora.subject.sandbox_restore.sandbox_as_of": "5af174219884454173b5",
 }
 
 

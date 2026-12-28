@@ -48,6 +48,7 @@ from nora.infra.sql.schema import (
     REVISION_BLOB,
     ROW_HISTORY,
 )
+from nora.memory import BEFORE_THE_GRAPH
 
 __all__ = [
     "BACKFILLED",
@@ -70,8 +71,7 @@ __all__ = [
 EXCEPTED: tuple[str, ...] = (
     "the Rollup before migration 0071 (step 2): its history starts there, so a "
     "T before it holds no Rollup rows",
-    "events and RSVPs before migration 0074 (step 2b): their history starts "
-    "there, so a T before it holds none",
+    "the memory before the graph: its tables stay empty, and a backup alone holds them",
 )
 
 CONFIG_FILES: tuple[str, ...] = ("config.toml", "policy.toml", "identity.toml")
@@ -85,7 +85,7 @@ class SnapshotRefusedError(RuntimeError):
 
 def copied_tables() -> tuple[str, ...]:
     """Every table a restore fills, in foreign-key order (parents first)."""
-    wanted = set(HISTORY_TABLES) | set(APPEND_ONLY)
+    wanted = (set(HISTORY_TABLES) | set(APPEND_ONLY)) - BEFORE_THE_GRAPH
     return tuple(t.name for t in METADATA.sorted_tables if t.name in wanted)
 
 
@@ -437,16 +437,6 @@ BACKFILLED: dict[tuple[str, str], str] = {
     # 0094_compute_jobs_generic_outbox: "every existing row is `legacy`".
     ("compute_jobs", "kind"): "'legacy'::text",
     ("compute_jobs", "payload"): "'{}'::jsonb",
-    # 0150_due_ticks: the writable eligibility authority — the tick the
-    # image's own instant proves, the CHECK's derivation verbatim.
-    ("reminders", "due_tick"): (
-        "(ceil((extract(epoch from (r.\"due_at\" - "
-        "'1970-01-01 00:00:00+00'::timestamptz)) * 1000) / 60000))::bigint"
-    ),
-    ("stimulus", "due_tick"): (
-        "CASE WHEN r.\"due_ms\" IS NULL THEN NULL ELSE (r.\"due_ms\" / 60000) "
-        "+ CASE WHEN mod(r.\"due_ms\", 60000) > 0 THEN 1 ELSE 0 END END"
-    ),
 }
 
 
@@ -524,7 +514,7 @@ async def _reset_sequences(
 
 async def _refuse_a_target_that_holds_rows(conn: AsyncConnection) -> None:
     held = []
-    for table in (*copied_tables(), "row_history", "stimulus_pending"):
+    for table in (*copied_tables(), "row_history"):
         if (await conn.execute(sa.text(f'SELECT EXISTS (SELECT 1 FROM "{table}")'))).scalar_one():  # noqa: S608 — table and column names are module constants, never input
             held.append(table)
     if held:
@@ -640,37 +630,10 @@ async def _register_old_rollup_images(
 
 
 async def _rebuild_derived(dst: AsyncConnection) -> None:
-    """Rebuild pending sets from restored claims because the materialization is derived."""
+    """Rebuild what is derived from the restored rows."""
     # Media items too: one whose versions postdate the cut (a backfill) is not copied.
     await derive_media_items(dst)
     await dst.execute(sa.text("SELECT nora_source_health_fold()"))
-    await dst.execute(sa.text(
-        "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
-        " SELECT s.unit, m.mode, s.id FROM stimulus s"
-        " JOIN (SELECT DISTINCT unit, mode FROM cognition_wake"
-        "       UNION SELECT DISTINCT unit, 'live' FROM stimulus) m"
-        "   ON m.unit = s.unit"
-        " WHERE NOT EXISTS (SELECT 1 FROM stimulus_retraction r"
-        "                   WHERE r.stimulus_id = s.id)"
-        "   AND NOT EXISTS ("
-        "     SELECT 1 FROM stimulus_claim c"
-        "     JOIN cognition_wake w ON w.id = c.wake_id"
-        "     WHERE c.stimulus_id = s.id AND w.unit = s.unit AND w.mode = m.mode"
-        "       AND (w.tracked = 0 OR EXISTS ("
-        "         SELECT 1 FROM cognition_wake_outcome o"
-        "         WHERE o.wake_id = w.id AND o.outcome = 'closed'))"
-        "       AND NOT EXISTS ("
-        "         SELECT 1 FROM cognition_wake_outcome o2"
-        "         WHERE o2.wake_id = w.id AND o2.outcome <> 'closed'))"
-        " ON CONFLICT (unit, mode, stimulus_id) DO NOTHING"
-    ))
-    await dst.execute(sa.text(
-        "INSERT INTO stimulus_pending (unit, mode, stimulus_id)"
-        " SELECT unit, mode, 0 FROM ("
-        "  SELECT DISTINCT unit, mode FROM cognition_wake"
-        "  UNION SELECT DISTINCT unit, 'live' FROM stimulus) m"
-        " ON CONFLICT (unit, mode, stimulus_id) DO NOTHING"
-    ))
 
 
 async def _copy_history(

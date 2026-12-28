@@ -482,6 +482,9 @@ def _checked_narrowed_projection(old: Site, new: Site, columns: frozenset[str]) 
         return True
     if physical.history_sizes_stay_totals(old, new, _current_module):
         return True
+    if new in PREPARATION_SITES:  # held to its exact projection, not to a set of columns
+        prove_preparation_columns(new, _current_module)
+        return True
     return _metadata_structural(columns, _NARROWED_PROJECTIONS.get(old, _STRUCTURAL_COLUMNS))
 
 

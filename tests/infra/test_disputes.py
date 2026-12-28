@@ -10,7 +10,6 @@ import sqlalchemy as sa
 
 from nora.domain.fetched_page import FetchedPage
 from nora.domain.social_stream import ItemCounts, SocialItem
-from nora.infra.sql import memory_index
 from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, FORGET_REQUEST, NORA_ACT, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, visible_to_reads
@@ -20,13 +19,12 @@ from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.schema import (
     BRIDGE_ACTION,
     FETCHED_PAGES,
-    MEMORY_NODE,
     MESSAGE_EDIT,
     MESSAGES,
     SOCIAL_ITEM,
 )
+from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory.wire import memory_intake
-from tests.fixtures.legacy_projection import ProjectingSocialStreamStore
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_item_registration import (
     _AT,
@@ -171,12 +169,6 @@ async def test_delete_now_keeps_blocked_targets_hidden_and_tombstones_the_others
             account_key="generated-account", owner_kind="live_invocation", owner_id="fixture",
             op="send", request={}, request_hash="fixture", message_id=blocked["id"],
         ))
-    async with engine.begin() as conn:
-        await memory_index.project(conn, "message", removable["id"])
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.exists().where(
-            MEMORY_NODE.c.kind == "message", MEMORY_NODE.c.source_id == str(removable["id"]),
-        )))
     result = await memory_intake(engine, _registration()).forget(
         unit=_UNIT, author=_PERSON, targets=[blocked["graph_id"], removable["graph_id"]],
         at=_AT, delete_now=True,
@@ -186,10 +178,6 @@ async def test_delete_now_keeps_blocked_targets_hidden_and_tombstones_the_others
         (blocked["graph_id"], "bridge_action"),
     ]
     assert set(await _rows(engine, MESSAGES)) == {blocked["id"]}
-    async with engine.connect() as conn:
-        assert not await conn.scalar(sa.select(sa.exists().where(
-            MEMORY_NODE.c.kind == "message", MEMORY_NODE.c.source_id == str(removable["id"]),
-        )))
     registry = await _rows(engine, REGISTRY)
     assert registry[blocked["graph_id"]]["state"] == "live"
     assert registry[edit["graph_id"]]["state"] == "live"
@@ -202,10 +190,9 @@ async def test_delete_now_keeps_blocked_targets_hidden_and_tombstones_the_others
     ]
 
 
-
-async def test_delete_now_removes_a_social_source_and_its_legacy_node(engine):
+async def test_delete_now_removes_a_social_source(engine):
     registration = _registration()
-    store = ProjectingSocialStreamStore(engine, registration=registration)
+    store = SqlSocialStreamStore(engine, registration=registration)
     item = SocialItem(
         network="instagram", item_id="generated-post", account="generated-account", kind="post",
         taken_at=_AT, expires_at=None, caption="Generated caption", alt_text=None, media=(),
@@ -214,21 +201,12 @@ async def test_delete_now_removes_a_social_source_and_its_legacy_node(engine):
     assert await store.insert_item(item, person=_PERSON, origin="poll", seen_at=_AT)
     (row,) = (await _rows(engine, SOCIAL_ITEM)).values()
     graph_id = row["graph_id"]
-    source_id = memory_index.social_source_id(item.network, item.item_id)
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.exists().where(
-            MEMORY_NODE.c.kind == "social", MEMORY_NODE.c.source_id == source_id,
-        )))
     result = await memory_intake(engine, registration).forget(
         unit=_UNIT, author=_PERSON, targets=[graph_id], at=_AT, delete_now=True,
     )
     assert result.tombstoned == (graph_id,)
     assert not result.blocked
     assert not await _rows(engine, SOCIAL_ITEM)
-    async with engine.connect() as conn:
-        assert not await conn.scalar(sa.select(sa.exists().where(
-            MEMORY_NODE.c.kind == "social", MEMORY_NODE.c.source_id == source_id,
-        )))
     assert (await _rows(engine, REGISTRY))[graph_id]["state"] == "tombstoned"
 
 

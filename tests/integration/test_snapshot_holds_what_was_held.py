@@ -34,6 +34,7 @@ from nora.infra.sql.migrations_runner import (
 )
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES
 from nora.infra.sql.snapshot_at import copied_tables
+from nora.memory import BEFORE_THE_GRAPH
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.subject import sandbox_as_of
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
@@ -161,11 +162,17 @@ async def _seed_watch(conn: Any, edge_id: str, n: int) -> None:
         await conn.execute(sa.insert(_table(table)).values(row))
 
 
+def _kept_tables() -> list[str]:
+    """Every table whose past is kept, parents first."""
+    from nora.infra.sql.schema import METADATA
+    return [t.name for t in METADATA.sorted_tables if t.name in {*HISTORY_TABLES, *APPEND_ONLY}]
+
+
 async def _held(engine: Any) -> dict[str, list[str]]:
-    """Every restorable table's rows, as canonical JSON, sorted."""
+    """The rows of every table whose past is kept, as canonical JSON, sorted."""
     out: dict[str, list[str]] = {}
     async with engine.connect() as conn:
-        for table in copied_tables():
+        for table in _kept_tables():
             images = (await conn.execute(
                 sa.text(f'SELECT to_jsonb(t)::text FROM "{table}" t')  # noqa: S608 — module constant
             )).scalars().all()
@@ -183,7 +190,7 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
     clean_pg_url: str, pg_template: str,
 ) -> None:
     engine = create_sql_engine(clean_pg_url)
-    tables = [t for t in copied_tables() if t in HISTORY_TABLES]
+    tables = [t for t in _kept_tables() if t in HISTORY_TABLES]
     try:
         async with engine.begin() as conn:  # before t1
             # `culture.head_revision_id` is a foreign key: its revisions first.
@@ -266,8 +273,11 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
             finally:
                 await restored_engine.dispose()
         assert report.orphaned == {}
-        for table in copied_tables():
-            assert restored[table] == held[table], f"{table} at {at.isoformat()}"
+        for table in _kept_tables():
+            # The memory before the graph is held there and left out here.
+            wanted = held[table] if table in copied_tables() else []
+            assert restored[table] == wanted, f"{table} at {at.isoformat()}"
+        assert BEFORE_THE_GRAPH.isdisjoint(copied_tables())
 
 
 @pytest.mark.asyncio

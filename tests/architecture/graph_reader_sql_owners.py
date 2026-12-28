@@ -494,4 +494,6 @@ UNCHANGED_SIBLING_SITES = frozenset({
     # Reading the tag-everyone flag beside the text leaves the edit timestamp reads intact.
     ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "0aa71d1bac86493d63bc"),
     ("nora.infra.sql.audit", "SqlRecordStore.find_edited", "6c5fcc5ed556ad64cd79"),
+    # The memory before the graph is no longer copied; the emptiness probe is intact.
+    ("nora.infra.sql.snapshot_at", "_refuse_a_target_that_holds_rows", "798207f21d08cd0ccbdf"),
 })

@@ -178,7 +178,7 @@ class IndexCache:
     async def acquire_revocations(self, source: str) -> RestoreRevocations:
         previous = self._revocations.get(source)
         try:
-            overlay = await capture_restore_revocations(source, previous)
+            overlay = await capture_restore_revocations(source)
         except RevocationsUnavailableError:
             self._entries.clear()
             raise

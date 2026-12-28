@@ -46,19 +46,12 @@ class RevocationMark:
     revision: str
     count: int
     latest: datetime | None
-    profile_count: int | None = None
-    profile_latest: datetime | None = None
 
     def as_revocation_receipt(self) -> dict[str, object]:
-        receipt: dict[str, object] = {
+        return {
             "revision": self.revision, "count": self.count,
             "latest": self.latest.isoformat() if self.latest is not None else None,
         }
-        if self.profile_count is not None:
-            receipt.update(profile_count=self.profile_count, profile_latest=(
-                self.profile_latest.isoformat() if self.profile_latest is not None else None
-            ))
-        return receipt
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,69 +83,44 @@ class RestoreRevocations:
         )
 
 
-async def capture_restore_revocations(
-    authority: str, previous: RestoreRevocations | None = None,
-) -> RestoreRevocations:
+async def capture_restore_revocations(authority: str) -> RestoreRevocations:
     engine = create_readonly_sql_engine(authority)
     try:
         async with asyncio.timeout(15), engine.begin() as conn:
             await conn.execute(sa.text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
-            return await read_revocations_in(conn, previous)
+            return await read_revocations_in(conn)
     except (SQLAlchemyError, OSError, TimeoutError):
         raise RevocationsUnavailableError("the current revocation source is unavailable") from None
     finally:
         await engine.dispose()
 
 
-async def read_revocations_in(
-    conn: AsyncConnection, previous: RestoreRevocations | None = None,
-) -> RestoreRevocations:
+async def read_revocations_in(conn: AsyncConnection) -> RestoreRevocations:
+    if not await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL")):
+        raise RevocationsUnavailableError(
+            "the database is from before the graph; it is restored with the release of its time")
     revision = (await conn.scalars(sa.text("SELECT version_num FROM alembic_version"))).one()
-    modern = await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL"))
-    hidden_presence: tuple[tuple[str, str, str, str, datetime], ...] = ()
-    if not modern:
-        disputes = (await conn.execute(sa.text(
-            "SELECT count(*), max(recorded_at) FROM profile_dispute"
-        ))).one()
-        if disputes[0] or (previous is not None and (
-            previous.mark.revision, previous.mark.profile_count, previous.mark.profile_latest,
-        ) != (revision, *disputes)):
-            raise RevocationsUnavailableError(
-                "the legacy profile dispute mark changed or has rows; the cut is unavailable"
-            )
-        hidden = (await conn.execute(sa.text("""
-            SELECT count(*), max(to_timestamp(hidden_at / 1000.0))
-              FROM messages WHERE hidden_at IS NOT NULL
-        """))).one()
-        mark = RevocationMark(revision, *hidden, *disputes)
-    else:
-        mark = await _graph_mark(conn, revision)
-        hidden_presence = await _hidden_presence_keys(conn)
-        if hidden_presence:
-            latest = max(row[4] for row in hidden_presence)
-            mark = RevocationMark(revision, mark.count + len(hidden_presence),
-                                  max(latest, mark.latest) if mark.latest is not None else latest)
-    if not modern and previous is not None and previous.mark == mark:
-        return previous
+    mark = await _graph_mark(conn, revision)
+    hidden_presence = await _hidden_presence_keys(conn)
+    if hidden_presence:
+        latest = max(row[4] for row in hidden_presence)
+        mark = RevocationMark(revision, mark.count + len(hidden_presence),
+                              max(latest, mark.latest) if mark.latest is not None else latest)
     if mark.count > _BOUND:
         raise RevocationsUnavailableError("the current revocation set exceeds the restore bound")
     keys: tuple[tuple[str, str, str], ...] = ()
     if mark.count:
-        if modern:
-            # An unrecognized intermediate copy may have an unfilled index.
-            indexed = revision_is_known(revision) and bool(await conn.scalar(sa.text(
-                "SELECT to_regclass('graph_claim_revocation') IS NOT NULL",
-            )))
-            keys = await _graph_keys(conn, indexed=indexed)
-            keys = tuple(sorted(set(keys) | {
-                key for unit, graph_id, source, native, _ in hidden_presence
-                for key in ((unit, "graph", graph_id), (unit, source, native)) if key[2]
-            }))
-        else:
-            keys = await _legacy_message_keys(conn)
-    if modern:
-        keys = await _with_media_revocations(conn, keys)
-    rollup_inputs = await _rollup_inputs(conn, modern=modern) if mark.count else ()
+        # An unrecognized intermediate copy may have an unfilled index.
+        indexed = revision_is_known(revision) and bool(await conn.scalar(sa.text(
+            "SELECT to_regclass('graph_claim_revocation') IS NOT NULL",
+        )))
+        keys = await _graph_keys(conn, indexed=indexed)
+        keys = tuple(sorted(set(keys) | {
+            key for unit, graph_id, source, native, _ in hidden_presence
+            for key in ((unit, "graph", graph_id), (unit, source, native)) if key[2]
+        }))
+    keys = await _with_media_revocations(conn, keys)
+    rollup_inputs = await _rollup_inputs(conn) if mark.count else ()
     rollup_inputs += tuple(
         (unit, graph_id, None, at) for unit, graph_id, _, _, at in hidden_presence
     )
@@ -199,9 +167,9 @@ async def _hidden_presence_keys(
 
 
 async def _rollup_inputs(
-    conn: AsyncConnection, *, modern: bool,
+    conn: AsyncConnection,
 ) -> tuple[tuple[str | None, str | None, int | None, datetime], ...]:
-    legacy = """
+    hidden = """
         SELECT NULL::text AS unit, NULL::text AS graph_id, m.id AS native_id,
                to_timestamp(m.hidden_at / 1000.0) AS revoked_at
         FROM messages m WHERE m.hidden_at IS NOT NULL
@@ -228,29 +196,12 @@ async def _rollup_inputs(
             AND h.superseded_at IS NULL AND h.row_key = jsonb_build_object('id', m.id)
         WHERE m.state = 'hidden' AND m.hidden_at IS NULL
     """
-    sql = " UNION ALL ".join((legacy, current, held_hides)) if modern else legacy
+    sql = " UNION ALL ".join((hidden, current, held_hides))
     rows = (await conn.execute(sa.text(sql + " ORDER BY 1, 2, 3, 4 LIMIT :limit"),
                                {"limit": _BOUND + 1})).all()
     if len(rows) > _BOUND:
         raise RevocationsUnavailableError("the current Rollup revocation set exceeds the bound")
     return tuple((row[0], row[1], row[2], row[3]) for row in rows)
-
-
-async def _legacy_message_keys(conn: AsyncConnection) -> tuple[tuple[str, str, str], ...]:
-    rows = (await conn.execute(sa.text("""
-        WITH denied AS (SELECT id, media_json FROM messages WHERE hidden_at IS NOT NULL)
-        SELECT 'messages' AS kind, id::text AS key FROM denied
-        UNION
-        SELECT 'media_objects', attachment->>'sha256' FROM denied
-        JOIN LATERAL jsonb_array_elements(coalesce(nullif(media_json, ''), '[]')::jsonb)
-            attachment ON jsonb_typeof(attachment) = 'object'
-        WHERE attachment->>'sha256' IS NOT NULL
-        ORDER BY 1, 2 LIMIT :limit
-    """), {"limit": _BOUND + 1})).all()
-    if len(rows) > _BOUND or any(not key for _, key in rows):
-        raise RevocationsUnavailableError("the current revocation targets are incomplete")
-    # These legacy IDs name native rows directly and carry no graph unit.
-    return tuple(("", kind, key) for kind, key in rows)
 
 
 async def _graph_mark(conn: AsyncConnection, revision: str) -> RevocationMark:

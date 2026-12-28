@@ -12,7 +12,6 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import ChangeKind, media_lost
-from nora.infra.sql import memory_index
 from nora.infra.sql.attachment_notices import tell_files
 from nora.infra.sql.cognitive_graph_schema import EXPIRED_COVERAGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -63,7 +62,6 @@ async def _tell_of_its_pictures(conn: AsyncConnection, message_id: int) -> None:
 async def hide_message_in(
     conn: AsyncConnection, message_id: int, now_ms: int, *,
     exchanges: SqlExchanges | None, on_evidence_revoked: EvidenceRevoked | None,
-    metrics: Any = None,
 ) -> bool:
     """Withdraw a registered message and refresh derived reads in the same transaction."""
     c = MESSAGES.c
@@ -84,8 +82,6 @@ async def hide_message_in(
     ).values(hidden_at=now_ms).returning(c.id))
     if hidden is None:
         return False
-    # Not strict: a fault in the old index must not leave the message in sight.
-    await memory_index.drop(conn, "message", [message_id], metrics=metrics)
     if exchanges is not None:
         await exchanges.refresh_message(conn, message_id)
     if on_evidence_revoked is not None and scope is not None:
@@ -224,15 +220,6 @@ async def tombstone_items(
             async with conn.begin_nested():
                 items = [(table, row), *await _cascade_items(conn, table, [row])]
                 await _mark_expired(conn, items)
-                if table.name == "messages":
-                    await memory_index.drop(
-                        conn, "message", [row["id"]], metrics=metrics, strict=True,
-                    )
-                elif table.name == "social_item":
-                    source_id = memory_index.social_source_id(row["network"], row["item_id"])
-                    await memory_index.drop(
-                        conn, "social", [source_id], metrics=metrics, strict=True,
-                    )
                 await conn.execute(sa.delete(table).where(_key_match(primary_key, [row])))
         except sa.exc.IntegrityError as exc:
             if not skip_blocked or getattr(exc.orig, "sqlstate", None) != "23503":
