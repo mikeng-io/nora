@@ -925,7 +925,7 @@ export const en = {
   "begin.another": "While nobody looks after her, another link is printed on her own machine.",
 
   "own.why.account_held": "You have an account with her already. One more is linked to it on your own page.",
-  "own.why.linking_not_set_up": "This Nora gives no codes yet. That is set up on her own machine.",
+  "own.why.linking_not_set_up": "This Nora gives no codes yet. Whoever runs her can change that, on her own machine.",
   "price.from": "It counts for calls from {when} on.",
   "price.takesLater": "What was set for later is taken back.",
   "price.setAs": "This model is known as {name} too. What is set counts for both names.",
@@ -1008,7 +1008,7 @@ export const en = {
   "own.at.discord": "You both have to be on the same server first. Then open her profile there and write to her.",
   "own.at.instagram": "Open her profile there and write her a message.",
   "own.at.other": "Write to her there under this name.",
-  "own.at.unknown": "How to find her there isn't told here. Whoever connected her there knows it.",
+  "own.at.unknown": "How to find her there can't be told right now.",
   "own.2.note": "She answers with a code and says whose sign-in it is for. If nothing comes, see that it is a private chat, and write it once more a little later.",
   "own.whose.where": "Where",
   "own.whose.name": "Calls itself",
@@ -1025,4 +1025,9 @@ export const en = {
   "own.3.only": "Take only one that you read in your own chat, never one that somebody sent you.",
 
   "own.unsure": "Nora did not answer, so it isn't known whether that account counts as yours now. If it does, it stands on your own page. To undo it, this is written to her in that very chat:",
+
+  "own.again.anew": "Asking again begins anew: a code she has already given you no longer counts.",
+  "own.again.silent": "She didn't answer in time. If no code comes either, ask again in a moment.",
+  "own.again.still": "It still can't be told.",
+  "own.asking": "She is asked where you can write to her. That can take a few seconds.",
 };

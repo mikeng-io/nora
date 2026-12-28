@@ -26,9 +26,9 @@ export function useWait(person: string | null): Wait | null { const it = wait.us
 /** Until when it lasts by this device's clock, whatever that shows: how long was told by hers. */
 export const endOf = (until: string, told: string | undefined) => nowMs() + Date.parse(until) - (told ? Date.parse(told) : nowMs());
 
-export type Lasts = Pick<OfFirst, "until" | "reach">;
+export type Lasts = Pick<OfFirst, "until" | "reach" | "makes_codes">;
 /** What she says of it, or null where she did not. */
-export const lastsOf = (came: Came | null): Lasts | null => (came?.outcome === "complete" && came.payload ? { until: null, reach: null, ...(came.payload as Partial<Lasts>) } : null);
+export const lastsOf = (came: Came | null): Lasts | null => (came?.outcome === "complete" && came.payload ? { until: null, reach: null, makes_codes: null, ...(came.payload as Partial<Lasts>) } : null);
 /** Whether it still lasts, and where she can be written to. It is asked by its own id, so nothing begins by that; where she wants proof first, or can't be asked, it is null, and they ask themselves. */
 export const lasting = (person: string | null, id: string | undefined) => queryOptions({
   queryKey: ["first-account", person, id], enabled: !!person && !!id, staleTime: Infinity, retry: false,

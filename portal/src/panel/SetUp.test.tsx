@@ -76,6 +76,16 @@ test("from nothing to her first answer: each is done right here, that is said, a
   expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends unit");
 }, 30_000);
 
+test("the sample says where she is written to as Nora does: once for each wait, by what opens a chat there, and of one platform not at first", async () => {
+  const { awaitAccount } = await import("../api/sample/begin"), { sampleState } = await import("../api/sample/state"), { connections } = await import("../api/sample/connections"), begin = (id: string) => awaitAccount({ kind: "await_account", id });
+  const whole = connections();
+  vi.spyOn(await import("../api/sample/connections"), "connections").mockReturnValue({ ...whole, items: whole.items.map((c) => ({ ...c, state: "connected" })) });
+  sampleState.claimed = false;
+  const first = begin("w-1"), told = Object.fromEntries(first.reach!.map(({ platform, account }) => [platform, account]));
+  expect([first.makes_codes, told, begin("w-1").reach]).toEqual([true, { signal: expect.stringMatching(/^\+\d{8,15}$/), telegram: "nora_sample_bot", discord: "Nora", instagram: "nora.sample", whatsapp: null }, first.reach]);
+  expect([begin("w-2").reach!.filter(({ account }) => !account), begin("w-1")]).toEqual([[], { until: null, reach: null, makes_codes: null }]);
+});
+
 test("a step that is put aside is asked for no more and says so, and is found again where the rest of this Nora is", async () => {
   await anew();
   await open("set-up", { item: "own_account" });

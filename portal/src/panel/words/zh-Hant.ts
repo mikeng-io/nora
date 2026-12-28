@@ -926,7 +926,7 @@ export const hant: Said = {
   "begin.another": "在沒有人打理她時，可以在她的主機上取得新的連結。",
 
   "own.why.account_held": "你已有一個她認得的帳戶。其他帳戶可在你自己的頁面連結。",
-  "own.why.linking_not_set_up": "這個 Nora 還不能發出代碼，要在她的主機上設定。",
+  "own.why.linking_not_set_up": "這個 Nora 還不能發出代碼。運行她的人可以在她的主機上設定。",
   "price.from": "由 {when} 起的調用會用它計算。",
   "price.takesLater": "為日後設定的價格會被取消。",
   "price.setAs": "這個模型又名 {name}。設定的價格對兩個名稱都有效。",
@@ -1009,7 +1009,7 @@ export const hant: Said = {
   "own.at.discord": "你們要先在同一個伺服器，再打開她的個人檔案寫訊息給她。",
   "own.at.instagram": "在那裏打開她的個人檔案，寫訊息給她。",
   "own.at.other": "在那裏用這個名稱找她，寫訊息給她。",
-  "own.at.unknown": "這裏沒有說明怎樣在那裏找到她。替她連接那個平台的人會知道。",
+  "own.at.unknown": "現在無法得知怎樣在那裏找到她。",
   "own.2.note": "她會回覆一個代碼，並說明它屬於誰的登入。如果沒有回覆，請確認那是私訊，稍後再寫一次。",
   "own.whose.where": "平台",
   "own.whose.name": "自稱",
@@ -1026,4 +1026,9 @@ export const hant: Said = {
   "own.3.only": "只使用你在自己的聊天中看到的代碼，絕不要用別人傳給你的。",
 
   "own.unsure": "Nora 沒有回應，所以不知道那個帳戶現在是否已當成是你的。如果是，它會在你自己的頁面顯示。要撤銷，就在那個聊天寫這個給她：",
+
+  "own.again.anew": "再試會重新開始，她已給你的代碼便會失效。",
+  "own.again.silent": "她未能及時回應。如果也收不到代碼，請稍後再試。",
+  "own.again.still": "仍然無法得知。",
+  "own.asking": "正在問她可以在哪裏寫訊息給她，可能要幾秒。",
 };

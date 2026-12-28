@@ -12,7 +12,7 @@ export default function FirstAccount({ none }: { none: boolean }) {
   return (
     <>
       <Brought keys />
-      {none && pages && steps.isFetched && (step("own_account")?.at_host ? <p className="soft">{p("own.why.linking_not_set_up")}</p> : step("account") && step("account")!.state !== "done" ? <NoneYet may={told.keys} /> : <OwnAccount told={told} />)}
+      {none && pages && steps.isFetched && (step("own_account")?.at_host ? <p className="soft">{p("own.why.linking_not_set_up")}</p> : step("account") && step("account")!.state !== "done" ? <NoneYet may={told.keys} /> : <OwnAccount may={told.keys} />)}
     </>
   );
 }

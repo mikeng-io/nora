@@ -15,21 +15,21 @@ const CODES: Record<string, [Schemas["ClaimedAccountItem"], string?]> = {
   OTHER: [account("discord", "mei", null)],
   TAKEN: [account("whatsapp", "Ines", "0932"), "account_taken"], SHUT: [account("signal", "Ines", "4127"), "account_restricted"], TWICE: [account("signal", "Ines", "4127"), "account_unproven"], NEVER: [account("instagram", "ines.k", null), "account_unproven"],
 };
-/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it, `away` whether nothing reaches her, `ends` how she ends the next claim without doing it, `hold` what an answer waits for. */
-let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; away: boolean; ends: "unavailable" | "uncertain" | null; hold: Promise<void> | null; looked: string[]; refuses: string | null; lasts: number; ahead: number; reach: Item["reach"]; wait: { id: string; until: number; wrong: number } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Partial<Item>>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
+/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it, `away` whether nothing reaches her, `ends` how she ends the next claim without doing it, `hold` what an answer waits for, `silent` whether she who runs doesn't say where she is written to: she says it once for each wait. */
+let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; away: boolean; ends: "unavailable" | "uncertain" | null; hold: Promise<void> | null; looked: string[]; refuses: string | null; lasts: number; ahead: number; reach: NonNullable<Item["reach"]>; silent: boolean; wait: { id: string; until: number; wrong: number; told?: Item["reach"] } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Partial<Item>>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
 beforeEach(() => {
-  her = { sent: [], proof: true, mute: null, away: false, ends: null, hold: null, looked: [], refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true,
-    reach: [{ platform: "signal", account: "+15550199999" }, { platform: "telegram", account: null }, { platform: "discord", account: null }, { platform: "whatsapp", account: null }] };
+  her = { sent: [], proof: true, mute: null, away: false, ends: null, hold: null, looked: [], refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true, silent: false,
+    reach: [{ platform: "signal", account: "+15550199999" }, { platform: "telegram", account: "nora_bot" }, { platform: "discord", account: "Nora" }, { platform: "whatsapp", account: null }] };
 });
 const clock = () => Date.now() + her.ahead, iso = (ms: number) => new Date(ms).toISOString();
 const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const listed = (items: object[]) => json({ outcome: "ok", when: iso(clock()), payload: { items, complete: true, next_cursor: null, order: "id" } });
 function operate(op: Op): Partial<Item> {
-  const { wait } = her, live = !!wait && wait.until > clock(), told = () => ({ until: iso(her.wait!.until), reach: her.reach });
+  const { wait } = her, live = !!wait && wait.until > clock(), told = (it = her.wait!) => { if (!her.silent) it.told ??= her.reach; return { until: iso(it.until), makes_codes: it.told ? true : null, reach: it.told ?? her.reach.map(({ platform }) => ({ platform, account: null })) }; };
   if (her.done.has(op.id)) return her.done.get(op.id)!;
   // One that was confirmed is written down by its id, however it ends, and is answered from that ever after.
   if (op.confirmed) { const said = her.ends ? { outcome: her.ends } : operate({ ...op, id: "", confirmed: undefined, kind: "confirmed" }); her.ends = null; her.done.set(op.id, said); return said; }
-  if (her.refuses) return { reason: her.refuses as never };
+  if (her.refuses) return { reason: her.refuses as never, makes_codes: her.refuses === "linking_not_set_up" ? false : null };
   if (op.kind === "await_account") {
     if (her.begun.has(op.id)) return live && wait!.id === op.id ? told() : {};
     if (her.claimed) return { reason: "account_held" };
@@ -72,7 +72,7 @@ async function answer(url: URL, request: Request): Promise<Response | null> {
   const said = operate(op), outcome = said.outcome ?? (said.reason ? "rejected" : "complete");
   await her.hold;
   if (outcome === "unavailable" || outcome === "uncertain") return json({ outcome, when: iso(clock()), payload: null }, 503);
-  return mute ? lost : json({ outcome, when: iso(clock()), payload: { id: op.id, kind: op.kind, subject: null, until: null, reach: null, account: null, reason: null, ...said, outcome } });
+  return mute ? lost : json({ outcome, when: iso(clock()), payload: { id: op.id, kind: op.kind, subject: null, until: null, reach: null, makes_codes: null, account: null, reason: null, ...said, outcome } });
 }
 
 const box = () => main().querySelector(".cp-own"), field = () => main().querySelector<HTMLInputElement>(".cp-own input");
@@ -83,6 +83,13 @@ const open = async () => { await page("set-up", { item: "own_account", real: ans
 async function waits() { await press(button("I'm about to write to her")); await sees(() => expect(field()).not.toBeNull()); }
 const brings = async (code: string) => { await type(field(), code); await press(button("Go on")); };
 const asked = (kind: string) => her.sent.filter((op) => op.kind === kind);
+const UNTOLD = "How to find her there can't be told right now.";
+/** Where she can be written to: the platform, what opens a chat there, and how. */
+const reach = () => [...box()!.querySelectorAll(".cp-reach > li")].map((li) => [li.querySelector("b")!.textContent, li.querySelector(".tell > [lang]")?.textContent ?? null, li.querySelector(".small")!.textContent]);
+/** What somebody who can't see it is told of what is on its way. */
+const told = () => box()!.querySelector(":is(.cp-own, .cp-where) > .sr[role=status]")!.textContent;
+/** What stands with the button that asks for it once more. */
+const beside = () => main().querySelector(".cp-where > .small")?.textContent;
 /** Holds her answers back until it is called. */
 const held = () => { let go!: () => void; her.hold = new Promise((on) => { go = on; }); return () => act(async () => { go(); her.hold = null; await new Promise((on) => setTimeout(on, 100)); }); };
 const losing = async () => (await import("../shell/onlyHere")).anyOnlyHere();
@@ -94,12 +101,126 @@ test("what to write, where, and until when is said, and a platform alone is no w
   await waits();
   const { hourMinute } = await import("../time");
   expect([sentences(), main().querySelector(".cp-own > ol > li > .cp-say")!.textContent]).toEqual([expect.stringContaining(`She answers you there until ${hourMinute(her.wait!.until)}.`), expect.stringContaining("!!!link")]);
-  // Telegram's is known from her connections. Of WhatsApp only the end of a number is told, which finds nobody.
-  await sees(() => expect([...box()!.querySelectorAll(".cp-reach > li")].map((li) => [li.querySelector("b")!.textContent, li.querySelector(".tell > [lang]")?.textContent ?? null, li.querySelector(".small")!.textContent])).toEqual([
-    ["Signal", "+15550199999", "Start a chat with this number."], ["Telegram", "@nora_sample_bot", "Look for this name there and press Start."],
-    ["Discord", "Nora#0417", "You both have to be on the same server first. Then open her profile there and write to her."], ["WhatsApp", null, "How to find her there isn't told here. Whoever connected her there knows it."],
-  ]));
+  // Her connections name her otherwise on Telegram and Discord, and tell the end of a number on WhatsApp. None of it is taken from there.
+  expect(reach()).toEqual([
+    ["Signal", "+15550199999", "Start a chat with this number."], ["Telegram", "nora_bot", "Look for this name there and press Start."],
+    ["Discord", "Nora", "You both have to be on the same server first. Then open her profile there and write to her."], ["WhatsApp", null, UNTOLD],
+  ]);
   expect([button("Go on")!.disabled, document.getElementById(field()!.getAttribute("aria-describedby")!)!.textContent]).toEqual([true, "Take only one that you read in your own chat, never one that somebody sent you."]);
+});
+
+test("where one platform can't tell, to ask again begins anew, and what was typed for the wait before goes with it", async () => {
+  await open();
+  await waits();
+  const first = JSON.parse(localStorage.getItem(KEPT)!).id as string;
+  expect(beside()).toBe("Asking again begins anew: a code she has already given you no longer counts.");
+  await type(field(), CODE);
+  // She has said it for this wait, so by its id she would say the same for ever.
+  await press(button("Ask again"));
+  await sees(() => expect(beside()).toContain("It still can't be told. Asking again begins anew"));
+  await shown(CODE);
+  await press(button("It isn't mine"));
+  expect(sentences()).toContain("Don't use that code.");
+  await type(field(), CODE);
+  her.reach = her.reach.map((one) => ({ ...one, account: one.account ?? "+15550188888" }));
+  button("Ask again")!.focus();
+  await press(button("Ask again"));
+  await sees(() => expect(reach().at(-1)).toEqual(["WhatsApp", "+15550188888", "Start a chat with this number."]));
+  expect([her.begun.size, new Set(asked("await_account").map((op) => op.id)).size, JSON.parse(localStorage.getItem(KEPT)!).id === her.wait!.id, her.wait!.id === first, field()!.value, button("Ask again")]).toEqual([3, 3, true, false, "", undefined]);
+  await sees(() => expect(document.activeElement).toBe(box()));
+  expect(sentences()).not.toContain("Don't use that code.");
+  await shown(CODE);
+});
+
+test("that it still can't be told is said of what was asked again, and neither while she is asked nor of the next wait", async () => {
+  await open();
+  await waits();
+  await press(button("Ask again"));
+  await sees(() => expect(beside()).toContain("It still can't be told."));
+  const answers = held();
+  await press(button("Ask again"));
+  expect(beside()).toMatch(/^Asking again begins anew/);
+  await answers();
+  await sees(() => expect(beside()).toContain("It still can't be told."));
+  her.wait = null;
+  await brings("nonsense");
+  await sees(() => expect(why()).toContain("Begin again"));
+  await waits();
+  expect(beside()).toMatch(/^Asking again begins anew/);
+});
+
+test("where she didn't answer in time they go on, nothing is said of codes that isn't known, and she is asked by the same id", async () => {
+  her.silent = true;
+  await open();
+  await waits();
+  expect([reach().map(([, name, how]) => [name, how]), beside(), why()]).toEqual([her.reach.map(() => [null, UNTOLD]), "She didn't answer in time. If no code comes either, ask again in a moment.", undefined]);
+  expect(sentences()).not.toMatch(/gives no codes|isn't known|begins anew/);
+  await type(field(), CODE);
+  await press(button("Ask again"));
+  await sees(() => expect(beside()).toMatch(/^It still can't be told\. She didn't answer in time\./));
+  her.silent = false;
+  const answers = held();
+  await press(button("Ask again"));
+  expect(beside()).toMatch(/^She didn't answer in time/);
+  await answers();
+  await sees(() => expect(reach()[0]![1]).toBe("+15550199999"));
+  // Nothing began by that, so what she gave them counts.
+  expect([her.begun.size, new Set(asked("await_account").map((op) => op.id)).size, field()!.value]).toEqual([1, 1, CODE]);
+  await brings(CODE);
+  await sees(() => expect(button("It's mine")).toBeDefined());
+});
+
+test("while she is asked where to write to her the button shows it and takes no second tap", async () => {
+  await open();
+  const answers = held(), begins = () => button("I'm about to write to her")!;
+  expect([begins().querySelector(".turning"), told()]).toEqual([null, ""]);
+  await press(begins());
+  expect([begins().disabled, begins().querySelector(".turning") !== null, told()]).toEqual([true, true, "She is asked where you can write to her. That can take a few seconds."]);
+  await press(begins());
+  await answers();
+  await sees(() => expect(reach()).toHaveLength(4));
+  expect(asked("await_account")).toHaveLength(1);
+  const again = held();
+  await press(button("Ask again"));
+  await press(button("Ask again"));
+  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning") !== null, button("Go on")!.querySelector(".turning"), field()!.readOnly]).toEqual([true, true, null, true]);
+  await again();
+  await sees(() => expect(button("Ask again")!.disabled).toBe(false));
+  expect([asked("await_account").length, button("Ask again")!.querySelector(".turning")]).toEqual([2, null]);
+  // What is on its way with a code is not where to write to her.
+  const code = held();
+  await brings(CODE);
+  expect([button("Ask again")!.disabled, box()!.querySelector(".turning"), told()]).toEqual([true, null, ""]);
+  await code();
+  await sees(() => expect(button("It's mine")).toBeDefined());
+});
+
+test("where asking again gets no answer that is said beside it, and the wait that holds goes on with what was typed", async () => {
+  await open();
+  await waits();
+  await type(field(), CODE);
+  const kept = localStorage.getItem(KEPT);
+  her.mute = "before";
+  await press(button("Ask again"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  expect([box()!.querySelector("[role=alert]")!.closest("li")!.querySelector(".cp-reach") !== null, box()!.querySelectorAll("[role=alert]").length, localStorage.getItem(KEPT), field()!.value]).toEqual([true, 1, kept, CODE]);
+  // What is said of a code stands with the code.
+  await brings("nonsense");
+  await sees(() => expect(why()).toContain("She knows no such code."));
+  expect(box()!.querySelector("[role=alert]")!.closest("li")!.querySelector("input")).not.toBeNull();
+});
+
+test.each<[string, () => void, string]>([
+  ["she is on no platform any more", () => { her.reach = []; }, "She can't be written to in private anywhere right now"],
+  ["they have an account by now", () => { her.claimed = account("signal", "Ines", "4127"); }, "You have an account with her already."],
+  ["it is over before it is told", () => { her.lasts = -1; }, "The time for it is over."],
+])("where asking again finds that %s, nobody is waited for any more", async (_, so, says) => {
+  await open();
+  await waits();
+  so();
+  await press(button("Ask again"));
+  await sees(() => expect(sentences()).toContain(says));
+  expect([field(), localStorage.getItem(KEPT)]).toEqual([null, null]);
 });
 
 test("how long she waits is told by her clock, whatever that of this device shows", async () => {
@@ -128,7 +249,7 @@ test.each([
   expect(why()).toBeUndefined();
 });
 
-test.each([["account_held", "You have an account with her already.", ["/you"]], ["linking_not_set_up", "This Nora gives no codes yet. That is set up on her own machine.", []], ["not_allowed", "Somebody who does can give you that.", []]])("why nobody is waited for is said: %s", async (reason, says, leads) => {
+test.each([["account_held", "You have an account with her already.", ["/you"]], ["linking_not_set_up", "This Nora gives no codes yet. Whoever runs her can change that, on her own machine.", []], ["not_allowed", "Somebody who does can give you that.", []]])("why nobody is waited for is said: %s", async (reason, says, leads) => {
   her.refuses = reason;
   await open();
   await press(button("I'm about to write to her"));
@@ -452,7 +573,8 @@ test("a page that is loaded anew asks for no proof by itself, and shows where to
   her.proof = true;
   await press(button("Show where to write to her"));
   await sees(() => expect(box()!.querySelectorAll(".cp-reach > li")).toHaveLength(4));
-  expect([her.begun.size, button("Show where to write to her")]).toEqual([1, undefined]);
+  // It is told for the first time, so nothing "still" can't be told.
+  expect([her.begun.size, button("Show where to write to her"), beside()]).toEqual([1, undefined, expect.stringMatching(/^Asking again begins anew/)]);
 });
 
 test("another open page goes on with it, and one of somebody else doesn't", async () => {
@@ -516,7 +638,7 @@ const pane = () => main().querySelector(".pane")!;
 test("whoever looks after something and has no account brings the first one on their own page too, and the keyboard is on what was done", async () => {
   await you();
   await sees(() => expect(button("I'm about to write to her")).toBeDefined());
-  expect(pane().textContent).toContain("Nora knows you in no chat yet.");
+  expect(pane().textContent!.split("Nora knows you in no chat yet.")).toHaveLength(2);
   await waits();
   await brings(CODE);
   await sees(() => expect(button("It's mine")).toBeDefined());
@@ -539,6 +661,23 @@ test("whoever has an account, or of whom that isn't told whole, is offered no fi
   expect([first.asked, pane().textContent!.includes("in no chat yet")]).toEqual([false, false]);
 });
 
+const elsewhere = (...items: object[]) => ({ outcome: "ok", when: iso(clock()), payload: { items: [{ id: "a-place", platform: "life360", label: "Ines", can: [], reason: "account_not_linkable" }, ...items], complete: true, next_cursor: null, order: "id" } });
+test("an account that only tells where somebody is is no chat of theirs, so the first one is offered beside it", async () => {
+  her.accounts = elsewhere();
+  await you();
+  await sees(() => expect(button("I'm about to write to her")).toBeDefined());
+  expect([pane().querySelectorAll(".rows > li").length, pane().textContent]).toEqual([1, expect.stringContaining("Nora knows you in no chat yet.")]);
+  await act(async () => root!.unmount());
+  document.body.replaceChildren();
+  // With one of a chat beside it there is nothing to bring.
+  her.accounts = elsewhere({ id: "a-1", platform: "telegram", label: "ines", can: ["link"], reason: null });
+  const first = away();
+  vi.resetModules();
+  await you();
+  await moment();
+  expect([pane().querySelectorAll(".rows > li").length, first.asked, pane().textContent!.includes("in no chat yet")]).toEqual([2, false, false]);
+});
+
 test("whoever looks after nothing is told who can add one, and is offered nothing that she would refuse", async () => {
   const first = away();
   her.manages = false;
@@ -548,7 +687,7 @@ test("whoever looks after nothing is told who can add one, and is offered nothin
   expect([pane().querySelectorAll("button").length, first.asked]).toEqual([0, false]);
 });
 
-test.each([["this Nora makes no codes", () => { her.atHost = ["own_account"]; }, "This Nora gives no codes yet. That is set up on her own machine.", []], ["she has no account herself", () => { her.steps.account = "open"; }, "She has no chat account yet, so nobody can write to her in a chat.", ["/panel/set-up/account"]]] as const)("where %s one's own page says so and asks for nothing", async (_, so, says, leads) => {
+test.each([["this Nora makes no codes", () => { her.atHost = ["own_account"]; }, "This Nora gives no codes yet. Whoever runs her can change that, on her own machine.", []], ["she has no account herself", () => { her.steps.account = "open"; }, "She has no chat account yet, so nobody can write to her in a chat.", ["/panel/set-up/account"]]] as const)("where %s one's own page says so and asks for nothing", async (_, so, says, leads) => {
   so();
   await you();
   await sees(() => expect(pane().textContent).toContain(says));

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, CircleCheck } from "lucide-react";
+import { ArrowRight, CircleCheck, LoaderCircle } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
@@ -13,12 +13,10 @@ import { nowMs, pace } from "../now";
 import { useOnlyHere } from "../shell/onlyHere";
 import { platformName } from "../shell/people";
 import { session } from "../shell/session";
-import { sentences } from "../status/words";
 import { hourMinute } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange, type Refused } from "./change";
-import { useConnections, type Asking } from "./connected";
-import { brought, endOf, keepWait, lasting, lastsOf, useWait } from "./waits";
+import { brought, endOf, keepWait, lasting, lastsOf, useWait, type Lasts } from "./waits";
 import { p, type Word } from "./words";
 import { en } from "./words/en";
 
@@ -37,25 +35,21 @@ function whyNot({ reason, account }: Refused): ReactNode | undefined {
   return reason === "account_held" ? <>{said} <Link to="/you" search={{ view: "control" }} className="cp-go">{p("own.toYou")}<ArrowRight className="i" aria-hidden="true" /></Link></> : said;
 }
 
-/** One that shows no more than its end finds nobody. */
-const whole = (account: string | null | undefined) => (account && !/^(…|\.{3})/.test(account) ? account : null);
-/** How somebody gets to her there. Where her account isn't told that is said, for the platform alone finds nobody. */
+/** How somebody gets to her there. */
 const HINTS: Partial<Record<string, Word>> = { signal: "own.at.number", whatsapp: "own.at.number", telegram: "own.at.telegram", discord: "own.at.discord", instagram: "own.at.instagram" };
-function Reach({ at, told }: { at: NonNullable<OfFirst["reach"]>; told: Asking }) {
-  const { items } = useConnections(told);
-  return (
-    <ul className="cp-reach">{at.map(({ platform, account }) => {
-      const name = whole(account) ?? whole(items.find((c) => c.id === platform)?.account), hint = HINTS[platform];
-      return (
-        <li key={platform}>
-          <Brand of={platform} />
-          <span><b>{platformName(platform)}</b><span className="small soft">{sentences([(name || platform === "discord") && p(hint ?? "own.at.other"), !name && p("own.at.unknown")])}</span></span>
-          {name && <span className="cp-say"><Words>{name}</Words></span>}
-        </li>
-      );
-    })}</ul>
-  );
-}
+/** Her number or name on each, as she says it herself and never from elsewhere. Where she can't, that is said, for the platform alone finds nobody. */
+const Reach = ({ at }: { at: NonNullable<OfFirst["reach"]> }) => (
+  <ul className="cp-reach">{at.map(({ platform, account }) => (
+    <li key={platform}>
+      <Brand of={platform} />
+      <span><b>{platformName(platform)}</b><span className="small soft">{p(account ? (HINTS[platform] ?? "own.at.other") : "own.at.unknown")}</span></span>
+      {account && <span className="cp-say"><Words>{account}</Words></span>}
+    </li>
+  ))}</ul>
+);
+
+/** Whether there is a platform of which she could not say how she is found there. */
+const lacks = (it: Lasts | null | undefined) => !!it?.reach?.some(({ account }) => !account);
 
 /** Whose chat a code came from, each thing by its own name: what a chat calls itself may read like a number, or like anybody. */
 const From = ({ of: { platform, name, digits } }: { of: CameFrom }) => (
@@ -67,12 +61,14 @@ const From = ({ of: { platform, name, digits } }: { of: CameFrom }) => (
 );
 
 /** One's first chat account, which needs no sign-in at the platform: whoever holds the passkey says that they are about to write to her, and types what she answered in their own chat. The code stands in the field, and once it was sent beside whose it is, so that what is confirmed is what was shown.
-    That they wait is hers to know, and this device's (./waits.ts). On another device the code is typed without that, for to begin anew would end the one before. */
-export function OwnAccount({ told }: { told: Asking }) {
+    That they wait is hers to know, and this device's (./waits.ts). On another device the code is typed without that, for to begin anew would end the one before. `may`: whether her connections are theirs to see. */
+export function OwnAccount({ may }: { may: boolean }) {
   const { person } = session.use(), client = useQueryClient(), done = brought.use() !== null, wait = useWait(person), { data: at, isFetched } = useQuery(lasting(person, wait?.id));
   const [over, setOver] = useState(false), [has, setHas] = useState(false), [code, setCode] = useState(""), [from, setFrom] = useState<{ account: CameFrom; code: string; id: string } | null>(null), [theirs, setTheirs] = useState(false), [nowhere, setNowhere] = useState(false);
   /** Whether one was confirmed of which nobody knows what became. */
   const [unsure, setUnsure] = useState(false);
+  /** Whether it is where to write to her that is asked for, and not a code: what is said of it stands there. And whether she still couldn't say it when asked again. */
+  const [seeks, setSeeks] = useState(false), [still, setStill] = useState(false);
   const id = useId(), box = useRef<HTMLDivElement>(null), view = from ? "whose" : wait ? "waits" : has ? "code" : "begin", seen = useRef(view);
   const { ask, busy, says, forget } = useChange(whyNot), round = useRef(0);
   useOnlyHere(!!code || !!from);
@@ -87,31 +83,51 @@ export function OwnAccount({ told }: { told: Asking }) {
   // What was pressed is gone with what stood there, so the keyboard goes on in what came. And with the field goes what was typed.
   useEffect(() => { if (seen.current !== view) { seen.current = view; if (view === "begin") setCode(""); settle(box.current); } }, [view]);
 
+  /** Reads their accounts anew: she has one by now, here or from elsewhere. */
+  const holds = () => void client.invalidateQueries({ queryKey: q.accounts.queryKey });
   const begin = async () => {
     setOver(false);
     setNowhere(false);
+    setSeeks(true);
+    setStill(false);
     const came = await ask({ kind: "await_account" }), lasts = lastsOf(came), its = came?.payload?.id;
     // Whoever left meanwhile leaves nothing on the device.
-    if (!lasts || !its || !person || session.get().person !== person) return;
-    if (!lasts.until) return setOver(true);
-    // No code can come, so there is nothing to wait for.
-    if (!lasts.reach?.length) return setNowhere(true);
+    if (!person || session.get().person !== person) return null;
+    if (came?.payload?.reason === "account_held") { holds(); end({ over: false }); }
+    if (!lasts || !its) return null;
+    // One that is over, or by which no code can come, is nothing to wait for.
+    if (!lasts.until || !lasts.reach?.length) { end({ over: !lasts.until }); setNowhere(!!lasts.until); return null; }
     client.setQueryData(lasting(person, its).queryKey, lasts);
     keepWait({ person, id: its, until: endOf(lasts.until, came?.when) });
     setHas(false);
+    // What she gave for one before it counts no more.
+    setCode("");
+    setTheirs(false);
+    return lasts;
   };
   const where = async () => {
+    setSeeks(true);
+    setStill(false);
     const lasts = lastsOf(await ask({ kind: "await_account" }, wait!.id));
     if (lasts) client.setQueryData(lasting(person, wait!.id).queryKey, lasts);
+    return lasts;
+  };
+  // She says it once for each wait. So one to which she has said nothing yet is asked by its own id, and any other has to begin anew.
+  const anew = !!at?.makes_codes, shown = !!at?.reach;
+  const seek = async () => {
+    const lasts = await (anew ? begin() : where());
+    setStill(shown && lacks(lasts));
+    // What was pressed may be gone with what it asked for.
+    setTimeout(() => settle(box.current));
   };
   /** Asks whose a code is, under an id of its own. With what she said of it (`sure`) that is confirmed, by the same code and id. */
   const claim = async (sure: typeof from) => {
+    setSeeks(false);
     const sent = sure?.code ?? code.normalize("NFKC").trim(), by = sure?.id ?? crypto.randomUUID(), asked = round.current;
     const came = await ask({ kind: "claim_account", code: sent, confirmed: !!sure }, by), { reason, account } = (came?.payload ?? {}) as Partial<OfFirst>, is = came?.payload?.outcome;
     // Somebody else may be here by now.
     if (session.get().person !== person) return;
-    // She has one by now, here or from elsewhere.
-    if (came?.outcome === "complete" || reason === "account_held") void client.invalidateQueries({ queryKey: q.accounts.queryKey });
+    if (came?.outcome === "complete" || reason === "account_held") holds();
     if (came?.outcome === "complete") {
       if (sure) brought.set(account ?? sure.account);
       return end({ over: false });
@@ -141,9 +157,10 @@ export function OwnAccount({ told }: { told: Asking }) {
         <Input id={id} aria-describedby={`${id}-only`} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={64} readOnly={busy} placeholder={p("own.code")} value={code} onChange={(e) => { setCode(e.target.value); forget(); }} />
         <Button type="submit" disabled={busy || !code.trim()}>{p("own.bring")}</Button>
       </form>
-      {says}
+      {!seeks && says}
     </>
   );
+  const turns = busy && seeks && <LoaderCircle className="turning" aria-hidden="true" />, asking = <span className="sr" role="status">{busy && seeks && p("own.asking")}</span>;
   // It is done, and the page has only yet to read so.
   if (done) return null;
   return (
@@ -160,7 +177,15 @@ export function OwnAccount({ told }: { told: Asking }) {
       ) : wait ? (
         <ol className="cp-how-to">
           <li>{p("own.1", { until: hourMinute(wait.until) })}
-            {at?.reach ? <Reach at={at.reach} told={told} /> : isFetched && <div className="cp-where"><Button variant="outline" size="sm" disabled={busy} onClick={() => void where()}>{p("own.where")}</Button></div>}
+            {at?.reach && <Reach at={at.reach} />}
+            {(shown ? lacks(at) : isFetched) && (
+              <div className="cp-where">
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void seek()}>{turns}{p(shown ? "begin.again" : "own.where")}</Button>
+                {asking}
+                {shown && <span className="small soft"><span role="status">{still && p("own.again.still")}</span>{still && t("join.sentences")}{p(anew ? "own.again.anew" : "own.again.silent")}</span>}
+              </div>
+            )}
+            {seeks && says}
           </li>
           <li>{p("own.2")}<div className="cp-say"><Words>!!!link</Words></div><p className="small soft">{p("own.2.note")}</p></li>
           <li>{p("own.3")}{t("join.sentences")}{only}{type}</li>
@@ -172,9 +197,10 @@ export function OwnAccount({ told }: { told: Asking }) {
           <p>{p("own.how")}</p>
           {doubt}
           {over && <p className="note" role="status">{p("own.over")}</p>}
-          {nowhere && <p className="note" role="status"><span>{p("own.nowhere")}{told.keys && <> <Link to={"/panel/connections" as never} className="cp-go">{p("page.connections")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</span></p>}
+          {nowhere && <p className="note" role="status"><span>{p("own.nowhere")}{may && <> <Link to={"/panel/connections" as never} className="cp-go">{p("page.connections")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</span></p>}
           {says}
-          <div className="cp-begins"><Button disabled={busy} onClick={() => void begin()}>{p("own.begin")}</Button><Button variant="ghost" disabled={busy} onClick={() => { setOver(false); setNowhere(false); setHas(true); forget(); }}>{p("own.have")}</Button></div>
+          {asking}
+          <div className="cp-begins"><Button disabled={busy} onClick={() => void begin()}>{turns}{p("own.begin")}</Button><Button variant="ghost" disabled={busy} onClick={() => { setOver(false); setNowhere(false); setHas(true); forget(); }}>{p("own.have")}</Button></div>
         </>
       )}
     </div>

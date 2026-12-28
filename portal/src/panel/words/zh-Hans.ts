@@ -926,7 +926,7 @@ export const hans: Said = {
   "begin.another": "在没有人打理她时，可以在她的主机上取得新的链接。",
 
   "own.why.account_held": "你已有一个她认得的账户。其他账户可在你自己的页面关联。",
-  "own.why.linking_not_set_up": "这个 Nora 还不能发出代码，要在她的主机上设置。",
+  "own.why.linking_not_set_up": "这个 Nora 还不能发出代码。运行她的人可以在她的主机上设置。",
   "price.from": "从 {when} 起的调用会用它计算。",
   "price.takesLater": "为日后设置的价格会被取消。",
   "price.setAs": "这个模型又名 {name}。设置的价格对两个名称都有效。",
@@ -1009,7 +1009,7 @@ export const hans: Said = {
   "own.at.discord": "你们要先在同一个服务器，再打开她的个人资料写消息给她。",
   "own.at.instagram": "在那里打开她的个人主页，写消息给她。",
   "own.at.other": "在那里用这个名称找她，写消息给她。",
-  "own.at.unknown": "这里没有说明怎样在那里找到她。替她连接那个平台的人会知道。",
+  "own.at.unknown": "现在无法得知怎样在那里找到她。",
   "own.2.note": "她会回复一个代码，并说明它属于谁的登录。如果没有回复，请确认那是私聊，稍后再写一次。",
   "own.whose.where": "平台",
   "own.whose.name": "自称",
@@ -1026,4 +1026,9 @@ export const hans: Said = {
   "own.3.only": "只使用你在自己的聊天中看到的代码，绝不要用别人发给你的。",
 
   "own.unsure": "Nora 没有回应，所以不知道那个账户现在是否已当成是你的。如果是，它会在你自己的页面显示。要撤销，就在那个聊天写这个给她：",
+
+  "own.again.anew": "再试会重新开始，她已给你的代码就会失效。",
+  "own.again.silent": "她没能及时回应。如果也收不到代码，请稍后再试。",
+  "own.again.still": "仍然无法得知。",
+  "own.asking": "正在问她可以在哪里写消息给她，可能要几秒。",
 };

@@ -146,8 +146,8 @@ export type PutAside = Omit<Schemas["set_up_step_operations.put_aside_step"] | S
 export type AwaitAccount = Omit<Schemas["management_operations.await_account"], "id">;
 /** Brings the code. Without `confirmed` it changes nothing, and is `account_unconfirmed` with whose account it came from. */
 export type ClaimAccount = Omit<Schemas["management_operations.claim_account"], "id">;
-/** What comes back of both: until when she answers and where, or whose chat a code came from. */
-export type OfFirst = Pick<Schemas["ManagementOperationItem"], "until" | "reach" | "account" | "reason">;
+/** What comes back of both: until when she answers, where, and whether she gives codes at all, or whose chat a code came from. */
+export type OfFirst = Pick<Schemas["ManagementOperationItem"], "until" | "reach" | "makes_codes" | "account" | "reason">;
 /** Whose chat a code came from. Its name is what that chat calls itself, which anybody may choose. */
 export type CameFrom = Schemas["ClaimedAccountItem"];
 

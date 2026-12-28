@@ -89,7 +89,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
     model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} heard={heard} /> : null),
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
-    own_account: () => (account ? <OwnAccount told={told} /> : <NoneYet may={keys} />),
+    own_account: () => (account ? <OwnAccount may={keys} /> : <NoneYet may={keys} />),
     room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOf("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
     answer: () => <Answer told={told} may={onIt(places, "manage_settings")} />,
   };

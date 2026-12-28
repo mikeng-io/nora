@@ -48,14 +48,17 @@ const lasts = () => !!waiting && waiting.until > nowMs();
 type Answered = Partial<OfFirst>;
 /** Asked anew, an earlier wait is over. The same one asked again begins nothing. */
 export function awaitAccount({ id }: AwaitAccount & { id: string }): Answered {
-  if (begun.has(id)) return waiting?.id === id && lasts() ? where() : { until: null, reach: null };
+  if (begun.has(id)) return waiting?.id === id && lasts() ? where() : { until: null, reach: null, makes_codes: null };
   if (sampleState.claimed) return { reason: "account_held" };
   begun.add(id);
   waiting = { id, until: nowMs() + WAITS_MS, left: WRONG };
   return where();
 }
 const begun = new Set<string>();
-const where = (): Answered => ({ until: new Date(waiting!.until).toISOString(), reach: connections().items.filter((c) => c.kind === "chat" && c.state === "connected").map(({ id, account }) => ({ platform: id, account: id === "signal" ? "+15550195530" : id === "whatsapp" ? null : account })) });
+/** What opens a chat with her, by platform. */
+const HERS: Record<string, string> = { signal: "+15550195530", whatsapp: "+15550195530", telegram: "nora_sample_bot", discord: "Nora", instagram: "nora.sample" };
+/** She says it once for each wait, and of WhatsApp she can't at first. */
+const where = (): Answered => ({ until: new Date(waiting!.until).toISOString(), makes_codes: true, reach: connections().items.filter((c) => c.kind === "chat" && c.state === "connected").map(({ id }) => ({ platform: id, account: id === "whatsapp" && begun.size === 1 ? null : HERS[id]! })) });
 export function claimAccount({ code, confirmed }: ClaimAccount): Answered {
   if (!lasts()) return { reason: "not_waiting" };
   const known = CODES[read(code)];
