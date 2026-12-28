@@ -12,12 +12,13 @@ const KEPT = "nora/first-account", CODE = "7K2M-9QXD-4TBH", MINUTE = 60_000, DAY
 const account = (platform: string, name: string | null, digits: string | null) => ({ platform, name, digits });
 const CODES: Record<string, [Schemas["ClaimedAccountItem"], string?]> = {
   [CODE]: [account("signal", "Ines", "4127")], NAME: [account("telegram", "ends in 4127", null)], BARE: [account("signal", null, null)],
+  OTHER: [account("discord", "mei", null)],
   TAKEN: [account("whatsapp", "Ines", "0932"), "account_taken"], SHUT: [account("signal", "Ines", "4127"), "account_restricted"], TWICE: [account("signal", "Ines", "4127"), "account_unproven"], NEVER: [account("instagram", "ines.k", null), "account_unproven"],
 };
-/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it. */
-let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; refuses: string | null; lasts: number; ahead: number; reach: Item["reach"]; wait: { id: string; until: number; wrong: number } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Item>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
+/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it, `away` whether nothing reaches her, `ends` how she ends the next claim without doing it, `hold` what an answer waits for. */
+let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; away: boolean; ends: "unavailable" | "uncertain" | null; hold: Promise<void> | null; looked: string[]; refuses: string | null; lasts: number; ahead: number; reach: Item["reach"]; wait: { id: string; until: number; wrong: number } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Partial<Item>>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
 beforeEach(() => {
-  her = { sent: [], proof: true, mute: null, refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true,
+  her = { sent: [], proof: true, mute: null, away: false, ends: null, hold: null, looked: [], refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true,
     reach: [{ platform: "signal", account: "+15550199999" }, { platform: "telegram", account: null }, { platform: "discord", account: null }, { platform: "whatsapp", account: null }] };
 });
 const clock = () => Date.now() + her.ahead, iso = (ms: number) => new Date(ms).toISOString();
@@ -26,6 +27,8 @@ const listed = (items: object[]) => json({ outcome: "ok", when: iso(clock()), pa
 function operate(op: Op): Partial<Item> {
   const { wait } = her, live = !!wait && wait.until > clock(), told = () => ({ until: iso(her.wait!.until), reach: her.reach });
   if (her.done.has(op.id)) return her.done.get(op.id)!;
+  // One that was confirmed is written down by its id, however it ends, and is answered from that ever after.
+  if (op.confirmed) { const said = her.ends ? { outcome: her.ends } : operate({ ...op, id: "", confirmed: undefined, kind: "confirmed" }); her.ends = null; her.done.set(op.id, said); return said; }
   if (her.refuses) return { reason: her.refuses as never };
   if (op.kind === "await_account") {
     if (her.begun.has(op.id)) return live && wait!.id === op.id ? told() : {};
@@ -37,11 +40,10 @@ function operate(op: Op): Partial<Item> {
   if (!live) return { reason: "not_waiting" };
   const [whose, reason] = CODES[op.code!.toUpperCase()] ?? [];
   if (!whose) { if (++wait!.wrong < 5) return { reason: "no_such_code" }; her.wait = null; return { reason: "not_waiting" }; }
-  if (reason || !op.confirmed) return { reason: (reason ?? "account_unconfirmed") as never, account: whose };
+  if (reason || op.kind !== "confirmed") return { reason: (reason ?? "account_unconfirmed") as never, account: whose };
   her.wait = null;
   her.claimed = whose;
   her.steps.own_account = undefined;
-  her.done.set(op.id, { account: whose } as Item);
   return { account: whose };
 }
 async function answer(url: URL, request: Request): Promise<Response | null> {
@@ -49,7 +51,14 @@ async function answer(url: URL, request: Request): Promise<Response | null> {
   if (url.pathname === "/v1/management/links") return listed([]);
   if (url.pathname === "/v1/management/set-up-steps") return listed(["passkey", "model", "group", "account", "own_account", "room", "answer"].map((id) => ({ id, state: her.steps[id] ?? "done", keeps: [], at_host: her.atHost.includes(id) })));
   if (url.pathname === "/v1/management/resources" && !her.manages) return listed([]);
-  if (url.pathname !== "/v1/management/operations") return null;
+  if (!url.pathname.startsWith("/v1/management/operations")) return null;
+  if (her.away) throw new TypeError("no way to Nora");
+  if (request.method === "GET") {
+    const id = url.pathname.split("/").at(-1)!, is = her.done.get(id);
+    her.looked.push(id);
+    // Whose it was is told with the answer alone.
+    return json({ outcome: is ? "ok" : "nothing_found", when: iso(clock()), payload: is ? { id, kind: "claim_account", outcome: is.reason ? "rejected" : "complete", reason: null, ...is, account: null } : null });
+  }
   const op = (await request.clone().json()) as Op;
   if (op.subject) {
     her.steps[op.subject] = op.kind === "put_aside_step" ? "aside" : "open";
@@ -60,7 +69,9 @@ async function answer(url: URL, request: Request): Promise<Response | null> {
   const { mute } = her, lost = json({ outcome: "unavailable", when: iso(clock()) }, 503);
   her.mute = null;
   if (mute === "before") return lost;
-  const said = operate(op), outcome = said.reason ? "rejected" : "complete";
+  const said = operate(op), outcome = said.outcome ?? (said.reason ? "rejected" : "complete");
+  await her.hold;
+  if (outcome === "unavailable" || outcome === "uncertain") return json({ outcome, when: iso(clock()), payload: null }, 503);
   return mute ? lost : json({ outcome, when: iso(clock()), payload: { id: op.id, kind: op.kind, subject: null, until: null, reach: null, account: null, reason: null, ...said, outcome } });
 }
 
@@ -72,6 +83,10 @@ const open = async () => { await page("set-up", { item: "own_account", real: ans
 async function waits() { await press(button("I'm about to write to her")); await sees(() => expect(field()).not.toBeNull()); }
 const brings = async (code: string) => { await type(field(), code); await press(button("Go on")); };
 const asked = (kind: string) => her.sent.filter((op) => op.kind === kind);
+/** Holds her answers back until it is called. */
+const held = () => { let go!: () => void; her.hold = new Promise((on) => { go = on; }); return () => act(async () => { go(); her.hold = null; await new Promise((on) => setTimeout(on, 100)); }); };
+const losing = async () => (await import("../shell/onlyHere")).anyOnlyHere();
+const shown = async (code: string) => { await brings(code); await sees(() => expect(button("It's mine")).toBeDefined()); };
 
 test("what to write, where, and until when is said, and a platform alone is no way to her", async () => {
   await open();
@@ -99,7 +114,7 @@ test("how long she waits is told by her clock, whatever that of this device show
 });
 
 test.each([
-  ["nonsense", "Read it again in your chat, or write to her once more for a new one.", "nonsense"], ["taken", "bring in an account on another platform first. Then link this one to it under You.", ""],
+  ["nonsense", "Read it again in your chat, or write to her once more for a new one.", "nonsense"], ["taken", "then link this one to it under You. Or ask whoever runs her.", ""],
   ["shut", "Take another account, or ask somebody who looks after Nora.", ""], ["twice", "Let her see your number there and write to her once more, or take an account on another platform.", ""],
   ["never", "a chat on Instagram never shows her both. Take an account on another platform. Whoever runs her can also do it on her own machine.", ""],
 ])("the code %s is refused with what leads on, and another can be typed", async (code, says, left) => {
@@ -168,29 +183,215 @@ test("once it is theirs that is said, with how it is undone, and the next step h
   expect(note().textContent).toBe("");
 });
 
-test("without an answer the question stays, and what is asked again is the very same", async () => {
+test("what is confirmed is the code that was shown, whatever stands in the field by then", async () => {
   await open();
   await waits();
+  const answers = held();
   await brings(CODE);
-  await sees(() => expect(button("It's mine")).toBeDefined());
+  expect(field()!.readOnly).toBe(true);
+  await type(field(), "other");
+  await answers();
+  await sees(() => expect(whose().Where).toBe("Signal"));
+  await press(button("It's mine"));
+  await sees(() => expect(her.claimed?.platform).toBe("signal"));
+  const [first, sure, ...more] = asked("claim_account");
+  expect([sure!.code, sure!.confirmed, sure!.id === first!.id, more]).toEqual([CODE, true, true, []]);
+});
+
+test("an answer that comes once the time is over asks about nothing", async () => {
+  her.lasts = 2_500;
+  await open();
+  await waits();
+  const answers = held();
+  await brings(CODE);
+  await sees(() => expect(sentences()).toContain("The time for it is over."));
+  await answers();
+  expect([box()!.querySelector(".cp-whose"), button("It's mine"), why(), button("I'm about to write to her")!.disabled, asked("claim_account").length]).toEqual([null, undefined, undefined, false, 1]);
+});
+
+/** Ways out of a code of which the first answer was lost, so that it was asked once more. */
+const OUT: [string, string, () => Promise<void>][] = [
+  ["a refusal", "taken", async () => { await press(button("Go on")); await sees(() => expect(why()).toContain("somebody's already")); }],
+  ["It isn't mine", CODE, async () => { await press(button("Go on")); await sees(() => expect(button("It isn't mine")).toBeDefined()); await press(button("It isn't mine")); }],
+  ["leaving the page", CODE, () => gone()],
+  // Nobody's page stays once they have left (../shell/Frame.tsx).
+  ["signing out", CODE, async () => { await press(button("Go on")); await sees(() => expect(button("It's mine")).toBeDefined()); const { signedOut } = await import("../shell/session"); await act(async () => signedOut()); await gone(); }],
+  ["it was theirs", CODE, async () => { await press(button("Go on")); await sees(() => expect(button("It's mine")).toBeDefined()); await press(button("It's mine")); await sees(() => expect(note().textContent).not.toBe("")); }],
+];
+test.each(OUT)("after %s the code is nowhere, and nothing is left that a newer version would wait for", async (_, code, out) => {
+  await open();
+  // From here on, for to open a page takes every spy away.
+  const set = Map.prototype.set, written: unknown[] = [];
+  vi.spyOn(Map.prototype, "set").mockImplementation(function (this: Map<unknown, unknown>, key, value) { if (typeof key === "string" && key.toUpperCase().includes(code.toUpperCase())) written.push(key); return set.call(this, key, value); });
+  await waits();
+  her.mute = "before";
+  await brings(code);
+  await sees(() => expect([why(), field()!.value]).toEqual(["Nora did not answer. Try again.", code]));
+  expect(await losing()).toBe(true);
+  await out();
+  expect([written, await losing(), JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]).toUpperCase().includes(code.toUpperCase())]).toEqual([[], false, false]);
+});
+
+test("without an answer she is asked what became of it, the question stays, and what is asked again is the very same", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
   her.mute = "before";
   await press(button("It's mine"));
   await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
-  expect(whose().Number).toBe("ends in 4127");
+  expect([whose().Number, her.looked]).toEqual(["ends in 4127", [asked("claim_account").at(-1)!.id]]);
   await press(button("It's mine"));
   await sees(() => expect(note().textContent).toContain("She knows you on Signal"));
   const [, first, again] = asked("claim_account");
   expect(again!.id).toBe(first!.id);
 });
 
-test("where it was done though the answer never came, the step is done", async () => {
+test("where it was done though the answer never came, that is said with how it is undone", async () => {
   await open();
   await waits();
-  await brings(CODE);
-  await sees(() => expect(button("It's mine")).toBeDefined());
+  await shown(CODE);
   her.mute = "after";
   await press(button("It's mine"));
-  await sees(() => expect([main().querySelector(".cp-left")!.textContent, box()]).toEqual(["Done: Your own chat account. Everything is set up.", null]));
+  await sees(() => expect([main().querySelector(".cp-left")!.textContent, box(), note().textContent]).toEqual(["Done: Your own chat account. Everything is set up.", null, expect.stringMatching(/^She knows you on Signal.*!!!unlink/)]));
+});
+
+test("where the step reads as done before her answer is there, how it is undone is said once it is", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  const answers = held();
+  await press(button("It's mine"));
+  await sees(() => expect([main().querySelector(".cp-left")!.textContent, box(), note().textContent]).toEqual(["Done: Your own chat account. Everything is set up.", null, ""]));
+  await answers();
+  await sees(() => expect(note().textContent).toMatch(/^She knows you on Signal.*!!!unlink/));
+});
+
+test("where nobody knows what became of it, \"It isn't mine\" doesn't say that nothing was changed, and says how it is undone", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  her.away = true;
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  her.away = false;
+  await press(button("It isn't mine"));
+  expect([sentences(), field()!.value, why()]).toEqual([expect.stringMatching(/it isn't known whether that account counts as yours now\. If it does, it stands on your own page\..*!!!unlink/), "", undefined]);
+  expect(sentences()).not.toContain("Nothing was changed");
+  // She waits still, so none was taken.
+  await brings("nonsense");
+  await sees(() => expect(why()).toContain("She knows no such code."));
+  expect(sentences()).not.toContain("it isn't known");
+});
+
+test("that it isn't known is still said once the time is over", async () => {
+  her.lasts = 4_000;
+  await open();
+  await waits();
+  await shown(CODE);
+  her.away = true;
+  await press(button("It's mine"));
+  await sees(() => expect(sentences()).toContain("The time for it is over."));
+  expect(sentences()).toContain("it isn't known whether that account counts as yours now");
+});
+
+test("that it is not known is still said where nobody is waited for any more, for that may be why", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  her.away = true;
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  her.away = false;
+  await press(button("It isn't mine"));
+  her.wait = null;
+  await brings("nonsense");
+  await sees(() => expect(why()).toContain("Begin again"));
+  expect(sentences()).toContain("it isn't known whether that account counts as yours now");
+});
+
+test.each([["unavailable", "Nothing was changed."], ["uncertain", "it isn't known whether that account counts as yours now"]] as const)("one that she wrote down as %s is asked anew, for by its id she would say the same for ever", async (ends, says) => {
+  await open();
+  await waits();
+  await shown(CODE);
+  her.ends = ends;
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  await press(button("It isn't mine"));
+  expect(sentences()).toContain(says);
+  await shown(CODE);
+  her.ends = ends;
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  await press(button("It's mine"));
+  await sees(() => expect(note().textContent).toContain("She knows you on Signal"));
+});
+
+test("whoever has one by now waits for none any more", async () => {
+  await open();
+  await waits();
+  her.refuses = "account_held";
+  await brings(CODE);
+  await sees(() => expect(why()).toContain("You have an account with her already."));
+  expect([field(), localStorage.getItem(KEPT)]).toEqual([null, null]);
+});
+
+test("what is one person's is not told to the next, who may be here before the answer is", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  const answers = held(), { session } = await import("../shell/session");
+  await press(button("It's mine"));
+  await act(async () => session.set({ ...session.get(), person: "person-theo", me: { person: { id: "person-theo", name: "Theo" }, operator: false } }));
+  await answers();
+  expect([her.claimed?.platform, note().textContent]).toEqual(["signal", ""]);
+});
+
+test("whoever left before her answer is told nothing of it later, and one who signed out leaves nothing on the device", async () => {
+  await open();
+  await waits();
+  await shown(CODE);
+  const answers = held();
+  await press(button("It's mine"));
+  await gone();
+  await answers();
+  her.steps.own_account = "open";
+  her.claimed = null;
+  await open();
+  expect([note().textContent, button("I'm about to write to her") !== undefined || field() !== null]).toEqual(["", true]);
+  localStorage.clear();
+  await gone();
+  vi.resetModules();
+  await open();
+  const begun = held();
+  await press(button("I'm about to write to her"));
+  const { signedOut } = await import("../shell/session");
+  await act(async () => signedOut());
+  await begun();
+  expect(localStorage.getItem(KEPT)).toBeNull();
+});
+
+test("a code that was typed is not lost to a newer version, and is gone once the time is over", async () => {
+  her.lasts = 5_000;
+  await open();
+  await waits();
+  expect(await losing()).toBe(false);
+  await type(field(), CODE);
+  expect(await losing()).toBe(true);
+  const { anyOnlyHere } = await import("../shell/onlyHere");
+  await sees(() => expect([sentences().includes("The time for it is over."), anyOnlyHere()]).toEqual([true, false]));
+  await press(button("I have a code already"));
+  expect(field()!.value).toBe("");
+});
+
+test("where it had ended before the answer to it came, that is said", async () => {
+  await open();
+  her.mute = "after";
+  await press(button("I'm about to write to her"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  her.wait = null;
+  await press(button("I'm about to write to her"));
+  await sees(() => expect(sentences()).toContain("The time for it is over."));
+  expect([field(), her.begun.size]).toEqual([null, 1]);
 });
 
 test("once the time is over the code is asked for no more", async () => {
@@ -267,6 +468,10 @@ test("another open page goes on with it, and one of somebody else doesn't", asyn
   const { signedOut } = await import("../shell/session");
   await act(async () => signedOut());
   expect(localStorage.getItem(KEPT)).toBeNull();
+  // Nor does this page know it any more, should the same person come back to it.
+  const { session } = await import("../shell/session");
+  await act(async () => session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } }));
+  expect([field(), button("I'm about to write to her")?.disabled]).toEqual([null, false]);
 });
 
 test("on another device the code is typed without beginning anew, for that would end the wait it belongs to", async () => {

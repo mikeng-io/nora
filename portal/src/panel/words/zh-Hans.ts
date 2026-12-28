@@ -244,7 +244,7 @@ export const hans: Said = {
   "step.account": "Nora 的聊天账户",
   "step.account.note": "大家写消息给她的地方。",
   "step.own_account": "你自己的聊天账户",
-  "step.own_account.note": "你自己用来写消息给她的账户。",
+  "step.own_account.note": "Nora 还不知道哪个聊天账户是你的。",
   "step.room": "聊天室",
   "step.room.note": "她和大家一起阅读消息的地方。",
   "step.done": "完成",
@@ -762,7 +762,7 @@ export const hans: Said = {
   "own.notMine": "不是我的",
   "own.why.no_such_code": "她不认得这个代码。请在你的聊天中再看一次，或再写消息给她拿一个新的。输错几次后就要重新开始。",
   "own.why.not_waiting": "时间已过，或输错太多次。请重新开始，再写消息给她一次：之前的代码已经无效。",
-  "own.why.account_taken": "Nora 已认得这个 {platform} 账户属于某人，所以它不能成为你的第一个账户。如果它是你的，请先加入另一个平台的账户，再在“你”页把这个关联起来。",
+  "own.why.account_taken": "Nora 已认得这个 {platform} 账户属于某人，所以它不能成为你的第一个账户。如果它是你的，请先加入另一个平台的账户，再在“你”页把这个关联起来。也可以请运行她的人处理。",
   "own.why.account_restricted": "这个 {platform} 账户在这里曾被禁止做某些事，或曾拒绝某些事，加入后那些设置就会失效，所以不能加入。请用另一个账户，或请打理 Nora 的人处理。",
   "begin.title": "这个 Nora 是全新的，你是第一个。",
   "begin.gist": "最先打开这个链接的人会打理她。",
@@ -916,7 +916,6 @@ export const hans: Said = {
   "keeps.adding_rooms": "添加聊天室",
   "keeps.private_chats": "和她私聊",
   "keeps.claiming_an_account": "告诉她哪个聊天账户是你的",
-  "keeps.being_known_in_chats": "让她在聊天中认得你",
   "keeps.group_chats": "让她加入群聊",
   "step.atHost": "网页版还不能做这一步。要用她主机上的文件完成，之后这里会显示。",
   "step.model.starts": "她会自行重新启动并使用这个模型。需要几秒，不用再做什么。",
@@ -1025,4 +1024,6 @@ export const hans: Said = {
   "own.why.account_unproven.never": "Nora 可能已用另一个地址认得这个账户，而 {platform} 的聊天从不会让她看到两个地址。请改用另一个平台的账户。运行她的人也可以在她的主机上处理。",
 
   "own.3.only": "只使用你在自己的聊天中看到的代码，绝不要用别人发给你的。",
+
+  "own.unsure": "Nora 没有回应，所以不知道那个账户现在是否已当成是你的。如果是，它会在你自己的页面显示。要撤销，就在那个聊天写这个给她：",
 };

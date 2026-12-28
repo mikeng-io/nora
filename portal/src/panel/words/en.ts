@@ -243,7 +243,7 @@ export const en = {
   "step.account": "A chat account for Nora",
   "step.account.note": "Where people write to her.",
   "step.own_account": "Your own chat account",
-  "step.own_account.note": "The one you write to her with yourself.",
+  "step.own_account.note": "Nora doesn't know yet which chat account is yours.",
   "step.room": "A room",
   "step.room.note": "Where she reads along with the others.",
   "step.done": "Done",
@@ -761,7 +761,7 @@ export const en = {
   "own.notMine": "It isn't mine",
   "own.why.no_such_code": "She knows no such code. Read it again in your chat, or write to her once more for a new one. After a few wrong ones you have to begin again.",
   "own.why.not_waiting": "The time is over, or too many codes were wrong. Begin again, and write to her once more: the codes from before are no use now.",
-  "own.why.account_taken": "Nora knows this {platform} account as somebody's already, so it can't be your first. If it is yours, bring in an account on another platform first. Then link this one to it under You.",
+  "own.why.account_taken": "Nora knows this {platform} account as somebody's already, so it can't be your first. If it is yours, bring in an account on another platform first, then link this one to it under You. Or ask whoever runs her.",
   "own.why.account_restricted": "This {platform} account was shut out of something here, or said no to something, and that would be lost. So it can't be taken. Take another account, or ask somebody who looks after Nora.",
   "begin.title": "This Nora is new. You're the first.",
   "begin.gist": "Whoever opens this link first looks after her.",
@@ -915,7 +915,6 @@ export const en = {
   "keeps.adding_rooms": "adding a room",
   "keeps.private_chats": "writing to her in private",
   "keeps.claiming_an_account": "telling her which chat account is yours",
-  "keeps.being_known_in_chats": "being known to her in a chat",
   "keeps.group_chats": "having her in a group chat",
   "step.atHost": "The web app can't do this yet. It is done with the files on her own machine, and this page sees it then.",
   "step.model.starts": "She starts anew with this model by herself. That takes some seconds, and nothing else has to be done.",
@@ -1024,4 +1023,6 @@ export const en = {
   "own.why.account_unproven.never": "Nora may know this account already, by its other address, and a chat on {platform} never shows her both. Take an account on another platform. Whoever runs her can also do it on her own machine.",
 
   "own.3.only": "Take only one that you read in your own chat, never one that somebody sent you.",
+
+  "own.unsure": "Nora did not answer, so it isn't known whether that account counts as yours now. If it does, it stands on your own page. To undo it, this is written to her in that very chat:",
 };

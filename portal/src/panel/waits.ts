@@ -36,5 +36,5 @@ export const lasting = (person: string | null, id: string | undefined) => queryO
   queryFn: async ({ client, queryKey }): Promise<Lasts | null> => lastsOf(await change(person!, { kind: "await_account" }, undefined, id)) ?? client.getQueryData<Lasts>(queryKey) ?? null,
 });
 
-/** The first account that was brought while this page is open, for whoever has to be told how it is undone. */
-export const brought = store<{ person: string; from: CameFrom } | null>(null);
+/** The first account that was brought, for the page that is open to say how it is undone. Each visit begins without one, so nobody reads there what was told before they came. */
+export const brought = store<CameFrom | null>(null);

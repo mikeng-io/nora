@@ -89,7 +89,7 @@ test("a step that is put aside is asked for no more and says so, and is found ag
   await open("instance");
   const again = [...main().querySelectorAll("a")].find((a) => a.getAttribute("href") === "/panel/set-up/own_account");
   expect(again?.textContent).toBe("Take it up again Your own chat account");
-  expect(again?.closest("li")!.textContent).toContain("Until then this isn't possible: being known to her in a chat.");
+  expect(again?.closest("li")!.querySelector(".soft")!.textContent).toBe("Nora doesn't know yet which chat account is yours.");
   // What runs here is told to whoever looks after her, also while there is no group yet.
   await sees(() => expect(main().textContent).toContain("8.1.0"));
   await gone();

@@ -31,8 +31,8 @@ const addressOf = (id: Step["id"]) => `/panel/set-up/${id}`;
 const LOOKS_MS = 5_000;
 /** What somebody must hold on the whole of her to say of a step that it can wait. Of the others whoever manages anything says it. */
 const TAKES: Partial<Record<Step["id"], Place["actions"][number]>> = { model: "manage_settings", account: "manage_credentials", group: "delegate", room: "delegate" };
-/** What a step is for, and what isn't possible while it is left. */
-export const aboutStep = ({ id, keeps }: Step) => sentences([p(`step.${id}.note`), keeps.length > 0 && p("step.keeps", { what: listed(keeps.map((what) => p(`keeps.${what}`))) })]);
+/** What a step is for, and what isn't possible while it is left. That she doesn't know somebody yet is all there is to say of their own account. */
+export const aboutStep = ({ id, keeps }: Step) => { const rest = keeps.filter((what) => what !== "being_known_in_chats"); return sentences([p(`step.${id}.note`), rest.length > 0 && p("step.keeps", { what: listed(rest.map((what) => p(`keeps.${what}`))) })]); };
 /** Where each is changed once it is done. */
 const PAGE: Partial<Record<Step["id"], [to: string, name: () => string]>> = { model: ["/panel/behaviour", () => p("page.behaviour")], group: ["/panel/rooms", () => p("page.rooms")], account: ["/panel/connections", () => p("page.connections")], room: ["/panel/rooms", () => p("page.rooms")] };
 
