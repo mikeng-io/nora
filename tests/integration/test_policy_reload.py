@@ -8,8 +8,10 @@ import pytest
 
 from nora.analytics.composition import build_rollup
 from nora.app.composition import build_dependencies
+from nora.config_reload import ReloadFiles
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
+from nora.obs.metrics import Metrics
 from nora.presence.composition import build_collector
 from tests.builders import override_config
 from tests.test_composition import cfg as cfg
@@ -203,13 +205,13 @@ async def test_invalid_policy_keeps_the_last_applied_policy_and_counts_refused(r
 
 async def test_restart_only_policy_change_refuses_the_entire_candidate(running, cfg):
     cfg.policy_file.write_text(
-        'default = "deny"\n[units.nora]\nworkspace = "home"\n'
+        'default = "deny"\n[units.nora]\n'
         + room("g2", "Second")
     )
     await reloaded(running, "policy.toml", "restart_required")
     assert await admitted(running, "g1")
     assert not await admitted(running, "g2")
-    assert not running.ingest._allowlist.units_declared
+    assert running.ingest._allowlist.declared_units is None
     assert running.metrics.get("nora_config_reloads_total", outcome="applied") == 0
 
 
@@ -314,11 +316,11 @@ async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(c
         await presence.store.aclose()
 
 
-async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, monkeypatch):
+async def test_removing_the_last_room_keeps_its_declared_unit(cfg, monkeypatch):
     monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
     declarations = (
-        'default = "deny"\n[units.nora]\nworkspace = "home"\n'
-        '[units.work]\nworkspace = "work"\n'
+        'default = "deny"\n[units.nora]\n'
+        '[units.work]\n'
     )
     second = room("g2", "Second") + 'unit = "work"\n'
     cfg.policy_file.write_text(declarations + room("g1", "First") + second)
@@ -329,10 +331,8 @@ async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, 
         await reloaded(deps, "policy.toml", "applied")
         assert not await admitted(deps, "g1")
         assert await admitted(deps, "g2")
-        # The DECLARATION outlives the room: `workspace_of` reads `[units]`,
-        # not the rooms, so adding a room back needs no new declaration.
-        assert deps.ingest._allowlist.workspace_of("nora") == "home"
-        assert deps.ingest._allowlist.workspace_of("work") == "work"
+        # The declaration outlives the room, so adding one back needs no new declaration.
+        assert deps.ingest._allowlist.declared_units == {"nora", "work"}
     finally:
         await deps.background.cancel_all()
         await deps.audit.aclose()
@@ -340,12 +340,10 @@ async def test_removing_the_last_room_keeps_its_declared_workspace_binding(cfg, 
 
 _PRIMARY_UNITS = """
 [units.nora]
-workspace = "home"
 primary = true
 direct_tools = ["first"]
 
 [units.work]
-workspace = "work"
 primary = false
 """
 
@@ -359,7 +357,7 @@ async def test_a_change_in_effective_primary_refuses_the_whole_policy(cfg, monke
         candidate = (
             room("g2", "Second") + _PRIMARY_UNITS.replace("primary = true", "primary = false", 1)
             .replace('direct_tools = ["first"]\n', "")
-            .replace('workspace = "work"\nprimary = false', 'workspace = "work"\nprimary = true')
+            .replace('[units.work]\nprimary = false', '[units.work]\nprimary = true')
         )
     else:
         candidate = room("g2", "Second") + '\n[dm]\npersons = ["miles"]\n'
@@ -411,8 +409,37 @@ async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
         cfg.policy_file.write_text(room("g1", "First") + second)
         await reloaded(deps, "policy.toml", "applied")
         assert deps.config_reload.policy.registry.primary_unit() is None
-        assert deps.config_reload.policy.unit_workspaces() == {"nora": "default", "work": "default"}
+        assert deps.config_reload.policy.units() == ("nora", "work")
         assert await admitted(deps, "g2")
     finally:
         await deps.background.cancel_all()
         await deps.audit.aclose()
+
+
+_IN_A_UNIT = (
+    'default = "deny"\n[units.home]\nworkspace = "home"\n'
+    '[[conversations]]\nplatform = "signal"\nid = "g1"\nlabel = "g1"\npersons = "*"\n'
+    'unit = "home"\n'
+)
+
+
+@pytest.mark.parametrize("emptied", [
+    'default = "deny"\n[units.home]\nworkspace = "home"\n', "",
+], ids=["units kept", "no bytes"])
+async def test_a_reload_that_would_allow_nothing_is_refused_and_the_rooms_stay(
+    tmp_path, caplog, emptied,
+):
+    policy, identity = tmp_path / "policy.toml", tmp_path / "identity.toml"
+    policy.write_text(_IN_A_UNIT)
+    identity.write_text("")
+    metrics = Metrics()
+    files = ReloadFiles(policy_path=policy, identity_path=identity, ai_peer="nora",
+                        metrics=metrics)
+
+    policy.write_text(emptied)
+    await files.apoll()
+
+    assert [room.primary_id for room in files.policy.rooms()] == ["g1"]
+    assert metrics.get(
+        "nora_config_reloads_total", file="policy.toml", outcome="refused") == 1
+    assert "lists no conversation" in caplog.text

@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from nora.domain.access_contract import (
+    MANAGEMENT_ACTIONS,
     Action,
     Identity,
     ResourceAddress,
@@ -19,6 +20,7 @@ from nora.domain.access_contract import (
     Subject,
 )
 from nora.domain.account_linking import ConsentProof, PendingLink
+from nora.domain.first_account import FirstAccountStore
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
     CheckResult,
@@ -126,7 +128,7 @@ class PersonDirectory(Protocol):
 
 
 @runtime_checkable
-class BindingStore(PersonDirectory, Protocol):
+class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
     """Require bilateral proof for account linking and enforce identifier ownership at write
     time because a claimed name or number proves neither.
     """
@@ -329,6 +331,13 @@ class TopologySource(Protocol):
     def rooms_on_record(self) -> bool:
         return self.record is not None
 
+    @property
+    def management_actions(self) -> frozenset[Action]:
+        """Every management action that can be given here. A file that holds the rooms leaves
+        nobody anything to manage of them, so `manage_rooms` is refused."""
+        return MANAGEMENT_ACTIONS if self.rooms_on_record else (
+            MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS})
+
     async def refresh(self, *, anew: bool = False) -> str | None:
         """Have the tree that is on record now, and answer its revision. `anew` reads it whatever
         that says. A failure raises. Without a record there is nothing to do and no revision."""
@@ -344,11 +353,11 @@ class TopologySource(Protocol):
         ...
 
     async def scope_exists(self, scope: Scope) -> bool:
-        """The scope is a real workspace, unit, space or room in the topology."""
+        """The scope is the instance or a real unit, space or room in the topology."""
         ...
 
     async def parent_of(self, scope: Scope) -> Scope | None:
-        """A room's unit, a space's unit, a unit's workspace; `None` for a workspace or unknown."""
+        """A room's or a space's unit, and the instance for a unit; `None` for any other."""
         ...
 
     async def scopes(self) -> tuple[Scope, ...]:

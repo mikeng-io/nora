@@ -21,7 +21,7 @@ beforeEach(() => localStorage.setItem("nora/last", "person-you"));
 afterEach(() => { localStorage.clear(); vi.unstubAllGlobals(); });
 
 test("the shape is shown to whoever was last here, on every page that needs signing in, and to nobody else", () => {
-  expect(["/", "/threads/a", "/you", "/circle", "/graph", "/sign-in", "/privacy"].map((to) => opens(to)[0])).toEqual(["list", "list", "list", "map", "map", undefined, undefined]);
+  expect(["/", "/threads/a", "/you", "/circle", "/graph", "/sign-in", "/set-up", "/privacy"].map((to) => opens(to)[0])).toEqual(["list", "list", "list", "map", "map", undefined, undefined, undefined]);
   localStorage.clear();
   expect(opens("/")).toEqual([undefined, false]);
 });

@@ -74,8 +74,10 @@ Nora is petal. The live-position pulse is the map's only loop.
 
 ## Data and states
 
-- **Charts:** a single series is indigo; people take their person hue; other
-  series step through indigo, copper 7 and paper 8; petal only for Nora.
+- **Charts:** a single series is indigo, and so is every amount; people take their
+  person hue; other series step through indigo 9, paper 9 and copper 9, which stand at
+  3:1 on a card in every lighting and each beside one that is lighter or darker. What
+  was left out is hollow and a fault is hatched in danger; petal only for Nora.
   Gridlines are hairline, axis text ink-soft, values mono.
 - **State** is never colour alone: success and danger carry an icon and a word.
 - **Empty:** what will stand here and what brings it there. A whole page says it in a

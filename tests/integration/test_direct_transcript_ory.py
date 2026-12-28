@@ -131,8 +131,7 @@ async def world(clean_pg_url, keto_module) -> AsyncIterator[_World]:
     await _register(bindings, "p2", "signal", ("uuid", BEN_UUID))
     await _register(bindings, "p4", "signal", ("uuid", DEV_UUID))
     topology = FakeTopologySource(
-        rooms={room_scope_id(*ADA_SIGNAL): ("u1", False)}, units={"u1": "ws"},
-        workspaces={"ws"}, primary_unit="u1",
+        rooms={room_scope_id(*ADA_SIGNAL): ("u1", False)}, units={"u1"}, primary_unit="u1",
     )
     try:
         async with aiohttp.ClientSession() as http:

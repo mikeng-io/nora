@@ -131,7 +131,7 @@ class World:
         rooms={_room(HIKERS).id: ("near", False), _room(FLAT).id: ("near", False),
                _room(PLAZA).id: ("near", False), _room(CHESS).id: ("far", False)},
         room_aliases={_room(HIKERS_MOVED).id: _room(HIKERS).id},
-        units={"near": "home", "far": "home"}, workspaces={"home"}, primary_unit="near"))
+        units={"near", "far"}, primary_unit="near"))
     client: Any = None
 
     def __post_init__(self) -> None:

@@ -14,6 +14,13 @@ and policy reload every three seconds after validation. Config and secrets requi
 recreation. They are not hot reloaded. See the
 [contract amendment](../adr/0033-private-secrets-and-model-endpoints.md) (DEC-325).
 
+A `policy.toml` that lists no conversation is a first set-up only, where nothing was ever
+allowed. A reload to it is refused while the running policy has conversations. With a
+platform on, Nora does not start on it where an earlier file listed rooms, so what waits
+for her keeps waiting; a restarting publisher keeps the last confirmed rooms for a day,
+then withholds the list, and is unready throughout. To stop listening somewhere, switch
+that platform off.
+
 Doctrine, dreamer content, runtime skills and every other application file come from the image;
 the deploy refuses a bind mount of doctrine or dreamer content. OAuth refresh state and platform
 registrations are persistent data and survive image replacement.
@@ -58,6 +65,73 @@ load it; host precedence is process environment, then legacy `.env`, then secret
 To retire `.env` overrides, remove the corresponding assignments under the deploy
 lock after backup and validation. Empty assignments remain overrides.
 
+## Settings in the database
+
+`[settings] source` says where the declared settings are held: `file`, the default, or
+`database`. They are listed with their meaning in `nora/config_settings.py`: her main model and
+how much she thinks, the time zone, the quiet before she reflects, search, voice, pictures, and
+whether she reads social networks, follows positions or speaks up by herself. Every other key
+stays in `config.toml`, whatever `source` says. An installation on AWS stays on `file`: its work door
+refuses to start with `database`.
+
+To move an installation:
+
+1. On a release host, update the installed `komodo_deploy.py` first, as [below](#host-migration-and-installed-files). An older
+   one refuses every release of a host whose file no longer names the settings.
+2. `nora settings import` stores what `config.toml` says of each declared setting, all of them or
+   none. A second import changes nothing. A setting that the file does not name stays as it is in
+   the database, one from an earlier import too.
+3. `nora settings compare` prints each one that differs. It ends with 0 when none does, 3 when
+   some do, and 1 when it could not compare. Go on only at 0: that also finds a value stored
+   earlier which the file no longer names. One that this release does not declare is reported too:
+   nothing reads it, and the operation `unset_setting` takes it away once the database holds the
+   settings.
+4. Set `source = "database"`, take the declared settings out of the file and start again. One left
+   there with the stored value does no harm. With another value the start is refused, and the
+   message names the keys.
+
+To go back, put the settings into the file again and set `source = "file"`.
+
+Whoever may manage settings then changes them through the API, with the `management` operations
+`set_setting` and `unset_setting`. The public door has no credentials, so it records what is asked
+and the running Nora checks it, stores it and answers. While she is stopped nothing is changed: a
+request that she does not take within 30 seconds is never carried out, nor one that she took and
+could not finish within two minutes.
+
+A process reads them once, at its start. Nora herself looks again every second and takes up at
+once whether she speaks up by herself, the one setting declared so; switched on, she begins within
+`[heartbeat] tick_seconds`. A value that the running release no longer allows is logged by its name
+and the default holds, or, for a setting that guards something, the value that keeps it shut. A
+database that cannot be read stops the start.
+
+A new installation has no model, and starts: Nora logs `no model is set` and answers nobody. Once both a
+provider and a model are set she begins again by herself, as the same process, so nothing has to be
+restarted. A model alone is enough where `[llm] base_url` names an address. She starts so only while no start on
+record had a model: with stored settings that are gone, or were never imported, the start is refused.
+With `source = "file"` a model is always demanded.
+
+So restart every service after a change that counts at the next start, not Nora alone: the public door
+goes by the time zone and by whether positions are on, the position collector by the latter. The
+collector is the one exception, and only towards off: it asks the database before each look and before
+it keeps a position, so nothing more is taken once `presence.enabled` is off there, also while the
+database cannot be read. Its status then reads as not working until the services are started again.
+Switching it on needs that start, and the Life360 credentials in the collector's own environment:
+Nora has none of them and cannot check. Without them the collector stops at its start and says so.
+
+`nora config validate`, `nora migrate`, the checks before a release, the bridges, the Telegram
+receiver and the call host read the file alone. None of them uses a declared setting, and in
+`database` mode they leave out each rule that asks for one, such as that `[social.linkedin]` needs
+`[social] enabled`. So a change of the file that goes against a stored setting passes there and is
+refused by Nora's start. Two more things are found only there:
+
+- where the file still has `[llm] base_url` and names no provider, the release check does not ask
+  for the main model's key, because it cannot know who answers it;
+- a stored value that goes against the other keys under the rules of a new release, such as a
+  provider that no longer fits. The release passes its checks, and Nora stops at her start.
+
+`nora config set` refuses a declared setting in that mode, and `unset`
+takes it out of the file alone.
+
 ## File access
 
 A room or server's `persons` lists its users. Use `"*"` to allow anyone to
@@ -65,7 +139,9 @@ speak and view there. A declared channel can widen its server's listing.
 `[dm] persons` registers direct rooms in the primary unit. A private chat cannot
 be listed as a room: the file is refused. Incoming private messages are not yet
 recorded or answered. `[admin] persons`
-grants speak, view and management across workspaces, plus private conversation.
+grants speak, view and management of people and access on the instance, plus private
+conversation. It gives neither *manage settings* nor *manage credentials*: nobody holds those
+until somebody grants them.
 Both tables take named identity ids. File edits are the only way to write grants
 in file mode.
 
@@ -183,6 +259,121 @@ stream listens on one connection. A platform that hands events over through
 Redis has one reader, which holds a lock on one connection. The WhatsApp bridge
 closes an idle connection after 10 s. The Instagram bridge keeps one for
 30 minutes unless its own address also says `&pool_max_conn_idle_time=10s`.
+
+## Credentials given while she runs
+
+With `[custody]` the [API](../design/system/connections.md) takes the key of a model provider, of search or of maps,
+and Telegram's bot token, tries it and uses it without a restart. Without `[custody]` nothing changes: the host's files
+hold every credential. **A key the host holds always counts first**, so take it out there for a given one to be used.
+Nora's own passwords and the other processes' keys stay at the host.
+
+**Where the host's values stand, and how a change is taken up:**
+
+- **On a release host** in `secret.toml` or `.env`. Every change here is taken up by [deploying the stack
+  anew](platforms.md#5-apply-a-change-through-the-release-wrapper), which recreates `nora` and `public-door` with it.
+- **With Compose alone** in `.env`, for Compose reads no `secret.toml` and says nothing of a value that stands only there.
+  This recreates her. Leave the second file out where you run no Telegram; where you do, she loses without it what
+  Telegram's bridge knows her by:
+
+  ```bash
+  docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --force-recreate nora
+  ```
+
+  The public door is not in that file, as it comes with a release. Start your own [`nora
+  public-door`](#the-public-api-door) again.
+
+`docker restart` reads none of these files again.
+
+1. **The master key.** Run it inside `nora`, whose user must own the file. It refuses to replace one that is there.
+
+   ```bash
+   docker exec nora uv run --no-sync python -m nora auth master-key /app/state/master-key
+   ```
+
+   Of all containers only `nora` mounts the whole of `state/`. Copy the file to where the backups of the database
+   are not ([backup](backup-and-upgrade.md)). Without it every given credential has to be given again.
+2. **`config.toml`**: `[custody]` as in the example, with the `public_key` that was printed. Nora does not start where the
+   key cannot be read or the two do not belong together.
+3. **The door's own database login**, [below](#a-database-login-for-each-process). Until then the door has every
+   right on the database, and only the seal keeps it from reading a credential.
+4. **Take it up** as above, Nora and the door in one go.
+
+**Telegram's token** is asked for by its bridge, on Nora's private door. That bridge [runs with Compose alone so
+far](runbook.md#4b-2-telegram-telegram-bridge), not on a release host:
+
+1. Run `nora auth service`. Put the credential into `.env` as `TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL`, and the recogniser
+   as `NORA_SERVICE_TELEGRAM_BRIDGE`.
+2. In `.env` set `TELEGRAM_BRIDGE_CONNECTION_URL=http://nora:9110` and leave `TELEGRAM_BOT_TOKEN` empty.
+3. In `config.toml`:
+
+   ```toml
+   [api]
+   private_host = "0.0.0.0"
+
+   [api.services.telegram-bridge]
+   contracts = ["system"]
+   collections = ["system.own-credentials"]
+   connection = "telegram"
+   recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
+   ```
+
+4. Recreate both:
+
+   ```bash
+   docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --force-recreate nora telegram-bridge
+   ```
+
+Without `private_host` the bridge cannot reach Nora. It then waits, looks healthy, and warns in its log that Nora does not
+say how the connection stands. **`private_host` opens the door for more than the bridge:** every container on a network of
+`nora`'s can then reach port 9110, which are those of the networks `nora`, `embedder`, `face-recogniser` and
+`firecrawl-front`. It stays closed to the host and the internet, and every path asks for the operator's bearer or a
+registered service's credential ([exposure](exposure.md)).
+
+**The way back.** What was given stays sealed in the database and is not copied to the host.
+
+1. Put each key back where the host's values stand, and Telegram's token into `.env`.
+2. Take `[custody]` and all of `[api.services.telegram-bridge]` out of `config.toml`, and `private_host` too unless the
+   wake gate or the call host needs it. Do this before going back to an earlier release: it refuses the first two and does
+   not start.
+3. Take it up as above, and with Telegram by the command that recreates both. The bridge goes on with the given token
+   until it is recreated.
+
+With `[custody]` still on, a token that is back in `.env` is the one the bridge uses. Nora then takes no other for it,
+and what was given can still be paused or disconnected.
+
+**Another master key.** Write it beside the present one, name it as `master_key_file` with its `public_key`, name
+the present one as `former_key_file`, and take it up as above. Nora locks every credential anew as she starts and logs how
+many. Then take `former_key_file` out, take that up too, and delete the old file.
+
+## A database login for each process
+
+Unless told otherwise every process uses the login `nora`, a superuser that owns the tables. This makes one for each
+instead, which reads and writes rows and cannot change the schema. Only the door may add a credential and only `nora` may open one.
+
+```bash
+docker exec nora uv run --no-sync python -m nora auth database-logins
+```
+
+It prints an address for each process once. Put the lines into `.env`; on a release host they may stand under
+`[credentials]` in `secret.toml` instead. A process whose line is there uses it once it is recreated; the others stay as they are.
+Going back is taking the line out.
+
+- **On a release host** deploy the stack anew.
+- **With Compose alone** name the processes whose lines you put in. `nora` and `telegram-bridge` take [both
+  files](#credentials-given-while-she-runs), the rest one:
+
+  ```bash
+  docker compose up -d --force-recreate presence analytics
+  ```
+
+`--renew` makes new passwords for all of them. Both need the owner's address: once `nora` has a login of its own, add
+`-e DATABASE_URL=<the owner's address>` after `exec`.
+
+- **`NORA_MAIN_DATABASE_URL` needs a migration step of its own.** With it Nora cannot migrate at her start. Run
+  `nora migrate` with the owner's address before each release that has a migration, or she does not start. The release wrapper
+  has no such step, so on a host that updates by itself leave this line out.
+- The other processes cannot migrate either. After a release with a migration they restart until `nora` has done it.
+- Commands that repair or import the graph need the owner's address.
 
 ## The public API door
 

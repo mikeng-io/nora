@@ -20,7 +20,7 @@ from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.registry_rows import RegistryRecord, RegistryRows, RegistryTransaction
-from nora.domain.resource_registry import PolicyRegistry, unit_address
+from nora.domain.resource_registry import INSTANCE, PolicyRegistry, unit_address
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import ONLY_PUBLISH
 from nora.people.app.management_reach import Reach, read_reach, resource_id
@@ -30,7 +30,6 @@ from nora.people.app.registry_stage import (
     Edited,
     Effects,
     Stage,
-    instance_of,
     parent_of,
     rooms_with,
     row_of,
@@ -124,7 +123,7 @@ class RegistryChanges:
         rows, told_apart = with_discovered(held.standing, registry.described())
         statements = frozenset(await self.statements.all_statements())
         top = next((item.actions for item in reach.resources
-                    if item.address == instance_of(rows)), frozenset())
+                    if item.address == INSTANCE), frozenset())
         return Stage(
             rows, statements, person, self.clock(),
             may_manage_rooms(rows, reach, registry, person, statements), resources_of(rows),

@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -36,6 +37,57 @@ type Projection struct {
 	RoomReceiptSenders    map[string][]string `json:"room_receipt_senders"`
 	// Withheld is set only when the publisher could not vouch for any list.
 	Withheld string `json:"access_unknown"`
+}
+
+// FirstAccount says until when anybody may send the private message that claims a first account,
+// and which claimed accounts may send the one that undoes it. It stands beside the list, and only
+// while somebody waits or has claimed one.
+type FirstAccount struct {
+	LinkUntilMS   int64    `json:"link_until_ms"`
+	UnlinkSenders []string `json:"unlink_senders"`
+}
+
+// AdmitsCommand is `admits_command` of nora/platform/bridge/service.py: whether this is one of
+// the two private messages of a first account, whole, from somebody who may send it now. Who may
+// is read for such a message alone.
+func (s *ProjectionSource) AdmitsCommand(env *Envelope, nowMS int64) bool {
+	if s == nil {
+		return false
+	}
+	if p := s.Current(); p == nil || !p.Enabled || env.Kind != KindMessage ||
+		env.ConversationType != "dm" || env.Message == nil || len(env.Attachments) > 0 ||
+		holds(env.Message["media"]) || holds(env.Message["quote"]) || holds(env.Message["edit_of"]) {
+		return false
+	}
+	body, _ := env.Message["body"].(string)
+	said := strings.ToLower(strings.TrimSpace(body))
+	if said != "!!!link" && said != "!!!unlink" {
+		return false
+	}
+	var opened FirstAccount
+	raw, err := os.ReadFile(strings.TrimSuffix(s.path, ".json") + ".first-account.json")
+	if err != nil || json.Unmarshal(raw, &opened) != nil {
+		return false
+	}
+	if said == "!!!unlink" {
+		return member(opened.UnlinkSenders, env.SenderID)
+	}
+	return nowMS < opened.LinkUntilMS
+}
+
+// holds reports whether a message's field carries anything, however empty is written there.
+func holds(field any) bool {
+	switch f := field.(type) {
+	case nil:
+		return false
+	case map[string]any:
+		return f != nil
+	case []map[string]any:
+		return len(f) > 0
+	case []any:
+		return len(f) > 0
+	}
+	return true
 }
 
 // unknownReasons are those of nora/platform/bridge/admission.py, `UnknownReason`.

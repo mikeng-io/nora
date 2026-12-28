@@ -81,9 +81,7 @@ async def _pipeline(engine):
     topology = FakeTopologySource(
         rooms={ROOM.id: ("generated-unit", False),
                SIBLING_ROOM.id: ("generated-sibling-unit", False)},
-        units={"generated-unit": "generated-workspace",
-               "generated-sibling-unit": "generated-workspace"},
-        workspaces={"generated-workspace"},
+        units={"generated-unit", "generated-sibling-unit"},
     )
     for person, account, member_scope in (
             (PERSON, ACCOUNT, ROOM), (SIBLING, SIBLING_ACCOUNT, SIBLING_ROOM)):

@@ -121,7 +121,7 @@ MANAGED_MEMBERSHIP = sa.Table(
         ["person_id"], ["managed_person.person_id"],
         name="managed_membership_person_fkey", ondelete="RESTRICT"),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','space','room')",
+        "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_membership_scope_kind"),
     sa.CheckConstraint(
         "state IN ('member','left')",
@@ -184,6 +184,10 @@ MANAGED_OPERATION = sa.Table(
 IDX_MANAGED_OPERATION_STATE = sa.Index(
     "idx_managed_operation_state", MANAGED_OPERATION.c.state,
 )
+IDX_MANAGED_OPERATION_CLAIMS = sa.Index(
+    "idx_managed_operation_claims", MANAGED_OPERATION.c.created_at,
+    postgresql_where=MANAGED_OPERATION.c.kind == sa.literal_column("'claim_first_account'"),
+)
 
 ACCESS_STATEMENT = sa.Table(
     "access_statement", METADATA,
@@ -204,10 +208,10 @@ ACCESS_STATEMENT = sa.Table(
     ),
     sa.CheckConstraint(
         "action IN ('speak','view','direct','manage_members','manage_grants','manage_rooms',"
-        "'delegate')",
+        "'manage_settings','manage_credentials','delegate')",
         name="ck_access_statement_action"),
     sa.CheckConstraint(
-        "resource_kind IN ('workspace','unit','space','group_room')",
+        "resource_kind IN ('instance','unit','space','group_room')",
         name="ck_access_statement_resource_kind"),
     sa.CheckConstraint(
         "effect IN ('allow','deny')",
@@ -217,8 +221,11 @@ ACCESS_STATEMENT = sa.Table(
         name="ck_access_statement_anyone"),
     sa.CheckConstraint(
         "action <> 'direct' OR (effect = 'allow' AND resource_kind = 'unit') "
-        "OR (effect = 'deny' AND resource_kind IN ('unit','workspace'))",
+        "OR (effect = 'deny' AND resource_kind IN ('unit','instance'))",
         name="ck_access_statement_direct_resource"),
+    sa.CheckConstraint(
+        "action NOT IN ('manage_settings','manage_credentials') OR resource_kind = 'instance'",
+        name="ck_access_statement_instance_action"),
     sa.CheckConstraint(
         "subject_id IS NULL OR (length(btrim(subject_id)) > 0 AND subject_id = btrim(subject_id))",
         name="ck_access_statement_subject_id"),
@@ -315,7 +322,7 @@ MANAGED_OBSERVATION = sa.Table(
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','space','room')",
+        "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_observation_scope_kind"),
 )
 
@@ -340,8 +347,54 @@ MANAGED_SCOPED_NAME = sa.Table(
         ["operation_id"], ["managed_operation.operation_id"],
         name="managed_scoped_name_operation_fkey", ondelete="RESTRICT"),
     sa.CheckConstraint(
-        "scope_kind IN ('workspace','unit','space','room')",
+        "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_scoped_name_scope_kind"),
+)
+
+
+# How the agent behaves: one typed value for each declared setting that is set. No row means the
+# default in code. `row_history` keeps what each was before.
+SETTING = sa.Table(
+    "setting", METADATA,
+    sa.Column("name", sa.Text, primary_key=True),
+    sa.Column("text_value", sa.Text),
+    sa.Column("number_value", sa.Numeric),
+    sa.Column("flag_value", sa.Boolean),
+    sa.Column("operation_id", sa.Text, nullable=False),
+    sa.ForeignKeyConstraint(
+        ["operation_id"], ["managed_operation.operation_id"],
+        name="setting_operation_fkey", ondelete="RESTRICT"),
+    sa.CheckConstraint("btrim(name) <> ''", name="ck_setting_name"),
+    sa.CheckConstraint(
+        "num_nonnulls(text_value, number_value, flag_value) = 1", name="ck_setting_one_value"),
+)
+
+# A change of a setting that somebody asked for at the public door, which running Nora carries out
+# and answers here. What was changed is in `managed_operation`; this keeps what was refused.
+SETTING_REQUEST = sa.Table(
+    "setting_request", METADATA,
+    sa.Column("person_id", sa.Text, primary_key=True),
+    sa.Column("id", pg.UUID(as_uuid=True), primary_key=True),
+    sa.Column("name", sa.Text, nullable=False),
+    # NULL sets it back.
+    sa.Column("value", pg.JSONB(none_as_null=True)),
+    # What the asker saw as set, NULL where nothing was.
+    sa.Column("seen", pg.JSONB(none_as_null=True)),
+    sa.Column("state", sa.Text, nullable=False, server_default="asked"),
+    # Why it was refused, as `nora.infra.sql.setting_requests.Refusal` holds it.
+    sa.Column("refusal", pg.JSONB(none_as_null=True)),
+    sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.text("clock_timestamp()")),
+    sa.CheckConstraint(
+        "state IN ('asked','taken','complete','refused','denied','undone')",
+        name="ck_setting_request_state"),
+    sa.CheckConstraint(
+        "(refusal IS NOT NULL) = (state = 'refused')", name="ck_setting_request_refusal"),
+)
+
+IDX_SETTING_REQUEST_OPEN = sa.Index(
+    "idx_setting_request_open", SETTING_REQUEST.c.asked_at,
+    postgresql_where=sa.text("state IN ('asked','taken')"),
 )
 
 

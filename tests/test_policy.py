@@ -112,11 +112,11 @@ def test_dm_persons_are_parsed(policy):
 # ── refusing to start ────────────────────────────────────────────────────────
 
 
-def test_an_empty_allowlist_refuses_to_start(tmp_path):
-    """Not silent denial: under R-5 a silently-denied Nora is
-    indistinguishable from a working one in a quiet group."""
-    with pytest.raises(PolicyError, match="allows no conversations"):
-        load_policy(_write(tmp_path, 'default = "deny"\n'))
+def test_an_empty_allowlist_loads_and_allows_nobody(tmp_path):
+    """A first set-up has allowed nothing yet: she runs and answers nobody."""
+    policy = load_policy(_write(tmp_path, 'default = "deny"\n'))
+    assert policy.conversations == ()
+    assert _allowed(policy, GROUP, "miles") is False
 
 
 def test_a_missing_file_refuses_to_start(tmp_path):
@@ -731,10 +731,8 @@ def test_the_permissive_policy_names_no_music_channel(tmp_path):
 
 _UNITS = """
 [units.nora]
-workspace = "home"
 
 [units.work]
-workspace = "work"
 """
 _NO_LISTING = TOML.replace('[dm]\npersons = ["miles"]\n', "")
 
@@ -744,9 +742,8 @@ def test_a_private_or_admin_listing_needs_a_primary_unit(tmp_path, table):
     body = _NO_LISTING + _UNITS + f'\n[{table}]\npersons = ["miles"]\n'
     with pytest.raises(PolicyError, match=rf"\[{table}\].*requires primary"):
         load_policy(_write(tmp_path, body))
-    policy = load_policy(_write(tmp_path, body.replace('workspace = "home"', (
-        'workspace = "home"\nprimary = true'
-    ))))
+    policy = load_policy(_write(tmp_path, body.replace(
+        "[units.nora]", "[units.nora]\nprimary = true")))
     assert policy.registry.primary_unit().key == "nora"
 
 
@@ -764,7 +761,7 @@ def test_several_units_without_listings_need_no_primary(tmp_path, declared):
 
 def test_direct_tools_only_on_the_primary_unit(tmp_path):
     body = _NO_LISTING + _UNITS.replace(
-        'workspace = "home"', 'workspace = "home"\nprimary = true\ndirect_tools = ["demo"]',
+        "[units.nora]", '[units.nora]\nprimary = true\ndirect_tools = ["demo"]',
     )
     policy = load_policy(_write(tmp_path, body))
     assert policy.registry.primary_unit().key == "nora"

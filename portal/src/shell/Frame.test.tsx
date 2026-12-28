@@ -36,6 +36,10 @@ test("the menu says who is where beside every page but Circle, whose own list do
   expect(menu()).toContain("Circle");
   await act(async () => { await router.navigate({ to: "/" as never }); });
   await now(true);
+  // Whoever manages something of the whole of this one is led to the other agents by the name at the top.
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector(".rail .mark .others b")?.textContent).toBe("NORA")), 5_000);
+  await act(async () => box.querySelector<HTMLElement>(".rail .mark button")!.click());
+  expect([...box.querySelectorAll(".rail .mark a")].map((a) => a.getAttribute("href"))).toEqual(["https://fern.example/"]);
   await act(async () => root.unmount());
 });
 

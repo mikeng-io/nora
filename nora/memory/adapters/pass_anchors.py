@@ -611,12 +611,10 @@ class _AnchorQueries:
         return pointers
 
     async def _matters(self) -> tuple[OpenMatter, ...]:
-        # What was said in a direct room is told of in no other.
-        audience = self._read._audience
-        elsewhere = (audience.dm_rooms if audience else frozenset()) - {self._scope.room}
         held = await open_matters(
-            self._read._conn, self._scope.unit, self._read._time.clock, MATTERS_SHOWN + 1)
-        return tuple(matter for matter in held if matter.origin_room not in elsewhere)
+            self._read._conn, self._scope.unit, self._read._time.clock, _ANCHOR_BUDGET.candidates)
+        shown = await self._read._read_structure(tuple(matter.id for matter in held))
+        return tuple(matter for matter in held if matter.id in shown)[:MATTERS_SHOWN + 1]
 
     async def pass_keys(
         self,

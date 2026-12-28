@@ -56,10 +56,11 @@ async def seed_review_probe(conn: AsyncConnection, unit: str, first: int, last: 
     )
     await conn.execute(
         sa.text("""
-        INSERT INTO claim(id, unit, kind, basis, state, writer, part,
+        INSERT INTO claim(id, unit, origin_room, kind, basis, state, writer, part,
                           reasoning, confidence, exposure, content, prediction, asserted_at,
                           window_end)
-        SELECT 'fixture-guess:' || n, :unit, 'claim', 'inferred', 'live', 'synthetic', 'guess',
+        SELECT 'fixture-guess:' || n, :unit, 'signal:retrieval-room',
+               'claim', 'inferred', 'live', 'synthetic', 'guess',
                'abduced', 'low', 'internal', jsonb_build_object('text', CAST(:phrase AS text)),
                'generated prediction', CAST(:now AS timestamptz) - interval '2 days',
                CAST(:now AS timestamptz)

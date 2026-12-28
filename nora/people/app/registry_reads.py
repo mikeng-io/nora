@@ -12,10 +12,9 @@ from nora.domain.access_contract import Action, ResourceAddress, ResourceKind
 from nora.domain.api import Caller
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.registry_rows import RegistryRows, RoomRow, SpaceRow, UnitRow
-from nora.domain.resource_registry import PolicyRegistry
+from nora.domain.resource_registry import INSTANCE, PolicyRegistry
 from nora.people.app.management_reach import Reach, ReachedResource, address_parts, resource_id
 from nora.people.app.registry_stage import (
-    instance_of,
     parent_of,
     revision_of,
     row_of,
@@ -110,7 +109,7 @@ class RegistryReads:
                      for item in beside), told
 
     async def _managed(self, rows: RegistryRows, place: ResourceAddress) -> Managed:
-        if place == instance_of(rows):
+        if place == INSTANCE:
             return Managed(tool_servers=tuple(sorted(self.tool_servers.items())))
         row = row_of(rows, place)
         if row is None:

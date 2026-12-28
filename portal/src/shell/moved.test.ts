@@ -10,6 +10,10 @@ test("an address of the portal before this one leads to where the thing is now, 
   for (const [old, to] of Object.entries(now)) for (const before of ["", "/en", "/zh-Hant"]) expect([before + old, moved(before + old)]).toEqual([before + old, to]);
 });
 
+test("what stood under Manage leads to its page of the control panel", () => {
+  expect(["/manage", "/manage?view=rooms", "/manage?view=nora", "/manage?view=x", "/en/manage"].map(moved)).toEqual(["/panel/people", "/panel/rooms", "/panel/instance", "/panel/people", "/panel/people"]);
+});
+
 test("what still has its address only loses the language, and an address that never was one stays unknown", () => {
   expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/artifacts/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/artifacts/a1", "/nowhere"]);
   expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);

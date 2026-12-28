@@ -46,7 +46,6 @@ SHA_1 = "1" * 64
 SHA_2 = "2" * 64
 PORTAL_ORIGIN = "https://portal.example"
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, "family")
 ROOM_A = ("signal", "room-a")
 ROOM_B = ("signal", "room-b")
@@ -146,8 +145,7 @@ async def _setup_world(
     grants = grant_store if grant_store is not None else FakeGrantStore()
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     store = FakeDocumentStore()

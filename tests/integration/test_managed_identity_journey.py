@@ -21,6 +21,7 @@ from aiohttp import web
 
 from nora.config_identity import ManagedOryConfig
 from nora.domain.access_contract import (
+    INSTANCE_ACTIONS,
     MANAGEMENT_ACTIONS,
     Action,
     Effect,
@@ -362,12 +363,13 @@ async def _seed_bootstrap(services, op, loser):
     unit_addr = await services.topology.address_of(UNIT_SCOPE_A)
     room_c_addr = await services.topology.address_of(ROOM_C)
     assert unit_addr is not None and room_c_addr is not None
-    await services.statements.change(
+    seeded = await services.statements.change(
         add=(*(Statement(Identity(op), a, unit_addr, Effect.ALLOW, authored())
-               for a in MANAGEMENT_ACTIONS),
+               for a in MANAGEMENT_ACTIONS - INSTANCE_ACTIONS),
              Statement(Identity(loser), Action.SPEAK, room_c_addr, Effect.DENY, authored()),
              Statement(Identity(loser), Action.VIEW, room_c_addr, Effect.DENY, authored())),
         operation_id="seed-journey-bootstrap")
+    assert seeded.status is DONE, seeded
     await services.authority.publish()
     return room_c_addr
 
@@ -520,7 +522,7 @@ async def _manage_access(world, a1, a2, disc, tg, op):
     assert unit_addr is not None
     await services.statements.change(
         release=tuple(Statement(Identity(op), a, unit_addr, Effect.ALLOW, authored())
-                      for a in MANAGEMENT_ACTIONS),
+                      for a in MANAGEMENT_ACTIONS - INSTANCE_ACTIONS),
         operation_id="revoke-journey-op")
     await services.authority.publish()
     assert await change(a1, ROOM_A, allow=False) is DENIED

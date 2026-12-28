@@ -68,7 +68,9 @@ class _Discord:
     def __init__(self, tmp_path: Path, metrics: Metrics) -> None:
         self._path = tmp_path / "discord.json"
         self._bridge, self.journal, *_ = review._bridge(tmp_path, metrics=metrics)
-        self._bridge._projection = AdmissionList(self._path).read
+        admission = AdmissionList(self._path)
+        self._bridge._projection, self._bridge._first_account = (
+            admission.read, admission.first_account)
 
     def publish(self, proj: dict[str, Any]) -> None:
         self._path.write_text(json.dumps(proj))

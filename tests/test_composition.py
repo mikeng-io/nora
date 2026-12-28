@@ -246,16 +246,6 @@ async def test_the_nora_aipeer_id_is_reserved_and_no_human_may_hold_it(cfg):
         await build_dependencies(override_config(cfg, {"agent.name": "miles"}))
 
 
-async def test_no_enabled_platform_refuses_to_start(cfg):
-    """`platforms.signal.enabled = false` is honoured
-    (nora.platform.registry.AdapterRegistry): SignalAdapter does not start. With no
-    platform enabled there is nothing for the engagement pipeline to send through, so this
-    is a startup failure, not a degraded start."""
-    disabled = override_config(cfg, {"platforms.signal.enabled": False})
-    with pytest.raises(StartupError, match="no platform adapter is enabled"):
-        await build_dependencies(disabled)
-
-
 def test_build_dependencies_never_wires_the_real_database(cfg, tmp_path, clean_pg_url):
     """A fixture that forgot to point the store at a throwaway database would wire a real
     SqlRecordStore against production. The store's URL comes from DATABASE_URL, which
@@ -753,7 +743,7 @@ def test_only_app_and_main_import_config():
         # exactly one. Without that pin this line would be the door the eighth
         # assembly walks through.
         if rel.parts[0] in ("app", "presence", "analytics", "subject") or str(rel) in (
-            "__main__.py", "config.py",
+            "__main__.py", "config.py", "config_settings.py",  # the loader's other half
         ):
             continue
         module_name = _resolved_module_name(rel)

@@ -28,7 +28,12 @@ services:
       - bridge-projection:/bridge-projection:ro
     environment:
       # The bot's whole credential. It never reaches a log, span, metric or answer.
-      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:?set TELEGRAM_BOT_TOKEN in .env}
+      # Without it the bridge waits, healthy, and reads nothing.
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      # Both set, it asks Nora for the token somebody gave her: her private door, such as
+      # http://nora:9110, and what `nora auth service` printed for a service of this connection.
+      - NORA_BRIDGE_CONNECTION_URL=${TELEGRAM_BRIDGE_CONNECTION_URL:-}
+      - NORA_BRIDGE_CONNECTION_CREDENTIAL=${TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL:-}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
       # Who may ask it, as for the Signal bridge.
       - NORA_BRIDGE_RECOGNISER=${TELEGRAM_BRIDGE_RECOGNISER:-}
@@ -37,10 +42,10 @@ services:
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
       # Opaque stream leg: must equal [platforms.telegram] account_key in config.toml.
-      - NORA_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}
+      - NORA_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/telegram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_TELEGRAM_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       - NORA_BRIDGE_PORT=18094
       # Empty is off, as for the Signal bridge.
       - NORA_TRACING_ENABLED=${NORA_TRACING_ENABLED:-}
@@ -65,7 +70,7 @@ services:
   # The projection publisher grants Telegram only under the leg the bridge streams on.
   bridge-projection:
     environment:
-      - TELEGRAM_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:?set TELEGRAM_BRIDGE_ACCOUNT_KEY in .env}
+      - TELEGRAM_BRIDGE_ACCOUNT_KEY=${TELEGRAM_BRIDGE_ACCOUNT_KEY:-default}
       - TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL=${TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}
 
   # What the bridge knows Nora by. She starts after it, as after the other bridges.
@@ -74,3 +79,5 @@ services:
       telegram-bridge: {condition: service_healthy, required: false}
     environment:
       - TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}
+      # What she knows it by when it asks for its token ([api.services.telegram-bridge]).
+      - NORA_SERVICE_TELEGRAM_BRIDGE=${NORA_SERVICE_TELEGRAM_BRIDGE:-}

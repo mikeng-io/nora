@@ -23,7 +23,7 @@ from nora.config_reload import ReloadFiles
 from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason
+from nora.platform.bridge.admission import ACCESS_UNKNOWN, UnknownReason, first_account_file
 from nora.platform.bridge.calls import (
     BridgeCalls,
     BridgeEndpoint,
@@ -305,6 +305,7 @@ class ProjectionPublisher:
         self.metrics = metrics if metrics is not None else Metrics()
         self._bridge_url, self._credential = bridge_url, credential
         self._grants = ManagedGrants(platform, read_senders)
+        self._waits: AdmittedSenders | None = None
         self._cfg: Any = None
         self._reloads: Any = None  # ReloadFiles, once `_ensure_sources` could load them
         self._directory = BridgeChannelDirectory()
@@ -318,11 +319,16 @@ class ProjectionPublisher:
         self._last_good = _LastGood(self.target)
         self._settings: Literal["unread", "loaded", "kept", "withheld"] = "unread"
         self._unread_told: Literal["", "kept", "withheld"] = ""
+        self._emptied = False
         self.last_write_ms: int | None = None
 
     @property
     def target(self) -> Path:
         return self.out_dir / f"{self.platform}.json"
+
+    @property
+    def _rooms_marker(self) -> Path:
+        return self.target.with_suffix(".had-rooms")
 
     @property
     def ready(self) -> bool:
@@ -332,6 +338,8 @@ class ProjectionPublisher:
     def unready(self) -> str | None:
         """What a person has to put right before this publisher can do its work, None when nothing.
         An unreachable bridge makes it stale, never unready."""
+        if self._emptied:
+            return f"{self.platform}: policy.toml lists no room and an earlier list had some"
         if self._reloads is None:
             return f"{self.platform}: the settings are not loaded"
         if self._disabled or self._key_mismatch:
@@ -351,8 +359,24 @@ class ProjectionPublisher:
         if url and self._credential:
             self._directory.calls = BridgeCalls(BridgeEndpoint(url, self._credential))
 
+    def _listed_rooms(self) -> bool:
+        """Whether a list published here ever had a room, asked before another takes its place."""
+        if self._rooms_marker.exists():
+            return True
+        try:
+            return bool(json.loads(self.target.read_bytes())["rooms"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def _takes_no_room(self, policy: Any) -> bool:
+        """An emptied file is not loaded; a platform switched off may take every room."""
+        return (not policy.conversations
+                and getattr(self._cfg.platforms, self.platform).enabled
+                and self._listed_rooms())
+
     def _ensure_sources(self) -> bool:
         """Require validated config plus live policy and identity; retry failed boot loads."""
+        self._emptied = False
         if self._cfg is None:
             try:
                 self._cfg = self._config_loader(self.config_path)
@@ -366,7 +390,7 @@ class ProjectionPublisher:
                     getattr(self._cfg.platforms, self.platform), "base_url", None) or "")
         if self._reloads is None:
             try:
-                self._reloads = ReloadFiles(
+                reloads = ReloadFiles(
                     policy_path=self._cfg.policy_file,
                     identity_path=self._cfg.identity_file,
                     ai_peer=self._cfg.agent.name,
@@ -378,6 +402,13 @@ class ProjectionPublisher:
                     "policy/identity load refused: %s", type(exc).__name__,
                 )
                 return False
+            if self._takes_no_room(reloads.policy):
+                self._emptied = True
+                log.error("%s: policy.toml lists no conversation and an earlier list had rooms; "
+                          "it is not taken. Put the rooms back, or switch the platform off.",
+                          self.platform)
+                return False
+            self._reloads = reloads
         return True
 
     async def _senders(self) -> AdmittedSenders | None:
@@ -485,6 +516,9 @@ class ProjectionPublisher:
         units = self._units(semantic)
         revision = _placement_revision(semantic, units)
         try:
+            # Written before the list can lose its rooms, and never removed.
+            if not self._rooms_marker.exists() and (semantic["rooms"] or self._listed_rooms()):
+                _write_atomic(self._rooms_marker, b"")
             if not self._needs_write(semantic, units, revision):
                 self._write_stale = False    # file already holds current truth
                 return revision
@@ -531,7 +565,7 @@ class ProjectionPublisher:
         else:
             await self._refresh_directory()
             await self._refresh_self()
-        senders = await self._senders()
+        senders = self._waits = await self._senders()
         if senders is None:
             return _withheld(self.account_key, "grants_unreadable")
         return _semantic(
@@ -542,6 +576,27 @@ class ProjectionPublisher:
     async def tick(self) -> None:
         """One poll-and-publish cycle; every failure keeps the loop alive and
         fails closed through the withheld artifact or the last-good file."""
+        self._waits = None
+        await self._tick()
+        try:
+            self._publish_first_account(self._waits)
+        except OSError:
+            log.exception("who waits for a first account could not be written")
+
+    def _publish_first_account(self, senders: AdmittedSenders | None) -> None:
+        """Beside the list: an older bridge refuses a list that has a key it does not know."""
+        path = first_account_file(self.target)
+        if senders is None or (senders.link_until is None and not senders.unlink):
+            path.unlink(missing_ok=True)
+            return
+        said = _canonical({
+            "link_until_ms": (0 if senders.link_until is None
+                              else int(senders.link_until.timestamp() * 1000)),
+            "unlink_senders": list(senders.unlink)}) + b"\n"
+        if not path.exists() or path.read_bytes() != said:
+            _write_atomic(path, said)
+
+    async def _tick(self) -> None:
         if loaded := self._ensure_sources():
             self._settings_are("loaded")
             self._reloads.poll()  # swaps only validated candidates; last-good survives refusal
@@ -562,7 +617,8 @@ class ProjectionPublisher:
                 return
         else:
             self._key_mismatch = False
-            if not self._managed and self._last_good.confirmed_list(self.account_key) is not None:
+            held = None if self._managed else self._last_good.confirmed_list(self.account_key)
+            if held is not None and (held["rooms"] or not self._emptied):
                 self._settings_are("kept")
                 return
             self._settings_are("withheld")
@@ -594,6 +650,7 @@ class ProjectionPublisher:
             "self_stale": self._self_stale,
             "write_stale": self._write_stale,
             "key_mismatch": self._key_mismatch,
+            "policy_emptied": self._emptied,
             "directory": {
                 "guilds": sorted(self._directory.needed),
                 "stale": dir_stale,

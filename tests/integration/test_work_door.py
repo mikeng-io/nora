@@ -19,10 +19,12 @@ import tomli_w
 import nora
 from nora.__main__ import build_app
 from nora.app.bridge_reader import record_intake_event
+from nora.app.settings import import_settings
 from nora.app.startup import StartupError
 from nora.domain.computer import computer_unit_scope
 from nora.domain.work_nudges import WorkKind
 from nora.infra.computer import code_interpreter
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.work_nudges import nudges_of
 from nora.people import OPERATOR_TOKEN_ENV
 from nora.platform.bridge.intake import IntakeSettings
@@ -70,9 +72,11 @@ STARTED_AT_HOME = Path(__file__).with_name("home_start_sites.txt")
 #: What then runs, and how many of each, with three bridges and every setting on that needs no
 #: service the test lacks: those are managed identity, the computer, cards, recognition and MCP.
 RUNS_AT_HOME = Counter({
+    "Event.wait": 1,  # whether somebody gave her a first model
     "App._adopt_pending": 1, "App._record_revisions": 1, "App._update_last_event_age": 1,
     "BridgeChannelDirectory.run": 1, "BridgeRuntime.inspect_forever": 1, "BridgeRuntime.run": 1,
-    "ComputeJobPoller.run": 1, "DigitalActivity._run": 1, "DigitalActivity.run": 1,
+    "ComputeJobPoller.run": 1, "Connecting.run": 1, "DigitalActivity._run": 1,
+    "DigitalActivity.run": 1,
     "FetchingLoop.run": 1, "GraphObserve.run": 1, "MediaComprehension.run": 1,
     "OtpService.send_forever": 1, "ProactivePoller.run": 1, "ReloadFiles.run": 1,
     "RoomRounds.run": 1, "SmallCopies.run": 1,
@@ -80,7 +84,7 @@ RUNS_AT_HOME = Counter({
     "StreamReader.run": 3, "SummonsConsumer.run": 1, "WakePoller.run": 1,
     "WorkRunner._claim_loop": 5, "WorkRunner.run": 1, "_persist_discovered_rooms": 1,
     "debounce_sweep_loop": 1, "event_loop_lag_loop": 1, "graph_embed_loop": 1, "heartbeat": 1,
-    "keep_leases": 1, "prune_loop": 2, "record_messages_forever": 1, "record_model_forever": 1,
+    "keep_leases": 1, "prune_loop": 3, "record_messages_forever": 1, "record_model_forever": 1,
     "supervise_adapter": 3,
 })
 
@@ -251,6 +255,17 @@ async def test_it_refuses_the_computer_of_home_whose_jobs_live_in_one_process(ma
     monkeypatch.setenv("NORA_COMPUTER_TOKEN", "generated")
     with pytest.raises(StartupError, match=r"\[computer\] enabled is true"):
         async with make(computer={"enabled": True}).door():
+            pass
+
+
+async def test_it_refuses_settings_that_nobody_there_would_carry_a_change_of_out(make):
+    world = make()
+    engine = create_sql_engine(world.database_url)
+    await import_settings(engine, world.config, operation_id="generated-import", actor="ash")
+    await engine.dispose()
+    door = make(settings={"source": "database"}).door()
+    with pytest.raises(StartupError, match="the work door starts none"):
+        async with door:
             pass
 
 

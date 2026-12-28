@@ -149,7 +149,12 @@ class World:
 
 
 @pytest.fixture
-async def world(scenario: Any, aiohttp_client: Any) -> World:
+async def world(
+    scenario: Any, aiohttp_client: Any, monkeypatch: pytest.MonkeyPatch,
+) -> World:
+    # The pictures have a limit of their own beside the read's: these tests ask what is told,
+    # not how busy the machine is.
+    monkeypatch.setattr(api, "DEFAULT_READ_TIMEOUT_SECONDS", 60)
     return await World(scenario).opened(aiohttp_client)
 
 

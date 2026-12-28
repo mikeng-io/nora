@@ -31,7 +31,7 @@ Both files' SHA-256 digests and the effect digest bind a durable import
 identity (`file-admission:<digest>`); the same bytes always name the same
 import. The loaders parse private temporary copies of those exact bytes. The
 import's private journal retains the original source text, including authored
-metadata and workspace bindings.
+metadata and unit declarations.
 
 `apply` then, under the shared mutation gate (`bindings.mutation()`):
 
@@ -109,7 +109,7 @@ Exit codes: `0` complete/ok · `2` refused · `3` incomplete or unavailable
 
 After the handoff completes, use `managed_operator_bootstrap` locally with the
 same prepared managed target and policy. Supply the approved canonical person ID
-and the workspace or unit that person will administer.
+and the instance or unit that person will administer.
 
 ```bash
 uv run python -m scripts.managed_operator_bootstrap plan \
@@ -129,7 +129,8 @@ instead, as for the handoff.
 Review the read-only plan, then repeat the invocation with `apply` in place of
 `plan`. It delegates `manage_members`, `manage_grants`, and `delegate` at that
 scope, and no `manage_rooms`: the policy file holds the rooms, and nobody changes them
-elsewhere. Exit `0` confirms the plan or the completed delegation, `2` means
+elsewhere. With `--scope-kind instance`, which needs no `--scope-id`, it also delegates
+`manage_settings` and `manage_credentials`. Exit `0` confirms the plan or the completed delegation, `2` means
 refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
 recorded result.

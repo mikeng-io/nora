@@ -82,7 +82,6 @@ _SURFACE_FOR = {"discord": ConsentSurface.DISCORD_REAUTH,
                 "telegram": ConsentSurface.TELEGRAM_REAUTH}
 ROOM = Scope(ScopeKind.ROOM, "signal/synthetic-room")
 UNIT = Scope(ScopeKind.UNIT, "synthetic-unit")
-WS = Scope(ScopeKind.WORKSPACE, "synthetic-workspace")
 ROOM_ADDR = ResourceAddress(ResourceKind.GROUP_ROOM, ROOM.id)
 UNIT_ADDR = ResourceAddress(ResourceKind.UNIT, UNIT.id)
 
@@ -93,8 +92,7 @@ def _world():
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     registry = FakeIdentityRegistry()
     links = FakeLinkRequests()

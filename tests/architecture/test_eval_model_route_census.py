@@ -10,6 +10,9 @@ CENSUS = {
     # Commands the operator runs with the model they name; no subject asks them.
     "app/operator_asking.py": {"asking": 1},
     "app/revise_cli.py": {"revise_claims": 1},
+    # Which model a key that was given is tried with; no subject has a custody.
+    "app/known_services.py": {"tried_model": 1},
+    "app/composition_bridge.py": {"runtime": 1},  # only whether there is one
     "app/composition_agent.py": {"backend": 1},
     "app/composition_dreamer.py": {"_dreamer_runtime": 1},
     "app/composition_lesson_check.py": {"independent_judge_model": 2},
@@ -19,6 +22,8 @@ CENSUS = {
         "runners._auto_runner": 1, "runners": 1,
     },
     "app/composition_wake.py": {"build_wake": 1},
+    # Holds a chosen model to what it takes; it asks none.
+    "app/model_start.py": {"_specs": 5},
     "app/subagent_wiring.py": {"build_subagent_backend": 1},
     "computer/wire.py": {"browse": 1},
     "conversation/wire.py": {"reactions": 3},

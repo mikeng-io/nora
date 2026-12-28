@@ -31,7 +31,7 @@ from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BL
 _COLUMNS = ("subject_id", "resource_kind", "resource_key", "action", "effect", "source")
 
 
-def _values(statement: Statement) -> dict[str, str | None]:
+def statement_values(statement: Statement) -> dict[str, str | None]:
     """The row's columns; the null subject is *anyone*."""
     subject, *rest = statement_row(statement)
     return dict(zip(_COLUMNS, (subject or None, *rest), strict=True))
@@ -56,7 +56,7 @@ async def write_statements(
     of: set[Subject] = set()
     for statement in release:
         row = [ACCESS_STATEMENT.c[column].is_not_distinct_from(value)
-               for column, value in _values(statement).items()]
+               for column, value in statement_values(statement).items()]
         # Named first, so that the history of the row keeps what took it back.
         await conn.execute(
             sa.update(ACCESS_STATEMENT).where(*row).values(operation_id=operation_id))
@@ -67,7 +67,7 @@ async def write_statements(
     for statement in add:
         new = await conn.execute(
             pg_insert(ACCESS_STATEMENT)
-            .values(**_values(statement), operation_id=operation_id)
+            .values(**statement_values(statement), operation_id=operation_id)
             .on_conflict_do_nothing(constraint="uq_access_statement"))
         if new.rowcount:
             of.add(statement.subject)

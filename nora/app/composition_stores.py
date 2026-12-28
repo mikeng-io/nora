@@ -11,9 +11,11 @@ from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
 from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import names_in_rooms, recognition_erasers
+from nora.app.given_keys import OutsideCustody, outside_custody
 from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
+from nora.app.usage import start_usage
 from nora.config_reload import ReloadFiles
 from nora.doctrine.loader import DoctrineError, DoctrineStore
 from nora.domain.compute import ComputeJobStore
@@ -69,6 +71,7 @@ def identity(
             metrics=metrics,
             policy_channels=channel_directory,
             strict_boot=strict_boot,  # the agent: a boot file that fails to read refuses start
+            platforms_on=any(platform.enabled for _, platform in cfg.platforms),
         )
     except (PersonsError, PolicyError, ValueError) as exc:
         raise StartupError(f"identity/policy error: {exc}") from exc
@@ -155,14 +158,19 @@ def build_audit(
 class RuntimeStoresWiring:
     compute_jobs: Any
     tool_call_log_store: Any
+    #: None where the clock is not the wall clock: a replay spends for nobody's bill.
+    usage: Any
 
 
-def runtime_stores(engine: Any)-> RuntimeStoresWiring:
+def runtime_stores(
+    engine: Any, metrics: Any, spawn: Any, *, keep_usage: bool,
+) -> RuntimeStoresWiring:
 
     # Build the outbox unconditionally because boot recovery always needs the store.
     compute_jobs: ComputeJobStore = SqlComputeJobStore(engine)
     tool_call_log_store: ToolCallLogStore = SqlToolCallLogStore(engine)
-    return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store)
+    return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store,
+                               usage=start_usage(engine, metrics, spawn) if keep_usage else None)
 
 
 @dataclass(frozen=True)
@@ -328,6 +336,7 @@ class IdentityBackendWiring:
     managed: ManagedIdentityWiring
     access: Any
     persons_view: Any
+    custody: OutsideCustody | None = None
 
 
 async def identity_backend(
@@ -368,6 +377,7 @@ async def identity_backend(
         managed=managed,
         access=access,
         persons_view=access.persons_view(),
+        custody=await outside_custody(cfg, stores_database.engine),
     )
 
 

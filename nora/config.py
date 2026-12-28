@@ -6,9 +6,7 @@ failure, not a default."""
 
 from __future__ import annotations
 
-import logging
 import re
-import tomllib
 from functools import cached_property
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -19,24 +17,23 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
-    PrivateAttr,
-    ValidationError,
     ValidationInfo,
     field_validator,
     model_validator,
 )
 
+from nora.agent import no_model as nowhere
 from nora.config_api import ApiConfig, check_notices
 from nora.config_cards import CardsConfig, check_cards
+from nora.config_custody import OutsideKeys
 from nora.config_google_cloud import GoogleCloudConfig, VertexImageGenConfig, VertexTtsConfig
 from nora.config_identity import IdentityBackendConfig
 from nora.config_live_call import LiveCallConfig, check_live_call
 from nora.config_models import (
-    BEDROCK,
     ModelRoute,
     ProviderConfig,
-    check_bedrock_purposes,
-    validate_media_providers,
+    check_models_together,
+    check_named_media_providers,
 )
 from nora.config_plugins import (
     PluginsConfig,
@@ -47,6 +44,13 @@ from nora.config_plugins import (
 )
 from nora.config_recognition import RecognitionConfig as RecognitionConfig
 from nora.config_search import SearchConfig
+from nora.config_settings import (
+    SettingsConfig,
+    no_model,
+    read_config,
+    settings_unread,
+    with_credentials,
+)
 from nora.config_skills import SkillsConfig
 from nora.config_social_actions import (
     AccountsSandboxConfig,
@@ -57,6 +61,7 @@ from nora.config_telegram import TelegramPlatformConfig
 from nora.config_tracing import TracingConfig
 from nora.config_wake import WakeConfig
 from nora.config_work_queue import WorkQueueConfig
+from nora.domain.connections import OutsideKey, model_service
 from nora.domain.external_files import PROVIDERS as EXTERNAL_FILE_PROVIDERS
 from nora.domain.standing import DEFAULT_STANDING_STORE_TIMEOUT_SECONDS
 
@@ -709,7 +714,9 @@ class SocialConfig(BaseModel):
     actions: SocialActionsConfig = Field(default_factory=SocialActionsConfig)
 
     @model_validator(mode="after")
-    def _what_reads_through_the_bridge_needs_it(self) -> SocialConfig:
+    def _what_reads_through_the_bridge_needs_it(self, info: ValidationInfo) -> SocialConfig:
+        if settings_unread(info):
+            return self
         for name in ("linkedin", "accounts"):
             if getattr(self, name).enabled and not self.enabled:
                 raise ValueError(f"[social.{name}] enabled needs [social] enabled: LinkedIn is "
@@ -1416,7 +1423,7 @@ class CognitionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     tick_seconds: float = Field(default=30.0, gt=0)
-    quiet_seconds: float = Field(default=1800.0, ge=0)
+    quiet_seconds: float = Field(default=1800.0, ge=0, le=604_800)  # a week
     cue_quiet_seconds: float = Field(default=120.0, ge=0)
     batch_max: int = Field(default=80, ge=1)
     batch_min: int = Field(default=10, ge=1)
@@ -1710,24 +1717,14 @@ _REMOVED_MEMORY_KEYS = (
 )
 
 
-class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credential
+class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credential
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
-    _secret_path: Path = PrivateAttr(default=Path("secret.toml"))
-    _credentials: dict[str, str] | None = PrivateAttr(default=None)
 
     @property
     def active_plugins(self) -> tuple[Any, ...]:
         """The enabled plugins with their settings, read from this copy's `[plugins]`."""
         return active_plugins(self.plugins)
-
-    @property
-    def credentials(self) -> dict[str, str]:
-        import os
-
-        from nora.secret import read
-        values = self._credentials if self._credentials is not None else read(self._secret_path)
-        return {**values, **os.environ}
 
     def redaction_values(self) -> list[str]:
         names = {"NORA_BRIDGE_TOKEN", "NORA_OPERATOR_TOKEN", "GIPHY_API_KEY"}
@@ -1743,20 +1740,19 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         values = self.credentials
         return [values[name] for name in names if values.get(name)]
 
-    def endpoint(self, purpose: str, model: str = "") -> tuple[str, str, str]:
+    def endpoint(self, purpose: str, model: str = "") -> tuple[str, OutsideKey, str]:
         route = self.model_routes.get(purpose, ModelRoute())
         provider = route.provider or self.llm.provider
         endpoint = self.providers[provider] if provider else self.llm
         selected = route.model or (model if provider == self.llm.provider else "") or self.llm.model
+        if not self.llm.model and not (route.provider and selected):
+            return nowhere.ADDRESS, nowhere.KEY, selected
         address = endpoint.address if isinstance(endpoint, ProviderConfig) else endpoint.base_url
-        return address, self.credentials.get(endpoint.api_key_env, ""), selected
+        return address, self.key_for(
+            model_service(provider), self.credentials.get(endpoint.api_key_env, "")), selected
 
     @model_validator(mode="after")
-    def _validate_model_routes(self) -> Config:
-        if self.llm.provider and self.llm.provider not in self.providers:
-            raise ValueError("unknown default model provider")
-        if not self.llm.provider and not self.llm.base_url:
-            raise ValueError("llm requires provider or base_url")
+    def _the_routes_are_known(self) -> Config:
         purposes = {"tag", "proactive", "summons", "browse", "vision",
                     "speech_format", "reaction", "standing", "lesson_check",
                     "dreamer", "subagent", "eval_judge"}
@@ -1765,10 +1761,13 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
                 raise ValueError("unknown model route purpose")
             if route.provider and route.provider not in self.providers:
                 raise ValueError("unknown model route provider")
-            if route.provider and route.provider != self.llm.provider and not route.model:
-                raise ValueError("a changed provider requires an explicit model")
-        validate_media_providers(self)
-        check_bedrock_purposes(self)
+        check_named_media_providers(self)
+        return self
+
+    @model_validator(mode="after")
+    def _the_models_hold_together(self, info: ValidationInfo) -> Config:
+        if not settings_unread(info):
+            check_models_together(self, none=no_model(info))
         return self
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -1923,6 +1922,7 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
     live_call: LiveCallConfig = LiveCallConfig()  # Optional and defaulted. Ships OFF.
     identity_file: Path
     policy_file: Path
+    settings: SettingsConfig = SettingsConfig()
     # `[identity]` — backend selection: `file` (default, unchanged
     # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
     identity: IdentityBackendConfig = IdentityBackendConfig()
@@ -1947,8 +1947,10 @@ class Config(BaseModel, hide_input_in_errors=True):  # it could hold a credentia
         return self.dreamer.max_tokens or self.llm.max_tokens
 
     @model_validator(mode="after")
-    def _the_lesson_judge_is_not_the_writer(self) -> Config:
+    def _the_lesson_judge_is_not_the_writer(self, info: ValidationInfo) -> Config:
         """Require a distinct model so the lesson writer cannot judge itself."""
+        if settings_unread(info):
+            return self
         # Compared by configured name: two aliases for one model are not caught.
         judge = self.judge.model or self.llm.model
         if self.lessons.enabled and judge == self.dreamer_model():
@@ -2094,44 +2096,12 @@ def drop_removed_keys(data: dict[str, Any]) -> list[str]:
 
 def load(
     path: Path, *, require_secrets: bool = True, source: bytes | None = None,
-    starting: bool = False,
+    starting: bool = False, reads_settings: bool = True,
 ) -> Config:
-    """Validate settings; runtime loading also resolves required credentials.
-
-    Schema-only callers pass require_secrets=False, Nora's own start `starting`. Credential-source
-    and restart semantics are documented in docs/operations/configuration.md."""
+    """Validate settings; runtime loading also resolves required credentials. Schema-only callers
+    pass require_secrets=False, Nora's own start `starting`, and a process without the database
+    `reads_settings=False`. More: docs/operations/configuration.md."""
     path = Path(path).expanduser().resolve()
-    if source is None and not path.exists():
-        raise ConfigError(f"config file not found: {path}")
-    try:  # `source`: the bytes already read, so what is parsed is what is recorded
-        data = tomllib.loads((path.read_bytes() if source is None else source).decode())
-    except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"invalid TOML in {path}: {exc}") from exc
-    if dropped := drop_removed_keys(data):  # names only: a value could be private
-        logging.getLogger("nora.config").warning(
-            "%s holds keys nothing reads any more, ignored: %s", path.name, ", ".join(dropped))
-    try:
-        cfg = Config.model_validate(data, context={"base": path.parent})
-    except ValidationError as exc:
-        raise ConfigError(str(exc)) from exc
-    if cfg.llm.provider:
-        provider = cfg.providers[cfg.llm.provider]
-        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={
-            "base_url": provider.address, "api_key_env": provider.api_key_env,
-        })})
-    cfg._secret_path = path.parent / "secret.toml"
-    from nora.secret import read, require
-    try:
-        cfg._credentials = read(path.parent / "secret.toml") if require_secrets else None
-        if require_secrets:
-            default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
-            routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
-            for endpoint in (default, *routed):
-                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
-                    require(cfg.credentials, endpoint.api_key_env)
-            if cfg.social.accounts.enabled:
-                require(cfg.credentials, cfg.social.accounts.credential_env)
-            cfg.api.check_secrets(cfg.credentials, starting=starting)
-    except ValueError as exc:  # a SecretError, or a service secret `check_secrets` refuses
-        raise ConfigError(str(exc)) from None
-    return cfg
+    cfg = read_config(path, source, reads_settings=reads_settings)
+    return with_credentials(cfg, path.parent, require_secrets=require_secrets, starting=starting,
+                            reads_settings=reads_settings)

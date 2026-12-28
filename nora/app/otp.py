@@ -44,7 +44,7 @@ _MESSAGES = {
 }
 
 
-def _in_words(left: timedelta) -> str:
+def in_words(left: timedelta) -> str:
     """What is left, rounded down, in words: whole minutes, or seconds below two."""
     seconds = int(left.total_seconds())
     return f"{seconds // 60} minutes" if seconds >= 120 else f"{seconds} seconds"
@@ -223,7 +223,7 @@ class OtpService:
                                        code_hash=self._hash(request.challenge_id, code),
                                        now=self._clock()):
             return None
-        lifetime = _in_words(left)
+        lifetime = in_words(left)
         adapter = self._adapters[request.platform]
         challenge_id = request.challenge_id
         text = _MESSAGES[request.purpose].format(code=code, lifetime=lifetime)

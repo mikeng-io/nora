@@ -49,6 +49,7 @@ async def test_route_requests_carry_only_the_configured_bias(google, configured,
     cfg = SimpleNamespace(
         route=RouteConfig(enabled=True, routes_url=f"{base}/directions/v2:computeRoutes",
                           places_url=f"{base}/v1/places:searchText", **configured),
+        key_for=lambda _service, at_host: at_host,
         credentials={"GOOGLE_MAPS_API_KEY": "generated-key"},
     )
     await wire.route(cfg).route_client.route("Generated Hall", "Generated Hall")

@@ -12,11 +12,13 @@ export const GIVEN: Record<Given, MessageKey> = {
   talk: "manage.given.talk", speak: "manage.given.speak", look: "manage.given.look", mute: "manage.only.speak", blind: "manage.only.view", none: "manage.given.none", shut: "manage.given.shut",
 };
 /** A place by its name, which not every one of them has. */
-export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : "manage.unnamedPlace");
+export const nameOf = (place: Place) => place.name ?? t(place.kind === "room" ? "room.unnamed" : place.kind === "instance" ? "manage.instance" : "manage.unnamedPlace");
 /** How a place is called where it stands for all that is in it. */
 export const called = (place: Place) => (place.kind === "room" ? nameOf(place) : t("manage.allOf", { place: nameOf(place) }));
 /** The same, a room with the server it is in. */
 export const told = (places: Place[], place: Place) => (place.kind === "room" ? calledRoom({ name: place.name, server: places.find((p) => p.id === place.parent && p.kind === "space")?.name ?? null }) : called(place));
+/** What somebody looks after of what is shown, by name: the group, the instance it is in, or both. */
+export const keptBy = (stands: Stands, who: Who, places: Place[], unit: Place) => listed([unit, ...places.filter((p) => p.kind === "instance" && p.id !== unit.id)].filter((p) => looksAfter(stands, who, places, p)).map(nameOf));
 /** The deny of one thing that stands beside an allow of the other, in words. */
 export function partly(own: Statement[]) {
   const [one] = denied(own);
@@ -111,6 +113,7 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
     const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
     return { own, here: given(own), wide, over: given(wide), says: parts([inWords(own), notYet(own), ...around(stands, who, places, room)]) || t("manage.given.none") };
   });
+  const keeps = member && keptBy(stands, who, places, unit);
   // Opened, all of it is said in full right below.
   const where = member && !member.suspended && rooms.length > 0 ? sum(stands, member, places) : null;
   return (
@@ -119,7 +122,7 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
         <button type="button" aria-expanded={open}>
           {member ? <Avatar person={member} /> : <span className="av none" aria-hidden="true" />}
           <span>
-            <b>{member ? names([member]) : t("manage.anyone")}{member && looksAfter(stands, who, places, unit) && <KeyRound className="i" aria-label={t("manage.keeps", { unit: nameOf(unit) })} />}</b>
+            <b>{member ? names([member]) : t("manage.anyone")}{keeps && <KeyRound className="i" aria-label={t("manage.keeps", { unit: keeps })} />}</b>
             <span className="small soft" title={where?.all}>{!member ? t("manage.anyoneNote") : member.suspended ? t("manage.suspended") : !open && where?.short}</span>
           </span>
         </button>

@@ -95,13 +95,19 @@ To tell "quiet" from "broken":
    with `connected: false`. Those are different facts and the block distinguishes them.
 
    **`platforms.<name>.state`** is the platform's liveness (`live`, `degraded`,
-   `disabled`; also `nora_platform_state{platform,state}`). A platform whose
+   `not_set_up`, `disabled`; also `nora_platform_state{platform,state}`). `not_set_up` is a bridge
+   that waits for its credential or account, on a platform that never was up: no fault. Nora asks it
+   again every 15 s, and `/health` is `200` when nothing is set up. A platform that **was** up and is
+   told it has no credential any more (a lost session folder, a deleted `cookies.json`, a token or
+   `SIGNAL_ACCOUNT` gone from `.env`) is a fault: `degraded`, signed out, `detail` `account_lost`
+   (`account_unread` where her record could not be read). It stays so until somebody connects it
+   again or switches the platform off. A platform whose
    identity could not be resolved (a logged-out or still-starting bridge) is
    `degraded` ALONE: it hears and sends nothing, the other platforms serve, and
    Nora re-resolves it in the background (every 5 s, backing off to 5 min)
    and promotes it to `live` without a restart. Re-pairing the bridge is the
    whole fix. A platform that is degraded, signed out or reconnecting never makes `/health`
-   `503` alone; no live platform at all does (docs/design/platform/README.md). A refused credential
+   `503` alone; platforms set up and none of them live does (docs/design/platform/README.md). A refused credential
    (401/403), a missing bridge bearer or Redis URL, or an unknown `mode`
    still stops startup: those are configuration, not availability.
 
@@ -333,7 +339,7 @@ posture, session on `./state/whatsapp` (chmod 700, never commit). It is only
 relevant when `[platforms.whatsapp] enabled = true`.
 
 **Linking again in the web app:** when WhatsApp signed the account out, whoever looks
-after the primary unit opens *Manage → This Nora* and presses *Link again*
+after the primary unit opens *Control panel → Connections* and presses *Link again*
 ([how it works](../design/platform/whatsapp.md#linking-again)). The new session is kept in
 `state/whatsapp/linked-<number>/`, named by `state/whatsapp/link.json`, and the bridge
 restarts once with it. The first pairing, or an account whose earlier number the
@@ -389,7 +395,8 @@ cannot be listed; the file is refused.
 |---|---|---|
 | WhatsApp protocol update | bridge reconnect loop / messages stop | bump the Baileys pin in deploy/whatsapp-bridge/package.json, rebuild, re-pair if the session was invalidated |
 | Phone offline >~14 days (operational lore, not an SLA) | device unlinked | re-pair with the command above |
-| Session dir lost/corrupt | the bridge's `sign-in` is `signed_out`, and Nora's `/health` says so for `whatsapp` | re-pair (no data loss) |
+| Session dir lost | the bridge's `sign-in` is `not_set_up`; Nora's `/health` has `whatsapp` degraded with `detail` `account_lost`, and Status tells it as signed out | re-pair (no data loss) |
+| Session corrupt | the bridge's `sign-in` is `signed_out` once WhatsApp refuses it | re-pair (no data loss) |
 | Account restricted (ban) | login throttled/rejected | stop using the number; evaluate cause (docs/design/platform/whatsapp.md, posture) |
 | Network blip | transient disconnect | self-heals; the bridge reconnects with backoff |
 
@@ -415,7 +422,9 @@ answers text; media arrives as sent and unavailable.
 
 1. In @BotFather: `/newbot`, then keep the token it prints. The token is the
    bot's whole credential: put it in `.env` as `TELEGRAM_BOT_TOKEN`, never in a
-   file in the repo, a ticket or a chat.
+   file in the repo, a ticket or a chat. It can also be [given while Nora
+   runs](configuration.md#credentials-given-while-she-runs); the bridge then waits
+   for it, healthy.
 2. In @BotFather: `/mybots` → the bot → Bot Settings → Group Privacy → Turn
    off. With privacy on, the bot receives only what is addressed to it, so the
    room's record is never complete.
@@ -960,8 +969,9 @@ One tree. If it is not under `~/workspace/nora/`, Nora does not own it.
                             all resolve to one person_id.
   policy.toml               WHO MAY TALK TO HER, AND WHERE. gitignored, deny by
                             default. She REFUSES TO START if it is missing or
-                            allows nothing — running mute would be
-                            indistinguishable from working (R-5).
+                            malformed; one that allows nothing starts her only
+                            where nothing was ever allowed, or with every
+                            platform off.
   secret.toml               CREDENTIAL VALUES. gitignored, private to the host;
                             precedence in configuration.md.
   data/                     Nora's own state — media blobs; the record
@@ -984,7 +994,7 @@ missing or allow-nothing policy edits keep the last good version and log WARNING
 `nora_config_reloads_total{file,outcome}` distinguishes `applied`, `refused` and
 `restart_required`; `/health` reports a file stale while disk differs from the
 last applied content. A change to the policy's primary unit or its
-unit/workspace declarations refuses the whole reload and requires recreation.
+unit declarations refuses the whole reload and requires recreation.
 Always validate a candidate copy, then copy it in place to preserve the mounted
 inode. See [the publication contract and restart-only boundary](../design/identity/README.md).
 
@@ -1027,7 +1037,7 @@ or stale file fallback for the handoff.
 After the handoff, run the local
 [operator bootstrap](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin)
 to delegate management authority to the approved canonical person at the
-chosen workspace or unit. Switch the backend to managed after bootstrap.
+instance or a unit. Switch the backend to managed after bootstrap.
 
 Take the [coordinated backup](backup-and-upgrade.md#take-a-backup), with matching configuration, schema, OPL and pinned
 images. Stop identity writers, provisioning and reconciliation before capture. Bindings, aliases,

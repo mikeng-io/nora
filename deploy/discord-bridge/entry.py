@@ -42,7 +42,13 @@ from nora.platform.bridge.service import (
     JournalPublisher,
     receipt_intent_ids,
 )
-from nora.platform.bridge.serving import NORA, Beside, end_serving, services_from_env
+from nora.platform.bridge.serving import (
+    NORA,
+    Beside,
+    end_serving,
+    serve_not_set_up,
+    services_from_env,
+)
 from nora.platform.discord.bridge_app import (
     ACTIONS,
     DiscordBridge,
@@ -61,9 +67,10 @@ KEY_VERSION = int(os.environ.get("NORA_BRIDGE_CORRELATION_KEY_VERSION", "1"))
 # Required, explicit, opaque — never "default", never derived from a platform
 # id: the stream leg must equal the app's [platforms.discord] account_key or
 # producer and reader silently name different streams.
-ACCOUNT_KEY = os.environ["NORA_BRIDGE_ACCOUNT_KEY"]
-if not ACCOUNT_KEY or ACCOUNT_KEY == "default" or not ACCOUNT_KEY.replace(
-        "-", "").replace("_", "").isalnum():
+BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")  # none: it only waits, streaming nothing
+ACCOUNT_KEY = os.environ.get("NORA_BRIDGE_ACCOUNT_KEY", "")
+if BOT_TOKEN and (not ACCOUNT_KEY or ACCOUNT_KEY == "default" or not ACCOUNT_KEY.replace(
+        "-", "").replace("_", "").isalnum()):
     raise SystemExit(
         "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
 STREAM = f"nq:in:{PLATFORM}:{ACCOUNT_KEY}"
@@ -73,7 +80,6 @@ SERVICES = services_from_env(
     herself=replace(NORA, contracts=NORA.contracts | {ContractName.VOICE},
                     kinds=NORA.kinds | PLAYER_CALLS),
     more={"NORA_BRIDGE_CONTROLLER_RECOGNISER": CONTROLLER})
-BOT_TOKEN = os.environ["DISCORD_BOT_TOKEN"]
 DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
 JOURNAL_PATH = Path(os.environ["NORA_BRIDGE_JOURNAL"])
@@ -162,7 +168,11 @@ def _voice_graph(
 
 
 async def main() -> None:
-    cfg = config.load(Path(_parse_args().config), require_secrets=False)
+    if not BOT_TOKEN:  # no Gateway client, player, journal reader or database
+        # Without the voice contract `SERVICES` names, as there is no player to serve it.
+        await serve_not_set_up(PLATFORM, services=services_from_env(os.environ), port=PORT)
+        return
+    cfg = config.load(Path(_parse_args().config), require_secrets=False, reads_settings=False)
     engine = start_database(DATABASE_URL, migrate_at_start=cfg.store.migrate_at_start,
                             keep_connections=cfg.store.keep_connections)
     envelope = memory.wire.bridge_act_envelope(engine)
@@ -202,7 +212,7 @@ async def main() -> None:
         journal=JOURNAL,
         correlation_key=CORRELATION_KEY, key_version=KEY_VERSION,
         custody_dir=CUSTODY_DIR,
-        projection=admission.read,
+        projection=admission.read, first_account=admission.first_account,
         manager=manager, hub=hub, voice_guild_ids=voice_guild_ids,
         command_acts=command_acts,
     )
@@ -263,7 +273,7 @@ async def _stay_connected(bridge: DiscordBridge) -> None:
 def _bootstrap_obs(config_path: str) -> None:
     """Logging and tracing as `nora/__main__.py` starts them, from the same config.toml."""
     try:
-        cfg = config.load(Path(config_path), require_secrets=False)
+        cfg = config.load(Path(config_path), require_secrets=False, reads_settings=False)
     except Exception:  # noqa: BLE001 — logging must still come up on a bad config
         cfg = None
     from nora.obs.logging import setup_logging

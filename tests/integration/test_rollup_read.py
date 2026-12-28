@@ -15,6 +15,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
+from nora.domain.lineage import LiveRoom
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -184,6 +185,7 @@ async def _store_rollup_pair(engine, kind, *, starts=None):
                 place = {
                     **ROWS["presence_derived_places"](index), "subject_id": "a", "circle_id": "c1",
                     "label": label, "source_kind": "home", "build_lineage": lineage,
+                    "lineage": lineage,
                     "unit": "friends", "graph_id": place_id,
                     "first_seen_ts": start, "last_seen_ts": end,
                     **({"occurred_at": _ts(start), "valid_from": _ts(start),
@@ -204,7 +206,7 @@ async def _store_rollup_pair(engine, kind, *, starts=None):
             ))
             await conn.execute(table.insert().values({
                 **ROWS[table.name](index), **fields, "unit": "friends", "graph_id": graph_id,
-                "build_lineage": lineage,
+                "build_lineage": lineage, "lineage": lineage,
             }))
     return f"generated-{kind}-0"
 
@@ -257,11 +259,12 @@ async def test_live_system_as_of_omits_the_named_forgotten_aggregate(
         cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
     policy, people = _world(tmp_path)
     access = IdentityAccess.for_files(people, policy)
-    lineage = LineagePolicy.from_policy(policy, access=access)
+    circles = (Circle(circle_id="c1", person_ids=frozenset({"a", "b"})),)
+    lineage = LineagePolicy.from_policy(policy, access=access, circles=circles)
     graph = wire.graph_query_engine(engine, access, lineage)
     budget = GraphReadBudget(4, 4, 2, 4, 4, 10)
     time = GraphReadTime(cut, system_at=cut)
-    room = ReadingRoom("signal", "group-1")
+    room = ReadingRoom("signal", "group-1", LiveRoom(frozenset({"a"})))
     async with graph.open_audience(room, frozenset(), time, budget) as read:
         before = await read.open_rows((hidden, control))
         assert before.status == "ok"

@@ -348,9 +348,9 @@
   {
     "module": "nora.app.lessons_cli",
     "symbol": "retire_lesson",
-    "fingerprint": "cf76352b15e80371157f",
-    "replaces": "4e53d15e1bde40f435c7",
-    "replacement_reason": "A learned skill is a learned part: the claim part filter widens from lesson to lesson and skill; the tables read are unchanged.",
+    "fingerprint": "b36d2f0fa7a863989944",
+    "replaces": "cf76352b15e80371157f",
+    "replacement_reason": "The policy's units are asked for under another name; the statement and the tables read are unchanged.",
     "count": 1,
     "tables": "claim, R, F",
     "purpose": "Disambiguate target across policy-owned units before admission retirement",
@@ -2072,6 +2072,16 @@
     "guard": "unguarded",
     "reachable_from": [],
     "proof": "The independent retention sweep and its maintenance command prune by policy. Turn/wake/replay/evidence reads probe the distinct coverage metadata rather than running this pruning scan."
+  },
+  {
+    "module": "nora.infra.sql.managed_claims",
+    "symbol": "talked_privately",
+    "fingerprint": "4ab14ff9796040a734f1",
+    "count": 1,
+    "tables": "messages",
+    "purpose": "Whether one private chat, or its account's holder, has a private line on record; one yes or no is returned.",
+    "guard": "guarded",
+    "reachable_from": null
   },
   {
     "module": "nora.infra.sql.memory_graph",

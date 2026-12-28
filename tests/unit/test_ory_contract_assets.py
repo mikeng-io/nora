@@ -124,7 +124,7 @@ def test_opl_imports_the_official_type_library():
 
 
 def test_opl_declares_the_five_namespaces():
-    for name in ("Identity", "Workspace", "Unit", "Space", "Room"):
+    for name in ("Identity", "Instance", "Unit", "Space", "Room"):
         _opl_class_body(name)
 
 
@@ -136,7 +136,7 @@ def test_opl_scope_relations_are_declared_on_every_scope():
         "grant_manage_rooms", "deny_manage_rooms",
         "grant_delegate", "deny_delegate",
     )
-    for scope in ("Workspace", "Unit", "Space", "Room"):
+    for scope in ("Instance", "Unit", "Space", "Room"):
         body = _opl_class_body(scope)
         for rel in shared:
             assert re.search(rf"{rel}: Identity\[\]", body), f"{scope}.{rel}"
@@ -145,41 +145,43 @@ def test_opl_scope_relations_are_declared_on_every_scope():
     assert not re.search(r"(grant|deny)_direct: Identity\[\]", _opl_class_body("Space"))
     assert re.search(r"grant_direct: Identity\[\]", _opl_class_body("Unit"))
     assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Unit"))
-    assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Workspace"))
-    assert not re.search(r"grant_direct: Identity\[\]", _opl_class_body("Workspace"))
+    assert re.search(r"deny_direct: Identity\[\]", _opl_class_body("Instance"))
+    assert not re.search(r"grant_direct: Identity\[\]", _opl_class_body("Instance"))
     assert not re.search(r"(grant|deny)_direct: Identity\[\]", _opl_class_body("Room"))
 
 
 def test_opl_containment_edges_are_the_topology_direction():
-    """Room -> unit|space, Space -> unit, Unit -> workspace, and never the reverse:
+    """Room -> unit|space, Space -> unit, Unit -> instance, and never the reverse:
     the only cross-scope relations are the parents Nora validates."""
     assert "unit: Unit[]" in _opl_class_body("Room")
     assert "space: Space[]" in _opl_class_body("Room")
     assert "unit: Unit[]" in _opl_class_body("Space")
-    assert "workspace: Workspace[]" in _opl_class_body("Unit")
+    assert "instance: Instance[]" in _opl_class_body("Unit")
     assert "Room[]" not in _opl_class_body("Space")
-    assert "Workspace[]" not in _opl_class_body("Space")
-    assert "Unit[]" not in _opl_class_body("Workspace")
-    assert "Space[]" not in _opl_class_body("Workspace")
+    assert "Instance[]" not in _opl_class_body("Space")
+    assert "Unit[]" not in _opl_class_body("Instance")
+    assert "Space[]" not in _opl_class_body("Instance")
     assert "Room[]" not in _opl_class_body("Unit")
     assert "Space[]" not in _opl_class_body("Unit")
-    assert "Room[]" not in _opl_class_body("Workspace")
+    assert "Room[]" not in _opl_class_body("Instance")
 
 
 def test_opl_permit_inventory_matches_the_declared_model():
     """Every declared permit exists with the scope the design assigns it —
-    the six tree permits on every scope, plus `direct` on `Unit` only,
+    the six tree permits on every scope, `direct` on `Unit` only and the instance's own two,
     each with its matching `blocked_` evaluator."""
     permits = {"speak", "view", "manage_members", "manage_grants", "manage_rooms", "delegate"}
-    for scope in ("Room", "Space", "Workspace"):
+    for scope in ("Room", "Space"):
         assert _permits_of(scope) == permits | {f"blocked_{p}" for p in permits}
+    own = permits | {"manage_settings", "manage_credentials"}
+    assert _permits_of("Instance") == own | {f"blocked_{p}" for p in own}
     unit_permits = permits | {"direct"}
     assert _permits_of("Unit") == unit_permits | {f"blocked_{p}" for p in unit_permits}
     assert _permits_of("Identity") == set()
 
 
 def test_opl_deny_relations_are_per_permit_and_distinct_from_grants():
-    for scope in ("Workspace", "Unit", "Space", "Room"):
+    for scope in ("Instance", "Unit", "Space", "Room"):
         body = _opl_class_body(scope)
         for permit in (
                 "speak", "view", "manage_members", "manage_grants", "manage_rooms", "delegate"):
@@ -195,9 +197,9 @@ def test_opl_deny_relations_are_per_permit_and_distinct_from_grants():
 
 
 def test_opl_inheritance_flows_downward_through_containment():
-    """A workspace permit reaches contained units, spaces and transitively rooms;
+    """An instance permit reaches contained units, spaces and transitively rooms;
     deny inherits the same way. Nothing grants upward."""
-    assert "workspace.traverse((w) => w.permits.manage_members(ctx))" in \
+    assert "instance.traverse((i) => i.permits.manage_members(ctx))" in \
         _opl_class_body("Unit")
     assert "unit.traverse((u) => u.permits.manage_members(ctx))" in \
         _opl_class_body("Space")
@@ -211,16 +213,16 @@ def test_opl_inheritance_flows_downward_through_containment():
         _opl_class_body("Room")
     assert "space.traverse((s) => s.permits.blocked_speak(ctx))" in \
         _opl_class_body("Room")
-    assert "workspace.traverse((w) => w.permits.blocked_speak(ctx))" in \
+    assert "instance.traverse((i) => i.permits.blocked_speak(ctx))" in \
         _opl_class_body("Unit")
-    assert "workspace.traverse((w) => w.related.deny_direct.includes(ctx.subject))" in \
+    assert "instance.traverse((i) => i.related.deny_direct.includes(ctx.subject))" in \
         _opl_class_body("Unit")
-    assert "traverse" not in _opl_class_body("Workspace")
+    assert "traverse" not in _opl_class_body("Instance")
 
 
 def test_opl_has_no_legacy_role_relations():
     """The old role relations (`member`, `admin`, `restricted`) are gone from every namespace."""
-    for scope in ("Workspace", "Unit", "Space", "Room"):
+    for scope in ("Instance", "Unit", "Space", "Room"):
         body = _opl_class_body(scope)
         for retired in ("member.includes", "admin.includes", "restricted.includes"):
             assert retired not in body, f"{scope}: {retired}"
@@ -280,12 +282,12 @@ def test_domain_permit_vocabulary_matches_the_opl_model():
         _permits_of("Room")
         | _permits_of("Space")
         | _permits_of("Unit")
-        | _permits_of("Workspace")
+        | _permits_of("Instance")
     )
     declared = {p for p in declared if not p.startswith("blocked_")}
     assert declared == {a.value for a in Action}
     tree_declared = (
-        _permits_of("Room") | _permits_of("Space") | _permits_of("Workspace")
+        _permits_of("Room") | _permits_of("Space") | _permits_of("Instance")
     )
     tree_declared = {p for p in tree_declared if not p.startswith("blocked_")}
     assert tree_declared == {a.value for a in Action if a is not Action.DIRECT}

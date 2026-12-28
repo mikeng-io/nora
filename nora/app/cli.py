@@ -21,8 +21,10 @@ from nora.app.pending import HELD_BY_THE_SERVICE, correlate
 from nora.app.persons_cli import add_persons_subcommand
 from nora.app.place_backfill import backfill_places
 from nora.app.place_backfill import render as render_place_backfill
+from nora.app.price_cli import add_price_subcommand
 from nora.app.registry_cli import add_registry_subcommand
 from nora.app.service_credentials import add_auth_subcommand
+from nora.app.set_up_cli import add_set_up_subcommand
 from nora.clients import (
     EXIT_NOT_SIGNED_IN,
     add_sign_in_subcommands,
@@ -83,6 +85,7 @@ def add_subcommands(
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
     add_registry_subcommand(subparsers, parent, _config, _database_url)
+    add_set_up_subcommand(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(
@@ -91,9 +94,8 @@ def add_subcommands(
              "into an empty sandbox database (dry run without --into)",
     )
     snap.add_argument(
-        "--at", required=True,
-        help="the instant, ISO-8601 with an offset (2026-09-27T14:00:00+08:00) "
-             "or epoch milliseconds",
+        "--at", required=True, help="the instant, ISO-8601 with an offset "
+        "(2026-09-27T14:00:00+08:00) or epoch milliseconds",
     )
     snap.add_argument(
         "--source", default=None,
@@ -195,15 +197,14 @@ def add_subcommands(
              "(written to assess_report unless --no-record)",
     )
     run_nightly.add_argument(
-        "--no-record", action="store_true",
-        help="print the report without writing it",
-    )
+        "--no-record", action="store_true", help="print the report without writing it")
     run_nightly.set_defaults(func=cmd_assess_run_nightly)
 
     # `config` — the operator's safe config mutation surface (deploy convention §4.5). See
     # config_cli.py for the atomic-write and double-validation guarantees.
     config_cli.add_config_subcommands(subparsers, parent)
     _add_get_subcommand(subparsers, parent)
+    add_price_subcommand(subparsers, parent, _config, _database_url)
     # OAuth bootstrap writers; current chains remain in state/.
     xai_login = subparsers.add_parser(
         "xai-login", parents=[parent],
@@ -252,7 +253,7 @@ def _add_get_subcommand(
     )
     get_cmd.set_defaults(func=cmd_get)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
-    add_auth_subcommand(subparsers, parent)
+    add_auth_subcommand(subparsers, parent, lambda args: _database_url(_config(args)))
 
 
 def add_migrate_subcommand(
@@ -269,7 +270,7 @@ def add_migrate_subcommand(
 
 async def cmd_migrate(args: argparse.Namespace) -> int:
     """Run the migrations a start would run, under the same lock."""
-    url = _database_url(_config(args))
+    url = _database_url(_config(args, reads_settings=False))
     try:
         await asyncio.to_thread(run_migrations, url)
     except Exception as exc:  # a message, never a traceback
@@ -330,9 +331,9 @@ async def execute(args: argparse.Namespace) -> int:
         return 1
 
 
-def _config(args: argparse.Namespace) -> Config:
+def _config(args: argparse.Namespace, *, reads_settings: bool = True) -> Config:
     try:
-        return load(Path(args.config), require_secrets=False)
+        return load(Path(args.config), require_secrets=False, reads_settings=reads_settings)
     except ConfigError as exc:
         raise CliError(str(exc)) from exc
 
@@ -742,7 +743,8 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
             )
             print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
-                print(f"  not copied: {count} {table} rows whose parent was not held at T")
+                print(f"  not copied: {count} {table} rows whose parent was not held at T, "
+                      "or whose kind of place is gone")
     finally:
         await source.dispose()
     return 0

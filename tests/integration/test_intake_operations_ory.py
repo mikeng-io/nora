@@ -67,7 +67,6 @@ from tests.integration.test_person_caller_ory import (
 pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 20, 9, 0, tzinfo=UTC)
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, _UNIT)
 ROOM_A = ("signal", "room-a")
 SCOPE_A = Scope(ScopeKind.ROOM, room_scope_id(*ROOM_A))
@@ -119,8 +118,7 @@ async def test_intake_dispute_and_forget_with_real_keto(clean_pg_url: str) -> No
             bindings, statements = SqlBindingStore(engine), SqlStatementRecord(engine)
             sessions = FakeSessionAuthority()
             topology = FakeTopologySource(
-                rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id: WS.id},
-                workspaces={WS.id},
+                rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id},
             )
             await _register(bindings, sessions, "alice", TOKEN_A)
             await _register(bindings, sessions, "bob", TOKEN_B)
@@ -228,8 +226,7 @@ async def test_a_forget_needs_a_fresh_kratos_proof_and_a_dispute_does_not(
                 bindings, person_id=name, kratos_identity_id=kratos_id, account_val=name)
             token, _ = await _mint_session(http, public_url=public_url, username=name)
             topology = FakeTopologySource(
-                rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id: WS.id},
-                workspaces={WS.id},
+                rooms={SCOPE_A.id: (UNIT.id, False)}, units={UNIT.id},
             )
             authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
             view = Statement(Identity(name), Action.VIEW, ADDR_A, Effect.ALLOW, authored())

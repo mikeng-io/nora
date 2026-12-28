@@ -5,13 +5,13 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from nora.access import IdentityAccess
 from nora.domain.lineage import PORTAL
-from nora.domain.models import EditedMessage, NormalizedMessage, PersonRef, Touch
+from nora.domain.models import EditedMessage, EditTarget, NormalizedMessage, PersonRef, Touch
 from nora.domain.ports import (
     BlobStore,
     EngageDecision,
@@ -20,6 +20,7 @@ from nora.domain.ports import (
     RecordStore,
     Transcriber,
 )
+from nora.domain.usage import usage_of_unit
 from nora.ingest.comprehension import MediaComprehension
 from nora.ingest.stickers import StickerReader
 from nora.obs.tracing import TRACE_KIND, annotate, span
@@ -66,9 +67,15 @@ IngestOutcome = Literal[
     "delete_recorded",      # recorded beside the message it deletes
     "delete_orphaned",      # no message on record to attach it to; dropped
     "delete_refused",       # an author-only delete naming someone else's message
+    "link_step",            # a private step of a first account; code answered, nothing recorded
 ]
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
+
+
+def _usage_unit(message: NormalizedMessage) -> str | None:
+    """Whose what reading its files takes is; nobody's for a private room."""
+    return message.admitted_unit if message.conversation_type == "group" else None
 
 
 def _outcome(metrics: Any, message: NormalizedMessage, value: IngestOutcome) -> None:
@@ -126,8 +133,11 @@ class IngestPipeline:
         transcriber: Transcriber | None = None,
         comprehension: MediaComprehension | None = None,
         language: str = "",
+        link_step: Callable[[NormalizedMessage], Awaitable[bool]] | None = None,
     ) -> None:
-        """None for media sources or blob storage leaves custody disabled."""
+        """None for media sources or blob storage leaves custody disabled. `link_step` says
+        whether a private message was a step of a first account, which goes no further."""
+        self._link_step = link_step
         self._audit = audit
         self._access = access
         self._policy = policy
@@ -163,6 +173,13 @@ class IngestPipeline:
             return await self._run(message=message, tx_hook=tx_hook,
                                    durable=durable, waited=waited)
 
+    async def withdrawn(self, message: NormalizedMessage, row_id: int | None) -> bool:
+        """Whether a recorded message was deleted or forgotten since. A row not found is neither."""
+        found = await self._audit.find_edited(
+            conversation_id=message.conversation_id, sender_id=message.sender_id,
+            target=EditTarget(message_id=message.message_id, sent_ts=message.timestamp))
+        return found is not None and found.id == row_id and found.hidden
+
     async def read_held(self, *, message: NormalizedMessage, person: PersonRef) -> None:
         """Read the files of a portal line, which was recorded with them already in custody; the
         same transcription and comprehension as `run` gives an arriving message. Never raises."""
@@ -171,7 +188,8 @@ class IngestPipeline:
         try:
             with span("ingest.media", **{TRACE_KIND: "queue",
                                          "nora.platform": message.platform,
-                                         "nora.attachments": len(message.media)}):
+                                         "nora.attachments": len(message.media)}), usage_of_unit(
+                    _usage_unit(message)):
                 await media_stage.read_held(
                     message=message, blobs=self._blobs, media_store=self._media_store,
                     metrics=self._metrics, transcriber=self._transcriber,
@@ -198,6 +216,10 @@ class IngestPipeline:
         # never here.
         if message.touch is None and not waited:
             m.inc("nora_messages_total", platform=message.platform)
+
+        if self._link_step is not None and await self._link_step(message):
+            _outcome(m, message, "link_step")
+            return IngestResult(message=None, decision=None, outcome="link_step")
 
         # The ROOM gate, before anything is written: a conversation the
         # operator has not allowlisted is not recorded at all.
@@ -251,7 +273,7 @@ class IngestPipeline:
             return IngestResult(message=None, decision=None, outcome="sender_unavailable")
         # Take custody before audit so the inserted message already carries durable attachment
         # handles.
-        with span("ingest.media"):
+        with span("ingest.media"), usage_of_unit(_usage_unit(message)):
             message = await media_stage.run(
                 message=message, sources=self._media_sources, blobs=self._blobs,
                 media_store=self._media_store, metrics=m,
@@ -406,7 +428,7 @@ class IngestPipeline:
                 person=person, language=self._language,
             )
 
-        with span("ingest.media"):
+        with span("ingest.media"), usage_of_unit(_usage_unit(message)):
             message = await edit_media_stage.run(
                 message=message, original=original, custody=_custody,
             )

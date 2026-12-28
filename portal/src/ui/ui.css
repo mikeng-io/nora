@@ -37,7 +37,7 @@
 /* A browser pads a button by itself, which would push a switch's knob out of its track. */
 :where(button[data-slot]) { padding: 0; }
 /* What one presses is round, and the focus is one ring all over the web app. */
-[data-slot]:is([data-slot=button], [data-slot=dialog-close], [data-slot=badge], [data-slot=select-trigger], [data-slot^=toggle], [data-slot=tabs-list], [data-slot=tabs-trigger]) { border-radius: 99px; }
+[data-slot]:is([data-slot=button], [data-slot=dialog-close], [data-slot^=alert-dialog]:is(button), [data-slot=badge], [data-slot=select-trigger], [data-slot^=toggle], [data-slot=tabs-list], [data-slot=tabs-trigger]) { border-radius: 99px; }
 [data-slot]:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; box-shadow: none; }
 /* A field with something in it beside it is one field, and the ring goes round all of it. */
 [data-slot=input-group-control]:is([data-slot]):focus-visible { outline: 0; }
@@ -51,6 +51,12 @@
 :is([data-slot=toggle-group-item][aria-pressed=true], [data-slot=tabs-trigger][aria-selected=true]:is([data-slot])) { background: light-dark(var(--p1), var(--p7)); box-shadow: 0 1px 4px rgb(0 0 0 / .18); }
 @media (hover: hover) { :is([data-slot=toggle-group-item]:not([aria-pressed=true]), [data-slot=tabs-trigger][aria-selected=false]):hover { background: var(--p6); } }
 @media not (hover: hover) { :is([data-slot=toggle-group-item]:not([aria-pressed=true]), [data-slot=tabs-trigger][aria-selected=false]):hover { background: none; } }
+/* What is asked once more has its own words as large as any, and no ground of its own under its buttons. */
+[data-slot=alert-dialog-content]:is([data-slot]) { max-width: min(520px, 100vw - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 24px; gap: 20px; }
+[data-slot=alert-dialog-header]:is([data-slot]) { place-items: start; gap: 14px; text-align: left; } [data-slot=alert-dialog-title]:is([data-slot]) { font: 650 20px/1.25 var(--display); }
+[data-slot=alert-dialog-description]:is([data-slot]) { font-size: 15px; color: var(--ink); text-wrap: pretty; } [data-slot=alert-dialog-footer]:is([data-slot]) { margin: 0; padding: 0; border: 0; background: none; }
+/* A line under a row is drawn only where the rows share their borders. */
+[data-slot=table] { border-collapse: collapse; } [data-slot=table-row] { border-bottom: 1px solid var(--p6); }
 /* An open list is as wide as what is in it, and no name in it is cut. */
 [data-slot=select-content] { width: auto; min-width: var(--anchor-width); max-width: var(--available-width); padding: 4px; }
 [data-slot=select-item] > div:first-child { flex-shrink: 1; min-width: 0; white-space: normal; }
@@ -58,7 +64,7 @@
 [data-slot=select-item]:focus-visible { outline-offset: -2px; }
 /* What a finger presses is 44 px there, and a field that is written in has letters that a phone does not zoom in on. */
 @media (pointer: coarse) {
-  [data-slot]:is([data-slot=button], [data-slot=dialog-close], [data-slot=select-trigger], [data-slot=select-item], [data-slot=toggle-group-item], [data-slot=tabs-trigger], [data-slot=input], [data-slot=input-group]) { min-height: 44px; }
+  [data-slot]:is([data-slot=button], [data-slot=dialog-close], [data-slot^=alert-dialog]:is(button), [data-slot=select-trigger], [data-slot=select-item], [data-slot=toggle-group-item], [data-slot=tabs-trigger], [data-slot=input], [data-slot=input-group]) { min-height: 44px; }
   :is([data-slot=toggle-group-item], [data-slot=dialog-close]) { min-width: 44px; }
   [data-slot=switch]::after { inset-block: -12px; }
   [data-slot]:is([data-slot=input], [data-slot=input-group-control]) { font-size: 16px; }

@@ -91,13 +91,21 @@ account. Its first is **claimed**, not linked, because there is no second holder
   management action can wait for its first.
 - **The account must be nobody's yet.** One that was registered [by itself](registration.md) and never signed in, linked or
   was allowed more than its member list gave counts as nobody's, and what it said stays its own. One that is suspended,
-  denied something or said no to something does not. Any other is refused, and is a link with
+  denied something or said no to something does not, nor one Nora has exchanged private words with: whoever held the
+  account would read them. Any other is refused, and is a link with
   both approvals.
 - **A code given while somebody waits claims and does nothing else**, and a link code never claims.
 - **All of it is checked again when it is confirmed**, and a few wrong codes end the wait.
 - **She answers strangers only while somebody waits**, for some minutes. The code is as short-lived and used once as
   any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
-- It is recorded as the person's act. The other holders of a management action are told.
+- **Where a chat shows one of an account's two addresses**, a number or the platform's own id, and Nora knows an account
+  there by the other kind alone, nobody can say whether they are the same. The claim is refused: one account is never two
+  identities. They claim from a chat that shows both, which one on Instagram never does, or on another platform. Or the
+  operator at the host, who needs a source checkout for it, [names as administrator](access.md#two-records-one-meaning)
+  the identity that has the account already.
+- It is recorded as the person's act. The other holders of a management action are told in private, on Signal,
+  WhatsApp or Telegram, or where they claimed their own first account. Whoever has only Discord, Instagram or a
+  passkey is told nowhere, and the log says that somebody was not.
 
 ## In the portal
 
@@ -180,3 +188,7 @@ detaches the binding and revokes the sessions and access that binding carried, t
 by a passkey added through it included, also while the sign-in service is away. The
 alias and historical authors remain, no earlier permission state is restored, and
 no data is split. Splitting history is a separate, explicitly scoped operation.
+
+While an unlinked account is still in a room, also one whose claim was undone, that room's
+[member list](registration.md#roster-synchronisation) stops: it stays as last taken until the
+account is linked again or leaves.

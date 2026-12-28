@@ -57,15 +57,18 @@ _CLOCKLESS = {
     "graph_media_revocation_candidates",  # Derived candidate deny keys.
     "graph_replay_receipt_input",  # Membership of a timestamped receipt.
     "resource_channel_observation",  # Existence and updates from row history.
+    "setting",  # The same.
     # The registry's tables: likewise.
     "resource", "unit", "space", "room", "platform_address", "tool_permit",
     "resource_tree",  # A view of three of them.
+    "first_account_door",  # A view of the operation journal, for the bridges alone.
     "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
     "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
-    "connection", "credential",  # Likewise: a sandbox connects nothing.
+    "connection", "credential", "host_connection",  # Likewise: a sandbox connects nothing.
 }
 # Numeric durations and counters whose names resemble epoch milliseconds.
 _NOT_CLOCKS = {
+    ("model_call", "duration_ms"),
     ("presence_occupancy", "dwell_ms"),
     ("presence_place_rhythm", "duration_median_ms"),
     ("presence_place_rhythm", "duration_mad_ms"),

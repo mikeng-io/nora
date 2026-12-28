@@ -51,12 +51,12 @@ from nora.domain.managed_ports import (
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
 from nora.domain.registry_rows import RegistryRecord
-from nora.domain.resource_registry import PolicyRegistry
+from nora.domain.resource_registry import INSTANCE_SCOPE, PolicyRegistry
 from nora.people.app.recorded_tree import RecordedTree
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons
-from nora.policy import DEFAULT_WORKSPACE, Policy
+from nora.policy import Policy
 
 _OPERATOR_MAINTAINED = "operator-maintained: edit identity.toml/policy.toml"
 
@@ -114,6 +114,25 @@ class FileBindingStore(BindingStore):
     async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
         # A file's account has no id or revision to answer with, as in `record_for`.
         return ()
+
+    async def accounts_naming(
+        self, identifiers: Collection[Identifier],
+    ) -> tuple[ManagedAccount, ...]:
+        return ()
+
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        return False
+
+    async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
+        return ()
+
+    async def claims(self) -> tuple[OperationRecord, ...]:
+        return ()
+
+    async def claim_account(
+        self, *, person_id: str, account: ManagedAccount, record: OperationRecord,
+    ) -> Outcome:
+        return denied(_OPERATOR_MAINTAINED)
 
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
@@ -349,34 +368,18 @@ class FileTopologySource(TopologySource):
             unit = self._policy.registry.space_unit(platform, guild_id)
             return Scope(ScopeKind.UNIT, unit) if unit and unit.strip() else None
         if scope.kind is ScopeKind.UNIT:
-            workspace = self._policy.workspace_of(scope.id)
-            return (
-                Scope(ScopeKind.WORKSPACE, workspace)
-                if workspace is not None
-                else None
-            )
+            return INSTANCE_SCOPE if self._policy.registry.address_of(scope) is not None else None
         return None
 
     async def scopes(self) -> tuple[Scope, ...]:
-        """Every scope policy.toml admits — workspaces, units, spaces, and rooms. Raises while a
+        """Every scope policy.toml admits — the instance, units, spaces, and rooms. Raises while a
         declared space cannot be listed: its rooms would be missing, not absent."""
         rooms = self._policy.rooms()
         registry = self._policy.registry
         if isinstance(registry, PolicyRegistry) and not registry.discovery_complete:
             raise RuntimeError("room discovery is incomplete")
-        out: set[Scope] = (
-            set()
-            if self._policy.units_declared
-            else {Scope(ScopeKind.WORKSPACE, DEFAULT_WORKSPACE)}
-        )
-        out |= {
-            Scope(ScopeKind.WORKSPACE, workspace)
-            for workspace in self._policy.unit_workspaces().values()
-        }
-        out |= {
-            Scope(ScopeKind.UNIT, unit)
-            for unit in self._policy.unit_workspaces()
-        }
+        out: set[Scope] = {INSTANCE_SCOPE}
+        out |= {Scope(ScopeKind.UNIT, unit) for unit in self._policy.units()}
         out |= {
             Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
             for platform, guild_id, _ in self._policy.registry.spaces()

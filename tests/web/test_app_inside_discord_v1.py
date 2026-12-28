@@ -161,7 +161,7 @@ def _logged(caplog: pytest.LogCaptureFixture) -> list[str]:
 async def _world(app: App = APP) -> AsyncIterator[World]:
     hydra = ScriptedHydra(app)
     bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
-    topology = FakeTopologySource(units={UNIT.id: "home"}, workspaces={"home"})
+    topology = FakeTopologySource(units={UNIT.id})
     async with TestClient(TestServer(hydra.serve())) as issuer:
         hydra.url = str(issuer.make_url("")).rstrip("/")
         await bindings.register(

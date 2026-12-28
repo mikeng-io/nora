@@ -34,7 +34,6 @@ from tests.unit.test_portal_room import (
     BEN,
     GROUP,
     PRIMARY,
-    WORKSPACE,
     assert_managed_portal_access,
 )
 
@@ -64,7 +63,7 @@ async def test_only_the_holder_allowed_direct_reaches_their_portal_room_in_keto(
             await _register(bindings, person)
         topology = FakeTopologySource(
             rooms={room_scope_id("signal", GROUP): (PRIMARY, False)},
-            units={PRIMARY: WORKSPACE}, workspaces={WORKSPACE}, primary_unit=PRIMARY,
+            units={PRIMARY}, primary_unit=PRIMARY,
         )
         async with aiohttp.ClientSession() as http:
             read_url, write_url = keto_module

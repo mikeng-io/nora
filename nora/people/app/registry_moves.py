@@ -18,7 +18,7 @@ from nora.domain.access_contract import (
     Subject,
 )
 from nora.domain.registry_rows import RegistryRows, RoomRow, SpaceRow, State, UnitRow, Waiting
-from nora.domain.resource_registry import room_address, unit_address
+from nora.domain.resource_registry import INSTANCE, room_address, unit_address
 from nora.people.app.registry_change import name_refusal
 from nora.people.app.registry_stage import (
     KINDS,
@@ -28,7 +28,6 @@ from nora.people.app.registry_stage import (
     RegistryAsked,
     Stage,
     free_label,
-    instance_of,
     is_unit,
     main_id,
     placed,
@@ -43,7 +42,7 @@ def move(
 ) -> Edited:
     """Into another unit. What was said there stays with the unit that had it."""
     unit = stage.known.get(asked.unit or "")
-    if isinstance(row, UnitRow) or not stage.may(instance_of(stage.rows)):
+    if isinstance(row, UnitRow) or not stage.may(INSTANCE):
         raise ChangeRefusedError("not_allowed")
     if isinstance(row, RoomRow) and row.space_key is not None:
         raise ChangeRefusedError("with_its_server")
@@ -79,7 +78,7 @@ def _changed_rights(
     stage: Stage, places: list[ResourceAddress], old: ResourceAddress, new: ResourceAddress,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """What somebody may do there by the new unit, and what no longer, if nothing refuses it."""
-    top = instance_of(stage.rows)
+    top = INSTANCE
     held = [one for one in stage.statements if one.resource in (*places, old, new, top)]
 
     def on(*where: ResourceAddress) -> list[Statement]:
@@ -133,7 +132,7 @@ def remove(
     """Nothing more is recorded or answered there. What stands on it stays and applies to nothing,
     but for what anyone may do."""
     if isinstance(row, UnitRow):
-        if not stage.may(instance_of(stage.rows)):
+        if not stage.may(INSTANCE):
             raise ChangeRefusedError("not_allowed")
         if row.is_primary:
             raise ChangeRefusedError("primary")
@@ -168,7 +167,7 @@ def restore(
     Denials and administrators stay."""
     if row.state != "removed":
         raise ChangeRefusedError("not_removed")
-    if not isinstance(row, RoomRow) and not stage.may(instance_of(stage.rows)):
+    if not isinstance(row, RoomRow) and not stage.may(INSTANCE):
         raise ChangeRefusedError("not_allowed")
     if isinstance(row, UnitRow):
         return Edited(placed(stage.rows, row, replace(row, state="active")), place)

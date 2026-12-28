@@ -3,6 +3,7 @@ import type { Schemas } from "../client";
 import type { Action, Change, Holder, Place, RoomSettings, Statement } from "../managed";
 import { demo } from "../demo";
 import { ago, nothing, ok, page, people, rooms } from "./common";
+import { registered } from "./registry";
 import { announce, sampleState } from "./state";
 
 const { you, theo, mei, ravi } = people;
@@ -10,19 +11,25 @@ type Person = Schemas["PersonRef"];
 const someone = (name: string): Person => ({ id: `person-${name.toLowerCase()}`, name });
 const [ada, bo, jonas, lin, tobias] = ["Ada", "Bo", "Jonas", "Lin", "Tobias"].map(someone) as [Person, Person, Person, Person, Person];
 
-const UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
+const INSTANCE = "instance", BOOKS = "place-books", UNIT = "place-friends", CRAG = "place-crag", KYOTO = "room-kyoto";
 const place = (p: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place =>
-  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, revision: null, label: null, server: null, own: null, waiting: null, removed: null, tool_servers: null, ...p });
+  ({ parent: UNIT, actions: ["delegate", "manage_grants", "manage_members", "manage_rooms"], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, ...p });
 const does = (tools: string[], more: Partial<RoomSettings> = {}): RoomSettings => ({ ambient: true, tools, purpose: null, location_disclosure: false, home_room: false, proactive: false, voice: false, ...more });
 const channel = (name: string, more: Partial<Place> = {}): Place =>
   place({ id: `room-crag-${name}`, kind: "room", name: `#${name}`, parent: CRAG, platform: "discord", origin: "discovered", settings: does(["Weather", "Places"], { ambient: name === "general", voice: name === "general" }), ...more });
 const places: Place[] = [
-  place({ id: UNIT, kind: "unit", name: "Friends", parent: null, primary: true }),
+  place({ id: INSTANCE, kind: "instance", name: "Nora", parent: null, actions: ["delegate", "manage_grants", "manage_members", "manage_settings", "manage_credentials", "manage_rooms"], tool_servers: ["Documents", "Music", "Places", "Transport", "Weather"].map((name) => ({ id: name, name })) }),
+  place({ id: UNIT, kind: "unit", name: "Friends", parent: INSTANCE, primary: true }),
   place({ id: rooms.hikers.id, kind: "room", name: rooms.hikers.name, platform: "signal", settings: does(["Weather", "Places", "Transport", "Music"], { purpose: "Walks, weather and who brings what.", location_disclosure: true, home_room: true, proactive: true }) }),
   place({ id: rooms.flat.id, kind: "room", name: rooms.flat.name, platform: "whatsapp", settings: does(["Places", "Transport"], { location_disclosure: true }) }),
   place({ id: CRAG, kind: "space", name: "Crag club", platform: "discord", listing: "complete" }),
   channel("general"), channel("topos"), channel("lifts"), channel("summer-trip", { retired: true }),
   place({ id: KYOTO, kind: "room", name: "Kyoto in March", platform: "telegram", settings: does(["Places"], { ambient: false }) }),
+  // One that somebody added by its id and that nobody said anything in yet, and one that was taken away.
+  place({ id: "room-sunday", kind: "room", name: "Sunday table", platform: "telegram", actions: ["manage_rooms"], waiting: { since: ago(20), by: theo, member_list: false } }),
+  place({ id: "room-old-flat", kind: "room", name: "Old flat", platform: "whatsapp", actions: ["manage_rooms"], retired: true, removed: true }),
+  place({ id: BOOKS, kind: "unit", name: "Book circle", parent: INSTANCE, primary: false }),
+  place({ id: "room-books", kind: "room", name: "Next chapter", parent: BOOKS, platform: "telegram", settings: does(["Documents"], { home_room: true, proactive: true }) }),
 ];
 
 const TALK: Action[] = ["view", "speak"], AUTHORED: Statement["sources"][number] = { kind: "authored", resource: null };
@@ -31,6 +38,7 @@ const state = (subject: Person | "anyone", actions: Action[], at: string, days: 
 const list = (resource: string): Partial<Statement> => ({ sources: [{ kind: "member_list", resource }] }), deny: Partial<Statement> = { effect: "deny" };
 
 let statements: Statement[] = [
+  ...state(you, ["manage_members", "manage_grants", "manage_settings", "manage_credentials", "manage_rooms", "delegate"], INSTANCE, 96), ...state(theo, ["manage_settings"], INSTANCE, 20),
   ...state(you, [...TALK, "direct", "manage_members", "manage_grants", "delegate"], UNIT, 96),
   ...state(theo, [...TALK, "direct", "manage_members"], UNIT, 90),
   ...state(mei, TALK, rooms.hikers.id, 61, list(rooms.hikers.id)), ...state(mei, ["direct"], UNIT, 61), ...state(mei, TALK, CRAG, 40), ...state(mei, TALK, KYOTO, 11),
@@ -41,6 +49,7 @@ let statements: Statement[] = [
   ...state(tobias, TALK, CRAG, 33), ...state(tobias, TALK, "room-crag-general", 6, deny),
   ...state(bo, TALK, rooms.flat.id, 30, list(rooms.flat.id)), ...state(bo, [...TALK, "direct"], UNIT, 2, deny),
   ...state("anyone", ["speak"], "room-crag-general", 33),
+  ...state(you, [...TALK, "manage_members", "manage_grants", "delegate"], BOOKS, 40), ...state(mei, TALK, BOOKS, 38), ...state(lin, TALK, "room-books", 12),
 ];
 
 /** What was given and taken back so far, oldest first. Of what was there from the beginning nobody wrote down who did it. */
@@ -89,15 +98,24 @@ function allowed(among: Statement[], who: string, action: Action, at: string): b
 
 /** What stands and who is there, whoever asks. */
 export const standing = {
-  people: (_within: string) => known,
-  places: () => places,
+  /** Everything there is, for whatever changes it (./registry.ts). */
+  all: places,
+  /** Every statement that stands on some places. */
+  among: (...at: string[]) => statements.filter((s) => at.includes(s.resource)),
+  /** Ends what anyone, or with `listed` what a member list, lets people do on some places. */
+  ends: (at: string[], listed: boolean) => { const gone = statements.filter((s) => at.includes(s.resource) && s.effect === "allow" && (s.subject === "anyone" || (listed && s.sources.every((from) => from.kind === "member_list")))); statements = statements.filter((s) => !gone.includes(s)); return gone; },
+  /** Leaves the instance alone, with what its first person holds there. */
+  empty: () => { places.splice(0, places.length, ...places.filter((p) => p.id === INSTANCE)); statements = statements.filter((s) => s.resource === INSTANCE && idOf(s.subject) === you.id); changed = []; },
+  people: (within: string) => (within === BOOKS ? known.filter((p) => [you, mei, lin].some((m) => m.id === p.id)) : known),
+  /** Somebody who looks after one group alone finds nothing of what is around it. */
+  places: () => (demo.oneGroup.get() ? places.filter((p) => p.id !== INSTANCE && p.id !== BOOKS && p.parent !== BOOKS).map((p) => (p.id === UNIT ? { ...p, parent: null, primary: null } : p)) : places),
   on: (resource: string) => statements.filter((s) => s.resource === resource),
 };
 /** Whether the one who asks may read what stands of an action on a place, and what changed of it, as docs/design/identity/access.md has it. */
 function tells(place: Place | undefined, action: Action) {
   const holds = (...any: Place["actions"]) => !!place?.actions.some((a) => any.includes(a));
   if (action === "speak" || action === "view") return holds("manage_grants", "delegate");
-  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "workspace") : holds("delegate");
+  return action === "direct" ? holds("manage_grants") && !!(place?.primary || place?.kind === "instance") : holds("delegate");
 }
 function shown(at: string): Statement[] {
   const place = standing.places().find((p) => p.id === at), all = standing.on(at).filter(({ action }) => tells(place, action));
@@ -122,21 +140,22 @@ const byName = <T>(all: T[], who: (item: T) => Ref, named: string) => all.filter
 
 /** How the sample's Nora is set up. WhatsApp was signed out, so that this is to be seen too. */
 export function setupList() {
-  if (!standing.places().some((p) => p.primary && p.actions.length)) return nothing();
+  if (!standing.places().some((p) => (p.primary || p.kind === "instance") && p.actions.length)) return nothing();
   const way = (id: Schemas["ConnectionItem"]["id"], state: Schemas["ConnectionItem"]["state"], since: number | null, last: number | null): Schemas["ConnectionItem"] => ({ id, state, since: since === null ? null : ago(since), last_message_at: last === null ? null : ago(last) });
   const on = ["documents", "cards", "web", "helpers", "files", "map", "routes", "music", "notices"] as const, off = ["computer", "faces", "playing", "social"] as const;
-  const item: Schemas["SetupItem"] = {
-    id: "setup", version: "8.1.0", started_at: ago(31),
-    connections: [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "off", null, null), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
-    models: [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
-    parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: ["hiking-weather"],
-    features: [{ id: "gallery", on: sampleState.gallery.on, changed_by: { id: people[sampleState.gallery.by].id, name: people[sampleState.gallery.by].name }, changed_at: sampleState.gallery.since ?? ago(24 * 2) }],
+  const anew = sampleState.anew, item: Schemas["SetupItem"] = {
+    id: "setup", version: "8.1.0", started_at: sampleState.started ? new Date(sampleState.started).toISOString() : ago(31),
+    connections: anew ? [] : [way("signal", "connected", 24 * 6, 0.2), sampleState.linkedAgain ? way("whatsapp", "connected", 0, 5.4) : way("whatsapp", "needs_you", 5, 5.4), way("discord", "connected", 31, 1.5), way("instagram", "connected", 24 * 2.4, 9), way("telegram", "connected", 24 * 12, 24 * 2), way("life360", "connected", 24 * 3, null)],
+    models: anew ? [] : [{ job: "talking", name: "talker-large" }, { job: "remembering", name: "thinker-small" }, { job: "looking", name: "looker-1" }, { job: "listening", name: "hearer-2" }, { job: "speaking", name: "speaker-hd" }],
+    parts: [...on.map((id) => ({ id, on: true })), ...off.map((id) => ({ id, on: false }))], plugins: anew ? [] : ["hiking-weather"],
+    features: [anew ? { id: "gallery", on: false, changed_by: null, changed_at: null } : { id: "gallery", on: sampleState.gallery.on, changed_by: { id: people[sampleState.gallery.by].id, name: people[sampleState.gallery.by].name }, changed_at: sampleState.gallery.since ?? ago(24 * 2) }],
   };
   return ok(page([item], "id"));
 }
 
 export function resourceList() {
-  const all = demo.manages.get() ? standing.places() : [];
+  // While the host's file holds the rooms nothing of what changes them is told, and nobody has the action for it.
+  const all = !demo.manages.get() ? [] : demo.first.get() ? standing.places().filter((p) => !p.waiting && !p.removed).map(({ tool_servers: _, ...p }) => ({ ...p, actions: p.actions.filter((a) => a !== "manage_rooms") })) : registered(standing.places());
   return all.length ? ok(page(all, "id")) : nothing();
 }
 /** What stands on a place, which may be nothing; of one that is not theirs to read, nothing is found. */
@@ -167,7 +186,7 @@ export function changeList(within: string, { person, ...asked }: Asked & { perso
   return found?.payload ? { ...found, payload: { ...found.payload, items: (found.payload.items as typeof all).map(({ c }) => c) } } : found;
 }
 
-const KEEPS: Action[] = ["manage_members", "manage_grants", "delegate"];
+const KEEPS: Action[] = ["manage_members", "manage_grants", "manage_settings", "manage_credentials", "manage_rooms", "delegate"];
 type StatementOp = Schemas["management_operations.grant"] | Schemas["management_operations.retract"];
 type Said = Pick<Schemas["ManagementOperationItem"], "outcome"> & Partial<Pick<Schemas["ManagementOperationItem"], "reason" | "still" | "revision" | "proofs">>;
 /** What became of each change, by its id: the same id again is the same change. */

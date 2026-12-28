@@ -79,8 +79,7 @@ def services(*, known=True, bindings=None):
         FakeGrantStore(),
         FakeTopologySource(
             rooms={ROOM.id: ("generated-unit", False)} if known else {},
-            units={"generated-unit": "generated-workspace"},
-            workspaces={"generated-workspace"},
+            units={"generated-unit"},
         ), FakeIdentityRegistry(), FakeLinkRequests(),
     )
 

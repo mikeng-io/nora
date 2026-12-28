@@ -27,7 +27,7 @@ test("who is signed in is asked before the app is there, and its own first quest
 });
 
 test("where nobody has to be signed in, or a platform's answer is still in the address, nothing is asked", async () => {
-  for (const at of ["/sign-in", "/sign-in/issuer/login?login_challenge=c", "/privacy", "/terms", "/approve", "/self-service/methods/oidc/callback?code=c&state=s"]) expect([at, head(at, "ines")]).toEqual([at, []]);
+  for (const at of ["/sign-in", "/sign-in/issuer/login?login_challenge=c", "/privacy", "/terms", "/approve", "/set-up", "/self-service/methods/oidc/callback?code=c&state=s"]) expect([at, head(at, "ines")]).toEqual([at, []]);
   expect(await app()).toBeNull();
 });
 

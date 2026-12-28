@@ -19,6 +19,7 @@ from nora.domain.identity import PlatformIdentity
 from nora.domain.latch import DegradeLatch
 from nora.domain.media import MediaBytes
 from nora.domain.models import ConversationTarget, NormalizedMessage
+from nora.domain.platform_state import ACCOUNT_LOST, ACCOUNT_UNREAD, NOT_SET_UP
 from nora.domain.ports import (
     AdapterHealth,
     LinkPreview,
@@ -33,9 +34,11 @@ from nora.domain.ports import (
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.utf16 import utf16_len
 from nora.platform.bridge.calls import (
+    BridgeAccountGoneError,
     BridgeAwayError,
     BridgeCalls,
     BridgeEndpoint,
+    BridgeNotSetUpError,
     BridgeUnavailableError,
     moment_ms,
 )
@@ -51,8 +54,8 @@ from nora.platform.bridge.contract import (
 from nora.platform.bridge.wire import attachment_key_ok
 
 __all__ = [
-    "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource", "BridgeRoster",
-    "BridgeUnavailableError", "bridge_not_ready",
+    "BridgeAccountGoneError", "BridgeAdapter", "BridgeEndpoint", "BridgeMediaSource",
+    "BridgeNotSetUpError", "BridgeRoster", "BridgeUnavailableError", "bridge_not_ready",
 ]
 
 log = logging.getLogger("nora.platform.bridge.client")
@@ -126,8 +129,10 @@ class BridgeAdapter(DegradeLatch):
     def __init__(self, platform: str, endpoint: BridgeEndpoint,
                  owner: ActionOwner | None = None,
                  dm_recipients: Set[str] = frozenset(),
-                 dm_gate: Callable[[str], Awaitable[bool]] | None = None) -> None:
+                 dm_gate: Callable[[str], Awaitable[bool]] | None = None,
+                 was_up: Callable[[], Awaitable[bool]] | None = None) -> None:
         self.platform = platform
+        self._was_up = was_up  # what Nora's own record says of this platform
         self._endpoint = endpoint
         self._owner = owner
         self._dm_recipients = dm_recipients
@@ -137,6 +142,14 @@ class BridgeAdapter(DegradeLatch):
         self._ordinal = 0
         self._unowned = uuid4().hex  # in the ids of acts that are nobody's work
         self._known: PlatformIdentity | None = None
+        self._answers: str | None = None
+
+    def answering(self, conversation_id: str) -> BridgeAdapter:
+        """A facade that may write to the one private chat it answers, whoever that is: to give
+        a code of a first account there, or say what became of it."""
+        bound = self.bind_owner(self._owner)
+        bound._answers = conversation_id
+        return bound
 
     def bind_owner(self, owner: ActionOwner | None) -> BridgeAdapter:
         """A facade with a durable action owner — how a fenced work identity
@@ -146,6 +159,7 @@ class BridgeAdapter(DegradeLatch):
                               dm_gate=self._dm_gate)
         bound._transport_owner = self._transport_owner or self
         bound._calls = bound._transport_owner._calls
+        bound._answers = self._answers
         # One latch for the root and every facade: a work-bound or OTP send
         # can never pass a degraded root (platform-liveness.md).
         bound.share_latch(bound._transport_owner)
@@ -229,12 +243,37 @@ class BridgeAdapter(DegradeLatch):
 
     # ---- PlatformAdapter -------------------------------------------------
 
+    def set_aside(self) -> None:
+        """Somebody paused or disconnected it in Nora: closed, and nothing about it is amiss."""
+        self._known = None
+        self.await_setup()
+
+    async def _missing(self) -> str:
+        """What `not_set_up` means here; unreadable is a fault, not to hide a lost account."""
+        root = self._transport_owner or self
+        if root._known is not None:
+            return ACCOUNT_LOST
+        if root._was_up is None:
+            return NOT_SET_UP
+        try:
+            return ACCOUNT_LOST if await root._was_up() else NOT_SET_UP
+        except Exception as exc:  # noqa: BLE001 — unknown is a fault here
+            log.warning("%s: whether it was ever up cannot be read (%s)",
+                        self.platform, type(exc).__name__)
+            return ACCOUNT_UNREAD
+
     async def resolve_identity(self) -> PlatformIdentity:
         root = self._transport_owner or self
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError as exc:
-            if exc.status == 503 and await self._refused_there():
+            sign_in = None if isinstance(exc, NeverSentError) else await self._sign_in_reason()
+            if sign_in == NOT_SET_UP:
+                if (gone := await self._missing()) != NOT_SET_UP:
+                    raise BridgeAccountGoneError(
+                        "the bridge has no account any more", reason=gone) from exc
+                raise BridgeNotSetUpError("the bridge is not set up") from exc
+            if exc.status == 503 and sign_in == "token_refused":
                 # A setting to be put right: no waiting cures it.
                 raise BridgeUnavailableError(
                     "the platform refused the bridge's token", status=403) from exc
@@ -251,12 +290,13 @@ class BridgeAdapter(DegradeLatch):
                               for form in account.get("accounts") or ()))
         return root._known
 
-    async def _refused_there(self) -> bool:
+    async def _sign_in_reason(self) -> object:
+        """Why the bridge says it is not signed in, None when it does not say."""
         try:
             sign_in = (await self._calls.health()).get(SIGN_IN, {})
         except BridgeUnavailableError:
-            return False
-        return bool(sign_in.get("reason") == "token_refused")
+            return None
+        return sign_in.get("reason")
 
     async def own_name(self) -> str | None:
         """What Nora's account is called there, None when the bridge does not say."""
@@ -296,7 +336,7 @@ class BridgeAdapter(DegradeLatch):
 
     async def _recipient_allowed(self, target: ConversationTarget) -> bool:
         """Refuse an unadmitted 1:1 here, because the bridge has no policy file."""
-        if target.conversation_type != "dm":
+        if target.conversation_type != "dm" or target.conversation_id == self._answers:
             return True
         if self._dm_gate is None:
             return not self._dm_recipients or target.conversation_id in self._dm_recipients
@@ -400,6 +440,12 @@ class BridgeAdapter(DegradeLatch):
             parts = await self._calls.health()
         except BridgeUnavailableError as exc:
             return AdapterHealth(platform=self.platform, connected=False, detail=str(exc))
+
+        if (parts.get(SIGN_IN, {}).get("reason") == NOT_SET_UP
+                and (gone := await self._missing()) != NOT_SET_UP):
+            # Lost while she runs: told like an account that was signed out.
+            return AdapterHealth(platform=self.platform, connected=False, degraded=True,
+                                 signed_out=True, detail=gone)
 
         def _is(name: str, *states: str) -> bool:
             return parts.get(name, {}).get("state") in states

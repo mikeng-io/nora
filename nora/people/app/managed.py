@@ -48,6 +48,7 @@ from nora.domain.management import (
     Unlink,
 )
 from nora.domain.presence_circles import CircleObservations, CircleRecord
+from nora.domain.resource_registry import INSTANCE
 from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_authority import AuthorityService
@@ -114,7 +115,7 @@ class ManagedServices:
         self.freshness = freshness or ObservationFreshness()
         self.proofs = proofs
         unlinked = None if proofs is None else UnlinkedProofs(bindings, statements, proofs)
-        self.registration = RegistrationService(bindings, registry, unlinked)
+        self.registration = RegistrationService(bindings, registry, unlinked, topology)
         self.authority = AuthorityService(
             bindings, statements, grants, topology, self.freshness
         )
@@ -137,8 +138,7 @@ class ManagedServices:
         """Whether the grant store can answer: one real question, whatever the verdict."""
         registry = await self.topology.registry()
         question = Question(
-            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, min(
-                registry.workspaces(), key=lambda workspace: workspace.key))
+            Identity("boot-probe"), False, Action.MANAGE_MEMBERS, INSTANCE)
         answer, = await self.grants.ask((question,), registry)
         return answer.verdict is not Verdict.UNAVAILABLE
 
@@ -175,11 +175,12 @@ class RegistrationService:
 
     def __init__(
         self, bindings: BindingStore, registry: IdentityRegistry,
-        proofs: UnlinkedProofs | None = None,
+        proofs: UnlinkedProofs | None = None, topology: TopologySource | None = None,
     ) -> None:
         self._bindings = bindings
         self._registry = registry
         self._proofs = proofs
+        self._topology = topology
 
     async def apply(self, op: Operation) -> Outcome:
         try:
@@ -216,6 +217,10 @@ class RegistrationService:
             replay = await self._completed_registration(op)
             if replay is not None:
                 return replay
+            # Whoever asks looked before the lock was theirs; the place may be gone since.
+            if self._topology is not None and not await self._topology.scope_exists(
+                    cast(AccountRegistration, op.payload).scope):
+                return denied("unknown-scope")
             resumed = await self._resume_registration(op)
             if resumed is not None:
                 return resumed

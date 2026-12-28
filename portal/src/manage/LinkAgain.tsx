@@ -63,19 +63,19 @@ export function LinkAgain({ out }: { out: boolean }) {
     <div className="again">
       {asked && (
         <div className="adding swap">
-          {rows && <Code rows={rows} />}
+          {rows && <Code rows={rows} label={t("manage.link.picture")} />}
           <p className="small" role="status">{t(away ? "manage.link.away" : `manage.link.${state}`)}</p>
         </div>
       )}
       {failure}
       {going ? <Button variant="ghost" onClick={() => setAsked(null)}>{t("manage.link.stop")}</Button>
-        : state !== "linked" && state !== "no_number" && <Button variant="outline" disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</Button>}
+        : state !== "linked" && state !== "no_number" && <Button disabled={busy} onClick={() => void begin()}>{t(asked ? "manage.link.anew" : "manage.link.go")}</Button>}
     </div>
   );
 }
 
 /** The code as a picture, dark on white in every look, with the clear edge that a camera wants. */
-function Code({ rows }: { rows: string[] }) {
+export function Code({ rows, label }: { rows: string[]; label: string }) {
   const size = rows.length + 8, dark = rows.map((row, y) => [...row].map((on, x) => (on === "1" ? `M${x + 4} ${y + 4}h1v1h-1z` : "")).join("")).join("");
-  return <svg className="qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={t("manage.link.picture")}><path d={dark} fill="#000" /></svg>;
+  return <svg className="qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={label}><path d={dark} fill="#000" /></svg>;
 }

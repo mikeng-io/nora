@@ -22,7 +22,7 @@ from nora.domain.registry_rows import (
     State,
     UnitRow,
 )
-from nora.domain.resource_registry import Conversation, unit_address, workspace_address
+from nora.domain.resource_registry import INSTANCE, Conversation, unit_address
 from nora.people.app.registry_change import name_refusal
 
 Kind = Literal[
@@ -160,10 +160,6 @@ class Stage:
     may_grant: bool = False
 
 
-def instance_of(rows: RegistryRows) -> ResourceAddress:
-    return workspace_address(rows.instance or "")
-
-
 def with_discovered(
     rows: RegistryRows, described: Iterable[tuple[RegisteredResource, Conversation | None]],
 ) -> tuple[RegistryRows, dict[str, str]]:
@@ -220,7 +216,7 @@ def revision_of(rows: RegistryRows, place: ResourceAddress) -> str:
 
 
 KINDS: Mapping[ResourceKind, Literal["instance", "unit", "space", "room"]] = MappingProxyType({
-    ResourceKind.WORKSPACE: "instance", ResourceKind.UNIT: "unit", ResourceKind.SPACE: "space",
+    ResourceKind.INSTANCE: "instance", ResourceKind.UNIT: "unit", ResourceKind.SPACE: "space",
     ResourceKind.GROUP_ROOM: "room"})
 
 
@@ -241,7 +237,7 @@ def parent_of(rows: RegistryRows, place: ResourceAddress) -> ResourceAddress | N
     """What a resource lies in, whether or not it is registered."""
     row = row_of(rows, place)
     if isinstance(row, UnitRow):
-        return instance_of(rows)
+        return INSTANCE
     if isinstance(row, RoomRow) and row.space_key is not None:
         return ResourceAddress(ResourceKind.SPACE, row.space_key)
     return None if row is None else unit_address(row.unit_key)

@@ -54,6 +54,11 @@ class SqlRevisionStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
+    @property
+    def process_engine(self) -> AsyncEngine:
+        """The process's own, for what `__main__` starts beside this."""
+        return self._engine
+
     async def record_instructions(
         self, *, corpus: str, files: Mapping[str, str], loaded_at: datetime,
         assembled_sha256: str | None, hostname: str,
@@ -103,6 +108,13 @@ class SqlRevisionStore:
             last = (await conn.execute(_newest(file))).first()
         return last is not None and last.content_sha256 == content_sha256(content)
 
+    async def recorded_contents(self, file: str) -> list[str]:
+        """Every content `file` was ever loaded with."""
+        c, b = CONFIG_REVISION.c, REVISION_BLOB.c
+        async with self._engine.connect() as conn:
+            return list((await conn.scalars(sa.select(b.content).where(b.sha256.in_(
+                sa.select(c.content_sha256).where(c.file == file))))).all())
+
     async def record_reload(self, file: str, path: Path, content: str) -> None:
         """A policy/identity reload about to go live (`ReloadFiles.record_with`),
         dated now; a failure raises and the reload is refused."""
@@ -112,13 +124,15 @@ class SqlRevisionStore:
     async def record_deploy(
         self, *, started_at: datetime, manifest_status: str, version: str | None,
         git_sha: str | None, built_at: str | None, image_id: str | None, hostname: str,
+        settings: Mapping[str, Any] | None = None,
     ) -> None:
-        """One process start and the code it ran."""
+        """One process start, the code it ran and the declared settings it ran with."""
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(DEPLOY_REVISION).values(
                 started_at=sql_clock(conn, started_at), manifest_status=manifest_status,
                 version=version,
                 git_sha=git_sha, built_at=built_at, image_id=image_id, hostname=hostname,
+                settings=None if settings is None else dict(settings),
             ))
 
     async def history_sizes(

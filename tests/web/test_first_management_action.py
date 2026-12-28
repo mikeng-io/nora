@@ -11,10 +11,12 @@ from uuid import uuid4
 
 import pytest
 
-from nora.domain.access_contract import Action
+from nora.domain.access_contract import Action, Effect, Identity
 from nora.domain.authentication import HeldProof
-from nora.domain.managed import Verdict, unavailable
+from nora.domain.managed import Verdict, denied, unavailable
+from nora.domain.management import Actor, ActorKind, Delegation, Operation, Target, TargetKind
 from nora.people.app import grant_operations
+from nora.people.app.management_reach import scope_of
 from tests.web.management_desk import Desk, proved, said
 from tests.web.management_desk import desk as desk
 from tests.web.test_management_reach_api import FAMILY, NORTH
@@ -162,3 +164,24 @@ async def test_the_same_request_again_removes_nothing_that_was_added_since(desk:
     assert said(await _makes_carol(desk, "key-carol", op=op, revision=revision)) == (
         "complete", None)
     assert _keys(desk) == ["key-carol", "key-new"]
+
+
+async def test_nobody_is_given_the_rooms_while_the_file_at_the_host_holds_them(
+    desk: Desk,
+) -> None:
+    """A release from before the action reads no statement of it, so a way back would break."""
+    before = desk.world.statements.statements
+    for effect in ("allow", "deny"):
+        assert said(await desk.ask("unitdelegate", "grant", effect, "bob", "manage_rooms", FAMILY)
+                    ) == ("rejected", "at_host")
+    scope = scope_of(FAMILY)
+    assert scope is not None
+    for effect in Effect:
+        written = await desk.world.authority.apply(Operation(
+            operation_id=str(uuid4()), kind="delegate",
+            actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
+            target=Target(TargetKind.SCOPE, scope=scope), payload=Delegation(
+                subject=Identity("bob"), actions=frozenset({Action.MANAGE_ROOMS}), effect=effect),
+            observed_revisions={"authority": "unversioned"}))
+        assert written == denied("rooms-at-host")
+    assert desk.world.statements.statements == before

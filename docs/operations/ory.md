@@ -42,7 +42,9 @@ Keto's read listener and the account bindings in Postgres. It asks Nora nothing.
   to the address that the name `keto-write` has on `ory`, so on `keto-read` only the read
   listener answers. The publisher is not on `ory` and reaches neither it nor Kratos.
 - **Postgres.** It signs in as `nora_access_reader`, which may only `SELECT` from the six tables
-  of people, accounts, former ids and holds. Provisioning makes the role when
+  of people, accounts, former ids and holds, and from `first_account_door`, a view that tells it until when
+  somebody waits for a [first account](../design/identity/linking.md#the-first-account) and which accounts were
+  claimed. While that view cannot be read nobody new may claim one, and everybody else stays admitted. Provisioning makes the role when
   `NORA_ACCESS_READER_DB_PASSWORD` is set (URL-safe, like the others). It grants only on tables
   that exist, so on a fresh installation apply the release once more after Nora has first
   started, before the backend becomes `managed`.
@@ -467,6 +469,27 @@ API kept off any public listener. The pinned development configs live at
 before the first `serve`.
 
 
+### The first person
+
+While nobody looks after Nora, whoever runs her prints the link with which the first person comes in
+([design](../design/system/connections.md#set-up-from-nothing)). In the container of Nora or of the public door:
+
+```bash
+nora setup
+```
+
+It prints `<portal_origin>/set-up#<secret>` on standard output and nothing else there. The first person opens
+it, says what they are called and makes a passkey; from then on they hold every management action on the
+instance. It works once, for an hour, and printing another ends the one before.
+
+- **The address comes first.** `[api.public] portal_origin` must be `https`, or `localhost` on this machine, and the
+  same as Kratos's passkey origin. The command says when nothing of Nora's answers there yet, and prints the link anyway.
+- **It is refused once somebody looks after her**, or ever did: who may *delegate* on the instance or on anything in it, by
+  Nora's own record. Then [name an administrator](../engineering/managed-identity-handoff.md#bootstrap-the-first-admin).
+- **The link is a secret.** Whoever uses it first looks after her. Only its digest is kept, so a lost one is
+  replaced by running the command again. Ten beginnings with one link are the most.
+- **An attempt that was left** keeps an identity in Kratos that Nora does not know, so it can sign in nowhere.
+
 ### Passkeys at the host
 
 What a person cannot safely do alone in the web app is done with them by whoever runs Nora
@@ -482,7 +505,8 @@ A person is named by id or by their exact name, and `--by` is who you are: the j
 An [AWS stack](../../deploy/aws/README.md#deploy) has no such container: its step 3 runs the commands
 on your own machine.
 
-- **The first administrator**, who manages something and has no passkey yet: `code`.
+- **An administrator named at the host**, who manages something and has no passkey yet: `code`. The first one
+  of a new installation [comes with a link](#the-first-person) instead.
 - **Somebody who lost theirs:** `remove` each lost one, then `code`.
 - **After a borrowed phone:** ask the person which are theirs, and `remove` every other one. They add
   another with one of their own, or as somebody who lost theirs.
@@ -611,11 +635,15 @@ malformed body or per-item `error` marks every question it touches
 OPL document's syntax during contract checks.
 
 The declared OPL namespaces (`deploy/ory/keto/namespaces.ts`) hold only
-containment (`workspace`, `unit`, `space`) and the per-action grant/deny
+containment (`instance`, `unit`, `space`) and the per-action grant/deny
 relations (`grant_*`, `deny_*`) — there are no role relations (`member`,
 `admin`, `restricted`). Every statement lives in Nora's `access_statement` table
 with its source; publishing rebuilds Keto to match the statements in force over
 the current resource registry.
+
+Keto refuses with 404 to delete an entry that names a namespace its model does not declare, and one
+such entry stops every publish. So a namespace that is no longer written stays declared, empty, until
+no install can hold an entry of it.
 
 Keto does not validate that a tuple's object exists or that a claimed room
 really sits inside the named unit — a check over objects with no matching

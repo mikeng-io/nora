@@ -6,6 +6,7 @@ from each platform."""
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
@@ -18,8 +19,10 @@ from nora.domain.ports import MediaSource, PlatformAdapter, PlatformIdentity
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.memory import EffectRecorder
 from nora.platform.bridge.client import (
+    BridgeAccountGoneError,
     BridgeAdapter,
     BridgeEndpoint,
+    BridgeNotSetUpError,
     BridgeUnavailableError,
     bridge_not_ready,
 )
@@ -122,6 +125,11 @@ class BuildContext:
     ] | None = None
     #: What each platform's bridge knows Nora by.
     bridge_credentials: Mapping[str, str] = field(default_factory=dict)
+    #: Whether Nora's record says a platform was ever up.
+    was_up: Callable[[str], Awaitable[bool]] | None = None
+
+    def record_of(self, platform: str) -> Callable[[], Awaitable[bool]] | None:
+        return None if self.was_up is None else functools.partial(self.was_up, platform)
 
     def bridge(self, platform: str, cfg: Any) -> BridgeEndpoint:
         return BridgeEndpoint(cfg.base_url, self.bridge_credentials.get(platform, ""))
@@ -146,7 +154,7 @@ async def _build_signal(cfg: Any, ctx: BuildContext) -> Built:
         return Built(BridgeAdapter(
             "signal", ctx.bridge("signal", cfg),
             dm_recipients=ctx.dm_recipients.get("signal", frozenset()),
-            dm_gate=ctx.dm_gates.get("signal")), bridge=True)
+            dm_gate=ctx.dm_gates.get("signal"), was_up=ctx.record_of("signal")), bridge=True)
     try:
         account = await derive_account(cfg.base_url, override=cfg.account)
     except AccountError as exc:
@@ -170,7 +178,7 @@ async def _build_discord(cfg: Any, ctx: BuildContext) -> Built:
         # and the voice-controller hub; the app holds only proxies.
         endpoint = ctx.bridge("discord", cfg)
         return Built(BridgeDiscordAdapter(
-            delegate=BridgeAdapter("discord", endpoint),
+            delegate=BridgeAdapter("discord", endpoint, was_up=ctx.record_of("discord")),
             control=BridgeControlClient(endpoint, effects=ctx.discord_control_effects),
             speaker=ctx.discord_speaker), bridge=True)
     if not ctx.discord_token:
@@ -191,16 +199,18 @@ async def _build_whatsapp(cfg: Any, ctx: BuildContext) -> Built:
     return Built(BridgeAdapter(
         "whatsapp", ctx.bridge("whatsapp", cfg),
         dm_recipients=ctx.dm_recipients.get("whatsapp", frozenset()),
-        dm_gate=ctx.dm_gates.get("whatsapp")), bridge=True)
+        dm_gate=ctx.dm_gates.get("whatsapp"), was_up=ctx.record_of("whatsapp")), bridge=True)
 
 
 async def _build_instagram(cfg: Any, ctx: BuildContext) -> Built:
-    return Built(BridgeAdapter("instagram", ctx.bridge("instagram", cfg)), bridge=True)
+    return Built(BridgeAdapter(
+        "instagram", ctx.bridge("instagram", cfg), was_up=ctx.record_of("instagram")), bridge=True)
 
 
 async def _build_telegram(cfg: Any, ctx: BuildContext) -> Built:
     # Bridge only: the telegram-bridge is the bot's one reader and holds its token.
-    return Built(BridgeAdapter("telegram", ctx.bridge("telegram", cfg)), bridge=True)
+    return Built(BridgeAdapter(
+        "telegram", ctx.bridge("telegram", cfg), was_up=ctx.record_of("telegram")), bridge=True)
 
 
 @dataclass(frozen=True)
@@ -232,6 +242,10 @@ def _refused(exc: BaseException) -> bool:
 RECOVERY_ATTEMPT_TIMEOUT_SECONDS = 10.0
 RECOVERY_FIRST_BACKOFF_SECONDS = 5.0
 RECOVERY_MAX_BACKOFF_SECONDS = 300.0
+#: How soon a platform that waits to be set up is asked again: somebody may be setting it up.
+SETUP_RECHECK_SECONDS = 15.0
+#: The states a platform leaves once its identity resolves.
+_UNRESOLVED: tuple[PlatformState, ...] = ("degraded", "not_set_up")
 
 
 async def _resolve(
@@ -286,14 +300,15 @@ class AdapterRegistry:
         ] | None = None,
         dm_gates: Mapping[str, Callable[[str], Awaitable[bool]]] | None = None,
         bridge_credentials: Mapping[str, str] | None = None,
+        was_up: Callable[[str], Awaitable[bool]] | None = None,
         owner: Any = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         clock: Callable[[], float] = time.monotonic,
         table: tuple[PlatformEntry, ...] = PLATFORMS,
     ) -> AdapterRegistry:
         """Register ownership before awaiting identity so failure can unwind all acquired adapters.
-        Reject setup errors and 401/403 at startup. Other identity failures degrade only that
-        platform."""
+        Reject setup errors and 401/403 at startup. A bridge that is not set up waits, and other
+        identity failures degrade only that platform."""
         ctx = BuildContext(
             metrics=metrics, discord_token=discord_token,
             music_manager=music_manager, discord_speaker=discord_speaker,
@@ -303,7 +318,7 @@ class AdapterRegistry:
             discord_control_effects=discord_control_effects,
             dm_recipients=dm_recipients or {}, dm_gates=dm_gates or {},
             signal_consent=signal_consent,
-            bridge_credentials=bridge_credentials or {},
+            bridge_credentials=bridge_credentials or {}, was_up=was_up,
         )
         adapters: dict[str, PlatformAdapter] = {}
         identities: dict[str, PlatformIdentity] = {}
@@ -326,6 +341,12 @@ class AdapterRegistry:
             try:
                 identity = await _resolve(
                     adapter, bridge=built.bridge, sleep=sleep, clock=clock)
+            except BridgeNotSetUpError:
+                adapter.await_setup()
+                states[entry.name] = "not_set_up"
+            except BridgeAccountGoneError as exc:
+                adapter.lose_account(exc.reason)
+                states[entry.name] = "degraded"
             except Exception as exc:
                 kind = "bridge" if built.bridge else "adapter"
                 if _refused(exc):
@@ -388,23 +409,49 @@ class AdapterRegistry:
         self._live.setdefault(platform, asyncio.Event()).set()
         log.warning("%s identity resolved — platform promoted to live", platform)
 
+    def set_aside(self, platform: str) -> None:
+        """Close one that somebody paused or disconnected. Its account stays known as Nora's own,
+        for what she wrote there stays hers. `recover` opens it again."""
+        self.adapters[platform].set_aside()  # type: ignore[attr-defined]
+        self._live.setdefault(platform, asyncio.Event()).clear()
+        self._set_state(platform, "not_set_up")
+
     async def recover(
         self, platform: str, *,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         wait_for: Callable[..., Awaitable[Any]] = asyncio.wait_for,
     ) -> None:
         """Retry bounded attempts indefinitely with capped backoff. Keep retrying 401/403 at runtime
-        so an operator credential repair can restore service."""
+        so an operator credential repair can restore service. One that waits to be set up is asked
+        at a steady pace."""
         adapter = self.adapters[platform]
         delay = RECOVERY_FIRST_BACKOFF_SECONDS
-        while self.states.get(platform) == "degraded":
+        while self.states.get(platform) in _UNRESOLVED:
             try:
                 identity = await wait_for(
                     adapter.resolve_identity(),
                     timeout=RECOVERY_ATTEMPT_TIMEOUT_SECONDS)
             except asyncio.CancelledError:
                 raise
+            except BridgeNotSetUpError:
+                if self.states[platform] != "not_set_up":
+                    adapter.await_setup()  # type: ignore[attr-defined]
+                    self._set_state(platform, "not_set_up")
+                delay = RECOVERY_FIRST_BACKOFF_SECONDS
+                await sleep(SETUP_RECHECK_SECONDS)
+                continue
+            except BridgeAccountGoneError as exc:
+                adapter.lose_account(exc.reason)  # type: ignore[attr-defined]
+                if self.states[platform] != "degraded":
+                    self._set_state(platform, "degraded")
+                delay = RECOVERY_FIRST_BACKOFF_SECONDS
+                await sleep(SETUP_RECHECK_SECONDS)
+                continue
             except Exception as exc:  # noqa: BLE001 — a failed attempt retries
+                if self.states[platform] == "not_set_up":
+                    adapter.degrade(  # type: ignore[attr-defined]
+                        f"{platform} could not resolve its own identity: {type(exc).__name__}")
+                    self._set_state(platform, "degraded")
                 if _refused(exc):
                     log.error("%s refused Nora's credentials: %s", platform, exc)
                 await sleep(delay)
@@ -415,11 +462,15 @@ class AdapterRegistry:
     async def recover_forever(
         self, *, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        """One `recover` per platform degraded at startup, concurrently —
+        """One `recover` per platform unresolved at startup, concurrently —
         one platform's backoff never delays another's promotion."""
-        degraded = self.degraded_platforms()
-        if degraded:
-            await asyncio.gather(*(self.recover(p, sleep=sleep) for p in degraded))
+        unresolved = tuple(p for p, s in self.states.items() if s in _UNRESOLVED)
+        if unresolved:
+            await asyncio.gather(*(self.recover(p, sleep=sleep) for p in unresolved))
+
+    def _set_state(self, platform: str, state: PlatformState) -> None:
+        self.states[platform] = state
+        self.publish_states()
 
     # ---- lookup ------------------------------------------------------------
 

@@ -80,7 +80,8 @@ _STATEMENTS_SOURCE = "people.statements"
 _DISCOVERY_SOURCE = "people.discovery"
 _SUBJECTS_SOURCE = "people.subjects"
 _ActionName = Literal[
-    "speak", "view", "direct", "manage_members", "manage_grants", "manage_rooms", "delegate",
+    "speak", "view", "direct", "manage_members", "manage_grants", "manage_rooms",
+    "manage_settings", "manage_credentials", "delegate",
 ]
 _EffectName = Literal["allow", "deny"]
 def _storable(value: str) -> str:
@@ -117,10 +118,13 @@ class ResourceItem(BaseModel):
     outside it, and nothing outside it is named."""
 
     id: str
-    kind: Literal["workspace", "unit", "space", "room"]
+    kind: Literal["instance", "unit", "space", "room"]
     name: str | None = None
     parent: str | None
-    actions: list[Literal["delegate", "manage_grants", "manage_members", "manage_rooms"]]
+    #: `manage_settings` and `manage_credentials` stand on the instance alone.
+    actions: list[Literal[
+        "delegate", "manage_credentials", "manage_grants", "manage_members", "manage_rooms",
+        "manage_settings"]]
     platform: str | None = None
     origin: Literal["declared", "discovered"]
     retired: bool
@@ -211,7 +215,7 @@ class SubjectsQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     within: _Id
-    action: list[_ActionName] = Field(default_factory=list, max_length=7)
+    action: list[_ActionName] = Field(default_factory=list, max_length=len(Action))
     person: _Id | None = None
 
 

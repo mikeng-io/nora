@@ -9,6 +9,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.managed import Verdict, room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.people.adapters.file_backend import FileGrantStore, FileTopologySource
 from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
@@ -17,7 +18,7 @@ from tests.unit.test_registry_keeps_policy_answers import (
     DECLARED_ROOMS,
     LIVE_ROOMS,
     PEOPLE,
-    UNIT_WORKSPACES,
+    UNITS,
     live_channels,
     write_policy_shape,
 )
@@ -60,9 +61,8 @@ async def test_the_installed_policy_shape_keeps_its_access_answers(tmp_path):
                         )).verdict is verdict, (*key, action)
 
     management_scopes = (
-        *(Scope(ScopeKind.UNIT, unit) for unit in UNIT_WORKSPACES),
-        *(Scope(ScopeKind.WORKSPACE, workspace)
-          for workspace in sorted(set(UNIT_WORKSPACES.values()))),
+        *(Scope(ScopeKind.UNIT, unit) for unit in UNITS),
+        INSTANCE_SCOPE,
     )
     for scope in management_scopes:
         addr = await topology.address_of(scope)

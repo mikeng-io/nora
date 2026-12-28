@@ -25,7 +25,7 @@ from nora.domain.registry_rows import (
     UnitRow,
     Waiting,
 )
-from nora.domain.resource_registry import room_address, space_address, unit_address
+from nora.domain.resource_registry import INSTANCE, room_address, space_address, unit_address
 from nora.people.app.registry_moves import move, remove, restore
 from nora.people.app.registry_stage import (
     GROUP_IDS,
@@ -40,7 +40,6 @@ from nora.people.app.registry_stage import (
     Setting,
     Stage,
     free_label,
-    instance_of,
     is_unit,
     parent_of,
     placed,
@@ -79,7 +78,7 @@ def decide(stage: Stage, asked: RegistryAsked) -> Edited:
 
 
 def _add_unit(stage: Stage, asked: RegistryAsked) -> Edited:
-    top = instance_of(stage.rows)
+    top = INSTANCE
     if not stage.may(top):
         raise ChangeRefusedError("not_allowed")
     first = not any(unit.is_primary for unit in stage.rows.units)
@@ -100,7 +99,7 @@ def _add(stage: Stage, asked: RegistryAsked) -> Edited:
     unit = stage.known.get(asked.unit or "")
     if unit is None or not is_unit(stage.rows, unit) or not stage.may(unit):
         raise ChangeRefusedError("no_such_unit")
-    if server and not stage.may(instance_of(stage.rows)):
+    if server and not stage.may(INSTANCE):
         raise ChangeRefusedError("not_allowed")
     place = (space_address if server else room_address)(asked.platform, asked.native_id)
     inside = None if server else _server_of(stage.rows, asked.platform, asked.native_id)
@@ -166,7 +165,7 @@ def _change(
     if not names or names - SETTINGS_OF[place.kind]:
         raise ChangeRefusedError("not_a_setting")
     needed: set[ResourceAddress | None] = (
-        {instance_of(stage.rows)} if names & INSTANCE_SETTINGS else set())
+        {INSTANCE} if names & INSTANCE_SETTINGS else set())
     if isinstance(row, RoomRow):
         # Either is taken from another room: the home from any of the unit, the voice in one server.
         needed |= {unit_address(row.unit_key)} if "home_room" in names else set()

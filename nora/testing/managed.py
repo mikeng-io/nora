@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -47,11 +47,13 @@ from nora.domain.management import (
     ScopeKind,
 )
 from nora.domain.resource_registry import (
+    INSTANCE,
+    INSTANCE_SCOPE,
     room_address,
     space_address,
     unit_address,
-    workspace_address,
 )
+from nora.testing.managed_claims import FakeFirstAccounts
 from nora.testing.managed_registry import (
     FakeIdentityRegistry as FakeIdentityRegistry,
 )
@@ -63,7 +65,7 @@ from nora.testing.managed_registry import (
 RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
-class FakeBindingStore(BindingStore):
+class FakeBindingStore(FakeFirstAccounts, BindingStore):
     """In-memory bindings with switchable outages."""
 
     def __init__(self) -> None:
@@ -644,11 +646,9 @@ class _FakeRegistry:
     def __init__(
         self,
         resources: dict[ResourceAddress, RegisteredResource],
-        workspaces: frozenset[ResourceAddress],
         primary: ResourceAddress | None,
     ) -> None:
         self._resources = resources
-        self._workspaces = workspaces
         self._primary = primary
 
     def lookup(self, address: ResourceAddress) -> RegisteredResource | None:
@@ -658,9 +658,6 @@ class _FakeRegistry:
 
     def registered(self) -> tuple[RegisteredResource, ...]:
         return tuple(self._resources.values())
-
-    def workspaces(self) -> frozenset[ResourceAddress]:
-        return self._workspaces
 
     def primary_unit(self) -> ResourceAddress | None:
         return self._primary
@@ -679,8 +676,7 @@ class FakeTopologySource(TopologySource):
         self,
         *,
         rooms: dict[str, tuple[str, bool] | str] | None = None,
-        units: dict[str, str] | None = None,
-        workspaces: set[str] | None = None,
+        units: Iterable[str] = (),
         spaces: dict[str, str] | None = None,
         room_spaces: dict[str, str] | None = None,
         room_aliases: dict[str, str] | None = None,
@@ -689,8 +685,7 @@ class FakeTopologySource(TopologySource):
         # rooms: room_scope_id -> (unit, open) or unit; spaces: space_scope_id -> unit
         # room_spaces: room_scope_id -> space_scope_id; room_aliases: alt_id -> canonical_id
         self.rooms: dict[str, tuple[str, bool] | str] = dict(rooms or {})
-        self.units: dict[str, str] = dict(units or {})
-        self.workspaces: set[str] = set(workspaces or set())
+        self.units: set[str] = set(units)
         self.spaces: dict[str, str] = dict(spaces or {})
         self.room_spaces: dict[str, str] = dict(room_spaces or {})
         self.room_aliases: dict[str, str] = dict(room_aliases or {})
@@ -712,13 +707,11 @@ class FakeTopologySource(TopologySource):
     async def registry(self) -> ResourceRegistry:
         if self.down:
             raise RuntimeError("fake topology is down")
-        resources: dict[ResourceAddress, RegisteredResource] = {}
-        ws_addrs = frozenset(workspace_address(w) for w in self.workspaces)
-        for ws in ws_addrs:
-            resources[ws] = RegisteredResource(ws, None)
-        for u, w in self.units.items():
+        resources: dict[ResourceAddress, RegisteredResource] = {
+            INSTANCE: RegisteredResource(INSTANCE, None)}
+        for u in self.units:
             addr = unit_address(u)
-            resources[addr] = RegisteredResource(addr, workspace_address(w))
+            resources[addr] = RegisteredResource(addr, INSTANCE)
         for s, u in self.spaces.items():
             addr = _fake_space_address(s)
             resources[addr] = RegisteredResource(addr, unit_address(u))
@@ -735,13 +728,13 @@ class FakeTopologySource(TopologySource):
             if self.primary_unit is not None and self.primary_unit in self.units
             else None
         )
-        return _FakeRegistry(resources, ws_addrs, primary)
+        return _FakeRegistry(resources, primary)
 
     async def address_of(self, scope: Scope) -> ResourceAddress | None:
         if self.down:
             raise RuntimeError("fake topology is down")
-        if scope.kind is ScopeKind.WORKSPACE:
-            return workspace_address(scope.id) if scope.id in self.workspaces else None
+        if scope.kind is ScopeKind.INSTANCE:
+            return INSTANCE if scope == INSTANCE_SCOPE else None
         if scope.kind is ScopeKind.UNIT:
             return unit_address(scope.id) if scope.id in self.units else None
         if scope.kind is ScopeKind.SPACE:
@@ -768,8 +761,7 @@ class FakeTopologySource(TopologySource):
             unit = self.spaces.get(scope.id)
             return Scope(ScopeKind.UNIT, unit) if unit is not None else None
         if scope.kind is ScopeKind.UNIT:
-            ws = self.units.get(scope.id)
-            return Scope(ScopeKind.WORKSPACE, ws) if ws is not None else None
+            return INSTANCE_SCOPE if scope.id in self.units else None
         return None
 
     async def scopes(self) -> tuple[Scope, ...]:
@@ -780,7 +772,7 @@ class FakeTopologySource(TopologySource):
             | {Scope(ScopeKind.ROOM, alias) for alias in self.room_aliases}
             | {Scope(ScopeKind.SPACE, s) for s in self.spaces}
             | {Scope(ScopeKind.UNIT, u) for u in self.units}
-            | {Scope(ScopeKind.WORKSPACE, w) for w in self.workspaces},
+            | {INSTANCE_SCOPE},
             key=lambda s: (s.kind.value, s.id),
         ))
 

@@ -28,7 +28,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits, unit_permits
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope
 from nora.obs.metrics import Metrics
 from nora.people.adapters.tools import _activity_tools
@@ -175,8 +175,8 @@ def test_play_requires_live_participants_and_a_single_dm_holder():
             RenderRoom(room, live=live),
             origin=None,
             source="activity_session",
-            reading_room="room",
-            dm_rooms=frozenset({"room"}) if direct else frozenset(),
+            scope=RetrievalScope("unit", "room", direct, frozenset(), frozenset(), None, {},
+                                 unit_present=True),
         )
 
     both = LiveRoom(frozenset("ab"))
@@ -226,6 +226,10 @@ async def test_activity_titles_normalise_cap_and_screen_on_wake_floor():
     assert "playing Safe Game," not in rendered
 
 
+def _unit_permits(scope, source, raw):
+    return _permits(raw, RenderRoom(None), origin=None, source=source, scope=scope)
+
+
 def test_unit_permits_requires_play_participants_in_shared_unit_audience():
     scope = RetrievalScope(
         "unit", "", False, frozenset(), frozenset(), None, {},
@@ -236,14 +240,13 @@ def test_unit_permits_requires_play_participants_in_shared_unit_audience():
     shared = Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json()
     dm_only = Lineage.of({ROW: (LineageEntry(PLAY, "d"),)}).to_json()
     coplay_mixed = Lineage.of({ROW: (LineageEntry(PLAY, "a"), LineageEntry(PLAY, "d"))}).to_json()
-    assert unit_permits(scope, "activity_session", None, shared)
-    assert not unit_permits(scope, "activity_session", None, dm_only)
-    assert not unit_permits(scope, "rollup_coplay", None, coplay_mixed)
+    assert _unit_permits(scope, "activity_session", shared)
+    assert not _unit_permits(scope, "activity_session", dm_only)
+    assert not _unit_permits(scope, "rollup_coplay", coplay_mixed)
 
 
 async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     unit = Scope(ScopeKind.UNIT, "u1")
-    ws = Scope(ScopeKind.WORKSPACE, "w1")
     dm_active_id = str(UUID(int=31))
     dm_suspended_id = str(UUID(int=32))
     shared_room = Scope(ScopeKind.ROOM, room_scope_id("signal", "g1"))
@@ -260,8 +263,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
             dm_active.id: (unit.id, False),
             dm_suspended.id: (unit.id, False),
         },
-        units={unit.id: ws.id},
-        workspaces={ws.id},
+        units={unit.id},
     )
     services = ManagedServices(
         bindings, statements, grants, topology, FakeIdentityRegistry(), FakeLinkRequests(),
@@ -325,15 +327,16 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     assert scope.play_audience == frozenset({"a", "old-a", "b"})
     assert not target.unknown_members
     assert {"signal:g1", "signal:g-solo"} <= scope.document_rooms
-    assert f"signal:{dm_active_id}" not in scope.document_rooms
+    for address in (dm_active_id, dm_suspended_id):
+        assert f"signal:{address}" not in scope.document_rooms | scope.search_rooms
     for allowed_ids in (("a",), ("old-a",), ("b",), ("a", "b")):
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in allowed_ids)}).to_json()
-        assert unit_permits(scope, "activity_session", None, raw)
+        assert _unit_permits(scope, "activity_session", raw)
     for denied_ids in (
         ("restricted",), ("solo",), ("dm-susp",), ("dm-act",), ("unit-only",), ("b", "dm-susp"),
     ):
         raw = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in denied_ids)}).to_json()
-        assert not unit_permits(scope, "activity_session", None, raw)
+        assert not _unit_permits(scope, "activity_session", raw)
 
     await bindings.hold_identity(person_id="b", operation_id="fixture-publication")
     held, _, _ = await reader.authority(
@@ -348,7 +351,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     assert degraded_scope.play_audience == frozenset()
     assert degraded.unknown_members
     assert degraded_scope.document_rooms == frozenset()
-    assert not unit_permits(
-        degraded_scope, "activity_session", None,
+    assert not _unit_permits(
+        degraded_scope, "activity_session",
         Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json(),
     )

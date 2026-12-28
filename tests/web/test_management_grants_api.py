@@ -33,18 +33,12 @@ from nora.domain.managed import (
     OperationRecord,
     PersonLifecycle,
     Verdict,
-    denied,
 )
 from nora.domain.management import (
-    Actor,
-    ActorKind,
-    Delegation,
-    Operation,
     Scope,
     ScopeKind,
-    Target,
-    TargetKind,
 )
+from nora.domain.resource_registry import INSTANCE
 from nora.people import ManagedChangeAudience, named_viewable_rooms
 from nora.people.app.grant_operations import StatementAsked
 from nora.people.app.management_reach import scope_of
@@ -66,7 +60,6 @@ from tests.web.test_management_reach_api import (
     FAMILY,
     GUILD,
     HALL,
-    HOME,
     NORTH,
     ROSTER,
     SIDE,
@@ -95,6 +88,7 @@ async def test_a_grant_and_its_retraction_take_effect_read_back_and_say_what_sti
         "id": op, "kind": "grant", "subject": "bob", "outcome": "complete", "reason": None,
         "recorded_at": payload["recorded_at"], "still": None, "effects": None,
         "link": None, "state": None, "code": None, "until": None, "proofs": None,
+        "reach": None, "account": None,
         "revision": await desk.revision("unitadmin", "bob", NORTH)}
     assert payload["recorded_at"] is not None
     response = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
@@ -205,7 +199,7 @@ async def test_a_change_is_told_only_to_whoever_may_read_such_a_statement_there(
     audience = ManagedChangeAudience(
         topology=desk.world.topology, authority=desk.world.authority)
     views = {who: await audience.reach(who) for who in (*ADMINS, "members", "viewer")}
-    await desk.world.add(_allow("carol", Action.MANAGE_MEMBERS, HOME))
+    await desk.world.add(_allow("carol", Action.MANAGE_MEMBERS, INSTANCE))
     desk.world.sessions.strong["carol"] = frozenset({"passkey"})
 
     async def told(person: str, subject: str, action: str, place: ResourceAddress) -> set[str]:
@@ -269,28 +263,7 @@ async def test_out_of_reach_not_theirs_to_change_and_not_there_are_one_answer(
         assert shown == {"subject": "bob", "outcome": "denied", "reason": "not_allowed",
                          "still": None, "revision": None, "effects": None,
                          "link": None, "state": None, "code": None, "until": None,
-                         "proofs": None}
-    assert desk.world.statements.statements == before
-
-
-async def test_nobody_is_given_the_rooms_while_the_file_at_the_host_holds_them(
-    desk: Desk,
-) -> None:
-    """A release from before the action reads no statement of it, so a way back would break."""
-    before = desk.world.statements.statements
-    for effect in ("allow", "deny"):
-        assert said(await desk.ask("unitdelegate", "grant", effect, "bob", "manage_rooms", FAMILY)
-                    ) == ("rejected", "at_host")
-    scope = scope_of(FAMILY)
-    assert scope is not None
-    for effect in Effect:
-        written = await desk.world.authority.apply(Operation(
-            operation_id=str(uuid4()), kind="delegate",
-            actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
-            target=Target(TargetKind.SCOPE, scope=scope), payload=Delegation(
-                subject=Identity("bob"), actions=frozenset({Action.MANAGE_ROOMS}), effect=effect),
-            observed_revisions={"authority": "unversioned"}))
-        assert written == denied("rooms-at-host")
+                         "proofs": None, "reach": None, "account": None}
     assert desk.world.statements.statements == before
 
 
@@ -352,7 +325,7 @@ async def test_lifting_a_deny_of_a_management_action_asks_the_same_of_its_subjec
     desk: Desk,
 ) -> None:
     await desk.world.add(
-        _allow("carol", Action.MANAGE_MEMBERS, HOME),
+        _allow("carol", Action.MANAGE_MEMBERS, INSTANCE),
         Statement(Identity("carol"), Action.MANAGE_MEMBERS, FAMILY, Effect.DENY, authored()))
     lift = functools.partial(
         desk.ask, "unitdelegate", "retract", "deny", "carol", "manage_members", FAMILY)
@@ -447,7 +420,7 @@ async def test_somebody_without_a_second_factor_is_told_so_before_a_proof_is_ask
 async def test_access_and_management_actions_are_never_written_together(desk: Desk) -> None:
     status, _ = await desk.post("wsadmin", {
         "id": str(uuid4()), "kind": "grant", "effect": "allow", "subject": "bob",
-        "actions": ["speak", "delegate"], "resource": desk.rid[HOME], "revision": NOTHING})
+        "actions": ["speak", "delegate"], "resource": desk.rid[INSTANCE], "revision": NOTHING})
     assert status == 400
 
 
@@ -456,12 +429,12 @@ async def test_access_and_management_actions_are_never_written_together(desk: De
 
 async def test_the_last_who_may_delegate_in_a_unit_cannot_be_taken_away(desk: Desk) -> None:
     async def leave(**more: Any) -> tuple[str, str | None]:
-        return said(await desk.ask("wsadmin", "retract", "allow", "wsadmin", "delegate", HOME,
+        return said(await desk.ask("wsadmin", "retract", "allow", "wsadmin", "delegate", INSTANCE,
                                     confirmed=True, **more))
 
-    # The unit `family` has its own delegate; `work` has the workspace's alone.
+    # The unit `family` has its own delegate; `work` has the instance's alone.
     assert await leave() == ("rejected", "last_administrator")
-    await desk.world.add(_allow("second", Action.DELEGATE, HOME))
+    await desk.world.add(_allow("second", Action.DELEGATE, INSTANCE))
     await desk.world.bindings.set_lifecycle(
         person_id="second", lifecycle=PersonLifecycle.SUSPENDED)
     assert await leave() == ("rejected", "last_administrator")
@@ -471,7 +444,7 @@ async def test_the_last_who_may_delegate_in_a_unit_cannot_be_taken_away(desk: De
     await desk.world.add(denied_there)
     assert await leave() == ("rejected", "last_administrator")
     # Shutting them out leaves it as empty as taking it back.
-    assert said(await desk.ask("second", "grant", "deny", "wsadmin", "delegate", HOME)) == (
+    assert said(await desk.ask("second", "grant", "deny", "wsadmin", "delegate", INSTANCE)) == (
         "rejected", "last_administrator")
     assert said(await desk.ask("wsadmin", "retract", "deny", "second", "delegate", WORK)) == (
         "complete", None)
@@ -479,21 +452,52 @@ async def test_the_last_who_may_delegate_in_a_unit_cannot_be_taken_away(desk: De
     assert await desk.may("wsadmin", Action.DELEGATE, WORK) is Verdict.DENIED
 
 
+async def test_the_instance_keeps_a_delegate_though_every_unit_has_one_of_its_own(
+    desk: Desk,
+) -> None:
+    await desk.world.add(_allow("second", Action.DELEGATE, FAMILY))
+    await desk.world.add(_allow("second", Action.DELEGATE, WORK))
+    leave = functools.partial(
+        desk.ask, "wsadmin", "retract", "allow", "wsadmin", "delegate", INSTANCE, confirmed=True)
+    assert said(await leave()) == ("rejected", "last_administrator")
+    await desk.world.add(_allow("second", Action.DELEGATE, INSTANCE))
+    assert said(await leave()) == ("complete", None)
+
+
+async def test_the_instances_own_actions_are_given_there_alone_and_give_nothing_else(
+    desk: Desk,
+) -> None:
+    await desk.world.add(_allow("second", Action.MANAGE_MEMBERS, NORTH))
+    for action in (Action.MANAGE_SETTINGS, Action.MANAGE_CREDENTIALS):
+        assert await desk.may("wsadmin", action, INSTANCE) is Verdict.DENIED  # nobody holds it yet
+        assert said(await desk.ask("wsadmin", "grant", "allow", "second", action.value, FAMILY)
+                    ) == ("rejected", "invalid_statement")
+        assert said(await desk.ask("wsadmin", "grant", "allow", "second", action.value, INSTANCE)
+                    ) == ("complete", None)
+        assert await desk.may("second", action, INSTANCE) is Verdict.ALLOWED
+        assert await desk.may("second", action, FAMILY) is Verdict.DENIED
+    assert await desk.may("second", Action.DELEGATE, INSTANCE) is Verdict.DENIED
+    # They reach the instance, and of what is under it no more than before.
+    reached = await _getter(desk.client)("/v1/management/resources?limit=50", "second")
+    assert sorted((item["kind"], item["actions"]) for item in reached["payload"]["items"]) == [
+        ("instance", ["manage_credentials", "manage_settings"]), ("room", ["manage_members"])]
+
+
 async def test_an_unfinished_removal_is_done_before_anybody_counts_who_is_left(
     desk: Desk,
 ) -> None:
-    await desk.world.add(_allow("second", Action.DELEGATE, HOME))
+    await desk.world.add(_allow("second", Action.DELEGATE, INSTANCE))
     desk.loses(1)
-    assert said(await desk.ask("second", "retract", "allow", "wsadmin", "delegate", HOME)) == (
+    assert said(await desk.ask("second", "retract", "allow", "wsadmin", "delegate", INSTANCE)) == (
         "incomplete", None)
-    assert desk.stands("wsadmin", Action.DELEGATE, HOME)
-    leave = functools.partial(desk.ask, "second", "retract", "allow", "second", "delegate", HOME,
-                              confirmed=True)
+    assert desk.stands("wsadmin", Action.DELEGATE, INSTANCE)
+    leave = functools.partial(
+        desk.ask, "second", "retract", "allow", "second", "delegate", INSTANCE, confirmed=True)
     desk.loses(9)  # who will be left cannot be told while the first is not recorded
     assert said(await leave()) == ("unavailable", None)
     desk.loses(0)
     assert said(await leave()) == ("rejected", "last_administrator")
-    assert not desk.stands("wsadmin", Action.DELEGATE, HOME)
+    assert not desk.stands("wsadmin", Action.DELEGATE, INSTANCE)
     assert await desk.may("second", Action.DELEGATE, WORK) is Verdict.ALLOWED
 
 
@@ -507,7 +511,7 @@ async def test_giving_up_ones_own_last_management_action_is_said_twice(desk: Des
     assert await leave("unitdelegate", "delegate", FAMILY, confirmed=True) == ("complete", None)
     assert await desk.may("unitdelegate", Action.DELEGATE, FAMILY) is Verdict.DENIED
     # One of several is no last one.
-    assert await leave("wsadmin", "manage_members", HOME) == ("complete", None)
+    assert await leave("wsadmin", "manage_members", INSTANCE) == ("complete", None)
 
 
 async def test_who_gave_up_what_let_them_read_a_statement_gets_no_revision_of_it(
@@ -675,6 +679,19 @@ async def test_the_same_id_again_is_the_same_operation_and_another_actors_is_the
     _, ended = await desk.post(
         "unitadmin", {"id": op, "kind": "end_session", "subject": "sess-other"})
     assert said(ended) == ("rejected", "operation_conflict")
+
+
+async def test_a_change_made_on_a_workspace_is_never_answered_as_unknown(desk: Desk) -> None:
+    """With several workspaces the journal keeps the name of one that became nothing."""
+    op, revision = str(uuid4()), await desk.revision("unitadmin", "bob", SOUTH)
+    ask = functools.partial(
+        desk.ask, "unitadmin", "grant", "allow", "bob", "view", SOUTH, op=op, revision=revision)
+    assert said(await ask()) == ("complete", None)
+    journal = desk.world.bindings.operations
+    (key, record), = [(k, r) for k, r in journal.items() if op in k or r.kind == "grant_access"]
+    journal[key] = replace(record, snapshot={
+        **record.snapshot, "target_scope": {"kind": "workspace", "id": "home"}})
+    assert said(await ask()) == ("rejected", "operation_conflict")
 
 
 async def test_nobody_waits_at_the_gate_for_the_sign_in_service_or_a_second_reach_read(

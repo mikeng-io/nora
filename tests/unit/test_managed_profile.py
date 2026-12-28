@@ -106,8 +106,7 @@ def _service(
     grants = FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: ("generated-unit", False)},
-        units={"generated-unit": "generated-workspace"},
-        workspaces={"generated-workspace"})
+        units={"generated-unit"})
     registry = registry or FakeIdentityRegistry()
     services = ManagedServices(
         store, statements, grants, topology, registry, FakeLinkRequests())

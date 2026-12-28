@@ -119,13 +119,13 @@
  },
  "nora/app/cli.py": {
   "functions": {
-   "add_subcommands": 159
+   "add_subcommands": 158
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1006,
+  "file_lines": 1005,
   "functions": {
-   "_compose_dependencies": 717
+   "_compose_dependencies": 712
   }
  },
  "nora/app/computer_queue.py": {
@@ -143,11 +143,16 @@
    "FirePath._turn": 223
   }
  },
+ "nora/app/public_door.py": {
+  "functions": {
+   "_parts": 122
+  }
+ },
  "nora/app/social_poller.py": {
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2214
+  "file_lines": 2107
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -169,7 +174,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1406
+  "file_lines": 1401
  },
  "nora/domain/profile.py": {
   "file_lines": 1543,
@@ -193,7 +198,7 @@
  },
  "nora/infra/image_gen/xai_adapter.py": {
   "functions": {
-   "XaiImageGenerator.generate": 145
+   "XaiImageGenerator.generate": 138
   }
  },
  "nora/infra/sql/audit.py": {
@@ -237,10 +242,10 @@
   }
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1507
+  "file_lines": 1506
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1380,
+  "file_lines": 1377,
   "functions": {
    "DiscordBridge._observation_events": 200
   }
@@ -774,8 +779,8 @@
  },
  "tests/test_config.py": {
   "comment_blocks": 6,
-  "file_lines": 1677,
-  "internal_docstrings": 5
+  "file_lines": 1583,
+  "internal_docstrings": 4
  },
  "tests/test_discord_adapter.py": {
   "comment_blocks": 1
@@ -851,8 +856,7 @@
   "comment_blocks": 1
  },
  "tests/test_main.py": {
-  "comment_blocks": 1,
-  "internal_docstrings": 1
+  "comment_blocks": 1
  },
  "tests/test_media_describers.py": {
   "comment_blocks": 1
@@ -981,7 +985,7 @@
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_projection.py": {
-  "file_lines": 989,
+  "file_lines": 987,
   "internal_docstrings": 1
  },
  "tests/unit/test_cognition_agent_runner.py": {
@@ -1090,7 +1094,7 @@
  },
  "tests/unit/test_installed_ory.py": {
   "functions": {
-   "test_base_wrapper_accepts_the_key_off_release": 131
+   "test_base_wrapper_accepts_the_key_off_release": 127
   }
  },
  "tests/unit/test_judge_source_names_speakers.py": {
@@ -1103,7 +1107,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_managed_authority.py": {
-  "file_lines": 876
+  "file_lines": 873
  },
  "tests/unit/test_markdown.py": {
   "internal_docstrings": 2
@@ -1208,7 +1212,7 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_room_management.py": {
-  "file_lines": 902
+  "file_lines": 901
  },
  "tests/unit/test_routine_read.py": {
   "internal_docstrings": 3

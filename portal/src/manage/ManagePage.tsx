@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { KeyRound, Search, Slash, X } from "lucide-react";
+import { KeyRound, Plus, Search, Slash, X } from "lucide-react";
 import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { readable, type Place } from "../api/managed";
+import { isHere, readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
+import { p as say } from "../panel/words";
 import { useNames } from "../shell/people";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
@@ -14,12 +15,12 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@portal/ui/input-g
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { above, allows, denied, given, inTree, looksAfter, type Who } from "./access";
 import { Board, held, nameOf } from "./Board";
+import { chosen as kept } from "./chosen";
 import { Opened } from "./Opened";
 import { ADD, REGISTER, REMOVE, ToSay } from "./parts";
 import { useKeepers, useReach } from "./reach";
-import { Rooms } from "./Rooms";
-import { ThisNora } from "./ThisNora";
-import { VIEWS, type View } from "./views";
+import { changes } from "../panel/registry";
+import { Rooms } from "../panel/Rooms";
 
 /** With more people than this there is a box to find one, and so many more are drawn at a time. */
 const MANY = 12, PAGE = 50;
@@ -28,41 +29,44 @@ const BESIDE = 24;
 const NONE: never[] = [];
 const UnitList = lazy(() => import("./UnitList").then((m) => ({ default: m.UnitList })));
 
-/** For those who look after a unit: what was given to whom in it, and its rooms. */
-export function ManagePage({ view }: { view: View }) {
+/** Whose row is open, where the page's address says it. */
+type Shown = { who?: Who | undefined; onWho?: (who: Who | null) => void };
+/** Which group is looked at, where the page's address says it. */
+type In = { group?: string | undefined; onGroup?: (group: string) => void };
+
+/** Two pages of the control panel, for those who look after a unit: what was given to whom in it, and its rooms. */
+export function ManagePage({ view, group, onGroup, ...opened }: { view: "people" | "rooms" } & Shown & In) {
   const managed = useQuery(q.places);
-  const [chosen, setChosen] = useState<Place | null>(null);
+  const chosen = kept.use();
   const places = managed.data?.payload?.items ?? NONE;
   // Somebody may look after a server or a room alone; then that is the top of what they see.
-  const tops = places.filter((p) => p.kind === "unit" || (p.parent === null && p.kind !== "workspace"));
-  const top = tops.find((u) => u.id === chosen?.id) ?? tops[0];
+  const tops = places.filter((p) => isHere(p) && (p.kind === "unit" || (p.parent === null && p.kind !== "instance")));
+  /** This Nora herself, for whoever looks after something of the whole of it: then it is only that there is no group yet. */
+  const whole = places.find((p) => p.kind === "instance" && p.actions.length > 0);
+  const asked = tops.find((u) => u.id === group), top = asked ?? tops.find((u) => u.id === chosen?.id) ?? tops[0];
+  // What an address asks for is what is looked at from then on, on the other page as well.
+  useEffect(() => { if (asked) kept.set(asked); }, [asked]);
   // What they looked after a moment ago and do not any more is said, and not only gone.
-  const lost = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
-  useEffect(() => { if (!chosen && top) setChosen(top); }, [chosen, top]);
+  const [lost, setLost] = useState<Place | null>(null), gone = managed.isSuccess && chosen && !tops.some((u) => u.id === chosen.id) ? chosen : null;
+  // It is said once: what is looked at instead is what was chosen from now on.
+  useEffect(() => { if (gone) { setLost(gone); kept.set(top ?? null); } else if (!chosen && top) kept.set(top); }, [chosen, top, gone]);
   // What lies above it, as far as it is theirs too, says something about it and is shown beside it.
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
-  // To anybody else nothing says that there is such a part.
-  const runs = places.some((p) => p.primary && p.actions.length > 0), shown = view === "nora" && !runs ? "people" : view;
+  // What she takes no part in yet, or any more, has nobody in it.
+  const here = useMemo(() => mine.filter(isHere), [mine]);
   return (
-    <div className="in wide manage-page">
+    <>
       <div className="top">
         <div>
-          <h1>{top?.name ?? t("manage.title")}</h1>
-          {top ? <KeptBy key={top.id} unit={top} places={mine} /> : <p className="soft">{t("manage.lede")}</p>}
+          <h1>{say(`page.${view}`)}</h1>
+          {top ? <KeptBy key={top.id} unit={top} places={here} /> : <p className="soft">{whole && view === "rooms" ? say("lede.rooms") : t("manage.lede")}</p>}
         </div>
-        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => setChosen(tops.find((u) => u.id === id)!)} />}
+        {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => { kept.set(tops.find((u) => u.id === id)!); onGroup?.(id); }} />}
       </div>
-      {(top || managed.isPending) && <nav className="tabs" aria-label={t("manage.title")}>
-        {VIEWS.filter((v) => v !== "nora" || runs).map((v) => (
-          <Link key={v} to="/manage" search={v === "people" ? {} : { view: v }} activeOptions={{ exact: true }} replace>
-            {t(`manage.tab.${v}`)}
-          </Link>
-        ))}
-      </nav>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? <Nothing>{t("manage.nothing")}</Nothing> : shown === "nora" ? <ThisNora /> : shown === "rooms" ? <Rooms key={top.id} unit={top} places={mine} /> : <People key={top.id} unit={top} places={mine} />)}</Held>
-      {!top && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
-    </div>
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? (whole ? <div className="cp-empty"><p>{say(view === "rooms" ? "rooms.noGroup" : "people.noGroup")}</p>{changes(whole) && <Link to={"/panel/rooms/new-group" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{say("rooms.addGroup")}</Link>}</div> : <Nothing>{t("manage.nothing")}</Nothing>) : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
+      {!top && !whole && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
+    </>
   );
 }
 
@@ -78,14 +82,14 @@ function KeptBy({ unit, places }: { unit: Place; places: Place[] }) {
   const { keepers, error, shownAt } = useKeepers(unit, places), names = useNames();
   return (
     <>
-      <p className="soft">{keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")}</p>
+      <p className="soft">{[unit.name, keepers.length ? t("manage.keptBy", { names: names(keepers, true) }) : t("manage.lede")].filter(Boolean).join(" · ")}</p>
       <ReadNotice error={error} what={t("read.keepers")} shownAt={shownAt} />
     </>
   );
 }
 
-function People({ unit, places }: { unit: Place; places: Place[] }) {
-  const [open, setOpen] = useState<Who | null>(null);
+function People({ unit, places, who, onWho }: { unit: Place; places: Place[] } & Shown) {
+  const [own, setOwn] = useState<Who | null>(who ?? null), open = onWho ? (who ?? null) : own, setOpen = onWho ?? setOwn;
   const [find, setFind] = useState("");
   const [many, setMany] = useState(PAGE);
   const named = useDeferredValue(find.trim());
@@ -103,6 +107,9 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
     setMany(many + PAGE);
     if (!whole && people.length < many + PAGE) next();
   };
+  // Somebody whose address was opened is looked for until all were read, and drawn wherever they stand.
+  const seek = !!open && open !== "anyone" && !people.some((m) => m.id === open), at = people.findIndex((m) => m.id === open);
+  useEffect(() => { if (seek && ready && !whole && !reading && !named) next(); }, [seek, ready, whole, reading, named, next]);
   // That nobody is there is also what she answers to somebody who may not know it any more, so it is asked again what is theirs.
   const client = useQueryClient();
   useEffect(() => { if (empty) void client.invalidateQueries({ queryKey: q.places.queryKey }); }, [empty, client]);
@@ -139,7 +146,7 @@ function People({ unit, places }: { unit: Place; places: Place[] }) {
         {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
         {blind && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
         {unproven && <p className="small soft">{t("manage.unproven")}</p>}
-        {board && <Board stands={stands} people={people.slice(0, many)} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
+        {board && <Board stands={stands} people={people.slice(0, Math.max(many, at + 1))} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
           {(who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} able={able} />}
         </Board>}
         {ready && !named && !people.length && whole && !lacks && !blind && <p className="soft" role="status">{t("manage.nobodyYet")}</p>}

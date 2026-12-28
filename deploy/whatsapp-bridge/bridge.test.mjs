@@ -1149,3 +1149,47 @@ test('the QR Baileys builds fits a terminal of 80 columns', () => {
   const widths = renderQr(qr).split('\n').map((line) => line.length);
   assert.ok(Math.max(...widths) > 40 && Math.max(...widths) <= 80, `widest line ${Math.max(...widths)}`);
 });
+
+/** `bridge.js` as compose starts it, on a port the system picks, with a session or without one. */
+function boot(t, accountKey, { session: paired }) {
+  const root = mkdtempSync(path.join(tmpdir(), 'nora-whatsapp-boot-'));
+  if (paired) writeFileSync(path.join(root, 'creds.json'), '{}\n');
+  const child = spawn(process.execPath, [
+    fileURLToPath(new URL('./bridge.js', import.meta.url)), '--port', '0', '--session', root,
+  ], {
+    env: {
+      PATH: process.env.PATH, NORA_BRIDGE_ACCOUNT_KEY: accountKey,
+      NORA_BRIDGE_JOURNAL: path.join(root, 'journal.jsonl'), NORA_REDIS_URL: 'redis://127.0.0.1:1/0',
+      NORA_BRIDGE_CORRELATION_KEY: '00'.repeat(32), NORA_BRIDGE_PROJECTION_DIR: root,
+    },
+  });
+  t.after(() => { child.kill('SIGKILL'); rmSync(root, { recursive: true, force: true }); });
+  let said = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (piece) => { said += piece; });
+  return { child, said: () => said };
+}
+
+/** Waits for the line, then on, since the start runs on behind it. */
+async function stays({ child, said }, line) {
+  while (!said().includes(line)) {
+    assert.equal(child.exitCode, null, said());
+    await new Promise((resolve) => { setTimeout(resolve, 20); });
+  }
+  await new Promise((resolve) => { setTimeout(resolve, 1500); });
+  assert.equal(child.exitCode, null, said());
+}
+
+test('a session without its account key is refused', async (t) => {
+  const { child, said } = boot(t, '', { session: true });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 2, said());
+  assert.match(said(), /NORA_BRIDGE_ACCOUNT_KEY/);
+});
+
+test('a session with the key `default` starts: it is what Nora reads where none is named', async (t) => {
+  await stays(boot(t, 'default', { session: true }), 'listening');
+});
+
+test('with no session it waits and needs no account key yet', async (t) => {
+  await stays(boot(t, '', { session: false }), 'NOT PAIRED');
+});

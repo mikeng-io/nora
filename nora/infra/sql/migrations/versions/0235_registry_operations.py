@@ -5,12 +5,15 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0227_registry_operations"
-down_revision = "0226_registry_tables"
+revision = "0235_registry_operations"
+down_revision = "0234_first_account"
 branch_labels = None
 depends_on = None
 
 _ACTIONS = "'speak','view','direct','manage_members','manage_grants'"
+
+
+_OWN_ACTIONS = "'manage_settings','manage_credentials'"
 
 
 def _action_check(actions: str) -> None:
@@ -26,7 +29,7 @@ def _state_check(states: str) -> None:
 
 
 def upgrade() -> None:
-    _action_check(f"{_ACTIONS},'manage_rooms','delegate'")
+    _action_check(f"{_ACTIONS},'manage_rooms',{_OWN_ACTIONS},'delegate'")
     _state_check("'active', 'waiting', 'retired', 'removed'")
     op.execute("""
         ALTER TABLE resource ADD COLUMN waiting_since timestamptz, ADD COLUMN waiting_for text;
@@ -37,6 +40,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Refused by the checks while a row says what the earlier schema has no word for."""
-    _action_check(f"{_ACTIONS},'delegate'")
+    _action_check(f"{_ACTIONS},{_OWN_ACTIONS},'delegate'")
     op.execute("ALTER TABLE resource DROP COLUMN waiting_since, DROP COLUMN waiting_for")
     _state_check("'active', 'waiting', 'retired'")

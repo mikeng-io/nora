@@ -68,7 +68,7 @@ async def world(clean_pg_url, tmp_path):
     services = ManagedServices(
         bindings, statements, FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)},
-                           units={"generated-unit": "generated-ws"}, workspaces={"generated-ws"}),
+                           units={"generated-unit"}),
         registry, FakeLinkRequests())
     await statements.change(add=(Statement(
         Identity(PERSON), Action.VIEW, await services.topology.address_of(ROOM), Effect.ALLOW,

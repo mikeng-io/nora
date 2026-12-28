@@ -38,10 +38,10 @@ from nora.domain.managed import (
     check_denied,
 )
 from nora.domain.resource_registry import (
+    INSTANCE,
     room_address,
     space_address,
     unit_address,
-    workspace_address,
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -79,7 +79,7 @@ from tests.unit.registry_shape import (
 )
 
 OPERATIONS = "/v1/management/operations"
-HOME, FRIENDS, CLUBS = workspace_address("home"), unit_address("friends"), unit_address("club")
+HOME, FRIENDS, CLUBS = INSTANCE, unit_address("friends"), unit_address("club")
 LABS = unit_address("lab-9")
 CLUB_SERVER, LAB_SERVER = space_address("discord", CLUB), space_address("discord", LAB)
 DESK_ROOM, VOICE_ROOM = room_address("discord", f"{CLUB}/{DESK}"), room_address(

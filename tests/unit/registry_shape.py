@@ -29,14 +29,11 @@ persons = ["bo"]
 [admin]
 persons = ["ada"]
 [units.friends]
-workspace = "home"
 primary = true
 name = "The Friends"
 direct_tools = ["weather", "maps"]
 [units.club]
-workspace = "home"
 [units.lab-9]
-workspace = "home"
 name = "Lab"
 
 [[conversations]]

@@ -1,4 +1,4 @@
-import type { Action, Place, Statement } from "../api/managed";
+import { managesRooms, type Action, type Place, type Statement } from "../api/managed";
 
 /** What stands for somebody, as one thing. To talk and to see are two statements, so one may stand or be denied without the other: `mute` and `blind` are a deny of one alone. */
 export type Given = "talk" | "speak" | "look" | "mute" | "blind" | "none" | "shut";
@@ -92,9 +92,17 @@ export function effective(stands: Stands, who: Who, places: Place[], place: Plac
   return { all, own: all.filter((s) => s.effect === "deny" || !cut.some((action) => action === s.action)) };
 }
 
-export const LOOKS_AFTER = ["manage_members", "manage_grants", "delegate"] as const;
+/** The two that stand on the instance and on nothing else. */
+const OF_INSTANCE = ["manage_settings", "manage_credentials"] as const satisfies readonly Action[];
+/** What can be given to somebody to look after a place by. All but the two of the instance reach into whatever is in it. `rooms`: whether this Nora knows the one over rooms. */
+export const keepsOn = ({ kind }: Pick<Place, "kind">, rooms: boolean): Action[] => ["manage_members", "manage_grants", ...(rooms ? ["manage_rooms" as const] : []), ...(kind === "instance" ? OF_INSTANCE : []), "delegate"];
+/** Whether Nora knows the action over rooms: she names it wherever the one who asks holds it. */
+export const knowsRooms = (places: Place[]) => places.some(managesRooms);
+/** Whether the one who asks holds all of them on the instance. */
+export const holdsEverything = (places: Place[]) => { const top = places.find((p) => p.kind === "instance"); return !!top && keepsOn(top, knowsRooms(places)).every((action) => (top.actions as Action[]).includes(action)); };
+const holds = (all: Statement[], action: Action) => !!states(all, action) && !states(all, action, "deny");
 /** Whether somebody was given to look after a place, there or for all of what it is in. */
 export function looksAfter(stands: Stands, who: Who, places: Place[], place: Place) {
-  const all = [place, ...above(places, place)].flatMap((p) => stands(who, p.id));
-  return LOOKS_AFTER.some((action) => states(all, action) && !states(all, action, "deny"));
+  const own = stands(who, place.id), all = [...own, ...above(places, place).flatMap((p) => stands(who, p.id))];
+  return keepsOn({ kind: "unit" }, true).some((action) => holds(all, action)) || (place.kind === "instance" && OF_INSTANCE.some((action) => holds(own, action)));
 }

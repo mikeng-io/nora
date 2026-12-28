@@ -25,7 +25,7 @@ from nora.domain.registry_rows import (
     SpaceRow,
     UnitRow,
 )
-from nora.domain.resource_registry import Conversation
+from nora.domain.resource_registry import INSTANCE, Conversation
 from nora.people.app.registry_change import refusals
 from nora.people.app.registry_compare import SETTINGS
 from nora.people.app.registry_from_file import rows_from_policy
@@ -124,7 +124,7 @@ def test_the_policy_built_from_the_rows_answers_as_the_file(file, rows):
     assert set(policy.registry.registered()) == set(file.registry.registered())
     assert policy.statements == file.statements
     assert policy.registry.direct_tools == {"weather", "maps"}
-    assert policy.unit_workspaces() == file.unit_workspaces()
+    assert policy.units() == file.units()
     assert policy.registry.primary_unit() == file.registry.primary_unit()
     assert policy.home_rooms() == file.home_rooms() and len(policy.home_rooms()) == 2
     assert policy.registry.spaces() == file.registry.spaces()
@@ -207,8 +207,6 @@ def test_the_comparison_finds_what_is_missing_and_names_nothing(file, rows):
 
 
 @pytest.mark.parametrize(("change", "reason"), [
-    (("[units.club]\nworkspace = \"home\"", "[units.club]\nworkspace = \"away\""),
-     "2 workspaces"),
     (('ignore = ["Bots", "log"]', 'ignore = ["Bots", "nowhere"]'),
      "1 of the channels under ignore"),
     (('"Topic 3", "old plans"', '"Topic 3", "nowhere"'), "1 of the channels under ambient"),
@@ -435,9 +433,8 @@ def test_no_statement_stands_on_a_server_that_takes_no_new_channels():
 def test_nobody_who_is_denied_private_chat_is_listed_for_it(file, rows):
     [allowed] = [one for one in file.statements
                  if one.action is Action.DIRECT and one.subject == Identity("bo")]
-    [instance] = file.registry.workspaces()
     assert "bo" in built(rows, file).dm_persons
-    for where in (allowed.resource, instance):
+    for where in (allowed.resource, INSTANCE):
         denied = replace(allowed, resource=where, effect=Effect.DENY)
         policy = policy_from_rows(rows, file.statements | {denied})
         assert "bo" not in policy.dm_persons and not policy.may_direct("bo", suspended=False)

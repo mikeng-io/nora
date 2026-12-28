@@ -42,6 +42,8 @@ EXCEPTIONS: dict[str, str] = {
     "length platform/withdraw.subject": "a message's id is the platform's own, and may be longer",
     "id QuotedMessage.id": "a message's id is the platform's own, and may be longer",
     "subject management/profile": "it is always about the caller",
+    "subject management/await_account": "it is always about the caller",
+    "subject management/claim_account": "its code names the chat, which the caller cannot",
     "subject management/add_unit": "the group is new: it gets its id from this operation",
     "subject management/add_space": "a server is added by its platform's id, and gets its own here",
     "subject management/add_room": "a room is added by its platform's id, and gets its own here",
@@ -80,8 +82,6 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection computer/files", "collection computer/terminals",
     "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
-    "collection management/connections", "collection management/passes",
-    "collection management/settings", "collection management/usage",
     "collection presence/activity",
     "collection sources/comments", "collection sources/follow-requests",
     "collection sources/memberships", "collection sources/mentions", "collection sources/places",
@@ -90,11 +90,8 @@ NOT_BUILT: frozenset[str] = frozenset({
     "kind computer/browse", "kind computer/cancel", "kind computer/edit", "kind computer/import",
     "kind computer/run", "kind computer/write",
     "kind intake/correction", "kind intake/reading", "kind intake/roster_observation",
-    "kind management/claim_account", "kind management/connect", "kind management/disconnect",
-    "kind management/mark_agent", "kind management/pause_connection", "kind management/register",
-    "kind management/rename_room",
-    "kind management/resume_connection", "kind management/set", "kind management/set_nickname",
-    "kind management/suspend", "kind management/unmark_agent", "kind management/unset",
+    "kind management/mark_agent", "kind management/register", "kind management/rename_room",
+    "kind management/set_nickname", "kind management/suspend", "kind management/unmark_agent",
     "kind sources/engage", "kind sources/publish", "kind sources/refresh", "kind sources/relate",
     "kind system/clear_halt", "kind system/maintain", "kind system/pause", "kind system/reload",
     "kind system/resume",
@@ -107,7 +104,7 @@ _LONGEST_ID = 128
 #: The contracts whose collections are asked for by a platform's own word (contracts.md «Between
 #: Nora's own parts»).
 _PLATFORM_WORDS = frozenset({"platform", "sources"})
-_NO_PLURAL = frozenset({"activity", "health", "media", "people"})
+_NO_PLURAL = frozenset({"activity", "health", "media", "people", "usage"})
 #: Another word for something the vocabulary names already, and the word to use.
 _OTHER_WORDS: Mapping[str, str] = {
     "display_name": "name", "q": "words", "query": "words", "search": "words",

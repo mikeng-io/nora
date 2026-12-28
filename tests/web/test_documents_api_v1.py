@@ -55,7 +55,6 @@ SHA_1 = "1" * 64
 SHA_2 = "2" * 64
 SHA_MEDIA = "9" * 64
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, "family")
 ROOM_A = ("signal", "room-a")
 ROOM_B = ("signal", "room-b")
@@ -159,8 +158,7 @@ async def _setup_world(
             SCOPE_B.id: (UNIT.id, False),
             SCOPE_OPEN.id: (UNIT.id, False),
         },
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     store = FakeDocumentStore()

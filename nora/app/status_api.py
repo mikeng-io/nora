@@ -20,6 +20,7 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
+    InvalidCursorError,
     OperationOutcome,
     Page,
     Read,
@@ -87,6 +88,46 @@ async def refused_to_manage(
     return None if theirs else OperationOutcome.DENIED
 
 
+async def managed_read(
+    request: ReadRequest, source: str, read: Callable[[], Awaitable[Any]], *,
+    by_management: ByManagement, clock: Callable[[], datetime], log: logging.Logger,
+) -> Read[Any]:
+    """What `read` gives, for whoever manages what `by_management` asks. To anybody else it is as
+    if there were nothing, and so is what `read` finds nothing of."""
+    return await read_of_held(request, source, lambda _: read(), by_management=by_management,
+                              clock=clock, log=log)
+
+
+async def read_of_held(
+    request: ReadRequest, source: str, read: Callable[[Any], Awaitable[Any]], *,
+    by_management: Callable[..., Awaitable[tuple[Outcome, Any | None]]],
+    clock: Callable[[], datetime], log: logging.Logger,
+) -> Read[Any]:
+    """As `managed_read`, where `read` is told what the caller manages of what is asked."""
+    observed_at, scope = clock(), Scope(kind=ScopeKind.SELF)
+
+    async def _read(theirs: Any) -> Any:
+        return await read(theirs) if theirs else None
+
+    def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
+        told = outcome is not ReadOutcome.UNAVAILABLE
+        return Read(outcome=outcome, payload=payload, observed_at=observed_at, source=source,
+                    scope=scope, complete=told, failed_sources=() if told else (source,))
+
+    try:
+        outcome, found = await by_management(request.caller, _read)
+    except InvalidCursorError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
+        log.error("%s read unavailable: %s", source, type(exc).__name__)
+        return answer(ReadOutcome.UNAVAILABLE)
+    if outcome.status is not OutcomeStatus.COMPLETE:
+        return answer(ReadOutcome.UNAVAILABLE)
+    if found is None:
+        return answer(ReadOutcome.NOTHING_FOUND)
+    return answer(ReadOutcome.OK, found)
+
+
 class HealthHistory(Protocol):
     """The record's reads; either raises when the store cannot be read."""
 
@@ -114,6 +155,25 @@ class RecordedHealth:
         return frozenset(
             part.id.removeprefix(_PLATFORM) for part in parts if found[part.id].state == "ok")
 
+    async def stands_since(
+        self, parts: Sequence[RecordedPart], at: datetime,
+    ) -> dict[str, tuple[PartNow, datetime | None]]:
+        """How each part is, and since when it is so: from the last time it was otherwise or its
+        first record, and None where neither tells."""
+        now_ms = _ms(at)
+        states = await self.history.present(parts, now_ms=now_ms)
+        return {part.id: (states[part.id], await self._since(part, states[part.id], now_ms))
+                for part in parts}
+
+    async def _since(self, part: RecordedPart, now: PartNow, now_ms: int) -> datetime | None:
+        if now.state == "unknown":
+            return None
+        past = await self.history.past(part, since_ms=0, now_ms=now_ms, limit=1)
+        if past.stretches:
+            newest = past.stretches[0]
+            return _at(newest.from_ms if newest.until_ms is None else newest.until_ms)
+        return _at(past.since_ms) if past.since_ms == now.recorded_since_ms else None
+
 
 def _silence(pace_seconds: float) -> int:
     return max(_SHORTEST_SILENCE_MS, int(pace_seconds * 1000) * _READINGS_MISSED)
@@ -128,7 +188,7 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     for name, platform in enabled.items():
         kept = _silence(_SWEEP_SECONDS) if getattr(platform, "webhook", False) else silence
         parts.append(RecordedPart(f"{_PLATFORM}{name}", (HealthTrack(name),), kept, kept,
-                                  everyone="state_and_since"))
+                                  everyone="state_and_since", needs_account=True))
     parts.append(RecordedPart("model", (HealthTrack(MODEL, STATUS_SCOPE),), silence, silence,
                               everyone="state_and_since"))
     if bridge_platforms(cfg.platforms):
@@ -268,8 +328,10 @@ def recorded_health_route(
         async def _read(manages: bool) -> Read[Page[RecordedHealthPart]]:
             parts = _shown(manages)
             found = await _present(parts, manages, observed_at)
+            # A platform nobody has set up is no part of Status (connections.md «How one stands»).
             return _ok(observed_at, Page(items=tuple(
-                _item(part, found[part.id], manages=manages) for part in parts), order="id"))
+                _item(part, found[part.id], manages=manages)
+                for part in parts if not found[part.id].absent), order="id"))
 
         return await _released(request, observed_at, _read)
 
@@ -280,6 +342,8 @@ def recorded_health_route(
             if (part := _asked(request, manages)) is None:
                 return _nothing(observed_at)
             found = await _present((part,), manages, observed_at)
+            if found[part.id].absent:
+                return _nothing(observed_at)
             return _ok(observed_at, _item(part, found[part.id], manages=manages))
 
         return await _released(request, observed_at, _read)
@@ -296,6 +360,8 @@ def recorded_health_route(
             past = await health.history.past(
                 part, since_ms=0 if since is None else _ms(since), now_ms=_ms(observed_at),
                 limit=MAX_STRETCHES)
+            if past.absent:
+                return _nothing(observed_at)
             items = tuple(InterruptionItem.model_validate({
                 "state": stretch.state, "reason": stretch.reason,
                 "since": _at(stretch.from_ms), "until": _at(stretch.until_ms),

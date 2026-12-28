@@ -25,8 +25,11 @@ from strands.tools.executors import ConcurrentToolExecutor
 from strands.tools.executors._executor import ToolExecutor
 from strands.types.exceptions import MaxTokensReachedException
 
+from nora.domain.connections import OutsideKey
+
 from ..domain.errors import PartialReplyError
 from ..skills.catalogue import SkillCatalogue
+from . import no_model
 from .bedrock import BedrockConnection
 from .bedrock_models import ADDRESS_SCHEME
 from .guards import ReplyGuard, ToolCallLog
@@ -69,7 +72,7 @@ def provider_http_client(*, session_header: str = "") -> DefaultAsyncHttpxClient
 
 
 def create_client(
-    *, base_url: str, api_key: str, http_client: DefaultAsyncHttpxClient | None = None,
+    *, base_url: str, api_key: OutsideKey, http_client: DefaultAsyncHttpxClient | None = None,
     default_headers: Mapping[str, str] | None = None,
 ) -> AsyncOpenAI:
     """Allow transports to add headers the SDK omits. Reserve eval budget before each request so
@@ -85,10 +88,12 @@ def create_client(
 
 
 def connect(
-    *, address: str, api_key: str, timeout_seconds: float,
+    *, address: str, api_key: OutsideKey, timeout_seconds: float,
     headers: Mapping[str, str] | None = None, session_header: str = "",
 ) -> ModelConnection:
     """The client for one configured address (`ProviderConfig.address`)."""
+    if address == no_model.ADDRESS:
+        return no_model.no_model_client()
     region = address.removeprefix(ADDRESS_SCHEME)
     if region != address:
         return BedrockConnection(region=region, timeout_seconds=timeout_seconds)

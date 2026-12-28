@@ -81,7 +81,7 @@ async def test_the_import_leaves_the_files_registry_and_twice_changes_nothing(en
         tree = {tuple(row) for row in await conn.execute(TREE)}
         before = await conn.scalar(HISTORY)
         assert await conn.scalar(sa.select(sa.func.count()).select_from(MANAGED_OPERATION)) == 1
-    kinds = {"instance": "workspace", "room": "group_room"}
+    kinds = {"room": "group_room"}
     assert {(kinds.get(kind, kind), key, kinds.get(up, up), parent)
             for kind, key, up, parent in tree} == {
         (held.address.kind.value, held.address.key, held.parent.kind.value, held.parent.key)
@@ -150,7 +150,8 @@ async def test_a_change_names_its_operation_and_the_home_can_move(engine, tmp_pa
         touched = set(await conn.scalars(sa.text(
             "SELECT key FROM resource WHERE operation_id = 'moved'")))
         # The instance is marked by every change: its mark is the registry's revision.
-        assert touched == {"home", "telegram/-1001000000002", "whatsapp/120360000000000001%40g.us",
+        assert touched == {"instance", "telegram/-1001000000002",
+                           "whatsapp/120360000000000001%40g.us",
                            f"discord/{CLUB}"}
         was = await conn.scalar(sa.text(
             "SELECT image->>'is_home' FROM row_history WHERE table_name = 'room' "

@@ -29,6 +29,7 @@ from nora.domain.access_contract import (
     Subject,
     Verdict,
 )
+from nora.domain.resource_registry import INSTANCE
 
 
 @dataclass(frozen=True)
@@ -49,9 +50,6 @@ class RegistryDescription:
 
     def registered(self) -> tuple[RegisteredResource, ...]:
         return self.resources
-
-    def workspaces(self) -> frozenset[ResourceAddress]:
-        return frozenset(a for a in self._index if a.kind is ResourceKind.WORKSPACE)
 
     def primary_unit(self) -> ResourceAddress | None:
         return self.primary
@@ -75,6 +73,7 @@ class CaseGroup(Enum):
     PROOF_P3 = "P3 deny is scoped"
     PROOF_P5 = "P5 anyone"
     PROOF_P6 = "P6 direct"
+    INSTANCE_ACTION = "an action of the instance alone"
 
 
 DESIGN_GROUPS = frozenset(
@@ -107,7 +106,6 @@ class RefusalCase:
     expected: StatementRefusal
 
 
-W = ResourceAddress(ResourceKind.WORKSPACE, "w")
 U = ResourceAddress(ResourceKind.UNIT, "u")
 S = ResourceAddress(ResourceKind.SPACE, "s")
 R = ResourceAddress(ResourceKind.GROUP_ROOM, "r")
@@ -126,10 +124,11 @@ def direct_room(identity: Identity) -> ResourceAddress:
 
 
 def tree(*direct_identities: Identity, primary: ResourceAddress | None = U) -> RegistryDescription:
-    """The proof's tree: a workspace, a unit with a space, a sibling space and a
+    """The proof's tree: the instance, a unit with a space, a sibling space and a
     room of its own, and a sibling unit with its room; direct rooms in the primary unit."""
     held = [
-        RegisteredResource(W, None), RegisteredResource(U, W), RegisteredResource(U2, W),
+        RegisteredResource(INSTANCE, None), RegisteredResource(U, INSTANCE),
+        RegisteredResource(U2, INSTANCE),
         RegisteredResource(S, U), RegisteredResource(S2, U), RegisteredResource(R, S),
         RegisteredResource(R2, S2), RegisteredResource(RU, U), RegisteredResource(R3, U2),
     ]
@@ -155,7 +154,7 @@ def ask(sender: Identity | None, action: Action, resource: ResourceAddress) -> Q
 
 
 _YES, _NO = Verdict.ALLOWED, Verdict.DENIED
-_LEVELS = ((W, "workspace"), (U, "unit"), (S, "space"), (R, "room"))
+_LEVELS = ((INSTANCE, "instance"), (U, "unit"), (S, "space"), (R, "room"))
 
 
 def _p1() -> list[VerdictCase]:
@@ -202,7 +201,7 @@ def _p2() -> list[VerdictCase]:
 
 def _p3() -> list[VerdictCase]:
     g, who = CaseGroup.PROOF_P3, ID_A
-    held = (*(allow(who, a, W) for a in (
+    held = (*(allow(who, a, INSTANCE) for a in (
         Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE
     )), deny(who, Action.SPEAK, S))
     cases = [VerdictCase("deny speak on space shuts speak in its room", g, TREE,
@@ -242,7 +241,7 @@ def _p6() -> list[VerdictCase]:
     g, who, other, third = CaseGroup.PROOF_P6, ID_A, ID_B, ID_C
     first = (allow(who, Action.DIRECT, U),)
     second = (*first, allow(other, Action.SPEAK, U))
-    third_held = (*second, deny(who, Action.DIRECT, W))
+    third_held = (*second, deny(who, Action.DIRECT, INSTANCE))
     fourth = (*third_held, allow(third, Action.DIRECT, U), deny(third, Action.DIRECT, U))
     return [
         VerdictCase("direct allowed on the primary unit", g, TREE,
@@ -251,11 +250,39 @@ def _p6() -> list[VerdictCase]:
                     ask(who, Action.SPEAK, RU), _NO, first),
         VerdictCase("unit-wide speak gives no direct", g, TREE,
                     ask(other, Action.DIRECT, U), _NO, second),
-        VerdictCase("a workspace deny of direct counts on the unit", g, TREE,
+        VerdictCase("an instance deny of direct counts on the unit", g, TREE,
                     ask(who, Action.DIRECT, U), _NO, third_held),
         VerdictCase("a unit deny of direct wins", g, TREE,
                     ask(third, Action.DIRECT, U), _NO, fourth),
     ]
+
+
+def _instance_actions() -> list[VerdictCase]:
+    g, who, cases = CaseGroup.INSTANCE_ACTION, ID_A, []
+    for action, other in ((Action.MANAGE_SETTINGS, Action.MANAGE_CREDENTIALS),
+                          (Action.MANAGE_CREDENTIALS, Action.MANAGE_SETTINGS)):
+        name, held = action.value, (allow(who, action, INSTANCE),)
+        cases += [
+            VerdictCase(f"{name} is allowed on the instance", g, TREE,
+                        ask(who, action, INSTANCE), _YES, held),
+            *(VerdictCase(f"{name} reaches no {level}", g, TREE, ask(who, action, place), _NO, held)
+              for place, level in _LEVELS[1:]),
+            VerdictCase(f"{name} gives no {other.value}", g, TREE,
+                        ask(who, other, INSTANCE), _NO, held),
+            VerdictCase(f"{name} gives no delegate", g, TREE,
+                        ask(who, Action.DELEGATE, INSTANCE), _NO, held),
+            VerdictCase(f"a deny of {name} wins", g, TREE, ask(who, action, INSTANCE), _NO,
+                        (*held, deny(who, action, INSTANCE))),
+            VerdictCase(f"every older management action gives no {name}", g, TREE,
+                        ask(who, action, INSTANCE), _NO, tuple(
+                            allow(who, a, INSTANCE) for a in (
+                                Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE))),
+            VerdictCase(f"an admin listing gives no {name}", g, TREE,
+                        ask(who, action, INSTANCE), _NO, listings=(Admin(who),)),
+            VerdictCase(f"an unresolved sender has no {name}", g, TREE,
+                        ask(None, action, INSTANCE), _NO, held),
+        ]
+    return cases
 
 
 def _role_listings() -> list[VerdictCase]:
@@ -324,9 +351,9 @@ def _direct_rooms() -> list[VerdictCase]:
                     listings=(*private_a, PrivateConversationUser(ID_B))),
         VerdictCase("nobody manages a direct room, its identity included", g, TREE,
                     ask(ID_A, Action.MANAGE_GRANTS, own), _NO, listings=(Admin(ID_A),)),
-        VerdictCase("a workspace deny of direct closes the direct room", g, TREE,
+        VerdictCase("an instance deny of direct closes the direct room", g, TREE,
                     ask(ID_A, Action.SPEAK, own), _NO,
-                    statements=(deny(ID_A, Action.DIRECT, W),), listings=private_a),
+                    statements=(deny(ID_A, Action.DIRECT, INSTANCE),), listings=private_a),
         VerdictCase("an unresolved sender never enters a direct room", g, TREE,
                     ask(None, Action.SPEAK, own), _NO, listings=(RoomUser(ANYONE, S),)),
     ]
@@ -348,35 +375,35 @@ def _unregistered() -> list[VerdictCase]:
 def _broken_lineage() -> list[VerdictCase]:
     g, held = CaseGroup.BROKEN_LINEAGE, RegisteredResource
     s1 = ResourceAddress(ResourceKind.SPACE, "s1")
-    w2 = ResourceAddress(ResourceKind.WORKSPACE, "w2")
-    missing_space = RegistryDescription((held(W, None), held(R, S)), U)
+    above = ResourceAddress(ResourceKind.INSTANCE, "above")
+    missing_space = RegistryDescription((held(INSTANCE, None), held(R, S)), U)
     return [
         VerdictCase("a room under a missing space is denied despite its allow", g, missing_space,
                     ask(ID_A, Action.SPEAK, R), _NO,
-                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W))),
+                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, INSTANCE))),
         VerdictCase("a parent cycle is denied", g,
-                    RegistryDescription((held(W, None), held(s1, S2), held(S2, s1)), U),
+                    RegistryDescription((held(INSTANCE, None), held(s1, S2), held(S2, s1)), U),
                     ask(ID_A, Action.SPEAK, s1), _NO, (allow(ID_A, Action.SPEAK, S2),)),
         VerdictCase("a primary unit that is its own parent gives no direct", g,
-                    RegistryDescription((held(W, None), held(U, U)), U),
+                    RegistryDescription((held(INSTANCE, None), held(U, U)), U),
                     ask(ID_A, Action.DIRECT, U), _NO, (allow(ID_A, Action.DIRECT, U),)),
         VerdictCase("an orphan room is denied despite its allow", g,
-                    RegistryDescription((held(W, None), held(R, None)), U),
+                    RegistryDescription((held(INSTANCE, None), held(R, None)), U),
                     ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, R),)),
-        VerdictCase("a workspace with a parent reaches nothing", g,
+        VerdictCase("an instance with a parent reaches nothing", g,
                     RegistryDescription((
-                        *(r for r in TREE.resources if r.address != W),
-                        held(W, w2), held(w2, None)), U),
-                    ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, W),)),
-        VerdictCase("a room placed straight in a workspace is denied despite its allow", g,
-                    RegistryDescription((held(W, None), held(R, W)), U),
+                        *(r for r in TREE.resources if r.address != INSTANCE),
+                        held(INSTANCE, above), held(above, None)), U),
+                    ask(ID_A, Action.SPEAK, R), _NO, (allow(ID_A, Action.SPEAK, INSTANCE),)),
+        VerdictCase("a room placed straight in the instance is denied despite its allow", g,
+                    RegistryDescription((held(INSTANCE, None), held(R, INSTANCE)), U),
                     ask(ID_A, Action.SPEAK, R), _NO,
-                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, W))),
+                    (allow(ID_A, Action.SPEAK, R), deny(ID_A, Action.SPEAK, INSTANCE))),
     ]
 
 
 VERDICT_CASES: tuple[VerdictCase, ...] = tuple(
-    _p1() + _p2() + _p3() + _p5() + _p6()
+    _p1() + _p2() + _p3() + _p5() + _p6() + _instance_actions()
     + _role_listings() + _unresolved() + _direct_rooms() + _unregistered()
     + _broken_lineage()
 )
@@ -391,4 +418,9 @@ REFUSAL_CASES: tuple[RefusalCase, ...] = (
                 allow(ID_A, Action.SPEAK, NOWHERE), StatementRefusal.UNREGISTERED_RESOURCE),
     RefusalCase("a statement naming a direct room is refused", CaseGroup.DIRECT_ROOM, TREE,
                 allow(ID_A, Action.SPEAK, direct_room(ID_A)), StatementRefusal.NAMES_DIRECT_ROOM),
+    *(RefusalCase(f"{effect.value} of {action.value} on a {level} is refused",
+                  CaseGroup.INSTANCE_ACTION, TREE, Statement(ID_A, action, place, effect),
+                  StatementRefusal.INSTANCE_ACTION_OFF_INSTANCE)
+      for action in (Action.MANAGE_SETTINGS, Action.MANAGE_CREDENTIALS)
+      for effect in Effect for place, level in _LEVELS[1:]),
 )

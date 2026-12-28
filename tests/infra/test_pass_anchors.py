@@ -1,12 +1,16 @@
 """Resolve pass anchors against a generated unit through the SQL scope."""
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.whereis import circles_from_persons
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.lineage import LiveRoom
+from nora.memory.adapters.matters import MATTERS_SHOWN
 from nora.memory.adapters.pass_anchors import SqlPassAnchors
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import (
@@ -17,9 +21,11 @@ from nora.memory.domain.pass_inputs import (
     ReviewInput,
     WakeInput,
 )
-from nora.memory.domain.retrieval import RetrievalAnchors
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
+from nora.policy import Policy
 from tests.infra.test_retrieval_scope import (
     AT,
+    DM,
     OTHER,
     OTHER_ROOM,
     PERSON,
@@ -40,7 +46,7 @@ NOW = AT + timedelta(hours=1)
 def reader(scenario: Scenario) -> SqlPassAnchors:
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     return SqlPassAnchors(scenario.engine, access, LineagePolicy.from_policy(
-        scenario.policy, access=access,
+        scenario.policy, access=access, circles=circles_from_persons(scenario.persons),
     ))
 
 
@@ -69,6 +75,8 @@ async def test_called_anchors_its_item_quote_subject_room_and_resolved_people(sc
 
 async def test_proactive_anchors_intention_basis_parent_room_and_people(scenario) -> None:
     await pointers(scenario)
+    scenario.policy = Policy(tuple(  # Who is here is in the room it is from too.
+        replace(room, persons=frozenset({PERSON, OTHER})) for room in scenario.policy.rooms()))
     await intention(scenario, "due", identities=[OTHER], origin_room=OTHER_ROOM)
     await intention(scenario, "parent")
     await scenario.claim("basis")
@@ -99,6 +107,27 @@ async def test_wake_anchors_claimed_stimuli_items_rooms_people_and_intentions(sc
         "stimulus-item", "dependent", "touched", "room-here", "room-other",
         "person-other", "person-here",
     ))
+
+
+async def test_a_wake_is_told_of_no_matter_its_room_may_not_know(scenario) -> None:
+    """Eighty that end sooner and are not for it take no place of one that is."""
+    await scenario.item("stimulus-item", room=DM, dm=True, person=OTHER)
+    plan = {"part": "situation", "sort": "plan"}
+    for number in range(MATTERS_SHOWN + 1):
+        await scenario.claim(f"theirs-{number}", **plan, valid_to=NOW + timedelta(days=1))
+    for key, room in (("own", DM), ("shared", OTHER_ROOM)):
+        await scenario.claim(key, **plan, origin_room=f"signal:{room}",
+                             valid_to=NOW + timedelta(days=2))
+    stimulus = GraphStimulus(UNIT, "new_item", "stimulus-item", AT, "fixture", DM, OTHER)
+    private = PassScope(ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))), UNIT)
+    told = {}
+    for name, scope in (("private", private), ("group", SCOPE)):
+        result = await reader(scenario).build(
+            declaration("wake"), WakeInput((stimulus,)), scope, NOW)
+        assert result.cause is None
+        told[name] = {matter.id for matter in result.matters}
+    assert told["private"] == {"own", "shared"}
+    assert len(told["group"]) == MATTERS_SHOWN + 1 and not told["group"] & {"own", "shared"}
 
 
 @pytest.mark.parametrize("lessons", [(), ("named-lesson",)])

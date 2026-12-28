@@ -30,7 +30,7 @@ class _StatementOperation(BaseModel):
     id: UUID
     effect: _EffectName
     subject: Annotated[_Named, Field(description="An identity id, or `anyone`.")]
-    actions: Annotated[list[_ActionName], Field(min_length=1, max_length=4, description=(
+    actions: Annotated[list[_ActionName], Field(min_length=1, max_length=6, description=(
         "All of speak, view and direct, or all management actions, which need `delegate`."))]
     resource: Annotated[_Named, Field(description="A resource id, as `resources` gives it.")]
     revision: Annotated[str, Field(min_length=1, max_length=64, description=(

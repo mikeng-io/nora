@@ -13,6 +13,7 @@ from typing import Any, Protocol
 import httpx
 
 from nora.domain.ports import SpeakResult
+from nora.domain.usage import measured
 
 log = logging.getLogger("nora.speech")
 
@@ -113,7 +114,7 @@ class MiniMaxTtsSpeaker:
         reason = "error"
         for host in self._hosts:
             try:
-                return await self._attempt(host, body)
+                return await self._measured(host, body)
             except _TransportError as exc:
                 # The host itself could not be reached (DNS, refused,
                 # timeout) — the documented ctrld failure mode of
@@ -137,6 +138,13 @@ class MiniMaxTtsSpeaker:
         except Exception:
             log.exception("speech formatter raised; speaking the reply as written")
             return text
+
+    async def _measured(self, host: str, body: dict[str, Any]) -> SpeakResult:
+        with measured("speaking", self._model) as call:
+            result = await self._attempt(host, body)
+            if result.reason == "error":
+                call.refused()
+        return result
 
     async def _attempt(self, host: str, body: dict[str, Any]) -> SpeakResult:
         try:

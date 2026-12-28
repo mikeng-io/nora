@@ -8,7 +8,7 @@ from __future__ import annotations
 import base64
 import logging
 from collections.abc import Sequence
-from typing import Literal
+from typing import Any, Literal
 
 import aiohttp
 
@@ -18,6 +18,7 @@ from nora.domain.ports import (
     ImageSize,
     ReferenceResolver,
 )
+from nora.domain.usage import measured
 
 from .xai_oauth import XaiOAuth
 
@@ -86,6 +87,21 @@ class XaiImageGenerator:
     def max_reference_images(self) -> int:
         return self._max_refs
 
+    async def _ask(
+        self, url: str, token: str, payload: dict[str, object],
+    ) -> tuple[int, Any]:
+        timeout = aiohttp.ClientTimeout(total=self._timeout.total)
+        with measured("drawing", str(payload["model"])) as call:
+            async with (
+                aiohttp.ClientSession(timeout=timeout) as session,
+                session.post(
+                    url, headers={"Authorization": f"Bearer {token}"}, json=payload) as resp,
+            ):
+                body = await resp.json(content_type=None)
+            if resp.status != 200:
+                call.refused()
+        return resp.status, body
+
     async def generate(
         self,
         *,
@@ -111,7 +127,7 @@ class XaiImageGenerator:
         # resolver; a code that resolves to nothing is nothing_found, never a
         # fetch attempt.
         refs = reference_images or ()
-        payload: dict[str, object] | None = None
+        payload: dict[str, object]
         url: str
         if refs:
             if reference_resolver is None:
@@ -161,7 +177,7 @@ class XaiImageGenerator:
             }
             url = self._generations_url
 
-        if size is not None and payload is not None:
+        if size is not None:
             payload["aspect_ratio"] = size.aspect_ratio
             # Pass the requested resolution because omitting it silently discards the caller's
             # size choice.
@@ -169,18 +185,11 @@ class XaiImageGenerator:
             payload["resolution"] = resolution
 
         try:
-            timeout = aiohttp.ClientTimeout(total=self._timeout.total)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
-                headers = {"Authorization": f"Bearer {auth.access_token}"}
-                if payload is not None:
-                    async with session.post(url, headers=headers, json=payload) as resp:
-                        body = await resp.json(content_type=None)
-                else:
-                    raise AssertionError("image generator payload was not built")
+            status, body = await self._ask(url, auth.access_token, payload)
         except (aiohttp.ClientError, TimeoutError, ValueError):
             return ImageResult(status="unavailable", reason="down", provider="xai")
 
-        if resp.status == 200:
+        if status == 200:
             items = body.get("data") if isinstance(body, dict) else None
             if not isinstance(items, list) or not items:
                 return ImageResult(status="unavailable", reason="empty_response", provider="xai")
@@ -215,7 +224,7 @@ class XaiImageGenerator:
         # 403 is ambiguous on the subscription lane — quota exhaustion and
         # entitlement failures both surface as 403. Classify by body, and
         # never guess from the status alone.
-        if resp.status == 403:
+        if status == 403:
             code = (
                 (body.get("error") or {}).get("code")
                 if isinstance(body, dict)
@@ -226,9 +235,9 @@ class XaiImageGenerator:
             if isinstance(code, str) and ("auth" in code.lower() or "entitle" in code.lower()):
                 return ImageResult(status="unavailable", reason="auth", provider="xai")
             return ImageResult(status="unavailable", reason="unavailable", provider="xai")
-        if resp.status == 429:
+        if status == 429:
             return ImageResult(status="unavailable", reason="rate_limited", provider="xai")
-        if resp.status in (400, 422):
+        if status in (400, 422):
             return ImageResult(status="nothing_found", reason="invalid_prompt", provider="xai")
         return ImageResult(status="unavailable", reason="down", provider="xai")
 

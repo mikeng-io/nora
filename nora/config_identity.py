@@ -70,8 +70,18 @@ class ManagedOryConfig(BaseModel):
 class ProvisioningScopeConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    kind: Literal["workspace", "unit", "space", "room"]
+    kind: Literal["instance", "unit", "space", "room"]
     id: str = Field(min_length=1)
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _no_workspace(cls, value: object) -> object:
+        """Only the operator knows whether it held every unit, so nothing is put in its place."""
+        if value == "workspace":
+            raise ValueError(
+                'there are no workspaces any more: write kind = "unit" with the key of each unit '
+                'it held, or kind = "instance" with id = "instance" for every unit')
+        return value
 
     @field_validator("id")
     @classmethod

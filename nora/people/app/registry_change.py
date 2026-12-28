@@ -25,7 +25,6 @@ from nora.domain.resource_registry import (
     room_address,
     space_address,
     unit_address,
-    workspace_address,
 )
 from nora.domain.self_presence import PLATFORM_NAMES
 from nora.people.app.registry_policy import as_discovered
@@ -208,6 +207,6 @@ def _missing(rows: RegistryRows, named: Collection[NamedResource]) -> set[NamedR
         if one.kind == "space":
             platform, _, server = one.key.partition("/")
             return space_address(platform, server).key
-        return (unit_address if one.kind == "unit" else workspace_address)(one.key).key
+        return unit_address(one.key).key if one.kind == "unit" else one.key
 
     return {one for one in named if (one.kind, key(one)) not in held}

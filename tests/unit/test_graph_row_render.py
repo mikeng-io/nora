@@ -196,6 +196,10 @@ def test_external_dm_row_keeps_do_not_share_mark_only_outside_its_dm(scope) -> N
         same_dm = render_graph_row(claim, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
         assert "From a private conversation" not in same_dm
         assert "Do not share" not in same_dm
+        web = RoomFacts("portal", frozenset({"fixture-person"}), "unit", None)
+        line = render_graph_row(claim, now=NOW, reading_room=web,
+                                dm_rooms=DM_ROOMS | web.references)
+        assert "From a private conversation" not in line, "the holder's own other chat"
         assert claim.content not in internal_corpus()
 
 

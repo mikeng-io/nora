@@ -1,0 +1,28 @@
+import { useQuery } from "@tanstack/react-query";
+import type { Schemas } from "../api/client";
+import { Unserved } from "../api/client";
+import { panel, type Connection } from "../api/panel";
+import type { useSetup } from "./pages";
+import { useSteady } from "./steady";
+
+/** What how she is set up tells of a connection. Accounts and keys are not in it. */
+const fromSetup = ({ id, state, since, last_message_at }: Schemas["ConnectionItem"]): Connection =>
+  ({ id, kind: id === "life360" ? "positions" : "chat", name: id === "life360" ? "Life360" : id, way: "host", asks: [], account: null, bound: false, state: state === "off" ? "not_set_up" : state, since, last_written_at: last_message_at, credential: null, used: state !== "off", at_host: false, being_tried: false, offers: [], trying: null, revision: "" });
+
+/** How one stands with whether her settings use it: one that they use and that has no key is a fault, and of one that nothing uses it is not said that it works. */
+export function standing({ kind, way, state, used, credential }: Connection): Connection["state"] {
+  if (way !== "paste" || kind === "chat" || kind === "posts") return state;
+  if (used) return state === "not_set_up" ? "no_key" : state;
+  return credential && (state === "connected" || state === "unknown") ? "unused" : state;
+}
+
+/** What a page has to know of who asks and of how she is set up, to tell her connections. */
+export type Asking = Pick<ReturnType<typeof useSetup>, "setup" | "error" | "keys" | "everything">;
+/** Every connection by its own read. Where that is not theirs (`others`), or this Nora has none yet (`unserved`), it is those that how she is set up names, with neither accounts nor keys (`short`). `may`: whether they are theirs to see at all. */
+export function useConnections({ setup, error: fault, keys }: Asking, may = true) {
+  const asks = may && keys, { data, error, isFetched, dataUpdatedAt } = useSteady(useQuery({ ...panel.connections, enabled: asks })), without = asks && error instanceof Unserved;
+  const others = may && !keys, unserved = without && !!setup, short = !!setup && (others || without);
+  const items = !may ? [] : short ? setup.connections.map(fromSetup) : asks ? (data?.payload?.items.map((c) => ({ ...c, state: standing(c) })) ?? []) : [];
+  // Where she can't say how she is set up either, that is why there are none, and it may do better.
+  return { items, data: short ? { payload: { items, complete: true } } : asks ? data : undefined, error: short || !may ? null : (others || without) && fault ? fault : asks ? error : null, unserved: unserved ? error : null, others, short, isFetched: !asks || isFetched, dataUpdatedAt };
+}

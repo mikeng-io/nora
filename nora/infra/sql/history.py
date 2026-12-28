@@ -62,6 +62,7 @@ HISTORY_TABLES: dict[str, tuple[str, ...]] = {
     "managed_link_request": ("request_id",),
     "managed_observation": ("service", "collection", "scope_kind", "scope_id"),
     "managed_scoped_name": ("person_id", "scope_kind", "scope_id"),
+    "setting": ("name",),
     "legacy_graph_arrival": ("unit", "message_id", "revision"),
     # Legacy graph truth and retained work participate in the existing as-of
     # history; the graph cutover renamed them legacy_* and created the Cognitive Graph's
@@ -341,13 +342,17 @@ NOT_RESTORED: dict[str, str] = {
     "bridge_work": "live queue obligations; leasing rows no restore replays",
     "bridge_action": "live action ledger; reservations belong to the running deployment",
     "compute_job_lease": "live process leases on open compute jobs; no restore holds one",
+    "setting_request": "asked in the web app and carried out at once; no turn reads it",
     "account_relink": "asked in the web app and carried out at once; no turn reads it",
     # A version kept here would outlive the credential somebody replaced or removed.
     "connection": "what the running Nora is connected to; a sandbox connects nothing",
+    "host_connection": "what the running host keeps; a sandbox connects nothing",
     "credential": "sealed credentials keep no history and are copied nowhere",
     "credential_event": "who did what to a live credential; no turn reads it",
     "feature_change": "switches of the web app's own pages; no turn reads one",
     "room_name": "what the web app calls a room, read again from its platform; no turn reads it",
+    "model_call": "what calls of models took, for the panel and deleted by age; no turn reads it",
+    "model_price": "what models cost, for the panel; no turn reads it",
     "room_hold": "live holds on rooms' speaking slots; no restore speaks",
     "work_hold": "live holds on units' reflection and operations' identities; no restore runs",
     # Restore computer audit records only because the sandbox owns neither the live VMs nor

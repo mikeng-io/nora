@@ -353,6 +353,17 @@ svg.i.out { width: 13px; height: 13px; margin-left: 5px; vertical-align: -1px; o
 .rail > * { flex: none; } .mark + .find { margin-top: 10px; }
 .mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font: 650 24px/1 var(--display); letter-spacing: calc(-.02em * var(--tight)); color: var(--mark); }
 .mark img { width: 32px; height: 32px; }
+.mark b { font-weight: inherit; } .mark:has(.others) { align-items: flex-start; } .mark:has(.others) > span { flex: 1; min-width: 0; padding-top: 4px; }
+/* The other agents stand below the name that opens them, in what holds the name. */
+.others { display: grid; min-width: 0; }
+.others > [data-slot=collapsible-trigger] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; justify-self: start; max-width: 100%; border-radius: 8px; }
+.others > [data-slot=collapsible-trigger] > .i { width: 15px; height: 15px; flex: none; color: var(--soft); }
+.others > [data-slot=collapsible-trigger]:hover > .i { color: var(--ink); }
+.others [data-slot=collapsible-content] { padding: 12px 0 6px; font: 400 14px/1.35 var(--body); letter-spacing: 0; }
+.others a { display: grid; align-content: center; gap: 2px; min-height: 48px; border-bottom: 1px solid var(--p6); color: var(--ink); } .others a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .others a > :first-child { font-weight: 550; } .others a > .small { font-size: 13px; }
+.others a:hover > :first-child { text-decoration: underline; text-underline-offset: 4px; }
+.others ul + p { margin-top: 8px; }
+@media (pointer: coarse) { .others > [data-slot=collapsible-trigger] { min-height: 44px; } }
 .unit { min-height: 20px; padding: 0 12px; margin-bottom: 14px; font-size: 13px; line-height: 20px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px 0 12px; margin-bottom: 8px; border-radius: 10px; background: var(--p4); color: var(--soft); font-size: 14px; transition: background-color .1s var(--in); }
 .find:hover { background: var(--p5); color: var(--ink); }
@@ -980,9 +991,11 @@ a.site:hover { border-color: var(--p8); }
 .card:empty { display: none; }
 .st.sent { color: var(--ok); } .st.refused { color: var(--bad); }
 .working .bub { display: grid; gap: 6px; padding: 12px 14px 10px; color: var(--petal); }
-.working canvas { width: 232px; height: 40px; }
-.stepword { color: var(--ink); font-weight: 500; white-space: pre; }
-.stepword > span { display: inline-block; white-space: pre; animation: lifts 1.5s calc(var(--n) * 55ms) ease-in-out infinite; }
+.working canvas { width: 232px; max-width: 100%; height: 40px; }
+.stepword { color: var(--ink); font-weight: 500; }
+/* Each letter moves by itself, so a word is held together. */
+.stepword > span { display: inline-block; }
+.stepword > span > span { display: inline-block; animation: lifts 1.5s calc(var(--n) * 55ms) ease-in-out infinite; }
 @keyframes fades { 50% { opacity: .5; } }
 @keyframes lifts { 0%, 45%, 100% { transform: none; opacity: .62; } 18% { transform: translateY(-3px); opacity: 1; } }
 @property --come { syntax: "<percentage>"; inherits: false; initial-value: 130%; }
@@ -1375,7 +1388,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 .bk-plot { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 10px; }
 .bk-plot > p { grid-column: 2; } .bk-plot b { font-weight: 600; }
 .bk-plot .ys { display: grid; font: 450 12px/1 var(--mono); color: var(--soft); text-align: right; } .bk-plot .ys span { grid-area: 1 / 1; position: relative; height: 0; translate: 0 -6px; } .bk-plot .ys { height: 170px; } .bk-plot .ys span { align-self: start; }
-.bk-plot .field { position: relative; height: 170px; touch-action: pan-y; }
+.bk-plot .field { position: relative; display: block; height: 170px; touch-action: pan-y; }
 .bk-plot svg { display: block; width: 100%; height: 100%; overflow: visible; animation: along 1.3s .1s var(--in) backwards; }
 .bk-plot line { stroke: var(--p6); vector-effect: non-scaling-stroke; }
 .bk-plot .along { fill: none; stroke: var(--indigo); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
@@ -2280,7 +2293,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   .ev .ask { width: 44px; height: 44px; margin: -4px 0; }
   .range { height: 44px; margin: -6px 0; }
   .input, .sel select, .phone, .countries .jumpin input { font-size: 16px; }
-  .gate a { display: inline-block; padding: 12px 4px; }
+  .gate a:not([data-slot]) { display: inline-block; padding: 12px 4px; }
   .lg-button.lg-button { --lg-control-size: 44px; }
 }
 
@@ -2307,7 +2320,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   *, ::before, ::after, ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) {
     animation-duration: .01s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important;
   }
-  .stepword { animation: fades 1.8s ease-in-out infinite !important; }
+  .stepword:has(> span) { animation: fades 1.8s ease-in-out infinite !important; }
 }
 
 /* What is still to come, drawn by react-loading-skeleton in the colours of the page. It shows itself after a moment. */
@@ -2435,6 +2448,11 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 .manage-find { max-width: 360px; margin: 12px 0; background: var(--raised); }
 /* The board scrolls in itself, so that the names of the rooms stay over their columns however many people there are. */
 .reachw { --hole: var(--raised); --band: 34px; max-height: max(420px, 100dvh - 112px); overflow: auto; overscroll-behavior-x: contain; scroll-padding: 120px 10px 8px 190px; margin-top: 14px; padding: 6px 10px 8px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); scrollbar-width: thin; scrollbar-color: var(--p7) transparent; }
+/* That there is more below is seen from the shade over its last row, which goes at the end. */
+@supports (animation-timeline: scroll()) {
+  .reachw::after { content: ""; position: sticky; z-index: 5; bottom: -8px; left: 0; display: block; height: 40px; margin-top: -40px; background: linear-gradient(to top, var(--p7), transparent); opacity: .8; pointer-events: none; animation: unshade linear both; animation-timeline: scroll(nearest block); animation-range: calc(100% - 60px) 100%; }
+  @keyframes unshade { to { opacity: 0; } }
+}
 .reachw ~ * { margin-top: 12px; }
 table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px)); border-collapse: separate; border-spacing: 0; table-layout: fixed; font-size: 15px; }
 .reach .per { width: var(--cell, 84px); }
@@ -2517,7 +2535,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .any + .opened .person1 { --thread: var(--p11); }
 .person1::before { content: ""; position: absolute; left: 35px; top: 0; bottom: 0; width: 2px; border-radius: 2px; background: var(--thread); }
 .person1 h3 { font-size: 17px; }
-.facts dt { font: 500 13px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }
 .person1 > div > * + section { margin-top: 32px; }
 .person1 b { font-weight: 550; }
 .person1 > :is(.sum, .unserved) { grid-column: 1 / -1; margin: 0; }
@@ -2557,27 +2574,8 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .alone b { font: 600 17px/1.15 var(--display); letter-spacing: calc(-.015em * var(--tight)); margin-bottom: 4px; }
 .kept > div { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
 
-.rooms { padding: 4px 20px; border-radius: 22px; border: 1px solid var(--p6); background: var(--raised); }
-.rooms + p { margin-top: 12px; }
-.rooms > li + li { border-top: 1px solid var(--p6); }
-.rooms > .server + li { border-top: 0; }
-.rooms .server { display: flex; align-items: center; gap: 10px; padding: 24px 0 8px; }
-.rooms .server .brand { width: 18px; height: 18px; }
-.rooms .server h3 { font-size: 17px; }
-.rooms .room.inside { margin-left: 28px; }
-.room .head { display: flex; align-items: center; gap: 14px; width: calc(100% + 16px); min-height: 68px; margin: 0 -8px; padding: 8px; border-radius: 14px; }
-.room .head:hover { background: var(--p4); }
-.room .head > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; }
-.room .head b { font-weight: 550; }
-.room .turn { width: 18px; height: 18px; color: var(--soft); transition: rotate .24s var(--in); }
-.room[data-open] .turn { rotate: 180deg; }
-.room.inside .tile { background: none; }
-.room[data-retired] .head { color: var(--soft); }
-.facts { padding: 4px 0 24px 54px; display: grid; gap: 16px; }
-.facts dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px 28px; }
-.facts dd { margin: 2px 0 0; }
 /* Who is in a room, and how this Nora is set up. */
-.there { display: grid; gap: 16px; } .there h4 { font: 500 13px/1.4 var(--body); color: var(--soft); } .there [data-slot=button] { justify-self: start; }
+.there { display: grid; gap: 16px; } .there [data-slot=button] { justify-self: start; }
 .names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; } .names li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .wayin { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px 0; } .wayin > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; } .wayin b { font-weight: 550; }
 .wayin:has(.again) { flex-wrap: wrap; } .again { flex: 0 0 100%; display: grid; gap: 12px; justify-items: start; padding: 0 0 8px 54px; } .again .adding { width: 100%; margin: 0; } .again .qr { width: min(100%, 264px); height: auto; padding: 0; } .wayin[data-state=off] { color: var(--soft); }
@@ -2688,9 +2686,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
   .soul td > i { width: 12px; height: 12px; box-shadow: 0 0 0 2.5px var(--hole); }
         .soul > th > * { gap: 10px; padding: 5px 4px 5px 0; }
   .told > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .facts { padding-left: 0; }
-  .rooms { padding-inline: 14px; }
-  .rooms .room.inside { margin-left: 0; }
 }
 
 /* Pictures: a wall on which each keeps its own shape. A row is as high as it needs to be full. */

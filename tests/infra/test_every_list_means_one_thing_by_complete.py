@@ -17,6 +17,8 @@ from uuid import uuid4
 
 from nora.app.api import build_public_door, private_routes, public_routes
 from nora.app.public_door import may_speak
+from nora.app.settings_api import DoorSettings
+from nora.app.usage_api import PassesQuery, UsageReads
 from nora.conversation.app.drafts import DraftReads
 from nora.conversation.domain.drafts import Draft, DraftRoom
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
@@ -24,6 +26,9 @@ from nora.domain.identity import room_handle
 from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
+from nora.domain.usage import ModelCall
+from nora.infra.sql.setting_reads import ConfigurationChange, change_id
+from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
 from nora.media import AttachmentReads
@@ -72,16 +77,24 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "links"): "answers the whole list in one page",
     ("management", "proofs"): "answers the whole list in one page",
     ("management", "client-sign-ins"): "answers the whole list in one page",
+    ("management", "connections"): "answers the whole list in one page",
     ("management", "rooms"): "answers the whole list in one page",
+    ("management", "settings"): "answers the whole list in one page",
+    ("management", "set-up-steps"): "answers the whole list in one page",
+    ("management", "doctrine-layers"): "answers in one page, false where no start recorded any",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
     ("voice", "call-offers"): "there is one, or none for whoever may not call",
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "setups"): "there is one, and it is the whole list",
     ("presence", "statistics"): "one answer for one person",
+    ("system", "own-credentials"): "one answer for the one connection a service is of",
     ("system", "queues"): "answers the whole list in one page",
     ("files", "media", "marks"): "answers the whole list in one page",
     ("files", "references"): "answers the whole list in one page",
+    ("management", "pass-counts"): "there is one, and it is the whole list",
+    ("management", "prices"): "answers the whole list in one page",
+    ("management", "usage"): "answers in one page, false while something is left out of its sums",
     ("system", "tools"): "answers the whole list in one page",
     ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
     ("management", "notified-devices"): "answers the whole list in one page",
@@ -195,7 +208,7 @@ async def _room_people(env: dict[str, Any], path: str) -> list[Page]:
     bindings, sessions, statements = (
         FakeBindingStore(), FakeSessionAuthority(), FakeStatementRecord())
     topology = FakeTopologySource(rooms={room_scope_id("signal", "conv-hikers"): UNIT},
-                                  units={UNIT: "home"}, workspaces={"home"})
+                                  units={UNIT})
     authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
     await _register_signal(bindings, person_id="alice", phone="+15550103333",
                            display_name="Alice")
@@ -444,6 +457,47 @@ async def _attachments(_env: dict[str, Any]) -> list[Page]:
     return await _follow(fetch)
 
 
+async def _passes(env: dict[str, Any]) -> list[Page]:
+    record = SqlUsage(env["scenario"].engine)
+    await record.add_calls([
+        CallRow(ModelCall(ago(hours=n), "talking", "m", 1, "ok"), UNIT, f"pass-{n}", "called")
+        for n in (1, 2, 3)])
+    reads = UsageReads(record, "UTC", str)
+
+    async def fetch(cursor: str | None) -> Page:
+        page = await reads.passes(PassesQuery(), cursor, 1)
+        return page.complete, page.next_cursor
+    return await _follow(fetch)
+
+
+class _HeldChanges:
+    """Three changes of one setting, the newest first, and those after a place among them."""
+
+    rows = tuple(ConfigurationChange(f"generated-{n}", "setting", "llm.model", None,
+                                     f"generated/{n}", None, ago(hours=n)) for n in (1, 2, 3))
+
+    async def configuration_changes(
+        self, *, kinds: Any, limit: int, before: Any = None,
+    ) -> tuple[Any, ...]:
+        left = [r for r in self.rows
+                if before is None or (r.at, change_id(r)) < before]
+        return tuple(left[:limit])
+
+
+async def _configuration_changes(_env: dict[str, Any]) -> list[Page]:
+    async def nobody(_ids: Any) -> Any:
+        return {}
+
+    unused: Any = None
+    held: Any = _HeldChanges()
+    reads = DoorSettings(cfg=unused, record=held, requests=unused, names=nobody)
+
+    async def fetch(cursor: str | None) -> Page:
+        page = await reads.changes(frozenset(), cursor, 1)
+        return page.complete, page.next_cursor
+    return await _follow(fetch)
+
+
 WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("files", "attachments"): _attachments,
     ("files", "documents"): _documents,
@@ -467,6 +521,8 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("management", "subjects"): _subjects,
     ("management", "people"): _people,
     ("management", "changes"): _access_changes,
+    ("management", "passes"): _passes,
+    ("management", "configuration-changes"): _configuration_changes,
 }
 
 

@@ -269,6 +269,13 @@ class RoomFacts:
         """Whose own things may be shown here: a wider grant to view puts nobody in the room."""
         return (self.persons if self.present is None else self.present) or frozenset()
 
+    @property
+    def references(self) -> frozenset[str]:
+        """Everything a record may name this room by. A bare id never names a portal room: it
+        would be a person's id."""
+        full = frozenset(room_key(self.platform, ref) for ref in self.ids)
+        return full if self.platform == PORTAL else full | self.ids
+
     def is_room(self, ref: str | None) -> bool:
         """Whether `ref`, a room key or a bare conversation id, names this
         room."""

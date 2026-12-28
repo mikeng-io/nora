@@ -19,6 +19,7 @@ from typing import Any, Protocol
 import httpx
 
 from nora.domain.ports import SpeakResult
+from nora.domain.usage import measured
 from nora.infra.google.cloud_auth import (
     CLOUD_PLATFORM_SCOPE,
     GoogleCloudAuthError,
@@ -158,23 +159,29 @@ class VertexTtsSpeaker:
             return SpeakResult(available=False, reason="error")
 
         try:
-            async with (
-                httpx.AsyncClient(
-                    timeout=self._timeout,
-                    transport=self._transport,
-                ) as client,
-                client.stream(
-                    "POST",
-                    url,
-                    headers={
-                        "Authorization": f"Bearer {token}",
-                        "Content-Type": "application/json",
-                    },
-                    json=payload,
-                ) as resp,
-            ):
-                status = resp.status_code
-                body = await read_bounded_response(resp, _MAX_TTS_RESPONSE_BYTES)
+            with measured("speaking", self._model) as call:
+                async with (
+                    httpx.AsyncClient(
+                        timeout=self._timeout,
+                        transport=self._transport,
+                    ) as client,
+                    client.stream(
+                        "POST",
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {token}",
+                            "Content-Type": "application/json",
+                        },
+                        json=payload,
+                    ) as resp,
+                ):
+                    status = resp.status_code
+                    body = await read_bounded_response(resp, _MAX_TTS_RESPONSE_BYTES)
+                if status != 200 or body is None:
+                    call.refused()
+                else:
+                    call.read(body, input="promptTokenCount",
+                              output=("candidatesTokenCount", "thoughtsTokenCount"))
         except asyncio.CancelledError:
             raise
         except httpx.TimeoutException:

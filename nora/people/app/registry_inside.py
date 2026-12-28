@@ -27,7 +27,7 @@ from nora.domain.registry_rows import (
     RegistryTransaction,
     RoomRow,
 )
-from nora.domain.resource_registry import room_address, unit_address
+from nora.domain.resource_registry import INSTANCE, room_address, unit_address
 from nora.people.app.authentication import AccountSessions
 from nora.people.app.management_reach import Reach
 from nora.people.app.registry_edits import decide
@@ -38,7 +38,6 @@ from nora.people.app.registry_stage import (
     Effects,
     RegistryAsked,
     Stage,
-    instance_of,
     is_unit,
     parent_of,
     row_of,
@@ -193,7 +192,7 @@ class SignsFromInside:
                     or not read[0].may(place)
                     # A server is added by whoever manages rooms on the instance, and by no other.
                     or (place.kind is ResourceKind.SPACE
-                        and not read[0].may(instance_of(read[0].rows)))):
+                        and not read[0].may(INSTANCE))):
                 return None
             await self._changes.store(held, read[0], Edited(
                 let_in(read[0].rows, place, name=None), place), "room_seen_inside", key, person, {})

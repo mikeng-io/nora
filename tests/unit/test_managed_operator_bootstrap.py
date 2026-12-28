@@ -6,9 +6,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action, Identity
+from nora.domain.access_contract import INSTANCE_ACTIONS, MANAGEMENT_ACTIONS, Action, Identity
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.domain.management import ActorKind, Delegation, Scope, ScopeKind, TargetKind
+from nora.domain.resource_registry import INSTANCE
 from nora.people import wire
 from nora.people.app.managed import ManagedServices
 from nora.testing.grant_store import FakeGrantStore
@@ -38,7 +39,7 @@ persons = ["{PERSON}"]
     grants = FakeGrantStore()
     services = ManagedServices(
         bindings, statements, grants,
-        FakeTopologySource(units={UNIT: "default"}, workspaces={"default"}),
+        FakeTopologySource(units={UNIT}),
         FakeIdentityRegistry(), FakeLinkRequests(),
     )
     submit = AsyncMock(wraps=services.authority.apply)
@@ -56,7 +57,7 @@ persons = ["{PERSON}"]
     return arguments, submit, grants
 
 
-@pytest.mark.parametrize(("kind", "scope_id"), [("unit", UNIT), ("workspace", "default")])
+@pytest.mark.parametrize(("kind", "scope_id"), [("unit", UNIT), ("instance", INSTANCE.key)])
 async def test_apply_submits_one_installation_delegate(command, capsys, kind, scope_id):
     arguments, submit, _ = command
     assert await run(arguments("apply", kind=kind, scope_id=scope_id)) == 0
@@ -66,9 +67,24 @@ async def test_apply_submits_one_installation_delegate(command, capsys, kind, sc
     assert op.actor.kind is ActorKind.INSTALLATION
     assert op.target.kind is TargetKind.SCOPE
     assert op.target.scope == Scope(ScopeKind(kind), scope_id)
-    assert op.payload == Delegation(
-        subject=Identity(PERSON), actions=MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS})
+    # Never the rooms, which its file holds, and on a unit not the two of the instance alone.
+    given = MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}
+    assert op.payload == Delegation(subject=Identity(PERSON), actions=(
+        given if kind == "instance" else given - INSTANCE_ACTIONS))
     assert capsys.readouterr().out == "complete: complete\n"
+
+
+@pytest.mark.parametrize(("kind", "code"), [("instance", 0), ("unit", 2)])
+async def test_only_the_instance_needs_no_id(command, capsys, kind, code):
+    arguments, submit, _ = command
+    asked = arguments("apply", kind=kind)
+    del asked[asked.index("--scope-id"):asked.index("--scope-id") + 2]
+    assert await run(asked) == code
+    if code:
+        assert capsys.readouterr().out == "refused: invalid-arguments\n"
+        submit.assert_not_awaited()
+    else:
+        assert submit.await_args.args[0].target.scope == Scope(ScopeKind.INSTANCE, INSTANCE.key)
 
 
 async def test_room_scope_is_refused_before_submission(command, capsys):

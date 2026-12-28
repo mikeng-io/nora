@@ -20,6 +20,7 @@ from pydantic import BaseModel, TypeAdapter
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
 from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
+from nora.config_custody import CustodyConfig
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.policy import Conversation, Policy
 
@@ -424,6 +425,8 @@ def _baseline(cfg: Config, workdir: Path) -> Config:
     # the issuer rotates the refresh token production holds.
     cfg = _with(cfg, "image_gen.xai.keepalive", False)
     cfg = _with(cfg, "image_gen.openai_codex.keepalive", False)
+    # What was given to the running Nora is hers: a subject opens none of it, nor the master key.
+    cfg = _with(cfg, "custody", CustodyConfig())
     # Each composed subject owns its journal lock, just like its database
     # and media. The deployment's computer state cannot be shared by draws.
     cfg = _with(cfg, "computer.state_dir", str(workdir / "state"))

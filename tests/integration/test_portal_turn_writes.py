@@ -107,7 +107,7 @@ async def _access(bindings: FakeBindingStore) -> tuple[IdentityAccess, FakeGrant
 
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", key): (UNIT, False) for key in (GROUP, HALL, HIDDEN, CHAT)},
-        units={UNIT: "home"}, workspaces={"home"}, primary_unit=UNIT)
+        units={UNIT}, primary_unit=UNIT)
     statements, grants = FakeStatementRecord(), FakeGrantStore()
     authority = AuthorityService(bindings, statements, grants, topology)
     await statements.change(operation_id="op-seed", add=(
@@ -686,10 +686,10 @@ async def test_a_record_of_another_room_is_no_ground_for_a_groups_matter(web):
 
 
 @pytest.mark.parametrize("fields", [
-    {"room": CHAT, "lineage": {}},
-    {"room": None, "lineage": {}}])
+    {"room": CHAT, "lineage": {}}, {"room": None, "lineage": Lineage.of(
+        {ROW: (message(f"signal:{GROUP}"), message(f"signal:{HALL}"))}).to_json()}])
 async def test_a_matter_of_no_group_is_refused_with_where_to_ask(web, fields):
-    """One begun in the person's own Signal chat, and one that belongs to no room."""
+    """One begun in the person's own Signal chat, and one made from two rooms."""
     if fields["room"]:
         await web.scenario.item("line:own", "Hello", unit=UNIT, room=CHAT, dm=True,
                                 person=PERSON, origin_room=f"signal:{CHAT}",

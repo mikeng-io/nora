@@ -71,6 +71,7 @@ from nora.app.composition_wake import build_wake
 from nora.app.computer_sweeper import ComputerSessionSweeper
 from nora.app.documents_service import DocumentService
 from nora.app.draft_send import DraftSender, draft_sender
+from nora.app.first_account_chat import first_accounts
 from nora.app.graph_observe import GraphObserve, graph_observe
 from nora.app.lifecycle import StartupOwner
 from nora.app.oauth_keepalive import OAuthKeepalive
@@ -145,12 +146,14 @@ class Dependencies:
     access: IdentityAccess
     config_reload: ReloadFiles
     managed_services: Any
+    link_holder: Any  # the link service that first accounts are claimed through, None with files
     managed_session: Any  # the managed backend's owned Ory session, closed at shutdown
     # The ONE media join, so `__main__` can hand the same instance to lazy adoption and the session
     # readers — the transcript builders this module does not construct itself.
     media_join: MediaJoin
     metrics: Metrics
     policy: EngagePolicy
+    usage: Any
     documents: DocumentStore
     document_service: DocumentService
     # Every file she holds, by its content; None when media custody is off.
@@ -172,11 +175,11 @@ class Dependencies:
     #: The clock this graph runs on, named so a harness can ask for it.
     clock: Callable[[], datetime]
 
-    adapter: SignalAdapter | BridgeAdapter
+    adapter: SignalAdapter | BridgeAdapter | None  # None without Signal
     # Keep the concrete Signal adapter available for platform-specific callers alongside the full
     # registry.
     registry: AdapterRegistry
-    account: str | None  # her Signal account; None while Signal is degraded
+    account: str | None  # her Signal account; None while Signal tells none
     doctrine: Doctrine
     doctrine_store: DoctrineStore
     debounce: Debounce
@@ -252,6 +255,7 @@ class Dependencies:
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
     live_passes: Any = None  # the private door's line for live calls
+    custody: Any = None  # what was given to her to connect with, where that can be done
 
 
 def wall_clock() -> datetime:
@@ -327,9 +331,9 @@ async def _compose_dependencies(
     )
     audit = _stores_audit.audit
     owner.own_audit(audit)
-    _location_stores = _location_wire.stores(engine=engine)
-    mobility = _location_stores.mobility
-    _stores_runtime_stores = runtime_stores(engine=engine)
+    mobility = _location_wire.stores(engine=engine).mobility
+    _stores_runtime_stores = runtime_stores(
+        engine, metrics, lambda work: background.spawn(work), keep_usage=clock is wall_clock)
     compute_jobs = _stores_runtime_stores.compute_jobs
     tool_call_log_store = _stores_runtime_stores.tool_call_log_store
     background: BackgroundTasks
@@ -356,10 +360,8 @@ async def _compose_dependencies(
     _stores_obs_stores = obs_stores(engine=engine)
     reasoning_strip_store = _stores_obs_stores.reasoning_strip_store
     tag_trace_store = _stores_obs_stores.tag_trace_store
-    _stores_observation = observation(engine=engine)
-    observation_store = _stores_observation.observation_store
-    _media_stores = _media_wire.stores(engine=engine, metrics=metrics)
-    media_objects = _media_stores.media_objects
+    observation_store = observation(engine=engine).observation_store
+    media_objects = _media_wire.stores(engine=engine, metrics=metrics).media_objects
     _documents_stores = _documents_wire.stores(engine=engine)
     documents_store = _documents_stores.documents_store
     _location_route = _location_wire.route(cfg=cfg)
@@ -538,20 +540,16 @@ async def _compose_dependencies(
     vision_client = _media_describers.vision_client
     _runtime_slots = build_slots(background=background, cfg=cfg, policy=allowlist, engine=engine)
     slots = _runtime_slots.slots
+    _first = first_accounts(
+        cfg, _stores_managed.services, engine, adapters=registry.adapters, records=audit,
+        doctrine_store=doctrine_store, metrics=metrics, slots=slots)
     _pipelines_ingest = build_ingest(
-        _spawn=_spawn,
-        access=access,
-        allowlist=allowlist,
-        audit=audit,
-        blobs=blobs,
-        cfg=cfg,
-        comprehension=comprehension,
-        media_objects=media_objects,
-        media_sources=media_sources,
+        _spawn=_spawn, access=access, allowlist=allowlist, audit=audit, blobs=blobs, cfg=cfg,
+        comprehension=comprehension, media_objects=media_objects, media_sources=media_sources,
         metrics=metrics,
         policy=policy,
         sticker_reader=sticker_reader,
-        transcriber=transcriber,
+        transcriber=transcriber, link_step=_first.step,
     )
     ingest = _pipelines_ingest.ingest
     _media_search = _media_wire.search(cfg=cfg)
@@ -967,16 +965,17 @@ async def _compose_dependencies(
             log=SqlSourceHealthLog(engine), clock=lambda: clock().timestamp(), metrics=metrics,
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
-        otp=otp, slots=slots, job_results=_fire_compute_poller, live_passes=live_passes,
+        otp=otp, link_holder=_first.holder, slots=slots, job_results=_fire_compute_poller,
+        live_passes=live_passes, custody=_stores_backend.custody,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
-        oauth_keepalive=oauth_keepalive,
-        social_poller=social_poller,
+        oauth_keepalive=oauth_keepalive, social_poller=social_poller,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry, owed_readings=comprehension,
+        story_expiry=story_expiry, owed_readings=comprehension, usage=_stores_runtime_stores.usage,
         area_loops=area_loops(
-            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters),
+            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
+            _stores_backend.custody),
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
@@ -987,7 +986,7 @@ async def _compose_dependencies(
                 model=fingerprint(cfg.memory.index.embedder_model),
                 model_file=model_file(cfg.memory.index.embedder_model),
                 batch=cfg.memory.index.embed_batch,
-                metrics=metrics, units=allowlist.unit_workspaces, blobs=blobs,
+                metrics=metrics, units=allowlist.units, blobs=blobs,
                 media_inputs=_memory_wire.read_media_inputs,
             )
             if cfg.memory.index.embed

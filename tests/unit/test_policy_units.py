@@ -1,14 +1,15 @@
-"""`policy.toml`'s `[units]` — workspace > unit > room (DEC-214).
+"""`policy.toml`'s `[units]` — instance > unit > room.
 
-The structure half of the hierarchy: which Nora workspace each unit belongs
-to, and unique room names within a unit. Every id below is a placeholder.
+The structure half of the hierarchy: the units under the one instance, and unique
+room names within a unit. Every id below is a placeholder.
 """
 
 from __future__ import annotations
 
 import pytest
 
-from nora.policy import DEFAULT_WORKSPACE, PolicyError, load_policy
+from nora.domain.resource_registry import INSTANCE, unit_address
+from nora.policy import PolicyError, load_policy
 
 _ROOMS = """
 default = "deny"
@@ -45,13 +46,10 @@ unit = "gamma"
 
 _UNITS = """
 [units.alpha]
-workspace = "one"
 
 [units.beta]
-workspace = "one"
 
 [units.gamma]
-workspace = "two"
 """
 
 
@@ -61,46 +59,42 @@ def _load(tmp_path, body: str):
     return load_policy(path)
 
 
-def test_units_parse_into_the_workspace_hierarchy(tmp_path):
+def test_every_unit_is_in_the_one_instance(tmp_path):
     policy = _load(tmp_path, _ROOMS + _UNITS)
-    assert policy.units_declared is True
-    assert policy.workspace_of("alpha") == "one"
-    assert policy.workspace_of("beta") == "one"
-    assert policy.workspace_of("gamma") == "two"
-    assert policy.workspace_of("nobody") is None
-    assert dict(policy.unit_workspaces()) == {"alpha": "one", "beta": "one", "gamma": "two"}
+    assert policy.declared_units == {"alpha", "beta", "gamma"}
+    assert policy.units() == ("alpha", "beta", "gamma")
+    assert {policy.registry.lookup(unit_address(unit)).parent for unit in policy.units()} == {
+        INSTANCE}
+    assert policy.registry.lookup(unit_address("nobody")) is None
 
 
-def test_without_units_every_unit_is_in_the_one_implicit_workspace(tmp_path):
-    """A policy written without the hierarchy loads unchanged, every unit —
-    listed or not — in `DEFAULT_WORKSPACE`."""
+def test_without_a_units_table_a_unit_is_where_a_room_names_it(tmp_path):
     policy = _load(tmp_path, _ROOMS)
-    assert policy.units_declared is False
-    assert policy.workspace_of("alpha") == DEFAULT_WORKSPACE
-    assert policy.workspace_of("never-listed") == DEFAULT_WORKSPACE
-    assert set(policy.unit_workspaces().values()) == {DEFAULT_WORKSPACE}
+    assert policy.declared_units is None
+    assert policy.units() == ("alpha", "beta", "gamma")
+    assert policy.registry.lookup(unit_address("alpha")).parent == INSTANCE
 
 
-def test_a_unit_with_no_workspace_refuses_to_start_once_units_exist(tmp_path):
-    partial = '\n[units.alpha]\nworkspace = "one"\n[units.beta]\nworkspace = "one"\n'
+def test_a_room_in_an_undeclared_unit_refuses_to_start_once_units_exist(tmp_path):
+    partial = '\n[units.alpha]\n[units.beta]\n'
     with pytest.raises(PolicyError, match=r"declares \[units\] but not \['gamma'\]"):
         _load(tmp_path, _ROOMS + partial)
 
 
-def test_a_declared_unit_can_keep_its_workspace_while_it_has_no_rooms(tmp_path):
-    policy = _load(tmp_path, _ROOMS + _UNITS + '\n[units.delta]\nworkspace = "two"\n')
-    assert policy.workspace_of("delta") == "two"
-    assert not any(c.unit == "delta" for c in policy.conversations)
+def test_a_declared_unit_may_have_no_rooms(tmp_path):
+    policy = _load(tmp_path, _ROOMS + _UNITS + "\n[units.delta]\n")
+    assert policy.registry.lookup(unit_address("delta")).parent == INSTANCE
+    assert "delta" not in policy.units()
 
 
-def test_a_unit_entry_without_a_workspace_is_refused(tmp_path):
-    with pytest.raises(PolicyError, match="workspace"):
-        _load(tmp_path, _ROOMS + _UNITS.replace('workspace = "two"', ""))
-
-
-def test_a_workspace_name_outside_the_scope_id_alphabet_is_refused_at_startup(tmp_path):
-    with pytest.raises(PolicyError, match=r"\^\[a-zA-Z0-9_-\]\+\$"):
-        _load(tmp_path, _ROOMS + _UNITS.replace('"two"', '"two words"'))
+def test_a_key_that_is_gone_is_read_over_with_one_warning(tmp_path, caplog):
+    """A file written while units were sorted into workspaces loads as it is."""
+    older = _UNITS.replace("[units.alpha]\n", '[units.alpha]\nworkspace = "one"\n').replace(
+        "[units.gamma]\n", '[units.gamma]\nworkspace = "two words"\n')
+    assert _load(tmp_path, _ROOMS + older) == _load(tmp_path, _ROOMS + _UNITS)
+    warning, = (record.getMessage() for record in caplog.records)
+    assert warning == ("policy.toml holds keys that do nothing and can be taken out: "
+                       "units.alpha.workspace, units.gamma.workspace")
 
 
 @pytest.mark.parametrize("units", ["", _UNITS], ids=["no-units", "with-units"])
@@ -121,7 +115,6 @@ unit = "alpha"
         ("sig-alpha-2", "Alpha's second Signal room"),
     ]
     assert all(policy.conversation("signal", c.primary_id) is c for c in rooms)
-    assert policy.workspace_of("alpha") == ("one" if units else DEFAULT_WORKSPACE)
 
 
 def test_rooms_on_one_platform_across_units_are_allowed(tmp_path):

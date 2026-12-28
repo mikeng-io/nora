@@ -58,7 +58,9 @@ async def test_search_room_key_and_vectors_survive_preparation(pg_url):
             assert "(unit, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id)" in (
                 lexical.pg_get_indexdef
             )
-            assert "INCLUDE (occurred_at, asserted_at)" in lexical.pg_get_indexdef
+            assert "INCLUDE (occurred_at, asserted_at, origin_room, table_name)" in (
+                lexical.pg_get_indexdef
+            )
             assert "(unit, embedding_model, lineage_room, " in vector.pg_get_indexdef
             assert "COALESCE(occurred_at, asserted_at) DESC, graph_id)" in vector.pg_get_indexdef
             assert "INCLUDE (occurred_at, asserted_at)" in vector.pg_get_indexdef

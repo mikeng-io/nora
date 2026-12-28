@@ -12,7 +12,7 @@ import itertools
 import logging
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
@@ -54,6 +54,7 @@ from nora.calls.app.pass_stream import (
     RequestState,
     Said,
     Seen,
+    Spent,
     StopLine,
     Unseen,
 )
@@ -328,6 +329,10 @@ class HostCall:
                     await self._turn_over()
                 case Used():
                     self.used.update(event.units)
+                    if event.units:
+                        await self._held.tell(Spent(
+                            input_tokens=_ways(event.units, "in_"),
+                            output_tokens=_ways(event.units, "out_")))
         return "unavailable"
 
     async def _spoke(self, on: bool) -> None:
@@ -531,3 +536,7 @@ class HostCall:
             await self._page.say(Quiet(ends_in_seconds=round(left) if soon else None))
         return None
 
+
+def _ways(units: Mapping[str, int], way: str) -> int | None:
+    told = [count for kind, count in units.items() if kind.startswith(way)]
+    return sum(told) if told else None

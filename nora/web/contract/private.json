@@ -135,6 +135,56 @@
     "title": "OperationOutcome",
     "type": "string"
    },
+   "OwnCredentialItem": {
+    "description": "What the asking service connects with.",
+    "properties": {
+     "id": {
+      "description": "The connection.",
+      "title": "Id",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "waiting",
+       "paused",
+       "given"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null while it holds this version already.",
+      "title": "Value"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Version"
+     }
+    },
+    "required": [
+     "id",
+     "state"
+    ],
+    "title": "OwnCredentialItem",
+    "type": "object"
+   },
    "PagePayload_HealthPart_": {
     "properties": {
      "complete": {
@@ -172,6 +222,45 @@
      "complete"
     ],
     "title": "PagePayload[HealthPart]",
+    "type": "object"
+   },
+   "PagePayload_OwnCredentialItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OwnCredentialItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OwnCredentialItem]",
     "type": "object"
    },
    "PagePayload_QueueItem_": {
@@ -890,6 +979,7 @@
       "request": "#/components/schemas/live_passes.from_host.Request",
       "said": "#/components/schemas/live_passes.from_host.Said",
       "seen": "#/components/schemas/live_passes.from_host.Seen",
+      "spent": "#/components/schemas/live_passes.from_host.Spent",
       "unseen": "#/components/schemas/live_passes.from_host.Unseen"
      },
      "propertyName": "type"
@@ -924,6 +1014,9 @@
      },
      {
       "$ref": "#/components/schemas/live_passes.from_host.OwnFace"
+     },
+     {
+      "$ref": "#/components/schemas/live_passes.from_host.Spent"
      }
     ]
    },
@@ -1184,6 +1277,46 @@
      "jpeg"
     ],
     "title": "Seen",
+    "type": "object"
+   },
+   "live_passes.from_host.Spent": {
+    "additionalProperties": false,
+    "description": "What the speech model says one answer took; None where it does not say.",
+    "properties": {
+     "input_tokens": {
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Input Tokens"
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Output Tokens"
+     },
+     "type": {
+      "const": "spent",
+      "default": "spent",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "title": "Spent",
     "type": "object"
    },
    "live_passes.from_host.Unseen": {
@@ -1580,6 +1713,62 @@
      "line"
     ],
     "title": "StopLine",
+    "type": "object"
+   },
+   "own_credentials.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OwnCredentialItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OwnCredentialItem]]",
     "type": "object"
    },
    "queues.item": {
@@ -2583,6 +2772,127 @@
     "x-nora-contract": "system",
     "x-nora-kind": "item",
     "x-nora-name": "health",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/system/own-credentials": {
+   "get": {
+    "description": "For a service that is registered for one connection: whether there is a credential, whether it is paused, and its value where the service does not hold that version yet. It is asked for at the start and again while the service runs.",
+    "operationId": "list_own_credentials",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "version",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "description": "The version it runs with, or `host` where it was given one there.",
+       "title": "Version"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/own_credentials.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/own_credentials.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "service": []
+     }
+    ],
+    "summary": "Hand a service of Nora's the credential it connects with.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "service"
+    ],
+    "x-nora-collection": "own-credentials",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "own_credentials",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

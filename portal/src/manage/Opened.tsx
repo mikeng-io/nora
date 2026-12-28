@@ -1,25 +1,34 @@
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
-import { useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { Switch } from "@portal/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
+import { p as say } from "../panel/words";
 import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, effective, given, inTree, LOOKS_AFTER, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
-import { around, called, GIVEN, nameOf, notYet, partly, told } from "./Board";
+import { above, ALLOWS, effective, given, inTree, keepsOn, knowsRooms, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { around, called, GIVEN, keptBy, nameOf, notYet, partly, told } from "./Board";
 import { Changes } from "./Changes";
 import { letIn, spots, type There } from "./there";
 import { Sure, toNew, useManage, type Plan } from "./parts";
 
-const KEEPS: Record<(typeof LOOKS_AFTER)[number], { name: MessageKey; note: MessageKey }> = {
-  manage_members: { name: "manage.keeps.members", note: "manage.keeps.membersNote" },
-  manage_grants: { name: "manage.keeps.grants", note: "manage.keeps.grantsNote" },
-  delegate: { name: "manage.keeps.delegate", note: "manage.keeps.delegateNote" },
+/** What somebody may be given to look after a place by: what it is, what comes with it, and what is said before it is given. */
+type Keeps = { name: () => string; note: () => string; sure: (who: { name: string; unit: string }) => string };
+const KEEPS: Partial<Record<string, Keeps>> = {
+  manage_members: { name: () => t("manage.keeps.members"), note: () => t("manage.keeps.membersNote"), sure: (who) => t("manage.sure.manage_members", who) },
+  manage_grants: { name: () => t("manage.keeps.grants"), note: () => t("manage.keeps.grantsNote"), sure: (who) => t("manage.sure.manage_grants", who) },
+  manage_rooms: { name: () => say("keeps.rooms"), note: () => say("keeps.roomsNote"), sure: (who) => say("keeps.rooms.sure", who) },
+  manage_settings: { name: () => t("manage.keeps.settings"), note: () => say("keeps.settingsNote"), sure: (who) => say("keeps.settings.sure", who) },
+  manage_credentials: { name: () => t("manage.keeps.credentials"), note: () => say("keeps.credentialsNote"), sure: (who) => say("keeps.credentials.sure", who) },
+  delegate: { name: () => t("manage.keeps.delegate"), note: () => say("keeps.delegateNote"), sure: (who) => t("manage.sure.delegate", who) },
 };
+/** The end of an address that leads to what somebody was given of the whole of Nora. */
+const OF_WHOLE = "#instance";
+export const keepName = (action: Action) => KEEPS[action]!.name();
 /** What is asked where a member list holds what is to end, by the one action that would be denied for it. */
 const BLOCKS: Partial<Record<Action, MessageKey>> = { speak: "manage.sure.listed.speak", view: "manage.sure.listed.view", direct: "manage.sure.listed.direct" };
 const OWN_BLOCKS: typeof BLOCKS = { speak: "manage.sure.own.listed.speak", view: "manage.sure.own.listed.view", direct: "manage.sure.own.listed.direct" };
@@ -33,7 +42,9 @@ type Asked = { plan: Plan; ends: boolean; at: string; text: string | null; go: s
 export function Opened({ who, member, unit, places, stands, able }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands; able: boolean }) {
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
-  const box = useRef<HTMLDivElement>(null), answer = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), answer = useRef<HTMLDivElement>(null), whole = useRef<HTMLElement>(null);
+  // The page of the instance leads to what stands on it, which is below all the rooms.
+  useEffect(() => { if (location.hash === OF_WHOLE) whole.current?.scrollIntoView?.({ block: "center" }); }, []);
   const [last, setLast] = useState<string | null>(null);
   const me = useMe()?.person.id === who, anyone = who === "anyone", suspended = !!member?.suspended;
   const name = anyone ? t("manage.anyone") : member ? personOf(member) : "";
@@ -82,7 +93,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   const kept = (action: Action, place: Place, title: string, note: string) => {
     const own = stands(who, place.id).filter((s) => s.action === action), wide = above(places, place).map((by) => ({ by, own: stands(who, by.id).filter((s) => s.action === action) })).filter((w) => w.own.length);
     const all = [...own, ...wide.flatMap((w) => w.own)], on = !!states(all, action) && !states(all, action, "deny"), at = `${action}-${place.id}`;
-    const keeps = LOOKS_AFTER.find((a) => a === action);
+    const keeps = KEEPS[action];
     // What stands on a place around this one is not changed here, and what is denied there cannot be given here.
     // Nobody gives themselves a management action, not even one that they gave up a moment ago.
     const others = !!keeps && me && !on;
@@ -91,7 +102,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
       if (busy) return;
       const { ops, blocks } = toMake(own, who, place.id, [[action, to ? "allow" : "unset"]]), act: Plan = { place, revision: seen(stands(who, place.id)), ops, wanted: to ? [action] : [] };
       if (blocks.length) return blocked(at, act, blocks);
-      if (keeps && to) return ask(at, act, t(`manage.sure.${keeps}`, { name, unit: nameOf(place) }), t("manage.keeps.give"));
+      if (keeps && to) return ask(at, act, keeps.sure({ name, unit: nameOf(place) }), t("manage.keeps.give"));
       if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: nameOf(place) }), t("manage.showIt"));
       if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"), true);
       ask(at, act, me ? t("manage.sure.you") : null, t("manage.changeIt"));
@@ -113,7 +124,9 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   };
   // Who looks after a place is told only to those who choose it. What was given further in stands beside the place it was given for.
   const own = unit.actions.includes("delegate"), within = places.filter((p) => !p.retired && p.actions.includes("delegate") && above(places, p).includes(unit))
-    .flatMap((p) => LOOKS_AFTER.filter((a) => stands(who, p.id).some((s) => s.action === a)).map((a) => kept(a, p, t(KEEPS[a].name), called(p))));
+    .flatMap((p) => keepsOn(p, true).filter((a) => stands(who, p.id).some((s) => s.action === a)).map((a) => kept(a, p, keepName(a), called(p))));
+  // Two of them stand on the instance alone, and each of the rest reaches from there into every group.
+  const rooms = knowsRooms(places), top = anyone ? undefined : places.find((p) => p.kind === "instance" && p.id !== unit.id && p.actions.includes("delegate")), all4 = (place: Place) => keepsOn(place, rooms).map((action) => kept(action, place, keepName(action), KEEPS[action]!.note()));
   const all = inTree(places, unit.parent).filter(({ place }) => !place.retired);
   // Anyone at all can be let in and never shut out, and to let them look is a choice of its own.
   const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk");
@@ -182,13 +195,14 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
             <section>
               <h3>{t("manage.keeps", { unit: nameOf(unit) })}</h3>
               {member?.ready === false && <p className="small">{t(me ? "manage.keeps.notReadyOwn" : places.some((p) => looksAfter(stands, who, places, p)) ? "manage.keeps.notReadyAtHost" : "manage.keeps.notReady", { name })}</p>}
-              {own && LOOKS_AFTER.map((action) => kept(action, unit, t(KEEPS[action].name), t(KEEPS[action].note)))}
+              {own && all4(unit)}
               {within}
             </section>
           )}
           <Changes who={who} unit={unit} places={places} />
         </div>
       )}
+      {top && <section className="cp-whole" ref={whole}><h3>{t("manage.keeps", { unit: nameOf(top) })}</h3><p className="small soft">{say("keeps.all", { name: nameOf(top) })}</p><div>{all4(top).map((one, n) => <div key={n}>{one}</div>)}</div></section>}
       {!able && <p className="unserved small soft">{t("manage.notAble")}{!anyone && places.some((p) => p.actions.includes("manage_grants")) && <> <button type="button" onClick={toNew}>{t("manage.notHereHow")}</button></>}</p>}
     </div>
   );
@@ -226,7 +240,8 @@ function Sum({ who, member, unit, places, stands }: { who: Who; member: Somebody
   // Somebody may be in a room without having been given anything there.
   const bare = inside.filter((s) => s.there === "there" && s.is === "none" && readable(s.place));
   if (bare.length) lines.push({ key: "bare", waits: null, says: t("manage.sum.bare", { places: GAP }), at: called(bare) });
-  if (who !== "anyone" && looksAfter(stands, who, places, unit)) lines.push({ key: "keeps", waits: null, says: t("manage.sum.keeps", { unit: GAP }), at: nameOf(unit) });
+  const keeps = who === "anyone" ? null : keptBy(stands, who, places, unit);
+  if (keeps) lines.push({ key: "keeps", waits: null, says: t("manage.sum.keeps", { unit: GAP }), at: keeps });
   const known = inside.some((s) => s.there === "there");
   for (const { there, says, alone } of ELSEWHERE) {
     const at = open.filter((s) => s.there === there);

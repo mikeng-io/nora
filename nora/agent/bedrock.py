@@ -26,6 +26,7 @@ from nora.infra.aws import aws_session
 
 from .bedrock_models import ModelChoiceError, ModelFacts, facts_for
 from .punctuation import _clean
+from .usage_spans import usage_cancelled
 
 CONNECT_TIMEOUT_SECONDS = 5
 #: How long a sending thread waits for the event loop to admit its request.
@@ -271,6 +272,9 @@ class ConverseModel(BedrockModel):
                         call.settle(usage)
                     yield event
             call.require_settled()
+        except asyncio.CancelledError as exc:
+            usage_cancelled(exc)
+            raise
         except (RunBudgetError, CallEndedError) as exc:
             exc.__cause__ = exc.__context__ = None
             failure = exc
@@ -289,7 +293,8 @@ class ConverseModel(BedrockModel):
 
 
 class BedrockConnection:
-    """One Region's client, shared by every model built on it."""
+    """One Region's client, shared by every model built on it. It calls no model until one is
+    asked, and is refused with `ModelChoiceError` where this process has no AWS sign-in."""
 
     def __init__(self, *, region: str, timeout_seconds: float) -> None:
         failed, signed_in = "", bool(os.environ.get("AWS_BEARER_TOKEN_BEDROCK"))

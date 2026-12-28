@@ -18,10 +18,10 @@ from nora.domain.access_contract import (
 from nora.domain.ports import ChannelDirectory
 from nora.domain.registry_rows import AddressRow, PermitRow, RegistryRows, RoomRow, SpaceRow
 from nora.domain.resource_registry import (
+    INSTANCE,
     Conversation,
     DiscoveredRooms,
     unit_address,
-    workspace_address,
 )
 from nora.policy import Policy
 
@@ -33,9 +33,8 @@ def policy_from_rows(
     """`statements` are those on record: they say who is listed in a room, as the file did. What
     waits is left out, and so is what is retired, but for a channel nobody set anything on: its
     server's listing says whether that one is there."""
-    instance = rows.instance
     units = {unit.key: unit for unit in rows.units if unit.state == "active"}
-    if instance is None:
+    if rows.instance is None:
         units = {}
     spaces = {space.key: space for space in rows.spaces
               if space.state == "active" and space.unit_key in units}
@@ -85,13 +84,12 @@ def policy_from_rows(
         (*servers.values(), *declared), key=lambda one: (one.unit, one.label, one.primary_id))
     return Policy(
         conversations=tuple(conversations),
-        dm_persons=(listed.direct(unit_address(primary), workspace_address(instance or ""))
+        dm_persons=(listed.direct(unit_address(primary))
                     if primary is not None else frozenset()),
         _voice_by_guild={(room.platform, room.primary_id.partition("/")[0]): room
                          for room in declared if room.voice},
         _music_by_guild=music,
-        _unit_workspace=dict.fromkeys(units, instance or ""),
-        units_declared=True,
+        declared_units=frozenset(units),
         _by_guild=servers,
         _given_spaces=given,
         _channels=channels,
@@ -169,9 +167,9 @@ class _Listed:
             return None
         return frozenset(person for person in allowed - denied if person is not None)
 
-    def direct(self, primary: ResourceAddress, instance: ResourceAddress) -> frozenset[str]:
+    def direct(self, primary: ResourceAddress) -> frozenset[str]:
         """Who may talk privately: allowed on the unit, and denied neither there nor above."""
         allowed = self._held[primary, Action.DIRECT, Effect.ALLOW]
         denied = set.union(*(self._held[where, Action.DIRECT, Effect.DENY]
-                             for where in (primary, instance)))
+                             for where in (primary, INSTANCE)))
         return frozenset(person for person in allowed - denied if person is not None)

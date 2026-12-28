@@ -18,6 +18,7 @@ from nora.agent.relay import Cleared, Relay
 from nora.app.wake_floor import WakeRoomFloor
 from nora.config_identity import ManagedOryConfig
 from nora.config_reload import LivePolicy
+from nora.documents.wire import shared_document_room
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, ResourceKind
 from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import Identifier
@@ -33,6 +34,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import (
     AccessChange,
+    AccountRegistration,
     Actor,
     ActorKind,
     Operation,
@@ -303,6 +305,8 @@ async def test_only_with_the_rooms_on_record_does_a_check_read_the_revision(
         await _may(desk.services, "ada")
         revisions = [text for text in seen if "FROM resource" in text]
         assert len(revisions) == (2 if by_rows else 0)
+        given = desk.services.topology.management_actions
+        assert (Action.MANAGE_ROOMS in given) is by_rows and Action.DELEGATE in given
         seen.clear()
         await desk.services.authority.publish()
         registry = [text for text in seen if any(
@@ -361,7 +365,8 @@ async def _all_of(desk: Desk, table: str, column: str) -> set[str]:
         return set((await conn.execute(sa.select(METADATA.tables[table].c[column]))).scalars())
 
 
-@pytest.mark.parametrize("asked", ["a list with its accounts", "a list", "a grant"])
+@pytest.mark.parametrize("asked", [
+    "a list with its accounts", "a list", "a grant", "a registration"])
 async def test_nothing_is_written_for_a_room_another_process_took_away(desk, asked):
     beside, held = _process(desk)
     scope = scope_of(TOPIC)
@@ -372,6 +377,14 @@ async def test_nothing_is_written_for_a_room_another_process_took_away(desk, ask
     bo, = await beside.bindings.bound_accounts(("bo",))
     if asked == "a list with its accounts":
         out = await _roster(beside, scope, bo.identifiers)
+    elif asked == "a registration":
+        account = Identifier("signal", "uuid", str(uuid4()))
+        out = await beside.registration.apply(Operation(
+            operation_id=str(uuid4()), kind="register_account",
+            actor=Actor(ActorKind.SERVICE, service_id="lists", sources=frozenset({"signal"})),
+            target=Target(TargetKind.ACCOUNT, account=account),
+            payload=AccountRegistration("newcomer", scope, frozenset({account})),
+            observed_revisions={"ownership": "unbound", "authority": "unversioned"}))
     elif asked == "a list":
         out = await _apply(
             beside, scope, "sync_membership", Actor(
@@ -461,9 +474,17 @@ async def _reflection(services: ManagedServices, held: LivePolicy) -> bool:
     return room_key(*HELP) in (await floor.room_keys("club"))[0]
 
 
+async def _shared_document(_: ManagedServices, held: LivePolicy) -> bool:
+    async def audiences(_: object) -> tuple[frozenset[str]]:
+        return (frozenset({"bo"}),)
+    shared = shared_document_room(allowlist=held, access=SimpleNamespace(
+        audiences=audiences, is_file_backend=False))
+    return await shared("club", *HELP)
+
+
 @pytest.mark.parametrize("way", [
     _message, _her_words, _reminder, _relayed, _queued_task, _member_of_a_unit, _asking_service,
-    _reflection])
+    _reflection, _shared_document])
 async def test_nobody_is_let_in_by_a_room_another_process_took_away(desk, way: Way):
     beside, held = _process(desk)
     await beside.bindings.set_membership(

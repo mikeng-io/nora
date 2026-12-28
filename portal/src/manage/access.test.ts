@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Action, Place, Statement } from "../api/managed";
-import { above, ALLOWS, effective, given, inTree, looksAfter, pending, reader, seen, states, toChoose, toMake, type Choice } from "./access";
+import { above, ALLOWS, effective, given, inTree, keepsOn, looksAfter, pending, reader, seen, states, toChoose, toMake, type Choice } from "./access";
 
 type Source = Statement["sources"][number];
 const AUTHORED: Source = { kind: "authored", resource: null }, LIST: Source = { kind: "member_list", resource: "room" };
@@ -93,6 +93,17 @@ test("whoever was given a management action looks after a place, there or around
   expect(does(...stands(["manage_members"], { resource: "server" }))).toBe(false);
   expect(does(...stands(["manage_members"]), ...stands(["manage_members"], { ...deny, resource: "unit" }))).toBe(false);
   expect(does(...stands(BOTH))).toBe(false);
+});
+
+test("the settings and the accounts are given on the instance alone, and count there alone", () => {
+  expect((["instance", "unit", "space", "room"] as const).map((kind) => keepsOn({ kind }, false).join(" "))).toEqual(["manage_members manage_grants manage_settings manage_credentials delegate", ...Array(3).fill("manage_members manage_grants delegate")]);
+  // The one over rooms stands wherever Nora knows it.
+  expect((["instance", "unit"] as const).map((kind) => keepsOn({ kind }, true).includes("manage_rooms" as never))).toEqual([true, true]);
+  const top = { ...at("top", null), kind: "instance" as const }, all = [top, at("unit", "top"), at("room", "unit")];
+  const does = (place: Place, ...own: Statement[]) => looksAfter(reader(own), "theo", all, place);
+  const has = stands(["manage_settings"], { resource: "top" });
+  expect([does(top, ...has), does(all[1]!, ...has), does(all[2]!, ...has)]).toEqual([true, false, false]);
+  expect(does(all[2]!, ...stands(["manage_grants"], { resource: "top" }))).toBe(true);
 });
 
 test("what was given counts only where nothing around denies it in force, and what stood has a name also where it is nothing", () => {

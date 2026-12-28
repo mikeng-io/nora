@@ -270,7 +270,7 @@ class IdentityAccess:
         self, person_id: str, *, scope: Scope | None = None
     ) -> PersonRef | None:
         """Resolve retired IDs to survivors even when suspended. Use the nearest room, unit or
-        workspace nickname before the global name. Propagate lookup errors to prevent stale or
+        instance nickname before the global name. Propagate lookup errors to prevent stale or
         cross-scope names."""
         if self._persons is not None:
             return self._persons.by_person.get(
@@ -290,7 +290,7 @@ class IdentityAccess:
         )
 
     async def _scoped_name(self, person_id: str, scope: Scope) -> str | None:
-        """The nearest nickname on `scope`'s room→unit→workspace ancestry."""
+        """The nearest nickname on `scope`'s room→unit→instance ancestry."""
         current: Scope | None = scope
         while current is not None:
             nickname = await self._bindings.scoped_name_for(
