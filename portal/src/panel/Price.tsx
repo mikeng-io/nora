@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
@@ -16,6 +16,7 @@ import { Box, Shown } from "./dash";
 import { Head, Is, rate } from "./parts";
 import { byOf, Sheet } from "./Sheet";
 import { useSorts } from "./sort";
+import { WayBack } from "./WayBack";
 import { p } from "./words";
 
 /** A model's name may have a slash in it. */
@@ -45,7 +46,7 @@ export function Prices() {
   );
 }
 
-const Back = () => <Link to={"/panel/usage" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.usage")}</Link>;
+const Back = () => <WayBack to="usage" />;
 /** One model's price at its own address: what holds, what its maker lists, and what is to hold instead. */
 export function PricePage({ model }: { model: string }) {
   const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => x.id === model) ?? items.find((x) => x.set_as === model);

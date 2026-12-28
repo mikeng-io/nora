@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@portal/ui/item";
-import { has } from "./parts";
+import { has } from "./basics";
 import { useOnward } from "./view";
 
 type Leads = { /** Where it leads. */ to: string; hash?: string; /** Whether that page is of what is chosen on this one, such as the group. */ within?: boolean } | { /** Opens what it is of, from below. */ onOpen: () => void } | { /** Of what there is no more to tell. */ to?: undefined; onOpen?: undefined };

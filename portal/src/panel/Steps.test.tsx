@@ -71,7 +71,11 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
     const way = () => box.querySelector(".cp-bar a");
     await sees(() => expect(way()?.getAttribute("href")).toBe("/panel/usage?sort=-size&page=2"));
     await press(way());
-  } else await back();
+  } else {
+    const way = main().querySelector(".cp-back-to")!;
+    expect(way.getAttribute("href")).toBe("/panel/usage?sort=-size&page=2");
+    await press(way);
+  }
   await sees(() => expect([first(), here()]).toEqual(["f35", "/panel/usage?sort=-size&page=2"]));
 }, 30_000);
 

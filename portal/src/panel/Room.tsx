@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, Check, Plus, UsersRound } from "lucide-react";
+import { Check, Plus, UsersRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { Checkbox } from "@portal/ui/checkbox";
@@ -32,11 +32,12 @@ import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registr
 import { hears, StandsThere, tellsWhere, toolNames } from "./Rooms";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
+import { WayBack } from "./WayBack";
 import { p, type Word } from "./words";
 
 /** How often it is looked whether somebody gave the sign that one waits for, in ms. */
 const LOOKS_MS = 10_000;
-export const BackToRooms = () => <Link to={"/panel/rooms" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.rooms")}</Link>;
+export const BackToRooms = () => <WayBack to="rooms" />;
 
 /** One group, server or room at its own address: how it is set, who is there, and whatever can be done with it. */
 export function RoomPage({ id }: { id: string }) {
