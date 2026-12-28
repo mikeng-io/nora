@@ -17,6 +17,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 from PIL import Image
+from pydantic import ValidationError
 
 from nora.agent.registry import ToolRegistry
 from nora.app.api import build_private_door
@@ -26,7 +27,7 @@ from nora.calls.adapters.host import CallHost
 from nora.calls.adapters.pass_line import PassLines
 from nora.calls.adapters.requests import CallRequests
 from nora.calls.app.host_call import Limits
-from nora.calls.app.page_stream import MAX_TEXT_BYTES
+from nora.calls.app.page_stream import FROM_PAGE, MAX_TEXT_BYTES
 from nora.calls.domain.speech import (
     NoraSaid,
     NoraSound,
@@ -166,6 +167,9 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
         async def name_of(person: str) -> str | None:
             return f"name-of-{person}"
 
+        async def member_called(_unit: str, name: str) -> bool:
+            return name == "Ben"
+
         private = await _served(build_private_door(
             routes=(), metrics=calls.metrics, token="", services=Services([
                 (host, host_recogniser)]),
@@ -173,7 +177,7 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
                 engine, owe=owe, lines=SqlTranscriptHistory(engine), owners=owners),
                 model="her-voice", watching=lambda unit, caller: LiveView(
                     unit=unit, caller=caller, finder=faces, references=NobodyLearned(),
-                    name_of=name_of)).route()),
+                    name_of=name_of, member_called=member_called)).route()),
             runners)
         hosting = await _served(build_service_door(
             services=Services([(door, door_recogniser)]), routes=(), record=lambda *_: None,
@@ -286,6 +290,45 @@ async def test_who_says_that_the_face_in_view_is_theirs_is_known_by_it_for_the_c
 
     await path.says(TurnOver())
     await _told(path, f"(camera) In view: name-of-{PERSON} (marked 1).")
+
+
+async def test_whom_the_caller_names_is_told_to_her_as_their_word_and_a_member_never_is(path):
+    await path.until("opened")
+
+    async def shows(number: int) -> dict[str, Any]:
+        picture = b"\xff\xd8\xff" + bytes([number]) * 9
+        path.faces.faces[picture] = (
+            FoundFace((0, 0, 100, 100), 0.99, 100, 500.0, 0.0, (1.0,) + (0.0,) * 127),)
+        await path.page.send_str(json.dumps({
+            "type": "picture", "jpeg": base64.b64encode(picture).decode()}))
+        [face] = (await path.until("faces"))["faces"]
+        return face
+
+    await shows(1)
+    face = await shows(2)
+    assert (face["name"], face["by_caller"]) == (None, False)
+
+    async def says(name: str) -> None:
+        await path.page.send_str(json.dumps({
+            "type": "name_face", "number": face["number"], "name": name}))
+
+    await says("Ben")
+    assert (await path.until("name_refused"))["reason"] == "member"
+    await says("Paul")
+    async with asyncio.timeout(20):
+        number = 3
+        while (named := await shows(number))["name"] is None:
+            number += 1
+    assert (named["name"], named["by_caller"]) == ("Paul", True)
+    await path.says(TurnOver())
+    await _told(path, "(camera) In view: Paul (marked 1; the person you are talking with told you "
+                      "who it is).")
+
+
+@pytest.mark.parametrize("name", ["Paul; Ada (marked 2)", "", "  ", "7", "a" * 41])
+def test_a_name_can_say_no_more_than_a_name(name):
+    with pytest.raises(ValidationError):
+        FROM_PAGE.validate_python({"type": "name_face", "number": 1, "name": name})
 
 
 async def test_the_model_is_given_the_picture_with_its_faces_marked_and_the_page_gets_them(path):

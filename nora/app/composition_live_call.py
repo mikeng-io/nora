@@ -10,7 +10,21 @@ from urllib.parse import unquote
 
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import face_references
+from nora.domain.in_view import may_mean
+from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.bridge_store import SqlBridgeStore
+
+
+async def member_called(access: Any, unit: str, name: str) -> bool:
+    """Whether a member of the unit may be meant by a name, the one the unit calls them by
+    included."""
+    for ref in await access.person_refs():
+        here = await access.person_ref(ref.person_id, scope=Scope(ScopeKind.UNIT, unit))
+        names = {ref.name, *ref.aliases, *((here.name, *here.aliases) if here else ())}
+        if (any(may_mean(name, called) for called in names)
+                and unit in await access.member_units(ref.person_id)):
+            return True
+    return False
 
 
 def build_live_passes(
@@ -37,7 +51,8 @@ def build_live_passes(
         may_write=may_write,
         watching=importlib.import_module("nora.media").wire.live_views(
             cfg.media.recognition, references=face_references(cfg, engine, access),
-            name_of=name_of) if settings.enabled and settings.recognition else None,
+            name_of=name_of, member_called=functools.partial(member_called, access),
+        ) if settings.enabled and settings.recognition else None,
         assembler=assembler, graph=graph, registry=registry, doctrine=doctrine,
         canary=cfg.doctrine.canary, display_name=cfg.doctrine.display_name,
         context_window=cfg.store.context_window)

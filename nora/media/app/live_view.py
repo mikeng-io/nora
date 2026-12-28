@@ -1,14 +1,15 @@
 """Who the camera of a live call shows (docs/design/voice/live-call.md «Who is in the picture»):
 each picture is compared once with the unit's own references, consent is asked anew for each, and a
-name belongs to a face that is followed. The caller may say that a face is theirs, for this one
-call. What was measured of a face goes when it is no longer followed: nothing is learned or kept."""
+name belongs to a face that is followed. The caller may say that a face is theirs, or who somebody
+is whom she does not know, for this one call. What was measured of any other face goes when it is no
+longer followed: nothing is learned or kept."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 import math
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from time import monotonic
@@ -32,8 +33,8 @@ log = logging.getLogger("nora.media.live_view")
 
 #: How long one picture may take, from asking who may be named to the last comparison.
 LOOK_SECONDS = 6.0
-#: How long the caller's own face is sought once they say it is there, which is less than their page
-#: waits, and how many views of it are kept while the call lasts, the newest.
+#: How long a face is sought once the caller says whose it is, which is less than their page waits,
+#: and how many views of their own are kept while the call lasts, the newest.
 CLAIM_SECONDS, OWN_FACES = 5.0, 4
 #: What a face can be compared by: how far it is turned at most, 0 facing and 0.5 in profile, and
 #: how large and how sharp it is at least.
@@ -57,6 +58,8 @@ class _Seen:
     caller: str | None = None
     #: What everybody followed by name is called.
     names: Mapping[str, str] = field(default_factory=dict)
+    #: Whom of them she knows by the caller's word alone.
+    called: Collection[str] = ()
 
 
 class LiveView:
@@ -64,12 +67,15 @@ class LiveView:
 
     def __init__(
         self, *, unit: str, caller: str, finder: Any, references: References,
-        name_of: Callable[[str], Awaitable[str | None]], look_seconds: float = LOOK_SECONDS,
+        name_of: Callable[[str], Awaitable[str | None]],
+        member_called: Callable[[str, str], Awaitable[bool]],
+        look_seconds: float = LOOK_SECONDS,
         clock: Callable[[], float] = monotonic,
     ) -> None:
         self._unit, self._caller = unit, caller
         self._finder, self._references = finder, references
-        self._name_of, self._look_seconds = name_of, look_seconds
+        self._name_of, self._member_called = name_of, member_called
+        self._look_seconds = look_seconds
         self._newest: tuple[int, bytes] | None = None
         self._came = asyncio.Event()
         self._following = Following()
@@ -84,6 +90,10 @@ class LiveView:
         self._times_off = 0
         self._own: list[Face] = []
         self._clock, self._claimed_until = clock, 0.0
+        #: Whom the caller named in this call: what each is called, and the face it was said of. And
+        #: the number, the name and the time of what was said last, until a picture shows that face.
+        self._called: dict[str, tuple[str, Face]] = {}
+        self._to_name: tuple[int, str, float] | None = None
 
     def see(self, picture: bytes, number: int = 0) -> None:
         self._newest = number, picture
@@ -92,13 +102,23 @@ class LiveView:
     def off(self) -> None:
         """The camera went off, so who was there is past."""
         self._newest = None
-        self._claimed_until = 0.0
+        self._claimed_until, self._to_name = 0.0, None
         self._times_off += 1
         self._came.set()
 
     def claim(self) -> None:
         """The caller says that the one face in view that nobody is known by is theirs."""
         self._claimed_until = self._clock() + CLAIM_SECONDS
+
+    async def name(self, number: int, name: str) -> bool:
+        """The caller says who the face with this number is. False when a member is called so, for
+        only their own consent lets her know them by their face."""
+        times_off = self._times_off
+        if await self._member_called(self._unit, name):
+            return False
+        if times_off == self._times_off:
+            self._to_name = number, " ".join(name.split()), self._clock() + CLAIM_SECONDS
+        return True
 
     async def run(self, told: Told, looked: LookedAt) -> None:
         while True:
@@ -131,8 +151,9 @@ class LiveView:
     async def _names(self) -> dict[str, str]:
         """What everybody followed by name is called. Without one, nobody can be told who it is."""
         people = {face.person for face in self._following.faces if face.person is not None}
-        return {person: name for person in sorted(people)
-                if (name := await self._name_of(person))}
+        return {person: name for person in sorted(people) if (
+            name := self._called[person][0] if person in self._called
+            else await self._name_of(person))}
 
     async def _tell(self, told: Told, seen: _Seen | None) -> None:
         """Say who is there where that is known and has changed."""
@@ -164,7 +185,8 @@ class LiveView:
         left = tuple(before[person] for person in gone)
         people = tuple(PersonInView(
             face.number, names.get(face.person or ""),
-            came_back=face.person in self._went) for face in here)
+            came_back=face.person in self._went, by_caller=face.person in seen.called)
+            for face in here)
         self._told = now
         self._present = {person: names[person] for person in known if person is not None}
         self._went -= self._present.keys()
@@ -174,7 +196,8 @@ class LiveView:
         try:
             async with asyncio.timeout(self._look_seconds):
                 seen = await self._compare(picture)
-                return None if seen is None else replace(seen, names=await self._names())
+                return None if seen is None else replace(
+                    seen, names=await self._names(), called=frozenset(self._called))
         except Exception as exc:  # noqa: BLE001 — never a traceback that could name anybody
             log.warning("a picture of a call was not looked at: %s", type(exc).__name__)
             return None
@@ -192,8 +215,11 @@ class LiveView:
         nameable = {one.person for one in against}
         own = standing[self._caller]
         caller = own.ids[0] if own.standing == "nameable" else None
-        if any(who.standing == "unreadable" for who in standing.values()):
+        unread = any(who.standing == "unreadable" for who in standing.values())
+        if unread:
             caller = None  # the face could be theirs, and nobody can tell
+        else:
+            nameable |= self._called.keys()
         if caller is not None and self._own:
             nameable.add(caller)
         self._following.only(nameable)
@@ -205,9 +231,10 @@ class LiveView:
         followed = self._following.follow(looks)
         if not found.faces:
             return _Seen(found, caller=caller)
-        sure = self._who(found, followed, against, caller)
+        sure = self._who(found, looks, followed, against, caller, may_be_called=not unread)
         if caller is not None:
             against += self._own_references(caller, found.fingerprint)
+        against += self._called_references(found.fingerprint)
         self._following.name([(
             face, sure.get(index),
             _alike(looks[index].vector, face.person, against) if looks[index].clear else None,
@@ -215,8 +242,8 @@ class LiveView:
         return _Seen(found, tuple(followed), tuple(against), caller)
 
     def _who(
-        self, found: FaceResult, followed: Sequence[Followed], against: Sequence[Reference],
-        caller: str | None,
+        self, found: FaceResult, looks: Sequence[Look], followed: Sequence[Followed],
+        against: Sequence[Reference], caller: str | None, *, may_be_called: bool,
     ) -> dict[int, str]:
         """Whom the faces of this picture surely show, by their place among them."""
         now = datetime.now(UTC)
@@ -230,15 +257,67 @@ class LiveView:
         sure: dict[int, str] = {
             index: a.person for a in answers if a.verdict == "sure" and a.person
             for _, index in a.faces}
+        # Those that nobody she knows may have, however unsure it is.
+        unknown = {index for a in answers if a.verdict == "unknown" for _, index in a.faces}
+        called = self._known_as_called(
+            [faces[index] for index in sorted(unknown)
+             if followed[index].person is None or followed[index].person in self._called],
+            caller, settings) if may_be_called else {}
         if caller is not None and caller not in sure.values():
             # What the caller says of their face takes no other's name, a possible one included.
             free = [faces[index] for a in answers if a.verdict == "unknown" or a.person == caller
-                    for _, index in a.faces if followed[index].person in (None, caller)]
+                    for _, index in a.faces
+                    if followed[index].person in (None, caller) and index not in called]
             if (theirs := self._theirs(caller, free, settings)) is not None:
                 sure[theirs.index] = caller
         if caller in sure.values():
             self._claimed_until = 0.0  # what was said of their face is answered
-        return sure
+        if may_be_called:
+            self._take_name(faces, looks, followed, called, unknown - sure.keys())
+        return called | sure
+
+    def _known_as_called(
+        self, free: list[Face], caller: str | None, settings: MatcherSettings,
+    ) -> dict[int, str]:
+        """Which free faces are surely one whom the caller named, and not as much anybody else."""
+        named = self._called_references(settings.matcher)
+        if caller is not None and named:
+            named += self._own_references(caller, settings.matcher)
+        return {index: a.person for a in decide(free, named, settings)
+                if a.verdict == "sure" and a.person in self._called for _, index in a.faces}
+
+    def _take_name(
+        self, faces: Sequence[Face], looks: Sequence[Look], followed: Sequence[Followed],
+        called: dict[int, str], free: Collection[int],
+    ) -> None:
+        """Name the face it was said of, once it is clear; what was said of it before is past."""
+        if self._to_name is None:
+            return
+        number, name, until = self._to_name
+        if self._clock() >= until:
+            self._to_name = None
+            return
+        for index, one in enumerate(followed):
+            if one.number != number or not looks[index].clear:
+                continue
+            self._to_name = None
+            if index not in free or not (one.person is None or one.person in self._called):
+                return  # it may be somebody she knows, also when the next picture shows it less
+            # No person's id has a space, so nobody she knows is ever meant by it.
+            person, was = f"called {name.casefold()}", one.person or called.get(index)
+            for past in [p for p in {person, was} if p is not None and p in self._called]:
+                del self._called[past]
+                for face in self._following.faces:
+                    if face.person == past:
+                        face.lose_name()
+                for other in [i for i, who in called.items() if who == past]:
+                    del called[other]
+            self._called[person] = name, faces[index]
+            called[index] = person
+
+    def _called_references(self, matcher: str) -> list[Reference]:
+        return [Reference(person, face) for person, (_, face) in self._called.items()
+                if face.matcher == matcher]
 
     def _own_references(self, caller: str, matcher: str) -> list[Reference]:
         return [Reference(caller, face) for face in self._own if face.matcher == matcher]
@@ -284,4 +363,4 @@ def _measured(seen: _Seen, index: int) -> FaceInPicture:
         pictures=followed.pictures, steady=followed.steady,
         likeness=None if name is None else _alike(face.vector, followed.person, seen.against),
         score=face.score, turn=face.turn,
-        sharpness=face.sharpness, size=face.size)
+        sharpness=face.sharpness, size=face.size, by_caller=followed.person in seen.called)

@@ -25,6 +25,8 @@ export type Call = {
   mic: boolean; micRefused: Refusal | null;
   /** Whether her voice is heard. */
   voice: boolean;
+  /** The face they say who it is of, and how that stands: `member` and `unavailable` as she refused it. */
+  who: { number: number; name: string; state: "asking" | "looking" | "missed" | "member" | "unavailable" } | null;
   camera: { view: HTMLVideoElement; back: boolean; turns: boolean } | null;
   /** It was pressed for and is not there yet. */
   coming: boolean;
@@ -76,7 +78,8 @@ export function shownBy(now: Call, message: ToPage, at = performance.now()): Par
     }
     // One that was on its way when the camera went off tells of nobody any more.
     case "in_view": return now.camera ? { view: message, me: null, ...(message.status !== "ok" && { faces: null }) } : {};
-    case "faces": return now.camera ? { faces: message } : {};
+    case "faces": return now.camera ? { faces: message, ...(now.who?.state === "looking" && message.faces.some((f) => f.by_caller && f.name === now.who!.name) && { who: null }) } : {};
+    case "name_refused": return now.who?.state === "looking" ? { who: { ...now.who, state: message.reason } } : {};
     case "asked": return { asked: { ...now.asked, [message.id]: message.state } };
     case "quiet": return { quiet: message.ends_in_seconds === null ? null : at + message.ends_in_seconds * 1_000 };
     default: return {};
@@ -84,7 +87,7 @@ export function shownBy(now: Call, message: ToPage, at = performance.now()): Par
 }
 
 type Parts = { ctx: AudioContext; left: AbortController; her: ReturnType<typeof herVoice>; conduct: Conduct; line?: Line; mic?: Microphone; camera?: Camera; /** How large the last picture was: it may still be on its way, and no word is lost for that. */ picture: number };
-let parts: Parts | null = null, tries = 0, looksLate: ReturnType<typeof setTimeout> | undefined;
+let parts: Parts | null = null, tries = 0, looksLate: ReturnType<typeof setTimeout> | undefined, whoLate: ReturnType<typeof setTimeout> | undefined;
 
 /** Opens the page of a call. Where its person knows what a call is, it begins with the same press. */
 export function begin(offer: Offer) {
@@ -94,7 +97,7 @@ export function begin(offer: Offer) {
   ended.set(null);
   call.set({
     offer, step: "telling", refused: null, mood: "awake", seeking: false, mic: true, micRefused: null, voice: true, camera: null, coming: false, cameraRefused: null,
-    outputs: [], output: "default", said: [], view: null, faces: null, me: null, asked: {}, quiet: null,
+    outputs: [], output: "default", said: [], view: null, faces: null, me: null, who: null, asked: {}, quiet: null,
   });
   if (told(offer)) void start();
 }
@@ -177,6 +180,7 @@ function end(reason: End | null) {
   parts = null;
   tries++;
   clearTimeout(looksLate);
+  clearTimeout(whoLate);
   call.set(null);
   ended.set(reason === "hung_up" ? null : reason);
 }
@@ -196,6 +200,23 @@ export function thatsMe() {
   put({ me: "looking" });
   clearTimeout(looksLate);
   looksLate = setTimeout(() => { if (call.get()?.me === "looking") put({ me: "missed" }); }, LOOKS);
+}
+
+/** They pressed a face she does not know, to say who it is; null lets go of that. */
+export function askWho(number: number | null) {
+  clearTimeout(whoLate);
+  put({ who: number === null ? null : { number, name: "", state: "asking" } });
+}
+/** What a name may be written with, as she takes it: nothing that could say more than a name does. */
+export const asName = (typed: string) => typed.replace(/[^\p{L}\p{M}\p{N} '’.·-]/gu, "");
+/** The face is that person's, for this call. Her marks then say so, or she says why not. */
+export function itIs(typed: string) {
+  const who = call.get()?.who, name = asName(typed).trim().replace(/ +/g, " ");
+  if (!parts || !who || !/\p{L}/u.test(name)) return;
+  put({ who: { ...who, name, state: "looking" } });
+  clearTimeout(whoLate);
+  whoLate = setTimeout(() => { const now = call.get()?.who; if (now?.state === "looking") put({ who: { ...now, state: "missed" } }); }, LOOKS);
+  send({ type: "name_face", number: who.number, name });
 }
 
 const micLost = () => { parts?.mic?.stop(); if (parts) parts.mic = undefined; put({ mic: false, micRefused: "none" }); };
@@ -219,7 +240,7 @@ export function turnVoice(on: boolean) { put({ voice: on }); parts?.her.turn(on)
 export async function turnCamera(on: boolean, back = false) {
   const mine = parts;
   if (!mine) return;
-  mine.camera ??= camera(() => call.get()?.step === "open" && !!mine.line && mine.line.waiting() < BUSY, send, (camera) => put({ camera, coming: false, faces: null, ...(!camera && { view: null, me: null }) }));
+  mine.camera ??= camera(() => call.get()?.step === "open" && !!mine.line && mine.line.waiting() < BUSY, send, (camera) => put({ camera, coming: false, faces: null, ...(!camera && { view: null, me: null, who: null }) }));
   put({ cameraRefused: null, coming: on });
   if (!on) return mine.camera.off();
   try { await mine.camera.on(back); } catch (e) { put({ coming: false, cameraRefused: why(e) }); }

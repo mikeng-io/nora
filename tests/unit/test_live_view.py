@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 
 from nora.domain.faces import FoundFace
-from nora.domain.in_view import PictureLookedAt, WhoIsInView
+from nora.domain.in_view import PictureLookedAt, WhoIsInView, may_mean
 from nora.media.app.live_view import CLAIM_SECONDS, STALE_SECONDS, LiveView
 from nora.media.domain.face_references import FaceReference, LearnedFace
 from nora.media.domain.recognition import PersonStanding
@@ -42,11 +42,15 @@ class Camera:
         self.now = 100.0
         self.view = LiveView(
             unit=UNIT, caller="cleo", finder=self.finder, references=self, name_of=self._name,
-            clock=lambda: self.now)
+            member_called=self._member_called, clock=lambda: self.now)
         self._shown = 0
 
     async def _name(self, person: str) -> str | None:
         return NAMES.get(person)
+
+    async def _member_called(self, unit: str, name: str) -> bool:
+        assert unit == UNIT
+        return name in NAMES.values()
 
     async def held(self, unit: str) -> tuple[FaceReference, ...]:
         assert unit == UNIT
@@ -534,3 +538,176 @@ async def test_who_was_there_before_the_camera_was_off_comes_back(camera) -> Non
     for _ in range(2):
         await camera.show(ADA)
     assert camera.whole[-1].people[0].came_back
+
+
+#: Another whom she does not know.
+ELSEWHERE = _vector(0, 0, 0, 1)
+
+
+async def _named(camera: Camera, face: tuple[float, ...], name: str = "Paul") -> None:
+    """The caller says who the only one in view is, and she takes it."""
+    for _ in range(2):
+        await camera.show(face)
+    assert await camera.view.name(camera.pictures[-1].faces[0].number, name)
+    for _ in range(2):
+        await camera.show(face)
+
+
+async def test_whom_the_caller_names_is_known_until_the_call_ends_and_only_by_their_word(
+    camera,
+) -> None:
+    await _named(camera, STRANGER)
+    assert camera.told() == [("ok", [], 1), ("ok", ["Paul"], 0)]
+    assert camera.whole[-1].people[0].by_caller and camera.pictures[-1].faces[0].by_caller
+    camera.view.off()
+    await camera.looked()
+    for _ in range(2):
+        await camera.show(ADA, STRANGER)
+    assert camera.told() == [("ok", ["Ada", "Paul"], 0)]
+    assert [one.by_caller for one in camera.whole[-1].people] == [False, True]
+
+
+async def test_a_members_name_is_refused_and_names_nobody(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER)
+    assert not await camera.view.name(camera.pictures[-1].faces[0].number, "Ben")
+    for _ in range(3):
+        await camera.show(STRANGER)
+    assert camera.told() == [("ok", [], 1)]
+
+
+@pytest.mark.parametrize("face", [ADA, _vector(0.45, 0, 0, 0.89)])
+async def test_a_face_that_somebody_she_knows_may_have_gets_no_other_name(camera, face) -> None:
+    await _named(camera, face)
+    for _ in range(3):
+        await camera.show(face)
+    assert "Paul" not in [name for _, names, _ in camera.told() for name in names]
+
+
+async def test_what_was_said_of_a_face_that_may_be_a_friends_is_not_kept_for_it(camera) -> None:
+    await _named(camera, _vector(0.45, 0, 0, 0.89))  # like Ada, and not enough to say so
+    for _ in range(4):
+        await camera.show(_vector(0.35, 0, 0, 0.94))  # the same one, a little less like her
+    assert [face.name for picture in camera.pictures for face in picture.faces] == [None] * 8
+
+
+async def test_only_the_face_that_was_pressed_is_named(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER, ELSEWHERE)
+    assert await camera.view.name(camera.pictures[-1].faces[1].number, "Paul")
+    for _ in range(2):
+        await camera.show(STRANGER, ELSEWHERE)
+    assert [face.name for face in camera.pictures[-1].faces] == [None, "Paul"]
+
+
+async def test_a_face_turned_away_is_named_only_once_it_is_seen_clearly(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER, turned=0.5)
+    await camera.view.name(camera.pictures[-1].faces[0].number, "Paul")
+    for _ in range(3):
+        await camera.show(STRANGER, turned=0.5)
+    assert camera.pictures[-1].faces[0].name is None
+    for _ in range(2):
+        await camera.show(STRANGER)
+    assert camera.pictures[-1].faces[0].name == "Paul"
+
+
+async def test_a_name_for_a_face_that_left_lapses(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER)
+    await camera.view.name(camera.pictures[-1].faces[0].number, "Paul")
+    for _ in range(3):
+        await camera.show()
+    camera.now += CLAIM_SECONDS
+    for _ in range(3):
+        await camera.show(STRANGER)
+    assert camera.pictures[-1].faces[0].name is None
+
+
+async def test_a_name_said_anew_replaces_what_was_said_of_that_face(camera) -> None:
+    await _named(camera, STRANGER, "Poul")
+    await camera.view.name(camera.pictures[-1].faces[0].number, "Paul")
+    for _ in range(3):
+        await camera.show(STRANGER)
+    assert camera.told()[-1] == ("ok", ["Paul"], 0)
+    camera.view.off()
+    await camera.looked()
+    for _ in range(2):
+        await camera.show(STRANGER)
+    assert camera.told()[-1] == ("ok", ["Paul"], 0)
+
+
+async def test_a_name_said_of_another_face_leaves_the_first(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER, ELSEWHERE)
+    first, second = (face.number for face in camera.pictures[-1].faces)
+    for number in (first, second):
+        await camera.view.name(number, "Paul")
+        for _ in range(3):
+            await camera.show(STRANGER, ELSEWHERE)
+    assert [face.name for face in camera.pictures[-1].faces] == [None, "Paul"]
+
+
+async def test_whom_the_caller_named_is_not_the_caller(camera) -> None:
+    await _named(camera, STRANGER)
+    camera.view.off()
+    await camera.looked()
+    camera.view.claim()
+    for _ in range(3):
+        await camera.show(STRANGER)
+    assert camera.told()[-1] == ("ok", ["Paul"], 0) and not camera.may_be_you
+
+
+async def test_the_callers_own_face_gets_no_other_name(camera) -> None:
+    camera.view.claim()
+    for _ in range(3):
+        await camera.show(STRANGER)
+    await camera.view.name(camera.pictures[-1].faces[0].number, "Paul")
+    for _ in range(3):
+        await camera.show(STRANGER)
+    assert camera.told()[-1] == ("ok", ["Cleo"], 0)
+
+
+async def test_nobody_is_known_by_word_while_somebodys_choice_cannot_be_read(camera) -> None:
+    await _named(camera, STRANGER)
+    camera.standing["ada"] = "unreadable"
+    await camera.show(STRANGER)
+    assert camera.pictures[-1].faces[0].name is None
+    await camera.view.name(camera.pictures[-1].faces[0].number, "Paula")
+    for _ in range(4):
+        await camera.show(STRANGER)
+    assert [picture.faces[0].name for picture in camera.pictures[-4:]] == [None] * 4
+
+
+async def test_any_caller_may_name_somebody_also_one_who_is_not_recognised(camera) -> None:
+    camera.standing["cleo"] = "off"
+    await _named(camera, STRANGER)
+    assert camera.told()[-1] == ("ok", ["Paul"], 0)
+
+
+async def test_a_name_that_is_checked_while_the_camera_goes_off_is_past(camera) -> None:
+    for _ in range(2):
+        await camera.show(STRANGER)
+    number, checked = camera.pictures[-1].faces[0].number, asyncio.Event()
+
+    async def slowly(_unit: str, _name: str) -> bool:
+        await checked.wait()
+        return False
+
+    camera.view._member_called = slowly
+    naming = asyncio.create_task(camera.view.name(number, "Paul"))
+    await camera.looked()
+    camera.view.off()
+    checked.set()
+    assert await naming
+    assert camera.view._to_name is None
+
+
+@pytest.mark.parametrize(("said", "called", "may"), [
+    ("ada", "Ada Example", True), ("Example", "Ada Example", True), ("Ada", "Ada", True),
+    ("A.d.a", "Ada", True), ("大文", "陳大文", True), ("ＡＤＡ", "Ada", True),
+    ("Ada from work", "Ada", False), ("Adam", "Ada", False), ("Paul", "Ada Example", False),
+    ("·", "Ada", False),
+])
+def test_a_name_may_be_a_members_when_it_is_a_part_of_theirs(said, called, may) -> None:
+    assert may_mean(said, called) is may
