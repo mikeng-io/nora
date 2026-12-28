@@ -30,7 +30,7 @@ import { Working } from "./Working";
 /** Where one is, or why an answer may take its time, as far as that is known. `away`: there is no way to her. */
 function Whether({ away }: { away: boolean }) {
   const offline = useOffline(), read = useQuery(q.health).data, now = useNow();
-  const worst = read && faults(atPresent(read, now).filter((p) => p.id === "messages" || p.id === "model"))[0]?.state;
+  const worst = read && faults(atPresent(read, now).filter((p) => p.id === "messages" || p.id === "model"))[0]?.parts[0]?.state;
   const trouble = away ? (offline ? "talk.offline" : "talk.away") : worst === "unavailable" ? "talk.cannot" : worst === "degraded" ? "talk.slow" : null;
   return <div className={trouble ? "small" : "small soft usual"} role="status">{t(trouble ?? "talk.where")}</div>;
 }

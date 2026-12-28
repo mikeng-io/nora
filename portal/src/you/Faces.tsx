@@ -48,33 +48,39 @@ export function FaceAnswers({ by, busy, chats, onAnswer, Answer = Plain }: { by:
 
 /** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, under an open window, and beside anything else that waits for an answer or says what happened. */
 const TAKEN = ".world, .faceq, .undone, .drafts, .renewed, .leave, .forgets, dialog[open], [role=dialog]";
+/** What the frame puts in `<main>` itself, not the page inside it. */
+const CHROME = ".off, .clocks, .talk, .undone, .faceask";
 
 /** Whether the question may stand on this page. It never comes into a page that already stands without it:
  * if recognition had not answered (or something else held the page) when the page showed, it waits for the next page. */
 function useGate(path: string, wants: boolean, told: boolean): boolean {
-  const [gate, setGate] = useState<{ path: string; state: "wait" | "show" | "miss" }>({ path, state: "wait" });
-  const current = gate.path === path ? gate.state : "wait";
+  const [gate, setGate] = useState<{ path: string; state: "wait" | "show" | "miss"; ready: boolean }>({ path, state: "wait", ready: false });
   useLayoutEffect(() => {
     const main = document.querySelector("main");
     if (!main) return;
-    // A page may keep a side that is not shown, which takes nothing.
+    // A page may keep a side that is not shown, which takes nothing; React <Suspense> hides suspended children with display: none.
     const seen = (what: string) => [...main.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
+    const hasPage = () => [...main.children].some((el) => !el.matches(CHROME) && !el.hasAttribute("hidden") && (el as HTMLElement).style.display !== "none");
     const look = () => {
+      if (!hasPage()) {
+        setGate((g) => (g.path === path && !g.ready ? g : { path, state: g.path === path ? g.state : "wait", ready: false }));
+        return;
+      }
       if (seen(".tacked")) return;
       const room = !seen(TAKEN) && (told || !seen(".begins"));
       setGate((g) => {
         const s = g.path === path ? g.state : "wait";
-        if (s === "miss") return g.path === path ? g : { path, state: "miss" };
-        if (s === "show") return room ? (g.path === path ? g : { path, state: "show" }) : { path, state: "miss" };
-        return { path, state: wants && room ? "show" : "miss" };
+        if (s === "miss") return g.path === path && g.ready ? g : { path, state: "miss", ready: true };
+        if (s === "show") return room ? (g.path === path && g.ready ? g : { path, state: "show", ready: true }) : { path, state: "miss", ready: true };
+        return { path, state: wants && room ? "show" : "miss", ready: true };
       });
     };
     const watch = new MutationObserver(look);
-    watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden", "open"] });
+    watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden", "open", "style"] });
     look();
     return () => watch.disconnect();
   }, [path, wants, told]);
-  return current === "show" && wants;
+  return gate.path === path && gate.state === "show" && gate.ready && wants;
 }
 
 /** Whom it was put to since the page was loaded, and whether they closed it. */
@@ -131,7 +137,12 @@ export function FacesAsked() {
     facesAsked.keep(stay);
     put.set({ stay, closed: true });
     setSaid(null);
-    requestAnimationFrame(() => settle(document.querySelector<HTMLElement>("main :is(a, button)")));
+    requestAnimationFrame(() => {
+      const inView = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
+      const near = [...document.querySelectorAll<HTMLElement>("main :is(a, button)")].filter((el) => !el.closest("[hidden], .faceask") && inView(el)).at(-1);
+      if (near) settle(near);
+      else { const main = document.querySelector<HTMLElement>("main"); if (main) { main.tabIndex = -1; settle(main); } }
+    });
   };
   /** Unless Nora took note that they were told, they are told again when they next sign in. */
   const understood = () => {
@@ -167,16 +178,18 @@ function useUnder(): boolean {
 function Card({ title, label, close, onSeen, children }: { title: string; label: string; close: () => void; onSeen?: () => void; children: ReactNode }) {
   // It keeps its place in the page, so that the keyboard finds back to it.
   const proving = useProving(), under = useUnder(), box = useRef<HTMLElement>(null);
-  // Counts as asked only once the region has really been in view.
+  // Counts as asked only once the row with the answer buttons stays in view (not a brief flash while a page finishes drawing).
   useEffect(() => {
-    if (!onSeen || proving || under || !box.current || typeof IntersectionObserver === "undefined") return;
+    const target = box.current?.querySelector(".yesno") ?? box.current;
+    if (!onSeen || proving || under || !target || typeof IntersectionObserver === "undefined") return;
+    let dwell: ReturnType<typeof setTimeout> | undefined;
     const watch = new IntersectionObserver((entries) => {
-      if (!entries.some((e) => e.isIntersecting)) return;
-      onSeen();
-      watch.disconnect();
-    });
-    watch.observe(box.current);
-    return () => watch.disconnect();
+      const shown = entries.some((e) => e.isIntersecting && e.intersectionRatio >= 0.95);
+      clearTimeout(dwell);
+      if (shown) dwell = setTimeout(() => { onSeen(); watch.disconnect(); }, 300);
+    }, { threshold: 0.95 });
+    watch.observe(target);
+    return () => { clearTimeout(dwell); watch.disconnect(); };
   }, [onSeen, proving, under]);
   return (
     <section ref={box} className="faceask" data-under={under || undefined} hidden={proving} aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>

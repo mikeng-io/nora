@@ -2585,11 +2585,6 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 .placed [data-stands=talk] [aria-pressed=true] .i, .placed [data-stands=speak] [aria-pressed=true] .i { color: var(--copper-t); fill: color-mix(in oklab, currentColor 22%, transparent); }
 .placed [data-stands=look] [aria-pressed=true] .i { color: var(--copper-t); }
 .placed [data-stands=shut] [aria-pressed=true] .i { color: var(--bad); }
-.key { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
-.key ul { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--soft); }
-.key li { display: inline-flex; align-items: center; gap: 5px; }
-.key .i { width: 14px; height: 14px; }
-.key [data-choice=shut] .i { color: var(--bad); }
 .where .leave, .person1 .leave { margin-top: 10px; }
 .accounts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .accounts li { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 12px 0 10px; border-radius: 99px; background: var(--p4); font-size: 13px; }

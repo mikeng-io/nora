@@ -1,4 +1,4 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect, useParams } from "@tanstack/react-router";
 import { sampled } from "./api/demo";
 import { CirclePage } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
@@ -8,17 +8,18 @@ import { forgetSecret } from "./gate/returned";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { choosingOf, useGallery } from "./pictures/data";
-import { PAGES, VIEWS } from "./panel/names";
+import { PAGES, priceName, VIEWS } from "./panel/names";
 import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { toCircle, toDocument, toDocuments, toFile, toMusic, toNora, toPanel, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
+import { toCircle, toDocument, toDocuments, toFile, toHealth, toMusic, toNora, toPanel, toPerson, toRoom, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
 import { Opened } from "./shell/opening";
 import { moved } from "./shell/moved";
+import { onPhone } from "./shell/phone";
 import { keepPlace, putBack } from "./shell/place";
 import { Waiting } from "./shell/states";
 import { useTab } from "./shell/tab";
@@ -224,27 +225,36 @@ const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel"
 /** What of a page is shown stands in its address as words, whatever they look like. */
 const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(VIEWS.map((k) => [k, s[k] === undefined || s[k] === "" || typeof s[k] === "object" ? undefined : k === "page" ? Number(s[k]) || undefined : String(s[k])])) } as const;
 const panel = createRoute({ ...ofPanel, ...viewed, path: "/panel", component: () => <PanelPage page="overview" /> });
-const PageOfPanel = ({ page, item }: { page: string; item?: string }) => <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} item={item} />;
-const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", component: () => <PageOfPanel {...panelPage.useParams()} /> });
+// A price has an address of its own, and is a page of Usage.
+const PageOfPanel = ({ page, item }: { page: string; item?: string }) => { const at = page === "prices" ? "usage" : page; return <PanelPage key={at} page={PAGES.find((p) => p === at && p !== "overview")} item={item} />; };
+/** One component for a page and for one thing of it, so that the page stays as it was where the thing opens in it, as a person does on the board. */
+function OfPanel() {
+  const { page, item } = useParams({ strict: false }) as { page: string; item?: string };
+  return <PageOfPanel page={page} {...(item !== undefined && { item })} />;
+}
+/** An address that a page of the panel had before leads on. */
+const movedOn = ({ location }: { location: { href: string } }) => {
+  const href = moved(location.href);
+  if (href) throw redirect({ href, replace: true });
+};
+const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", beforeLoad: (to) => { movedOn(to); /* The prices stand on Usage, and have no page of their own. */ if (to.params.page === "prices") throw redirect({ to: "/panel/$page", params: { page: "usage" }, search: true, replace: true } as never); }, component: OfPanel });
 /** One thing of a page, such as a connection or something she did. */
-const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", component: () => <PageOfPanel {...panelItem.useParams()} /> });
-const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
+const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", /* Where a price was before, by the model's own name. */ beforeLoad: ({ params }) => { if (params.page === "usage") throw redirect({ to: "/panel/$page/$item", params: { page: "prices", item: priceName(params.item!) }, search: true, replace: true } as never); }, component: OfPanel });
+/** On a phone the days before of one part open over the page, which its address says (./panel/over.ts). */
+const health = createRoute({ getParentRoute: () => frame, path: "/health", validateSearch: (s: Record<string, unknown>): { over?: string | undefined } => ({ over: typeof s.over === "string" && s.over ? s.over : undefined }), staticData: { called: "nav.health" }, loader: () => { toHealth(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
 const other = createRoute({
   getParentRoute: () => frame,
   path: "$",
   staticData: { called: "lost.title" },
-  beforeLoad: ({ location }) => {
-    const href = moved(location.href);
-    if (href) throw redirect({ href, replace: true });
-  },
+  beforeLoad: movedOn,
   component: NoPage,
 });
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, setUp, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, you, settings, reference, panel, panelPage, panelItem, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, you, settings, reference, panel, panelPage, panelItem, health, other]),
 ]);
 
 export const router = createRouter({
@@ -267,6 +277,8 @@ const left = new Map<string, number>();
 const pageOf = ({ pathname, search }: { pathname: string; search: { version?: number; person?: string; room?: string; page?: number } }) => `${pathname} ${search.version ?? ""} ${pathname === "/pictures" ? search.person ?? "" : ""} ${pathname === "/documents" ? search.room ?? "" : ""} ${search.page ?? ""}`;
 /** Where on it a page was left, in px. */
 export const placeOf = (page: { pathname: string; search: object }) => left.get(pageOf(page)) ?? 0;
+/** The board of people, and on it one of them opened. */
+const BOARD = /^\/panel\/people(\/[^/]+)?$/;
 history.scrollRestoration = "manual";
 let turned = false;
 router.history.subscribe(({ action }) => { turned = action.type === "PUSH"; });
@@ -289,6 +301,8 @@ router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
   const own = !went && document.activeElement !== document.body;
   went = false;
   if (!fromLocation) return putBack();
+  // There a person opens in their own row: the address is theirs, and the page stays where it was.
+  if (!onPhone.get() && BOARD.test(fromLocation.pathname) && BOARD.test(toLocation.pathname)) return;
   scrollTo(0, placeOf(toLocation));
   // Where it was left before the app was loaded anew, only the browser's step still knows.
   if (!left.has(pageOf(toLocation))) putBack();

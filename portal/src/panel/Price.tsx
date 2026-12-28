@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
-import { ArrowRight, Check } from "lucide-react";
+import { Navigate } from "@tanstack/react-router";
+import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
@@ -13,14 +13,14 @@ import { clock } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange } from "./change";
 import { Box, Shown } from "./dash";
+import { DataTable, type Column } from "./DataTable";
+import { priceName } from "./names";
 import { Head, Is, rate } from "./parts";
-import { byOf, Sheet } from "./Sheet";
-import { useSorts } from "./sort";
 import { WayBack } from "./WayBack";
 import { p } from "./words";
 
-/** A model's name may have a slash in it. */
-export const addressOfPrice = (model: string) => `/panel/usage/${encodeURIComponent(model)}`;
+/** Where one model's price is. */
+export const addressOfPrice = (model: string) => `/panel/prices/${priceName(model)}`;
 const PARTS = ["input", "cached", "output"] as const;
 const costs = (of: Rates) => PARTS.map((part) => rate(of[part], of.currency));
 const free = (of: Rates) => PARTS.every((part) => Number(of[part]) === 0);
@@ -31,16 +31,19 @@ const kindOf = ({ list_price: listed, price }: Price): Which | null => (!price ?
 /** Where a price comes from, by a word. */
 const Source = ({ of }: { of: Price }) => (of.price ? <Is mood="ok">{p(`price.${kindOf(of)!}`)}</Is> : <Is mood="soft">{p("use.unpriced")}</Is>);
 
+/** The three rates of a price as columns, of which a model without a price has none. */
+const rates = <Row,>(of: (row: Row) => Rates | null, sorts = false): Column<Row>[] => PARTS.map((part) => ({ id: part, name: p(`price.${part}`), number: true, cell: (row) => of(row) && rate(of(row)![part], of(row)!.currency), ...(sorts && { by: (row: Row) => of(row) && Number(of(row)![part]) }) }));
+
 /** What each model costs that was used, with what is not priced first: that is what a sum lacks. */
 export function Prices() {
-  const read = useQuery(panel.prices), columns = [{ name: p("price.model"), by: "name" }, ...PARTS.map((part) => ({ name: p(`price.${part}`), number: true, by: part })), { name: p("price.source"), by: "source" }], sorts = useSorts(byOf(columns), true);
+  const read = useQuery(panel.prices), columns: Column<Price>[] = [
+    { id: "name", name: p("price.model"), names: true, cell: (of) => of.id, by: (of) => of.id }, ...rates<Price>((of) => of.price, true), { id: "source", name: p("price.source"), cell: (of) => <Source of={of} />, by: kindOf },
+  ];
   return (
     <Box size={12} title={p("price.title")} note={p("price.per")}>
-      <Shown read={read} what={p("read.prices")} high={180} none={p("price.none")}>{({ items }) => (
-        <Sheet label={p("price.title")} columns={columns} sorts={sorts} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id)).map((of) => ({
-          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />], short: { name: of.id, says: of.price && inShort(of.price), to: addressOfPrice(of.id) }, is: { name: of.id, source: kindOf(of), ...Object.fromEntries(PARTS.map((part) => [part, of.price && Number(of.price[part])])) },
-        }))} />
-      )}</Shown>
+      <Shown read={read} what={p("read.prices")} high={180} none={p("price.none")}>{({ items }) => {
+        return <DataTable alone label={p("price.title")} columns={columns} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id))} id={(of) => of.id} to={(of) => addressOfPrice(of.id)} short={(of) => ({ says: of.price && inShort(of.price), value: <Source of={of} /> })} />;
+      }}</Shown>
       <p className="cp-price small soft">{p("use.priceNote")}</p>
     </Box>
   );
@@ -49,7 +52,10 @@ export function Prices() {
 const Back = () => <WayBack to="usage" />;
 /** One model's price at its own address: what holds, what its maker lists, and what is to hold instead. */
 export function PricePage({ model }: { model: string }) {
-  const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => x.id === model) ?? items.find((x) => x.set_as === model);
+  const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => priceName(x.id) === model);
+  // The log knows a price by the name that it stands under, which may be no model of the list: that leads on to one that has it, and what is saved there goes to the name that is shown.
+  const under = one ? undefined : items.find((x) => priceName(x.set_as) === model);
+  if (under) return <Navigate to={addressOfPrice(under.id) as never} replace />;
   if (!one) return <><Back /><Head title={p("price.title")} /><Held read={read} what={p("read.prices")} many={3}>{() => <p className="soft">{p("price.unknown")}</p>}</Held></>;
   const { listed, price, own, set_as: as } = one, now = kindOf(one), asOf = Date.parse(read.data!.when);
   return (
@@ -58,9 +64,9 @@ export function PricePage({ model }: { model: string }) {
       <Head title={one.id} lede={p("price.lede")}><Source of={one} /></Head>
       <div className="cp-one-way">
         <div>
-          {(price ?? listed) && <Sheet label={p("price.now")} columns={[{ name: p("price.source") }, ...PARTS.map((part) => ({ name: p(`price.${part}`), number: true }))]} rows={[
-            ...(now && now !== "listed" ? [{ id: "set", cells: [p(`price.${now}`), ...costs(price!)] }] : []), ...(listed ? [{ id: "listed", cells: [p("price.listed"), ...costs(listed)] }] : []),
-          ]} />}
+          {(price ?? listed) && <DataTable alone label={p("price.now")} columns={[{ id: "source", name: p("price.source"), names: true, cell: (r: Held) => r.name }, ...rates<Held>((r) => r.rates)]} rows={[
+            ...(now && now !== "listed" ? [{ id: "set", name: p(`price.${now}`), rates: price! }] : []), ...(listed ? [{ id: "listed", name: p("price.listed"), rates: listed }] : []),
+          ]} id={(r) => r.id} short={(r) => ({ says: inShort(r.rates) })} />}
           {as !== one.id && <p className="soft">{p("price.setAs", { name: as })}</p>}
           <Set key={one.id} of={one} later={own.some((x) => begins(x) > asOf)} />
         </div>
@@ -70,6 +76,8 @@ export function PricePage({ model }: { model: string }) {
   );
 }
 
+/** One price of a model as its page tells it. */
+type Held = { id: string; name: string; rates: Rates };
 /** From when one counts: from ever, where it is for every call on record. */
 const begins = ({ since }: Price["own"][number]) => (since ? Date.parse(since) : -Infinity);
 

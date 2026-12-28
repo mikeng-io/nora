@@ -39,7 +39,7 @@ export function NoraPage() {
         )}
         <nav className="onward" aria-label={t("nora.onward")}>
           <Link to="/you" viewTransition><span className="tile" data-on="end"><CircleUser className="i" aria-hidden="true" /></span><span><b>{t("nora.toYou")}</b><span className="small soft">{t("nora.toYou.line")}</span></span><ArrowRight className="i" aria-hidden="true" /></Link>
-          <Link to="/status" viewTransition><span className="tile" data-on="end"><Reaching /></span><span><b>{t("nora.toStatus")}</b><span className="small soft">{t("nora.toStatus.line")}</span></span><ArrowRight className="i" aria-hidden="true" /></Link>
+          <Link to="/health" viewTransition><span className="tile" data-on="end"><Reaching /></span><span><b>{t("nora.toStatus")}</b><span className="small soft">{t("nora.toStatus.line")}</span></span><ArrowRight className="i" aria-hidden="true" /></Link>
         </nav>
         {unserved && <ReadNotice error={tools.error} what={t("read.her")} />}
       </div>
@@ -51,7 +51,7 @@ export function NoraPage() {
 function Hail() {
   const { state } = useHer(), now = useNow(), health = useQuery({ ...q.health, retryOnMount: false }).data, { items, all } = useThreads();
   // While she is seen at work, that nobody can tell of a part is no news.
-  const why = health && state !== "silent" && faults(hers(atPresent(health, now))).find((f) => state !== "awake" || f.state === "degraded")?.parts[0];
+  const why = health && state !== "silent" && faults(hers(atPresent(health, now))).find((f) => state !== "awake" || f.stand === "slow")?.parts[0];
   const next = all ? stepsAhead(items, now)[0] : undefined;
   return (
     <div className="hail" data-on="hail">
@@ -59,7 +59,7 @@ function Hail() {
       <div>
         <h1>Nora</h1>
         {state ? <p className="swap" key={state}>{t(`nora.state.${state}`)}</p> : <Waiting what={t("read.nora")} like="words" many={1} />}
-        {why && <Link className="soft" to="/status" viewTransition>{saying([why])[0]}</Link>}
+        {why && <Link className="soft" to="/health" viewTransition>{saying([why])[0]}</Link>}
         {next && (
           <Link to="/threads/$id" params={{ id: next.thread.id }} viewTransition>
             <span className="will-t">{t("room.nextAt", { time: clock(new Date(next.ms).toISOString()) })}</span> {next.text ?? t("threads.nextStep")}

@@ -14,9 +14,9 @@ const words = (...three: [en: Say, hant: Say, hans: Say]): Setting["words"] => {
   return { en, "zh-Hant-HK": hant, "zh-Hans": hans };
 };
 
-type Told = Pick<Setting, "id" | "area" | "words" | "default" | "kind"> & Partial<Pick<Setting, "choices" | "least" | "most" | "whole" | "applies" | "more" | "readers">>;
-const flag = (id: string, area: Setting["area"], of: Setting["words"], more: Partial<Told> = {}): Told => ({ id, area, words: of, default: false, kind: "flag", ...more });
-const text = (id: string, area: Setting["area"], standard: string | null, of: Setting["words"], more: Partial<Told> = {}): Told => ({ id, area, words: of, default: standard, kind: "text", ...more });
+type Told = Pick<Setting, "id" | "slug" | "area" | "words" | "default" | "kind"> & Partial<Pick<Setting, "choices" | "least" | "most" | "whole" | "applies" | "more" | "readers">>;
+const flag = (id: string, slug: string, area: Setting["area"], of: Setting["words"], more: Partial<Told> = {}): Told => ({ id, slug, area, words: of, default: false, kind: "flag", ...more });
+const text = (id: string, slug: string, area: Setting["area"], standard: string | null, of: Setting["words"], more: Partial<Told> = {}): Told => ({ id, slug, area, words: of, default: standard, kind: "text", ...more });
 
 const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"], SEARCHES = { tavily: "Tavily", exa: "Exa" };
 const efforts = (...called: string[]) => Object.fromEntries(EFFORTS.map((effort, i) => [effort, called[i]!]));
@@ -25,25 +25,25 @@ const MODEL = ["llm.provider", "llm.model"];
 /** One that the host's file names and that she has no key for. */
 const SECOND = "anthropic";
 const DECLARED: Told[] = [
-  text("llm.provider", "thinks", "", words(["Model provider", "Where her main model runs."], ["模型供應商", "她的主要模型在哪裏運行。"], ["模型供应商", "她的主要模型在哪里运行。"]), { choices: ["openrouter", SECOND] }),
-  text("llm.model", "thinks", null, words(["Main model", "The model that answers people, by the name its provider gives it."], ["主要模型", "回答大家的模型，以供應商所用的名稱填寫。"], ["主要模型", "回答大家的模型，用供应商所用的名称填写。"]), { more: "costs" }),
-  text("llm.reasoning_effort", "thinks", "low", words(
+  text("llm.provider", "model-provider", "thinks", "", words(["Model provider", "Where her main model runs."], ["模型供應商", "她的主要模型在哪裏運行。"], ["模型供应商", "她的主要模型在哪里运行。"]), { choices: ["openrouter", SECOND] }),
+  text("llm.model", "main-model", "thinks", null, words(["Main model", "The model that answers people, by the name its provider gives it."], ["主要模型", "回答大家的模型，以供應商所用的名稱填寫。"], ["主要模型", "回答大家的模型，用供应商所用的名称填写。"]), { more: "costs" }),
+  text("llm.reasoning_effort", "reasoning-effort", "thinks", "low", words(
     ["Effort", "How much she thinks before she answers. More is slower and costs more.", efforts("None", "Minimal", "Low", "Medium", "High", "Very high", "Maximum")],
     ["思考程度", "她回答前思考多少。越多越慢，費用也越高。", efforts("不思考", "極少", "低", "中", "高", "很高", "最高")],
     ["思考程度", "她回答前思考多少。越多越慢，费用也越高。", efforts("不思考", "极少", "低", "中", "高", "很高", "最高")]), { choices: EFFORTS, more: "costs" }),
-  text("media.describe.image.model", "thinks", "", words(["Looking at pictures", "The model that describes a picture to her."], ["看圖片", "向她描述圖片的模型。"], ["看图片", "向她描述图片的模型。"]), { more: "costs" }),
-  { id: "cognition.quiet_seconds", area: "thinks", kind: "number", default: 1800, least: 0, words: words(
+  text("media.describe.image.model", "picture-model", "thinks", "", words(["Looking at pictures", "The model that describes a picture to her."], ["看圖片", "向她描述圖片的模型。"], ["看图片", "向她描述图片的模型。"]), { more: "costs" }),
+  { id: "cognition.quiet_seconds", slug: "quiet-before-reflection", area: "thinks", kind: "number", default: 1800, least: 0, words: words(
     ["Quiet before she reflects", "How long a room is quiet before she looks back at what was said.", {}, "seconds"], ["反思前的安靜時間", "聊天室安靜多久之後，她才回看說過的話。", {}, "秒"], ["反思前的安静时间", "聊天室安静多久之后，她才回看说过的话。", {}, "秒"]) },
-  text("cognition.timezone", "thinks", "Asia/Hong_Kong", words(["Time zone", "The time zone she lives in: when her day begins and what today is."], ["時區", "她生活的時區，決定她的一天何時開始、今天是哪一天。"], ["时区", "她生活的时区，决定她的一天何时开始、今天是哪一天。"]), { choices: Intl.supportedValuesOf("timeZone") }),
-  flag("search.enabled", "does", words(["Search the web", "She may look something up while she answers."], ["搜尋網頁", "她回答時可以上網查找。"], ["搜索网页", "她回答时可以上网查找。"]), { more: "costs" }),
-  text("search.provider", "does", "tavily", words(["Search service", "The service she searches the web with.", SEARCHES], ["搜尋服務", "她用來搜尋網頁的服務。", SEARCHES], ["搜索服务", "她用来搜索网页的服务。", SEARCHES]), { choices: ["tavily", "exa"] }),
-  flag("image_gen.enabled", "does", words(["Make pictures", "She may make a picture. Each one costs extra."], ["製作圖片", "她可以製作圖片，每張都會額外收費。"], ["制作图片", "她可以制作图片，每张都会额外收费。"]), { more: "costs" }),
-  flag("social.enabled", "does", words(["Read social networks", "She reads what members post on their linked accounts."], ["閱讀社交網絡", "她會閱讀成員在已連結帳戶上發佈的內容。"], ["阅读社交网络", "她会阅读成员在已关联账号上发布的内容。"]), { more: "keeps" }),
-  flag("presence.enabled", "does", words(["Follow where members are", "She keeps where members who share it are."], ["留意成員的位置", "她會保存願意分享位置的成員身在何處。"], ["留意成员的位置", "她会保存愿意分享位置的成员身在何处。"]), { more: "keeps", readers: ["position_collector"] }),
-  flag("speech.stt.enabled", "does", words(["Listen to voice notes", "She turns voice notes into text, so that she can answer."], ["聆聽語音訊息", "她會把語音訊息轉成文字，從而能夠回答。"], ["聆听语音消息", "她会把语音消息转成文字，从而能够回答。"]), { more: "costs" }),
-  flag("speech.tts.enabled", "does", words(["Speak in voice channels", "She answers aloud where people talk in a voice channel."], ["在語音頻道說話", "大家在語音頻道交談時，她會開口回答。"], ["在语音频道说话", "大家在语音频道交谈时，她会开口回答。"]), { more: "costs" }),
-  text("speech.tts.voice", "does", "", words(["Voice", "The voice she speaks with, by the name its service gives it."], ["聲音", "她說話的聲音，以服務所用的名稱填寫。"], ["声音", "她说话的声音，用服务所用的名称填写。"])),
-  flag("heartbeat.enabled", "speaks", words(["Speak without being asked", "She writes by herself when something is due."], ["主動發言", "有事情到期時，她會自行寫訊息。"], ["主动发言", "有事情到期时，她会自行写消息。"]), { applies: "at_once", more: "reaches" }),
+  text("cognition.timezone", "time-zone", "thinks", "Asia/Hong_Kong", words(["Time zone", "The time zone she lives in: when her day begins and what today is."], ["時區", "她生活的時區，決定她的一天何時開始、今天是哪一天。"], ["时区", "她生活的时区，决定她的一天何时开始、今天是哪一天。"]), { choices: Intl.supportedValuesOf("timeZone") }),
+  flag("search.enabled", "web-search", "does", words(["Search the web", "She may look something up while she answers."], ["搜尋網頁", "她回答時可以上網查找。"], ["搜索网页", "她回答时可以上网查找。"]), { more: "costs" }),
+  text("search.provider", "search-service", "does", "tavily", words(["Search service", "The service she searches the web with.", SEARCHES], ["搜尋服務", "她用來搜尋網頁的服務。", SEARCHES], ["搜索服务", "她用来搜索网页的服务。", SEARCHES]), { choices: ["tavily", "exa"] }),
+  flag("image_gen.enabled", "picture-making", "does", words(["Make pictures", "She may make a picture. Each one costs extra."], ["製作圖片", "她可以製作圖片，每張都會額外收費。"], ["制作图片", "她可以制作图片，每张都会额外收费。"]), { more: "costs" }),
+  flag("social.enabled", "social-networks", "does", words(["Read social networks", "She reads what members post on their linked accounts."], ["閱讀社交網絡", "她會閱讀成員在已連結帳戶上發佈的內容。"], ["阅读社交网络", "她会阅读成员在已关联账号上发布的内容。"]), { more: "keeps" }),
+  flag("presence.enabled", "member-locations", "does", words(["Follow where members are", "She keeps where members who share it are."], ["留意成員的位置", "她會保存願意分享位置的成員身在何處。"], ["留意成员的位置", "她会保存愿意分享位置的成员身在何处。"]), { more: "keeps", readers: ["position_collector"] }),
+  flag("speech.stt.enabled", "voice-notes", "does", words(["Listen to voice notes", "She turns voice notes into text, so that she can answer."], ["聆聽語音訊息", "她會把語音訊息轉成文字，從而能夠回答。"], ["聆听语音消息", "她会把语音消息转成文字，从而能够回答。"]), { more: "costs" }),
+  flag("speech.tts.enabled", "voice-channels", "does", words(["Speak in voice channels", "She answers aloud where people talk in a voice channel."], ["在語音頻道說話", "大家在語音頻道交談時，她會開口回答。"], ["在语音频道说话", "大家在语音频道交谈时，她会开口回答。"]), { more: "costs" }),
+  text("speech.tts.voice", "voice", "does", "", words(["Voice", "The voice she speaks with, by the name its service gives it."], ["聲音", "她說話的聲音，以服務所用的名稱填寫。"], ["声音", "她说话的声音，用服务所用的名称填写。"])),
+  flag("heartbeat.enabled", "speaking-unasked", "speaks", words(["Speak without being asked", "She writes by herself when something is due."], ["主動發言", "有事情到期時，她會自行寫訊息。"], ["主动发言", "有事情到期时，她会自行写消息。"]), { applies: "at_once", more: "reaches" }),
 ];
 
 type Stored = { value: Value; at: string; by: typeof you | null };

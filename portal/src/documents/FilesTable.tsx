@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { t } from "../i18n";
 import { DataTable, type Column } from "../panel/DataTable";
-import "../panel/set.css";
+import "../panel/lines.css";
 import "../panel/shared.css";
 import "../panel/table.css";
 import { useNames } from "../shell/people";

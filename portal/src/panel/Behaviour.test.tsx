@@ -14,9 +14,41 @@ const demo = async () => (await import("../api/demo")).demo;
 async function declares(...some: (Partial<Setting> & Pick<Setting, "id">)[]) {
   const sample = await import("../api/sample/panel"), { settings } = sample, plain: Setting = { ...settings().items[0]!, kind: "text", choices: null, value: "a", standard: true, default: "a", applies: "at_once", runs: null, runs_known: true, readers: [], more: null, at_host: false, changed_at: null, changed_by: null };
   const named = (name: string) => { const words = { name, about: `About ${name}`, choices: {}, unit: null }; return { en: words, "zh-Hant-HK": words, "zh-Hans": words }; };
-  vi.doMock("../api/sample/panel", () => ({ ...sample, settings: () => ({ ...settings(), items: some.map((s) => ({ ...plain, words: named(s.id), ...s })) }) }));
+  vi.doMock("../api/sample/panel", () => ({ ...sample, settings: () => ({ ...settings(), items: some.map((s) => ({ ...plain, slug: s.id, words: named(s.id), ...s })) }) }));
 }
 beforeEach(() => void vi.doUnmock("../api/sample/panel"));
+
+test("the way back names what it goes back to, in every language, and what nobody gave a value is said to be not set", async () => {
+  await open("behaviour");
+  expect(button(row("Effort"), "Back to the default (Low): Effort")).toBeDefined();
+  expect(field("Voice").placeholder).toBe("Not set");
+  const { behaviour } = await import("./words/behaviour");
+  expect([behaviour.en, behaviour.hant, behaviour.hans].map((words) => words["set.backTo"].includes("{to}"))).toEqual([true, true, true]);
+  await open("behaviour", { phone: true });
+  expect(main().querySelector("[data-setting='speech.tts.voice'] .cp-over")!.closest("[data-setting]")!.textContent).toContain("Not set");
+});
+
+test("a number of seconds is said as the length of time it is", async () => {
+  await open("behaviour");
+  const quiet = () => main().querySelector("[data-setting='cognition.quiet_seconds'] .cp-holds")!;
+  expect([quiet().querySelector("input")!.value, quiet().textContent]).toEqual(["1200", expect.stringContaining("20 minutes")]);
+  const { spanned } = await import("./Setting");
+  expect([spanned(1), spanned(90), spanned(1800), spanned(7200), spanned(86_400)]).toEqual(["1 second", "90 seconds", "30 minutes", "2 hours", "1 day"]);
+});
+
+test("one setting is opened by its short name, and the address that named it by its id leads on to that", async () => {
+  await open("behaviour", { item: "llm.reasoning_effort" });
+  expect(main().querySelector("[data-sent]")?.getAttribute("data-sent")).toBe("/panel/behaviour/reasoning-effort");
+  await open("behaviour", { item: "reasoning-effort" });
+  expect([main().querySelector("[data-sent]"), main().querySelector("[data-setting].sought, [data-sought]")?.getAttribute("data-setting")]).toEqual([null, "llm.reasoning_effort"]);
+});
+
+test("a release of her doctrine is told by its number, and a mark made of its words by when she loaded it", async () => {
+  await open("behaviour");
+  const marked = [...main().querySelectorAll("[title^=Version]")];
+  expect(marked.map((m) => [m.getAttribute("title"), m.textContent!.startsWith("Loaded ")])).toEqual([["Version 3f9a1c", true]]);
+  expect(main().textContent).toContain("Version 8.1.0");
+});
 
 test("a setting that the page has never heard of is drawn by its declaration alone", async () => {
   await declares({ id: "one", kind: "flag", value: true, default: true }, { id: "two", kind: "number", value: 5, default: 5, least: 1, most: 9, whole: true }, { id: "three", choices: ["a", "b"] }, { id: "four", choices: Array.from({ length: 30 }, (_, i) => `n${i}`), value: "n1" }, { id: "five" }, { id: "six", at_host: true, value: "kept" });
@@ -79,7 +111,7 @@ test("somebody else who was first is never overwritten unseen: it is said what t
   await type(field("Quiet before she reflects"), "600");
   (await demo()).next.set("first");
   await save("Quiet before she reflects");
-  await sees(() => expect(asks("Quiet before she reflects")).toMatch(/^Somebody else has set it to 1,260 seconds meanwhile\. From 1,260 seconds to 600 seconds\./));
+  await sees(() => expect(asks("Quiet before she reflects")).toMatch(/^Somebody else has set it to 21 minutes meanwhile\. From 21 minutes to 10 minutes\./));
   // It is said beside the question, and not a second time as a refusal.
   expect(row("Quiet before she reflects").querySelector(".cp-ask .danger")).toBeNull();
   const { settings } = await import("../api/sample/panel"), now = () => settings().items.find((s) => s.id === "cognition.quiet_seconds")!.value;
@@ -125,7 +157,7 @@ test("a provider without a key is told as one before it is chosen, with the way 
   await gone();
   // What that made of it is told wherever it needs somebody.
   await open("connections");
-  expect([...main().querySelectorAll(".cp-way")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["anthropic", "No key"]]);
+  expect([...main().querySelectorAll(".cp-way")].filter((w) => w.querySelector(".cp-do")).map((w) => [w.querySelector("a")!.textContent, w.querySelector(".st")!.textContent])).toEqual([["WhatsApp", "Needs you"], ["anthropic", "Needs you"]]);
   await gone();
   await open("overview", { until: ".cp-needs" });
   expect([...main().querySelectorAll(".cp-needs b")].map((b) => b.textContent)).toContain("anthropic has no key.");
@@ -202,7 +234,7 @@ test("what counts from the next start is stored at once and shown beside what ru
   await type(field("Quiet before she reflects"), "900");
   expect(asks("Quiet before she reflects")).toContain("It counts from the next start of Nora. Until then she runs as she does now.");
   await save("Quiet before she reflects");
-  await sees(() => expect(row("Quiet before she reflects").querySelector(".cp-later")!.textContent).toBe("Runs now: 1,800 seconds. From the next start: 900 seconds."));
+  await sees(() => expect(row("Quiet before she reflects").querySelector(".cp-later")!.textContent).toBe("Runs now: 30 minutes. From the next start: 15 minutes."));
 });
 
 test("where it is not recorded what runs, the page says so and shows nothing as running", async () => {
@@ -271,7 +303,7 @@ async function meanwhile(op: { kind: "set_setting"; subject: string; value: stri
 }
 test("where somebody else did just what was meant there is nothing left to save", async () => {
   await open("behaviour");
-  await press(button(row("Listen to voice notes"), "Back to the default: Listen to voice notes"));
+  await press(button(row("Listen to voice notes"), "Back to the default (Off): Listen to voice notes"));
   expect(asks("Listen to voice notes")).toMatch(/^From On back to the default/);
   await meanwhile({ kind: "unset_setting", subject: "speech.stt.enabled" });
   await sees(() => expect([asks("Listen to voice notes"), holds("Listen to voice notes")]).toEqual([null, "Default"]));

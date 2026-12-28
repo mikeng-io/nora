@@ -46,7 +46,7 @@ address, and that earns the one public entry point a bridge can have.
 - The receiver starts the main process by the same nudge as any recorded work, after the commit.
   Without a queue to send it by, the receiver refuses to start.
 - When the main process works it asks Telegram anew who the bot is, and records whether Telegram
-  answered. No loop does, and the [status place](../web/status.md) tells of Telegram by that record.
+  answered. No loop does, and the [health place](../web/status.md) tells of Telegram by that record.
 - The action API stays on the process's own loopback. What a send must remember, repeats and
   uncertain sends, is in Nora's database.
 

@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "./api/cache";
 import { talk } from "./conversation/state";
+import { priceName } from "./panel/names";
 import { router } from "./router";
 import { onceDone } from "./testWait";
 
@@ -28,13 +29,13 @@ afterEach(async () => {
 test("the tab follows the portal's own addresses, and an unknown one is not called after a place", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const lost = "There is no page here · Nora";
-  for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/api", "Nora's API · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/status", "Status · Nora"], ["/pictures", "Pictures · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
+  for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/api", "Nora's API · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/health", "Health · Nora"], ["/pictures", "Pictures · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([to, document.title]).toEqual([to, name])), SLOW);
   }
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
-  await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/health"])), SLOW);
   // Once recognition has answered on a prior page, the next page opens with the faces region after its heading, not before it.
   await act(async () => void (await router.navigate({ to: "/settings" })));
   await vi.waitFor(() => onceDone(() => {
@@ -45,7 +46,7 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
 
 test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/artifacts/file-view", "/files/file-view", "the-view-from-the-ridge.png"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
+  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/artifacts/file-view", "/files/file-view", "the-view-from-the-ridge.png"], ["/status", "/health", "Health"], ["/en/status?over=files", "/health?over=files", "Health"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
   }
@@ -53,16 +54,42 @@ test("an address of the portal before this one leads on, and one that never was 
   await vi.waitFor(() => onceDone(() => expect([box.querySelectorAll("main").length, box.querySelector("main h1")?.textContent]).toEqual([1, "Let the nora command line act for you?"])), SLOW);
 }, 60_000);
 
+test("a price has an address under its own collection, is a page of Usage, and where it stood before leads on", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  for (const [to, now] of [["/panel/usage/talker-large", "/panel/prices/talker-large"], ["/panel/usage/maker%2FModel-4.1", `/panel/prices/${priceName("maker/Model-4.1")}`], ["/panel/prices", "/panel/usage"], ["/panel/prices/talker-large", "/panel/prices/talker-large"]] as const) {
+    await act(async () => void (await router.navigate({ to: to as never })));
+    await vi.waitFor(() => onceDone(() => expect([location.pathname, box.querySelector(".cp-menu [aria-current]")?.textContent]).toEqual([now, "Usage"])), SLOW);
+  }
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe("talker-large")), SLOW);
+}, 60_000);
+
+test("a page turned to in a table of Usage is a step within it, and the way back from a price leads to the month as it was chosen", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const here = () => location.pathname + location.search, list = "/panel/usage?month=2026-11&split=day";
+  const sees = (is: () => void) => vi.waitFor(() => onceDone(is), SLOW), press = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
+  const place = () => box.querySelector(".dt-pages span")?.textContent, price = () => box.querySelector<HTMLAnchorElement>('main a[href="/panel/prices/talker-large"]');
+  await act(async () => void (await router.navigate({ to: list as never })));
+  await sees(() => expect(place()).toBe("1 to 25 of 30"));
+  await press([...box.querySelectorAll(".dt-pages button")].find((b) => b.textContent === "Next"));
+  await sees(() => expect([place(), here()]).toEqual(["26 to 30 of 30", `${list}&page=2`]));
+  await act(async () => { const came = new Promise((went) => addEventListener("popstate", went, { once: true })); history.back(); await came; });
+  await sees(() => expect([place(), here()]).toEqual(["1 to 25 of 30", list]));
+  await press(price());
+  await sees(() => expect(here()).toBe("/panel/prices/talker-large"));
+  await press(box.querySelector("main .cp-back-to"));
+  await sees(() => expect(here()).toBe(list));
+}, 60_000);
+
 test("a page that somebody opened takes the focus to its heading, and one that only puts its address right leaves them where they are", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
+  const go = (to: "/settings" | "/health" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
   const at = () => [location.pathname, document.activeElement?.tagName, document.activeElement?.textContent];
   await go("/settings");
   await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/settings", "H1", "Settings"])), SLOW);
   const entry = box.querySelector<HTMLElement>(".rail a")!;
   entry.focus();
-  await go("/status");
-  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/status", "H1", "Status"])), SLOW);
+  await go("/health");
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/health", "H1", "Health"])), SLOW);
   entry.focus();
   await go("/you", true);
   await vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe("Ines")), SLOW);
@@ -84,6 +111,24 @@ test("the control panel has a menu of its own, opens with the conversation close
   await vi.waitFor(() => onceDone(() => expect([document.activeElement?.tagName, document.activeElement?.textContent, document.title, talk.open.get(), rail().includes("Threads"), rail().includes("Back to the portal")]).toEqual(["H1", "Usage", "Usage · Nora", false, false, true])), SLOW);
   await go("/settings");
   await vi.waitFor(() => onceDone(() => expect(rail()).toContain("Threads")), SLOW);
+}, 60_000);
+
+test("at a desk a person opens on the board at their own address, which stands as it is, and the old one leads there", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const go = (to: string) => act(async () => void (await router.navigate({ to: to as never })));
+  const soul = (name: string) => [...box.querySelectorAll(".soul")].find((r) => r.querySelector("b")?.textContent === name)!;
+  const opened = () => [...box.querySelectorAll(".soul [aria-expanded=true]")].map((b) => b.closest(".soul")!.querySelector("b")!.textContent);
+  await go("/panel/people");
+  await vi.waitFor(() => onceDone(() => expect(soul("Ada")).toBeDefined()), SLOW);
+  const board = box.querySelector("table")!;
+  await act(async () => soul("Ada").querySelector("button")!.click());
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, opened()]).toEqual(["/panel/people/person-ada", ["Ada"]])), SLOW);
+  // The same board, not one drawn anew: what was scrolled to and folded open stays.
+  expect(box.querySelector("table")).toBe(board);
+  await act(async () => soul("Ada").querySelector("button")!.click());
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, opened()]).toEqual(["/panel/people", []])), SLOW);
+  await go("/panel/people?who=person-theo");
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, opened()]).toEqual(["/panel/people/person-theo", ["Theo"]])), SLOW);
 }, 60_000);
 
 test("what a page does not take from its address never reaches it", async () => {
