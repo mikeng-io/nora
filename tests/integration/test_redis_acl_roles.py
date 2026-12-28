@@ -68,17 +68,18 @@ def _urls(container: DockerContainer, passwords: dict[str, str]) -> dict[str, st
             **{name: f"redis://{name}:{pw}@{at}" for name, pw in passwords.items()}}
 
 
-def test_entrypoint_refuses_unsafe_password_charset():
-    """Role passwords land in `redis://user:pass@` URLs and ACL `>`-fields:
-    anything outside `[A-Za-z0-9_-]` (the token_urlsafe charset .env.example
-    mandates) must refuse at the entrypoint BEFORE the acl file renders —
-    never a silently corrupted ACL or unparseable URL."""
-    text = COMPOSE.read_text()
-    guard = text.index("*[!A-Za-z0-9_-]*")
-    render = text.index("> /run/acl/users.acl")
-    for var in ROLE_VARS.values():
-        assert f'case "${var}"' in text, f"no charset guard for {var}"
-    assert guard < render, "charset guard must precede the ACL file render"
+@pytest.mark.parametrize("role", ROLE_VARS)
+def test_entrypoint_refuses_unsafe_password_charset(passwords, role):
+    """Role passwords land in `redis://user:pass@` URLs and ACL `>`-fields, so one with anything
+    outside `[A-Za-z0-9_-]` (the token_urlsafe charset .env.example mandates) starts nothing:
+    never a silently corrupted ACL or an unparseable URL."""
+    refusal = f"{ROLE_VARS[role]} must match"
+    redis = _compose_redis({**passwords, role: "has a blank"}).waiting_for(
+        LogMessageWaitStrategy(re.compile(f"{refusal}|{READY}")))
+    with redis:
+        ended = redis.get_wrapped_container().wait()
+        said = b"".join(redis.get_logs()).decode()
+    assert ended["StatusCode"] == 1 and refusal in said and READY not in said
 
 
 @pytest.fixture(scope="module")
