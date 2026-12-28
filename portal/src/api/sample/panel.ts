@@ -121,7 +121,7 @@ export function counts(length: Length): PassCounts {
   const hours = CLOCK.map((beat, hour) => { share += beat; return { hour, ...(Object.fromEntries(DID.map((did) => { const upTo = Math.round((whole[did] * share) / beats), here = upTo - gone[did]; gone[did] = upTo; return [did, here]; })) as Counts) }; });
   return {
     id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
-    units: USUAL.map(([group, usual]) => ({ unit: GROUPS[group].id, unit_name: GROUPS[group].name, ...sum(asked.map((day) => on(usual, day))) })),
+    units: (sampleState.anew ? [] : USUAL).map(([group, usual]) => ({ unit: GROUPS[group].id, unit_name: GROUPS[group].name, ...sum(asked.map((day) => on(usual, day))) })),
     ...(sampleState.anew ? { middle_seconds: null, middle_seconds_before: null, uncounted: 0 } : { middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2 }), uncounted_before: 0,
   };
 }

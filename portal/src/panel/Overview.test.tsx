@@ -273,3 +273,9 @@ test("the last changes are read, heard and walked through where they are seen", 
   await open("overview", { until: ".cp-lately li" });
   expect(titles().slice(0, 3)).toEqual(["Connections", "Health", "Last changes"]);
 });
+
+test("of a Nora who is new no group is drawn, for there is none", async () => {
+  (await import("../api/sample/begin")).beginSession({ secret: "x", ceremony: "c", credential: {} } as never);
+  await open("overview");
+  expect([card("Groups").querySelector("[role=img], svg.recharts-surface, table"), card("Groups").textContent!.includes("Friends")]).toEqual([null, false]);
+});
