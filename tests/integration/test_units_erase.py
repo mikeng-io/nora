@@ -8,11 +8,13 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from sqlalchemy.exc import DBAPIError
 
 from nora.app import units_cli
 from nora.app.units_cli import run_erase
 from nora.config import load
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.unit_erasure import SqlUnitErasure
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.queue import (
     CONSUMER_GROUP,
@@ -49,6 +51,8 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
             "WHERE revision IN (11, 22)"), {"more": sha(PAPER)})
         # The registry says that somebody took its places away.
         await conn.execute(sa.text("UPDATE resource SET state = 'removed' WHERE key = 'going'"))
+        await conn.execute(sa.text(
+            "UPDATE setting SET text_value = 'x' WHERE text_value = 'going'"))
     blobs = await units_cli._blobs(cfg)
     for words in ("picture-going", "picture-next", BOTH, PAPER):
         assert await blobs.put(data=words.encode()) == sha(words)
@@ -117,7 +121,7 @@ async def test_a_file_that_cannot_be_deleted_now_is_said_and_goes_with_the_next_
     ("UPDATE resource SET kind = 'room', state = 'active' WHERE key = 'going'; "
      "UPDATE room SET key = 'going' WHERE unit_key = 'going'",
      "1 rooms or servers are still in it"),
-    ("UPDATE setting SET text_value = 'going'", "names it"),
+    ("UPDATE setting SET text_value = 'going'", "the setting setting-11 names it"),
 ])
 async def test_it_refuses_a_unit_that_is_still_in_use(
     world, capsys, change: str, why: str,
@@ -141,6 +145,19 @@ async def test_it_refuses_while_a_settings_file_names_the_unit_or_its_room(
     assert await world() == 1
     assert f"{world.cfg.identity_file.name} names it or a room of it at" in capsys.readouterr().out
     assert await world.count("messages") == 3
+
+
+async def test_a_step_that_the_database_stops_is_said_and_the_next_run_goes_on(
+    world, capsys, monkeypatch,
+) -> None:
+    async def refused(*_):
+        raise DBAPIError("DELETE", {}, TimeoutError())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlUnitErasure, "erase_rows", refused)
+        assert await world() == 1
+    assert "the database stopped a step (TimeoutError)" in capsys.readouterr().out
+    assert await world() == 0
 
 
 async def test_a_bridge_that_sends_its_journal_again_brings_nothing_back(redis_client) -> None:

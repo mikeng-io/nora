@@ -251,6 +251,15 @@ WRITE_SQL_OWNERS = {
     # rewrites. Only counts are printed; nothing reaches a model.
     *(("nora.memory.adapters.exposure_repair", name)
       for name in ("_links", "_withdrawn", "_parents", "_edges")),
+    # Whoever runs Nora erases a unit at the host: the places and hashes of its rows, for their
+    # deletion alone. Only counts are printed; nothing reaches a model.
+    ("nora.infra.sql.unit_tables", "Held._with"),
+    *(("nora.infra.sql.unit_erasure", name) for name in (
+        "_named", "_scalar", "_text", "_hashes", "_lead_over", "_drop_made",
+        "SqlUnitErasure._read", "SqlUnitErasure._versions", "SqlUnitErasure._work_off",
+        "SqlUnitErasure._drop", "SqlUnitErasure.quicken", "SqlUnitErasure.count",
+        "SqlUnitErasure._hashes_of", "SqlUnitErasure.files_held",
+        "SqlUnitErasure.cited_elsewhere")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.

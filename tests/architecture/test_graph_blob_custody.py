@@ -40,6 +40,7 @@ _DIRECT = Counter({
     (_READER, "nora.music.adapters.store.SqlMusicStore.key_in_use"): 1,
     (_READER, "nora.media.adapters.file_uploads.SqlFileUploads.held_elsewhere"): 1,
     (_READER, "nora.media.adapters.small_copy_store.SqlSmallCopies.leaving"): 1,
+    (_READER, "nora.infra.sql.unit_erasure._alone"): 1,
 })
 _PORTS = Counter({
     ("held_elsewhere", "nora.app.social_expiry.StoryMediaExpiry._delete"): 1,

@@ -213,13 +213,14 @@ def test_only_snapshot_and_preparation_paths_switch_capture_off() -> None:
         if "migrations" not in p.parts
         and ("CAPTURE_SETTING" in (t := p.read_text(encoding="utf-8")) or CAPTURE_SETTING in t)
     )
-    # The three online fills write only NOT_RESTORED search and revocation state. The
-    # nora/subject paths write only a disposable eval trial clone. The cutover import
-    # writes the history of the rows it copies itself, at their old times.
+    # The three online fills write only NOT_RESTORED search and revocation state, and nora/subject
+    # only a disposable eval trial clone. The cutover import writes the history of the rows it
+    # copies itself, at their old times. What an erased unit had must leave no version.
     assert users == [
         "nora/infra/sql/aggregate_revocations.py", "nora/infra/sql/claim_revocation_prepare.py",
         "nora/infra/sql/history.py", "nora/infra/sql/registry_routes.py",
         "nora/infra/sql/search_short_vector_prepare.py", "nora/infra/sql/snapshot_at.py",
+        "nora/infra/sql/unit_erasure.py",
         "nora/memory/adapters/cutover_import.py", "nora/subject/sandbox_trial.py",
         "nora/subject/saved_state.py", "nora/subject/window_hide.py",
     ]

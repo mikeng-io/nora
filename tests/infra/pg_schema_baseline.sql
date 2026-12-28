@@ -1601,6 +1601,7 @@ AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR 
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject = ANY(a.persons))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject = ANY(a.persons))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_subject IS NULL OR (p_subject IN (a.person_a, a.person_b))) AND (NULL IS NULL OR p_end IS NULL OR NULL <= p_end) AND (NULL IS NULL OR p_start IS NULL OR NULL >= p_start))
+AND c.relowner = current_user::regrole
 AND c.state = 'hidden'
 AND cardinality(nora_graph_notice_sent('content_changed')) >= 16
 AND coalesce((SELECT state FROM document_state WHERE document_id = d.id
@@ -4049,7 +4050,7 @@ JOIN message_delete d ON d.message_id = p.id
 JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
-JOIN pg_class c ON c.oid = 'unit_erasure'::regclass AND c.relowner = current_user::regrole
+JOIN pg_catalog.pg_class c ON c.oid = 'public.unit_erasure'::regclass
 JOIN public.managed_account account ON ((((account.account_id)::text = (said.snapshot ->> 'account_id'::text)) AND (account.person_id = (said.snapshot ->> 'person_id'::text)) AND (account.state = 'bound'::text))))
 JOIN public.managed_identifier held ON ((held.account_id = account.account_id)))
 JOIN public.resource r ON ((r.kind = 'instance'::text)))
@@ -4417,7 +4418,7 @@ SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
 SELECT * INTO newest FROM source_health_stretch s
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
-SELECT 1 FROM unit_erasure e
+SELECT 1 FROM public.unit_erasure e
 SELECT ARRAY(
 SELECT CASE
 SELECT CASE WHEN pg_input_is_valid(p_media, 'jsonb')

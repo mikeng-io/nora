@@ -117,6 +117,8 @@ def _named(unit: MadeUnit, table: str, column: str) -> Any:
         return f"operation-{unit.at}"
     if column == "scope" and table.startswith(("computer", "browser")):
         return computer_unit_scope(unit.key)
+    if table == "setting" and column in ("name", "text_value"):
+        return unit.key if column == "text_value" else f"setting-{unit.at}"
     if column == "work":
         return unit.key
     return {

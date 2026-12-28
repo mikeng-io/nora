@@ -11,13 +11,15 @@ branch_labels = None
 depends_on = None
 
 # A row goes only while its own unit is being erased, by the login that owns the tables, in a
-# transaction that says so. A row without a unit is known by its room or its computer.
+# transaction that says so. A row without a unit is known by its room or its computer. The schemas
+# are named because a temporary table of the same name would be read first.
 _ERASING = """
 CREATE FUNCTION nora_erasing(of_unit text, VARIADIC places text[]) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
-        SELECT 1 FROM unit_erasure e
-        JOIN pg_class c ON c.oid = 'unit_erasure'::regclass AND c.relowner = current_user::regrole
+        SELECT 1 FROM public.unit_erasure e
+        JOIN pg_catalog.pg_class c ON c.oid = 'public.unit_erasure'::regclass
+                                  AND c.relowner = current_user::regrole
         WHERE e.unit = current_setting('nora.erasing_unit', true)
           AND CASE WHEN of_unit IS NULL THEN places && e.names ELSE of_unit = e.unit END)
 $$

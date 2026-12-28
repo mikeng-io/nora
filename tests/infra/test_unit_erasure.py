@@ -28,13 +28,13 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
 
 async def _erase(engine: AsyncEngine, unit: str = GOING.key) -> dict[str, int]:
     erasure, gone = SqlUnitErasure(engine), {}
-    erasing = await erasure.begin(await erasure.find(unit))
+    erasing = await erasure.begin(await erasure.names_of(unit))
 
     def told(table: str, rows: int) -> None:
         gone[table] = gone.get(table, 0) + rows
 
-    assert await erasure.erase(erasing, told)
-    await erasure.let_go(erasing.hashes, erasing)
+    assert await erasure.erase_rows(erasing, told)
+    await erasure.drop_made(erasing.hashes, erasing)
     assert await erasure.count(erasing) == {}
     await erasure.finish(erasing, "erase:one")
     return gone
@@ -161,12 +161,27 @@ async def test_what_is_append_only_goes_only_in_an_erasing_of_its_own_unit(engin
                     await conn.execute(sa.text(one))
                 with pytest.raises(sa.exc.DBAPIError, match="append-only"):
                     await conn.execute(sa.text(then))
-        await erasure.begin(await erasure.find("going"))
+        await erasure.begin(await erasure.names_of("going"))
+
+
+async def test_a_process_cannot_give_itself_the_right_with_a_table_of_its_own(engine) -> None:
+    async with engine.connect() as conn:
+        for statement in (
+            "DO $$ BEGIN IF to_regrole('a_process') IS NULL THEN CREATE ROLE a_process; END IF; "
+            "END $$", "GRANT SELECT, DELETE ON nora_act, unit_erasure TO a_process",
+            "SET LOCAL ROLE a_process",
+            "CREATE TEMP TABLE unit_erasure (unit text, names text[])",
+            "INSERT INTO pg_temp.unit_erasure VALUES ('going', '{}')",
+            "SELECT set_config('nora.erasing_unit', 'going', true)",
+        ):
+            await conn.execute(sa.text(statement))
+        with pytest.raises(sa.exc.DBAPIError, match="append-only"):
+            await conn.execute(sa.text("DELETE FROM nora_act WHERE unit = 'going'"))
 
 
 async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
     erasure = SqlUnitErasure(engine)
-    first = await erasure.begin(await erasure.find("going"))
+    first = await erasure.begin(await erasure.names_of("going"))
 
     class Stopped(Exception):
         pass
@@ -177,10 +192,10 @@ async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
             raise Stopped
 
     with pytest.raises(Stopped):
-        await erasure.erase(first, stop)
+        await erasure.erase_rows(first, stop)
     assert await _values(engine, "SELECT id FROM messages") == [22, 33]
 
-    again = await erasure.find("going")
+    again = await erasure.names_of("going")
     assert (again.rooms, again.hashes) == (first.rooms, first.hashes)
     assert again.begun
     await _erase(engine)
@@ -216,11 +231,11 @@ async def test_an_open_stay_goes_on_from_the_copies_of_a_persons_other_units(eng
 
 async def test_only_one_run_at_a_time(engine) -> None:
     erasure = SqlUnitErasure(engine)
-    async with erasure.alone():
+    async with erasure.run_alone():
         with pytest.raises(ErasingElsewhereError):
-            async with SqlUnitErasure(engine).alone():
+            async with SqlUnitErasure(engine).run_alone():
                 pass
-    async with erasure.alone():
+    async with erasure.run_alone():
         pass
 
 

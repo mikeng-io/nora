@@ -308,6 +308,9 @@ KNOWN_CALLS = {
  'app/set_up_cli.py': {"answers http.post f'{origin}/v1/sign-in/ways'": 1},
  'app/social_custody.py': {'SocialCustody.keep self._blobs.put': 1},
  'app/social_expiry.py': {'StoryMediaExpiry._delete self._blobs.delete': 1},
+ # Whoever runs Nora erases a unit at the host: no act of hers.
+ 'app/units_cli.py': {'_delete_bytes blobs.delete': 1},
+ 'infra/sql/unit_erasure.py': {'SqlUnitErasure.finish sa.delete UNIT_ERASURE': 1},
  'app/stopping.py': {'begin_again os.execv': 1},
  'app/summons.py': {'SummonsOccasion._answer self._client.post card.shortcode': 1,
                     'SummonsOccasion._flush self._client.post_comment': 1},

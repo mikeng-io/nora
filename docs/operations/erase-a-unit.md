@@ -34,8 +34,8 @@ docker exec -it nora uv run --no-sync python -m nora units erase <key>
 
 It tells per table how many rows and earlier versions there are, how many files are the unit's own and how many others
 have too, and why it would refuse: the primary unit, a unit with a room or server in it, or one that a setting still
-names. An installation with [a login for each process](configuration.md) has to give this command the login that
-migrates, because no other one gets past the tables that refuse a deletion. Then:
+names. An installation with [a login for each process](configuration.md) gives this command the login that migrates
+(`docker exec -e DATABASE_URL=…`), because no other one gets past the tables that refuse a deletion. Then:
 
 ```bash
 docker exec -it nora uv run --no-sync python -m nora units erase <key> --yes
@@ -46,8 +46,8 @@ repeat the command; it goes on from what is left. At the end it counts again, an
 only when that count is zero; otherwise it says what is still there and fails. A file somebody sent within the last
 hour is kept that long, so repeat the command later when it says so.
 
-500,000 rows with about a million earlier versions took three minutes on a laptop, and no other
-query waited longer than a tenth of a second for it.
+500,000 rows with 800,000 earlier versions took three minutes on a laptop, and no single step longer than about two
+seconds.
 
 ## What stays in the database
 
@@ -56,7 +56,7 @@ query waited longer than a tenth of a second for it.
 | a message somebody also has in another unit, a picture or document that another unit has too | it is theirs |
 | what a person is by themselves: name, accounts, look, consent, faces they refused | it is no unit's |
 | that calls of models were made, when and what they cost, without the unit | the sums of the installation |
-| who changed what kind of thing and when, without what and where | the record is never rewritten to say less happened |
+| who changed what kind of thing and when, without what and where | it stays known that something was changed |
 | one entry that this key was erased, when and how many rows | so that somebody can know it later |
 
 What another unit learned by itself stays there, also when it was said in this one too; the count tells how many

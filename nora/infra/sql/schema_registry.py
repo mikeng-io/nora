@@ -18,6 +18,10 @@ def _kind(kind: str) -> sa.Column[str]:
                      nullable=False)
 
 
+def _texts(name: str, **more: object) -> sa.Column[list[str]]:
+    return sa.Column(name, pg.ARRAY(sa.Text), nullable=False, **more)  # type: ignore[arg-type]
+
+
 def _is_resource(table: str) -> sa.ForeignKeyConstraint:
     return sa.ForeignKeyConstraint(
         ["kind", "key"], ["resource.kind", "resource.key"], name=f"{table}_resource_fkey")
@@ -175,4 +179,21 @@ TOOL_PERMIT = sa.Table(
         "audience = 'private' AND resource_kind = 'unit' "
         "OR audience = 'group' AND resource_kind IN ('space', 'room')",
         name="ck_tool_permit_place"),
+)
+
+# The erasing of a unit that is under way: empty before one begins and after it is done.
+# What names the unit is read once and kept here, because the rows it was read from go too. The
+# triggers of the append-only tables let a row go only while its unit stands here.
+UNIT_ERASURE = sa.Table(
+    "unit_erasure", METADATA,
+    sa.Column("unit", sa.Text, primary_key=True),
+    _texts("names"),
+    _texts("rooms"),
+    _texts("chats"),
+    _texts("guilds"),
+    # Of all bytes its rows named, whoever else may name them too.
+    _texts("hashes", server_default="{}"),
+    sa.Column("erased", sa.BigInteger, nullable=False, server_default="0"),
+    sa.Column("begun_at", sa.DateTime(timezone=True), nullable=False,
+              server_default=sa.func.now()),
 )

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import redis.asyncio as aioredis
 from redis.exceptions import RedisError
+from sqlalchemy.exc import DBAPIError
 
 from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.startup import StartupError
@@ -66,7 +67,7 @@ async def run_erase(
             print(f"refused, nothing erased: {exc}")
             return 1
         try:
-            erasing = await erasure.find(unit)
+            erasing = await erasure.names_of(unit)
             reasons = await _refusals(cfg, config_path, erasure, erasing)
             if not await _tell(erasure, erasing, blobs, queue):
                 return 0
@@ -78,10 +79,14 @@ async def run_erase(
             if await asyncio.to_thread(asked, "Type the unit's key once more: ") != unit:
                 print("that is another key; nothing erased")
                 return 1
-            async with erasure.alone():
+            async with erasure.run_alone():
                 return await _erase(erasure, erasing, blobs, queue)
         except ErasingElsewhereError:
             print("refused: another run is erasing a unit now")
+            return 1
+        except DBAPIError as exc:
+            print(f"the database stopped a step ({type(exc.orig).__name__}); what went stays "
+                  "gone, run it again to go on")
             return 1
         except RedisError as exc:
             print(f"the queue of what arrives does not answer ({type(exc).__name__}); what went "
@@ -110,8 +115,8 @@ async def _erase(
             print(f"  {(last := next(reversed(gone)))}: {gone[last]}", flush=True)
         gone[table] = gone.pop(table, 0) + rows
 
-    settled = await erasure.erase(erasing, told)
-    await erasure.let_go(erasing.hashes, erasing)
+    settled = await erasure.erase_rows(erasing, told)
+    await erasure.drop_made(erasing.hashes, erasing)
     kept = await _delete_bytes(erasure, erasing, blobs)
     left = await erasure.count(erasing)
     waiting = 0 if queue is None else await held_of_rooms(queue, erasing.rooms)
@@ -134,7 +139,7 @@ async def _delete_bytes(
     erasure: SqlUnitErasure, erasing: Erasing, blobs: BlobStore | None,
 ) -> int:
     """Delete the files nobody else's row names, and tell how many of them are still there."""
-    alone = sorted(set(erasing.hashes) - await erasure.named(erasing.hashes))
+    alone = sorted(await erasure.alone_in(erasing.hashes))
     if blobs is None:
         return len(alone)
     done = [await blobs.delete(key=key, idle_seconds=PUT_GRACE_SECONDS) for key in alone]
@@ -158,7 +163,7 @@ async def _tell(
           f"in {len(held)} tables")
     for table, (here, before) in sorted(held.items(), key=lambda one: -sum(one[1])):
         print(f"  {table}: {here}" + (f" (and {before} earlier versions)" if before else ""))
-    own, size, shared = await erasure.pictures(erasing)
+    own, size, shared = await erasure.files_held(erasing)
     where = "" if blobs is not None else ", but no file store is set up here"
     print(f"files: {own} of its own, at least {size} bytes{where}; "
           f"{shared} that others have too, which stay")

@@ -85,9 +85,8 @@ def add_subcommands(
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
-    add_registry_subcommand(subparsers, parent, _config, _database_url)
-    add_units_subcommand(subparsers, parent, _config, _database_url)
-    add_set_up_subcommand(subparsers, parent, _config, _database_url)
+    for add in (add_registry_subcommand, add_units_subcommand, add_set_up_subcommand):
+        add(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.
     snap = subparsers.add_parser(

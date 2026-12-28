@@ -134,7 +134,6 @@ from nora.infra.sql.schema_recognition import FACE_WEIGHED as FACE_WEIGHED
 from nora.infra.sql.schema_recognition import PERSON_CONSENT as PERSON_CONSENT
 from nora.infra.sql.schema_registry import RESOURCE as RESOURCE
 from nora.infra.sql.schema_source_health import SOURCE_HEALTH as SOURCE_HEALTH
-from nora.infra.sql.schema_unit_erasure import UNIT_ERASURE as UNIT_ERASURE
 from nora.infra.sql.schema_unit_place import PLACE_OPERATION as PLACE_OPERATION
 from nora.infra.sql.schema_unit_place import UNIT_PLACE as UNIT_PLACE
 from nora.infra.sql.schema_usage import MODEL_CALL as MODEL_CALL

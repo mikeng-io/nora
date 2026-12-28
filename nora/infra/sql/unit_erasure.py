@@ -26,7 +26,7 @@ from nora.domain.rollup import room_key
 from nora.infra.sql.blob_refs import BLOB_KEY_COLUMNS, held_elsewhere
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES
 from nora.infra.sql.managed_operations import record_once
-from nora.infra.sql.schema_unit_erasure import UNIT_ERASURE
+from nora.infra.sql.schema_registry import UNIT_ERASURE
 from nora.infra.sql.unit_tables import BY_HASH, ERASED, LOOSENED, WHOLE
 
 __all__ = ["KIND", "Erasing", "ErasingElsewhereError", "SqlUnitErasure"]
@@ -81,20 +81,13 @@ class Erasing:
     # Rooms another unit has rows of too, so that what says no unit there is left alone.
     shared: tuple[str, ...] = field(default=(), compare=False)
 
-    def params(self) -> dict[str, Any]:
-        quoted = "|".join(re.escape(name) for name in (self.unit, *self.chats, *self.guilds))
-        return {
-            "unit": self.unit, "names": list(self.names), "rooms": list(self.rooms),
-            "chats": list(self.chats), "guilds": list(self.guilds),
-            "written": f"[\"']({quoted})[\"']|units\\.{re.escape(self.unit)}\\M"}
-
 
 class SqlUnitErasure:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
     @asynccontextmanager
-    async def alone(self) -> AsyncIterator[None]:
+    async def run_alone(self) -> AsyncIterator[None]:
         """One erasing at a time in the whole installation."""
         async with self._apart() as conn:
             key = sa.func.hashtextextended(_LOCK, 0)
@@ -105,7 +98,7 @@ class SqlUnitErasure:
             finally:
                 await conn.execute(sa.select(sa.func.pg_advisory_unlock(key)))
 
-    async def find(self, unit: str) -> Erasing:
+    async def names_of(self, unit: str) -> Erasing:
         """What names the unit: as an unfinished run kept it, else as the rows say it now."""
         async with self._engine.connect() as conn:
             row = (await conn.execute(sa.select(UNIT_ERASURE).where(
@@ -163,7 +156,7 @@ class SqlUnitErasure:
                 if table in HISTORY_TABLES:
                     versions = sum([await _scalar(
                         conn, "SELECT count(*) FROM row_history h WHERE h.table_name = "
-                        f"'{table}' AND ({held.versions()})", erasing) for held in _held(table)])
+                        f"'{table}' AND ({held.earlier()})", erasing) for held in _held(table)])
                 if rows or versions:
                     found[table] = (rows, versions)
         return found
@@ -178,16 +171,16 @@ class SqlUnitErasure:
 
     async def begin(self, erasing: Erasing) -> Erasing:
         """Keep what names the unit and which bytes its rows name, before any of them goes."""
-        hashes = set(erasing.hashes) | await self.hashes(erasing)
+        hashes = set(erasing.hashes) | await self._hashes_of(erasing)
         async with self._engine.begin() as conn:
             kept = {"names": list(erasing.names), "rooms": list(erasing.rooms),
                     "chats": list(erasing.chats), "guilds": list(erasing.guilds),
                     "hashes": sorted(hashes)}
             await conn.execute(pg.insert(UNIT_ERASURE).values(unit=erasing.unit, **kept)
                                .on_conflict_do_update(index_elements=["unit"], set_=kept))
-        return await self.find(erasing.unit)
+        return await self.names_of(erasing.unit)
 
-    async def hashes(self, erasing: Erasing) -> set[str]:
+    async def _hashes_of(self, erasing: Erasing) -> set[str]:
         """The bytes that the unit's rows name, now or in an earlier version."""
         found: set[str] = set()
         async with self._engine.connect() as conn:
@@ -198,7 +191,7 @@ class SqlUnitErasure:
                 if table in HISTORY_TABLES:
                     found |= await _hashes(
                         conn, f"(h.image->>'{column}')", "row_history h WHERE h.table_name = "
-                        f"'{table}' AND ({held.versions()})", erasing)
+                        f"'{table}' AND ({held.earlier()})", erasing)
             small = await conn.scalars(sa.text(
                 "SELECT small_sha256 FROM small_copy WHERE original_sha256 = ANY(:found) "
                 "AND small_sha256 IS NOT NULL").bindparams(_texts("found")),
@@ -233,7 +226,7 @@ class SqlUnitErasure:
                 f"WHERE starts_with(c.relname, '{_HELPS}') {which}"))).all():
             await conn.execute(sa.text(f'DROP INDEX CONCURRENTLY "{name}"'))
 
-    async def erase(self, erasing: Erasing, told: Callable[[str, int], None]) -> bool:
+    async def erase_rows(self, erasing: Erasing, told: Callable[[str, int], None]) -> bool:
         """Delete every row of the unit. False when rows of it still came at the end."""
         for _ in range(_ROUNDS):
             gone = 0
@@ -243,7 +236,7 @@ class SqlUnitErasure:
                 gone += await self._work_off(
                     table, loosened.where.rows(), erasing, told, change=loosened.change)
                 if table in HISTORY_TABLES:
-                    gone += await self._versions(table, loosened.where.versions(), erasing, told)
+                    gone += await self._versions(table, loosened.where.earlier(), erasing, told)
             if not gone:
                 return True
         return False
@@ -254,7 +247,7 @@ class SqlUnitErasure:
         held, gone = ERASED[table], 0
         # The versions first: some are known only by the row they belong to.
         if table in HISTORY_TABLES:
-            gone += await self._versions(table, held.versions(), erasing, told)
+            gone += await self._versions(table, held.earlier(), erasing, told)
         return gone + await self._work_off(table, held.rows(), erasing, told)
 
     async def _versions(
@@ -317,29 +310,25 @@ class SqlUnitErasure:
                 {"unit": erasing.unit, "capture": CAPTURE_SETTING, "how": "on" if kept else "off"})
             yield conn
 
-    async def let_go(self, hashes: Collection[str], erasing: Erasing) -> int:
+    async def drop_made(self, hashes: Collection[str], erasing: Erasing) -> int:
         """Delete what was made from bytes that nobody else's row names any more."""
         gone = 0
         for some in batched(sorted(hashes), 100):
             async with self._erasing(erasing) as conn:
-                alone = sorted(set(some) - await held_elsewhere(conn, some, made_from=False))
-                for table, column in BY_HASH.items():
-                    params = {"alone": alone}
-                    if table in HISTORY_TABLES:
-                        gone += (await conn.execute(sa.text(
-                            f"DELETE FROM row_history h WHERE h.table_name = '{table}' AND "
-                            f"h.image->>'{column}' = ANY(:alone)").bindparams(_texts("alone")),
-                            params)).rowcount
-                    gone += (await conn.execute(sa.text(
-                        f"DELETE FROM {table} WHERE {column} = ANY(:alone)").bindparams(
-                            _texts("alone")), params)).rowcount
-                await _counted(conn, erasing, gone)
+                # What only describes the bytes names them too, so it is asked without that.
+                async with conn.begin_nested() as tried:
+                    await _drop_made(conn, some)
+                    alone = await _alone(conn, some)
+                    await tried.rollback()
+                done = await _drop_made(conn, alone)
+                await _counted(conn, erasing, done)
+            gone += done
         return gone
 
-    async def pictures(self, erasing: Erasing) -> tuple[int, int, int]:
+    async def files_held(self, erasing: Erasing) -> tuple[int, int, int]:
         """Of the bytes its rows name: how many files are its own, how large those are at least,
         and how many another's row names too."""
-        own = set(erasing.hashes) | await self.hashes(erasing)
+        own = set(erasing.hashes) | await self._hashes_of(erasing)
         others: set[str] = set()
         async with self._engine.connect() as conn:
             for table, column in _BLOBS:
@@ -354,10 +343,10 @@ class SqlUnitErasure:
                 {"own": sorted(own - others)})
         return len(own - others), int(size or 0), len(own & others)
 
-    async def named(self, hashes: Iterable[str]) -> set[str]:
-        """Which of these bytes somebody else's row still names."""
+    async def alone_in(self, hashes: Iterable[str]) -> set[str]:
+        """Which of these bytes no row names any more."""
         async with self._engine.connect() as conn:
-            return await held_elsewhere(conn, hashes)
+            return await _alone(conn, hashes)
 
     async def finish(self, erasing: Erasing, operation_id: str) -> int:
         """Record that it was done, and forget what named the unit. Tells how many rows went."""
@@ -388,8 +377,16 @@ def _text(query: str, *more: sa.BindParameter[Any]) -> sa.TextClause:
     return sa.text(query).bindparams(*said, *more)
 
 
+def _values(erasing: Erasing) -> dict[str, Any]:
+    quoted = "|".join(re.escape(name) for name in (erasing.unit, *erasing.chats, *erasing.guilds))
+    return {
+        "unit": erasing.unit, "names": list(erasing.names), "rooms": list(erasing.rooms),
+        "chats": list(erasing.chats), "guilds": list(erasing.guilds),
+        "written": f"[\"']({quoted})[\"']|units\\.{re.escape(erasing.unit)}\\M"}
+
+
 def _only(erasing: Erasing, query: str) -> dict[str, Any]:
-    return {name: value for name, value in erasing.params().items()
+    return {name: value for name, value in _values(erasing).items()
             if re.search(rf"(?<!:):{name}\b", query)}
 
 
@@ -401,6 +398,26 @@ async def _hashes(conn: AsyncConnection, said: str, of: str, erasing: Erasing) -
     query = (f"SELECT DISTINCT m[1] FROM (SELECT {said} AS said FROM {of}) s, "
              f"regexp_matches(s.said, '{_SHA}', 'g') m")
     return set(await conn.scalars(_text(query), _only(erasing, query)))
+
+
+async def _alone(conn: AsyncConnection, hashes: Iterable[str]) -> set[str]:
+    asked = set(hashes)
+    return asked - await held_elsewhere(conn, asked)
+
+
+async def _drop_made(conn: AsyncConnection, hashes: Iterable[str]) -> int:
+    """Delete the rows made from these bytes, and their earlier versions."""
+    gone, params = 0, {"hashes": sorted(hashes)}
+    for table, column in BY_HASH.items():
+        if table in HISTORY_TABLES:
+            gone += (await conn.execute(sa.text(
+                f"DELETE FROM row_history h WHERE h.table_name = '{table}' AND "
+                f"h.image->>'{column}' = ANY(:hashes)").bindparams(_texts("hashes")),
+                params)).rowcount
+        gone += (await conn.execute(sa.text(
+            f"DELETE FROM {table} WHERE {column} = ANY(:hashes)").bindparams(_texts("hashes")),
+            params)).rowcount
+    return gone
 
 
 async def _counted(conn: AsyncConnection, erasing: Erasing, rows: int) -> None:
