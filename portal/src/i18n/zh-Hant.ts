@@ -1215,6 +1215,8 @@ export const hant: Catalogue = {
   "faces.removeYes": "移除",
   "faces.wasLast": "那是最後一張相片，所以 Nora 不再認出你。",
   "you.accounts": "Nora 在哪裏認得你",
+  "you.noAccount": "Nora 還未在任何聊天程式認得你。",
+  "you.noAccountNote": "打理 Nora 某些事項的人可以在這裏加入自己的第一個帳戶，而這樣的人也可以讓你打理。",
   "you.ways": "你怎樣登入",
   "you.devices": "已登入的裝置",
   "you.thisDevice": "這部裝置",

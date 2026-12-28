@@ -85,6 +85,8 @@ account. Its first is **claimed**, not linked, because there is no second holder
    digits of a number, and says to type only a code read in one's own chat. They confirm with their passkey.
 4. She says in the chat that it is done, and how it is undone from there.
 
+- **One wait goes on wherever the person does.** Asking anew ends the wait before it, so a page that is loaded anew and another
+  tab go on with the same one, and on another device the code is typed without asking.
 - **It proves both ends.** Only whoever reads that private chat has the code, and only whoever holds the passkey can
   use it. It needs no sign-in at the platform, so it works wherever Nora is written to in private.
 - **Only for an identity that holds no account now.** The second is linked like anybody's. Only one that holds a

@@ -142,14 +142,14 @@ export type Step = Schemas["SetUpStepItem"];
 /** Says that a step can wait, for everybody, or asks for it again. */
 export type PutAside = Omit<Schemas["set_up_step_operations.put_aside_step"] | Schemas["set_up_step_operations.take_up_step"], "id">;
 
-/** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. */
-export type AwaitAccount = { kind: "await_account" };
-/** Until when she answers strangers, null once that is over, and where she can be written to: her account on each platform, where it is known. */
-export type Awaited = { until: string | null; reach: { platform: string; account: string | null }[] | null };
-/** Brings the code. Without `confirmed` it changes nothing, is not recorded and is `rejected` as `account_unconfirmed` with whose account it came from; with it the account is theirs. */
-export type ClaimAccount = { kind: "claim_account"; code: string; confirmed: boolean };
-/** `reason`: `no_such_code`, wrong, old or used; `not_waiting`, the time is over or too many were wrong; `account_taken`, it is somebody's, and joining it is a link; `account_restricted`; `account_held`, they have one already; `not_allowed`, they manage nothing; `linking_not_set_up`; `account_unproven`, it may be one that she knows by its other address; `account_unconfirmed`. */
-export type Claimed = { reason?: string | null; account?: { platform: string; name: string | null; digits: string | null } | null };
+/** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. Asked again by the same id it is the same one, and says whether it still lasts. */
+export type AwaitAccount = Omit<Schemas["management_operations.await_account"], "id">;
+/** Brings the code. Without `confirmed` it changes nothing, and is `account_unconfirmed` with whose account it came from. */
+export type ClaimAccount = Omit<Schemas["management_operations.claim_account"], "id">;
+/** What comes back of both: until when she answers and where, or whose chat a code came from. */
+export type OfFirst = Pick<Schemas["ManagementOperationItem"], "until" | "reach" | "account" | "reason">;
+/** Whose chat a code came from. Its name is what that chat calls itself, which anybody may choose. */
+export type CameFrom = Schemas["ClaimedAccountItem"];
 
 /* ───── what she did and what it took ───── */
 

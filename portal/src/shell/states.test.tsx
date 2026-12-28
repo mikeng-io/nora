@@ -167,7 +167,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "you, what is yours to control", draw: () => <YouPage view="control" show={() => {}} />,
-    whole: { late: [YOURS], nothing: ["There is nothing here yet.", "There is nothing here yet.", "Nothing set up yet.", "None."], unread: ["Your open requests to link accounts", ...UNREAD.toSpliced(2, 0, "Which devices are told")] },
+    whole: { late: [YOURS], nothing: ["Nora knows you in no chat yet. Your first account there can be added here by whoever looks after something of hers, and somebody who does can give you that.", "There is nothing here yet.", "Nothing set up yet.", "None."], unread: ["Your open requests to link accounts", ...UNREAD.toSpliced(2, 0, "Which devices are told")] },
   },
   {
     page: "manage", draw: () => <ManagePage view="people" />, main: /^managed,places/,

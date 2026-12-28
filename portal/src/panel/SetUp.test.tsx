@@ -67,7 +67,7 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await passed("A chat account for Nora", "Your own chat account", "3 steps are left.");
   await press(button(doing(), "I'm about to write to her"));
   await sees(() => expect(doing().querySelector(".cp-how-to input")).not.toBeNull());
-  await type(doing().querySelector(".cp-how-to input"), "7k2m-9qxd");
+  await type(doing().querySelector(".cp-how-to input"), "7k2m-9qxd-4tbh");
   await press(button(doing(), "Go on"));
   await sees(() => expect(button(doing(), "It's mine")).toBeDefined());
   await press(button(doing(), "It's mine"));
@@ -245,88 +245,6 @@ test("what the settings say of the next start is asked for only by whoever may s
   vi.resetModules();
   await open("set-up", { places: only("manage_credentials"), real: (url) => { asked.push(url.pathname); return null; } });
   expect([doing().textContent, asked.includes("/v1/management/set-up-steps"), asked.includes("/v1/management/settings")]).toEqual([expect.stringContaining("Write to Nora"), true, false]);
-});
-
-/* one's own account */
-
-const CODE = ".cp-how-to input";
-async function writes() {
-  await having({ own_account: "open" });
-  await proven();
-  await open("set-up");
-  await press(button(doing(), "I'm about to write to her"));
-  await sees(() => expect(doing().querySelector(CODE)).not.toBeNull());
-}
-async function brings(code: string) { await type(doing().querySelector(CODE), code); await press(button(doing(), "Go on")); }
-const why = () => doing().querySelector(".note.bad, .note[role=alert], [role=alert]")?.textContent;
-
-test("she says where she can be written to and until when, and nothing goes out before a code is typed", async () => {
-  await writes();
-  expect([...doing().querySelectorAll(".cp-reach li b")].map((b) => b.textContent)).toContain("@nora_sample_bot");
-  expect([doing().querySelector(".cp-say")!.textContent!.replace("Copy", ""), button(doing(), "Go on")!.disabled]).toEqual(["!!!link", true]);
-});
-
-test.each([["nonsense", "She knows no such code."], ["taken", "Nora knows this account as somebody's already."], ["shut", "This account was shut out of something here"], ["twice", "This may be an account that Nora knows by its other address"]])("the code %s is refused with its reason, and another can be typed", async (code, reason) => {
-  await writes();
-  await brings(code);
-  await sees(() => expect(why()).toContain(reason));
-  expect(doing().querySelector<HTMLInputElement>(CODE)!.value).toBe(code);
-  await type(doing().querySelector(CODE), "7k2m-9qxd");
-  expect(why()).toBeUndefined();
-});
-
-test("where her account isn't known the platform is named, and where nothing can be waited for no code is asked for", async () => {
-  const sample = await import("../api/sample/begin");
-  let until: string | null = new Date(Date.now() + 600_000).toISOString();
-  vi.doMock("../api/sample/begin", () => ({ ...sample, awaitAccount: () => ({ until, reach: [{ platform: "signal", account: null }] }) }));
-  vi.resetModules();
-  await writes();
-  expect([...doing().querySelectorAll(".cp-reach li span")].map((x) => x.textContent)).toEqual(["Signal", ""]);
-  await gone();
-  until = null;
-  await open("set-up");
-  await press(button(doing(), "I'm about to write to her"));
-  await sees(() => expect(doing().textContent).toContain("The time for it is over."));
-  vi.doUnmock("../api/sample/begin");
-  expect(doing().querySelector(CODE)).toBeNull();
-});
-
-test.each([["account_held", "You have a chat account here already."], ["linking_not_set_up", "This Nora gives no codes yet."], ["not_allowed", "Only somebody who looks after something of Nora's can do this."]])("why nobody is waited for is said: %s", async (reason, says) => {
-  const sample = await import("../api/sample/begin");
-  vi.doMock("../api/sample/begin", () => ({ ...sample, awaitAccount: () => ({ reason }) }));
-  vi.resetModules();
-  await having({ own_account: "open" });
-  await proven();
-  await open("set-up");
-  vi.doUnmock("../api/sample/begin");
-  await press(button(doing(), "I'm about to write to her"));
-  await sees(() => expect(why()).toContain(says));
-});
-
-test("three wrong codes end it, and a new wait leads on", async () => {
-  await writes();
-  for (const code of ["a", "b"]) { await brings(code); await sees(() => expect(why()).toContain("She knows no such code.")); }
-  await brings("c");
-  await sees(() => expect(why()).toContain("too many codes were wrong"));
-  expect([doing().querySelector(CODE), button(doing(), "I'm about to write to her")?.disabled]).toEqual([null, false]);
-});
-
-test("whose account the code came from is said, and it is nobody's before they say that it is theirs", async () => {
-  await writes();
-  await brings("7k2m-9qxd");
-  await sees(() => expect(doing().querySelector(".cp-ask")?.textContent).toContain("Telegram, Ines, ends in 4127"));
-  const { state } = await sample();
-  expect(state.claimed).toBe(false);
-  await press(button(doing(), "It isn't mine"));
-  expect([doing().querySelector(".cp-ask"), doing().querySelector<HTMLInputElement>(CODE)!.value, state.claimed]).toEqual([null, "", false]);
-});
-
-test("once the time is over the code is asked for no more", async () => {
-  const early = setTimeout;
-  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => early(does, ms > 60_000 ? 1_500 : ms));
-  await writes();
-  await sees(() => expect(doing().textContent).toContain("The time for it is over."));
-  expect([doing().querySelector(CODE), button(doing(), "I'm about to write to her")?.disabled]).toEqual([null, false]);
 });
 
 test("where she takes no words said in a room the step leads to adding it by its id", async () => {

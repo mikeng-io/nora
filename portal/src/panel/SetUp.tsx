@@ -16,7 +16,8 @@ import { Connect } from "./Connection";
 import { useConnections, type Asking as Told } from "./connected";
 import { nameOfWay, whereKeys } from "./Connections";
 import type { PageName } from "./names";
-import { OwnAccount } from "./OwnAccount";
+import { NoneYet } from "./FirstAccount";
+import { Brought, OwnAccount } from "./OwnAccount";
 import { onIt } from "./pages";
 import { Choice, Head, Is, Stands } from "./parts";
 import { changes, whyNot } from "./registry";
@@ -52,6 +53,7 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
     <>
       <Head title={p("page.set-up")} lede={p("lede.set-up")} />
       <p className="cp-left" role="status">{gone && <>{p(gone.state === "done" ? "step.over" : "step.waits", { step: p(`step.${gone.id}`) })} </>}{left ? pn("step.left", left) : p(all.every((s) => s.state === "done") ? "step.allDone" : "step.onlyAside")}</p>
+      <Brought keys={!left} />
       <ol className="cp-steps">
         {all.map((one) => {
           const { id, state } = one, on = id === open?.id, page = PAGE[id];
@@ -87,7 +89,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
     model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} heard={heard} /> : null),
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
-    own_account: () => (account ? <OwnAccount /> : <p className="note"><span>{p("own.noAccount")} <Link className="cp-go" to={addressOf("account") as never}>{p("own.toAccount")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
+    own_account: () => (account ? <OwnAccount told={told} /> : <NoneYet may={keys} />),
     room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOf("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
     answer: () => <Answer told={told} may={onIt(places, "manage_settings")} />,
   };

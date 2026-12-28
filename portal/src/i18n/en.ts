@@ -1239,6 +1239,8 @@ export const en = {
   "faces.removeYes": "Remove it",
   "faces.wasLast": "That was the last picture, so Nora no longer recognises you.",
   "you.accounts": "Where Nora knows you",
+  "you.noAccount": "Nora knows you in no chat yet.",
+  "you.noAccountNote": "Your first account there can be added here by whoever looks after something of hers, and somebody who does can give you that.",
   "you.ways": "How you get in",
   "you.devices": "Signed in on",
   "you.thisDevice": "This device",

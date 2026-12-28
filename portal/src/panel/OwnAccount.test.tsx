@@ -1,0 +1,351 @@
+// One's first chat account, in the build that asks Nora: what is said before anything counts, every way it can be refused, and going on with it elsewhere. She is stood in for by the rules of nora/people/app/first_account.py.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Schemas } from "../api/client";
+import { button as at, gone, main, open as page, press, sees, type } from "./inTest";
+
+type Item = Schemas["ManagementOperationItem"];
+type Op = { id: string; kind: string; subject?: string; code?: string; confirmed?: boolean };
+const KEPT = "nora/first-account", CODE = "7K2M-9QXD-4TBH", MINUTE = 60_000, DAY = 1_440 * MINUTE;
+const account = (platform: string, name: string | null, digits: string | null) => ({ platform, name, digits });
+const CODES: Record<string, [Schemas["ClaimedAccountItem"], string?]> = {
+  [CODE]: [account("signal", "Ines", "4127")], NAME: [account("telegram", "ends in 4127", null)], BARE: [account("signal", null, null)],
+  TAKEN: [account("whatsapp", "Ines", "0932"), "account_taken"], SHUT: [account("signal", "Ines", "4127"), "account_restricted"], TWICE: [account("signal", "Ines", "4127"), "account_unproven"], NEVER: [account("instagram", "ines.k", null), "account_unproven"],
+};
+/** The server: `ahead` is her clock before that of this device, `lasts` how long she waits, `refuses` what she says to everything, `mute` whether her next answer is lost, before or after she did it. */
+let her: { sent: Op[]; proof: boolean; mute: "before" | "after" | null; refuses: string | null; lasts: number; ahead: number; reach: Item["reach"]; wait: { id: string; until: number; wrong: number } | null; begun: Set<string>; claimed: Item["account"]; done: Map<string, Item>; steps: Partial<Record<string, "open" | "aside">>; atHost: string[]; manages: boolean; accounts?: object };
+beforeEach(() => {
+  her = { sent: [], proof: true, mute: null, refuses: null, lasts: 15 * MINUTE, ahead: 0, wait: null, begun: new Set(), claimed: null, done: new Map(), steps: { own_account: "open" }, atHost: [], manages: true,
+    reach: [{ platform: "signal", account: "+15550199999" }, { platform: "telegram", account: null }, { platform: "discord", account: null }, { platform: "whatsapp", account: null }] };
+});
+const clock = () => Date.now() + her.ahead, iso = (ms: number) => new Date(ms).toISOString();
+const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+const listed = (items: object[]) => json({ outcome: "ok", when: iso(clock()), payload: { items, complete: true, next_cursor: null, order: "id" } });
+function operate(op: Op): Partial<Item> {
+  const { wait } = her, live = !!wait && wait.until > clock(), told = () => ({ until: iso(her.wait!.until), reach: her.reach });
+  if (her.done.has(op.id)) return her.done.get(op.id)!;
+  if (her.refuses) return { reason: her.refuses as never };
+  if (op.kind === "await_account") {
+    if (her.begun.has(op.id)) return live && wait!.id === op.id ? told() : {};
+    if (her.claimed) return { reason: "account_held" };
+    her.begun.add(op.id);
+    her.wait = { id: op.id, until: clock() + her.lasts, wrong: 0 };
+    return told();
+  }
+  if (!live) return { reason: "not_waiting" };
+  const [whose, reason] = CODES[op.code!.toUpperCase()] ?? [];
+  if (!whose) { if (++wait!.wrong < 5) return { reason: "no_such_code" }; her.wait = null; return { reason: "not_waiting" }; }
+  if (reason || !op.confirmed) return { reason: (reason ?? "account_unconfirmed") as never, account: whose };
+  her.wait = null;
+  her.claimed = whose;
+  her.steps.own_account = undefined;
+  her.done.set(op.id, { account: whose } as Item);
+  return { account: whose };
+}
+async function answer(url: URL, request: Request): Promise<Response | null> {
+  if (url.pathname === "/v1/management/accounts") return her.accounts ? json(her.accounts) : listed(her.claimed ? [{ id: "a-1", platform: her.claimed.platform, label: "…4127", can: ["link"], reason: null }] : []);
+  if (url.pathname === "/v1/management/links") return listed([]);
+  if (url.pathname === "/v1/management/set-up-steps") return listed(["passkey", "model", "group", "account", "own_account", "room", "answer"].map((id) => ({ id, state: her.steps[id] ?? "done", keeps: [], at_host: her.atHost.includes(id) })));
+  if (url.pathname === "/v1/management/resources" && !her.manages) return listed([]);
+  if (url.pathname !== "/v1/management/operations") return null;
+  const op = (await request.clone().json()) as Op;
+  if (op.subject) {
+    her.steps[op.subject] = op.kind === "put_aside_step" ? "aside" : "open";
+    return json({ outcome: "complete", when: iso(clock()), payload: { id: op.id, kind: op.kind, subject: op.subject, outcome: "complete", reason: null, recorded_at: null } });
+  }
+  her.sent.push(op);
+  if (!her.proof) return json({ error: "fresh_proof_required", step: "second_factor", steps: ["passkey"] }, 403);
+  const { mute } = her, lost = json({ outcome: "unavailable", when: iso(clock()) }, 503);
+  her.mute = null;
+  if (mute === "before") return lost;
+  const said = operate(op), outcome = said.reason ? "rejected" : "complete";
+  return mute ? lost : json({ outcome, when: iso(clock()), payload: { id: op.id, kind: op.kind, subject: null, until: null, reach: null, account: null, reason: null, ...said, outcome } });
+}
+
+const box = () => main().querySelector(".cp-own"), field = () => main().querySelector<HTMLInputElement>(".cp-own input");
+const button = (name: string) => at(main(), name), sentences = () => box()!.textContent!;
+const why = () => box()?.querySelector("[role=alert]")?.textContent, note = () => main().querySelector(".cp-brought")!;
+/** The step of her set-up. */
+const open = async () => { await page("set-up", { item: "own_account", real: answer, until: ".cp-own, .cp-doing, .cp-left" }); };
+async function waits() { await press(button("I'm about to write to her")); await sees(() => expect(field()).not.toBeNull()); }
+const brings = async (code: string) => { await type(field(), code); await press(button("Go on")); };
+const asked = (kind: string) => her.sent.filter((op) => op.kind === kind);
+
+test("what to write, where, and until when is said, and a platform alone is no way to her", async () => {
+  await open();
+  expect([her.sent, field()]).toEqual([[], null]);
+  await waits();
+  const { hourMinute } = await import("../time");
+  expect([sentences(), main().querySelector(".cp-own > ol > li > .cp-say")!.textContent]).toEqual([expect.stringContaining(`She answers you there until ${hourMinute(her.wait!.until)}.`), expect.stringContaining("!!!link")]);
+  // Telegram's is known from her connections. Of WhatsApp only the end of a number is told, which finds nobody.
+  await sees(() => expect([...box()!.querySelectorAll(".cp-reach > li")].map((li) => [li.querySelector("b")!.textContent, li.querySelector(".tell > [lang]")?.textContent ?? null, li.querySelector(".small")!.textContent])).toEqual([
+    ["Signal", "+15550199999", "Start a chat with this number."], ["Telegram", "@nora_sample_bot", "Look for this name there and press Start."],
+    ["Discord", "Nora#0417", "You both have to be on the same server first. Then open her profile there and write to her."], ["WhatsApp", null, "How to find her there isn't told here. Whoever connected her there knows it."],
+  ]));
+  expect([button("Go on")!.disabled, document.getElementById(field()!.getAttribute("aria-describedby")!)!.textContent]).toEqual([true, "Take only one that you read in your own chat, never one that somebody sent you."]);
+});
+
+test("how long she waits is told by her clock, whatever that of this device shows", async () => {
+  her.ahead = 3 * DAY;
+  await open();
+  await waits();
+  const { hourMinute } = await import("../time"), end = Date.now() + 15 * MINUTE;
+  expect([end, end - MINUTE].map((ms) => `until ${hourMinute(ms)}.`).some((until) => sentences().includes(until))).toBe(true);
+  expect(JSON.parse(localStorage.getItem(KEPT)!).until).toBeLessThanOrEqual(end);
+  // By its own clock alone it would be over before it began.
+  expect(field()).not.toBeNull();
+});
+
+test.each([
+  ["nonsense", "Read it again in your chat, or write to her once more for a new one.", "nonsense"], ["taken", "bring in an account on another platform first. Then link this one to it under You.", ""],
+  ["shut", "Take another account, or ask somebody who looks after Nora.", ""], ["twice", "Let her see your number there and write to her once more, or take an account on another platform.", ""],
+  ["never", "a chat on Instagram never shows her both. Take an account on another platform. Whoever runs her can also do it on her own machine.", ""],
+])("the code %s is refused with what leads on, and another can be typed", async (code, says, left) => {
+  await open();
+  await waits();
+  await brings(code);
+  await sees(() => expect(why()).toContain(says));
+  // One that was right and still is no use is gone; one that was misread is there to be put right.
+  expect([field()!.value, her.claimed]).toEqual([left, null]);
+  await type(field(), CODE);
+  expect(why()).toBeUndefined();
+});
+
+test.each([["account_held", "You have an account with her already.", ["/you"]], ["linking_not_set_up", "This Nora gives no codes yet. That is set up on her own machine.", []], ["not_allowed", "Somebody who does can give you that.", []]])("why nobody is waited for is said: %s", async (reason, says, leads) => {
+  her.refuses = reason;
+  await open();
+  await press(button("I'm about to write to her"));
+  await sees(() => expect(why()).toContain(says));
+  expect([field(), localStorage.getItem(KEPT), [...box()!.querySelectorAll("a")].map((a) => a.getAttribute("href"))]).toEqual([null, null, leads]);
+});
+
+test("a few wrong codes end it, and a new wait leads on", async () => {
+  await open();
+  await waits();
+  for (const code of ["a", "b", "c", "d"]) { await brings(code); await sees(() => expect([why(), asked("claim_account").at(-1)!.code]).toEqual([expect.stringContaining("She knows no such code."), code])); }
+  await brings("e");
+  await sees(() => expect(why()).toContain("too many codes were wrong. Begin again"));
+  expect([field(), localStorage.getItem(KEPT)]).toEqual([null, null]);
+  await waits();
+  expect(why()).toBeUndefined();
+});
+
+/** What is said of whose it is, by its name. */
+const whose = () => Object.fromEntries([...box()!.querySelectorAll(".cp-whose > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+test("whose account it came from is said, each thing by its own name, and it is nobody's before they say that it is theirs", async () => {
+  await open();
+  await waits();
+  // As a Chinese keyboard writes it.
+  await brings(" ７Ｋ2m－9qxd-4tbh ");
+  await sees(() => expect(whose()).toEqual({ Where: "Signal", "Calls itself": "Ines", Number: "ends in 4127" }));
+  expect([sentences(), document.activeElement]).toEqual([expect.stringMatching(/Go by the number: anybody can take any name\.Whoever this account belongs to will count as you\./), box()]);
+  expect([asked("claim_account"), her.claimed]).toEqual([[expect.objectContaining({ code: "7K2m-9qxd-4tbh", confirmed: false })], null]);
+  await press(button("It isn't mine"));
+  expect([field()!.value, sentences(), asked("claim_account").length, her.claimed]).toEqual(["", expect.stringContaining("Nothing was changed. Don't use that code."), 1, null]);
+  // A name that reads like the end of a number does not stand where a number does.
+  await brings("name");
+  await sees(() => expect(whose()).toEqual({ Where: "Telegram", "Calls itself": "ends in 4127", Number: "Not told" }));
+  expect(sentences()).toContain("There is no number to go by");
+  await press(button("It isn't mine"));
+  await brings("bare");
+  await sees(() => expect(whose()).toEqual({ Where: "Signal", "Calls itself": "Not told", Number: "Not told" }));
+});
+
+test("once it is theirs that is said, with how it is undone, and the next step has the keyboard", async () => {
+  her.steps.room = "open";
+  await open();
+  await waits();
+  await brings(CODE);
+  await sees(() => expect(button("It's mine")).toBeDefined());
+  await press(button("It's mine"));
+  await sees(() => expect(main().querySelector(".cp-left")!.textContent).toBe("Done: Your own chat account. 1 step is left."));
+  expect([her.claimed?.platform, asked("claim_account").at(-1)!.confirmed, note().getAttribute("role"), note().textContent, localStorage.getItem(KEPT)]).toEqual(["signal", true, "status", expect.stringMatching(/^She knows you on Signal from now on.*She then no longer knows you there, and you are signed out everywhere\.!!!unlink/), null]);
+  expect(document.activeElement?.textContent).toBe("A room");
+  await gone();
+  await open();
+  expect(note().textContent).toBe("");
+});
+
+test("without an answer the question stays, and what is asked again is the very same", async () => {
+  await open();
+  await waits();
+  await brings(CODE);
+  await sees(() => expect(button("It's mine")).toBeDefined());
+  her.mute = "before";
+  await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  expect(whose().Number).toBe("ends in 4127");
+  await press(button("It's mine"));
+  await sees(() => expect(note().textContent).toContain("She knows you on Signal"));
+  const [, first, again] = asked("claim_account");
+  expect(again!.id).toBe(first!.id);
+});
+
+test("where it was done though the answer never came, the step is done", async () => {
+  await open();
+  await waits();
+  await brings(CODE);
+  await sees(() => expect(button("It's mine")).toBeDefined());
+  her.mute = "after";
+  await press(button("It's mine"));
+  await sees(() => expect([main().querySelector(".cp-left")!.textContent, box()]).toEqual(["Done: Your own chat account. Everything is set up.", null]));
+});
+
+test("once the time is over the code is asked for no more", async () => {
+  her.lasts = 2_500;
+  await open();
+  await waits();
+  await sees(() => expect(sentences()).toContain("The time for it is over."));
+  expect([field(), button("I'm about to write to her")!.disabled, localStorage.getItem(KEPT)]).toEqual([null, false, null]);
+});
+
+test("whoever left the page or loads it anew goes on with the same wait, and the device holds nothing of hers and no code", async () => {
+  await open();
+  await waits();
+  await type(field(), CODE);
+  expect([Object.keys({ ...localStorage }).filter((k) => k.includes("first")), Object.keys(JSON.parse(localStorage.getItem(KEPT)!)), JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href])]).toEqual([[KEPT], ["person", "id", "until"], expect.not.stringMatching(/7K2M|5550199999/)]);
+  await gone();
+  vi.resetModules();
+  await open();
+  await sees(() => expect(box()!.querySelector(".cp-reach")).not.toBeNull());
+  // It is asked for by its own id, so that none is begun and the first one goes on.
+  expect([field()!.value, new Set(asked("await_account").map((op) => op.id)).size, her.begun.size]).toEqual(["", 1, 1]);
+  await brings(CODE);
+  await sees(() => expect(whose().Number).toBe("ends in 4127"));
+});
+
+test("a step that is put aside while she waits goes on where it was once it is taken up", async () => {
+  await open();
+  await waits();
+  await press(button("Put it aside"));
+  await sees(() => expect(main().querySelector(".cp-left")!.textContent).toContain("Put aside: Your own chat account."));
+  await gone();
+  await open();
+  await press(button("Take it up again"));
+  await sees(() => expect(box()!.querySelector(".cp-reach")).not.toBeNull());
+  expect([field() !== null, her.begun.size]).toEqual([true, 1]);
+});
+
+test("where it ended meanwhile that is said once the page is loaded anew", async () => {
+  await open();
+  await waits();
+  await gone();
+  her.wait = null;
+  vi.resetModules();
+  await open();
+  await sees(() => expect(sentences()).toContain("The time for it is over."));
+  expect([field(), localStorage.getItem(KEPT)]).toEqual([null, null]);
+});
+
+test("a page that is loaded anew asks for no proof by itself, and shows where to write once it is wanted", async () => {
+  await open();
+  await waits();
+  await gone();
+  vi.resetModules();
+  her.proof = false;
+  await open();
+  await sees(() => expect(button("Show where to write to her")).toBeDefined());
+  expect([document.querySelector(".proof"), box()!.querySelector(".cp-reach"), field() !== null]).toEqual([null, null, true]);
+  her.proof = true;
+  await press(button("Show where to write to her"));
+  await sees(() => expect(box()!.querySelectorAll(".cp-reach > li")).toHaveLength(4));
+  expect([her.begun.size, button("Show where to write to her")]).toEqual([1, undefined]);
+});
+
+test("another open page goes on with it, and one of somebody else doesn't", async () => {
+  await open();
+  const tell = (person: string) => act(async () => { localStorage.setItem(KEPT, JSON.stringify({ person, id: "w-1", until: Date.now() + MINUTE })); dispatchEvent(new StorageEvent("storage", { key: KEPT })); });
+  await tell("person-theo");
+  expect([field(), her.sent]).toEqual([null, []]);
+  her.begun.add("w-1");
+  her.wait = { id: "w-1", until: clock() + MINUTE, wrong: 0 };
+  await tell("person-you");
+  await sees(() => expect(box()!.querySelector(".cp-reach")).not.toBeNull());
+  // Whoever signs out takes it along.
+  const { signedOut } = await import("../shell/session");
+  await act(async () => signedOut());
+  expect(localStorage.getItem(KEPT)).toBeNull();
+});
+
+test("on another device the code is typed without beginning anew, for that would end the wait it belongs to", async () => {
+  her.wait = { id: "elsewhere", until: clock() + 5 * MINUTE, wrong: 0 };
+  await open();
+  await press(button("I have a code already"));
+  await brings(CODE);
+  await sees(() => expect(button("It's mine")).toBeDefined());
+  await press(button("It's mine"));
+  await sees(() => expect(note().textContent).toContain("She knows you on Signal"));
+  expect(asked("await_account")).toEqual([]);
+});
+
+test("where she can be written to nowhere no code is asked for, and it leads to her accounts", async () => {
+  her.reach = [];
+  await open();
+  await press(button("I'm about to write to her"));
+  await sees(() => expect(sentences()).toContain("She can't be written to in private anywhere right now"));
+  expect([field(), localStorage.getItem(KEPT), box()!.querySelector("a")!.getAttribute("href")]).toEqual([null, null, "/panel/connections"]);
+});
+
+/* the same from one's own page */
+
+let root: Root | undefined;
+async function you() {
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  vi.stubGlobal("fetch", async (request: Request) => (await answer(new URL(request.url), request)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
+  const [{ Accounts }, { ProofAsked }, { session }] = await Promise.all([import("../you/Accounts"), import("../shell/proof"), import("../shell/session")]), client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), box = document.createElement("main");
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  document.body.append(box);
+  root = createRoot(box);
+  await act(async () => root!.render(<QueryClientProvider client={client}><Accounts /><ProofAsked /></QueryClientProvider>));
+  await sees(() => { expect(box.querySelector(".pane .rows, .pane .nothing, .pane .small")).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+}
+/** Whether what brings the first one is even asked for, as it is as soon as the page would show it. What it draws would come later than anybody waits here. */
+function away() { const it = { asked: false }; vi.doMock("./FirstAccount", () => { it.asked = true; return { default: () => null }; }); return it; }
+const moment = () => act(async () => { await new Promise((go) => setTimeout(go, 250)); });
+afterEach(async () => { vi.doUnmock("./FirstAccount"); await act(async () => root?.unmount()); root = undefined; });
+vi.mock("./inTest", async (whole) => ({ ...(await whole<typeof import("./inTest")>()), main: () => document.querySelector("main")! }));
+const pane = () => main().querySelector(".pane")!;
+
+test("whoever looks after something and has no account brings the first one on their own page too, and the keyboard is on what was done", async () => {
+  await you();
+  await sees(() => expect(button("I'm about to write to her")).toBeDefined());
+  expect(pane().textContent).toContain("Nora knows you in no chat yet.");
+  await waits();
+  await brings(CODE);
+  await sees(() => expect(button("It's mine")).toBeDefined());
+  await press(button("It's mine"));
+  await sees(() => expect([pane().querySelector(".rows b")?.textContent, note().textContent, document.activeElement]).toEqual(["Signal", expect.stringContaining("!!!unlink"), note()]));
+  expect([box(), pane().textContent!.includes("in no chat yet")]).toEqual([null, false]);
+});
+
+test("whoever has an account, or of whom that isn't told whole, is offered no first one", async () => {
+  const first = away();
+  her.claimed = account("signal", "Ines", "4127");
+  await you();
+  await moment();
+  expect([pane().querySelectorAll(".rows > li").length, first.asked]).toEqual([1, false]);
+  await act(async () => root!.unmount());
+  document.body.replaceChildren();
+  her.accounts = { outcome: "ok", when: iso(clock()), payload: { items: [], complete: false, next_cursor: null, order: "id" } };
+  await you();
+  await moment();
+  expect([first.asked, pane().textContent!.includes("in no chat yet")]).toEqual([false, false]);
+});
+
+test("whoever looks after nothing is told who can add one, and is offered nothing that she would refuse", async () => {
+  const first = away();
+  her.manages = false;
+  await you();
+  await moment();
+  await sees(() => expect(pane().textContent).toContain("somebody who does can give you that"));
+  expect([pane().querySelectorAll("button").length, first.asked]).toEqual([0, false]);
+});
+
+test.each([["this Nora makes no codes", () => { her.atHost = ["own_account"]; }, "This Nora gives no codes yet. That is set up on her own machine.", []], ["she has no account herself", () => { her.steps.account = "open"; }, "She has no chat account yet, so nobody can write to her in a chat.", ["/panel/set-up/account"]]] as const)("where %s one's own page says so and asks for nothing", async (_, so, says, leads) => {
+  so();
+  await you();
+  await sees(() => expect(pane().textContent).toContain(says));
+  expect([pane().querySelectorAll("button").length, [...pane().querySelectorAll("a")].map((a) => a.getAttribute("href"))]).toEqual([0, leads]);
+});
