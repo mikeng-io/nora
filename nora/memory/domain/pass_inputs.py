@@ -77,8 +77,7 @@ PassInput = CalledInput | ProactiveInput | WakeInput | ReviewInput
 
 
 def pass_query(data: PassInput) -> str:
-    """The text a pass searches memory for: the message it is about, or nothing. A wake asks
-    with the words of what came in, which its anchors read."""
+    """The text a pass searches memory for: the message it is about, or nothing."""
     if isinstance(data, CalledInput):
         return data.item.text
     if isinstance(data, ProactiveInput) and data.event is not None:

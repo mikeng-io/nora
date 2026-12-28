@@ -26,7 +26,7 @@ from nora.memory.adapters.query_engine_rows import GraphReadError
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, scoped_names
 from nora.memory.adapters.review_anchors import review_anchors
-from nora.memory.adapters.wake_questions import asked_by, wake_questions
+from nora.memory.adapters.wake_questions import wake_questions
 from nora.memory.domain.graph import PointerKind
 from nora.memory.domain.pass_declarations import PassDeclaration
 from nora.memory.domain.pass_inputs import (
@@ -104,7 +104,7 @@ class _Seeds:
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
     unreadable: frozenset[str] = frozenset()
     matters: tuple[OpenMatter, ...] = ()
-    came_in: tuple[GraphRow, ...] = ()  # what a wake claimed and may read, in its own words
+    questions: tuple[str, ...] = ()
     asked_by: frozenset[str] = frozenset()
 
 
@@ -260,9 +260,10 @@ class SqlPassAnchors:
             *seeds.ids, *(key for key in pointer_seeds if key), *gathering,
             *(key for key in companion_seeds if key),
         )))
-        anchors, cut = _asking(ids, data, seeds, people)
         return AnchorRead(
-            anchors, room, room_ref,
+            RetrievalAnchors(graph_ids=ids, query=pass_query(data), questions=seeds.questions,
+                             asked_by=seeds.asked_by),
+            room, room_ref,
             {id_: ref for id_, ref in room_ids.items() if ref in readable},
             dm_rooms,
             concerns,
@@ -277,7 +278,7 @@ class SqlPassAnchors:
             review_evidence=seeds.review_evidence,
             review_next=seeds.review_next,
             required_since=seeds.required_since,
-            partial=seeds.partial or cut, wake_anchors=wake_anchors,
+            partial=seeds.partial, wake_anchors=wake_anchors,
             whole_unit=authority.whole_unit, standing=wake_standing, standing_cut=standing_cut,
             witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads, matters=seeds.matters,
             unreadable=seeds.unreadable, unknown_members=audience.target.unknown_members,
@@ -333,17 +334,6 @@ def _collective(
         for kind, ref in (("nora", "nora"), *(("room", room) for room in rooms), ("unit", unit))
         if ref
     )
-
-
-def _asking(
-    ids: tuple[str, ...], data: PassInput, seeds: _Seeds, people: Mapping[str, str],
-) -> tuple[RetrievalAnchors, str | None]:
-    """What the pass starts from and asks, and why some of its questions are left out."""
-    questions, cut = wake_questions(seeds.came_in, people.values())
-    return RetrievalAnchors(
-        graph_ids=ids, query=pass_query(data), questions=questions,
-        asked_by=seeds.asked_by if questions else frozenset(),
-    ), "questions_bound" if cut else None
 
 
 class _AnchorQueries:
@@ -442,7 +432,8 @@ class _AnchorQueries:
             tuple(stimulus.graph_id for stimulus in stimuli if stimulus.kind == "verdict")
         )
         images = tuple(visible[key].image or {} for key in ids)
-        came_in = tuple(visible[key] for key in claimed_heads)
+        questions, asked_by, silent = await wake_questions(
+            self._read, tuple(visible[key] for key in claimed_heads))
         triggers = tuple(dict.fromkeys(
             (person, int(row.event_time.timestamp() * 1000))
             for key, row in visible.items()
@@ -464,7 +455,7 @@ class _AnchorQueries:
                     for identity in _identities(image, visible[key].source)
                 ),
             ),
-            partial=partial,
+            partial=partial or silent,
             required_since=min(
                 (visible[key].event_time for key in ids if visible[key].event_time is not None),
                 default=None,
@@ -473,8 +464,8 @@ class _AnchorQueries:
             stimulus_heads=stimulus_heads,
             unreadable=unreadable,
             matters=await self._matters(),
-            came_in=came_in,
-            asked_by=await asked_by(self._read, came_in),
+            questions=questions,
+            asked_by=asked_by,
         )
 
     async def _judge_unopened(

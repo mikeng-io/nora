@@ -25,6 +25,7 @@ from nora.memory.adapters.query_engine_matches import (
 )
 from nora.memory.adapters.query_engine_ranges import deed_candidates, settled_candidates
 from nora.memory.adapters.query_engine_rows import GraphReadError
+from nora.memory.adapters.query_engine_search import stored_vector
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.presentations import DEED_LIMIT, SETTLED_LIMIT
 from nora.memory.domain.query_engine import (
@@ -297,6 +298,21 @@ class _EngineRetrieval:
         if self._model is None:
             return Candidates()
         return await self._ranked(await self._read.vector(vector, self._model))
+
+    async def alike(self, graph_id: str) -> Candidates:
+        """What lies near a row the readers may see, by the vector its text has at the clock."""
+        read, scope = self._read, self._read._audience
+        if self._model is None or scope is None:
+            raise RetrievalUnavailableError("question_without_vector")
+        try:
+            async with asyncio.timeout_at(read._deadline):
+                vector = await stored_vector(
+                    read._conn, read.unit, read._time, scope.scope, self._model, graph_id)
+        except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("question_unread") from exc
+        if vector is None:
+            raise RetrievalUnavailableError("question_without_vector")
+        return await self.vector(vector)
 
     async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
         cause = _cause(result)

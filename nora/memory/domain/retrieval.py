@@ -124,9 +124,9 @@ class RetrievalAnchors:
     graph_ids: tuple[str, ...] = ()
     handles: tuple[str, ...] = ()
     query: str = ""
-    #: What a wake asks memory: the words of each thing that came in, one question for each.
+    #: What came in and asks memory, each row for itself, with the vector it already has.
     questions: tuple[str, ...] = ()
-    #: What came in, and the talks it stands in: no answer to its own question.
+    #: What came in, and the talks it stands in: no answer to a question of theirs.
     asked_by: frozenset[str] = frozenset()
     exact_terms: tuple[str, ...] = ()
     kind: SearchKind | None = None
@@ -334,6 +334,8 @@ class ScopedGraph(Protocol):
     async def lexical(self, query: str) -> Candidates: ...
 
     async def vector(self, vector: list[float]) -> Candidates: ...
+
+    async def alike(self, graph_id: str) -> Candidates: ...
 
     async def walk_frontier(
         self, frontier: tuple[str, ...], seen: frozenset[str],
