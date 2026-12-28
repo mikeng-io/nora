@@ -321,7 +321,7 @@ def test_a_worker_lost_before_it_has_a_test_leaves_no_green_run(tmp_path, lost):
 
 def test_a_test_that_goes_on_is_named_while_it_runs(tmp_path):
     root = _project(tmp_path)
-    (root / "test_long.py").write_text("import time\ndef test_long():\n    time.sleep(1.5)\n")
+    (root / "test_long.py").write_text("import time\ndef test_long():\n    time.sleep(5)\n")
     result = _pytest(root, "-n", "2", "-o", "still_running_seconds=0.5")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "s: test_long.py::test_long" in result.stdout.partition("3 passed")[0]
