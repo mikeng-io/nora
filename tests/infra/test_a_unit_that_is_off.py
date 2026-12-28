@@ -399,6 +399,20 @@ async def test_a_unit_off_and_on_between_two_looks_brings_up_nothing_old(engine)
         assert (await _states(engine))[name] == ("ended", "unknown")
 
 
+async def test_a_replay_from_before_the_return_keeps_the_plans_that_are_still_ahead(engine):
+    """The clock of a replay stands before the record: nothing was missed at that time."""
+    named(engine, OFF, ON)
+    then = LEFT - timedelta(days=1)
+    await plan(engine, OFF, "ahead", **at_time(LEFT - timedelta(minutes=1)))
+    await loaded(engine, LEFT, ON)
+    await loaded(engine, BACK, OFF, ON)
+    due = SqlProactiveClaims(engine)
+    assert await due.due_intentions(then) == ()
+    assert (await _states(engine))["ahead"][0] == "open"
+    assert await due.due_intentions(NOW) == ()
+    assert (await _states(engine))["ahead"] == ("ended", "unknown")
+
+
 @pytest.mark.parametrize("poller", ["reminders", "reflection"])
 async def test_whatever_looks_first_after_the_return_finds_nothing_old(engine, poller):
     """A reminder already published before the unit went off, and no look of the clock yet."""

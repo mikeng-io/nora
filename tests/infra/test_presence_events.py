@@ -26,6 +26,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.graph_replay_prepare import bootstrap_ready
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.presence_events import cite_episode_events, write_citations
@@ -59,7 +60,7 @@ _WAKE = WakePolicy(
 
 @pytest.fixture
 async def engine(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         yield engine
     finally:

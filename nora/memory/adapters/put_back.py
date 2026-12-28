@@ -50,7 +50,8 @@ class SqlPutBack:
                           if unit not in since or await self._ready(unit, since[unit], now)])
 
     async def _ready(self, unit: str, since: datetime, now: datetime) -> bool:
-        if self._settled.get(unit) == since:
+        # A replay's clock can stand before the return, when nothing was missed yet.
+        if since > now or self._settled.get(unit) == since:
             return True
         try:
             await self.settle(unit, since, now)

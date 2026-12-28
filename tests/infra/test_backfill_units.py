@@ -24,6 +24,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.memory import WakeClaim, WakeClosed, WakeOutcome
 from nora.policy import Conversation, Policy
 from nora.subject import backfill_state as state
@@ -183,7 +184,7 @@ async def _result(engine: Any, unit: str) -> dict[str, Any]:
 async def _alone(pg_admin: Any, pg_template: str, scn: Scenario, tmp_path: Path,
                  unit: str) -> dict[str, Any]:
     with _pg_database(pg_admin, pg_template) as url:
-        engine = create_sql_engine(url)
+        engine = serve_every_unit(create_sql_engine(url))
         try:
             alone = replace(scn, engine=engine)
             await _seed(alone, unit)
