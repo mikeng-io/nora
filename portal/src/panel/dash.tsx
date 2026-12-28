@@ -1,7 +1,7 @@
 // What the cards of the panel are made of: the frame of one, the figure, the chart with its table, and the shares of a whole.
 import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown } from "lucide-react";
-import { createContext, lazy, Suspense, useContext, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useId, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { Badge } from "@portal/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@portal/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
@@ -14,6 +14,7 @@ import { Below } from "./Below";
 import type { Bars as DrawnBars, Row, Series } from "./charts";
 import type { PageName } from "./names";
 import { addressOf } from "./pages";
+import { useOver } from "./over";
 import { counted, part } from "./parts";
 import { useSteady } from "./steady";
 import { p } from "./words";
@@ -66,20 +67,20 @@ function Changed({ now, before, slower }: Change) {
 }
 
 /** One figure on a phone: its number, and from below what it is made of. */
-export function Tile({ title, of, to, children }: { title: string; /** What it is made of. */ of: ReactNode; /** The page that has all of it, where that is another. */ to?: PageName; children: ReactNode }) {
-  const id = useId(), [open, setOpen] = useState(false);
+export function Tile({ name, title, of, to, children }: { /** What it is called in the address. */ name: string; title: string; /** What it is made of. */ of: ReactNode; /** The page that has all of it, where that is another. */ to?: PageName; children: ReactNode }) {
+  const id = useId(), sheet = useOver({ only: name });
   return (
     <section aria-labelledby={id} className="cp-tile">
-      <h3 id={id}><button type="button" className="cp-over" aria-haspopup="dialog" onClick={() => setOpen(true)}>{title}</button></h3>
+      <h3 id={id}><button type="button" className="cp-over" aria-haspopup="dialog" onClick={() => sheet.to(name)}>{title}</button></h3>
       {children}
-      <Below title={title} open={open} onOpen={setOpen}>{of}<p className="small soft">{p("dash.outside")}</p>{to && <Link to={addressOf(to) as never} className="cp-go">{p("bar.open", { page: p(`page.${to}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}</Below>
+      <Below id={name} title={title} sheet={sheet}>{of}<p className="small soft">{p("dash.outside")}</p>{to && <Link to={addressOf(to) as never} className="cp-go">{p("bar.open", { page: p(`page.${to}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}</Below>
     </section>
   );
 }
 /** One figure of those that stand side by side. Its name leads to the page that has all of it. */
-export function Figure({ title, page, children }: { title: string; page: PageName; children: ReactNode }) {
+export function Figure({ name, title, page, children }: { name: string; title: string; page: PageName; children: ReactNode }) {
   const id = useId();
-  if (useContext(InShort)) return <Tile title={title} of={<InShort value={false}>{children}</InShort>} to={page}>{children}</Tile>;
+  if (useContext(InShort)) return <Tile name={name} title={title} of={<InShort value={false}>{children}</InShort>} to={page}>{children}</Tile>;
   return <section aria-labelledby={id}><h3 id={id}><Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link></h3>{children}</section>;
 }
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };

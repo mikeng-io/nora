@@ -37,11 +37,11 @@ export function Health() {
 
 /** One of them. For how long one was not well is told by its days before, so of such a one they are read for its row already. */
 function Part({ part, now, off = false }: { part: HealthPart; now: number; off?: boolean }) {
-  const [over, to] = useOver(), open = over === part.id, read = useQuery({ ...q.interruptions(part.id), enabled: off || open }), [mood, mark] = MOODS[part.state], means = meaning(part), how = <Is mood={mood} mark={yet(part) ? CircleDashed : mark}>{howLong(part, read.data?.payload, now)}</Is>;
+  const sheet = useOver({ only: part.id }), open = !!sheet.open, read = useQuery({ ...q.interruptions(part.id), enabled: off || open }), [mood, mark] = MOODS[part.state], means = meaning(part), how = <Is mood={mood} mark={yet(part) ? CircleDashed : mark}>{howLong(part, read.data?.payload, now)}</Is>;
   return (
     <li data-part={part.id}>
-      <Line onOpen={() => to(part.id)} media={<PartMark id={part.id} />} name={nameOf(part)} {...(off ? { says: <Wants is={how}>{means}</Wants> } : { says: means, value: how })} />
-      <Below title={nameOf(part)} open={open} onOpen={(is) => to(is ? part.id : null)}>
+      <Line onOpen={() => sheet.to(part.id)} media={<PartMark id={part.id} />} name={nameOf(part)} {...(off ? { says: <Wants is={how}>{means}</Wants> } : { says: means, value: how })} />
+      <Below id={part.id} title={nameOf(part)} sheet={sheet}>
         <p>{how}</p>
         {means && <p>{means}</p>}
         <DaysBefore part={part} read={read} now={now} />

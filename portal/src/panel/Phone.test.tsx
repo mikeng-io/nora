@@ -84,7 +84,7 @@ test("a setting is one row with its name and value, and opens to what it does, w
   expect(main().textContent).not.toContain("Back to the default");
   await row(setting("llm.reasoning_effort"));
   await sees(() => expect(below()).not.toBeNull());
-  expect(at.search).toEqual({ show: "llm.reasoning_effort" });
+  expect(at.search).toEqual({ over: "llm.reasoning_effort" });
   for (const says of ["How much she thinks before she answers.", "From the next start: Medium.", "Nora starts anew with each release", "by Ines", "Back to the default"]) expect(below()!.textContent).toContain(says);
   // All that can be chosen is in sight, and what holds is marked.
   expect([texts(below()!.querySelectorAll("label")), below()!.querySelector("[role=radio][aria-checked=true]")!.closest("label")!.textContent]).toEqual([["None", "Minimal", "Low", "Medium", "High", "Very high", "Maximum"], "Medium"]);

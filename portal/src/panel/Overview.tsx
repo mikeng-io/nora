@@ -206,11 +206,11 @@ function Figures({ length }: Of) {
   const did = useQuery(panel.counts(length)), taken = useDays(length);
   return (
     <div className={useContext(InShort) ? "cp-tiles" : "cp-figures"}>
-      <Figure title={p("dash.answered")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days }: PassCounts) => {
+      <Figure name="answered" title={p("dash.answered")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days }: PassCounts) => {
         const sum = (some: Counts[]) => some.reduce((n, d) => n + d.answered, 0), change = compared(days, length, sum), whole = full(days, length);
         return <Figure.Told value={whole.length ? counted(sum(whole)) : <span className="soft">{p("use.unknown")}</span>} change={change} says={covers(whole.length, change && counted(change.before))} line={{ label: p("dash.answered"), days: whole.map((d) => [d.date, d.answered]), say: counted }} />;
       }}</Shown></Figure>
-      <Figure title={p("dash.took")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days, middle_seconds: now, middle_seconds_before: before }: PassCounts) => (
+      <Figure name="took" title={p("dash.took")} page="activity"><Shown read={did} what={p("read.counts")} high={120}>{({ days, middle_seconds: now, middle_seconds_before: before }: PassCounts) => (
         <Figure.Told value={now === null ? <span className="soft">{p("use.unknown")}</span> : took(now)} change={now && before ? { now, before, slower: true } : null} says={before ? pn("dash.before", Math.min(length, days.length - length), { before: took(before) }) : null} more={now !== null && p("dash.half")}
           line={{ label: p("dash.took"), days: full(days, length).map((d) => [d.date, d.middle_seconds]), say: took }} />
       )}</Shown></Figure>
@@ -222,7 +222,7 @@ function Figures({ length }: Of) {
 function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
   const days = recorded(taken.data?.payload.items ?? []), some = full(days, length), whole = together(some);
   return (
-    <Figure title={p(together(some.length ? some : days).listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
+    <Figure name="cost" title={p(together(some.length ? some : days).listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
       const one = together(days).cost, currency = one.length === 1 ? one[0]!.currency : null, tokens = tokensOf(whole);
       const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, was = compared(days, length, (d) => tokensOf(together(d))), lacks = (of: typeof whole) => of.unpriced + of.untold > 0;
       return (

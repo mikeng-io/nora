@@ -116,8 +116,8 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
   const base: ResourceSettings = kind === "unit" ? { name: label } : { name: label, ...(settings && { purpose: settings.purpose ?? null, proactive: settings.home_room && settings.proactive, voice: settings.voice }), ...(shared && { takes_new_channels: shared.takes_new_channels }), ...(has && { ambient: inherits("ambient") ? null : has.ambient, location_disclosure: inherits("location_disclosure") ? null : has.location_disclosure, tools: inherits("tools") ? null : has.tools }) };
   // What is meant, with how it stood when that was begun. What stands otherwise by now is somebody else's doing, and is told before it is saved over.
   const [meant, setMeant] = useState<{ set: ResourceSettings; seen: string; was: ResourceSettings } | null>(null), [saved, setSaved] = useState(false), { ask, busy, noted, says, forget } = useRegistry(true), form = useRef<HTMLFormElement>(null);
-  /** On a phone each of them is a row, and is changed by itself over the page. `last` is the one that was open. */
-  const phone = onPhone.use(), [over, to] = useOver(), [last, setLast] = useState<string>();
+  /** On a phone each of them is a row, and is changed by itself over the page. `last` is the one that was saved. */
+  const phone = onPhone.use(), sheet = useOver({ held: busy, drop: () => { if (meant) { forget(); setMeant(null); } } }), [last, setLast] = useState<string>();
   const draft = meant?.set ?? {}, now = { ...base, ...draft }, open = !!meant, meanwhile = !!meant && meant.seen !== place.revision, theirs = meanwhile ? KEYS.filter((key) => key in draft && !same(base[key], meant.was[key])) : [];
   useOnlyHere(open);
   // Somebody else set all of it just so, or an answer that never came was a yes: there is nothing left to save.
@@ -130,12 +130,12 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
       return Object.keys(set).length ? { set, seen: before?.seen ?? place.revision!, was: before?.was ?? base } : null;
     });
   };
-  const leave = () => { forget(); setMeant(null); if (phone) to(null); else settle(form.current); };
+  const leave = () => { if (phone) return sheet.close(); forget(); setMeant(null); settle(form.current); };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!open || busy) return;
     const { proactive, name, purpose, ...rest } = draft, set: ResourceSettings = { ...rest, ...(name !== undefined && { name: name?.trim() || null }), ...(purpose !== undefined && { purpose: purpose?.trim() || null }), ...(proactive !== undefined && { proactive, ...(proactive && !settings?.home_room && { home_room: true }) }) };
-    if ((await ask({ kind: "change_resource", subject: place.id, revision: place.revision!, set }))?.outcome.match(/^(complete|incomplete)$/)) { setMeant(null); setSaved(true); if (phone) to(null); else settle(form.current); }
+    if ((await ask({ kind: "change_resource", subject: place.id, revision: place.revision!, set }))?.outcome.match(/^(complete|incomplete)$/)) { setMeant(null); setSaved(true); setLast(sheet.open); if (phone) sheet.done(); else settle(form.current); }
   };
   const within = inTree(places, unit.id).map((x) => x.place).filter((x) => x.id !== place.id && !x.retired), home = within.find((x) => x.settings?.home_room && x.settings.proactive), heard = within.find((x) => x.parent === place.parent && x.settings?.voice);
   const follows = [
@@ -146,13 +146,12 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
   /** What holds, with what comes from the server. */
   const holds: ResourceSettings = { ...base, ...(has && { ambient: has.ambient, location_disclosure: has.location_disclosure, tools: has.tools }) };
   const keys = { onSubmit: (e: FormEvent) => void save(e), onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape" && open && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); } };
-  const opens = (key: string) => { setLast(key); to(key); };
   /** `flag`: whether it is turned by a switch, which its row on a phone has too. */
   const row = (key: string, of: keyof ResourceSettings, name: string, about: string, control: (says: { "aria-labelledby": string; "aria-describedby": string }) => ReactNode, flag?: (says: object) => ReactNode) => phone ? (
     <li key={key}>
-      <Line name={name} onOpen={() => opens(key)} value={!flag && (of === "name" && !label ? place.name : tells(of, holds))} says={<><span role="status" className="cp-said">{saved && !open && last === key && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>}</span>{(of === "ambient" || of === "location_disclosure" || of === "tools") && inherits(of) && p("rooms.set.asServer")}</>}>{flag?.({ "aria-label": name })}</Line>
+      <Line name={name} onOpen={() => sheet.to(key)} value={!flag && (of === "name" && !label ? place.name : tells(of, holds))} says={<><span role="status" className="cp-said">{saved && !open && last === key && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>}</span>{(of === "ambient" || of === "location_disclosure" || of === "tools") && inherits(of) && p("rooms.set.asServer")}</>}>{flag?.({ "aria-label": name })}</Line>
       {saved && !open && last === key && says}
-      <Below title={<span id={`${uid}-${key}`}>{name}</span>} open={over === key} held={busy} onOpen={(is) => { if (is) opens(key); else leave(); }}>
+      <Below id={key} title={<span id={`${uid}-${key}`}>{name}</span>} sheet={sheet}>
         <form className="cp-change-it" {...keys}>
           <p className="soft" id={`${uid}-${key}-does`}>{about}</p>
           {control({ "aria-labelledby": `${uid}-${key}`, "aria-describedby": `${uid}-${key}-does` })}
@@ -160,7 +159,7 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
             {meanwhile && <p role="status"><b>{p(theirs.length ? "rooms.meanwhile" : "rooms.meanwhileElse")}</b> {theirs.map((key) => p("rooms.meanwhileNow", { what: p(key === "name" && kind === "unit" ? "rooms.set.unitName" : CALLED[key]!), now: tells(key, base) })).join(" ")}</p>}
             {follows.length > 0 && <p role="status">{follows.join(t("join.sentences"))}</p>}
             {says}
-            {!noted && <div><Button type="submit" size="sm" disabled={busy}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button><Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button></div>}
+            {!noted && <div><Button type="submit" size="sm" disabled={busy}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button><Button type="button" variant="ghost" size="sm" disabled={busy} onClick={leave}>{p("do.leave")}</Button></div>}
           </div> : null}
         </form>
       </Below>
@@ -172,7 +171,8 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
     if (phone) return <RadioGroup {...s} className="cp-any" readOnly={busy} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}>{items.map((i) => <label key={i.value} className="cp-way-of"><RadioGroupItem value={i.value} /><span>{i.label}</span></label>)}</RadioGroup>;
     return <Select items={items} readOnly={busy} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}><SelectTrigger {...s}><SelectValue /></SelectTrigger><SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent></Select>;
   };
-  const turned = (key: "proactive" | "voice" | "takes_new_channels", may: boolean, row: string) => phone && may ? (s: object) => <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => { put(key, on); opens(row); }} /> : undefined;
+  /** The switch in a row says what holds, never what is meant. */
+  const turned = (key: "proactive" | "voice" | "takes_new_channels", may: boolean, row: string) => phone && may ? (s: object) => <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!holds[key]} onCheckedChange={(on) => { put(key, on); sheet.to(row); }} /> : undefined;
   const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may && phone ? <label className="cp-way-of cp-turn"><span>{t(now[key] ? "manage.yes" : "manage.no")}</span><Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /></label> : may ? <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
   const writes = (key: "name" | "purpose", max: number, hint?: string) => (s: object) => <Input className="cp-text" {...s} readOnly={busy} autoComplete="off" maxLength={max} placeholder={hint} value={now[key] ?? ""} onChange={(e) => put(key, e.target.value === "" ? null : e.target.value)} />;
   const tells = (key: keyof ResourceSettings, is: ResourceSettings) => {

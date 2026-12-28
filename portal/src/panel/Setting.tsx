@@ -19,6 +19,7 @@ import type { KeyOf } from "./Behaviour";
 import { useChange } from "./change";
 import type { KeyAt } from "./Connections";
 import { Line } from "./Line";
+import { useOver } from "./over";
 import { counted } from "./parts";
 import { p } from "./words";
 
@@ -59,7 +60,7 @@ const bounds = ({ least, most }: Pick<Setting, "least" | "most">) => (least !== 
 type Meant = { to: Value; typed: string; seen: Value | null; back?: boolean };
 
 /** One setting as its declaration draws it: what it does, its value with where that comes from, and the control that its kind asks for. Nothing counts before it was said what follows, and saved. */
-export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, over }: { setting: Setting; all: Setting[]; /** Whether something else is looked for. */ out?: boolean; /** Whether its own address was opened. */ sought: boolean; /** Where a key is given that Nora says she lacks. */ keyAt: (id: string | null) => KeyAt; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined; /** On a phone it is a row, and what is changed is over the page: whether that is open, and what opens and closes it. */ over?: { open: boolean; to: (open: boolean) => void } | undefined }) {
+export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, phone = false }: { setting: Setting; all: Setting[]; /** Whether something else is looked for. */ out?: boolean; /** Whether its own address was opened. */ sought: boolean; /** Where a key is given that Nora says she lacks. */ keyAt: (id: string | null) => KeyAt; /** Of one whose value is a provider: whether she has a key for it. */ keyOf?: (name: string) => KeyOf | undefined; /** Whether it is a row that opens over the page, where it is changed. */ phone?: boolean }) {
   const words = declared(setting), { readers, id, value, standard, runs, ignored, changed_at: at, changed_by: by, at_host: atHost, applies, more } = setting, now = set(setting), uid = useId(), row = useRef<HTMLLIElement>(null);
   const [meant, setMeant] = useState<Meant | null>(null), [saved, setSaved] = useState(false);
   const called = (names: string[] = []) => listed(names.map((name) => { const one = all.find((s) => s.id === name); return one ? declared(one).name : name; }));
@@ -79,9 +80,9 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ov
   useOnlyHere(!!meant);
   // What the question was answered with is gone by then, so the keyboard goes back to what it was about.
   const asked = useRef(false);
-  useEffect(() => { if (asked.current && !meant && !over) settle(row.current?.querySelector<HTMLElement>("[role=switch], [role=combobox], input")); asked.current = !!meant; }, [meant]);
+  useEffect(() => { if (asked.current && !meant && !phone) settle(row.current?.querySelector<HTMLElement>("[role=switch], [role=combobox], input")); asked.current = !!meant; }, [meant]);
   // On a low screen what is asked begins below the edge of what is open, so it is brought into sight with what answers it.
-  const question = useRef<HTMLDivElement>(null), opened = !!over?.open, asking = !!meant;
+  const question = useRef<HTMLDivElement>(null), sheet = useOver({ only: id, first: phone && sought ? id : undefined, held: busy, drop: () => { if (meant) { forget(); setMeant(null); } } }), opened = !!sheet.open, asking = !!meant;
   useEffect(() => { if (opened && asking) question.current?.lastElementChild?.scrollIntoView?.({ block: "nearest" }); }, [opened, asking]);
   useEffect(() => { if (sought) row.current?.scrollIntoView?.({ block: "center" }); }, [sought]);
   const means = (to: Value, typed = String(to)) => {
@@ -89,7 +90,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ov
     setSaved(false);
     setMeant(to === value && typed === String(to) && !ignored ? null : { to, typed, seen: meant && !meant.back ? meant.seen : now });
   };
-  const leave = () => { forget(); setMeant(null); over?.to(false); };
+  const leave = () => { if (phone) return sheet.close(); forget(); setMeant(null); };
   const fault = meant && !meant.back ? wrong(setting, meant.to, meant.typed) : null, meanwhile = !!meant && meant.seen !== now;
   // Somebody else did just that, or an answer that never came was a yes: there is nothing left to save.
   if (meanwhile && !busy && now === (meant.back ? null : meant.to)) setMeant(null);
@@ -97,7 +98,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ov
   const save = async () => {
     if (!meant || fault || busy) return;
     const came = await ask(meant.back ? { kind: "unset_setting", subject: id, seen: now as Value } : { kind: "set_setting", subject: id, value: typeof meant.to === "string" ? meant.to.trim() : meant.to, seen: now });
-    if (came?.outcome === "complete") { setMeant(null); setSaved(true); over?.to(false); }
+    if (came?.outcome === "complete") { setMeant(null); setSaved(true); if (phone) sheet.done(); }
   };
   const note = typeof setting.least === "number" || typeof setting.most === "number" ? bounds(setting) : null, less = meant ? isMore(setting, meant.to) : null, /* What isn't taken holds nowhere, so taking it away changes nothing of how she is. */ drops = !!meant?.back && ignored !== null, key = meant && meant.to !== value && meant.to ? keyOf?.(String(meant.to)) : undefined;
   const holds = value === null ? p("set.none") : valued(value, words), drawn = { setting, words, value: meant?.to ?? value, ...(keyOf && { keyOf }), typed: meant?.typed ?? (value === null ? "" : String(value)), labelled: uid, described: `${uid}-does${fault ? ` ${uid}-fault` : ""}`, invalid: !!fault, held: busy, onMean: means };
@@ -119,17 +120,17 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ov
       {/* What is on its way can't be taken back here. */}
       {!noted && <div>
         <Button type="submit" size="sm" disabled={busy || !!fault}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button>
-        <Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button>
+        <Button type="button" variant="ghost" size="sm" disabled={phone && busy} onClick={leave}>{p("do.leave")}</Button>
       </div>}
     </div>
   );
-  if (over) return (
+  if (phone) return (
     <li ref={row} hidden={out} data-setting={id}>
-      <Line name={words.name} value={(atHost || setting.kind !== "flag") && holds} onOpen={() => over.to(true)} says={<><span role="status">{isSaved}</span>{!isSaved && (untaken || (waits && p("set.runsNow", { now: valued(runs!, words) })))}</>}>
-        {/* What was chosen here is asked about where it can be read, and counts no sooner. */}
-        {!atHost && setting.kind === "flag" && <Switch nativeButton render={<button type="button" />} aria-label={words.name} readOnly={busy} checked={drawn.value === true} onCheckedChange={(to) => { means(to); over.to(true); }} />}
+      <Line name={words.name} value={(atHost || setting.kind !== "flag") && holds} onOpen={() => sheet.to(id)} says={<><span role="status">{isSaved}</span>{!isSaved && (untaken || (waits && p("set.runsNow", { now: valued(runs!, words) })))}</>}>
+        {/* What was chosen here is asked about where it can be read, and counts no sooner. The row says what holds, never what is meant. */}
+        {!atHost && setting.kind === "flag" && <Switch nativeButton render={<button type="button" />} aria-label={words.name} readOnly={busy} checked={value === true} onCheckedChange={(to) => { means(to); sheet.to(id); }} />}
       </Line>
-      <Below title={<span id={uid}>{words.name}</span>} open={over.open} held={busy} onOpen={(to) => { if (to) over.to(true); else leave(); }}>
+      <Below id={id} title={<span id={uid}>{words.name}</span>} sheet={sheet}>
         <form className="cp-change-it" {...form}>
           <p className="soft" id={`${uid}-does`}>{words.about}</p>
           {atHost ? <p><strong>{holds}</strong></p> : <Control {...drawn} listed />}

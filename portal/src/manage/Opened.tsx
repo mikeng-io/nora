@@ -48,11 +48,13 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
   /** On a phone each place is a row, and what can be chosen there opens from below. */
-  const phone = onPhone.use(), [over, to] = useOver(), [done, setDone] = useState<string | null>(null);
+  const phone = onPhone.use(), [done, setDone] = useState<string | null>(null), refused = useRef(false);
   const box = useRef<HTMLDivElement>(null), answer = useRef<HTMLDivElement>(null), whole = useRef<HTMLElement>(null);
   // The page of the instance leads to what stands on it, which is below all the rooms.
   useEffect(() => { if (location.hash === OF_WHOLE) whole.current?.scrollIntoView?.({ block: "center" }); }, []);
   const [last, setLast] = useState<string | null>(null);
+  /** Why it was not done is said until it is left, and that Nora finishes it herself for as long as she does. */
+  const sheet = useOver({ held: busy, drop: () => { setAsked(null); if (refused.current) setLast(null); } });
   const me = useMe()?.person.id === who, anyone = who === "anyone", suspended = !!member?.suspended;
   const name = anyone ? t("manage.anyone") : member ? personOf(member) : "";
   const shut: MessageKey = me ? "manage.shutOwn" : "manage.shutHere";
@@ -70,7 +72,8 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     setLast(at);
     const end = await manage(plan);
     // What was asked from below stands there until it is answered.
-    if (phone) { setAsked(null); if (end === "done") { setDone(at); to(null); } }
+    refused.current = end === null;
+    if (phone) { setAsked(null); if (end === "done") { setDone(at); sheet.done(); } }
     if (end === "last") return ask(at, { ...plan, confirmed: true }, t("manage.sure.own.last", { unit: nameOf(plan.place) }), t("manage.keeps.takeLast"), true, from);
     if (end && typeof end === "object") return ask(at, end, t("manage.sure.theirs", { name }), t("manage.keeps.give"), false, from);
     if (end === "finishing") flushSync(() => setHeld((was) => new Set(was).add(plan.place.id)));
@@ -80,7 +83,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     else if (document.activeElement === document.body) (from instanceof HTMLElement && from.isConnected ? from : answer.current)?.focus();
   };
   /** Goes back to where it was asked from, for the question goes away with what was pressed in it. */
-  const back = () => { if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); if (phone) to(null); };
+  const back = () => { if (phone) return sheet.close(); if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); };
   /** Ends what a member list holds only after that was said, for it takes a deny. */
   const blocked = (at: string, act: Plan, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
@@ -105,9 +108,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     ask(place.id, act, me ? t("manage.sure.you") : null, change);
   };
   /** What a row on a phone has whatever it is of. */
-  const row = (at: string) => ({ id: at, open: over === at, held: busy, saved: done === at && (still ? <span className="small">{still}</span> : true), onOpen: () => to(at), onLeave: () => { setAsked(null); to(null); }, asks: sure(at) });
-  /** What was chosen and is asked about, and else what holds. */
-  const shown = (holds: boolean, at: string) => (asked?.at === at && typeof asked.to === "boolean" ? asked.to : holds);
+  const row = (at: string) => ({ id: at, sheet, saved: done === at && (still ? <span className="small">{still}</span> : true), asks: sure(at) });
   const inOne = (rows: ReactNode) => (phone ? <ul className="cp-lines">{rows}</ul> : rows);
   const kept = (action: Action, place: Place, title: string, note: string) => {
     const own = stands(who, place.id).filter((s) => s.action === action), wide = above(places, place).map((by) => ({ by, own: stands(who, by.id).filter((s) => s.action === action) })).filter((w) => w.own.length);
@@ -129,7 +130,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     };
     const wider = wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })}</span>);
     if (phone) return (
-      <Placed key={at} {...row(at)} name={title} holds={<span className={shown(on, at) ? "st" : "st soft"}>{t(shown(on, at) ? "manage.yes" : "manage.no")}</span>} {...(!fixed && { turn: shown(on, at), onTurn: (to: boolean) => { if (to === on) setAsked(null); else turn(to); }, off: !!keeps && !on && member?.ready === false })}
+      <Placed key={at} {...row(at)} name={title} holds={<span className={on ? "st" : "st soft"}>{t(on ? "manage.yes" : "manage.no")}</span>} {...(!fixed && { turn: { is: on, meant: asked?.at === at && typeof asked.to === "boolean" ? asked.to : on }, onTurn: (to: boolean) => { if (to === on) setAsked(null); else turn(to); }, off: !!keeps && !on && member?.ready === false })}
         says={parts(wide.map((w) => t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })))}
         about={<div className="cp-known">{note && <p className="soft">{note}</p>}{others && able && <span className="small">{t("manage.keeps.byOthers")}</span>}<Since own={own} places={places} />{wider}</div>} />
     );
