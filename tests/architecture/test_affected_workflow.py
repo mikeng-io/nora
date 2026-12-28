@@ -114,7 +114,8 @@ def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
     shard = JOBS["affected-shard"]
     assert shard["strategy"]["fail-fast"] is False
     complete = yaml.safe_load((WORKFLOWS / "complete.yml").read_text())["jobs"]["complete-shard"]
-    assert _service_steps(shard) == _service_steps(complete)
+    assert json.dumps(_service_steps(shard)).replace("affected-plan", "complete-plan") == (
+        json.dumps(_service_steps(complete)))
     assert len(_service_steps(shard)) == len(SERVICE_STEPS)
     assert shard["steps"][0] == complete["steps"][0], "both check out the same history"
     assert shard["env"] == complete["env"]
@@ -123,9 +124,8 @@ def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
     assert run["run"].rstrip().endswith('uv run python -m scripts.ci_plan affected shard "$SHARD"')
 
 
-@pytest.mark.parametrize("broken", [None, "apt", "redis", "chromium", "ory", "ffprobe"])
-def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
-    """The parts run side by side, and one that fails still fails the step, with its output."""
+def _services(tmp_path: Path, broken: str | None, **env: str) -> subprocess.CompletedProcess[str]:
+    """Run the script with a stand-in for each of its tools, of which `broken` fails."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "bin").mkdir()
     for name, path in (("apt", "scripts/ci-apt-baseline.sh"), ("redis", "scripts/install-redis.sh"),
@@ -138,14 +138,38 @@ def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
             (tmp_path / path).write_text(
                 '#!/bin/sh\necho ory spoke\n[ "$1" != compose ]\n')
         (tmp_path / path).chmod(0o755)
-    run = subprocess.run(  # noqa: S603 - this checkout's own script
+    return subprocess.run(  # noqa: S603 - this checkout's own script
         ["bash", ROOT / "scripts/ci-backend-services.sh"],
         cwd=tmp_path, capture_output=True, text=True, timeout=30,
-        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"},
+        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", **env},
     )
+
+
+@pytest.mark.parametrize("broken", [None, "apt", "redis", "chromium", "ory", "ffprobe"])
+def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
+    """The parts run side by side, and one that fails still fails the step, with its output."""
+    run = _services(tmp_path, broken)
     assert run.returncode == (1 if broken else 0)
     assert run.stdout.count("FAILED") == (1 if broken else 0)
     assert f"{broken or 'ory'} spoke" in run.stdout
+
+
+@pytest.mark.parametrize(("shard", "asked"), [("0", False), ("1", True)])
+def test_only_the_machine_whose_tests_draw_a_chart_asks_the_package_server(tmp_path, shard, asked):
+    plan = json.dumps([[KEPT], [KEPT, "tests/unit/test_nora_render.py"]])
+    assert (ROOT / "tests/unit/test_nora_render.py").is_file()
+    run = _services(tmp_path, None, SHARDS=plan, SHARD=shard)
+    assert run.returncode == 0, run.stdout
+    assert ("apt spoke" in run.stdout) is asked
+
+
+def test_every_machine_of_tests_tells_the_services_which_files_it_has():
+    for name, job in (("affected", "affected-shard"), ("complete", "complete-shard"),
+                      ("night", "backend")):
+        steps = yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text())["jobs"][job]["steps"]
+        services, tests = (step for step in steps if "SHARDS" in step.get("env", {}))
+        assert services["run"] == "bash scripts/ci-backend-services.sh"
+        assert services["env"].items() <= tests["env"].items(), name
 
 
 @pytest.mark.parametrize(("exit_code", "fails"), [("0", False), ("1", True)])

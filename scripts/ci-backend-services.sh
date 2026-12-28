@@ -3,9 +3,16 @@
 set -euo pipefail
 
 redis() {
-  bash scripts/ci-apt-baseline.sh
   bash scripts/install-redis.sh
-  # Draws a chart as a picture. One apt at a time, and the line above has read its lists.
+}
+
+drawing() {
+  # Ubuntu's server is slow now and then, so only the machine whose tests draw a chart asks it.
+  if [ -n "${SHARDS:-}" ] && ! jq -e --argjson shard "$SHARD" \
+    '.[$shard] | index("tests/unit/test_nora_render.py")' <<< "$SHARDS" > /dev/null; then
+    return 0
+  fi
+  bash scripts/ci-apt-baseline.sh
   sudo apt-get install -y --no-install-recommends librsvg2-bin
 }
 
@@ -39,7 +46,7 @@ images() {
   done
 }
 
-names=(redis browser ory media images)
+names=(redis drawing browser ory media images)
 pids=()
 for name in "${names[@]}"; do
   # Each line is printed as it comes, so a part that hangs still shows how far it got.
