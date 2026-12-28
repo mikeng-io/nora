@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.70](https://github.com/mikeng-io/nora/compare/v8.0.69...v8.0.70) (2026-12-28)
+
+
+### Features
+
+* **calls:** name a face Nora does not know, for the call only ([338eace](https://github.com/mikeng-io/nora/commit/338eace1338497fe0f03d9419b87ea0fa29cc8fa))
+
+
+### Bug Fixes
+
+* **calls:** compare a name with the caller's own unit alone ([d6c8609](https://github.com/mikeng-io/nora/commit/d6c8609c92713c439d1ab8d9b4e118778a221a72))
+* **calls:** keep another name off a face that may be the caller's own ([d2d0ea0](https://github.com/mikeng-io/nora/commit/d2d0ea0e471d95eeeb4f14f290f36dbdc400f01f))
+
 ## [8.0.69](https://github.com/mikeng-io/nora/compare/v8.0.68...v8.0.69) (2026-12-28)
 
 
