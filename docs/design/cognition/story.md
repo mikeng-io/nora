@@ -63,7 +63,7 @@ say of themselves first, and only then from how they write and what they have be
 
 - **It is held as a [situation](claims.md#situations) that was noticed**, with what showed it, and is over soon. That Ben is tired this week says nothing
   of what Ben is like; only what comes back again and again does.
-- **It guides how she does something and is not told to others.** She asks more lightly. She does not say in the group that Ben is in a bad
+- **It guides how she does something and is not told to others**, neither in a room nor on a page; only the one it is about can see it. She asks more lightly. She does not say in the group that Ben is in a bad
   mood.
 - **No sign is no mood**: whoever writes little may be busy.
 

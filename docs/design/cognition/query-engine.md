@@ -73,7 +73,7 @@ chooses or widens its authority.
   ([roster synchronisation](../identity/registration.md#roster-synchronisation),
   [answers](../api/conventions.md#answers)).
 - A fact, trait or guess about a person other than the viewer never passes for a
-  member, even when it is also about them; one about no person, any situation, a
+  member, even when it is also about them; one about no person, any situation but somebody else's [mood](story.md#right-now-and-mood), a
   [sighting](../media/recognition.md#in-the-graph) and a learned skill are judged by their
   evidence alone. A lesson is the operator's
   ([contracts](../api/contracts.md#reading)).

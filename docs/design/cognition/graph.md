@@ -267,7 +267,7 @@ presentation.
 | commitment | achieve intention owed to a person |
 | decision of Nora's own | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
-| event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |
+| event, a gathering | a [happening](links.md#what-can-be-a-point) once it takes place; before it, a claim about the plan, and the event of Nora's intention for her own part |
 | topic | entity, with the claims about it |
 | live thread | its state is a claim with a valid-to time; its question is an achieve intention |
 | Character, culture | profile presentation |

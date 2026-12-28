@@ -215,6 +215,7 @@ wrote about them:
 | **where it started** | the points of the present, and of her mind | the next dinner; Ben; "nobody left out" |
 | **what is hers** | promises, wants, what she meant to come back to, what she expects and guesses, each with what it touches here | promised Ana an evening with everybody |
 | **what is open** | requests, commitments of others, open matters, with who, by when and what is at stake | Ben books by Thursday; which place? |
+| **what is known** | the facts and [traits](claims.md#parts-of-a-profile) of whom and what it is about, as far as they bear on it; [what is between them](relations.md); the [lessons](learning.md) for something like this | Carl eats no meat; Ben and Carl are old friends; Ben says yes when asked early |
 | **what is alike** | the happenings side by side, by their parts | two dinners |
 | **what stands out** | the same, what differs, where ways meet, a bridge, a missing link | the photo after both; Ana and Carl never together, a pizza with each |
 | **the ways** | from start to end, by the kinds of their links | next dinner, part of the Friday dinners, last dinner, what came of it |
@@ -228,11 +229,11 @@ wrote about them:
 | reader | is shown | goes on |
 |---|---|---|
 | **reflection** | all of it, for one gathering | as far as something new connects |
-| **a reply** | hers, what is open, what stands out | once or twice, while the answer can wait |
+| **a reply** | hers, what is open, what is known, what stands out | once or twice, while the answer can wait |
 | **a call** | what is hers and open, in a few lines | hardly ever |
 | **a page for people** | the points and ways, as a picture or a list | by a tap |
 
-- **It is told in the order of a thought**: where am I, what do I owe, what is open, when was it like this, what is strange about it. A
+- **It is told in the order of a thought**: where am I, what do I owe, what is open, whom and what do I know here, when was it like this, what is strange about it. A
   row of a table for what is alike, a short line for each way, and never a list of links.
 
 ## Where the ways come from
