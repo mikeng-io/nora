@@ -38,6 +38,7 @@ from nora.domain.source_health import STATUS_SCOPE, PartNow
 from nora.infra.sql.connections import ConnectionDesk, ConnectionFacts, Given, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
+from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
@@ -295,25 +296,60 @@ async def test_the_door_as_it_is_built_opens_to_manage_credentials_and_to_nothin
     await world.add(_allow("members", Action.MANAGE_SETTINGS, INSTANCE))
     given = {"bindings": world.bindings, "sessions": world.sessions, "topology": world.topology,
              "authority": world.authority, "connections": door.connections}
+    relinks = SqlRelinks(door.engine)
     client = await aiohttp_client(build_public_door(
         routes=public_routes(**given),
         operations=public_operations(
             **given, statements=FakeStatementRecord(), fresh_proof_seconds=300,
-            documents=SimpleNamespace()),
+            documents=SimpleNamespace(), relinks=relinks),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
 
-    async def _told(person: str) -> tuple[str, str]:
+    async def _told(person: str) -> tuple[str, ...]:
         read = await (await client.get(PATH, headers=_h(person))).json()
-        asked = await (await client.post("/v1/management/operations", headers=_h(person), json={
-            "id": str(uuid4()), "kind": "pause_connection", "subject": "tavily",
-            "revision": "none"})).json()
-        return read["outcome"], asked["outcome"]
+        asked = [await (await client.post("/v1/management/operations", headers=_h(person), json={
+            "id": str(uuid4()), **what})).json() for what in (
+                {"kind": "pause_connection", "subject": "tavily", "revision": "none"},
+                {"kind": "relink", "subject": "whatsapp", "key": "B" + "A" * 86})]
+        return read["outcome"], *(said["outcome"] for said in asked)
 
     for person in (*ADMINS, "members", "viewer", "bob"):
-        assert await _told(person) == ("nothing_found", "denied"), person
+        assert await _told(person) == ("nothing_found", "denied", "denied"), person
     await world.add(_allow("viewer", Action.MANAGE_CREDENTIALS, INSTANCE))
-    read, asked = await _told("viewer")
-    assert read == "ok" and asked != "denied"
+    read, *asked = await _told("viewer")
+    assert read == "ok" and "denied" not in asked
+
+
+async def test_only_a_whatsapp_that_is_signed_out_is_offered_to_be_linked_again(
+    door: Door, example_config: Any,
+) -> None:
+    cfg = override_config(example_config, {"platforms.whatsapp.enabled": True})
+    services = known_services(cfg)
+    registry = SimpleNamespace(states={"signal": "live", "whatsapp": "live"}, identities={})
+    await Connecting(
+        ConnectionDesk(door.engine), services,
+        lambda _used: kept_at_host(services, {}, registry)).once()
+    connections = replace(
+        door.connections, services=lambda _: services,
+        health=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(door.engine)))
+
+    async def told() -> dict[str, tuple[str, list[str]]]:
+        items = await connections.items(NOW, person=None, everything=False)
+        return {item.id: (item.state, item.offers) for item in items
+                if item.id in ("signal", "whatsapp")}
+
+    for chat in ("signal", "whatsapp"):
+        await door.write(chat, "up", *range(40, 19, -1))
+    await door.write("signal", "signed_out", *range(19, -1, -1))
+    await door.write("whatsapp", "down", *range(19, 9, -1))
+    await door.write("whatsapp", "signed_out", *range(9, -1, -1))
+    # Signal is linked on the host alone.
+    assert await told() == {"signal": ("needs_you", []), "whatsapp": ("needs_you", ["relink"])}
+
+    async with door.engine.begin() as conn:
+        await conn.execute(sa.delete(SOURCE_HEALTH).where(
+            SOURCE_HEALTH.c.source == "whatsapp", SOURCE_HEALTH.c.outcome == "signed_out"))
+    await door.write("whatsapp", "up", *range(9, -1, -1))
+    assert (await told())["whatsapp"] == ("connected", [])
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_not_set_up(

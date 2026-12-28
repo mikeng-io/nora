@@ -13,7 +13,7 @@ ServiceUse = Literal["chat", "models", "search", "maps", "positions"]
 Way = Literal["paste", "scan", "sign_in", "host"]
 Standing = Literal["not_set_up", "waiting", "connecting", "connected", "not_working", "needs_you",
                    "paused", "unwatched", "unknown"]
-Offer = Literal["connect", "replace", "pause", "resume", "disconnect"]
+Offer = Literal["connect", "replace", "pause", "resume", "disconnect", "relink"]
 
 GIVE, ACCEPT, LEAVE = "give_credential", "accept_account", "leave_connecting"
 PAUSE, RESUME, END = "pause_connection", "resume_connection", "disconnect"
@@ -51,7 +51,8 @@ async def key_now(key: OutsideKey) -> str:
 @dataclass(frozen=True)
 class KnownService:
     """One outside service. `asks` are the names its credentials are kept under; `part` is the
-    health part that tells of it. `connects`: this Nora can use what is given for it here."""
+    health part that tells of it. `connects`: this Nora can use what is given for it here.
+    `relinks`: she can link the phone she had there before again."""
 
     id: str
     use: ServiceUse
@@ -64,6 +65,7 @@ class KnownService:
     #: Whether the settings have her use it now.
     enabled: bool = False
     connects: bool = False
+    relinks: bool = False
 
     @property
     def names_account(self) -> bool:

@@ -13,10 +13,11 @@ if TYPE_CHECKING:
     from nora.config import Config
 
 KEY, BOT_TOKEN = "key", "token"
-TAVILY, EXA, GOOGLE_MAPS, TELEGRAM = "tavily", "exa", "google_maps", "telegram"
+TAVILY, EXA, GOOGLE_MAPS = "tavily", "exa", "google_maps"
+TELEGRAM, WHATSAPP = "telegram", "whatsapp"
 _CHATS: tuple[tuple[str, str, Way, tuple[str, ...]], ...] = (
     (TELEGRAM, "Telegram", "paste", (BOT_TOKEN,)), ("discord", "Discord", "paste", (BOT_TOKEN,)),
-    ("whatsapp", "WhatsApp", "scan", ()), ("signal", "Signal", "scan", ()),
+    (WHATSAPP, "WhatsApp", "scan", ()), ("signal", "Signal", "scan", ()),
     ("instagram", "Instagram", "host", ()))
 
 
@@ -29,7 +30,8 @@ def known_services(cfg: Config) -> tuple[KnownService, ...]:
     chats = tuple(
         KnownService(name, "chat", called, way, asks, part=f"platform.{name}",
                      enabled=(on := getattr(cfg.platforms, name).enabled),
-                     connects=name == TELEGRAM and taken and on)
+                     connects=name == TELEGRAM and taken and on,
+                     relinks=name == WHATSAPP and on)
         for name, called, way, asks in _CHATS)
     search, maps = cfg.search, _maps_keys(cfg)
     searches = {search.provider, *search.fetch_order} if search.enabled else set()

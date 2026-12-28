@@ -1,7 +1,8 @@
 """A turn that left nothing but its progress mark runs again: after a stop, after a failure of its
-own while attempts remain, and when its reply waits for access, as its message does at ingest, put
-back without spending an attempt. Access is asked about before another model call is paid for. The
-turn's row says so until just before the first thing that may last; then it never runs again."""
+own or the loss of its room while attempts remain, and when its reply waits for access, as its
+message does at ingest, put back without spending an attempt. Access is asked about before another
+model call is paid for. The turn's row says so until just before the first thing that may last, and
+again where that was a send that never left; otherwise it never runs again."""
 
 from __future__ import annotations
 
@@ -55,6 +56,15 @@ async def note(runner: Any, work: Any, owed: bool) -> bool:
     owned: bool = await runner._store.set_owed_again(
         work.id, generation=work.generation, owed=owed)
     return owned
+
+
+async def room_lost(runner: Any, work: Any) -> None:
+    """Put back a turn that lost its room, to wait as after a failure. Past the last try its row
+    says that it may not run again, so that its next claim ends it and closes its mark."""
+    _, pause = after_failure(work)
+    if pause is None:
+        await note(runner, work, False)
+    await runner._repark(work, seconds=pause or 0, reason="lease_lost")
 
 
 async def put_back(runner: Any, work: Any) -> None:
