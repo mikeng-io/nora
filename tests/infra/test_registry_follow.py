@@ -34,6 +34,7 @@ from nora.people.app.registry_change import change_registry
 from nora.people.app.registry_from_file import rows_from_policy
 from nora.platform.discord.channels import StaticChannelDirectory
 from tests.infra.test_audit_log import OUR, Logged, a_pass
+from tests.process_logins import own_logins
 from tests.unit.registry_shape import (
     CLUB,
     LAB,
@@ -341,6 +342,23 @@ async def test_rows_that_somebody_changed_are_not_written_over(nora, caplog):
     before = await nora.record.read()
     await nora.say(without("-1001000000002"))
     assert await nora.record.read() == before and "update_resource" in caplog.text
+
+
+async def test_the_main_process_may_write_them_by_its_own_login(clean_pg_url, tmp_path, caplog):
+    with own_logins(clean_pg_url) as logins:
+        engine = create_sql_engine(logins["main"])
+        try:
+            nora = Installed(engine, tmp_path)
+            await nora.reload.follow()
+            await nora.say(without("-1001000000002"))
+            assert (await nora.rooms())[BOARD.removeprefix("telegram/")].state == "removed"
+            # Its id is another room's now, so it is let go, for which a row is deleted.
+            await nora.say(without("-1001000000002").replace(
+                '"-4000001"', '"-4000001", "-1001000000002"'))
+            assert (await nora.rooms())[None].state == "removed"
+            assert not caplog.records
+        finally:
+            await engine.dispose()
 
 
 async def test_the_import_takes_the_rows_over_with_their_ids(nora, clean_pg_url, capsys):
