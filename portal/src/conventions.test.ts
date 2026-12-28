@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { DESKTOP, LOG, MISSING, PAGES, PASS, PHONE, UNREAD } from "./conventions.pages";
+import { DESKTOP, FOLDS, LOG, MISSING, PAGES, PASS, PHONE, UNREAD } from "./conventions.pages";
 import { KEPT, RED } from "./conventions.red";
 
 /** A screen of a given width, as far as the app asks about one. */
@@ -80,7 +80,8 @@ async function open(path: string, shows: string, { width = DESKTOP, answers, lan
   screen.at.width = width;
   screen.install();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "Date"] });
-  vi.setSystemTime(new Date(2026, 11, 24, 14, 6));
+  // The instant that the browser check has too, whatever zone the machine is in.
+  vi.setSystemTime(new Date("2026-12-24T06:06:00Z"));
   localStorage.clear();
   sessionStorage.clear();
   if (answers) sessionStorage.setItem("nora.sample", answers);
@@ -106,6 +107,10 @@ async function open(path: string, shows: string, { width = DESKTOP, answers, lan
     const now = document.body.innerHTML.replace(/\d+(?:\.\d+)?/g, "0");
     still = now === was && drawn() ? still + 1 : 0;
     was = now;
+    // What is folded is opened, and the page stands still once more.
+    const folded = still === 20 ? all(FOLDS) : [];
+    if (folded.length) await act(async () => folded.forEach((fold) => fold.click()));
+    if (folded.length) still = 0;
   }
 }
 afterEach(async () => {
@@ -186,9 +191,9 @@ const NAMED: Record<string, [name: string, api: string | null]> = {
   "/panel": ["Overview", null], "/panel/people": ["People", "management/people"], "/panel/rooms": ["Groups and rooms", "management/rooms"],
   "/panel/connections": ["Connections", "management/connections"], "/panel/behaviour": ["Behaviour", "management/settings"], "/panel/audit-log": ["Audit log", "management/passes"],
   "/panel/usage": ["Usage", "management/usage"], "/panel/health": ["Health", "system/health"], "/panel/instance": ["This Nora", null],
-  "/panel/set-up": ["Set up", "management/set-up-steps"], "/status": ["Health", "system/health"],
+  "/panel/set-up": ["Set up", "management/set-up-steps"], "/health": ["Health", "system/health"],
 };
-/** How many of the walk's tests ran: with fewer than all, an entry that nothing showed says nothing. */
+/** How many of the walk's tests ran: with fewer than all, what is listed can't be told apart from what is repaired. */
 let walked = 0;
 const as = (how: string, pages: typeof PAGES) => pages.map(([path, shows, address = path]): [string, string, string, string] => [how, path, shows, address]);
 const WALK = [...as("at a desk", PAGES), ...as("on a phone", PAGES), ...as("at a desk", MISSING), ...as("unread", UNREAD)];
@@ -204,6 +209,17 @@ test.each(WALK)("%s: %s keeps the conventions", async (how, path, shows, address
     if (!all(`.rail a[href="${path}"]`).some((a) => (a.querySelector(".l") ?? a).textContent === name)) faults.push(`${address} | A5 the menu does not say "${name}"`);
   }
   judge(faults);
+});
+
+/** A route that no page of the walk opens, each with why. */
+const NOT_OPENED: Record<string, string> = {};
+
+test("the walk opens every route of the router and every page of the control panel", async () => {
+  const [{ router }, { PAGES: panel }] = await Promise.all([import("./router"), import("./panel/names")]);
+  const opened = new Set(PAGES.map(([path]) => router.getMatchedRoutes(path.split("?")[0]!)[2]));
+  const routes = Object.entries(router.routesByPath).filter(([path, route]) => !opened.has(route) && !(path in NOT_OPENED)).map(([path]) => path);
+  const pages = panel.map((page) => (page === "overview" ? "/panel" : `/panel/${page}`)).filter((path) => !PAGES.some(([walked]) => walked === path));
+  expect([...routes, ...pages], "add it to conventions.pages.ts, or say in NOT_OPENED why not").toEqual([]);
 });
 
 /* addresses */
@@ -261,8 +277,8 @@ test.each(["en", "zh-Hant-HK", "zh-Hans"])("in %s every tool of Nora's has a nam
   expect(TOOLS.length).toBeGreaterThan(60);
   vi.resetModules();
   const { pass } = await import("./api/sample/panel"), tools = [...TOOLS, "not_yet_named"];
-  const asked = vi.fn((id: string) => { const of = pass(id); return of && { ...of, tools, uses: tools.map((tool) => ({ at: of.began_at, tool })) }; });
-  await open(PASS, "talker-large", { language, sample: { pass: asked } });
+  const asked = vi.fn((id: string) => { const of = pass(id); return of && { ...of, tools, uses: tools.map((tool) => ({ at: of.began_at, tool, kind: null, does: null, state: "done" as const, seconds: null, result_size: null, error: null })) }; });
+  await open(PASS, "", { language, sample: { pass: asked } });
   expect(asked).toHaveBeenCalled();
   const page = pageText();
   judge([
@@ -293,9 +309,8 @@ test("the sample writes its values as Nora does", async () => {
 
 /* the list itself */
 
-test("every entry of the red list still applies, and stands there once", ({ skip }) => {
+test("every entry of the red list still applies, and stands there once", () => {
   expect(entries.filter((entry, i) => entries.indexOf(entry) !== i)).toEqual([]);
-  // Asked for alone or with a filter, most of the pages were not looked at.
-  if (walked < WALK.length) skip();
+  expect(walked, "not every page was walked: run the whole file").toBe(WALK.length);
   expect(entries.filter((entry) => !seen.has(entry)), "repaired: take it out of conventions.red.ts").toEqual([]);
 });

@@ -90,7 +90,7 @@ export const shared = inEach({
     "lede.rooms": "The groups she is there for, and what she does in each of their rooms.",
     "lede.changes": "Who changed which connection, and how it ended.",
 
-    "bar.back": "Back to {page}",
+    "bar.back": "Back",
     "bar.open": "Open {page}",
     "bar.unread": "Can't be read",
     "bar.look.one": "{count} needs a look",
@@ -211,7 +211,7 @@ export const shared = inEach({
     "lede.rooms": "她服務的群組，以及她在每個聊天室做甚麼。",
     "lede.changes": "誰更改過哪項連接，結果如何。",
 
-    "bar.back": "返回{page}",
+    "bar.back": "返回",
     "bar.open": "打開{page}",
     "bar.unread": "讀取不到",
     "bar.look.one": "{count} 個要看看",
@@ -332,7 +332,7 @@ export const shared = inEach({
     "lede.rooms": "她服务的群组，以及她在每个聊天室做什么。",
     "lede.changes": "谁更改过哪项连接，结果如何。",
 
-    "bar.back": "返回{page}",
+    "bar.back": "返回",
     "bar.open": "打开{page}",
     "bar.unread": "读取不到",
     "bar.look.one": "{count} 个要看看",

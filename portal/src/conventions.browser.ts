@@ -1,11 +1,12 @@
 // What conventions.test.ts can't judge, having no layout: contrast, and names as a browser makes them. Run by
-// `npm run check:browser` over a build of the sample. Time on a page is the test's own, so no speed counts.
+// `npm run check:browser` over a build of the sample. Time on a page is the test's own, so no speed counts. Contrast
+// that axe can't work out, as of words over a drawing, it calls incomplete, and that is not seen here.
 import { createRequire } from "node:module";
 import type axe from "axe-core";
 import { chromium, type Browser } from "playwright-core";
 import { preview, type PreviewServer } from "vite";
 import { afterAll, beforeAll, expect, test } from "vitest";
-import { DESKTOP, MISSING, PAGES, PHONE, UNREAD } from "./conventions.pages";
+import { DESKTOP, FOLDS, MISSING, PAGES, PHONE, UNREAD } from "./conventions.pages";
 import { RED, IN_BROWSER, KEPT } from "./conventions.red";
 
 const RULES = [
@@ -54,6 +55,11 @@ async function inspect(width: number, path: string, shows: string, address: stri
       }, shows);
       still = inFlight === 0 && now.drawn && now.html === was ? still + 1 : 0;
       was = now.html;
+      // What is folded is opened, and the page stands still once more.
+      if (still === 5 && (await page.locator(FOLDS).count())) {
+        await page.locator(FOLDS).evaluateAll((all) => all.forEach((fold) => (fold as HTMLElement).click()));
+        still = 0;
+      }
     }
     // axe waits by the clock, which runs again for it.
     await context.clock.resume();
@@ -86,20 +92,20 @@ async function inspect(width: number, path: string, shows: string, address: stri
 
 type Walked = [how: string, width: number, unread: boolean, path: string, shows: string, address: string];
 const as = (how: string, width: number, pages: typeof PAGES, unread = false) => pages.map(([path, shows, address = path]): Walked => [how, width, unread, path, shows, address]);
-const WALK = [...as("at a desk", DESKTOP, PAGES), ...as("on a phone", PHONE, PAGES), ...as("not there", DESKTOP, MISSING), ...as("unread", DESKTOP, UNREAD, true)];
+// What can't be read looks alike on every page, so three kinds stand for all: a page, one of the panel, one single thing.
+const FEW = UNREAD.filter(([path]) => ["/", "/panel/connections", "/documents/doc-boiler"].includes(path));
+const WALK = [...as("at a desk", DESKTOP, PAGES), ...as("on a phone", PHONE, PAGES), ...as("not there", DESKTOP, MISSING), ...as("unread", DESKTOP, FEW, true)];
 let walked = 0;
 test.each(WALK.map(([how, width, unread, path, shows, address]) => [how, path, width, unread, shows, address] as const))("%s: %s", async (_how, path, width, unread, shows, address) => {
   walked++;
   const faults = await inspect(width, path, shows, address, unread);
   faults.forEach((fault) => seen.add(fault));
-  if (process.env.NORA_CONVENTIONS_FOUND) return;
   expect([...new Set(faults)].filter((fault) => !listed.has(fault)).sort(), "not in IN_BROWSER of conventions.red.ts").toEqual([]);
 });
 
-test("every entry of the browser's list still applies, and stands there once", async ({ skip }) => {
-  if (process.env.NORA_CONVENTIONS_FOUND) (await import("node:fs")).writeFileSync(process.env.NORA_CONVENTIONS_FOUND, JSON.stringify([...seen].sort()));
+test("every entry of the browser's list still applies, and stands there once", () => {
   const entries = Object.values(IN_BROWSER).flat();
   expect(entries.filter((entry, i) => entries.indexOf(entry) !== i)).toEqual([]);
-  if (walked < WALK.length) skip();
-  if (!process.env.NORA_CONVENTIONS_FOUND) expect(entries.filter((entry) => !seen.has(entry)), "repaired: take it out of conventions.red.ts").toEqual([]);
+  expect(walked, "not every page was walked: run the whole file").toBe(WALK.length);
+  expect(entries.filter((entry) => !seen.has(entry)), "repaired: take it out of conventions.red.ts").toEqual([]);
 });
