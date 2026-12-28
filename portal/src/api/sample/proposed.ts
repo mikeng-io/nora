@@ -25,7 +25,7 @@ type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_
 const card = (...children: Node[]): LineCard => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, card: null, spoken: null, answer: author === "person" ? { state: "answered", step: null } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, card: null, spoken: null, answer: author === "person" ? { state: "answered", step: null, waits_for: null } : null, ...more });
 
 const file = (id: string, kind: SaidLine["attachments"][number]["kind"], name: string | null, media_type: string, size: number, hash = "0".repeat(64)): SaidLine["attachments"][number] =>
   ({ id: `att-${id}`, kind, name, sent_at: ago(24), blob: { key: id, hash, media_type, size, width: null, height: null } });
@@ -123,7 +123,7 @@ function reply({ text, about, reply_to, attachments }: Said, own: string): { tex
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
-const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"], step: AnswerStep | null = null) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step } } : l)); announce("conversation"); };
+const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"], step: AnswerStep | null = null) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step, waits_for: null } } : l)); announce("conversation"); };
 
 async function answer(said: Said, own: string) {
   // That something is for another room is known only once it is written.
@@ -159,7 +159,7 @@ export function sampleSay({ id, text, about = null, reply_to = null, attachments
   if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString(), attachments = goWith(named, at);
   if (!attachments) return null;
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, attachments, answer: { state: "waiting", step: null } })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, attachments, answer: { state: "waiting", step: null, waits_for: null } })];
   announce("conversation");
   turns = turns.then(() => answer({ text, about, reply_to, attachments }, own));
   return { line: own, at };

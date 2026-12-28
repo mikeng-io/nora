@@ -48,6 +48,7 @@ log = logging.getLogger("nora.app.settings_api")
 #: As `change_id` makes them.
 _CHANGE_ID = re.compile(r"[0-9a-f]{32}")
 SettingValue = bool | int | float | str
+_MODEL = ("llm.provider", "llm.model")
 #: The names people go by, for those who have one.
 PersonNames = Callable[[frozenset[str]], Awaitable[Mapping[str, str]]]
 
@@ -189,6 +190,9 @@ class DoorSettings:
         # What counts at once is taken up by the running Nora within a second or so; the host's
         # file is read at a start alone.
         applies = "next_start" if self.at_host else one.applies
+        if not self.at_host and one.name in _MODEL and started is not None and not started.get(
+                "llm.model"):
+            applies = "at_once"  # she runs without one, and starts again as soon as she has it
         known = not one.readers and (
             applies == "at_once" or (started is not None and one.name in started))
         ran = held if applies == "at_once" or started is None else started.get(one.name)

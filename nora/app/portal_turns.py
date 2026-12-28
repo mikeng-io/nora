@@ -1,8 +1,8 @@
 """A portal turn's own steps before it runs (docs/design/web/chat.md). The lines it wrote have
 their acts settled; one that answers ends it with no model call, a heads-up alone leaves it owed.
-Then `direct` is asked again on the primary unit: denied ends the turn, unanswered puts it back
-without spending an attempt; allowed, its next line is numbered after those it wrote. Once it has
-its room's slot, the files its message carries are read as any chat's are."""
+Then `direct` is asked again on the primary unit: denied ends the turn; unanswered, or while she
+has no model, it is put back without spending an attempt; else its next line is numbered after
+those it wrote. In its room's slot the files its message carries are read as any chat's are."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import ConversationTarget, PersonRef
+from nora.domain.turn_step import NO_MODEL
 from nora.platform.bridge.rehydrate import message_from_dict
 
 log = logging.getLogger("nora.app.portal_turns")
@@ -22,11 +23,14 @@ _NEWEST, _NEVER = 64, 2**62
 
 
 class PortalTurns:
-    def __init__(self, *, access: Any, policy: Any, acts: Any, lines: Any) -> None:
+    def __init__(
+        self, *, access: Any, policy: Any, acts: Any, lines: Any, has_model: bool = True,
+    ) -> None:
         self._access = access
         self._policy = policy
         self._acts = acts  # the record store's delivery acts; None without the graph
         self._lines = lines  # her sent lines of a room (`SqlTranscriptHistory.own_sends`)
+        self._has_model = has_model
 
     async def ready(self, runner: Any, work: Any) -> bool:
         """Whether the claimed turn may take the slot. When not, it has been ended or put back."""
@@ -40,6 +44,9 @@ class PortalTurns:
             await runner._repark(work, seconds=None, waiting_for="direct_unavailable")
         elif not allowed:
             await runner._finish(work, "intentional_skip", {"admission": "direct_denied"})
+        elif not self._has_model:
+            await runner._repark(work, seconds=None, waiting_for=NO_MODEL)
+            return False
         else:
             runner._adapters[PORTAL].next_line[f"w-{work.id}"] = 1 + max(
                 (int(handle.rsplit(":", 1)[1]) for handle in lines), default=-1)

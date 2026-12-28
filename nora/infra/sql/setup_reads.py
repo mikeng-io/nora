@@ -4,6 +4,7 @@ when somebody last wrote in a platform's rooms."""
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 
 import sqlalchemy as sa
@@ -11,6 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.graph_revocations import visible_message_parent
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES
+from nora.infra.sql.settings import Stored
+
+
+@dataclass(frozen=True)
+class Running:
+    """One start of Nora's; its version and its settings are None where it did not say."""
+
+    version: str | None
+    started_at: datetime
+    settings: Stored | None = None
 
 
 class SqlSetupReads:
@@ -19,13 +30,14 @@ class SqlSetupReads:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def running(self) -> tuple[str | None, datetime] | None:
-        """The version Nora started with last, where it was recorded, and when that was."""
+    async def running(self) -> Running | None:
+        """What Nora started with last."""
         d = DEPLOY_REVISION.c
         async with self._engine.connect() as conn:
-            row = (await conn.execute(sa.select(d.version, d.started_at).order_by(
-                d.started_at.desc(), d.id.desc()).limit(1))).one_or_none()
-        return None if row is None else (row.version, row.started_at)
+            row = (await conn.execute(sa.select(
+                d.version, d.started_at, d.settings,
+            ).order_by(d.started_at.desc(), d.id.desc()).limit(1))).one_or_none()
+        return None if row is None else Running(row.version, row.started_at, row.settings)
 
     async def last_messages(self, rooms: Mapping[str, Collection[str]]) -> dict[str, int]:
         """The newest message of anybody but Nora in the given rooms of each platform, in ms."""
