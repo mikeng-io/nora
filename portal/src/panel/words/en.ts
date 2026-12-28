@@ -649,8 +649,6 @@ export const en = {
   "rooms.also.view": "That anyone may look in ends.",
   "rooms.also.listed.one": "{count} person loses what the member list gave them there.",
   "rooms.also.listed.other": "{count} people lose what the member list gave them there.",
-  "rooms.also.reminders.one": "{count} reminder that was due there is not given.",
-  "rooms.also.reminders.other": "{count} reminders that were due there are not given.",
   "rooms.also.home": "{unit} then has no room that she writes in by herself.",
   "rooms.also.rooms.one": "{count} room of the server goes with it.",
   "rooms.also.rooms.other": "{count} rooms of the server go with it.",

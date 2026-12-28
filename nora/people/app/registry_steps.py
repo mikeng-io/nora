@@ -31,7 +31,6 @@ from nora.people.app.registry_stage import (
     Effects,
     Stage,
     parent_of,
-    rooms_with,
     row_of,
     state_of,
     tree_of,
@@ -161,22 +160,12 @@ class RegistryChanges:
         await self.authority.publish()
         return await self.bindings.operation(key)
 
-    async def told(
-        self, held: RegistryTransaction, stage: Stage, done: Edited,
-    ) -> Effects | None:
-        """What the change does besides, with what only the record can count."""
+    async def told(self, done: Edited) -> Effects | None:
+        """What the change does besides, with what only the member lists can count."""
         effects = done.effects
-        if effects is None:
-            return None
-        rooms = [room for room in ([] if done.place.kind is ResourceKind.UNIT
-                                   else rooms_with(stage.rows, done.place))
-                 if room.state == "active"]
-        places = {(row.platform, row.native_id) for row in stage.rows.addresses
-                  if row.room_key in {room.key for room in rooms}}
-        return replace(
-            effects, reminders=await held.reminders_in(places),
-            new_people=(await self.new_people(done.rows, done.place)
-                        if effects.new_people is None else effects.new_people))
+        if effects is None or effects.new_people is not None:
+            return effects
+        return replace(effects, new_people=await self.new_people(done.rows, done.place))
 
     async def new_people(self, rows: RegistryRows, place: ResourceAddress) -> int | None:
         """How many on its member list are on no other of its unit; None where a list is missing."""

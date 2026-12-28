@@ -253,15 +253,6 @@ async def test_a_setting_that_does_not_fit_is_refused_in_a_word(desk, place, set
 
 
 async def test_a_room_taken_away_says_first_what_ends_and_does_not_come_back_by_itself(desk):
-    async with desk.engine.begin() as conn:
-        await conn.execute(sa.text(
-            "INSERT INTO reminders (id, requester_person_id, platform, conversation_id, "
-            "conversation_type, text, created_at, due_at, due_tick, state) "
-            "SELECT gen_random_uuid(), 'ada', 'discord', :room, 'group', 'x', now(), due, "
-            "ceil(extract(epoch from due) * 1000 / 60000)::bigint, state "
-            "FROM (VALUES (date_trunc('minute', now()) + interval '1 day', 'pending'), "
-            "(date_trunc('minute', now()), 'done')) AS v (due, state)"),
-            {"room": f"{CLUB}/{DESK_ROOM.key.rpartition('/')[2]}"})
     await desk.give(allow("bo", Action.SPEAK, DESK_ROOM, Effect.DENY))
     before = await desk.record.read()
     op = str(uuid4())
@@ -271,7 +262,7 @@ async def test_a_room_taken_away_says_first_what_ends_and_does_not_come_back_by_
         "others_can_join": False, "gained": [], "lost": [],
         "digest": asked["payload"]["effects"]["digest"],
         "new_people": 0, "anyone_loses": ["speak", "view"], "listed_people_lose": 0,
-        "reminders": 1, "home_room": False, "room_count": 0, "history_stays": False}
+        "home_room": False, "room_count": 0, "history_stays": False}
     assert said(await desk.ask(
         "clubber", "remove_resource", subject=DESK_ROOM, op=op, confirmed=True)) == DONE
 

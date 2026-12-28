@@ -2312,11 +2312,6 @@
       "description": "Whether others can come in by it whom nobody lets in. Null: nobody can tell.",
       "title": "Others Can Join"
      },
-     "reminders": {
-      "description": "Reminders that were still to be given there.",
-      "title": "Reminders",
-      "type": "integer"
-     },
      "room_count": {
       "description": "The rooms of the server that go with it.",
       "title": "Room Count",
@@ -2327,7 +2322,6 @@
      "new_people",
      "anyone_loses",
      "listed_people_lose",
-     "reminders",
      "home_room",
      "others_can_join",
      "gained",

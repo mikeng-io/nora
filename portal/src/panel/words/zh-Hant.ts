@@ -650,8 +650,6 @@ export const hant: Said = {
   "rooms.also.view": "「任何人都可以查看」會終止。",
   "rooms.also.listed.one": "有 {count} 人會失去成員名單給予的權限。",
   "rooms.also.listed.other": "有 {count} 人會失去成員名單給予的權限。",
-  "rooms.also.reminders.one": "有 {count} 個原定在那裏的提醒不會發出。",
-  "rooms.also.reminders.other": "有 {count} 個原定在那裏的提醒不會發出。",
   "rooms.also.home": "「{unit}」之後沒有她主動發言的聊天室。",
   "rooms.also.rooms.one": "伺服器的 {count} 個聊天室會一起改變。",
   "rooms.also.rooms.other": "伺服器的 {count} 個聊天室會一起改變。",

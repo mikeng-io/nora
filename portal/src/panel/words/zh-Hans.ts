@@ -650,8 +650,6 @@ export const hans: Said = {
   "rooms.also.view": "“任何人都可以查看”会终止。",
   "rooms.also.listed.one": "有 {count} 人会失去成员名单给予的权限。",
   "rooms.also.listed.other": "有 {count} 人会失去成员名单给予的权限。",
-  "rooms.also.reminders.one": "有 {count} 个原定在那里的提醒不会发出。",
-  "rooms.also.reminders.other": "有 {count} 个原定在那里的提醒不会发出。",
   "rooms.also.home": "“{unit}”之后没有她主动发言的聊天室。",
   "rooms.also.rooms.one": "服务器的 {count} 个聊天室会一起改变。",
   "rooms.also.rooms.other": "服务器的 {count} 个聊天室会一起改变。",
