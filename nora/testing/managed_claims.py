@@ -5,13 +5,19 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import replace
 
-from nora.domain.first_account import CLAIM_FIRST_ACCOUNT, holds_chat
+from nora.domain.first_account import (
+    CLAIM_FIRST_ACCOUNT,
+    FIRST_ACCOUNT_WAIT,
+    holds_chat,
+    where_id,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
     OperationConflictError,
+    OperationJournalState,
     OperationRecord,
     Outcome,
     PersonLifecycle,
@@ -51,6 +57,12 @@ class FakeFirstAccounts:
             "register_account": r.snapshot.get("person_id"),
             "authentication-session": (r.snapshot.get("binding") or {}).get("person_id"),
         }.get(r.kind) == person_id)
+
+    async def waits(self, *, untold: bool = False) -> tuple[OperationRecord, ...]:
+        self._up()
+        return tuple(r for r in self.operations.values() if r.kind == FIRST_ACCOUNT_WAIT
+                     and r.state is OperationJournalState.PENDING
+                     and not (untold and where_id(r.operation_id) in self.operations))
 
     async def claims(self) -> tuple[OperationRecord, ...]:
         self._up()

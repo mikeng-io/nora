@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from nora.domain.first_account import CLAIM_FIRST_ACCOUNT
+from nora.domain.first_account import CLAIM_FIRST_ACCOUNT, FIRST_ACCOUNT_WAIT, where_id
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -162,6 +162,24 @@ async def test_another_account_may_be_the_same_where_it_is_known_by_other_kinds_
     assert not await store.known_otherwise(elsewhere)
     await store.revoke_binding(account=OTHER)
     assert await store.known_otherwise(by_phone), "an unlinked account keeps its addresses"
+
+
+async def test_only_waits_are_read_and_the_answered_ones_left_out_where_asked(
+        store: BindingStore) -> None:
+    def record(name: str, kind: str, state: OperationJournalState) -> OperationRecord:
+        return OperationRecord(name, kind, state, MappingProxyType({}),
+                               snapshot=MappingProxyType({"of": name}))
+
+    pending, done = OperationJournalState.PENDING, OperationJournalState.COMPLETE
+    for one in (record("asked", FIRST_ACCOUNT_WAIT, pending),
+                record("answered", FIRST_ACCOUNT_WAIT, pending),
+                record(where_id("answered"), "synthetic", done),
+                record("ended", FIRST_ACCOUNT_WAIT, done),
+                record("another", "synthetic", pending)):
+        await store.record_operation(one)
+    assert [one.operation_id for one in await store.waits()] == ["asked", "answered"]
+    [left] = await store.waits(untold=True)
+    assert (left.operation_id, dict(left.snapshot)) == ("asked", {"of": "asked"})
 
 
 async def test_an_unlinked_account_is_bound_again_by_a_claim(store: BindingStore) -> None:

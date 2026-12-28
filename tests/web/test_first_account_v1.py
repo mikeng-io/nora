@@ -502,6 +502,39 @@ async def test_where_she_is_written_to_is_unknown_until_she_says_so_herself(worl
         {"platform": "telegram", "account": None}])
 
 
+@pytest.mark.parametrize("name", [
+    "nora\u202etset", "nora\x07test", "nora\ntest", " ", " nora", "n" * 10_000],
+    ids=["direction", "control", "line", "blank", "space", "long"])
+async def test_a_name_that_is_not_plain_is_unknown_and_never_mended(small, name):
+    """Mended it would be the name of somebody else."""
+    small.found_at = {"telegram": name, "discord": "nora.test"}
+    waits = await small.do(await small.newcomer("ada"), "await_account")
+    assert waits["reach"] == [{"platform": "telegram", "account": None},
+                              {"platform": "discord", "account": "nora.test"}]
+
+
+@pytest.mark.parametrize("since", ["no right", "a chat account"])
+async def test_the_same_wait_asked_again_tells_nothing_to_who_may_not_wait_any_more(world, since):
+    ada, op_id = await world.newcomer("ada"), str(uuid4())
+    assert (await world.do(ada, "await_account", op_id=op_id))["reach"]
+    if since == "no right":
+        held = [said for said in await world.statements.all_statements()
+                if said.subject == Identity("ada")]
+        await world.statements.change(release=held, operation_id=f"take-{uuid4()}")
+    else:
+        await world.account("ada", ELSEWHERE)
+    again = await world.do(ada, "await_account", op_id=op_id)
+    assert (again["until"], again["reach"], again["makes_codes"]) == (None, None, None)
+
+
+async def test_who_manages_nothing_is_not_told_whether_codes_are_given(aiohttp_client):
+    bare = await FirstWorld(code_key=b"").open(aiohttp_client)
+    nobody = await bare.newcomer("nobody", manages=False)
+    said = await bare.do(nobody, "await_account")
+    assert (said["reason"], said["makes_codes"]) == ("not_allowed", None)
+    assert (await bare.claim(nobody, "x"))["reason"] == "not_allowed"
+
+
 async def test_an_account_that_is_no_chat_leaves_the_first_to_be_claimed(world):
     ada = await world.newcomer("ada")
     await world.account("ada", Identifier("life360", "member_id", "synthetic-member"))

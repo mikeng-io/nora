@@ -49,6 +49,24 @@ async def test_a_number_or_a_public_name_opens_the_chat_and_no_id_stands_in_for_
     assert await _bridge(platform, account).own_address() == told
 
 
+_TWO = "+15550199999", "+15550199998"
+
+
+@pytest.mark.parametrize("platform, accounts", [
+    ("signal", [_account(None, *_TWO)]), ("signal", [_account(None, one) for one in _TWO]),
+    ("discord", [_account("one", "1"), _account("two", "2")]),
+    ("signal", [_account(None, "+\u0661\u0665\u0665\u0665\u0660\u0661\u0669\u0669")]),
+    ("signal", [{"id": "x", "accounts": "+15550199999"}]),
+    ("signal", [{"id": "x", "accounts": {"+15550199999": True}}]),
+    ("signal", [{"id": "x", "accounts": [15550199999]}]),
+    ("signal", [["+15550199999"]]), ("discord", ["nora.test"]), ("discord", [{"name": ["n"]}]),
+], ids=["two numbers", "two numbered accounts", "two named accounts", "other digits", "text",
+        "object", "a bare number", "no object", "a bare name", "a list for a name"])
+async def test_an_answer_that_names_not_exactly_one_is_not_known(
+        platform: str, accounts: list[Any]) -> None:
+    assert await _bridge(platform, *accounts).own_address() is None
+
+
 @pytest.mark.parametrize("platform", ["signal", "telegram"])
 async def test_a_bridge_that_does_not_say_whose_it_is_leaves_it_unknown(platform: str) -> None:
     assert await _bridge(platform).own_address() is None
