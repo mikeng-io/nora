@@ -65,7 +65,7 @@ in the chat. Her site accounts belong to a sandbox the operator runs and looks a
   records who asks for what, and she asks again whether they may. What she does not take within a moment is never
   carried out, so no change comes as a surprise later.
 - **It names the value it saw**, so two people do not undo each other unknowingly.
-- **What changed, from what to what, when and by whom is kept.** Undoing it is another change.
+- **What changed, from what to what, when and by whom is kept**, in the [activity record](../obs/activity.md). Undoing it is another change.
 - **The first model counts at once.** A new instance starts without one, and everything that asks a model fails as if the
   provider were away. As soon as a provider and a model are set, which may be done one after the other, she starts again
   by herself. One who has a model is never left without: that change is refused, and so is a start that finds none

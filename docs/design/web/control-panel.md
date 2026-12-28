@@ -13,6 +13,7 @@ links:
   - {to: docs/design/web/manage.md, rel: uses}
   - {to: docs/design/web/status.md, rel: uses}
   - {to: docs/design/obs/README.md, rel: uses}
+  - {to: docs/design/obs/activity.md, rel: uses}
 ---
 
 # Control panel
@@ -85,12 +86,15 @@ A **feature** is a setting that shows or hides a part of everybody's web app. Th
 
 ## What she did and used
 
-**Activity** is one list, newest first, of her passes, her acts and what people and processes changed, read from [her own
-record](../obs/README.md#her-record-and-her-telemetry). It is narrowed by group, kind, person who changed something, outcome and
-day.
+**Activity** is one list, newest first, of the [activity record](../obs/activity.md): her passes, what she did, and what people and
+processes changed or did. It is narrowed by group, kind, person who changed something, outcome and day. Each row says in a
+sentence what it was about and what came of it.
 
-- **Of a pass** it tells when, what woke her, in which group, how it ended, how long it took, which models with how many
+- **Of a pass** it tells when, how many new things of which sort woke her, in which group, how many things of which sort she looked at,
+  what came of it as numbers, how and why it ended and whether a later one took it up, how long it took, which models with how many
   tokens, which tools by name, and whether what she sent arrived.
+- **Of a tool use** it tells how it ended, how long it took and how much went in and out. What it was asked and what it answered
+  opens only for somebody who was in that room.
 - **One pass by itself** also tells each of these things in its order, what it did besides sending, such as a document or a
   song, and how many claims and intentions it left. Where something was sent is told only of the room she was in, as it can
   otherwise be a private one.
@@ -102,9 +106,10 @@ day.
 - **Of changes it holds only those of settings, prices, connections and resources**, each for whoever may make such a change, and those
   of access as far as the reader [may read statements](../identity/access.md#reading-access). What a person chose or did for themselves, such as recognition, social reading, a
   link, a proof or a device, has no row for anybody, and neither has a suspension.
+- **A sign-in that failed for somebody unknown** has a row for whoever may manage settings. One of a person who is known is shown to that person alone.
 - Where a trace viewer is named, a pass leads to it. Whoever follows needs their own way in there.
 
-**Usage** adds up the [usage records](../obs/README.md#her-record-and-her-telemetry). What a provider did not tell is counted as
+**Usage** adds up the [usage records](../obs/activity.md). What a provider did not tell is counted as
 not known and shown beside the sum. A model without a price reads *not priced*, and a sum with one in it says that it is
 not whole.
 

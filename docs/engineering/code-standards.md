@@ -146,6 +146,7 @@ The stories behind the rules are in
 |---|---|---|
 | One migration head after every merge. | `uv run alembic heads` prints one line; a parent is re-checked at merge time. | `test_alembic_single_head` |
 | The metadata matches the migrated database. | `schema.py` and the migrations agree, including CHECKs and index order. | `test_schema_parity` |
+| A primary key is generated, a foreign key points at it, and a word a person chose is a unique column that may change. | A new table's key is `id uuid DEFAULT uuidv7()`. A column that names another table's thing has a foreign key. Not so for: a pure join table; a part keyed by its whole's id; a value a standard sets, such as a currency; a key of another system, held in one place; a file or text keyed by its content's hash; a word the code declares; a reference that must outlive its thing, which says so beside the column. | review |
 | `idx_messages_conv_ts` is hand-written. | Autogenerate output is never trusted for it. | review; [why](conventions-rationale.md#gate-commands--the-detail) |
 | A revision id fits its column. | The id is short enough for `alembic_version.version_num`. | `test_migration_revision_fits_version_column` |
 | A recurring SQL repair is measured at scale. | Generated history-size scaling and background/foreground probes under the normal lease. | `nora-land` |

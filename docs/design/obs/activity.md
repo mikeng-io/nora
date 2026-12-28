@@ -1,0 +1,102 @@
+---
+class: design
+subject: "the activity record, the one place that says what happened, who did it and how it ended"
+owns:
+  - activity record: "the one record of everything that happened in an instance: her passes and tools, what people changed, sign-ins, and what a process did by itself; digital activity, what people play and listen to, is another thing"
+  - activity kind: "one sort of thing that can happen, declared by the module that does it, with its OCSF class, what it is done to, the ways it can fail and a sentence for a reader"
+  - usage record: "what one model call used: which model and how many tokens, held with the call's entry in the activity record, without a word of it"
+area: obs
+links:
+  - {to: docs/design/obs/README.md, rel: uses}
+  - {to: docs/design/api/conventions.md, rel: uses}
+  - {to: docs/design/cognition/acts.md, rel: uses}
+  - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/web/control-panel.md, rel: uses}
+---
+
+# Activity record
+
+What happened is told from one record. A pass, a tool use, a model call, a changed setting, a sign-in, a
+member list taken over and the start of a process are each one **entry** in it. It is held in the instance's
+database and is the only source of the page [Activity](../web/control-panel.md#what-she-did-and-used).
+
+## What an entry says
+
+| part | is |
+|---|---|
+| **kind** | a declared [activity kind](#kinds) |
+| **time** | when it began and when it ended; one that goes on has no end yet |
+| **outcome** | success, failure or unknown, with the reason as one of a closed list of words |
+| **actor** | Nora, a person, a process, the operator at the host, or somebody unknown |
+| **place** | the unit it belongs to and the room she was in, or neither where it is about the instance |
+| **targets** | what it was done to: none, one or many |
+| **changes** | of each target, what a value was and what it became |
+| **counts** | how many of what: what woke her, what she looked at, what came of it |
+| **links** | the larger entry it is part of, the later one that took it up, and its trace and span |
+
+- **An entry answers in one sentence what it was about and what came of it**, from these parts and in the page's
+  words. A sentence a model wrote is never part of it.
+- **Why something failed is always said.** A run that a restart stopped says so, and whether a later one took it up.
+- **What nobody counted is absent, never zero.**
+- **It holds nobody's words**: not what was said, looked up, believed or sent, nor who said it, and never a secret. Of a
+  change that was refused it keeps what was to be changed and why not, and not the value, which can be a secret typed
+  in the wrong place.
+- **What a tool was asked and what it answered stay in [her own record of her acts](../cognition/acts.md).** Whoever may
+  open the page sees how a use ended, its size and its time. The text is read from there, and only for somebody who was in that room.
+- **A [direct room](../identity/direct-messages.md) has no entry.** Only the usage record of its model calls is kept, with no unit, pass or trace.
+- **What nobody known did names nobody.** What was typed at a failed sign-in is not kept, and repeated tries are one entry with their number.
+- **What a process does to many at once is one entry** with counts. Who they are is told by what holds now.
+
+## Kinds
+
+A module declares its activity kinds in its own area and writes them through the one recorder. It brings no table, no page and
+no list of words elsewhere.
+
+- **A table beside this one that says who did what is refused**, and so are a kind nobody declared and one that nothing writes.
+- A kind that is no longer written stays declared, so that its entries can still be read.
+- **Two standards give the words.** [OCSF](https://schema.ocsf.io) names the class, the activity, the status and its detail, the actor
+  and the resources. W3C Trace Context and OpenTelemetry name the trace, the span and the error, and OpenTelemetry's words for
+  generative AI name a pass, a tool use and a model call.
+- **What a standard demands and the declaration already says is never stored.** It is worked out when entries are sent out as
+  OCSF events over OpenTelemetry's logs. Nothing of Nora's waits for that or reads it back.
+
+## One measurement, two readers
+
+The entry and the span of one thing are opened and closed in one place in the code. They carry the same id, the same name and the same
+outcome, so the page and a trace cannot tell it differently. With no telemetry configured the entry is the same and has no trace.
+
+## How it is written
+
+| what | written |
+|---|---|
+| a change | in the transaction of the change, so neither exists without the other |
+| a change that was refused | by itself, as it left nothing else |
+| a pass, a tool use, a model call | by a writer nobody waits for |
+
+- **It never slows a turn and never fails one.** An entry that cannot be written is lost, and counted as lost.
+- **A pass is entered when it begins.** Whoever gives back the work of one that is gone closes its entry, so none stays open.
+- **How something ended is written once.** Only an unknown end may still become known.
+- The database itself says which login wrote an entry. No process can name another.
+
+## Doing it once is another record
+
+An [operation](../api/conventions.md#operations) remembers that a request was carried out, so that sending it again changes
+nothing. Its owner keeps it for as long as something rests on it, with whose request it was, because that is part of its
+identity. It names its entry. What was changed, from what to what, is told by the entry alone.
+
+## Ids and what outlives what
+
+- **An entry has a generated id** that is made of nothing else, is short in an address and gives the order of time.
+- **It names units, rooms and people by their generated ids**, and the database holds those relations. A unit or a room is retired and
+  never deleted. A person who turned out to be another keeps a row that says who they are now, and one who is erased leaves an entry that names nobody.
+- **A thing of another area**, such as a document, may be gone while its entry stays. The page asks that area what it is called and whether the reader may know.
+- **Her memory outlives the record.** What a pass wrote into the [graph](../cognition/graph.md) carries the id of the pass, also where no entry has it any more or ever had.
+- **The record is kept for a time that the release fixes**, and ends a month at a time. A month that ends can first be written out to the object store.
+
+## Why this shape
+
+- **One record and not one for each module.** Merging several lists on a page leaves each with its own words for how
+  something ended, and every new module with a table, a read and a merge of its own.
+- **Not in a telemetry backend.** A page that needs one does not work without it, and telemetry may be thinned.
+- **Not only a view over the areas' own tables.** Those hold what is so now and what is still to be done. How a pass ended
+  would have to be guessed from what it left, and a restart leaves nothing to guess from.

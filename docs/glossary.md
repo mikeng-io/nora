@@ -15,6 +15,8 @@
 | account room | an identity's direct room for its conversation with Nora on its chat accounts, keyed on the identity |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | accounts sandbox | the one virtual machine that holds the signed-in browser of Nora's own site accounts and nothing else |  | [design/social/accounts.md](design/social/accounts.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
+| activity kind | one sort of thing that can happen, declared by the module that does it, with its OCSF class, what it is done to, the ways it can fail and a sentence for a reader |  | [design/obs/activity.md](design/obs/activity.md) |
+| activity record | the one record of everything that happened in an instance: her passes and tools, what people changed, sign-ins, and what a process did by itself; digital activity, what people play and listen to, is another thing |  | [design/obs/activity.md](design/obs/activity.md) |
 | activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | administration pass | the called pass a marked request opens, holding the administration tool class and the reply and nothing else |  | [design/identity/administration.md](design/identity/administration.md) |
 | administration request | a fresh message whose sender marks it with `!!!` as an instruction to change who is admitted, which rooms Nora is in or a room itself |  | [design/identity/administration.md](design/identity/administration.md) |
@@ -287,6 +289,7 @@
 | place resolution |  |  | [design/location/README.md](design/location/README.md) |
 | placement | the class of a prompt statement, by what makes it true: law, seed, practice, capability or situation |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | platform account | one provider-side registration with one or more typed identifiers, held by one identity |  | [design/identity/identity.md](design/identity/identity.md) |
+| platform address | what one id of a platform means: a space, a room or a channel that is none; the only place a platform's own id of one is held |  | [design/identity/resources.md](design/identity/resources.md) |
 | platform bridge | the independent process that holds one platform account and turns its native traffic into Nora's typed events |  | [design/platform/README.md](design/platform/README.md) |
 | platform connection | the prerequisites, per-service credentials, config, apply, checks and disconnect steps for each chat platform and Discord voice |  | [operations/platforms.md](operations/platforms.md) |
 | platform contract | the single send, react, read, operate and custody interface every bridge offers the app |  | [design/platform/README.md](design/platform/README.md) |
@@ -334,7 +337,8 @@
 | resolve within scope | a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | resolved quote | quoted text shown to the model is the stored parent's text, or nothing |  | [design/conversation/README.md](design/conversation/README.md) |
 | resource | anything Nora can be admitted to or somebody can manage: the instance itself, a unit, a space or a room |  | [design/identity/resources.md](design/identity/resources.md) |
-| resource address | a resource's kind and its stable key: a key of Nora's own for the instance or a unit, a platform-scoped key for a space or group room, the key direct messages gives a direct room |  | [design/identity/resources.md](design/identity/resources.md) |
+| resource address | how a contract or a person names a resource: its kind with its id or its slug, or the key direct messages gives a direct room |  | [design/identity/resources.md](design/identity/resources.md) |
+| resource id | the generated id of an instance, unit, space or room, by which everything else names it; it never changes and nobody chose it |  | [design/identity/resources.md](design/identity/resources.md) |
 | resource registry | the one record of every resource's address, kind, parent and settings |  | [design/identity/resources.md](design/identity/resources.md) |
 | restore-equivalence diagnostic | the standalone smoke check that compares restored state with its source and is not part of the behavioural runner |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | retired case | a case removed from the suite by deletion |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
@@ -344,7 +348,7 @@
 | room | one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed as direct messages states |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room addressing verification |  |  | [engineering/room-addressing-verification.md](engineering/room-addressing-verification.md) |
 | room directory |  |  | [design/identity/rooms.md](design/identity/rooms.md) |
-| room id | the stable key for room lookup, admission and delivery |  | [design/identity/rooms.md](design/identity/rooms.md) |
+| room id | the generated id a group room is known by everywhere in Nora, or the key direct messages gives a direct room |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room resolution and relay |  |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | roster synchronisation |  |  | [design/identity/registration.md](design/identity/registration.md) |
 | row renderer | the one renderer per row kind that turns a record into the same line in every block and occasion, with escaping always on |  | [design/agent/assembly.md](design/agent/assembly.md) |
@@ -378,6 +382,7 @@
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | skill | instructions for getting one kind of thing done, whose name and when-to-load line are always shown and whose body loads on a call, never from a message |  | [design/agent/skills.md](design/agent/skills.md) |
 | skill catalogue | the skills one pass may load: the authored skills admitted to its occasion and the learned skills of its unit that scope allows |  | [design/agent/skills.md](design/agent/skills.md) |
+| slug | a word somebody chose for a resource, unique among its kind and free to change, for people who type; no stored relation uses it |  | [design/identity/resources.md](design/identity/resources.md) |
 | small copy | a small upright picture, or a video's still, made once from held bytes, that lives and is seen only as long as its original may be |  | [design/media/custody.md](design/media/custody.md) |
 | social action adapter | a platform adapter declaring its supported write capabilities, destination act guarantees and rate bounds behind an isolated write boundary |  | [design/social/actions.md](design/social/actions.md) |
 | social agent | Nora as a participant in ongoing relationships and shared situations, with messaging, voice, cognition and her computer as connected parts whose availability is configuration |  | [design/cognition/README.md](design/cognition/README.md) |
@@ -440,7 +445,7 @@
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
-| usage record | one row for each model call: when, for which group and job, which model, how many tokens, how long and how it ended, without a word of it |  | [design/obs/README.md](design/obs/README.md) |
+| usage record | what one model call used: which model and how many tokens, held with the call's entry in the activity record, without a word of it |  | [design/obs/activity.md](design/obs/activity.md) |
 | venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |
