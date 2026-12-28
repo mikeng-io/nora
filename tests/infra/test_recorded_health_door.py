@@ -152,6 +152,24 @@ async def test_everyone_else_signed_in_is_shown_how_she_is_and_nothing_of_a_pers
             assert json.loads(body)["payload"] == item
 
 
+@pytest.mark.parametrize(("outcome", "state"), [
+    ("not_asked", "unknown"), ("no_model", "unavailable")])
+async def test_why_her_model_is_not_known_or_not_there_is_told_to_everyone_and_no_other_reason(
+    door: Door, outcome: str, state: str,
+) -> None:
+    await door.write("model", STATUS_SCOPE, outcome, 2, 1, 0)
+    await door.write("presence", CIRCLE, "banned", 1)
+    await door.write("signal", "", "signed_out", 1, 0)
+    reasons = {}
+    for person in ("spaceadmin", "viewer"):
+        items = json.loads((await door.get(HEALTH, person))[1])["payload"]["items"]
+        reasons[person] = {item["id"]: item["reason"] for item in items if item["reason"]}
+        assert next(item["state"] for item in items if item["id"] == "model") == state
+    assert reasons == {
+        "spaceadmin": {"model": outcome, "positions": "refused", "platform.signal": "signed_out"},
+        "viewer": {"model": outcome}}
+
+
 async def test_activity_is_a_part_that_does_not_exist_for_who_may_not_manage(door: Door) -> None:
     await _recorded(door)
     never = await door.get(f"{HEALTH}/never", "viewer")

@@ -127,6 +127,7 @@ async def test_she_is_composed_without_a_model_whatever_else_is_on(env, engine, 
     app = await build_app(env)
     try:
         assert app.cfg.llm.model == "" and app.live.changes
+        assert app.deps.model_answers.known() == ("no_model", None), "Status is told so at once"
         assert str(app.deps.client.base_url) == "http://no-model.invalid"
     finally:
         await app.shutdown()

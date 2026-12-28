@@ -58,8 +58,9 @@ def _maps_keys(cfg: Config) -> tuple[str, ...]:
 def _models(cfg: Config) -> tuple[KnownService, ...]:
     """Those her settings send a call to, the one that answers people first, then the others."""
     describers = (cfg.media.describer_for(m) for m in ("image", "video", "audio"))
+    answers = cfg.model_routes.get("tag", ModelRoute()).provider or cfg.llm.provider
     used = {name or cfg.llm.provider: None for name in (
-        cfg.llm.provider, *(route.provider for route in cfg.model_routes.values()),
+        answers, cfg.llm.provider, *(route.provider for route in cfg.model_routes.values()),
         *(d.provider for d in describers if d is not None and d.enabled))}
     found = []
     # The others can be given a key before one of her jobs is sent there.
@@ -74,7 +75,7 @@ def _models(cfg: Config) -> tuple[KnownService, ...]:
         found.append(KnownService(
             # The plain one has no name, and the host of its address can be one inside.
             model_service(name), "models", name or "models", "paste", (KEY,),
-            part="model" if name == cfg.llm.provider else None, host_keys=(env,),
+            part="model" if name == answers else None, host_keys=(env,),
             enabled=name in used, connects=cfg.custody.on and bool(url)))
     return tuple(found)
 

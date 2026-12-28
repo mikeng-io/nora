@@ -160,7 +160,7 @@ def _switches(cfg: Config) -> list[PartItem]:
     on: dict[PartName, bool] = {
         "documents": cfg.documents.enabled, "cards": cfg.cards.enabled,
         "web": cfg.search.enabled, "helpers": cfg.subagent.enabled,
-        "computer": cfg.computer.enabled, "files": cfg.media.enabled,
+        "computer": cfg.computer.enabled, "files": cfg.media.takes_files,
         "faces": cfg.media.recognition.enabled, "map": cfg.presence.enabled,
         "routes": cfg.route.enabled,
         "playing": cfg.online.enabled or cfg.platforms.discord.enabled,

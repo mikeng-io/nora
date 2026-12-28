@@ -406,6 +406,11 @@ class MediaConfig(BaseModel):
     # same argument `SignalRoster`'s 4 s makes against `directory`'s 10 s.
     timeout_seconds: float = 8.0
 
+    @property
+    def takes_files(self) -> bool:
+        """Whether people can send files in: they are kept in the object store alone."""
+        return self.enabled and self.rustfs.enabled
+
     # Reading an image through a model is separate from retaining its bytes.
     vision_model: str = ""
     # Generous, because reasoning shares the output budget and transcribing a

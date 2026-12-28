@@ -647,8 +647,10 @@ says so.
 `model` is told [from her own turns](../design/web/status.md#whether-her-model-answers) and costs no
 call. It is `unavailable` when three minutes after the first failed turn no answer has come. A model
 that hangs is known to fail only when `[llm] timeout_seconds` is over, and one whose gateway answers
-400 to everything is not told of. After a start the last reading stands until it is five minutes old,
-then it is `unknown` until she first asks the model.
+400 to everything is not told of. A 400 counts where its code is Google's `API_KEY_INVALID` or Alibaba's
+`Arrearage`. A wrong key at xAI and a spend limit at Anthropic come as a 400 like any other, so they are
+not told of. From a start on it is `unknown` with the reason `not_asked` until the first call ends, and
+while no model is chosen `unavailable` with `no_model`.
 
 The door must be given the same file as Nora, or it tells of other parts than she runs. It reads only
 the `source_health` rows: the list looks one day back, so a state older than that has

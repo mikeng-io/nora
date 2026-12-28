@@ -13,6 +13,10 @@ from nora.domain.turn_deadline import seconds_left
 
 #: A request turned down for what is in it. One person's words must not tell everybody of an outage.
 _ABOUT_THE_REQUEST = frozenset({400, 413, 422})
+#: What providers that turn a key or an account away with a 400 too name it by: Google an invalid
+#: key (google/api/error_reason.proto), Alibaba an account in arrears (Model Studio, Error code).
+#: xAI's code for a wrong key, and Anthropic's type at a spend limit, are those of any bad request.
+_ABOUT_THE_ACCOUNT = frozenset({"API_KEY_INVALID", "Arrearage"})
 
 
 class ModelWatch(HookProvider):
@@ -38,7 +42,9 @@ class ModelWatch(HookProvider):
         if event.stop_response is not None:
             self._ever_answered, self._failed_at = True, None
             self._answers.answered()
-        elif _about_the_request(event.exception):
+            return
+        self._answers.went_wrong()
+        if _about_the_request(event.exception):
             self._failed_at = None
         elif self._failed_at is None:
             self._failed_at = self._answers.clock()
@@ -55,5 +61,20 @@ class ModelWatch(HookProvider):
 
 
 def _about_the_request(error: Exception | None) -> bool:
-    return (isinstance(error, ContextWindowOverflowException)
-            or getattr(error, "status_code", None) in _ABOUT_THE_REQUEST)
+    if isinstance(error, ContextWindowOverflowException):
+        return True
+    return (getattr(error, "status_code", None) in _ABOUT_THE_REQUEST
+            and _ABOUT_THE_ACCOUNT.isdisjoint(_codes(getattr(error, "body", None))))
+
+
+def _codes(body: Any) -> set[str]:
+    """What a refusal is named by, in any of the shapes they come in. Its words are not read."""
+    if isinstance(body, list):  # Google wraps its one error in a list
+        return set().union(*map(_codes, body))
+    if not isinstance(body, dict):
+        return set()
+    details = body.get("details")
+    named = [body.get("code"), *(
+        one.get("reason") for one in (details if isinstance(details, list) else ())
+        if isinstance(one, dict))]
+    return {name for name in named if isinstance(name, str)} | _codes(body.get("error"))

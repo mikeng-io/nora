@@ -83,7 +83,7 @@ def installation_item(cfg: Config) -> InstallationItem:
         map_seconds=presence.retention_days * _DAY_SECONDS if presence.enabled else None,
         notification_key=notifications.public_key if notifications.enabled else None,
         uploads=Uploads(size=media.max_bytes, count=ATTACHMENTS_MAX, media_types=None,
-                        voice_seconds=None) if media.enabled and media.rustfs.enabled else None,
+                        voice_seconds=None) if media.takes_files else None,
         apps=[NamedApp(name=app.name, url=app.url) for app in cfg.api.named_apps()],
         features=[])
 

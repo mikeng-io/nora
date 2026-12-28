@@ -5,6 +5,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from nora.agent import no_model
 from nora.app.runtime import BackgroundTasks
 from nora.config_reload import POLL_SECONDS
 from nora.domain.model_answers import ModelAnswers
@@ -64,7 +65,8 @@ async def tasks(
     # is what bounds the table without a sweep loop of its own.
     await debounce.hydrate()
     return TasksWiring(background=background, debounce=debounce, llm_state=llm_state,
-                       model_answers=ModelAnswers())
+                       model_answers=ModelAnswers(
+                           has_model=cfg.endpoint("tag")[0] != no_model.ADDRESS))
 
 
 async def _persist_discovered_rooms(

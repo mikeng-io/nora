@@ -3622,7 +3622,9 @@
          "reconnecting",
          "not_answering",
          "behind",
-         "refused"
+         "refused",
+         "no_model",
+         "not_asked"
         ],
         "type": "string"
        },
@@ -5759,6 +5761,18 @@
       ],
       "description": "Null while there is none."
      },
+     "health_part": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The part of `system/health` that tells of it. `model` is on the provider of the model that answers people, and on none where that one is not listed here, such as one on Bedrock. Null where no part does.",
+      "title": "Health Part"
+     },
      "id": {
       "title": "Id",
       "type": "string"
@@ -5808,6 +5822,27 @@
       "title": "Offers",
       "type": "array"
      },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "signed_out",
+         "reconnecting",
+         "not_answering",
+         "behind",
+         "refused",
+         "no_model",
+         "not_asked"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it is `not_working` or `needs_you`, and `not_asked` where it is `unknown` because Nora has asked nothing there since she started: the same that `system/health` says of `health_part`. Null where that does not say, and else.",
+      "title": "Reason"
+     },
      "revision": {
       "description": "Another value for each change, which an operation names back.",
       "title": "Revision",
@@ -5826,12 +5861,13 @@
       "title": "Since"
      },
      "state": {
-      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it has not answered. `needs_you` where the service turned the account away. `unknown` where nothing tells.",
+      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it is being tried, and for minutes after a start or a change while it has not answered. `not_working` where it is down since. `needs_you` where the service turned the account away. `unknown` where nothing tells.",
       "enum": [
        "not_set_up",
        "waiting",
        "connecting",
        "connected",
+       "not_working",
        "needs_you",
        "paused",
        "unknown"
@@ -5878,6 +5914,8 @@
      "bound",
      "state",
      "since",
+     "reason",
+     "health_part",
      "last_written_at",
      "credential",
      "used",
@@ -10008,7 +10046,7 @@
     "type": "object"
    },
    "RecordedHealthPart": {
-    "description": "One part of Nora as she last recorded it. No account, person, room or error text. A caller\nwho holds no management action is shown its `id` and `state`, and of some parts `since`; the\nrest is null.",
+    "description": "One part of Nora as she last recorded it. No account, person, room or error text. A caller\nwho holds no management action is shown its `id` and `state`, of some parts `since`, and of\n`model` why she has none or nothing is known of it yet; the rest is null.",
     "properties": {
      "first_recorded_at": {
       "anyOf": [
@@ -10049,7 +10087,9 @@
          "reconnecting",
          "not_answering",
          "behind",
-         "refused"
+         "refused",
+         "no_model",
+         "not_asked"
         ],
         "type": "string"
        },
@@ -10057,7 +10097,7 @@
         "type": "null"
        }
       ],
-      "description": "Null where the record does not say.",
+      "description": "Of `model` alone: `no_model`, nobody has chosen one, and it is `unavailable`; `not_asked`, no call of hers was answered or failed since she started, and it is `unknown`, which is no fault. Null where the record does not say.",
       "title": "Reason"
      },
      "since": {

@@ -220,7 +220,7 @@ async def test_an_answer_before_an_outage_could_be_dated_leaves_no_trace_of_it(n
     await nora.records(190)
     nora.answers.failed(failed_at)
     await nora.records()
-    assert nora.answers.known() == (False, failed_at) and nora.clock() % 60 != 0
+    assert nora.answers.known() == ("down", failed_at) and nora.clock() % 60 != 0
     nora.answers.answered()
     for _ in range(12):
         await nora.records(10)
@@ -238,7 +238,36 @@ async def test_a_quiet_hour_leaves_what_was_last_known_and_asks_nothing(nora, an
     assert len(await nora.rows()) >= 60
 
 
-async def test_before_her_first_question_nobody_can_say(nora):
+async def test_after_a_start_everybody_is_told_that_nothing_was_asked_until_a_call_fails(nora):
+    started = nora.clock()
+    await nora.records(1_200)
+    told = (await nora.page())["model"]
+    assert (told["state"], told["reason"], told["since"]) == ("unknown", "not_asked", _at(started))
+
+    nora.answering, began = False, nora.clock()
+    owed = await nora.writes()
+    assert await nora.tries(owed) == "retryable_failure"
     await nora.records()
     told = (await nora.page())["model"]
-    assert (told["state"], told["since"], await nora.rows()) == ("unknown", None, [])
+    assert (told["state"], told["reason"]) == ("unknown", None)
+    await nora.records(int(PATIENCE_SECONDS))
+    assert (await nora.page())["model"]["state"] == "unavailable"
+    assert await nora.past() == [
+        ("unavailable", _at(began + 40)), ("unknown", _at(began)), ("unknown", _at(started))]
+
+    nora.answering = True
+    assert await nora.tries(owed) == "done"
+    await nora.records()
+    told = (await nora.page())["model"]
+    assert (told["state"], told["reason"]) == ("ok", None)
+
+
+async def test_without_a_model_everybody_is_told_so_from_the_start_on_and_nobody_need_write(nora):
+    started = nora.clock()
+    nora.answers = ModelAnswers(nora.clock, has_model=False)
+    for _ in range(3):
+        await nora.records()
+        told = (await nora.page())["model"]
+        assert (told["state"], told["reason"], told["since"]) == (
+            "unavailable", "no_model", _at(started))
+        await nora.records(600)

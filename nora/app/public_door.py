@@ -390,7 +390,7 @@ def _sign_in(
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:
     """The RustFS media store, or None, so files' bytes are unavailable, and none is taken in."""
     rustfs = cfg.media.rustfs
-    if not cfg.media.enabled or not rustfs.enabled:
+    if not cfg.media.takes_files:
         # A folder store's first read recovers files it finds set aside, which is a write.
         log.warning("public door: files' bytes unavailable, it keeps them only in RustFS")
         return None
