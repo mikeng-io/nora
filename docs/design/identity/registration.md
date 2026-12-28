@@ -81,11 +81,20 @@ reconciliation repairs missed events.
   unavailable and removes no one.
 - The newest accepted observation per source and collection wins. An older one
   never supersedes it, and a replay returns its recorded result.
+- **A list takes back only what a list gave.** Where members were let in by hand or by an import, a list
+  adds its own people beside them; whoever of the first leaves keeps the room until somebody takes it away. A room
+  that no list is read for has no count of who is unknown.
 - A server roster is not a channel audience: a room's membership and disclosure use
   the channel's own visibility. Leaving a collection retracts only the grants
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
+- **An account that belongs to nobody stops no list.** It counts as somebody unknown who is there. While a list has one, or
+  was not counted, its room and every room of its server are not read as ones where everybody is known: what
+  was said there stays there, and nothing from elsewhere, no document and no post is used there. A list that cannot be
+  taken over, because an entry does not name one account for certain, still closes the room. The count falls only once a
+  whole list without them is in force. A source's newest list of a collection stands for its earlier ones in every room
+  that both are of, and never for another source's.
 - **Every room's list is read now and then**, also where nobody calls Nora: when she
   starts and some times a day, one room after the other. What the platform
   [calls the room](resources.md#what-a-room-is-called) comes with it.

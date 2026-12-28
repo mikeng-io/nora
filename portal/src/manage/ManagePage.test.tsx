@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { Action, Change, Place, Statement } from "../api/managed";
 
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>, useSearch: () => ({}), useBlocker: () => {}, useNavigate: () => async () => {} }));
+vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>, useSearch: () => ({}), useBlocker: () => {}, useNavigate: () => async () => {}, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }) }));
 // The glass window of the proof as a plain one: what is tried here is what it is given and what it does.
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 vi.mock("glisse", () => ({

@@ -58,7 +58,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
         mark={(x) => <Mark place={x} inside={!alone && x.kind === "room" && !!serverOf(x)} phone={phone} />}
         says={(x) => parts([platformName(x.platform ?? ""), alone && lies(x) && nameOf(lies(x)!)])} short={(x) => inShort(x, alone ? lies(x) : undefined)}
         {...(rooms.length > MANY && { find: { label: p("rooms.find"), value: find, onFind: setFind } })}
-        {...(onWhich && { filters: { controls: onWhich, chosen: Number(!!only), onClear: everywhere } })}
+        {...((rooms.length > MANY || only) && onWhich && { filters: { controls: onWhich, chosen: Number(!!only), onClear: everywhere } })}
         {...(narrowed && { count: pn("rooms.found", rows.length) })} />
     </div>
   );

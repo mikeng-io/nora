@@ -395,7 +395,7 @@ cannot be listed; the file is refused.
 |---|---|---|
 | WhatsApp protocol update | bridge reconnect loop / messages stop | bump the Baileys pin in deploy/whatsapp-bridge/package.json, rebuild, re-pair if the session was invalidated |
 | Phone offline >~14 days (operational lore, not an SLA) | device unlinked | re-pair with the command above |
-| Session dir lost | the bridge's `sign-in` is `not_set_up`; Nora's `/health` has `whatsapp` degraded with `detail` `account_lost`, and Status tells it as signed out | re-pair (no data loss) |
+| Session dir lost | the bridge's `sign-in` is `not_set_up`; Nora's `/health` has `whatsapp` degraded with `detail` `account_lost`, and Health tells it as signed out | re-pair (no data loss) |
 | Session corrupt | the bridge's `sign-in` is `signed_out` once WhatsApp refuses it | re-pair (no data loss) |
 | Account restricted (ban) | login throttled/rejected | stop using the number; evaluate cause (docs/design/platform/whatsapp.md, posture) |
 | Network blip | transient disconnect | self-heals; the bridge reconnects with backoff |

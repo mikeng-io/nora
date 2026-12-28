@@ -195,3 +195,158 @@ test("a version that broke off on its way in does not hide the whole one before 
   await go("/you");
   expect(again).toHaveBeenCalledTimes(1);
 });
+
+test("a release that landed while the app was away is taken on as soon as it arrives on return", async () => {
+  const { again } = await open();
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  served = "new";
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await settled();
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+test("if the first check on return fails, the notices reconnecting still take the newer version on for that return", async () => {
+  const worker = new Worker();
+  const base = worker.update.bind(worker);
+  let fail = false;
+  worker.update = async () => {
+    if (fail) { fail = false; throw new Error("offline"); }
+    return base();
+  };
+  const { again, live } = await open("/", worker);
+  live.set(true);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  live.set(false);
+  served = "new";
+  fail = true;
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await settled();
+  expect(again).not.toHaveBeenCalled();
+  live.set(true);
+  await settled();
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+/** A worker whose install waits until `finish` is called, so events during a return can be tested. */
+function pendingWorker() {
+  let finish = () => {};
+  const worker = new Worker();
+  worker.update = async () => {
+    asked++;
+    if (kept.has(`app-${served}`)) return;
+    const coming = (worker.installing = new EventTarget());
+    worker.dispatchEvent(new Event("updatefound"));
+    kept.set(`app-${served}`, "");
+    await new Promise<void>((go) => { finish = go; });
+    kept.set(`app-${served}`, page(served));
+    worker.installing = null;
+    coming.dispatchEvent(new Event("statechange"));
+  };
+  return { worker, finish: () => finish() };
+}
+
+test.each(["pointerdown", "keydown", "scroll", "hide", "navigate"] as const)("a page interrupted by %s after returning waits for the next stop", async (kind) => {
+  const { worker, finish } = pendingWorker();
+  const { again, go } = await open("/", worker);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  served = "new";
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  if (kind === "hide") {
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+  } else if (kind === "navigate") {
+    await go("/you");
+  } else {
+    window.dispatchEvent(new Event(kind));
+  }
+  finish();
+  await settled();
+  expect(again).not.toHaveBeenCalled();
+  hidden = false;
+  await go(kind === "navigate" ? "/" : "/you");
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+test("returning from a file picker or on the way in does not reload when a release arrives during that return", async () => {
+  const { worker, finish } = pendingWorker();
+  const { again, go } = await open("/", worker);
+  const file = document.body.appendChild(Object.assign(document.createElement("input"), { type: "file" }));
+  file.click();
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  served = "new";
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  file.dispatchEvent(new Event("change", { bubbles: true }));
+  finish();
+  await settled();
+  expect(again).not.toHaveBeenCalled();
+  await go("/you");
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+test("a return on sign-in whose update finishes after leaving sign-in does not reload", async () => {
+  const { worker, finish } = pendingWorker();
+  const { again, go } = await open("/sign-in", worker);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  served = "new";
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await go("/");
+  finish();
+  await settled();
+  expect(again).not.toHaveBeenCalled();
+});
+
+test("an idle conversation sheet on a phone does not hold a newer version back, carries the sheet across a return reload, and still waits for words, a playing voice note or another dialog", async () => {
+  const { again, go, release } = await open();
+  const { keptTalk } = await import("./newer");
+  const convo = document.body.appendChild(Object.assign(document.createElement("div"), { className: "convo" }));
+  convo.setAttribute("role", "dialog");
+  const field = convo.appendChild(document.createElement("textarea"));
+  await release();
+  // Words in the conversation or another dialog over it still wait.
+  field.value = "Draft";
+  back();
+  expect(again).not.toHaveBeenCalled();
+  field.value = "";
+  const modal = document.body.appendChild(document.createElement("div"));
+  modal.setAttribute("role", "dialog");
+  back();
+  expect(again).not.toHaveBeenCalled();
+  modal.remove();
+  // Navigating away from the open sheet reloads without asking to reopen it.
+  await go("/you");
+  expect([again.mock.calls.length, keptTalk()]).toEqual([1, false]);
+  // Returning to the open sheet reloads and records that it was open.
+  sessionStorage.clear();
+  back();
+  expect([again.mock.calls.length, keptTalk(), keptTalk()]).toEqual([2, true, false]);
+});
+
+test("a playing voice note counts as something only this page has", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const [{ anyOnlyHere }, { Sound }] = await Promise.all([import("./onlyHere"), import("../conversation/Sound")]);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  await act(async () => root.render(createElement(Sound, { url: "/v1/files/blobs/a", name: "Voice note" })));
+  const audio = host.querySelector("audio")!;
+  expect(anyOnlyHere()).toBe(false);
+  await act(async () => void audio.dispatchEvent(new Event("play")));
+  expect(anyOnlyHere()).toBe(true);
+  await act(async () => void audio.dispatchEvent(new Event("pause")));
+  expect(anyOnlyHere()).toBe(false);
+  await act(async () => void audio.dispatchEvent(new Event("play")));
+  expect(anyOnlyHere()).toBe(true);
+  await act(async () => root.unmount());
+  expect(anyOnlyHere()).toBe(false);
+});

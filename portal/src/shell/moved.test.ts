@@ -5,7 +5,7 @@ test("an address of the portal before this one leads to where the thing is now, 
   const now = {
     "/today": "/", "/map?person=a": "/circle", "/people": "/circle", "/memory": "/you", "/nora/memory": "/you", "/account": "/you", "/account/link-requests/a": "/you",
     "/artifacts": "/documents?tab=files", "/downloads/": "/documents?tab=files", "/nora/abilities?q=a": "/nora", "/login?next=%2Fzh-Hant%2Fmap": "/sign-in?next=%2Fzh-Hant%2Fmap",
-    "/documents/a1/history": "/documents/a1", "/documents/a1/revisions/3": "/documents/a1?version=3",
+    "/status": "/health", "/status/": "/health", "/documents/a1/history": "/documents/a1", "/documents/a1/revisions/3": "/documents/a1?version=3",
   };
   for (const [old, to] of Object.entries(now)) for (const before of ["", "/en", "/zh-Hant"]) expect([before + old, moved(before + old)]).toEqual([before + old, to]);
 });

@@ -256,7 +256,8 @@ class LineagePolicy:
         scopes = tuple(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in mine)
         snapshot = await self._access.lineage_snapshot(scopes)
         selected = tuple(replace(r, persons=snapshot.members[scope.id],
-                                 present=snapshot.present[scope.id])
+                                 present=snapshot.present[scope.id],
+                                 unnamed=scope.id in snapshot.unnamed)
                          for r, scope in zip(mine, scopes, strict=True))
         room = next(r for r in selected if r.platform == platform and conversation_id in r.ids)
         result = RenderRoom(room, rooms=selected, circles=snapshot.circles,

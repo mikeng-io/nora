@@ -26,6 +26,6 @@ export const sentences = (all: (string | number | null | false | undefined)[]) =
 const named = (all: HealthPart[]) => list().format(all.map((p, i) => (i && !platformOf(p.id) ? nameOf(p).replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()) : nameOf(p))));
 /** What is wrong, one sentence for each kind of trouble, the worst first; or that nothing is. What has yet to show comes after it, for it is no trouble. */
 export function saying(parts: HealthPart[]): [first: string, ...string[]] {
-  const open = parts.some(yet) ? [t("status.yet")] : [], [first, ...more] = faults(parts).map((f) => (f.parts.length === parts.length && parts.length > 1 ? t(`status.head.all.${f.state}`) : tn(`status.head.${f.state}`, f.parts.length, { names: named(f.parts) })));
+  const open = parts.some(yet) ? [t("status.yet")] : [], [first, ...more] = faults(parts).map((f) => (f.parts.length === parts.length && parts.length > 1 ? t(`status.head.all.${f.stand}`) : tn(`status.head.${f.stand}`, f.parts.length, { names: named(f.parts) })));
   return first === undefined ? [t(open.length ? "status.head.yet" : "status.head.ok"), ...open] : [first, ...more, ...open];
 }

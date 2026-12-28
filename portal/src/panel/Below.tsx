@@ -3,8 +3,8 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Drawer, DrawerClose, DrawerContent, DrawerHeader, DrawerTitle } from "@portal/ui/drawer";
+import { t } from "../i18n";
 import type { Sheet } from "./over";
-import { p } from "./words/common";
 
 /** One thing by itself on a phone, from below and over the page, where the thumb is. It is pulled down, closed, or left by pressing beside it or by the way back, which is all the same (./over.ts). */
 export function Below({ id, title, sheet: { open, held, close }, children }: { /** Its name in the address. */ id: string; title: ReactNode; sheet: Sheet; children: ReactNode }) {
@@ -14,7 +14,7 @@ export function Below({ id, title, sheet: { open, held, close }, children }: { /
       {/* A phone's keyboard lies over what is at the foot of a page, so what is typed in is brought above it. */}
       <Base.VirtualKeyboardProvider>
         <DrawerContent className="cp-below">
-          <DrawerHeader><DrawerTitle>{title}</DrawerTitle><DrawerClose render={<Button variant="ghost" size="icon-sm" />} aria-label={p("bar.close")} disabled={held}><X className="i" aria-hidden="true" /></DrawerClose></DrawerHeader>
+          <DrawerHeader><DrawerTitle>{title}</DrawerTitle><DrawerClose render={<Button variant="ghost" size="icon-sm" />} aria-label={t("proof.close")} disabled={held}><X className="i" aria-hidden="true" /></DrawerClose></DrawerHeader>
           <div className="cp-below-is">{children}</div>
         </DrawerContent>
       </Base.VirtualKeyboardProvider>

@@ -9,6 +9,15 @@ import { attempt } from "./store";
 
 /** Which version this tab was last loaded anew for. That is done once for each, or a page that came out the same would be loaded without end. */
 const TAKEN = "nora/newer";
+/** Whether the phone conversation sheet was open when this update reload began, so step.ts reopens it once without losing Back. */
+const KEEP_TALK = "nora/newer-talk";
+
+/** Takes the one-time note that an update reload carried the phone conversation sheet across. */
+export const keptTalk = () => attempt(() => {
+  const kept = sessionStorage.getItem(KEEP_TALK);
+  if (kept) sessionStorage.removeItem(KEEP_TALK);
+  return !!kept;
+}, false);
 
 /** The newest version that is wholly on this device, where that is another than the open one: its page names files that this page does not have. */
 async function another(): Promise<string | null> {
@@ -30,23 +39,33 @@ const going = new Set<string>();
 /** Whether the device's own window to choose a file is open. Meanwhile the page counts as left, and what is chosen comes to this very page. */
 let choosing = false;
 
-/** Whether nobody loses anything if the app is loaded anew now. */
+/** Whether nobody loses anything if the app is loaded anew now. On a phone the conversation lies over the page as a dialog, and has its own checks for unsent words and files. */
 const harmless = () => !going.size && !choosing && !anyOnlyHere()
   && ![...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(FIELDS)].some((field) => !field.closest("[aria-hidden=true]") && field.value.trim())
-  && !document.querySelector("dialog[open], [role=dialog], [role=alertdialog]");
+  && !document.querySelector("dialog[open], [role=dialog]:not(.convo), [role=alertdialog]");
 
 /** Follows whether there is a newer version, and takes it on at the first harmless moment. `placeOf` is where a page was left. */
 export function takeNewer(router: Pick<AnyRouter, "subscribe" | "history">, worker: ServiceWorkerRegistration, placeOf: (to: ParsedLocation) => number, again = () => location.reload()) {
-  let newer: string | null = null;
+  let newer: string | null = null, returning = 0;
   const take = (ready?: () => void) => {
     if (!newer || attempt(() => sessionStorage.getItem(TAKEN), null) === newer || !harmless()) return;
     attempt(() => sessionStorage.setItem(TAKEN, newer!), undefined);
+    if (!ready && document.querySelector(".convo[role=dialog]")) attempt(() => sessionStorage.setItem(KEEP_TALK, "1"), undefined);
     ready?.();
     again();
   };
   // Until all of it is there, what is there of it is no version.
-  const look = async () => { if (!worker.installing) newer = await another().catch(() => null); };
-  const ask = () => void worker.update().catch(() => {});
+  const look = async (visit = returning) => {
+    if (worker.installing) return;
+    newer = await another().catch(() => null);
+    if (!visit || visit !== returning) return;
+    returning = 0;
+    if (!document.hidden && !WAY_IN.test(location.pathname)) take();
+  };
+  const ask = (onReturn = false) => {
+    const visit = onReturn ? ++returning : returning;
+    void worker.update().then(() => { if (!worker.installing) void look(visit); }, () => {});
+  };
 
   const follow = () => worker.installing?.addEventListener("statechange", () => void look());
   worker.addEventListener("updatefound", follow);
@@ -56,7 +75,7 @@ export function takeNewer(router: Pick<AnyRouter, "subscribe" | "history">, work
   ask();
   // The notices come through the server that a release puts another in the place of. So they break off with it, and when they begin again there may be a newer app.
   let begun = live.get();
-  live.subscribe(() => { if (live.get()) { if (begun) ask(); begun = true; } });
+  live.subscribe(() => { if (live.get()) { if (begun || returning) ask(); begun = true; } });
 
   api.use({
     onRequest({ request, id }) { if (request.method !== "GET") going.add(id); },
@@ -65,14 +84,18 @@ export function takeNewer(router: Pick<AnyRouter, "subscribe" | "history">, work
   });
   addEventListener("click", ({ target }) => { choosing = target instanceof HTMLInputElement && target.type === "file"; }, true);
   for (const over of ["change", "cancel", "pointerdown", "keydown"]) addEventListener(over, () => { choosing = false; }, true);
+  // Once somebody touches or scrolls a page they came back to, a version that finishes arriving waits for the next stop.
+  for (const act of ["pointerdown", "keydown", "scroll"]) addEventListener(act, () => { returning = 0; }, { capture: true, passive: true });
 
   document.addEventListener("visibilitychange", () => {
-    if (document.hidden) return;
-    if (!WAY_IN.test(location.pathname)) take();
+    if (document.hidden) { returning = 0; return; }
+    const wayIn = WAY_IN.test(location.pathname);
+    if (!wayIn) take();
     // An app that stays open for days asks for a newer one whenever it is looked at again.
-    ask();
+    ask(!choosing && !wayIn);
   });
   router.subscribe("onBeforeLoad", ({ fromLocation, toLocation, pathChanged }) => {
+    returning = 0;
     if (!fromLocation || !pathChanged || WAY_IN.test(fromLocation.pathname) || WAY_IN.test(toLocation.pathname)) return;
     // The address of the page that is gone to has to stand there before it is loaded, and with it where that page was left.
     take(() => {
