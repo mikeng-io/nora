@@ -5768,7 +5768,7 @@
       "title": "Last Written At"
      },
      "name": {
-      "description": "What the service is called.",
+      "description": "What the service is called: a provider of models by its name in the settings, and `models` where it has none there.",
       "title": "Name",
       "type": "string"
      },

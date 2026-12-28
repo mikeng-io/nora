@@ -121,12 +121,12 @@ async def test_no_change_tells_a_credential_an_account_or_an_address(nora: Nora)
     nora.answers[OTHER] = Tried("works", ANOTHER)
     await nora.connect_telegram()
     await nora.done(await nora.give("telegram", OTHER))
-    # The plain provider of models, whose name elsewhere is the host of its address.
+    # The plain provider of models has an address and no name.
     await nora.sql("INSERT INTO managed_operation (operation_id, kind, state, outcome, snapshot) "
                    "VALUES ('at-host', 'pause_connection', 'complete', 'complete', "
                    """'{"subject": "models", "revision": "planted-revision"}')""")
     told = await nora.items(CHANGES)
-    assert (told[0]["subject"], told[0]["name"], told[0]["by"]) == ("models", None, None)
+    assert (told[0]["subject"], told[0]["name"], told[0]["by"]) == ("models", "models", None)
     assert brief(told)[1] == ("credential_replaced", "telegram", "failed", "other_account")
     assert {frozenset(one) for one in told} == {frozenset({
         "id", "change", "subject", "name", "before", "after", "at", "by", "outcome", "reason"})}

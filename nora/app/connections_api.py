@@ -82,7 +82,8 @@ class OutsideConnection(BaseModel):
 
     id: str
     kind: ServiceUse = Field(description="What it is used for.")
-    name: str = Field(description="What the service is called.")
+    name: str = Field(description="What the service is called: a provider of models by its name in "
+                      "the settings, and `models` where it has none there.")
     way: Way = Field(
         description="How it is made: something is pasted, a phone scans a code, somebody signs in "
         "at the provider, or it is done at the host.")

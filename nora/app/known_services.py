@@ -4,7 +4,6 @@ public door and the main process name them alike."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 from nora.config_models import BEDROCK, ModelRoute
 from nora.domain.connections import KnownService, Way, model_service
@@ -70,8 +69,9 @@ def _models(cfg: Config) -> tuple[KnownService, ...]:
         env, url = ((cfg.llm.api_key_env, cfg.llm.base_url) if endpoint is None
                     else (endpoint.api_key_env, endpoint.base_url))
         found.append(KnownService(
-            model_service(name), "models", name or urlsplit(url).hostname or "models", "paste",
-            (KEY,), part="model" if name == cfg.llm.provider else None, host_keys=(env,),
+            # The plain one has no name, and the host of its address can be one inside.
+            model_service(name), "models", name or "models", "paste", (KEY,),
+            part="model" if name == cfg.llm.provider else None, host_keys=(env,),
             enabled=name in used, connects=cfg.custody.on and bool(url)))
     return tuple(found)
 

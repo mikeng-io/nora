@@ -47,7 +47,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 | **manage grants** | write and retract statements of speak, view and direct for an identity, and allows of speak and view for *anyone* | any resource | any resource |
 | **manage rooms** | add units, servers and group rooms below it, remove them, change their [settings](resources.md#settings), and change a room on its platform. Tools, location disclosure, adding a server and lifting an exclusion need it on the instance | any resource | any resource |
 | **manage settings** | read and change the instance's [settings](../system/settings.md), and read what she did and used | the instance only | the instance only |
-| **manage credentials** | make, pause and end [connections](../system/connections.md), and give or replace their credentials | the instance only | the instance only |
+| **manage credentials** | make, pause and end [connections](../system/connections.md), give or replace their credentials, and read what was changed of them | the instance only | the instance only |
 | **delegate** | write and retract statements of the management actions | any resource | any resource |
 
 ### Evaluation

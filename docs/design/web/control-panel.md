@@ -45,7 +45,7 @@ has as well. So neither can do what the other cannot.
 | **Groups and rooms** | which groups, servers and rooms there are, who is there, how each is set ([manage](manage.md)) | the same; changing needs manage rooms |
 | **Connections** | which accounts and providers she uses and how each stands | manage credentials |
 | **Behaviour** | which models she uses, what she may do and when she speaks unasked | manage settings |
-| **Activity** | what she did and who changed what | manage settings |
+| **Activity** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
 | **Usage** | what it took, by model, job, group and day | manage settings |
 | **Health** | [Status](status.md), as whoever may manage sees it | any management action |
 | **This instance** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |

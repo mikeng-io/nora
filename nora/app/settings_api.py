@@ -31,7 +31,7 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.connections import ConnectionRefusal, model_service
+from nora.domain.connections import ConnectionRefusal
 from nora.domain.managed import Outcome
 from nora.infra.sql.setting_reads import (
     CHANGES_OF_CONNECTIONS,
@@ -273,8 +273,7 @@ class DoorSettings:
         self, one: ConfigurationChange, people: Mapping[str | None, PersonRef],
     ) -> ConfigurationChangeItem:
         name = None
-        # The plain model provider goes by the host of its address, which can be one inside.
-        if one.of not in ("setting", "price") and one.name != model_service(""):
+        if one.of not in ("setting", "price"):
             name = next((s.name for s in known_services(self.cfg) if s.id == one.name), None)
         return ConfigurationChangeItem.model_validate({
             "id": change_id(one), "change": one.of, "subject": one.name, "name": name,
