@@ -2194,6 +2194,7 @@ CONSTRAINT ck_messages_graph_state CHECK ((state = ANY (ARRAY['live'::text, 'tom
 CONSTRAINT ck_model_call_cached CHECK (((cached_tokens >= 0) AND (cached_tokens <= input_tokens))),
 CONSTRAINT ck_model_call_duration CHECK ((duration_ms >= 0)),
 CONSTRAINT ck_model_call_input CHECK ((input_tokens >= 0)),
+CONSTRAINT ck_model_call_of_a_pass CHECK (((pass_id IS NOT NULL) OR ((woken_by IS NULL) AND (taken_up_by IS NULL)))),
 CONSTRAINT ck_model_call_outcome CHECK ((outcome = ANY (ARRAY['ok'::text, 'failed'::text, 'timeout'::text]))),
 CONSTRAINT ck_model_call_output CHECK ((output_tokens >= 0)),
 CONSTRAINT ck_model_call_private CHECK (((unit_key IS NOT NULL) OR ((pass_id IS NULL) AND (trace_id IS NULL) AND (occasion IS NULL))))
@@ -2795,6 +2796,7 @@ CREATE INDEX idx_bridge_event_conv ON public.bridge_event USING btree (platform,
 CREATE INDEX idx_bridge_work_claim ON public.bridge_work USING btree (state, due_at);
 CREATE INDEX idx_bridge_work_conv ON public.bridge_work USING btree (platform, account_key, conversation_id, ordinal);
 CREATE INDEX idx_browser_tasks_scope_open ON public.browser_tasks USING btree (scope, instance) WHERE (status = 'open'::text);
+CREATE INDEX idx_claim_pass ON public.claim USING btree (unit, pass);
 CREATE INDEX idx_cognition_carry_unit_stimulus ON public.cognition_carry USING btree (unit, stimulus_id, id);
 CREATE INDEX idx_cognition_self_wake_unit_recorded ON public.cognition_self_wake USING btree (unit, recorded_at);
 CREATE INDEX idx_cognition_self_wake_unit_ref ON public.cognition_self_wake USING btree (unit, wake_ref);
@@ -2859,6 +2861,7 @@ CREATE INDEX idx_graph_stimulus_claim_pass ON public.graph_stimulus_claim USING 
 CREATE INDEX idx_graph_stimulus_claim_trigger ON public.graph_stimulus_claim USING btree (unit, trigger_rule, settled) WHERE ((trigger_rule IS NOT NULL) AND (state = 'closed'::text));
 CREATE INDEX idx_graph_stimulus_eligible ON public.graph_stimulus USING btree (unit, eligible_at);
 CREATE INDEX idx_instagram_summons_state ON public.instagram_summons USING btree (state, mode);
+CREATE INDEX idx_intention_pass ON public.intention USING btree (unit, pass);
 CREATE INDEX idx_intention_settled ON public.intention USING btree (unit, ended_at DESC, id) WHERE (state = 'ended'::text);
 CREATE INDEX idx_intention_verdict_unit_ended ON public.intention_verdict USING btree (unit, ended_at);
 CREATE INDEX idx_language_observation_scope ON public.language_observation USING btree (scope_id);
@@ -3046,6 +3049,7 @@ CREATE INDEX idx_turn_verdict_ungrounded ON public.turn_verdict USING btree (con
 CREATE INDEX idx_watch_result_latest ON public.watch_result USING btree (unit, watch_edge, id);
 CREATE INDEX model_call_at ON public.model_call USING btree (at);
 CREATE INDEX model_call_pass ON public.model_call USING btree (pass_id, at, id) WHERE (pass_id IS NOT NULL);
+CREATE INDEX model_call_taken_up_by ON public.model_call USING btree (taken_up_by) WHERE (taken_up_by IS NOT NULL);
 CREATE SEQUENCE public.relation_evidence_id_seq
 CREATE TABLE public.access_statement (
 CREATE TABLE public.account_relink (
@@ -5547,6 +5551,7 @@ entry_id text NOT NULL,
 episode_ts bigint NOT NULL,
 error jsonb,
 error text,
+error_type text,
 established_by text NOT NULL,
 established_by text NOT NULL,
 established_by text NOT NULL,
@@ -8017,6 +8022,7 @@ tagged text[] DEFAULT '{}'::text[] NOT NULL,
 tags_sha256 text,
 tail constant text := CASE p_kind WHEN 'access_changed'
 taken_at timestamp with time zone NOT NULL,
+taken_up_by text,
 takes_new_channels boolean DEFAULT false NOT NULL,
 target := NEW.graph_id;
 target text;
@@ -8483,6 +8489,7 @@ window_fix_ids integer[] DEFAULT '{}'::integer[] NOT NULL,
 wire_state text NOT NULL,
 with_persons text[] DEFAULT '{}'::text[],
 witness_id text,
+woken_by jsonb,
 work text NOT NULL,
 work_id text NOT NULL,
 working_set jsonb DEFAULT '[]'::jsonb NOT NULL,

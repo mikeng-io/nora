@@ -99,7 +99,7 @@ class XaiImageGenerator:
             ):
                 body = await resp.json(content_type=None)
             if resp.status != 200:
-                call.refused()
+                call.refused(resp.status)
         return resp.status, body
 
     async def generate(
