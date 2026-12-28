@@ -66,7 +66,7 @@ class SqlSetUpSteps:
                 _O.kind.in_((PUT_ASIDE, TAKE_UP))))).one_or_none()
         return None if row is None else StepChange(row.step, row.kind == PUT_ASIDE, row.created_at)
 
-    async def answered(self, model: str) -> bool:
+    async def model_answered(self, model: str) -> bool:
         """Whether the last call of this model to check what she learns brought an answer."""
         last = (sa.select(MODEL_CALL.c.outcome)
                 .where(MODEL_CALL.c.model == model, MODEL_CALL.c.job.in_(("checking", "reviewing")))

@@ -24,6 +24,8 @@ CENSUS = {
     "app/composition_wake.py": {"build_wake": 1},
     # Holds a chosen model to what it takes; it asks none.
     "app/model_start.py": {"_specs": 5},
+    # Only the name the second model's calls are recorded under.
+    "app/set_up_steps_api.py": {"SetUpSteps._second_model": 1},
     "app/subagent_wiring.py": {"build_subagent_backend": 1},
     "computer/wire.py": {"browse": 1},
     "conversation/wire.py": {"reactions": 3},

@@ -161,7 +161,8 @@ async def test_the_first_person_comes_in_with_the_link_and_looks_after_her(world
         "id": str(uuid.uuid4()), "kind": "put_aside_step", "subject": "own_account"})
     assert (status, put["outcome"]) == (200, "complete")
     _, told = await again.ask("GET", "/v1/management/set-up-steps")
-    assert told["payload"]["items"][4]["state"] == "aside"
+    steps = {step["id"]: step["state"] for step in told["payload"]["items"]}
+    assert steps["own_account"] == "aside"
     # Nobody comes in by the link again, and the host prints no other.
     late = await world.someone(ada.secret)
     assert await late.browser.step("set-up", secret=ada.secret) == OVER

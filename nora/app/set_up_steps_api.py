@@ -184,7 +184,7 @@ class SetUpSteps:
         told: dict[StepName, bool] = {
             "passkey": await self._has_passkey(caller),
             "model": await self._runs_a_model(),
-            "second_model": await self.record.answered(await self._second_model()),
+            "second_model": await self.record.model_answered(await self._second_model()),
             "group": registry.primary_unit() is not None,
             "account": await self._has_account(),
             "own_account": await self._is_known_in_chats(caller),
