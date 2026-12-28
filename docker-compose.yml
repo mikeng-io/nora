@@ -61,7 +61,7 @@ services:
         redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac &&
         printf '%s\n'
         'user default off'
-        "user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +ping"
+        "user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +xinfo|groups +xpending +ping"
         "user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping"
         "user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping"
         > /run/acl/users.acl &&

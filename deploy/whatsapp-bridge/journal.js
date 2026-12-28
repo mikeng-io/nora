@@ -1,7 +1,11 @@
 /** The bridge's journal: one line `{length} {crc32} {json}` for each record, on disk before anything
  * is handed over, in the format of `nora/platform/bridge/journal.py` and by its rules. Which records
  * there are says `plan`: `envelope`, `enqueued`, `receipted`, `ambiguous` and `probe`. */
-import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import {
+  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, statSync,
+  writeSync,
+} from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
 
@@ -26,12 +30,13 @@ function writeAll(fd, bytes) {
   for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at);
 }
 
-/** The records, where the last whole line ends, and where damage begins that has a line after it.
+/** The records, where each whole line and the last of them ends, and where damage begins that has a line after it.
  * Only a last line can be torn, because a crash interrupts the last append. */
 function wholeLines(data) {
   const records = [];
+  const ends = [];
   let pos = 0, damage = null;
-  for (let nl; (nl = data.indexOf(0x0a, pos)) >= 0; pos = nl + 1) {
+  for (let nl; (nl = data.indexOf(0x0a, pos)) >= 0; pos = nl + 1, ends.push(pos)) {
     const [, size, crc] = /^(\d+) (\d+) /.exec(data.subarray(pos, Math.min(nl, pos + 32)).toString('latin1')) ?? [];
     const payload = data.subarray(pos + `${size} ${crc} `.length, nl);
     let record = null;
@@ -42,7 +47,7 @@ function wholeLines(data) {
     else if (nl + 1 >= data.length) break;
     else damage ??= pos;
   }
-  return { records, end: pos, damage };
+  return { records, ends, end: pos, damage };
 }
 
 /** The one owner of its file: it alone knows where the next line goes, and brings the end in order
@@ -163,45 +168,38 @@ export class Journal {
     return { records: records.length, work, pendingEnqueues, pendingReceipts };
   }
 
-  /**
-   * The compact keep-set: retained `ambiguous` diagnostics plus every record
-   * still owed work and the markers those pending records own. A pending
-   * receipt keeps its `enqueued` marker (its orig_event_id is the action
-   * owner); fully drained captures, probes and settled markers drop.
-   */
-  compactable(records) {
-    const pendingIds = new Set(this.plan(records).work.map((w) => w.envelope.event_id));
-    return records.filter((r) => {
-      if (r && r.ambiguous) return true;
-      // A record carrying committed transition states IS the durable
-      // transition ledger — drop it and a restart could not tell a stale
-      // redelivery from a genuine re-transition.
-      if (r && Array.isArray(r.transitions) && r.transitions.length) return true;
-      if (r && r.envelope) return pendingIds.has(r.envelope.event_id);
-      const id = (r && r.enqueued && r.enqueued.event_id)
-        || (r && r.receipted && r.receipted.event_id);
-      return typeof id === 'string' && pendingIds.has(id);
-    });
-  }
-
-  /** Rewrite the file with only the `keep` records, in one step. Never while records are held in
-   * memory, for they would be written twice. */
-  compact(keep) {
-    if (this.unwritable) return;
-    const tmp = `${this.path}.compact`;
-    const lines = Buffer.concat(keep.map(encodeRecord));
-    const fd = openSync(tmp, 'w');
+  /** Take the lines at the places `gone` out of `count` lines read before. All is copied beside the
+   * others' work; only what was added meanwhile and the change of names hold them up. False, and
+   * nothing changed, where the file is not what was written to it, as after a failed write. */
+  async without(gone, count) {
+    if (this.#end === null) return false; // never looked at
+    const upto = this.#end;
+    const data = (await readFile(this.path)).subarray(0, upto);
+    const { records, ends, damage } = wholeLines(data);
+    if (damage !== null || records.length < count) throw new JournalError('the journal is not the one that was read');
+    const tmp = `${this.path}.shorter`;
+    const kept = ends.map((end, i) => (gone.has(i) ? null : data.subarray(i ? ends[i - 1] : 0, end))).filter(Boolean);
+    const file = await open(tmp, 'w');
     try {
-      writeAll(fd, lines);
+      await file.writeFile(Buffer.concat(kept));
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    if (this.#end < upto || statSync(this.path).size !== this.#end) return false;
+    const fd = openSync(tmp, 'a');
+    try {
+      writeAll(fd, readFileSync(this.path).subarray(upto));
       fsyncSync(fd);
     } finally {
       closeSync(fd);
     }
     renameSync(tmp, this.path);
-    this.#end = lines.length;
+    this.#end = statSync(this.path).size;
     try {
       const dir = openSync(path.dirname(this.path), 'r');
       try { fsyncSync(dir); } finally { closeSync(dir); }
     } catch { /* directory fsync is best-effort on some filesystems */ }
+    return true;
   }
 }

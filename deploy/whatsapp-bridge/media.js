@@ -1,12 +1,12 @@
 /**
  * The files this bridge holds, on the journal's volume (`NORA_BRIDGE_ATTACH_DIR`). What people sent
  * lies under the bridge's own key, `sha256[:32]`, which the event names; what Nora is about to send
- * lies under a key she made. A key names one file for good, and nothing here releases one.
+ * lies under a key she made. A key names one file for good; `clearing.js` releases it.
  */
 import { createHash } from 'node:crypto';
 import {
   createReadStream, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
-  statSync, writeFileSync,
+  statSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
 import path from 'node:path';
@@ -49,6 +49,23 @@ export class AttachmentStore {
   /** How many bytes the file under `key` has, or null. */
   size(key) { return this.has(key) ? statSync(this._path(key)).size : null; }
 
+  /** A file that comes again is as new as one that comes first, or it could be released under a
+   * message that names it. */
+  _cameAgain(key) { const now = new Date(); utimesSync(this._path(key), now, now); }
+
+  /** The files older than `limitMs` whose keys are not in `named`, with their sizes. */
+  spare(named, limitMs) {
+    return readdirSync(this.dir).map((key) => ({ key, at: lstatSync(this._path(key), { throwIfNoEntry: false }) }))
+      .filter(({ key, at }) => at?.isFile() && at.mtimeMs < limitMs && !named.has(key))
+      .map(({ key, at }) => ({ key, size: at.size }));
+  }
+
+  /** Release a file, unless the same one came anew meanwhile. */
+  release(key, limitMs) {
+    const at = lstatSync(this._path(key), { throwIfNoEntry: false });
+    if (at?.isFile() && at.mtimeMs < limitMs) rmSync(this._path(key), { force: true });
+  }
+
   read(key) {
     // Reads are key-validated too — never join an untrusted path segment.
     if (!validAttachmentKey(key)) return null;
@@ -64,6 +81,7 @@ export class AttachmentStore {
     if (data.length > this.maxBytes) throw new Error('attachment over bound');
     const target = this._path(key);
     if (existsSync(target)) {
+      this._cameAgain(key);
       return readFileSync(target).equals(data) ? 'identical' : 'conflict';
     }
     const tmp = partName(target);
@@ -117,6 +135,7 @@ export class AttachmentStore {
         linkSync(tmp, target); // refuses a name that is taken, so two at once are never both new
       } catch (err) {
         if (err.code !== 'EEXIST') throw err;
+        this._cameAgain(key);
         if ((await this.held(key)).sha256 !== sha256) throw new KeyTaken();
       }
       return size;

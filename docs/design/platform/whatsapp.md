@@ -62,7 +62,7 @@ Replay publishes in order without overtaking an older entry or repeating a
 confirmed one.
 
 A native event with no clock or with a reused key is kept in a committed-state
-ledger. A true repeat and a stale replay cannot always be told apart; an
+ledger, for as long as the bridge [keeps its events](README.md#what-a-bridge-keeps). A true repeat and a stale replay cannot always be told apart; an
 ambiguous event is retained for diagnosis, neither queued nor folded. The queue
 is the one way what people write reaches Nora.
 

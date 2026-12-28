@@ -23,6 +23,7 @@ from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import EffectRecorder
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.admission import AdmissionList, unknown_reason
+from nora.platform.bridge.clearing import clearing_of
 from nora.platform.bridge.contract import (
     NoSuchThingError,
     OwnAccountItem,
@@ -153,6 +154,9 @@ class TelegramBridge:
                          else StreamProducer(redis_client, cfg.stream))
         self._publisher = JournalPublisher(
             journal=self.journal, producer=self.producer, metrics=metrics)
+        self.clearing = clearing_of(
+            journal=self.journal, journal_path=cfg.journal_path, publisher=self._publisher,
+            producer=self.producer, store=store)
         # No receipt: reactions are not offered on Telegram, so no intent is ever frozen.
         self._sink = JournalCaptureSink(
             journal=self.journal, publisher=self._publisher, metrics=metrics,
@@ -335,6 +339,10 @@ class TelegramBridge:
     async def publish(self) -> None:
         await self._own_journal()
         await self._publisher.run()
+
+    async def clear(self) -> None:
+        await self._own_journal()
+        await self.clearing.run()
 
     def stop_publishing(self) -> None:
         self._publisher.stop()

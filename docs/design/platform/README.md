@@ -174,10 +174,26 @@ lane cannot repeat an effect under a stale claim.
 Admitted media is held in the bridge's custody before its event is journaled,
 so the event names the bytes or the explicit reason they are unavailable. The
 app copies the bytes into its own store and checks their hash before
-anything depends on them. The bridge releases its copy only after that copy and
-the work that needs it are settled. Outbound bytes are held the same way until
-the send is settled. How custody and reading work is the media bundle's
+anything depends on them. The bridge releases its own as said
+[below](#what-a-bridge-keeps). How custody and reading work is the media bundle's
 subject; this bundle owns only the handoff.
+
+## What a bridge keeps
+
+A bridge is the way of what people write, never its archive. What it captured stays until Nora
+has finished with it and seven days more, for whoever has to look into a fault. Then its line leaves the
+journal, and with it each file that no remaining line names: what people sent, what Nora sent, and
+what the platform's own client downloaded.
+
+- **Finished** is told by the hand-over and never guessed: the queue entry is acknowledged, or over
+  `intake` the event is handed over and its record is over. Whatever is not known to be finished stays,
+  however old, with its files, and the bridge's log says so once. An event set aside keeps its files too.
+- Nothing waits for the clearing. A fault in it leaves everything where it is, and it is tried again.
+- An installation from before it holds what may be the only copy of a file Nora could not store. There
+  the first clearing waits until whoever runs her allows it; from then on, and in a new installation from the
+  start, it goes by itself. WhatsApp's journal lines need no leave, for that bridge never kept them.
+- A restart therefore sends no more than the last week again. What a reaction or a title was before that is
+  forgotten: a late repeat of it is recognised by the queue or recorded once more, never as something new to answer.
 
 ## Trust boundary
 

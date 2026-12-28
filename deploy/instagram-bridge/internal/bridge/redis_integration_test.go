@@ -132,3 +132,38 @@ func TestRedisDistinctTransitionsRetained(t *testing.T) {
 			i1, i2, c1, c2, rc.XLen(ctx, q.stream).Val())
 	}
 }
+
+// What Nora has finished with is told by the group itself, on a real queue.
+func TestRedisTellsWhatIsFinished(t *testing.T) {
+	q, rc := testRedis(t)
+	ctx := context.Background()
+	if err := q.EnsureGroup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	add := func(id string) string {
+		entry, _, err := q.Enqueue(ctx, []byte(`{}`), "source "+id, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { rc.Del(ctx, q.dedupe+id) })
+		return entry
+	}
+	finished, waits := add("v1:finished"), add("v1:waits")
+	if err := rc.XReadGroup(ctx, &redis.XReadGroupArgs{
+		Group: q.group, Consumer: "reader", Streams: []string{q.stream, ">"}, Count: 10}).Err(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rc.XAck(ctx, q.stream, q.group, finished).Err(); err != nil {
+		t.Fatal(err)
+	}
+	notGiven := add("v1:not-given")
+	given, waiting, err := q.Reached(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for entry, want := range map[string]bool{finished: true, waits: false, notGiven: false} {
+		if isFinished(entry, given, waiting) != want {
+			t.Errorf("%s of %s, waiting %v", entry, given, waiting)
+		}
+	}
+}

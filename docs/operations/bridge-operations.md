@@ -19,7 +19,40 @@ The default targets application interruption. Redis [documents AOF fsync trade-o
 
 Use XREADGROUP, XACK and XAUTOCLAIM directly, with pinned minimum Redis version supporting those commands. Reclaim pending entries before reading new entries after reader takeover. [Streams consumer groups](https://redis.io/docs/latest/develop/data-types/streams/) track pending delivery separately from retained stream length. One group is initially supported; adding another requires retention review.
 
-Default **no automatic stream trimming** for this small installation. This is the first pending-safe retention rule, not an unbounded memory policy disguised as safety: expose usage and stop acceptance on storage failure, retaining the bridge journal. A future/manual compactor may remove only a contiguous prefix proven terminal/transferred in DB, ACKed and not pending, strictly before the group's last-delivered position. It must never remove never-delivered entries. Retain dedupe tombstones through the supported upstream replay horizon, and DB source identities while old input can recur; unknown horizon means no automatic purge. Delete attachment bytes only after their pins and work dispositions permit it. Restart/replay tests must pass before enabling a compactor.
+Default **no automatic stream trimming** for this small installation. This is the first pending-safe retention rule, not an unbounded memory policy disguised as safety: expose usage and stop acceptance on storage failure, retaining the bridge journal. A future/manual compactor may remove only a contiguous prefix proven terminal/transferred in DB, ACKed and not pending, strictly before the group's last-delivered position. It must never remove never-delivered entries. Retain dedupe tombstones through the supported upstream replay horizon, and DB source identities while old input can recur; unknown horizon means no automatic purge. The bridges' files follow [their own rule](#what-a-bridge-keeps-and-its-first-clearing). Restart/replay tests must pass before enabling a compactor.
+
+## What a bridge keeps, and its first clearing
+
+A bridge lets go of its journal lines and files [seven days after Nora has finished with
+them](../design/platform/README.md#what-a-bridge-keeps). It looks a minute after its start and then once a day, and says in
+its log what it cleared. An installation that has its bridges from before this release is asked first, because the
+bridge may hold the only copy of a file that Nora could not store:
+
+1. The bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
+   start.
+2. Count the files that only a bridge holds. No name is shown and nothing is changed:
+
+   ```bash
+   docker exec nora uv run --no-sync python -m nora.app.bridge_only_copies
+   ```
+
+   `only its bridge holds` are those a clearing takes for good. `neither it nor Nora holds` were lost before; Signal's may
+   still lie in `state/signal-cli/attachments`. Where a bridge does not answer, the command says so and fails. Files that
+   no arrival in the database names are not counted: what Nora sent herself, and what came before she kept arrivals.
+   To keep something, copy `state/bridge/` and `state/signal-cli/attachments` elsewhere now.
+3. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
+
+   ```bash
+   touch state/bridge/signal/journal/clearing-allowed
+   ```
+
+   Take the file away and nothing is cleared any more; WhatsApp's journal lines alone go on being cleared, as they always
+   were.
+
+`arrivals older than seven days stay` in the log means that Nora is not known to have finished with some: look at the
+pending entries of the queue. `nothing is cleared for now` names a fault, and it is tried again every ten minutes. Right after an
+upgrade it means that Redis still runs with the rights from before: a bridge's login needs `+xinfo|groups` and `+xpending`,
+which Redis reads when it is created anew.
 
 ## Aggregates with actual callsites
 

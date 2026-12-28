@@ -118,17 +118,16 @@ async def test_producer_cold_script_enqueue(acl_redis):
 
 async def test_producer_ensure_group_and_denied_rights(acl_redis):
     """IG's startup EnsureGroup must work under the producer role; the same
-    role must NOT ack, read outside nq:*, or touch server config."""
+    role must NOT ack, read what is queued, read outside nq:*, or touch server config."""
     from nora.platform.bridge.queue import ensure_group
 
     async def run(client):
         await ensure_group(client, "nq:in:signal:acl1")
-        # group was created under the producer's own rights — xinfo_groups
-        # is not its business: consumers inspect, producers write.
         denied = []
         for coro in (
             client.xack("nq:in:signal:acl1", "nora-v1", "0-0"),
-            client.xinfo_groups("nq:in:signal:acl1"),
+            client.xrange("nq:in:signal:acl1"),
+            client.xinfo_stream("nq:in:signal:acl1"),
             client.get("some:other:key"),
             client.set("nq:in:signal:acl1:aux", "x"),
             client.config_get("maxmemory"),
@@ -141,11 +140,47 @@ async def test_producer_ensure_group_and_denied_rights(acl_redis):
         return denied
 
     results = await _probe(acl_redis["nq-producer"], run)
-    # xack + xinfo_groups are command denials; the non-nq GET is a key denial;
-    # the nq:* SET and CONFIG GET are the two surprises worth pinning: SET
-    # inside the namespace IS allowed (the dedupe Lua needs it) — a write
-    # outside stream semantics, documented as the role's own keys' scope.
-    assert results == ["DENIED", "DENIED", "DENIED", "ALLOWED", "DENIED"]
+    # The first three are command denials, the non-nq GET a key denial. SET inside the namespace IS
+    # allowed, for the dedupe Lua needs it.
+    assert results == ["DENIED", "DENIED", "DENIED", "DENIED", "ALLOWED", "DENIED"]
+
+
+async def test_a_bridge_learns_what_nora_has_finished_with(acl_redis):
+    """With the bridge's own login: it lets go of a message only when it knows that."""
+    from nora.platform.bridge.clearing import is_finished
+    from nora.platform.bridge.queue import StreamProducer, ensure_group
+
+    stream = "nq:in:signal:acl-finished"
+    names = ("finished", "waiting", "erased", "not given")
+
+    async def hand_over(client, *some):
+        producer = StreamProducer(client, stream)
+        return [(await producer.enqueue(_env(f"v1:{name}", account="acl-finished", conv="room-1",
+                                             source=name)))[0] for name in some]
+
+    async def nora(client):
+        await ensure_group(client, stream)
+        ids = [one[0] for one in (await client.xreadgroup(
+            "nora-v1", "reader", {stream: ">"}, count=10))[0][1]]
+        await client.xack(stream, "nora-v1", ids[0], ids[2])
+
+    async def ask(client):
+        producer = StreamProducer(client, stream)
+        reached = await producer.reached()
+        entries = await producer.entries_of([*names, "never queued"])
+        return [is_finished(entry, *reached) for entry in entries]
+
+    await _probe(acl_redis["nq-producer"], lambda client: hand_over(client, *names[:3]))
+    await _probe(acl_redis["nq-consumer"], nora)
+    await _probe(acl_redis["nq-producer"], lambda client: hand_over(client, names[3]))
+    assert await _probe(acl_redis["nq-producer"], ask) == [True, False, True, False, False]
+
+
+async def test_a_queue_nora_never_read_from_tells_nothing(redis_client):
+    from nora.platform.bridge.queue import StreamProducer
+
+    await redis_client.xadd("nq:in:signal:unread", {"e": "{}"})
+    assert await StreamProducer(redis_client, "nq:in:signal:unread").reached() is None
 
 
 async def test_consumer_claim_ack_inspect_and_denied_write(acl_redis):

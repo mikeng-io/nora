@@ -4,6 +4,8 @@ receipt. Keep Lua semantics aligned across JavaScript and Go bridges."""
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
+from typing import Any
 
 import redis.asyncio as aioredis
 
@@ -44,6 +46,14 @@ def src_key(stream: str, source_key: str) -> str:
     return f"{SRC_PREFIX}{stream}:{source_key}"
 
 
+#: More waiting entries than this are not looked through: then nobody is told what is taken.
+_MOST_PENDING = 10_000
+
+
+def _text(value: Any) -> str:
+    return value.decode() if isinstance(value, bytes) else str(value)
+
+
 class StreamProducer:
     """Journaled, deduplicated enqueue. Bridges hold one per account stream."""
 
@@ -70,6 +80,41 @@ class StreamProducer:
             sid.decode() if isinstance(sid, bytes) else sid,
             canonical.decode() if isinstance(canonical, bytes) else canonical,
         )
+
+    async def reached(self) -> tuple[str, frozenset[str]] | None:
+        """The last entry Nora was given, and those of them she has not finished; None when that
+        cannot be told. In this order, or one given in between would look finished."""
+        groups = await self._client.xinfo_groups(self.stream)
+        given = [_text(group["last-delivered-id"]) for group in groups
+                 if _text(group["name"]) == CONSUMER_GROUP]
+        if not given:
+            return None
+        waiting = await self._client.xpending_range(
+            self.stream, CONSUMER_GROUP, min="-", max="+", count=_MOST_PENDING)
+        if len(waiting) >= _MOST_PENDING:
+            return None
+        return given[0], frozenset(_text(one["message_id"]) for one in waiting)
+
+    async def entries_of(self, source_keys: Sequence[str]) -> list[str | None]:
+        """The entry each source was queued as, None for one the queue does not know."""
+        found: list[str | None] = []
+        for start in range(0, len(source_keys), 500):
+            some = source_keys[start:start + 500]
+            aliases = await self._get([src_key(self.stream, key) for key in some])
+            entries = iter(await self._get(
+                [dedupe_key(_text(alias)) for alias in aliases if alias is not None]))
+            for alias in aliases:
+                entry = None if alias is None else next(entries)
+                found.append(None if entry is None else _text(entry))
+        return found
+
+    async def _get(self, keys: Sequence[str]) -> list[Any]:
+        if not keys:
+            return []
+        pipe = self._client.pipeline(transaction=False)
+        for key in keys:
+            pipe.get(key)
+        return list(await pipe.execute())
 
 
 async def ensure_group(client: aioredis.Redis, stream: str, group: str = CONSUMER_GROUP) -> None:

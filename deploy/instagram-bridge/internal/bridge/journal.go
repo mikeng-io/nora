@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -174,6 +176,99 @@ func (j *Journal) Recover() (records []json.RawMessage, torn bool, err error) {
 		return nil, false, journalErrorf("journal interior corruption at byte %d", damage)
 	}
 	return append(records, j.held...), end < int64(len(data)), nil
+}
+
+// Lines reads the first `upto` bytes, which end with a whole line: the records and where each ends.
+// `upto` is 0 while the journal is broken, holds a line in memory or was never looked at.
+func (j *Journal) Lines() (records []json.RawMessage, ends []int64, upto int64, err error) {
+	if upto = j.settled(); upto <= 0 {
+		return nil, nil, 0, nil
+	}
+	data := make([]byte, upto)
+	f, err := os.Open(j.path)
+	if err != nil {
+		return nil, nil, 0, journalErrorf("journal read failed: %v", err)
+	}
+	defer f.Close()
+	if _, err := io.ReadFull(f, data); err != nil {
+		return nil, nil, 0, journalErrorf("journal read failed: %v", err)
+	}
+	records, end, damage := wholeLines(data)
+	if damage >= 0 || end != upto {
+		return nil, nil, 0, journalErrorf("journal is not whole; nothing is taken out of it")
+	}
+	at := int64(0)
+	for {
+		n := bytes.IndexByte(data[at:], '\n')
+		if n < 0 {
+			return records, ends, upto, nil
+		}
+		at += int64(n) + 1
+		ends = append(ends, at)
+	}
+}
+
+func (j *Journal) settled() int64 {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.unwritable || len(j.held) > 0 {
+		return 0
+	}
+	return j.end
+}
+
+// Without takes the lines at the places `gone` out of those Lines gave. The copy is made beside the
+// others' work; only what was added meanwhile and the change of names hold them up. It fails, and
+// leaves the journal as it was, unless all that stays is on disk.
+func (j *Journal) Without(gone map[int]bool, ends []int64) (err error) {
+	upto := ends[len(ends)-1]
+	old, err := os.Open(j.path)
+	if err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	defer old.Close()
+	shorter, err := os.OpenFile(j.path+".shorter", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	defer shorter.Close()
+	start := int64(0)
+	for i, end := range ends {
+		if !gone[i] {
+			if _, err := io.Copy(shorter, io.NewSectionReader(old, start, end-start)); err != nil {
+				return journalErrorf("journal not shortened: %v", err)
+			}
+		}
+		start = end
+	}
+	if err := shorter.Sync(); err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	st, err := os.Stat(j.path)
+	if err != nil || j.unwritable || len(j.held) > 0 || j.end < upto || st.Size() != j.end {
+		return journalErrorf("journal changed otherwise than by new lines; it stays")
+	}
+	if _, err := io.Copy(shorter, io.NewSectionReader(old, upto, j.end-upto)); err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	if err := shorter.Sync(); err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	now, err := shorter.Stat()
+	if err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	if err := os.Rename(shorter.Name(), j.path); err != nil {
+		return journalErrorf("journal not shortened: %v", err)
+	}
+	j.end = now.Size()
+	if dir, err := os.Open(filepath.Dir(j.path)); err == nil {
+		_ = dir.Sync()
+		dir.Close()
+	}
+	return nil
 }
 
 // wholeLines gives the records, where the last whole line ends, and where damage begins that has a

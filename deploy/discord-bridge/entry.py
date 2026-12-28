@@ -31,6 +31,7 @@ from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.admission import AdmissionList
+from nora.platform.bridge.clearing import Clearing, clearing_of
 from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.operations import BridgeActionRecords
@@ -201,6 +202,9 @@ async def main() -> None:
     # stay behind `DiscordRestActionService`, never reimplemented.
     publisher = JournalPublisher(
         journal=JOURNAL, producer=producer, metrics=metrics)
+    clearing = clearing_of(
+        journal=JOURNAL, journal_path=JOURNAL_PATH, publisher=publisher, producer=producer,
+        store=SqlBridgeStore(engine), folders=(CUSTODY_DIR,) if CUSTODY_DIR is not None else ())
     bridge = DiscordBridge(
         services=SERVICES, account_key=ACCOUNT_KEY, metrics=metrics,
         client_factory=_client,
@@ -234,12 +238,20 @@ async def main() -> None:
     await web.TCPSite(runner, "0.0.0.0", PORT).start()  # noqa: S104 — private nora network, token-authed
     log.info("discord-bridge serving :%d (account_key=%s)", PORT, ACCOUNT_KEY)
     try:
-        await _stay_connected(bridge)
+        await _serve(bridge, clearing)
     finally:
         await end_serving(runner, records)
         with contextlib.suppress(TimeoutError):  # Discord may leave its goodbye unanswered
             await asyncio.wait_for(bridge.close(), timeout=3)
         await engine.dispose()
+
+
+async def _serve(bridge: DiscordBridge, clearing: Clearing) -> None:
+    clears = asyncio.ensure_future(clearing.run())
+    try:
+        await _stay_connected(bridge)
+    finally:
+        clears.cancel()
 
 
 async def _stay_connected(bridge: DiscordBridge) -> None:

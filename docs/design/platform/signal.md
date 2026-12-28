@@ -73,8 +73,8 @@ identity.
 
 ## Media and native observations
 
-Attachments are held in bridge custody until the app has copied them
-([platform](README.md)). Reactions, edits, deletions, polls, votes and pins
+Attachments are held in bridge custody, and signal-cli keeps its own download of each; the bridge
+releases both ([platform](README.md#what-a-bridge-keeps)). Reactions, edits, deletions, polls, votes and pins
 enter as typed events ([observations](observations.md)).
 
 ## Liveness and recovery

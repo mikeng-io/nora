@@ -233,6 +233,23 @@ class SqlBridgeStore:
                 BRIDGE_EVENT.c.id == event_id))
             return row.mappings().one_or_none()
 
+    async def unfinished_sources(self, *, platform: str, account_key: str) -> frozenset[str]:
+        """The digests of the arrivals of an account whose recording is not over."""
+        async with self._engine.connect() as conn:
+            return frozenset(await conn.scalars(sa.select(BRIDGE_EVENT.c.source_digest).where(
+                BRIDGE_EVENT.c.platform == platform, BRIDGE_EVENT.c.account_key == account_key,
+                ~BRIDGE_EVENT.c.state.in_(tuple(EVENT_TERMINAL)))))
+
+    async def arrivals_with_files(self) -> list[tuple[str, list[dict[str, Any]], str]]:
+        """Of each arrival with files: its platform, what its bridge said of them, and the words it
+        was recorded with, which name each file Nora stored; empty where it was not recorded."""
+        files = BRIDGE_EVENT.c.payload[("envelope", "message", "media")]
+        words = BRIDGE_EVENT.c.payload[("handoff", "message", "body")].astext
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(sa.select(BRIDGE_EVENT.c.platform, files, words).where(
+                sa.func.jsonb_typeof(files) == "array", files != sa.cast([], pg.JSONB)))
+            return [(platform, media, body or "") for platform, media, body in rows]
+
     async def event_open_work(self, conn: AsyncConnection,
                               event_id: str) -> list[BridgeWork]:
         rows = await conn.execute(sa.select(BRIDGE_WORK).where(
