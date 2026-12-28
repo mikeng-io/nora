@@ -22,14 +22,17 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from nora.app.api import build_public_door
+from nora.app.connections_api import manages_credentials
 from nora.app.relink import Relinking
 from nora.app.relink_api import relink_operations_route
+from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.relinks import ACCOUNT_RELINK, SqlRelinks
-from nora.people import looks_after_primary, read_by_management
+from nora.people import read_by_management
 from nora.platform.bridge.client import BridgeUnavailableError
-from tests.web.test_management_reach_api import World, _h, _seeded
+from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 PATH = "/v1/management/operations"
 # As wide as the smallest QR code, so that no time or sealed text holds a line of it by chance.
@@ -75,6 +78,7 @@ class Door:
     bridge: Bridge
     loop: Relinking
     fresh: dict[str, bool]
+    world: World
 
     async def ask(self, person: str, key: str, id_: str) -> tuple[int, dict[str, Any]]:
         response = await self.client.post(PATH, headers=_h(person), json={
@@ -102,6 +106,8 @@ async def door(
     clean_pg_url: str, aiohttp_client: Any, tmp_path: Path,
 ) -> AsyncIterator[Door]:
     world: World = await _seeded(tmp_path)
+    for person in ("unitadmin", "viewer"):
+        await world.add(_allow(person, Action.MANAGE_CREDENTIALS, INSTANCE))
     engine, bridge, fresh = create_sql_engine(clean_pg_url), Bridge(), {"is": True}
     async def _missing(_caller: Any) -> MissingProof | None:
         return None if fresh["is"] else MissingProof(
@@ -110,11 +116,12 @@ async def door(
     store = SqlRelinks(engine)
     operations = (relink_operations_route(store, fresh_proof=_missing, by_management=(
         functools.partial(read_by_management, topology=world.topology, authority=world.authority,
-                          manages=looks_after_primary))),)
+                          manages=manages_credentials))),)
     app = build_public_door(routes=(), metrics=world.metrics, bindings=world.bindings,
                             sessions=world.sessions, operations=operations)
     try:
-        yield Door(await aiohttp_client(app), engine, bridge, Relinking(store, bridge), fresh)
+        yield Door(await aiohttp_client(app), engine, bridge, Relinking(store, bridge), fresh,
+                   world)
     finally:
         await engine.dispose()
 
@@ -150,9 +157,10 @@ async def test_the_code_reaches_only_the_browser_that_asked_and_is_readable_nowh
     assert set(door.bridge.asked) == {id_}
 
 
-async def test_only_who_looks_after_the_primary_unit_asks_and_with_fresh_proof(door: Door) -> None:
+async def test_only_who_may_manage_credentials_asks_and_with_fresh_proof(door: Door) -> None:
     key = Browser().key
-    for person in ("spaceadmin", "roomadmin", "viewer", "bob"):
+    # `wsadmin` manages everything else on the instance, and `unitdelegate` the primary unit.
+    for person in ("wsadmin", "unitdelegate", "spaceadmin", "roomadmin", "bob"):
         status, said = await door.ask(person, key, str(uuid.uuid4()))
         assert (status, said["outcome"], said["payload"]) == (200, "denied", None), person
     door.fresh["is"] = False
@@ -162,9 +170,12 @@ async def test_only_who_looks_after_the_primary_unit_asks_and_with_fresh_proof(d
     door.fresh["is"] = True
     id_ = str(uuid.uuid4())
     await door.ask("unitadmin", key, id_)
-    # Another who looks after it finds nothing of a request that is not theirs.
+    # Another who may ask too finds nothing of a request that is not theirs.
     for person in ("wsadmin", "viewer"):
         assert (await door.look(person, id_))["outcome"] == "nothing_found", person
+    # Nor does the one who asked, once the right was taken from them.
+    await door.world.take(_allow("unitadmin", Action.MANAGE_CREDENTIALS, INSTANCE))
+    assert (await door.look("unitadmin", id_))["outcome"] == "nothing_found"
 
 
 async def test_a_request_ends_with_whoever_stops_looking_or_asks_anew(door: Door) -> None:
@@ -177,7 +188,7 @@ async def test_a_request_ends_with_whoever_stops_looking_or_asks_anew(door: Door
     assert ((await door.row())["state"], (await door.row())["sealed"]) == ("closed", None)
     await door.ask("unitadmin", key, second)
     assert (await door.look("unitadmin", second))["payload"]["state"] == "asked"
-    await door.ask("wsadmin", key, str(uuid.uuid4()))
+    await door.ask("viewer", key, str(uuid.uuid4()))
     assert (await door.look("unitadmin", second))["payload"]["reason"] == "closed"
 
 

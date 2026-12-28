@@ -196,8 +196,9 @@ class Connections:
                 used=service.enabled, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
                 credential=_credential(fact, names),
-                offers=offers_of(
+                offers=[*offers_of(
                     service, fact, everything=everything, seals=self.reads.seals),
+                    *_again(service, state)],
                 trying=None if (attempt := open_attempt_for(
                     service, fact, person=person, everything=everything)) is None else attempt.id,
                 revision=revision_of(fact)))
@@ -305,6 +306,11 @@ def offers_of(
     if fact.given is not None:
         offers += ["resume" if fact.paused else "pause", "disconnect"]
     return offers
+
+
+def _again(service: KnownService, state: Standing) -> list[Offer]:
+    """To link the phone that was there before, whose code goes by an operation of its own."""
+    return ["relink"] if service.relinks and state == "needs_you" else []
 
 
 def connections_route(
