@@ -138,10 +138,12 @@ def _services(tmp_path: Path, broken: str | None, **env: str) -> subprocess.Comp
             (tmp_path / path).write_text(
                 '#!/bin/sh\necho ory spoke\n[ "$1" != compose ]\n')
         (tmp_path / path).chmod(0o755)
+    # The machine that runs this test has a plan of its own.
+    inherited = {name: value for name, value in os.environ.items() if not name.startswith("SHARD")}
     return subprocess.run(  # noqa: S603 - this checkout's own script
         ["bash", ROOT / "scripts/ci-backend-services.sh"],
         cwd=tmp_path, capture_output=True, text=True, timeout=30,
-        env={**os.environ, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", **env},
+        env={**inherited, "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}", **env},
     )
 
 
@@ -154,7 +156,8 @@ def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
     assert f"{broken or 'ory'} spoke" in run.stdout
 
 
-@pytest.mark.parametrize(("shard", "asked"), [("0", False), ("1", True)])
+@pytest.mark.parametrize(("shard", "asked"), [
+    ("0", False), ("1", True), ("no number", True)])
 def test_only_the_machine_whose_tests_draw_a_chart_asks_the_package_server(tmp_path, shard, asked):
     plan = json.dumps([[KEPT], [KEPT, "tests/unit/test_nora_render.py"]])
     assert (ROOT / "tests/unit/test_nora_render.py").is_file()

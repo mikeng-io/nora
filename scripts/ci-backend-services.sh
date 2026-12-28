@@ -8,10 +8,12 @@ redis() {
 
 drawing() {
   # Ubuntu's server is slow now and then, so only the machine whose tests draw a chart asks it.
-  if [ -n "${SHARDS:-}" ] && ! jq -e --argjson shard "$SHARD" \
-    '.[$shard] | index("tests/unit/test_nora_render.py")' <<< "$SHARDS" > /dev/null; then
-    return 0
+  local found=0
+  if [ -n "${SHARDS:-}" ]; then
+    jq -e --argjson shard "$SHARD" '.[$shard] | index("tests/unit/test_nora_render.py")' \
+      <<< "$SHARDS" > /dev/null || found=$?
   fi
+  [ "$found" -ne 1 ] || return 0  # Any other status is an error, and no answer.
   bash scripts/ci-apt-baseline.sh
   sudo apt-get install -y --no-install-recommends librsvg2-bin
 }

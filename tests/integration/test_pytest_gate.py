@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -298,9 +299,12 @@ def test_a_test_that_ends_its_worker_is_named_and_the_run_ends(tmp_path):
     )
     for name in "bcdefg":  # work that still waits when the worker is lost
         shutil.copy(root / "test_generated.py", root / f"test_{name}.py")
+    (root / "test_a_long.py").write_text("import time\ndef test_long():\n    time.sleep(5)\n")
     command, = gate.phases([str(root)], 2)
-    result = _pytest(root, *command[4:])
+    result = _pytest(root, *command[4:], "-o", "still_running_seconds=1")
     assert result.returncode == 1, result.stdout + result.stderr
+    assert re.findall(r"still running after \d+ s: (\S+)", result.stdout) == [
+        "test_a_long.py::test_long"]
     assert "crashed while running 'test_a_crash.py::test_crash'" in result.stdout
     assert "1 failed" in result.stdout
 
