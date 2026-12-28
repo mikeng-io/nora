@@ -15,7 +15,7 @@ from nora._member_lists import rooms_with_unnamed
 from nora.agent.lineage import LineagePolicy
 from nora.conversation.adapters.tools.rooms import _make__open_rooms
 from nora.documents.wire import shared_document_room
-from nora.domain.access_contract import ANYONE, Action, Effect, Statement, authored
+from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
 from nora.domain.managed import (
     AccountState,
@@ -31,6 +31,7 @@ from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.retrieval import ReadingRoom
+from nora.people.app.authentication import person_caller
 from nora.people.app.managed import ManagedServices
 from nora.people.app.roster_provisioning import RosterProvisioning
 from nora.testing.grant_store import FakeGrantStore
@@ -74,7 +75,7 @@ class _World:
             rooms={_scope(room).id: UNIT.id for room in ROOMS}, units={UNIT.id},
             spaces={SERVER.id: UNIT.id},
             room_spaces={_scope(room).id: SERVER.id for room in (LOUNGE, HALL)},
-            room_aliases={"signal/friends-before": "signal/friends"})
+            room_aliases={"signal/friends-before": "signal/friends"}, primary_unit=UNIT.id)
         self.statements = FakeStatementRecord()
         self.services = ManagedServices(
             self.bindings, self.statements, self.grants, self.topology,
@@ -150,27 +151,115 @@ async def test_who_left_loses_the_room_while_somebody_unlinked_is_still_in_it(wo
     assert await world.bindings.account_for("signal", "uuid", _on("carl").value) is None
 
 
+async def _listed_grants(world: _World, person: str, room=FRIENDS) -> set[Action]:
+    """What a member list, as it stands, gives this identity in this room."""
+    address = await world.topology.address_of(_scope(room))
+    return {s.action for s in await world.statements.all_statements()
+            if s.resource == address and s.subject == Identity(person)
+            and s.source != authored()}
+
+
+async def _members(world: _World, room=FRIENDS) -> set[str]:
+    return {m.person_id for m in await world.bindings.members_of(_scope(room))}
+
+
+async def _may(world: _World, person: str, permit: str, scope: Scope) -> bool:
+    return (await world.access.check(scope=scope, person_id=person, permit=permit)).allowed
+
+
+async def _suspend(world: _World, person: str, to=PersonLifecycle.SUSPENDED) -> None:
+    await world.bindings.set_lifecycle(person_id=person, lifecycle=to)
+
+
 async def test_a_suspended_member_is_unknown_and_the_rest_of_the_list_takes_effect(world):
-    scope = _scope(FRIENDS)
-    ben, carl = await world.id("ben"), await world.id("carl")
-    await world.bindings.set_lifecycle(person_id=carl, lifecycle=PersonLifecycle.SUSPENDED)
+    anna, carl = await world.id("anna"), await world.id("carl")
+    await _suspend(world, carl)
     assert await world.listed("anna", "carl", "dora") is OutcomeStatus.COMPLETE
     dora = await world.id("dora")
-    assert {m.person_id for m in await world.bindings.members_of(scope)} == {
-        await world.id("anna"), dora}
+    assert await _members(world) == {anna, carl, dora}
+    assert await _listed_grants(world, carl) == {Action.SPEAK, Action.VIEW}
+    assert await _listed_grants(world, await world.id("ben")) == set()
     assert await world.bindings.person_lifecycle(carl) is PersonLifecycle.SUSPENDED
     assert not await world.known()
-    for who, allowed in ((ben, False), (carl, False), (dora, True)):
-        result = await world.access.check(scope=scope, person_id=who, permit="view")
-        assert result.allowed is allowed
+    for who, allowed in ((await world.id("ben"), False), (carl, False), (dora, True)):
+        assert await _may(world, who, "view", _scope(FRIENDS)) is allowed
 
-    await world.bindings.set_lifecycle(person_id=carl, lifecycle=PersonLifecycle.ACTIVE)
-    assert not (await world.access.check(scope=scope, person_id=carl, permit="view")).allowed
-    assert not await world.known()
+    await _suspend(world, carl, PersonLifecycle.ACTIVE)
+    for permit in ("view", "speak"):
+        assert await _may(world, carl, permit, _scope(FRIENDS))
+    assert not await world.known()  # until the list is read again, as it counted carl then
     assert await world.listed("anna", "carl", "dora") is OutcomeStatus.COMPLETE
     assert await world.id("carl") == carl
-    assert (await world.access.check(scope=scope, person_id=carl, permit="view")).allowed
     assert await world.known()
+
+
+async def test_what_a_suspended_member_keeps_opens_nothing(world):
+    anna, carl = await world.id("anna"), await world.id("carl")
+    address = await world.topology.address_of(UNIT)
+    await world.statements.change(add=(Statement(
+        Identity(carl), Action.DIRECT, address, Effect.ALLOW, authored()),),
+        operation_id="direct-for-carl")
+    assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
+    asked = (("view", _scope(FRIENDS)), ("speak", _scope(FRIENDS)), ("direct", UNIT))
+
+    async def signs_in() -> bool:
+        return await person_caller(carl, session_id=None, bindings=world.bindings) is not None
+
+    async def reads_the_room() -> tuple[bool, ...]:
+        seen = await world.snapshot()
+        (by_name,) = await world.access.audiences([FRIENDS])
+        room = _scope(FRIENDS).id
+        return (carl in (seen.members[room] or ()), carl in seen.present[room],
+                carl in (by_name or ()))
+
+    assert [await _may(world, carl, *one) for one in asked] == [True, True, True]
+    assert await signs_in() and await reads_the_room() == (True, True, True)
+
+    await _suspend(world, carl)
+    for listed_again in (False, True):
+        if listed_again:
+            assert await world.listed("anna", "ben", "carl") is OutcomeStatus.COMPLETE
+        # Both are still on record: it is the suspension alone that refuses.
+        assert carl in await _members(world)
+        assert await _listed_grants(world, carl) == {Action.SPEAK, Action.VIEW}
+        assert [await _may(world, carl, *one) for one in asked] == [False, False, False]
+        assert not await signs_in()
+        assert await reads_the_room() == (False, False, False)
+    assert await _may(world, anna, "view", _scope(FRIENDS))
+    assert not await world.known()
+
+
+async def test_a_suspended_member_who_left_loses_the_room(world):
+    carl = await world.id("carl")
+    await _suspend(world, carl)
+    assert await world.listed("anna", "carl") is OutcomeStatus.COMPLETE
+    assert carl in await _members(world)
+    assert await world.listed("anna", "ben") is OutcomeStatus.COMPLETE
+    assert carl not in await _members(world)
+    assert await _listed_grants(world, carl) == set()
+    assert carl in await _members(world, GAMES)  # another room's list says its own
+    await _suspend(world, carl, PersonLifecycle.ACTIVE)
+    assert not await _may(world, carl, "view", _scope(FRIENDS))
+
+
+async def test_a_suspended_member_stays_through_a_partial_list(world):
+    carl = await world.id("carl")
+    await _suspend(world, carl)
+    assert await world.listed("anna", whole=False) is OutcomeStatus.COMPLETE
+    assert carl in await _members(world)
+    assert await _listed_grants(world, carl) == {Action.SPEAK, Action.VIEW}
+
+
+async def test_a_list_gives_a_suspended_identity_nothing_it_had_not_given(world):
+    assert await world.listed("dora", scope=_scope(LOUNGE), collection="lounge") is (
+        OutcomeStatus.COMPLETE)
+    dora = await world.id("dora")
+    await _suspend(world, dora)
+    assert await world.listed("anna", "dora") is OutcomeStatus.COMPLETE
+    assert dora not in await _members(world)
+    assert await _listed_grants(world, dora) == set()
+    await _suspend(world, dora, PersonLifecycle.ACTIVE)
+    assert not await _may(world, dora, "view", _scope(FRIENDS))
 
 
 @pytest.mark.parametrize("shared", [False, True])
@@ -200,8 +289,7 @@ async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(worl
     world.statements.change = change
     assert await world.listed("zara", scope=_scope(GAMES), collection="games") is (
         OutcomeStatus.COMPLETE)
-    assert {m.person_id for m in await world.bindings.members_of(_scope(FRIENDS))} == {
-        await world.id("anna")}
+    assert await _members(world) == {await world.id("anna"), await world.id("carl")}
     zara = await world.id("zara")
     for room, allowed in ((FRIENDS, False), (GAMES, True)):
         result = await world.access.check(scope=_scope(room), person_id=zara, permit="view")

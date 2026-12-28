@@ -639,20 +639,21 @@ class AuthorityService:
                 return refuse
         whole = _pending(record, "record")
         joined: set[str] = set()
+        # Listed and suspended: the list gives them nothing and takes nothing from them.
+        kept: set[str] = set()
         unnamed = 0
         for ident in payload.members:
-            owner = await roster_observations.active_owner(self._bindings, ident)
+            owner, counts = await roster_observations.listed_owner(self._bindings, ident)
+            unnamed += not counts
             if owner is not None:
-                joined.add(owner)
-            else:
-                unnamed += 1
+                (joined if counts else kept).add(owner)
         scope = effect.scope
         source = derived_from(effect.sync_source)
 
         outcome = await self._run_step(
             record,
             "record",
-            lambda: self._record_sync_change(effect, payload, joined, source),
+            lambda: self._record_sync_change(effect, payload, joined, kept, source),
         )
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
@@ -663,7 +664,7 @@ class AuthorityService:
                 if (
                     m.state is MembershipState.MEMBER
                     and effect.sync_source in m.sources
-                    and m.person_id not in joined
+                    and m.person_id not in joined | kept
                 ):
                     retracted.add(m.person_id)
         if retracted and (unknown := await self._rooms_unknown()) is not None:
@@ -702,6 +703,7 @@ class AuthorityService:
         effect: _ReplayOp,
         payload: RosterSync,
         joined: set[str],
+        kept: set[str],
         source: Source,
     ) -> Outcome:
         address = await self._topology.address_of(effect.scope)
@@ -727,7 +729,7 @@ class AuthorityService:
                     and statement.effect is Effect.ALLOW
                     and statement.action in (Action.SPEAK, Action.VIEW)
                     and isinstance(statement.subject, Identity)
-                    and statement.subject.id not in joined
+                    and statement.subject.id not in joined | kept
                 ):
                     release.append(statement)
         narrow = tuple(dict.fromkeys(s.subject for s in release))
