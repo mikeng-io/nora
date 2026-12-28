@@ -222,7 +222,7 @@ function ThreadRow({ thread: th, now, rooms, first, last }: { thread: ThreadItem
           <span className="meta">
             <Avatars people={th.people} />
             {matters && <span className="matters">{matters}</span>}
-            {step?.at && <span className="will-t swap" key={step.at}>{clock(step.at)}</span>}
+            {step?.at && <span className="will-t swap" key={step.at}>{t("room.nextAt", { time: clock(step.at) })}</span>}
             {th.room && (rooms || !(says || matters || step?.at)) && <Where room={th.room} />}
             {!th.room && !(says || matters || step?.at) && <span>{names(th.people)}</span>}
             {waits && <span className="tag cu">{t("threads.waitsOnYou")}</span>}

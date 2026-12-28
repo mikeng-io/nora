@@ -4,6 +4,7 @@ const NOW: [RegExp, string][] = [
   [/^\/(map|people)$/, "/circle"],
   [/^\/(memory|nora\/memory|account(\/.*)?)$/, "/you"],
   [/^\/(artifacts|downloads)$/, "/documents?tab=files"],
+  [/^\/artifacts\/([^/]+)$/, "/files/$1"],
   [/^\/nora\/\w+$/, "/nora"],
   [/^\/login$/, "/sign-in"],
   [/^\/status$/, "/health"],
