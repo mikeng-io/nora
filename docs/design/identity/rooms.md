@@ -5,7 +5,7 @@ owns:
   - room: "one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed as direct messages states"
   - conversation id: "one platform thread identifier, what arrived, which a platform may change; a group room may hold several and a conversation id belongs to at most one group room"
   - group room: "a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id"
-  - room id: "the stable key for room lookup, admission and delivery"
+  - room id: "the generated id a group room is known by everywhere in Nora, or the key direct messages gives a direct room"
   - room resolution and relay
   - room directory
   - home room: "a unit's one designated room, through whose roster a unit-wide room-scoped read resolves"
@@ -36,10 +36,9 @@ the message; another identity's direct room is a different room. A conversation
 between two people that does not include Nora is no room of hers. A platform may
 change the id that arrives in a group room (a group upgrade).
 
-- Each room has a stable **room id**. A group room uses its platform-scoped
-  primary conversation id. A group room without a native conversation id
-  receives a stable key at registration. Container keys are defined by
-  [resources](resources.md#topology).
+- Each room has a stable **room id**. A group room's is generated when it is registered and
+  contains nothing of its platform; the platform's conversation ids lead to it through its
+  [platform addresses](resources.md#topology).
 - A platform conversation id belongs to at most one group room on that platform.
   A migrated chat can carry both its old and new conversation ids under the
   same room id.

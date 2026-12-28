@@ -10,6 +10,7 @@ owns:
 area: web
 links:
   - {to: docs/design/identity/access.md, rel: uses}
+  - {to: docs/design/obs/activity.md, rel: uses}
 ---
 
 # Conventions
@@ -148,8 +149,9 @@ A read ends in one of three outcomes:
 - A caller whose answer was lost reads the record back. A record is read only by the
   actor it was recorded for. Of an operation on a setting, a connection or a resource, whoever may make such a
   change also reads [what was changed and by whom](../web/control-panel.md#what-she-did-and-used).
-- The operation, what it changed and who asked are recorded together, by the area that
-  owns the kind. There is no second record of it in front.
+- The operation and what it changed are recorded together, by the area that owns the kind. There is no second record of it
+  in front. In the same transaction it leaves an entry in the [activity record](../obs/activity.md), which alone tells
+  others who did what. The operation keeps whose it is as part of its identity.
 - **A process without a database writes the identity down before the effect begins**, where a
   restart does not lose it, for as long as the operation could still be sent. One begun without an
   end is *uncertain*. Where the effect ends with the process, as a sound does, the operation names
