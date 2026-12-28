@@ -8,7 +8,7 @@ const SAID = { denied: "act.refused", rejected: "act.refused", unavailable: "act
 
 /** Does what a person asked for, in their name, and says so when it was not done; one that got no answer may have been.
     `why` holds the page's own sentences, by the reason that Nora gives. */
-export function useAct(why: Partial<Record<string, MessageKey>> = {}): { act: (work: (person: string) => Promise<Done>) => Promise<boolean>; busy: boolean; failure: ReactNode } {
+export function useAct(why: Partial<Record<string, MessageKey>> = {}): { act: (work: (person: string) => Promise<Done>) => Promise<boolean>; busy: boolean; failure: ReactNode; /** Lets go of what was said. */ forget: () => void } {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const act = async (work: (person: string) => Promise<Done>) => {
@@ -24,5 +24,5 @@ export function useAct(why: Partial<Record<string, MessageKey>> = {}): { act: (w
     setFailed(outcome === "complete" || reason === "left" ? null : ((reason && why[reason]) || SAID[outcome]));
     return outcome === "complete";
   };
-  return { act, busy, failure: failed && <p className="small danger" role="alert">{t(failed)}</p> };
+  return { act, busy, forget: () => setFailed(null), failure: failed && <p className="small danger" role="alert">{t(failed)}</p> };
 }

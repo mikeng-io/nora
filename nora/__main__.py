@@ -22,6 +22,7 @@ from .app.composition import Dependencies, build_dependencies
 from .app.link_notices import notice_sender
 from .app.live_settings import LiveSettings
 from .app.management import mount_management
+from .app.own_reach import say_where_forever
 from .app.revisions import RevisionRecorder
 from .app.service_credentials import service_directory
 from .app.settings_cli import add_settings_subcommands
@@ -335,6 +336,7 @@ class App:
         if self.cfg.identity.backend == "managed" and not self.driven:
             deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
                 interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))
+            deps.background.spawn(say_where_forever(deps))
         if deps.usage is not None and not self.driven:
             deps.background.spawn(add_list_prices(deps.usage, deps.metrics))
             deps.background.spawn(runtime.prune_loop(

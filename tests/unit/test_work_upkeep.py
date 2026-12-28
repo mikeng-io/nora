@@ -56,11 +56,14 @@ async def test_each_pass_is_made_once_and_a_failure_is_counted_without_its_text(
         "store.prune_enabled": True, "identity.backend": "managed", "identity.managed": ory})
     monkeypatch.setattr(work_upkeep, "notice_sender", lambda *_: SimpleNamespace(
         send_owed=passes.of("notices")))
+    monkeypatch.setattr(work_upkeep, "say_where", lambda _deps: passes.of("where")())
     async with aiohttp.ClientSession() as session:
         deps = _deps(passes, managed_session=session, managed_services=SimpleNamespace(
             reconcile=passes.of("reconcile"), bindings=FakeBindingStore(), registry=None))
         await Upkeep(cfg, deps).run()
-    assert passes.made == ["record", "files", "drafts", "usage", "prices", "reconcile", "notices"]
+    assert passes.made == [
+        "record", "files", "drafts", "usage", "prices", "reconcile", "notices", "where"]
+    assert deps.metrics.get("nora_errors_total", stage="first_account_where") == 0
     assert asked == ["/admin/identities"]
     assert deps.metrics.get("nora_errors_total", stage="prune") == 1
     assert deps.metrics.get("nora_errors_total", stage="provider_accounts") == 0

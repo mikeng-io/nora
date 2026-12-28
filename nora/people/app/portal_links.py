@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -82,6 +83,9 @@ LINK_KINDS = frozenset({
     LINK_CODE, LINK, APPROVE_LINK, REFUSE_LINK, UNLINK, AWAIT_ACCOUNT, CLAIM_ACCOUNT})
 
 _STEP = "link"
+#: How long an answer is held for the running Nora to say where she is written to: a little more
+#: than she takes at most.
+_LOOK_SECONDS, _LOOKS = 0.25, 20
 _OPEN = frozenset({LinkState.PENDING, LinkState.COMMITTING, LinkState.COMMITTED})
 
 #: Why the asking session cannot give an account's side of a link.
@@ -185,6 +189,12 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
+def _without_codes(found: ManagementOperation) -> ManagementOperation:
+    """A wait refused for want of a key says so for all that ask."""
+    none = found.kind == AWAIT_ACCOUNT and found.reason == "linking_not_set_up"
+    return replace(found, makes_codes=False) if none else found
+
+
 class PortalLinks:
     """A signed-in person's own link requests, and the operations on them. The link service
     decides; this says what the session proves and keeps each operation's record."""
@@ -192,9 +202,12 @@ class PortalLinks:
     def __init__(
         self, *, bindings: BindingStore, sessions: SessionAuthority, links: LinkRequestStore,
         publication: LinkPublicationService, service: HolderLinkService,
-        reach: Sequence[ReachedAt] = (), clock: Callable[[], datetime] = _now_utc,
+        reach: Sequence[str] = (), clock: Callable[[], datetime] = _now_utc,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        self._reach = tuple(reach)
+        """`reach`: the platforms on which Nora is written to in private, by the settings."""
+        self._reach = tuple(ReachedAt(platform) for platform in reach)
+        self._sleep = sleep
         self._bindings = bindings
         self._sessions = sessions
         self._links = links
@@ -389,6 +402,7 @@ class PortalLinks:
                 made = await self._service.codes.made(asked_by=recorded.operation_id)
                 if made is not None:
                     found = replace(found, code=made[0], until=made[1])
+            found = _without_codes(found)
         except Exception as exc:  # noqa: BLE001 — asked again, it may be readable
             log.error("link operation not read again: error=%s", type(exc).__name__)
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
@@ -444,8 +458,25 @@ class PortalLinks:
             return answer(OperationOutcome.UNCERTAIN, None, observed_at)
         shown = ended.shown_on(from_record(final))
         if shown.kind == AWAIT_ACCOUNT and shown.until is not None:
-            shown = replace(shown, reach=self._reach)
-        return answer(ended.outcome, shown, observed_at)
+            shown = await self._with_where(shown, pending.operation_id, looks=_LOOKS)
+        return answer(ended.outcome, _without_codes(shown), observed_at)
+
+    async def _with_where(
+        self, found: ManagementOperation, record_id: str, *, looks: int = 1,
+    ) -> ManagementOperation:
+        """With where she is written to by her own answer; before it, the platforms alone."""
+        first, told = self._service.first, None
+        try:
+            for look in range(looks):
+                if look:
+                    await self._sleep(_LOOK_SECONDS)
+                told = None if first is None else await first.where(asked_by=record_id)
+                if told is not None:
+                    return replace(found, makes_codes=True, reach=tuple(
+                        ReachedAt(platform, account) for platform, account in told.items()))
+        except Exception as exc:  # noqa: BLE001 — the wait stands, and this is unknown
+            log.error("where Nora is written to is unread: error=%s", type(exc).__name__)
+        return replace(found, reach=self._reach)
 
     async def _whose(
         self, standing: _Standing, pending: OperationRecord, operation_id: UUID,
@@ -473,9 +504,9 @@ class PortalLinks:
                 actor, command.code, operation_id=f"{record_id}:claim", confirmed=True)
             return replace(found, account=again.account)
         wait = await first.wait(actor, asked_by=record_id)
-        if not isinstance(wait, Wait) or wait.over(self._clock()):
+        if not isinstance(wait, Wait) or not await first.answers(wait):
             return found
-        return replace(found, until=wait.until, reach=self._reach)
+        return await self._with_where(replace(found, until=wait.until), record_id)
 
     async def _carry_out(
         self, standing: _Standing, record_id: str, command: LinkCommand,
@@ -518,11 +549,11 @@ class PortalLinks:
         self, standing: _Standing, record_id: str, command: LinkCommand,
     ) -> _Ended:
         """Wait for the caller's first account, or take the code its chat was given."""
+        if not standing.manages:
+            return _rejected("not_allowed")
         first = self._service.first
         if first is None:
             return _rejected("linking_not_set_up")
-        if not standing.manages:
-            return _rejected("not_allowed")
         try:  # who manages has given the door a strong proof
             if command.kind == AWAIT_ACCOUNT:
                 wait = await first.wait(standing.person_id, asked_by=record_id)

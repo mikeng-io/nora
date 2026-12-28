@@ -211,6 +211,11 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
     assert left_is(await left(), "group", "own_account", "room", "answer")
     await new.world.bindings.register(
         person=new.world.bindings.people["first"], account=ManagedAccount(
+            account_id="place", person_id="first", platform="life360", state=AccountState.BOUND,
+            identifiers=frozenset({Identifier("life360", "member_id", "synthetic-member")})))
+    assert left_is(await left(), "group", "own_account", "room", "answer"), "it is no chat"
+    await new.world.bindings.register(
+        person=new.world.bindings.people["first"], account=ManagedAccount(
             account_id="chat", person_id="first", platform="signal", state=AccountState.BOUND,
             identifiers=frozenset({Identifier("signal", "uuid", str(uuid.uuid4()))})))
     assert left_is(await left(), "group", "room", "answer")

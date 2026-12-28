@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
-import { useEffect, useId, useReducer, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
@@ -13,9 +13,9 @@ import { Provider, providersOf } from "../gate/Provider";
 import { t, type MessageKey } from "../i18n";
 import { nowMs, pace } from "../now";
 import { Pane, Row } from "../shell/panes";
-import { platformName } from "../shell/people";
+import { isChat, platformName } from "../shell/people";
 import { askProof, withProof } from "../shell/proof";
-import { session } from "../shell/session";
+import { session, useManages } from "../shell/session";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { settle, useActHere } from "./keyboard";
@@ -23,6 +23,9 @@ import { forgetCode, forgetUsed, showCode, useCode } from "./linkcode";
 import { Ask, leave } from "./parts";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
+
+/** What it takes to bring the first one: few ever have none, so it comes with them alone, and brings the words of the control panel along. */
+const First = lazy(() => import("../panel/FirstAccount"));
 
 type Account = Schemas["AccountItem"];
 type Link = Schemas["LinkItem"];
@@ -84,7 +87,11 @@ export function Accounts() {
   const { closed, note, forget, told } = useClosed(links.data?.payload?.items, accounts.data?.payload?.items);
   /** The request that they opened just now, which is what to read next. */
   const [opened, setOpened] = useState<string | null>(null);
-  const items = accounts.data?.payload?.items ?? [], open = links.data?.payload?.items ?? [];
+  const items = accounts.data?.payload?.items ?? [];
+  /** Whether there surely is none of a chat. Who brings their first is told so where they did, so that stays until they leave. */
+  const none = !!accounts.data && accounts.data.payload?.complete !== false && !items.some((a) => isChat(a.platform)), [had, setHad] = useState(false), manages = useManages();
+  if (none && !had) setHad(true);
+  const noChat = [t("you.noAccount"), !manages && t("you.noAccountNote")].filter(Boolean).join(t("join.sentences")), open = links.data?.payload?.items ?? [];
   useEffect(() => forgetUsed(open), [links.data]);
   const forAll = FOR_ALL.find((reason) => items.some((a) => a.reason === reason));
   /** Whether the window that asks for proof could not be had. */
@@ -101,7 +108,9 @@ export function Accounts() {
       {!(links.error instanceof Unserved) && <ReadNotice error={links.error} what={t("read.links")} shownAt={links.data && links.dataUpdatedAt} />}
       {open.map((l) => <Request key={l.id} link={l} next={l.id === opened} linked={(other) => told(l.id, { how: "linked", other })} />)}
       {closed && <p ref={note} tabIndex={-1} className="note" role="status">{t(`link.closed.${closed.how}`, { other: closed.other })}</p>}
-      <Held read={accounts} what={t("read.accounts")}>{(all) => <ul className="rows">{all.items.map((a) => <li key={a.id}><OneAccount account={a} opened={(link) => { forget(); setOpened(link); }} others={all.items.filter((b) => b !== a)} /></li>)}</ul>}</Held>
+      <Held read={accounts} what={t("read.accounts")} none={noChat}>{(all) => <ul className="rows">{all.items.map((a) => <li key={a.id}><OneAccount account={a} opened={(link) => { forget(); setOpened(link); }} others={all.items.filter((b) => b !== a)} /></li>)}</ul>}</Held>
+      {none && !!items.length && <p className="soft nochat">{noChat}</p>}
+      {had && manages && <Suspense fallback={null}><First none={none} /></Suspense>}
       {forAll && <p className="small soft">{t(`link.why.${forAll}`)}</p>}
       {forAll === "second_factor_needed" && proofs.data?.payload && <Button variant="outline" size="sm" onClick={() => void prove()}>{t("link.prove")}</Button>}
       {away && <p className="small danger" role="alert">{t("act.unreached")}</p>}

@@ -4181,6 +4181,19 @@
       "description": "`link`: the request it opened, by its id in `links`.",
       "title": "Link"
      },
+     "makes_codes": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "`await_account`: whether this Nora gives codes at all, False without the key she makes them with. None where she did not answer in time, and with it no `account` is told.",
+      "title": "Makes Codes"
+     },
      "outcome": {
       "enum": [
        "complete",
@@ -10196,7 +10209,7 @@
     "type": "object"
    },
    "ReachedAtItem": {
-    "description": "One platform on which Nora can be written to in private, and her account there where it\nis known.",
+    "description": "One platform on which Nora can be written to in private.",
     "properties": {
      "account": {
       "anyOf": [
@@ -10208,6 +10221,7 @@
        }
       ],
       "default": null,
+      "description": "What opens a chat with her: her number on Signal and WhatsApp, else her public name. None where her own bridge can't tell it now.",
       "title": "Account"
      },
      "platform": {

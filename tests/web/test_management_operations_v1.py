@@ -182,7 +182,7 @@ async def test_ending_another_own_session_completes_reads_back_and_refuses_it_ne
     record = {"id": op_id, "kind": "end_session", "subject": "sess-a2",
               "outcome": "complete", "reason": None, "link": None, "state": None,
               "code": None, "until": None, "proofs": None, "still": None, "revision": None,
-              "effects": None, "reach": None, "account": None,
+              "effects": None, "reach": None, "makes_codes": None, "account": None,
               "recorded_at": body["payload"]["recorded_at"]}
     assert body["payload"] == record and record["recorded_at"] is not None
 

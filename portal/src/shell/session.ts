@@ -102,9 +102,12 @@ export const facesAsked = {
   keep: (stay: string) => attempt(() => localStorage.setItem(FACES, stay), undefined),
 };
 
+/** That somebody is about to write to Nora from their first chat account, and until when (../panel/waits.ts). */
+export const FIRST = "nora/first-account";
+
 /** Someone leaves, or is about to come. `ended`: nobody asked for it, their session ended by itself. */
 export function signedOut(ended = false) {
-  for (const key of [LAST, FACES]) attempt(() => localStorage.removeItem(key), undefined);
+  for (const key of [LAST, FACES, FIRST]) attempt(() => localStorage.removeItem(key), undefined);
   attempt(() => localStorage.setItem(TURN, `${ended ? ENDED : ""}${crypto.randomUUID()}`), undefined);
   // Nora forgets the device with its session; the browser gives up its half, so nothing rings for somebody who left.
   void hush();

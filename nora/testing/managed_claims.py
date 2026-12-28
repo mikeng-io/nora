@@ -5,13 +5,19 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import replace
 
-from nora.domain.first_account import CLAIM_FIRST_ACCOUNT
+from nora.domain.first_account import (
+    CLAIM_FIRST_ACCOUNT,
+    FIRST_ACCOUNT_WAIT,
+    holds_chat,
+    where_id,
+)
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
     OperationConflictError,
+    OperationJournalState,
     OperationRecord,
     Outcome,
     PersonLifecycle,
@@ -52,6 +58,12 @@ class FakeFirstAccounts:
             "authentication-session": (r.snapshot.get("binding") or {}).get("person_id"),
         }.get(r.kind) == person_id)
 
+    async def waits(self, *, untold: bool = False) -> tuple[OperationRecord, ...]:
+        self._up()
+        return tuple(r for r in self.operations.values() if r.kind == FIRST_ACCOUNT_WAIT
+                     and r.state is OperationJournalState.PENDING
+                     and not (untold and where_id(r.operation_id) in self.operations))
+
     async def claims(self) -> tuple[OperationRecord, ...]:
         self._up()
         return tuple(r for r in self.operations.values() if r.kind == CLAIM_FIRST_ACCOUNT)
@@ -71,8 +83,8 @@ class FakeFirstAccounts:
         claimer = self.people.get(person_id)
         if claimer is None or claimer.lifecycle is not PersonLifecycle.ACTIVE:
             return denied("person-changed")
-        if any(a.person_id == person_id and a.state is AccountState.BOUND
-               for a in self.accounts.values()):
+        if holds_chat(a for a in self.accounts.values()
+                      if a.person_id == person_id and a.state is AccountState.BOUND):
             return denied("account-held")
         now = self.accounts.get(account.account_id)
         if ({self.owners[i] for i in account.identifiers if i in self.owners}

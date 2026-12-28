@@ -117,7 +117,8 @@ async def test_the_whole_way_from_a_passkey_to_an_account_and_back(world):
     assert (waits["outcome"], waits["reason"]) == ("complete", None)
     assert waits["until"] and waits["reach"] == [
         {"platform": "signal", "account": "+15550199999"},
-        {"platform": "telegram", "account": None}]
+        {"platform": "telegram", "account": "nora_test_bot"}]
+    assert waits["makes_codes"] is True
 
     [offer] = await world.holder.first.offers(CHAT)
     assert offer.whose == "Ada"
@@ -485,6 +486,64 @@ async def test_a_claim_by_the_wrong_person_is_undone_in_the_chat_and_claimed_ane
     assert await world.holder_of(NEW) == "ada"
 
 
+async def test_where_she_is_written_to_is_unknown_until_she_says_so_herself(world):
+    ada, op_id = await world.newcomer("ada"), str(uuid4())
+    found, world.found_at = world.found_at, None  # she is away, and the door knows the names alone
+    waits = await world.do(ada, "await_account", op_id=op_id)
+    assert waits["outcome"] == "complete" and waits["until"]
+    assert (waits["makes_codes"], waits["reach"]) == (None, [
+        {"platform": "signal", "account": None}, {"platform": "telegram", "account": None}])
+
+    world.found_at = {**found, "telegram": None}  # back, and one bridge can't tell
+    await world._she_looks(0)
+    again = await world.do(ada, "await_account", op_id=op_id)
+    assert (again["until"], again["makes_codes"], again["reach"]) == (waits["until"], True, [
+        {"platform": "signal", "account": "+15550199999"},
+        {"platform": "telegram", "account": None}])
+
+
+@pytest.mark.parametrize("name", [
+    "nora\u202etset", "nora\x07test", "nora\ntest", " ", " nora", "n" * 10_000],
+    ids=["direction", "control", "line", "blank", "space", "long"])
+async def test_a_name_that_is_not_plain_is_unknown_and_never_mended(small, name):
+    """Mended it would be the name of somebody else."""
+    small.found_at = {"telegram": name, "discord": "nora.test"}
+    waits = await small.do(await small.newcomer("ada"), "await_account")
+    assert waits["reach"] == [{"platform": "telegram", "account": None},
+                              {"platform": "discord", "account": "nora.test"}]
+
+
+@pytest.mark.parametrize("since", ["no right", "a chat account"])
+async def test_the_same_wait_asked_again_tells_nothing_to_who_may_not_wait_any_more(world, since):
+    ada, op_id = await world.newcomer("ada"), str(uuid4())
+    assert (await world.do(ada, "await_account", op_id=op_id))["reach"]
+    if since == "no right":
+        held = [said for said in await world.statements.all_statements()
+                if said.subject == Identity("ada")]
+        await world.statements.change(release=held, operation_id=f"take-{uuid4()}")
+    else:
+        await world.account("ada", ELSEWHERE)
+    again = await world.do(ada, "await_account", op_id=op_id)
+    assert (again["until"], again["reach"], again["makes_codes"]) == (None, None, None)
+
+
+async def test_who_manages_nothing_is_not_told_whether_codes_are_given(aiohttp_client):
+    bare = await FirstWorld(code_key=b"").open(aiohttp_client)
+    nobody = await bare.newcomer("nobody", manages=False)
+    said = await bare.do(nobody, "await_account")
+    assert (said["reason"], said["makes_codes"]) == ("not_allowed", None)
+    assert (await bare.claim(nobody, "x"))["reason"] == "not_allowed"
+
+
+async def test_an_account_that_is_no_chat_leaves_the_first_to_be_claimed(world):
+    ada = await world.newcomer("ada")
+    await world.account("ada", Identifier("life360", "member_id", "synthetic-member"))
+    assert (await world.do(ada, "await_account"))["outcome"] == "complete"
+    assert (await world.claim(ada, await world.code()))["outcome"] == "complete"
+    assert await world.holder_of(NEW) == "ada"
+    assert (await world.do(ada, "await_account"))["reason"] == "account_held"
+
+
 async def test_undoing_is_only_for_an_account_a_claim_brought(world):
     await world.account("carol", ELSEWHERE)
     assert await world.holder.undo_claim(OTHERS_CHAT, asked_by="m1") is None
@@ -495,7 +554,9 @@ async def test_undoing_is_only_for_an_account_a_claim_brought(world):
 async def test_without_a_key_nobody_waits(aiohttp_client):
     bare = await FirstWorld(code_key=b"").open(aiohttp_client)
     ada = await bare.newcomer("ada")
-    assert (await bare.do(ada, "await_account"))["reason"] == "linking_not_set_up"
+    for op_id in (str(uuid4()),) * 2:
+        said = await bare.do(ada, "await_account", op_id=op_id)
+        assert (said["reason"], said["makes_codes"]) == ("linking_not_set_up", False)
     assert (await bare.claim(ada, "x"))["reason"] == "linking_not_set_up"
 
 
@@ -516,10 +577,10 @@ def test_the_page_offers_the_platforms_where_a_private_message_reaches_her(examp
     others = {name: one.model_copy(update={"enabled": name == "telegram"})
               for name, one in cfg.platforms if name != "signal"}
 
-    def offered(mode: str) -> list[tuple[str, str]]:
+    def offered(mode: str) -> list[str]:
         platforms = cfg.platforms.model_copy(update={
             **others, "signal": named.model_copy(update={"mode": mode})})
         return _reached_at(cfg.model_copy(update={"platforms": platforms}))
 
-    assert offered("bridge") == [("signal", "+15550199999"), ("telegram", "")]
-    assert offered("direct") == [("telegram", "")], "it drops every private message there"
+    assert offered("bridge") == ["signal", "telegram"]
+    assert offered("direct") == ["telegram"], "it drops every private message there"

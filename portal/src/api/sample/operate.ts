@@ -41,7 +41,8 @@ export async function operate(op: Op) {
   return noted.has(op.id) ? under(op) : done(op);
 }
 async function done(op: Op) {
-  const came = ended.get(op.id) ?? (DOES[op.kind] as (op: Op) => object)(op);
+  // Whether a wait still lasts is told anew each time.
+  const came = (op.kind !== "await_account" && ended.get(op.id)) || (DOES[op.kind] as (op: Op) => object)(op);
   // One that asks back is not over: the same is asked again by the same id.
   if (!["unconfirmed", "account_unconfirmed"].includes((came as { reason?: string }).reason ?? "")) ended.set(op.id, came);
   const { reason, outcome = reason ? "rejected" : "complete" } = came as { reason?: string | null; outcome?: string };

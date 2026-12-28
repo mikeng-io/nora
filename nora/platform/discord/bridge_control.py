@@ -396,6 +396,9 @@ class BridgeDiscordAdapter(DegradeLatch):
     async def resolve_identity(self) -> PlatformIdentity:
         return await self._delegate.resolve_identity()
 
+    async def own_address(self) -> str | None:
+        return await self._delegate.own_address()
+
     async def own_handle(self) -> str | None:
         """Memoize the bridge's self handle for display. None affects presentation only."""
         if not self._handle_fetched:

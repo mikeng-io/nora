@@ -12,6 +12,8 @@ type S = components["schemas"];
 const { you, theo, mei, ravi } = people;
 
 export function accounts(): S["accounts.list"] {
+  // Whoever has only just set her up has none before they brought one.
+  if (sampleState.anew) return ok(page<S["AccountItem"]>(sampleState.first ? [{ id: "account-first", platform: sampleState.first.platform, label: sampleState.first.digits ? `…${sampleState.first.digits}` : sampleState.first.name, can: ["link"], reason: null }] : []));
   return ok(page(([
     { id: "account-signal", platform: "signal", label: "…4821", can: ["link", "unlink"], reason: null },
     { id: "account-discord", platform: "discord", label: "ines.k", can: [], reason: "account_not_proved" },
