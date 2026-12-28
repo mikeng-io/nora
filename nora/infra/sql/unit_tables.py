@@ -247,13 +247,13 @@ ERASED: Mapping[str, Held] = _declared({
     "managed_membership": _scoped(_CREATED),
     "managed_scoped_name": _scoped(_CREATED),
     "managed_observation": _scoped(_CREATED),
-    # The registry's keys are of whoever has the place now.
+    # The registry's keys and ids are of whoever has the place now.
     "access_statement": Held(
         "t.resource_kind IN ('unit', 'space', 'room') AND t.resource_key = ANY(:keys)",
         at=(_name("t.resource_key", _CREATED, "{until}",
                   only="t.resource_kind IN ('space', 'room')"),)),
-    "tool_permit": Held("t.resource_key = ANY(:keys)", at=(
-        _name("t.resource_key", "{since}", "{until}"),)),
+    "tool_permit": Held("t.resource_id::text = ANY(:keys)", at=(
+        _name("t.resource_id::text", "{since}", "{until}"),)),
     "consolidation_watermark": _owner("scope_id", _UPDATED, "{until}"),
     "dream_schedule_state": _owner("scope_id", _UPDATED, "{until}"),
     "room_hold": _at(_name("t.room", _time("held_until"))),
@@ -472,13 +472,14 @@ ERASED: Mapping[str, Held] = _declared({
         "AND r.observed_at > (t.observed_at)::timestamptz), {until})"))),
     "resource_channel_observation": _at(_guild("{since}", "{until}")),
     "resource_channel_listing": _at(_guild(_time("listed_at"), "{until}")),
-    "platform_address": Held("t.room_key = ANY(:keys) OR t.space_key = ANY(:keys)", at=(
-        _name("coalesce(t.room_key, t.space_key)", "{since}", "{until}"),)),
-    "room": "t.unit_key = :unit",
-    "space": "t.unit_key = :unit",
-    "unit": "t.key = :unit",
-    "resource": Held("t.kind IN ('unit', 'space', 'room') AND t.key = ANY(:keys)", at=(
-        _name("t.key", "{since}", "{until}", only="t.kind IN ('space', 'room')"),)),
+    "platform_address": Held(
+        "t.room_id::text = ANY(:keys) OR t.space_id::text = ANY(:keys)",
+        at=(_name("coalesce(t.room_id, t.space_id)::text", "{since}", "{until}"),)),
+    "room": "t.unit_id::text = ANY(:keys)",
+    "space": "t.unit_id::text = ANY(:keys)",
+    "unit": "t.id::text = ANY(:keys)",
+    "resource": Held("t.kind IN ('unit', 'space', 'room') AND t.id::text = ANY(:keys)", at=(
+        _name("t.id::text", "{since}", "{until}", only="t.kind IN ('space', 'room')"),)),
 })
 
 # A link of two accounts of one person lists the scopes that either had, each as "kind:id".

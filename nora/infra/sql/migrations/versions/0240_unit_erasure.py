@@ -7,8 +7,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0239_unit_erasure"
-down_revision = "0238_activity_reasons"
+revision = "0240_unit_erasure"
+down_revision = "0239_generated_ids"
 branch_labels = None
 depends_on = None
 
@@ -22,8 +22,8 @@ LANGUAGE sql STABLE AS $$
         SELECT 1 FROM public.unit_erasure e
         JOIN pg_catalog.pg_class c ON c.oid = 'public.unit_erasure'::regclass
                                   AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
-        WHERE e.unit = current_setting('nora.erasing_unit', true)
-          AND CASE WHEN of_unit IS NULL THEN places && e.names ELSE of_unit = e.unit END)
+        WHERE e.slug = current_setting('nora.erasing_unit', true)
+          AND CASE WHEN of_unit IS NULL THEN places && e.names ELSE of_unit = e.slug END)
 $$
 """
 
@@ -37,7 +37,7 @@ _RETIRES_BUT_FOR_THIS = """                IF TG_OP = 'DELETE' THEN
                                JOIN pg_catalog.pg_class c
                                  ON c.oid = 'public.unit_erasure'::regclass
                                 AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
-                               WHERE e.unit = current_setting('nora.erasing_unit', true)) THEN
+                               WHERE e.slug = current_setting('nora.erasing_unit', true)) THEN
                         RETURN OLD;
                     END IF;
                     PERFORM extraction_retire(OLD.id);"""
@@ -87,7 +87,8 @@ def _may(unit: str, *places: str) -> str:
 def upgrade() -> None:
     op.execute("""
         CREATE TABLE unit_erasure (
-            unit text PRIMARY KEY,
+            id uuid PRIMARY KEY DEFAULT uuidv7(),
+            slug text NOT NULL CONSTRAINT unit_erasure_slug_key UNIQUE,
             names text[] NOT NULL,
             rooms text[] NOT NULL,
             chats text[] NOT NULL,

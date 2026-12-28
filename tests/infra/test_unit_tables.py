@@ -19,7 +19,7 @@ pytestmark = pytest.mark.asyncio
 #: A column called so says whose a row is, or in which room it was written.
 _TELLING = {
     "unit", "units", "unit_id", "unit_key", "conversation_id", "chat_id", "origin_room", "room",
-    "rooms", "scope_id", "guild_id", "lineage", "space_key", "room_key", "scope",
+    "rooms", "scope_id", "guild_id", "lineage", "space_id", "room_id", "resource_id", "scope",
 }
 #: Refusals that no unit's rows meet.
 _NEVER_A_UNITS = {"credential_event", "managed_operation"}

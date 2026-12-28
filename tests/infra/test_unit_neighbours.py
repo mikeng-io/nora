@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -49,11 +50,15 @@ class World:
                 "'platform', 'conversation_id', 'scope_id', 'scope_kind'])"))).all()
             made = {name: f"00000000-0000-0000-0000-{number:012}" if kind == "uuid" else number
                     if kind in ("int4", "int8", "timestamptz") else str(number)
-                    for name, kind in keys if kind != "timestamptz"}
+                    for name, kind in keys if kind not in ("timestamptz", "bool")}
+            columns = ", ".join(await conn.scalars(sa.text(
+                "SELECT quote_ident(attname) FROM pg_attribute WHERE attgenerated = '' "
+                f"AND attnum > 0 AND NOT attisdropped AND attrelid = '{table}'::regclass")))
             row = await conn.scalar(sa.text(
-                f"INSERT INTO {table} OVERRIDING SYSTEM VALUE SELECT (jsonb_populate_record(t, "
-                f"CAST(:said AS jsonb))).* FROM {table} t ORDER BY t::text DESC LIMIT 1 "
-                f"RETURNING to_jsonb({table}.*)"), {"said": json.dumps(made | said)})
+                f"INSERT INTO {table} ({columns}) OVERRIDING SYSTEM VALUE SELECT {columns} FROM "
+                f"jsonb_populate_record((SELECT t FROM {table} t ORDER BY t::text DESC LIMIT 1), "
+                f"CAST(:said AS jsonb)) RETURNING to_jsonb({table}.*)"),
+                {"said": json.dumps(made | said)})
         return dict(row)
 
     async def message(self, at: int, unit: str | None, room: str = ROOM, **said: Any) -> int:
@@ -206,17 +211,28 @@ async def test_a_room_that_was_another_units_in_silence_is_known_from_the_settin
 
 
 async def test_what_the_registry_said_earlier_tells_whose_a_room_was(world: World) -> None:
-    address = {"platform": "signal", "native_id": ROOM, "room_key": "signal/moved-room"}
-    await world.run(
-        f"INSERT INTO platform_address SELECT (jsonb_populate_record(a, '{json.dumps(address)}'"
-        ")).* FROM platform_address a LIMIT 1")
-    for unit, since, until in ((OURS, 1_000, 3_000), (THEIRS, 3_000, 6_000)):
-        image = json.dumps({"key": address["room_key"], "unit_key": unit})
+    room = str(uuid4())
+    await world.add("platform_address", native_id=ROOM, use="room", room_id=room, space_id=None)
+    for unit, since, until in ((GOING.id, 1_000, 3_000), (NEXT.id, 3_000, 6_000)):
+        image = json.dumps({"id": room, "unit_id": unit})
         await world.run(
             "INSERT INTO row_history (table_name, row_key, op, image, recorded_at, superseded_at) "
             f"VALUES ('room', '{{}}', 'update', '{image}', '{_day(since)}', '{_day(until)}')")
     ours, theirs = [await world.add("reminders", conversation_id=ROOM, created_at=_day(at))
                     for at in (2_000, 4_000)]
+
+    await world.erase()
+
+    assert not await world.has("reminders", ours)
+    assert await world.has("reminders", theirs)
+
+
+async def test_a_channel_left_out_is_of_the_unit_that_has_its_server(world: World) -> None:
+    for unit in (GOING, NEXT):
+        await world.add("platform_address", native_id=f"{unit.guild}/left-out", use="excluded",
+                        room_id=None, space_id=unit.id)
+    ours, theirs = [await world.add("reminders", conversation_id=f"{unit.guild}/left-out")
+                    for unit in (GOING, NEXT)]
 
     await world.erase()
 
@@ -393,11 +409,13 @@ async def test_a_persons_private_chat_is_theirs_but_for_what_says_the_unit(world
 
 async def test_a_right_in_a_room_is_of_whoever_has_the_room_now(world: World) -> None:
     await world.moved()
+    place = (await world.add("room", unit_id=NEXT.id))["id"]
+    await world.add("platform_address", native_id=ROOM, use="room", room_id=place, space_id=None)
     room = {"resource_kind": "room", "resource_key": f"signal/{ROOM}"}
     member = {"scope_kind": "room", "scope_id": f"signal/{ROOM}"}
     rows = [("access_statement", await world.add(
                 "access_statement", created_at=_day(1_500), **room)),
-            ("tool_permit", await world.add("tool_permit", **room)),
+            ("tool_permit", await world.add("tool_permit", resource_id=place)),
             ("managed_membership", await world.add(
                 "managed_membership", created_at=_day(9_500), **member))]
     await world.run("UPDATE messages SET ts = 9e12 WHERE ts = 10000")

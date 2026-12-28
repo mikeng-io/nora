@@ -55,7 +55,9 @@ async def test_nothing_of_the_unit_is_left_and_nothing_of_the_others_is_touched(
     left = [row for rows in after.values() for row in rows if GOING.in_row(row)]
     # The record that it was erased, and the version of that.
     assert len(left) == 2 and all('"erase_unit"' in row for row in left), left
-    assert {table: len(after[table]) for table in ERASED if len(after[table]) != 2} == {}
+    # A room's address and a server's.
+    assert {table: len(after[table]) for table in ERASED if len(after[table]) != 2} == {
+        "platform_address": 4}
     for other in (NEXT, LAST):
         for table, rows in before.items():
             own = [row for row in rows if other.in_row(row)]
@@ -231,9 +233,9 @@ async def test_a_stopped_run_sees_that_another_unit_was_given_its_room(engine) -
     erasure = SqlUnitErasure(engine, bound_in)
     await erasure.begin(await erasure.names_of("wedding"))
     assert (await erasure.names_of("wedding")).taken == 0
-    await _run(engine, "UPDATE room SET unit_key = 'wedding-2' WHERE unit_key = 'wedding'")
+    await _run(engine, f"UPDATE room SET unit_id = '{NEXT.id}' WHERE unit_id = '{GOING.id}'")
     assert (await erasure.names_of("wedding")).taken > 0
-    await _run(engine, "UPDATE room SET unit_key = 'wedding' WHERE unit_key = 'wedding-2'",
+    await _run(engine, f"UPDATE room SET unit_id = '{GOING.id}' WHERE id = '{GOING.id}'",
                "UPDATE messages SET unit = 'wedding-2' WHERE unit = 'wedding'")
     assert (await erasure.names_of("wedding")).taken == 1
 

@@ -61,7 +61,7 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
                 "INSERT INTO media_objects (sha256, media_type, size, source, created_at_ms) "
                 "VALUES (:sha, 'image/png', 1, 'message', 1)"), {"sha": sha(words)})
         # The registry says that somebody took its places away.
-        await conn.execute(sa.text("UPDATE resource SET state = 'removed' WHERE key = 'wedding'"))
+        await conn.execute(sa.text("UPDATE resource SET state = 'removed' WHERE slug = 'wedding'"))
     blobs = await units_cli._blobs(cfg)
     for words in ("picture-wedding", "picture-wedding-2", BOTH, PAPER):
         assert await blobs.put(data=words.encode()) == sha(words)
@@ -142,10 +142,15 @@ async def test_a_file_that_cannot_be_deleted_now_is_said_and_goes_with_the_next_
     assert await world.blobs.get(key=sha("picture-wedding")) is None
 
 
+_PRIMARY = ("UPDATE unit SET is_primary = true "
+            "WHERE id = (SELECT id FROM resource WHERE slug = 'wedding')")
+
+
 @pytest.mark.parametrize(("change", "why"), [
-    ("UPDATE unit SET is_primary = true WHERE key = 'wedding'", "it is the primary unit"),
-    ("UPDATE resource SET kind = 'room', state = 'active' WHERE key = 'wedding'; "
-     "UPDATE room SET key = 'wedding' WHERE unit_key = 'wedding'",
+    (_PRIMARY, "it is the primary unit"),
+    # Its rows call the unit and its room by one id.
+    ("UPDATE resource SET state = 'active' WHERE slug = 'wedding'; "
+     "DELETE FROM space WHERE id = (SELECT id FROM resource WHERE slug = 'wedding')",
      "1 rooms or servers are still in it in the database"),
     ("UPDATE config_revision SET loaded_at = now() WHERE id = 11",
      "Nora still runs with a policy.toml that has it"),
@@ -246,8 +251,7 @@ async def test_what_changed_while_the_key_was_typed_is_seen_before_anything_goes
             return "wedding"
         return typed
 
-    assert await world(asked=meanwhile("UPDATE unit SET is_primary = true WHERE key = 'wedding'"
-                                       )) == 1
+    assert await world(asked=meanwhile(_PRIMARY)) == 1
     assert "it is the primary unit" in capsys.readouterr().out
     assert await world.count("messages") == 3 and await world.count("unit_erasure") == 0
     await world(asked=meanwhile("UPDATE unit SET is_primary = false"))

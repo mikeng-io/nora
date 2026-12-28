@@ -44,6 +44,11 @@ class MadeUnit:
     at: int
 
     @property
+    def id(self) -> str:
+        """Its own in the registry; the one room and the one server it has are called so too."""
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, self.key))
+
+    @property
     def chat(self) -> str:
         return f"chat-{self.key}."
 
@@ -63,11 +68,13 @@ class MadeUnit:
         """Whether a row says anything of the unit; that a person is called so does not count."""
         said = json.dumps(_without_people(json.loads(row)))
         return any(mark in said for mark in (
-            f'"{self.key}"', self.chat, self.words, self.guild, self.picture,
-            str(uuid.uuid5(uuid.NAMESPACE_URL, self.key))))
+            f'"{self.key}"', self.chat, self.words, self.guild, self.picture, self.id))
 
     def value(self, table: str, column: str, kind: str) -> Any:
         """What stands in one column, by its name first and else by its type."""
+        if (table, column) == ("managed_operation", "id") or (
+                column == "operation_id" and kind == "uuid"):
+            return str(uuid.uuid5(uuid.NAMESPACE_URL, f"operation-{self.at}"))
         named = _named(self, table, column)
         if named is not None:
             return named
@@ -78,7 +85,7 @@ class MadeUnit:
                 return SHARED_WORDS
             return self.picture if "sha256" in column or column == "blob_key" else self.words
         if kind == "uuid":
-            return str(uuid.uuid5(uuid.NAMESPACE_URL, self.key))
+            return self.id
         if kind in ("int4", "int8", "int2", "numeric", "float8", "float4"):
             return self.at
         if kind in ("_text", "_int4", "_int8", "_uuid"):
@@ -112,17 +119,17 @@ def _named(unit: MadeUnit, table: str, column: str) -> Any:
     if table == "revision_blob" and column == "content":
         return (f'[[conversations]]\nplatform = "signal"\nid = "{unit.chat}"\n'
                 f'unit = "{unit.key}" # {unit.words}')
-    if (table, column) in (("space", "native_id"), ("platform_address", "native_id")):
-        return unit.guild if table == "space" else unit.chat
+    if table == "platform_address" and column in ("native_id", "use"):
+        return "room" if column == "use" else unit.chat
     if (table, column) in (("config_revision", "content_sha256"), ("revision_blob", "sha256")):
         return sha(f"settings-{unit.key}")
     if (table, column) == ("config_revision", "file"):
         return "policy.toml"
     if (table, column) in (("unit_place", "id"), ("place_operation", "subject")):
-        return str(uuid.uuid5(uuid.NAMESPACE_URL, unit.key))
+        return unit.id
     if table == "resource" and column == "kind":
         return "unit"
-    if table in ("resource", "unit") and column == "key":
+    if (table, column) == ("resource", "slug"):
         return unit.key
     if column in ("room", "origin_room"):
         return f"signal:{unit.chat}"
@@ -134,8 +141,10 @@ def _named(unit: MadeUnit, table: str, column: str) -> Any:
         return computer_unit_scope(unit.key)
     if column == "work":
         return unit.key
+    if (table, column) == ("events", "unit_id"):
+        return unit.key
     return {
-        "unit": unit.key, "unit_id": unit.key, "unit_key": unit.key, "scope_id": unit.key,
+        "unit": unit.key, "unit_key": unit.key, "scope_id": unit.key,
         "scope_kind": "unit", "resource_kind": "unit", "resource_key": unit.key,
         "units": [unit.key], "platform": "signal", "source_platform": "signal",
         "conversation_id": unit.chat, "source_conversation_id": unit.chat, "chat_id": unit.chat,
@@ -192,6 +201,11 @@ async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
                 await _insert(conn, table, has, {
                     name: _numbers(spelled) if kind in ("vector", "halfvec")
                     else whose.value(table, name, kind) for name, kind, spelled in has})
+        for whose in units:
+            await conn.execute(sa.text(
+                "INSERT INTO platform_address (platform, native_id, use, space_id) "
+                "SELECT platform, :guild, 'space', id FROM space WHERE id = :id"),
+                {"guild": whose.guild, "id": whose.id})
         for table in HISTORY_TABLES:
             for op, until in (("insert", "now()"), ("update", "NULL")):
                 await conn.execute(sa.text(

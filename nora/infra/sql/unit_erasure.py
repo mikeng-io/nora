@@ -82,7 +82,7 @@ class SqlUnitErasure:
         """What names the unit: as an unfinished run kept it, else as the rows say it now."""
         async with self._engine.connect() as conn:
             row = (await conn.execute(sa.select(UNIT_ERASURE).where(
-                UNIT_ERASURE.c.unit == unit))).one_or_none()
+                UNIT_ERASURE.c.slug == unit))).one_or_none()
             before = None if row is None else Erasing(
                 unit, tuple(row.names), tuple(row.rooms), tuple(row.chats), tuple(row.guilds),
                 tuple(row.keys), tuple(row.handles), tuple(row.hashes), True,
@@ -93,9 +93,10 @@ class SqlUnitErasure:
             if before is None:
                 return now
             taken = int(await conn.scalar(sa.text(
-                "SELECT (SELECT count(*) FROM room WHERE unit_key <> :unit AND key = ANY(:keys)) "
-                "+ (SELECT count(*) FROM space WHERE unit_key <> :unit AND key = ANY(:keys))",
-                ).bindparams(_texts("keys")), {"unit": unit, "keys": list(before.keys)}) or 0)
+                "SELECT count(*) FROM (SELECT id, unit_id FROM room UNION ALL "
+                "SELECT id, unit_id FROM space) place WHERE id::text = ANY(:keys) "
+                "AND unit_id::text <> ALL(:keys)",
+                ).bindparams(_texts("keys")), {"keys": list(before.keys)}) or 0)
             # A place that was the unit's alone then, and another's records are in it now.
             taken += sum(one[0] == "room" and f"{one[1]}:{one[2]}" in before.rooms
                          for one in now.shared)
@@ -118,20 +119,21 @@ class SqlUnitErasure:
     async def is_primary(self, unit: str) -> bool:
         async with self._engine.connect() as conn:
             return bool(await conn.scalar(sa.text(
-                "SELECT is_primary FROM unit WHERE key = :unit"), {"unit": unit}))
+                "SELECT u.is_primary FROM unit u JOIN resource r USING (id) WHERE r.slug = :unit"),
+                {"unit": unit}))
 
     async def places_in(self, unit: str) -> int:
         """How many rooms and servers nobody has taken out of the unit. A room whose channel is
         gone or whose server was taken away is out of it too."""
         async with self._engine.connect() as conn:
             return int(await conn.scalar(sa.text("""
-                WITH gone AS (SELECT kind, key FROM resource WHERE state IN ('removed', 'retired'))
-                SELECT (SELECT count(*) FROM space s WHERE s.unit_key = :unit
-                        AND ('space', s.key) NOT IN (SELECT kind, key FROM gone))
-                     + (SELECT count(*) FROM room r WHERE r.unit_key = :unit
-                        AND ('room', r.key) NOT IN (SELECT kind, key FROM gone)
-                        AND (r.space_key IS NULL
-                             OR ('space', r.space_key) NOT IN (SELECT kind, key FROM gone)))"""),
+                WITH there AS (SELECT id FROM resource WHERE state NOT IN ('removed', 'retired')),
+                of_it AS (SELECT id FROM resource WHERE kind = 'unit' AND slug = :unit)
+                SELECT (SELECT count(*) FROM space s WHERE s.unit_id IN (SELECT id FROM of_it)
+                        AND s.id IN (SELECT id FROM there))
+                     + (SELECT count(*) FROM room r WHERE r.unit_id IN (SELECT id FROM of_it)
+                        AND r.id IN (SELECT id FROM there)
+                        AND (r.space_id IS NULL OR r.space_id IN (SELECT id FROM there)))"""),
                 {"unit": unit}) or 0)
 
     async def count(self, erasing: Erasing) -> dict[str, tuple[int, int]]:
@@ -206,8 +208,8 @@ class SqlUnitErasure:
                  "spelled": [[list(place), list(named)]
                              for place, named in erasing.spelled.items()]}
         async with self._engine.begin() as conn:
-            await conn.execute(pg.insert(UNIT_ERASURE).values(unit=erasing.unit, **kept)
-                               .on_conflict_do_update(index_elements=["unit"], set_=kept))
+            await conn.execute(pg.insert(UNIT_ERASURE).values(slug=erasing.unit, **kept)
+                               .on_conflict_do_update(index_elements=["slug"], set_=kept))
         return await self.names_of(erasing.unit)
 
     async def _hashes_of(self, erasing: Erasing) -> set[str]:
@@ -397,7 +399,7 @@ class SqlUnitErasure:
         how many rows went."""
         async with self._engine.begin() as conn:
             row = (await conn.execute(sa.delete(UNIT_ERASURE).where(
-                UNIT_ERASURE.c.unit == erasing.unit,
+                UNIT_ERASURE.c.slug == erasing.unit,
             ).returning(UNIT_ERASURE.c.erased, UNIT_ERASURE.c.begun_at))).one()
             await record_once(conn, OperationRecord(
                 operation_id, KIND, OperationJournalState.COMPLETE, MappingProxyType({}),
@@ -406,7 +408,8 @@ class SqlUnitErasure:
                     "begun_at": row.begun_at.isoformat(), "stays": dict(stays or {})})))
             # So does every change of the registry, and each process of hers reads it again by that.
             await conn.execute(sa.text(
-                "UPDATE resource SET operation_id = :id WHERE kind = 'instance'"),
+                "UPDATE resource SET operation_id = (SELECT id FROM managed_operation "
+                "WHERE operation_id = :id) WHERE kind = 'instance'"),
                 {"id": operation_id})
             return int(row.erased)
 
@@ -488,7 +491,7 @@ async def _drop_made(conn: AsyncConnection, hashes: Iterable[str]) -> int:
 
 
 async def _counted(conn: AsyncConnection, erasing: Erasing, rows: int) -> None:
-    await conn.execute(sa.update(UNIT_ERASURE).where(UNIT_ERASURE.c.unit == erasing.unit).values(
+    await conn.execute(sa.update(UNIT_ERASURE).where(UNIT_ERASURE.c.slug == erasing.unit).values(
         erased=UNIT_ERASURE.c.erased + rows))
 
 

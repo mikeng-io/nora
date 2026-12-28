@@ -5,7 +5,10 @@ owns:
   - topology
   - resource: "anything Nora can be admitted to or somebody can manage: the instance itself, a unit, a space or a room"
   - resource registry: "the one record of every resource's address, kind, parent and settings"
-  - resource address: "a resource's kind and its stable key: a key of Nora's own for the instance or a unit, a platform-scoped key for a space or group room, the key direct messages gives a direct room"
+  - resource id: "the generated id of an instance, unit, space or room, by which everything else names it; it never changes and nobody chose it"
+  - slug: "a word somebody chose for a resource, unique among its kind and free to change, for people who type; no stored relation uses it"
+  - platform address: "what one id of a platform means: a space, a room or a channel that is none; the only place a platform's own id of one is held"
+  - resource address: "how a contract or a person names a resource: its kind with its id or its slug, or the key direct messages gives a direct room"
   - space: "one platform container of channels placed in one unit, such as a Discord server; a scope for grants, never a read boundary"
   - unit: "the boundary of what is read and shared by a group of people reachable in more than one room; rooms of one unit share state, rooms of different units never do, and one unit is primary while the rest are affiliates"
   - live policy change
@@ -42,17 +45,19 @@ platform adapter   transport for a network: receives, sends, reports health.
                    It owns nothing about people and is never an address.
 ```
 
-| kind | is | keyed on | comes from |
+| kind | is | found by | comes from |
 |---|---|---|---|
-| instance | the agent itself, an authority scope and never a read boundary; exactly one | its key | the install |
-| unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its key | somebody who manages rooms on the instance |
+| instance | the agent itself, an authority scope and never a read boundary; exactly one | its slug | the install |
+| unit | the read boundary; one is primary, the rest are affiliates ([graph](../cognition/graph.md)) | its slug | somebody who manages rooms on the instance |
 | space | a platform's container of channels; a grant scope, never a read boundary | platform and container id | somebody who manages rooms on the instance |
 | room | one conversation, of one of two kinds ([rooms](rooms.md)) | a group room: platform and primary conversation id; a direct room: as [direct messages](direct-messages.md#keys-and-scope) keys it | a group room is [added or discovered](#added-and-discovered); a direct room is held for each identity allowed `direct` |
 
-- **An address is a kind and a stable key.** The instance and units carry a
-  key of Nora's own, which never changes with a name. Spaces carry a platform-scoped container id,
-  such as `discord:<guild_id>` for a Discord server entry. Room keys follow
-  the [room identity rules](rooms.md).
+- **A resource is one generated id.** A unit, a space and a room are their resource, under the same id, so whatever
+  points at a place points at one thing that exists, whatever its kind. Nothing derives the id and nothing is read out of it.
+- **A word somebody chose is a slug**: unique among its kind, for a settings file and the command line, and free to change.
+  Nothing stored refers to it, so changing it changes one row.
+- **A platform's own id of a space or a room is held in its platform address and nowhere else.** A group room is found by it at the door, and by its
+  resource id from there on ([rooms](rooms.md)). A space and a channel of one platform may have the same number, so an address says which of the two it is.
 - **Every resource below the instance has exactly one parent**, so the reach of a
   statement is never ambiguous. A room of a server lies in the server's unit, on its platform.
 - **Containment is verified, never supplied.** The registry places a resource from
@@ -150,7 +155,7 @@ A room has two names, for two readers.
   answers for a registered room alone, and a read gives the name to whoever may be told of the
   room, exactly as it did with the label.
 - The name decides nothing: no statement, setting or address rests on it.
-- **A unit is one name for people**, the one somebody gave it, else its key made
+- **A unit is one name for people**, the one somebody gave it, else its slug made
   readable. Nobody is shown a group as the list of its rooms, and whoever is in one group
   alone is not shown its name.
 

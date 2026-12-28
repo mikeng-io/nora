@@ -54,7 +54,7 @@ class Erasing:
     rooms: tuple[str, ...] = ()
     chats: tuple[str, ...] = ()
     guilds: tuple[str, ...] = ()
-    # Its places in the registry as they are now, and what operations call it and them.
+    # What it and the places it has now are called in the registry and in operations.
     keys: tuple[str, ...] = ()
     handles: tuple[str, ...] = ()
     hashes: tuple[str, ...] = ()
@@ -120,18 +120,19 @@ async def find_places(
     handles = {object_handle("unit", unit_address(unit).key)}
     for place in whole:
         named |= _spelled(place, registry) - doubled
-        handles |= _handles(place, registry)
-    # What the registry has without an address is known by its key alone.
+        handles |= _handles(place)
+    # What the registry has without an address is known by its id alone.
     named |= registry.now - {key for keys in registry.keys.values() for key in keys}
     rooms = {place for place in whole if place[0] == "room"}
     return Erasing(
         unit, _in_order(named | handles), _in_order(room_key(*one[1:]) for one in rooms),
         _in_order({one[2] for one in rooms} - doubled),
         _in_order(one[2] for one in whole if one[0] == "space"),
-        keys=_in_order(registry.now | {unit, unit_address(unit).key}), handles=_in_order(handles),
+        keys=_in_order(registry.now | registry.itself | {unit, unit_address(unit).key}),
+        handles=_in_order(handles),
         stretches=tuple(one for one in stretches if one.place in several),
         doubled=_in_order(doubled), revisions=revisions, in_force=in_force,
-        spelled={place: _in_order((_spelled(place, registry) | _handles(place, registry)) - doubled)
+        spelled={place: _in_order((_spelled(place, registry) | _handles(place)) - doubled)
                  for place in several})
 
 
@@ -148,12 +149,12 @@ def _spelled(place: Place, registry: _Registry) -> set[str]:
                    room_scope_id(platform, native), computer_scope(platform, native)}
 
 
-def _handles(place: Place, registry: _Registry) -> set[str]:
+def _handles(place: Place) -> set[str]:
     kind, platform, native = place
-    address = space_address if kind == "space" else room_address
-    made = {object_handle(kind, key)
-            for key in (address(platform, native).key, *registry.keys.get(place, ()))}
-    return made | ({room_handle(room_key(platform, native))} if kind == "room" else set())
+    if kind == "space":
+        return {object_handle(kind, space_address(platform, native).key)}
+    return {object_handle(kind, room_address(platform, native).key),
+            room_handle(room_key(platform, native))}
 
 
 def _place(platform: str, native: str) -> Place:
@@ -175,43 +176,59 @@ _Mark = tuple[Place, int, bool]
 @dataclass(frozen=True, slots=True)
 class _Registry:
     marks: tuple[_Mark, ...]
-    # The registry's own keys for a place, and those of the places the unit has now.
+    # The registry's ids for a place, all that it calls those the unit has now, and the unit's id.
     keys: Mapping[Place, tuple[str, ...]]
     now: frozenset[str]
+    itself: frozenset[str]
 
 
 async def _registry(conn: AsyncConnection, unit: str) -> _Registry:
     """The rooms and servers of the registry, now and at every earlier time."""
+    itself = frozenset(await conn.scalars(sa.text(
+        "SELECT id::text FROM resource WHERE kind = 'unit' AND slug = :unit"), {"unit": unit}))
     had = (await conn.execute(sa.text("""
         WITH had AS (
-            SELECT h.table_name AS kind, h.image->>'key' AS key, h.image->>'unit_key' AS unit,
-                   h.recorded_at AS since, coalesce(h.superseded_at, now()) AS until
+            SELECT h.image->>'id' AS id, h.image->>'unit_id' AS unit, h.recorded_at AS since,
+                   coalesce(h.superseded_at, now()) AS until
             FROM row_history h WHERE h.table_name IN ('room', 'space') AND h.op <> 'delete'
-            UNION ALL SELECT 'room', key, unit_key, now(), now() FROM room
-            UNION ALL SELECT 'space', key, unit_key, now(), now() FROM space),
+            UNION ALL SELECT id::text, unit_id::text, now(), now() FROM room
+            UNION ALL SELECT id::text, unit_id::text, now(), now() FROM space),
         lies AS (
-            SELECT platform::text, native_id, room_key, space_key FROM platform_address
-            UNION SELECT h.image->>'platform', h.image->>'native_id', h.image->>'room_key',
-                         h.image->>'space_key'
-            FROM row_history h WHERE h.table_name = 'platform_address'
-            UNION SELECT platform::text, native_id, NULL, key FROM space)
-        SELECT had.kind, had.key, lies.platform, lies.native_id, had.unit = :unit AS own,
+            SELECT platform::text, native_id, use, coalesce(room_id, space_id)::text AS id
+            FROM platform_address
+            UNION SELECT h.image->>'platform', h.image->>'native_id', h.image->>'use',
+                         coalesce(h.image->>'room_id', h.image->>'space_id')
+            FROM row_history h WHERE h.table_name = 'platform_address')
+        SELECT CASE lies.use WHEN 'space' THEN 'space' ELSE 'room' END AS kind,
+               lies.platform, lies.native_id,
+               CASE WHEN lies.use IN ('space', 'room') THEN had.id END AS id,
+               had.unit = ANY(:itself) AS own,
                (extract(epoch FROM had.since) * 1000)::bigint AS since,
                (extract(epoch FROM had.until) * 1000)::bigint AS until
-        FROM had JOIN lies ON had.key = CASE had.kind WHEN 'room' THEN lies.room_key
-                                                      ELSE lies.space_key END
-        WHERE had.unit IS NOT NULL AND lies.native_id IS NOT NULL"""), {"unit": unit})).all()
+        FROM had JOIN lies USING (id) WHERE had.unit IS NOT NULL AND lies.native_id IS NOT NULL
+        """).bindparams(sa.bindparam("itself", type_=pg.ARRAY(sa.Text))),
+        {"itself": sorted(itself)})).all()
     keys: dict[Place, set[str]] = {}
     marks: list[_Mark] = []
     for row in had:
         place = (str(row.kind), str(row.platform), str(row.native_id))
-        keys.setdefault(place, set()).add(row.key)
+        # A channel that a server keeps for music, or that is left out, has no id of its own.
+        keys.setdefault(place, set()).update({row.id} if row.id else ())
         marks += [(place, row.since, row.own), (place, max(row.since, row.until - 1), row.own)]
-    now = await conn.scalars(sa.text(
-        "SELECT key FROM room WHERE unit_key = :unit "
-        "UNION SELECT key FROM space WHERE unit_key = :unit"), {"unit": unit})
+    now: set[str] = set()
+    for row in await conn.execute(sa.text("""
+            SELECT 'room' AS kind, r.id::text, a.platform::text, a.native_id FROM room r
+            LEFT JOIN platform_address a ON a.room_id = r.id AND a.is_main
+            WHERE r.unit_id::text = ANY(:itself)
+            UNION ALL SELECT 'space', s.id::text, a.platform::text, a.native_id FROM space s
+            LEFT JOIN platform_address a ON a.space_id = s.id AND a.use = 'space'
+            WHERE s.unit_id::text = ANY(:itself)
+            """).bindparams(sa.bindparam("itself", type_=pg.ARRAY(sa.Text))),
+            {"itself": sorted(itself)}):
+        address = space_address if row.kind == "space" else room_address
+        now |= {row.id} | ({address(row.platform, row.native_id).key} if row.native_id else set())
     return _Registry(tuple(marks), {place: _in_order(named) for place, named in keys.items()},
-                     frozenset(now))
+                     frozenset(now), itself)
 
 
 def _registry_marks(registry: _Registry, found: Collection[Place]) -> list[_Mark]:
