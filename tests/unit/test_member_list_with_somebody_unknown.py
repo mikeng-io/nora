@@ -17,7 +17,14 @@ from nora.conversation.adapters.tools.rooms import _make__open_rooms
 from nora.documents.wire import shared_document_room
 from nora.domain.access_contract import ANYONE, Action, Effect, Statement, authored
 from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
-from nora.domain.managed import AccountState, ObservedMember, Outcome, OutcomeStatus, room_scope_id
+from nora.domain.managed import (
+    AccountState,
+    ObservedMember,
+    Outcome,
+    OutcomeStatus,
+    PersonLifecycle,
+    room_scope_id,
+)
 from nora.domain.management import Actor, ActorKind, Identifier, Scope, ScopeKind
 from nora.memory.adapters.query_engine_refusals import _may_recover
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits
@@ -141,6 +148,85 @@ async def test_who_left_loses_the_room_while_somebody_unlinked_is_still_in_it(wo
     assert (seen.unnamed, seen.unknown) == ({_scope(FRIENDS).id}, False)
     assert not await world.known() and await world.known(GAMES)
     assert await world.bindings.account_for("signal", "uuid", _on("carl").value) is None
+
+
+async def test_a_suspended_member_is_unknown_and_the_rest_of_the_list_takes_effect(world):
+    scope = _scope(FRIENDS)
+    ben, carl = await world.id("ben"), await world.id("carl")
+    await world.bindings.set_lifecycle(person_id=carl, lifecycle=PersonLifecycle.SUSPENDED)
+    assert await world.listed("anna", "carl", "dora") is OutcomeStatus.COMPLETE
+    dora = await world.id("dora")
+    assert {m.person_id for m in await world.bindings.members_of(scope)} == {
+        await world.id("anna"), dora}
+    assert await world.bindings.person_lifecycle(carl) is PersonLifecycle.SUSPENDED
+    assert not await world.known()
+    for who, allowed in ((ben, False), (carl, False), (dora, True)):
+        result = await world.access.check(scope=scope, person_id=who, permit="view")
+        assert result.allowed is allowed
+
+    await world.bindings.set_lifecycle(person_id=carl, lifecycle=PersonLifecycle.ACTIVE)
+    assert not (await world.access.check(scope=scope, person_id=carl, permit="view")).allowed
+    assert not await world.known()
+    assert await world.listed("anna", "carl", "dora") is OutcomeStatus.COMPLETE
+    assert await world.id("carl") == carl
+    assert (await world.access.check(scope=scope, person_id=carl, permit="view")).allowed
+    assert await world.known()
+
+
+@pytest.mark.parametrize("shared", [False, True])
+async def test_a_new_identifier_on_a_suspended_account_gives_nobody_the_room(world, shared):
+    carl, extra = await world.id("carl"), _on("zara")
+    await world.bindings.set_lifecycle(person_id=carl, lifecycle=PersonLifecycle.SUSPENDED)
+    entries = [frozenset({_on("carl"), extra})]
+    if shared:
+        entries.append(frozenset({extra}))
+    outcome = await world.listed("anna", also=entries)
+    assert outcome is (OutcomeStatus.INCOMPLETE if shared else OutcomeStatus.COMPLETE)
+    assert await world.bindings.record_for(account=extra) is None
+    assert not await world.known()
+
+
+async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
+    await world.bindings.set_lifecycle(
+        person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
+    change = world.statements.change
+
+    async def fails(**asked):
+        return Outcome(OutcomeStatus.UNAVAILABLE, "down")
+
+    world.statements.change = fails
+    entry = frozenset({_on("carl"), _on("zara")})
+    assert await world.listed("anna", also=[entry]) is OutcomeStatus.UNAVAILABLE
+    world.statements.change = change
+    assert await world.listed("zara", scope=_scope(GAMES), collection="games") is (
+        OutcomeStatus.COMPLETE)
+    assert {m.person_id for m in await world.bindings.members_of(_scope(FRIENDS))} == {
+        await world.id("anna")}
+    zara = await world.id("zara")
+    for room, allowed in ((FRIENDS, False), (GAMES, True)):
+        result = await world.access.check(scope=_scope(room), person_id=zara, permit="view")
+        assert result.allowed is allowed
+
+
+async def test_an_entry_naming_a_suspended_and_an_active_account_still_stops_the_list(world):
+    await world.bindings.set_lifecycle(
+        person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
+    both = frozenset({_on("ben"), _on("carl")})
+    assert await world.listed("anna", also=[both]) is OutcomeStatus.INCOMPLETE
+    assert not await world.known()
+
+
+@pytest.mark.parametrize("stopped", [True, False], ids=["registry down", "publication failed"])
+async def test_a_suspended_member_closes_the_room_before_the_list_is_in_force(world, stopped):
+    await world.bindings.set_lifecycle(
+        person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
+    world.services.registry.down = stopped
+    world.grants.down = not stopped
+    assert await world.listed("anna", "carl") is OutcomeStatus.INCOMPLETE
+    world.services.registry.down = False
+    world.grants.down = False
+    await world.services.authority.publish()
+    assert not await world.known()
 
 
 @pytest.mark.parametrize("ends", ["linked again", "left"])

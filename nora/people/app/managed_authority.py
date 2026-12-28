@@ -641,11 +641,9 @@ class AuthorityService:
         joined: set[str] = set()
         unnamed = 0
         for ident in payload.members:
-            account = await self._bindings.account_for(
-                ident.platform, ident.kind, ident.value
-            )
-            if account is not None:
-                joined.add(account.person_id)
+            owner = await roster_observations.active_owner(self._bindings, ident)
+            if owner is not None:
+                joined.add(owner)
             else:
                 unnamed += 1
         scope = effect.scope
