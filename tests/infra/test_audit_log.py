@@ -562,6 +562,89 @@ async def test_a_process_ends_only_what_its_own_login_wrote(logged, clean_pg_url
             await bridge.dispose()
 
 
+#: Tables of a session's own that say what whoever made them would like to be true.
+FORGED = """
+CREATE TEMP TABLE audit_log ON COMMIT DROP AS
+  SELECT id, 'service' AS actor, unit_id, true AS unplaced,
+  SESSION_USER::text AS written_by FROM public.audit_log;
+CREATE TEMP TABLE service_instance ON COMMIT DROP AS
+  SELECT id, SESSION_USER::text AS written_by
+  FROM public.service_instance;
+CREATE TEMP TABLE room ON COMMIT DROP AS
+  SELECT id, CAST('{theirs}' AS uuid) AS unit_id FROM public.room;
+CREATE TEMP TABLE pg_class ON COMMIT DROP AS
+  SELECT oid, CURRENT_USER::regrole::oid AS relowner
+  FROM pg_catalog.pg_class
+"""
+COUNTS = "INSERT INTO public.audit_log_count VALUES ('{%s}', 'came', 'message', 99)"
+TARGETS = ("INSERT INTO public.audit_log_target (entry_id, position, type, name) "
+           "VALUES ('{%s}', 1, 'tool', 'made_up')")
+USES = "INSERT INTO public.audit_log_usage (entry_id, job, model) VALUES ('{%s}', 'talking', 'm')"
+
+
+@contextlib.asynccontextmanager
+async def beside_main(logged: Logged, url: str) -> AsyncIterator[tuple[Any, dict[str, UUID]]]:
+    """The engine of a bridge, and what it and the main process wrote."""
+    with own_logins(url) as logins:
+        main, bridge = create_sql_engine(logins["main"]), create_sql_engine(logins["presence"])
+        try:
+            ids = {"ours": OURS, "theirs": THEIRS, "room": ROOM}
+            for who, engine in (("main", main), ("own", bridge)):
+                process, run = Logged(engine), SqlAuditLog(engine, "nora", "1.0.0")
+                await run.sign()
+                ids[f"{who}_run"] = run.id
+                [[ids[f"{who}_entry"]]] = await process.run(
+                    NORA.format(run=run.id, ours=OURS) + " RETURNING id")
+                [[ids[f"{who}_private"]]] = await process.run(
+                    f"{E_}) VALUES ('model.call', 'nora', '{run.id}') RETURNING id")
+            yield bridge, ids
+        finally:
+            await main.dispose()
+            await bridge.dispose()
+
+
+async def as_bridge(bridge: Any, ids: dict[str, UUID], statement: str, *, forged: bool) -> Any:
+    async with bridge.begin() as conn:
+        for made in FORGED.split(";") if forged else ():
+            await conn.execute(sa.text(made.format(**ids)))
+        return (await conn.execute(sa.text(statement.format(**ids)))).one_or_none()
+
+
+@pytest.mark.parametrize("forged", [False, True], ids=["plain", "forged tables"])
+async def test_a_login_adds_nothing_to_what_another_wrote_or_to_a_private_call(
+    logged, clean_pg_url, forged,
+):
+    another, private = "another login", "has no"
+    async with beside_main(logged, clean_pg_url) as (bridge, ids):
+        told = []
+        for statement, rule in (
+            *((part % who, another) for part in (COUNTS, TARGETS, USES)
+              for who in ("main_entry", "main_private")),
+            (COUNTS % "own_private", private), (TARGETS % "own_private", private),
+            (E_.replace("INTO ", "INTO public.") + ", unit_id) VALUES ('pass.answer', 'nora', "
+             "'{main_run}', '{ours}')", "of another login"),
+        ):
+            try:
+                await as_bridge(bridge, ids, statement + " RETURNING 1", forged=forged)
+                told.append((statement, "was taken"))
+            except IntegrityError as exc:
+                if rule not in str(exc):
+                    told.append((statement, str(exc)))
+        assert told == []
+        for part in (COUNTS, TARGETS, USES):  # to its own it may
+            assert await as_bridge(
+                bridge, ids, part % "own_entry" + " RETURNING 1", forged=forged)
+
+
+async def test_no_table_of_a_session_says_where_an_entry_belongs(logged, clean_pg_url):
+    async with beside_main(logged, clean_pg_url) as (bridge, ids):
+        row = await as_bridge(
+            bridge, ids, "INSERT INTO public.audit_log (kind, actor, service_instance_id, unit_id, "
+            "room_id, parent_id) VALUES ('tool.use', 'nora', '{own_run}', '{theirs}', '{room}', "
+            "'{own_private}') RETURNING unit_id, parent_id", forged=True)
+        assert tuple(row) == (OURS, None)
+
+
 async def test_nobody_takes_back_that_something_was_taken_up(logged, clean_pg_url):
     with own_logins(clean_pg_url) as logins:
         main = create_sql_engine(logins["main"])

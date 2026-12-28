@@ -1644,7 +1644,6 @@ AND NOT nora_media_revoked(p_unit, image->>'sha256');
 AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
 AND NOT pg_catalog.pg_has_role(current_user, (
 AND OLD.status IS NOT NULL
-AND actor = 'nora' AND unit_id IS NULL AND NOT unplaced) THEN
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_daybook') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.rooms ? touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_response') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR concat(a.platform, ':', a.conversation_id) = touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_tie') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.build_lineage @> jsonb_build_array(jsonb_build_array('message', NULL, touch.room)))))
@@ -1666,6 +1665,7 @@ AND coalesce(now_state IN ('superseded', 'retired'), false)))
 AND e.type IN ('rests_on', 'cites')
 AND e.type IN ('rests_on', 'cites') AND e.state = 'live')))
 AND entry->0 = '"message"'::jsonb
+AND entry.actor = 'nora' AND entry.unit_id IS NULL AND NOT entry.unplaced THEN
 AND h.image->>'graph_id' = ANY(p_targets)
 AND image ->> 'exposure' <> 'operator'
 AND image ->> 'state' NOT IN ('tombstoned', 'hidden')
@@ -3408,6 +3408,7 @@ CREATE TABLE public.watch_result (
 CREATE TABLE public.work_hold (
 CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON public.audit_log_count FOR EACH ROW EXECUTE FUNCTION public.audit_log_allows_a_part();
 CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON public.audit_log_target FOR EACH ROW EXECUTE FUNCTION public.audit_log_allows_a_part();
+CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON public.audit_log_usage FOR EACH ROW EXECUTE FUNCTION public.audit_log_allows_a_part();
 CREATE TRIGGER audit_log_finds_its_place BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_finds_its_place();
 CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_keeps_what_happened();
 CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON public.service_instance FOR EACH ROW EXECUTE FUNCTION public.audit_log_keeps_what_happened();
@@ -3752,6 +3753,8 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
+DECLARE
 DECLARE candidate graph_search;
 DECLARE retired bigint[];
 DECLARE row record;
@@ -3841,6 +3844,8 @@ END $$;
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
+END IF;
 END IF;
 END IF;
 END IF;
@@ -4013,7 +4018,6 @@ IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'le
 IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id, NEW.room_id,
 IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
-IF EXISTS (SELECT FROM audit_log WHERE id = NEW.entry_id
 IF EXISTS (SELECT FROM claim
 IF NEW.build_id IS DISTINCT FROM current_build THEN RETURN NULL; END IF;
 IF NEW.hidden_at IS DISTINCT FROM OLD.hidden_at
@@ -4026,7 +4030,9 @@ IF NEW.status = 'current' AND OLD.status IS DISTINCT FROM NEW.status THEN
 IF NOT EXISTS (SELECT FROM registry WHERE id = NEW.id AND unit = NEW.unit
 IF NOT EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_graph) THEN
 IF NOT FOUND OR p_at > newest.until_ms THEN
+IF NOT by_owner AND EXISTS (SELECT FROM public.service_instance
 IF NOT by_owner AND OLD.written_by <> SESSION_USER THEN
+IF NOT by_owner AND entry.written_by <> SESSION_USER THEN
 IF NOT nora_graph_notice_send(p_kind, head || body || tail) THEN
 IF NOT p_restored THEN
 IF NOT visible THEN
@@ -4056,6 +4062,7 @@ IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
 IF TG_OP = 'UPDATE' AND new_image = old_image THEN
 IF TG_OP = 'UPDATE' THEN
+IF TG_TABLE_NAME <> 'audit_log_usage'
 IF TG_TABLE_NAME = 'forget_request' THEN
 IF TG_TABLE_NAME = 'graph_claim_revocation' THEN
 IF TG_TABLE_NAME = 'messages' THEN
@@ -4291,7 +4298,7 @@ MESSAGE = 'computer_exports is append-only: ' || TG_OP || ' refused',
 MESSAGE = 'credential_event is append-only: ' || TG_OP || ' refused',
 NEW.embedding_prefix := subvector(NEW.embedding, 1, 256)::halfvec(256);
 NEW.lineage_room := nora_graph_lineage_room(NEW.lineage);
-NEW.parent_id := (SELECT id FROM audit_log WHERE id = NEW.parent_id
+NEW.parent_id := (SELECT id FROM public.audit_log WHERE id = NEW.parent_id
 NEW.state := 'hidden';
 NEW.unplaced, NEW.pass_id, NEW.trace_id, NEW.span_id, NEW.written_by)
 NO MAXVALUE
@@ -4514,9 +4521,11 @@ PERFORM set_config('nora.graph_notices_' || p_kind,
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION 'another login wrote this'
+RAISE EXCEPTION 'another login wrote this'
 RAISE EXCEPTION 'the main process alone records what became of a connection'
 RAISE EXCEPTION 'this entry has no %', TG_TABLE_NAME
 RAISE EXCEPTION 'this kind is not asked of a connection'
+RAISE EXCEPTION 'this run is of another login'
 RAISE EXCEPTION 'what happened is not written again'
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING
@@ -4590,6 +4599,7 @@ SELECT 'space'::text AS kind,
 SELECT 'unit'::text AS kind,
 SELECT (managed_operation.snapshot ->> 'until'::text) AS waits_until,
 SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
+SELECT * INTO entry FROM public.audit_log WHERE id = NEW.entry_id;
 SELECT * INTO newest FROM source_health_stretch s
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
@@ -4682,6 +4692,8 @@ SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(781507, 0);
 SELECT pg_advisory_xact_lock(hashtextextended(
 SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
+SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
+SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 SELECT place.label FROM presence_derived_places place
 SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 SELECT rpad(lpad(to_hex(floor(extract(epoch FROM greatest(moment, 'epoch')) * 1000)::bigint),
@@ -4699,7 +4711,7 @@ SELECT to_jsonb(s) FROM presence_trips s
 SELECT to_jsonb(s) FROM rollup_colocation s
 SELECT to_jsonb(s) FROM rollup_outing s
 SELECT to_jsonb(s) || jsonb_build_object(
-SELECT unit_id INTO NEW.unit_id FROM room WHERE id = NEW.room_id;
+SELECT unit_id INTO NEW.unit_id FROM public.room WHERE id = NEW.room_id;
 SEQUENCE NAME public.activity_event_id_seq
 SEQUENCE NAME public.activity_session_id_seq
 SEQUENCE NAME public.assess_report_id_seq
@@ -4830,6 +4842,7 @@ START WITH 1
 START WITH 1
 START WITH 1
 THEN
+THEN
 THEN '],"kind":"access_changed"}' ELSE ']}' END;
 THEN entry->>2
 THEN graph_search.embed_attempts ELSE 0 END,
@@ -4884,6 +4897,8 @@ UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
+USING ERRCODE = 'integrity_constraint_violation';
+USING ERRCODE = 'integrity_constraint_violation';
 USING ERRCODE = 'integrity_constraint_violation';
 USING ERRCODE = 'integrity_constraint_violation';
 USING ERRCODE = 'integrity_constraint_violation';
@@ -4961,6 +4976,7 @@ WHERE i.id = l.service_instance_id AND l.status IS NULL AND i.id <> asks
 WHERE id < audit_log_first_id(now() - interval '13 months')
 WHERE id = NEW.act_id AND executor = 'document.write';
 WHERE id = NEW.id AND unit = NEW.unit AND table_name IS NULL;
+WHERE id = NEW.service_instance_id AND written_by <> SESSION_USER)
 WHERE m.id = (item->>'message_id')::bigint;
 WHERE m.unit = p_unit AND m.graph_id = ANY(p_targets)
 WHERE mi.unit = p_unit AND mi.graph_id = p_id AND mi.state = 'live';
@@ -5321,6 +5337,8 @@ built_at text,
 built_at timestamp with time zone DEFAULT now() NOT NULL,
 built_at timestamp with time zone,
 by_name text,
+by_owner boolean := CURRENT_USER = (
+by_owner boolean := CURRENT_USER = (
 by_owner boolean := CURRENT_USER = (
 c.identities, c.lineage) AS image
 c.identities, c.lineage))::text))
@@ -5742,6 +5760,7 @@ ending text,
 entity_id text,
 entity_id uuid NOT NULL
 entity_kind text NOT NULL,
+entry public.audit_log;
 entry_id text NOT NULL,
 entry_id uuid NOT NULL,
 entry_id uuid NOT NULL,
