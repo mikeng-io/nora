@@ -6,10 +6,10 @@ from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nora.agent.room import find_by_name
 from nora.agent.whereis import (
     Whereis,
     _dedupe,
+    asked_about,
     count_refusal,
     names_places,
     presence_refusal,
@@ -212,7 +212,7 @@ def _make__presence_audience(deps):
                 return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
             return refs, None
-        matches = _dedupe(find_by_name((*circle.people, *view.people), asked))
+        matches = asked_about(asked, circle.people, view.people, clearance)
         if not matches:
             return (), {
                 "status": "not_found",

@@ -12,8 +12,15 @@ from nora.memory.adapters.tools import search
 
 HERE = PersonRef("here", "Rowan")
 AWAY = PersonRef("away", "Rowan Pike")
-CIRCLE = SimpleNamespace(circle_id="c", people=(AWAY,))
-NOBODY_LOCATED = SimpleNamespace(locates=lambda _people: False)
+#: Shares elsewhere; these readers may not be told of them, nor what the rest of their name is.
+HIDDEN = PersonRef("hidden", "Wren Pike")
+CIRCLE = SimpleNamespace(circle_id="c", people=(AWAY, HIDDEN))
+CLEARANCE = SimpleNamespace(locates=lambda people: "hidden" not in people)
+
+
+class _NoFix:
+    async def latest_fix(self, **_asked):
+        return None
 
 
 class _Room:
@@ -23,24 +30,33 @@ class _Room:
 
 @pytest.fixture(autouse=True)
 def _may_be_told(monkeypatch):
+    async def eligible(_deps, _refs):
+        return True
+
     for module in (whereis, presence):
         monkeypatch.setattr(module, "presence_refusal", lambda _clearance: None)
+    monkeypatch.setattr(presence, "_eligible", eligible)
 
 
 async def test_where_somebody_is():
-    asked = whereis.Whereis(room=_Room(), circle=CIRCLE, presence=None, clearance=NOBODY_LOCATED)
+    asked = whereis.Whereis(room=_Room(), circle=CIRCLE, presence=_NoFix(), clearance=CLEARANCE)
     assert (await asked.locate("Rowan"))["person"] == "Rowan"
     assert (await asked.locate("Pike"))["person"] == "Rowan Pike"
+    told = await asked.locate("Wren")
+    assert told["status"] == "not_found" and "Wren" not in str(told)
 
 
 async def test_where_somebody_has_been():
     async def clearance():
-        return NOBODY_LOCATED
+        return CLEARANCE
 
     audience = presence._make__presence_audience(SimpleNamespace(
         metrics=None, room=_Room(), _been_everyone=frozenset(), clearance=clearance))
-    _, told = await audience(CIRCLE, "Rowan", tool="t", anyone="", people_phrase="")
-    assert told["status"] == "unavailable"  # one person was meant, and may not be told of
+    for name, found in (("Rowan", HERE), ("Pike", AWAY)):
+        assert await audience(CIRCLE, name, tool="t", anyone="", people_phrase="") == (
+            (found,), None)
+    _, told = await audience(CIRCLE, "Wren", tool="t", anyone="", people_phrase="")
+    assert told["status"] == "not_found" and "Wren" not in str(told)
 
 
 async def test_what_is_remembered_of_somebody():

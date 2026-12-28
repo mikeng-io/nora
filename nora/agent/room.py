@@ -27,7 +27,7 @@ _WRAPPERS = "「」『』《》〈〉“”‘’\"'()（）[]【】 \t　"  # n
 
 def _key(name: str) -> str:
     """The one normalisation both sides of a name match go through."""
-    return str(name).strip(_WRAPPERS).strip().casefold()
+    return " ".join(str(name).strip(_WRAPPERS).split()).casefold()
 
 
 @dataclass(frozen=True)
@@ -41,21 +41,25 @@ class RoomView:
     degraded: bool = False
 
     def find(self, name: str) -> tuple[PersonRef, ...]:
-        """Return everyone the name fits, because guessing a shared nickname could attach memory to
-        the wrong person."""
+        """Return all exact matches because guessing a shared nickname could attach memory to the
+        wrong person."""
         return find_by_name(self.people, name)
 
 
 def find_by_name(people, name: str) -> tuple[PersonRef, ...]:
-    """Everyone of `people` with that whole name, or with none, whose name has its words: a first
-    name finds a person known only by their full one. Give all who may be meant in one call."""
+    """Everyone of `people` who has that whole name. What acts on somebody asks this one."""
     wanted = _key(name)
     if not wanted:
         return ()
-    named = [(person, _names_of(person)) for person in people]
-    words = f" {' '.join(wanted.split())} "
-    return tuple(p for p, names in named if wanted in names) or tuple(
-        p for p, names in named if any(words in f" {' '.join(n.split())} " for n in names))
+    return tuple(p for p in people if wanted in _names_of(p))
+
+
+def who_is_meant(people: Sequence[PersonRef], name: str) -> tuple[PersonRef, ...]:
+    """For a read: whoever has that whole name, or with nobody, whose name has its words in a row,
+    as a first name. Give in one call all who may be meant and may be named to the reader."""
+    if (whole := find_by_name(people, name)) or not (wanted := _key(name)):
+        return whole
+    return tuple(p for p in people if any(f" {wanted} " in f" {n} " for n in _names_of(p)))
 
 
 def tell_apart(
@@ -67,7 +71,7 @@ def tell_apart(
     for p in matches:
         full = " ".join(n for n in (p.first_name, p.last_name) if n)
         label = next(
-            (c for c in (full, *p.aliases) if c and find_by_name(among, c) == (p,)),
+            (c for c in (full, p.name, *p.aliases) if c and find_by_name(among, c) == (p,)),
             p.person_id if by_id else None,
         )
         out.append(label)
@@ -206,7 +210,7 @@ class Room:
             *(p for p in view.people if p.person_id in owners),
         ):
             found.setdefault(ref.person_id, ref)
-        return tuple(found.values())
+        return tuple(found.values()) or who_is_meant(view.people, bare)
 
     async def scope(self) -> RoomView:
         """Narrow an unreadable roster to the known tagger to prevent broader disclosure."""

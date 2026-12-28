@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from nora.agent.room import Room, RoomView, find_by_name
+from nora.agent.room import Room, RoomView, tell_apart, who_is_meant
 from nora.domain.models import PersonRef
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
@@ -230,11 +230,30 @@ _LEE = PersonRef("e", "Mary Lee Tse")
     ("Gale Ho is here", ()),
 ])
 def test_a_first_name_finds_whoever_is_known_only_by_a_full_one(name, found):
-    assert find_by_name((_VALE, _PIKE, _HO, _LEE), name) == found
+    assert who_is_meant((_VALE, _PIKE, _HO, _LEE), name) == found
 
 
 def test_a_whole_name_goes_before_a_part_of_another():
-    assert find_by_name((_PIKE, PersonRef("d", "Rowan")), "Rowan") == (PersonRef("d", "Rowan"),)
+    alone, junior = PersonRef("d", "Rowan"), PersonRef("f", "Rowan Pike Jr")
+    assert who_is_meant((_PIKE, alone), "Rowan") == (alone,)
+    assert who_is_meant((_PIKE, junior), "Rowan  Pike") == (_PIKE,)
+
+
+def test_what_acts_on_somebody_finds_them_by_a_whole_name_only():
+    view = RoomView(available=True, people=(_LEE,))
+    assert (view.find("Lee"), view.find("mary lee tse")) == ((), (_LEE,))
+
+
+async def test_an_account_name_goes_before_a_part_of_a_name(persons):
+    tagged = PersonRef("d", "Quill", aliases=("@rowan",))
+    room = _room(persons, members=())
+    assert await room.find(RoomView(True, (tagged, _PIKE)), "@rowan") == (tagged,)
+    assert await room.find(RoomView(True, (_LEE, _PIKE)), "@rowan") == (_PIKE,)
+
+
+def test_two_known_by_one_name_each_are_told_apart_by_it():
+    both = (_VALE, _PIKE)
+    assert tell_apart(both, both, by_id=False) == ["Rowan Vale", "Rowan Pike"]
 
 
 async def test_an_empty_name_matches_nobody(persons):
