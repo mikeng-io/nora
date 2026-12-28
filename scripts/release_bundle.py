@@ -155,6 +155,18 @@ def validate_builds(compose: dict) -> None:
             raise ValueError('review changed Compose build inputs before publishing')
 
 
+def tell_written_files(compose: dict) -> None:
+    """Label each service with a digest of the files the release writes into it: Compose keeps a
+    running container when only their words changed, and Keto would go on with the old rules."""
+    laid_over = (part for name, part in compose.items() if name.startswith('x-'))
+    for part in (compose, *(part for part in laid_over if isinstance(part, dict))):
+        for svc in part.get('services', {}).values():
+            if written := [part['configs'][one['source']] for one in svc.get('configs', [])]:
+                digest = hashlib.sha256(json.dumps(written, sort_keys=True).encode()).hexdigest()
+                # A dictionary of its own: these services share one in the file.
+                svc['labels'] = {**svc.get('labels', {}), 'io.nora.files': digest[:16]}
+
+
 def render(compose: dict, images: dict, tag: str, commit: str,
            channel: str = 'release') -> tuple[dict, dict]:
     validate_identity(tag, commit, channel)
@@ -184,6 +196,7 @@ def render(compose: dict, images: dict, tag: str, commit: str,
             mounts.append(mount)
         if 'volumes' in svc:
             svc['volumes'] = mounts
+    tell_written_files(result)
     deployed = {name: image for name, image in services.items() if name not in OPT_IN}
     return result, {'version': tag, 'commit': commit, 'channel': channel, 'services': deployed}
 
