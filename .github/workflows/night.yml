@@ -7,6 +7,12 @@ on:
   schedule:
     - cron: '30 21 * * *' # 05:30 in Hong Kong, after Complete's own nightly run.
   workflow_dispatch:
+    inputs:
+      part:
+        description: What to run
+        type: choice
+        options: [all, web]
+        default: all
 
 permissions:
   contents: read
@@ -17,7 +23,7 @@ concurrency:
 
 jobs:
   plan:
-    if: github.repository == 'mikeng-io/nora'
+    if: github.repository == 'mikeng-io/nora' && inputs.part != 'web'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -80,6 +86,11 @@ jobs:
     if: github.repository == 'mikeng-io/nora'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each time other tests are met by a pause.
+        time: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,11 +99,13 @@ jobs:
         with:
           node-version: '24.22.1'
       - run: npm ci --prefix portal
-      - run: python3 -m scripts.ci_night load npm run check --prefix portal
+      - run: >-
+          python3 -m scripts.ci_night load python3 -m scripts.ci_night stops-alone
+          npm run check --prefix portal
 
   report:
     needs: [plan, backend, web]
-    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' }}
+    if: ${{ !cancelled() && github.repository == 'mikeng-io/nora' && inputs.part != 'web' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
