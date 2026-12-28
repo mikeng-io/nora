@@ -952,7 +952,7 @@ export const hans: Said = {
 
   "own.why.not_allowed": "只有打理 Nora 的人才能这样做。",
 
-  "own.why.account_unproven": "这可能是 Nora 已用另一个地址（号码或名称）认识的账户。等到你们同在的聊天室的成员名单显示两者，她才会接受。",
+  "own.why.account_unproven": "这可能是 Nora 已用另一个地址（号码或名称）认识的账户。请改用另一个平台的账户写给她，或请运行她的人处理。",
 
   "con.modelProvider": "模型供应商",
   "lede.changes": "谁更改过哪项连接，结果如何。",

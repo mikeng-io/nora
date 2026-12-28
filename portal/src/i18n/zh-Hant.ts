@@ -1277,6 +1277,8 @@ export const hant: Catalogue = {
   "you.may.management.approve_link": "批准連結帳戶",
   "you.may.management.refuse_link": "拒絕連結帳戶",
   "you.may.management.unlink": "解除連結帳戶",
+  "you.may.management.await_account": "等候我的第一個聊天帳戶",
+  "you.may.management.claim_account": "認領我的第一個聊天帳戶",
   "you.may.management.relink": "重新連結 WhatsApp",
   "you.may.management.turn_on_feature": "讓所有人看到網站的一個頁面",
   "you.may.management.turn_off_feature": "向所有人隱藏網站的一個頁面",

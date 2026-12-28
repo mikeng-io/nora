@@ -1277,6 +1277,8 @@ export const hans: Catalogue = {
   "you.may.management.approve_link": "批准关联账户",
   "you.may.management.refuse_link": "拒绝关联账户",
   "you.may.management.unlink": "取消关联账户",
+  "you.may.management.await_account": "等候我的第一个聊天账户",
+  "you.may.management.claim_account": "认领我的第一个聊天账户",
   "you.may.management.relink": "重新连接 WhatsApp",
   "you.may.management.turn_on_feature": "让所有人看到网站的一个页面",
   "you.may.management.turn_off_feature": "向所有人隐藏网站的一个页面",

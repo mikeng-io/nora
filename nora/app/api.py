@@ -608,13 +608,12 @@ def public_operations(
     links: PortalLinks | None = None,
     grants: GrantOperations | None = None,
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
-    places: DoorPlaces | None = None,
+    places: DoorPlaces | None = None, connections: Connections | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
     drafts: Drafts | None = None, cards_on: bool = False, steps: SetUpSteps | None = None,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
     relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
     settings: DoorSettings | None = None, prices: DoorPrices | None = None,
-    connections: Connections | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without

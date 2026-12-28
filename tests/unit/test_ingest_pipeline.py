@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -36,8 +37,7 @@ def _msg(sender_id: str = "+852111", body: str = "hello") -> NormalizedMessage:
 
 
 def _pipeline(*, persons, policy, spawn, audit=None, allowlist=None,
-              media_sources=None, blobs=None, metrics=None,
-              transcriber=None, language="", access=None):
+              media_sources=None, blobs=None, metrics=None, access=None, **more):
     return IngestPipeline(
         audit=audit if audit is not None else FakeRecordStore(),
         policy=policy,
@@ -48,10 +48,7 @@ def _pipeline(*, persons, policy, spawn, audit=None, allowlist=None,
             persons=persons, policy=allowlist or permissive_policy())),
         metrics=metrics if metrics is not None else Metrics(),
         spawn=spawn,
-        media_sources=media_sources,
-        blobs=blobs,
-        transcriber=transcriber,
-        language=language,
+        media_sources=media_sources, blobs=blobs, **more,
     )
 
 
@@ -596,6 +593,9 @@ def _all_drivers(monkeypatch, metrics):
         "recorded": lambda: _drive_recorded(metrics),
         "engaged": lambda: _drive_engaged(metrics),
         "scope_refused": lambda: _drive_scope_refused(metrics),
+        "link_step": lambda: _pipeline(
+            persons=_known_persons(), policy=None, spawn=None, metrics=metrics,
+            link_step=AsyncMock(return_value=True)).run(message=_msg()),
         "sender_not_allowed": lambda: _drive_sender_not_allowed(metrics),
         "sender_unavailable": lambda: _drive_sender_unavailable(metrics),
         "audit_refused": lambda: _drive_audit_refused(monkeypatch, metrics),

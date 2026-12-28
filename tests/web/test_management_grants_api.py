@@ -85,6 +85,7 @@ async def test_a_grant_and_its_retraction_take_effect_read_back_and_say_what_sti
         "id": op, "kind": "grant", "subject": "bob", "outcome": "complete", "reason": None,
         "recorded_at": payload["recorded_at"], "still": None,
         "link": None, "state": None, "code": None, "until": None, "proofs": None,
+        "reach": None, "account": None,
         "revision": await desk.revision("unitadmin", "bob", NORTH)}
     assert payload["recorded_at"] is not None
     response = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
@@ -259,7 +260,7 @@ async def test_out_of_reach_not_theirs_to_change_and_not_there_are_one_answer(
         assert shown == {"subject": "bob", "outcome": "denied", "reason": "not_allowed",
                          "still": None, "revision": None,
                          "link": None, "state": None, "code": None, "until": None,
-                         "proofs": None}
+                         "proofs": None, "reach": None, "account": None}
     assert desk.world.statements.statements == before
 
 

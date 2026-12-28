@@ -55,7 +55,7 @@ INGEST_NS = "nora-bridge-ingest"
 # Legitimate silences at the queue seam — never retire an audit failure here.
 SILENT_OUTCOMES = frozenset({
     "scope_refused", "edit_orphaned", "edit_absorbed", "reaction_recorded",
-    "delete_recorded", "sender_not_allowed", "recorded",
+    "delete_recorded", "sender_not_allowed", "recorded", "link_step",
 })
 def _waited_for_access(work: BridgeWork) -> bool:
     return (work.result or {}).get("waiting_for") == "sender_unavailable"

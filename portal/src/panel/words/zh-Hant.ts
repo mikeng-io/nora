@@ -952,7 +952,7 @@ export const hant: Said = {
 
   "own.why.not_allowed": "只有打理 Nora 的人才能這樣做。",
 
-  "own.why.account_unproven": "這可能是 Nora 已用另一個地址（號碼或名稱）認得的帳戶。等到你們同在的聊天室的成員名單顯示兩者，她才會接受。",
+  "own.why.account_unproven": "這可能是 Nora 已用另一個地址（號碼或名稱）認得的帳戶。請改用另一個平台的帳戶寫給她，或請運行她的人處理。",
 
   "con.modelProvider": "模型供應商",
   "lede.changes": "誰更改過哪項連接，結果如何。",

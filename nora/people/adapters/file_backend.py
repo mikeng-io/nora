@@ -113,6 +113,25 @@ class FileBindingStore(BindingStore):
         # A file's account has no id or revision to answer with, as in `record_for`.
         return ()
 
+    async def accounts_naming(
+        self, identifiers: Collection[Identifier],
+    ) -> tuple[ManagedAccount, ...]:
+        return ()
+
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        return False
+
+    async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
+        return ()
+
+    async def claims(self) -> tuple[OperationRecord, ...]:
+        return ()
+
+    async def claim_account(
+        self, *, person_id: str, account: ManagedAccount, record: OperationRecord,
+    ) -> Outcome:
+        return denied(_OPERATOR_MAINTAINED)
+
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
         # KNOWN person is `is_allowed`'s scoped question, so existence is

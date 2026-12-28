@@ -1790,7 +1790,7 @@ x-nora-ory:
         SELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)
           FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',
                             'managed_account', 'managed_identifier',
-                            'managed_authority_block']) AS readable(name)
+                            'managed_authority_block', 'first_account_door']) AS readable(name)
          WHERE to_regclass('public.' || name) IS NOT NULL
         \gexec
         SQL

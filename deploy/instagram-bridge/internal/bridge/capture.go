@@ -260,7 +260,7 @@ func (s *Sink) Emit(ev any) {
 	}
 	s.outageTold = false
 	admitted, granted := proj.Admit(env.ConversationID, env.ConversationType, env.SenderID)
-	if !admitted {
+	if !admitted && !s.projection.AdmitsCommand(env, receivedMS) {
 		s.metrics.Count("admission_denied")
 		return
 	}

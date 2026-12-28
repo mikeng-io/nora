@@ -41,6 +41,8 @@ from nora.people.app.grant_operations import GrantOperations
 from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.portal_links import (
     APPROVE_LINK,
+    AWAIT_ACCOUNT,
+    CLAIM_ACCOUNT,
     LINK_CODE,
     REFUSE_LINK,
     UNLINK,
@@ -159,6 +161,25 @@ class UnlinkOperation(_OwnAccount):
     kind: Literal["unlink"]
 
 
+class AwaitAccountOperation(_OwnChoice):
+    """Typed request body for `await_account`: the asking person, who manages something and has
+    no chat account, is about to write to Nora from the one that is to be theirs. Until `until`
+    she answers `!!!link` in private with a code. Asked anew, an earlier wait is over."""
+
+    kind: Literal["await_account"]
+
+
+class ClaimAccountOperation(_OwnChoice):
+    """Typed request body for `claim_account`: the code of the private chat. Unless `confirmed`, it
+    is an `account_unconfirmed` with its `account`. One `account_unproven` may be known by another
+    address: claim from a chat that shows both, on another platform, or have it done at the host."""
+
+    kind: Literal["claim_account"]
+    code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
+    confirmed: Annotated[bool, Field(
+        description="The person knows the `account` they were shown as their own.")] = False
+
+
 class _SeenLink(BaseModel):
     """An operation on one open request, naming the `revision` the person was shown: what
     changed since is rejected as `stale_revision`."""
@@ -226,7 +247,8 @@ class RemoveProofOperation(_OwnChoice):
 ManagementKind = Literal[
     "end_session", "turn_off_recognition", "turn_on_recognition", "acknowledge_recognition",
     "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
-    "approve_link", "refuse_link", "unlink", "add_proof", "remove_proof", "grant", "retract",
+    "approve_link", "refuse_link", "unlink", "await_account", "claim_account", "add_proof",
+    "remove_proof", "grant", "retract",
 ]
 
 
@@ -239,10 +261,27 @@ class SubjectProofItem(BaseModel):
     added_at: datetime
 
 
+class ReachedAtItem(BaseModel):
+    """One platform on which Nora can be written to in private, and her account there where it
+    is known."""
+
+    platform: str
+    account: str | None = None
+
+
+class ClaimedAccountItem(BaseModel):
+    """Whose chat a code came from. `name` is what that chat calls itself, which anybody may
+    choose; `digits` are the last of its phone number, where the platform tells it."""
+
+    platform: str
+    name: str | None = None
+    digits: str | None = None
+
+
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and
-    a profile have no subject. An incomplete change of access is finished by Nora, never sent
-    again; one refused as `no_second_factor` is not recorded, so its id may be."""
+    """One recorded `management` operation. A choice and a profile have no subject. Nora finishes
+    an incomplete change of access, never sent again. A refusal as `no_second_factor` and a
+    `claim_account` without `confirmed` are not recorded, so their id may be."""
 
     id: str
     kind: ManagementKind
@@ -256,8 +295,13 @@ class ManagementOperationItem(BaseModel):
     code: Annotated[str | None, Field(repr=False, description=(
         "`link_code`: the code, also when the operation is sent again. None once it lapsed or "
         "was used, and none when the operation is read back."))] = None
-    until: Annotated[datetime | None, Field(
-        description="When `code` lapses; with the code only.")] = None
+    until: Annotated[datetime | None, Field(description=(
+        "When `code` lapses, with the code only; `await_account`: until when Nora answers, None "
+        "once that is over."))] = None
+    #: `await_account`: where she can be written to, while the wait lasts.
+    reach: list[ReachedAtItem] | None = None
+    #: `claim_account`: whose chat the code came from, whatever became of a right one.
+    account: ClaimedAccountItem | None = None
     #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
     recorded_at: datetime | None = None
     #: Once an allow was taken back: the asked actions something allows even so, not what or
@@ -282,6 +326,8 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "state": record.state,
         "code": record.code,
         "until": record.until,
+        "reach": None if record.reach is None else [vars(one) for one in record.reach],
+        "account": None if record.account is None else vars(record.account),
         "recorded_at": record.recorded_at,
         "still": None if record.still is None else list(record.still),
         "revision": record.revision,
@@ -292,7 +338,8 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
 
 def _command(body: BaseModel) -> LinkCommand | None:
     """The one link command a request body names, or None for a body of another subject."""
-    if not isinstance(body, (_OwnAccount, _SeenLink)):
+    if not isinstance(body, (
+            _OwnAccount, _SeenLink, AwaitAccountOperation, ClaimAccountOperation)):
         return None
     return LinkCommand(**body.model_dump(exclude={"id"}))
 
@@ -325,6 +372,8 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (APPROVE_LINK, ApproveLinkOperation),
     (REFUSE_LINK, RefuseLinkOperation),
     (UNLINK, UnlinkOperation),
+    (AWAIT_ACCOUNT, AwaitAccountOperation),
+    (CLAIM_ACCOUNT, ClaimAccountOperation),
     (ADD_PROOF, AddProofOperation),
     (REMOVE_PROOF, RemoveProofOperation),
     *GRANT_MODELS,

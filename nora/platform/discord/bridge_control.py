@@ -376,6 +376,12 @@ class BridgeDiscordAdapter(DegradeLatch):
         bound._owns_control = False
         return bound
 
+    def answering(self, conversation_id: str) -> BridgeDiscordAdapter:
+        """As the delegate's: a facade that may write to the one private chat it answers."""
+        bound = self.bind_owner(self.action_owner)
+        bound._delegate = bound._delegate.answering(conversation_id)
+        return bound
+
     @property
     def action_owner(self) -> ActionOwner | None:
         """The delegate's bound owner, surfaced so `Deliverer`'s record-first

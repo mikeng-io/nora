@@ -30,7 +30,7 @@ from nora.domain.ports import (
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
-from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
+from nora.platform.bridge.admission import UnknownAccessDrops, admission_rev, unread_list
 from nora.platform.bridge.custody import Custody, attached_file
 from nora.platform.bridge.envelope import (
     Envelope,
@@ -43,6 +43,7 @@ from nora.platform.bridge.rehydrate import message_to_dict, observation_to_dict
 from nora.platform.bridge.service import (
     ActionReply,
     JournalPublisher,
+    admits_command,
     commit_transition,
     resolve_clockless_transition,
 )
@@ -56,6 +57,7 @@ from .bridge_reads import DiscordReads
 from .channels import ClientChannelDirectory, Placement, event_channel
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
+from .link_command import parse_discord_link_command
 from .listener import DiscordListener, token_refused
 from .media import DEFAULT_ATTACHMENT_HOSTS
 from .music_commands import people_in_voice, ready_step, resume_persisted_sessions
@@ -236,18 +238,6 @@ def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
     return None
 
 
-# The projection contract's exactness bound: `revision` must stay inside
-# [0, 2^53-1] so JS/Go/Python all read the same integer out of JSON.
-_MAX_ADMISSION_REV = 9_007_199_254_740_991
-
-
-def _admission_rev(proj: Mapping[str, Any]) -> int:
-    rev = proj.get("revision")
-    if not isinstance(rev, int) or isinstance(rev, bool):
-        return 0
-    return max(0, min(rev, _MAX_ADMISSION_REV))
-
-
 class CaptureSink(Protocol):
     """Freeze receipt intent and append to the journal before waking publication."""
 
@@ -291,6 +281,7 @@ class DiscordBridge:
         key_version: int = 1,
         custody_dir: Path | None = None,
         projection: Callable[[], Mapping[str, Any]] = unread_list,
+        first_account: Callable[[], Mapping[str, Any]] = dict,
         manager: MusicPlayerManager | None = None,
         hub: VoiceControllerHub | None = None,
         voice_guild_ids: frozenset[str] = frozenset(),
@@ -316,7 +307,7 @@ class DiscordBridge:
         self._custody_dir = custody_dir
         self.custody = Custody(custody_dir, source=f"{PLATFORM}-bridge",
                                max_bytes=MAX_ATTACHMENT_BYTES)
-        self._projection = projection
+        self._projection, self._first_account = projection, first_account
         self._unknown_access = UnknownAccessDrops(PLATFORM, metrics)
         self._manager = manager
         self._hub = hub
@@ -574,6 +565,11 @@ class DiscordBridge:
     # ---- inbound capture (durable queue — core worker's wire, unchanged) ----
 
     async def _capture_message(self, raw: Any) -> None:
+        command = parse_discord_link_command(raw, own_id=self.self_id)
+        if command is not None:
+            async with self._capture_lock:
+                await self._journal_and_enqueue(command, raw)
+            return
         if (await self._message_place(raw)).refused is not None:
             return
         msg = parse_discord_message(raw, own_id=self.self_id)
@@ -797,7 +793,8 @@ class DiscordBridge:
         self._unknown_access.judge(proj)
         if not proj.get("enabled"):
             return
-        if msg.conversation_id not in set(proj.get("rooms") or ()):
+        if msg.conversation_id not in set(proj.get("rooms") or ()) and not admits_command(
+                proj, self._first_account, msg):
             return
         # No sink: drop the admitted event rather than write outside the durable collaborator.
         if self._capture_sink is None:
@@ -846,7 +843,7 @@ class DiscordBridge:
                     dataclasses.replace(carried[0], received_ms=now))
                     if carried else None),
                 trace=dict(carrier),
-                admission_rev=_admission_rev(proj))
+                admission_rev=admission_rev(proj))
             # The transition ledger step commits ON this event's record.
             ok = (await self._capture_sink.capture(
                 env, transition=transition) if transition is not None
@@ -912,7 +909,7 @@ class DiscordBridge:
             message=None,
             observation=observation_to_dict(o), attachments=(),
             trace=dict(trace or {}),
-            admission_rev=_admission_rev(proj),
+            admission_rev=admission_rev(proj),
         )
         ok = (await self._capture_sink.capture(env, transition=transition)
               if transition is not None

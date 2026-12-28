@@ -7,7 +7,10 @@ import asyncio
 import json
 import re
 from contextlib import asynccontextmanager
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
@@ -24,6 +27,8 @@ from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
+    OperationJournalState,
+    OperationRecord,
     OutcomeStatus,
     PersonLifecycle,
 )
@@ -257,3 +262,45 @@ keto_write_url = "http://127.0.0.1:1"
         assert written["dm_allowed_senders"] == ["signal-ada"]
         assert written["room_receipt_senders"] == {
             CLOSED: ["signal-ada"], OPEN: [], ELSEWHERE: []}
+
+
+async def test_the_publishers_role_learns_who_waits_and_who_claimed_and_no_more(
+        clean_pg_url, keto, tmp_path):
+    async with _world(clean_pg_url, keto, tmp_path) as world:
+        await world.person("ada", "signal", "telegram")
+        await world.person("ben", "signal")
+        await world.grant(_say(Identity("ben"), Action.DIRECT, unit_address("family")))
+        shut = await world.read()
+        assert (shut.link_until, shut.unlink, shut.direct) == (None, (), ("signal-ben",))
+
+        bindings = world.services.bindings
+        [account] = [a for a in await bindings.bound_accounts(("ada",)) if a.platform == "signal"]
+        until = datetime.now(UTC) + timedelta(minutes=5)
+        wait = OperationRecord(
+            "wait-1", "first_account_wait", OperationJournalState.PENDING, MappingProxyType({}),
+            snapshot=MappingProxyType({"person_id": "eve", "until": until.isoformat()}))
+        claimed = OperationRecord(
+            "claim-1", "claim_first_account", OperationJournalState.COMPLETE, MappingProxyType({}),
+            snapshot=MappingProxyType({"person_id": "ada", "account_id": account.account_id}))
+        for record in (wait, claimed):
+            await bindings.record_operation(record)
+        said = await world.read()
+        assert (said.link_until, said.unlink, said.direct) == (
+            until, ("signal-ada",), ("signal-ben",))
+        there = await world.read("telegram")
+        assert (there.link_until, there.unlink) == (until, ())
+
+        # The journal itself says far more than a bridge is to know.
+        with pytest.raises(sa.exc.DBAPIError, match="permission denied"):
+            async with world.senders._engine.connect() as conn:
+                await conn.execute(sa.text("SELECT snapshot FROM managed_operation"))
+        role = make_url(world.look_only).username
+        async with bindings._engine.begin() as conn:
+            await conn.execute(sa.text(f"REVOKE SELECT ON first_account_door FROM {role}"))  # noqa: S608 — generated
+        assert await world.read() == shut, "an unread wait turned everybody else away"
+        async with bindings._engine.begin() as conn:
+            await conn.execute(sa.text(f"GRANT SELECT ON first_account_door TO {role}"))
+
+        await bindings.revoke_binding(account=Identifier("signal", "uuid", "signal-ada"))
+        await bindings.update_operation(replace(wait, state=OperationJournalState.COMPLETE))
+        assert await world.read() == shut

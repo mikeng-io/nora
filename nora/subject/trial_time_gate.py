@@ -61,6 +61,7 @@ _CLOCKLESS = {
     # The registry's tables: likewise.
     "resource", "unit", "space", "room", "platform_address", "tool_permit",
     "resource_tree",  # A view of three of them.
+    "first_account_door",  # A view of the operation journal, for the bridges alone.
     "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
     "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
     "connection", "credential", "host_connection",  # Likewise: a sandbox connects nothing.
