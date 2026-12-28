@@ -196,8 +196,9 @@ class Connections:
                 used=service.enabled, at_host=fact.at_host,
                 last_written_at=_at(written.get(service.id)) if service.use == "chat" else None,
                 credential=_credential(fact, names),
-                offers=offers_of(
-                    service, fact, state, everything=everything, seals=self.reads.seals),
+                offers=[*offers_of(
+                    service, fact, everything=everything, seals=self.reads.seals),
+                    *_again(service, state)],
                 trying=None if (attempt := open_attempt_for(
                     service, fact, person=person, everything=everything)) is None else attempt.id,
                 revision=revision_of(fact)))
@@ -293,12 +294,11 @@ def open_attempt_for(
 
 
 def offers_of(
-    service: KnownService, fact: ConnectionFacts, state: Standing, *, everything: bool,
-    seals: bool,
+    service: KnownService, fact: ConnectionFacts, *, everything: bool, seals: bool,
 ) -> list[Offer]:
     """What somebody who may manage credentials, or who holds `everything`, can do with it now."""
     if not service.connects or fact.at_host or not seals:
-        return ["relink"] if service.relinks and state == "needs_you" else []
+        return []
     first = _is_first(service, fact)
     give: Offer = "connect" if fact.given is None else "replace"
     # One is tried at a time.
@@ -306,6 +306,11 @@ def offers_of(
     if fact.given is not None:
         offers += ["resume" if fact.paused else "pause", "disconnect"]
     return offers
+
+
+def _again(service: KnownService, state: Standing) -> list[Offer]:
+    """To link the phone that was there before, whose code goes by an operation of its own."""
+    return ["relink"] if service.relinks and state == "needs_you" else []
 
 
 def connections_route(
