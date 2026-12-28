@@ -143,6 +143,8 @@ it](story.md#what-the-graph-adds). Then she answers two questions, and writes on
 
 1. **What happened, and why?**
    - What belongs together here, and what is behind it? Where two things could be, she holds both.
+   - Has this come before? Then [what came before it each time](remembering.md#where-the-ways-come-from), and what was
+     different when it did not come?
    - Where was I wrong, and what rested on it? Where she did something and can now see how it came out: was
      it right, and why or why not?
 2. **What should happen?**
@@ -173,6 +175,8 @@ where it belongs.
 |---|---|---|---|
 | two notes about one matter | [joins them](#joining-and-never-melting-together) | "Ana's exam" and "the test on the 12th" | "the client's date" and "the Friday deadline" |
 | many things meet, and nothing stands there | gives it a name | the Thursday evenings | the move to the new system |
+| something comes after the same kind of [happening](remembering.md) each time | names what comes after what, citing the times it did | after our dinners the photo is missing | after our releases the notes are missing |
+| a talk she thought about stands only with who spoke | joins it to what it was about, whatever that is | to the dinner, the game | to the release, the contract |
 | one note that has become several | makes each its own, joined to what they belong to | the trip: who comes, where, who pays | the release: review, date, sign-off |
 | **a matter that has become another**: what comes in bears on nothing it still has open | gives the new one its own name, which says what it came from | the dinner that turned into a trip | the bug that turned into a rewrite |
 | something held as open that is over | ends it, and says how it came out | the exam was last month | the ticket is closed |

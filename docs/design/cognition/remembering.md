@@ -5,6 +5,7 @@ owns:
   - happening: "something that took place or goes on, read as one point of the graph with its parts: who, where, when, what it was about, what was said and done, and what came before and after"
   - side by side: "happenings that share something, laid next to each other part by part, so that what is the same and what differs can be seen"
   - meeting point: "what several ways lead to, from what is going on, from what was, and from what Nora wants, has promised or expects; the more separate they are, and the less everything else leads there, the more it says"
+  - direct, indirect, related: "how something belongs to what is going on: it is named by it, several hints together point to it, or it is linked to what was found in one of these ways"
   - missing link: "two that are each joined to a third and were never seen joined to each other; a question, and never a finding about them"
 area: cognition
 links:
@@ -92,6 +93,25 @@ hardly know each other, the days did not suit both, Ana does not eat meat, Ben l
 or there is something between them. She holds the ones that fit as [guesses](claims.md#parts-of-a-profile), and looks
 for [what would tell them apart](story.md#what-the-graph-adds): were both ever asked for the same evening?
 
+## Direct, indirect, related
+
+Whoever wants to know whom a record is about asks three things: is somebody named in it, do several small hints together point
+to one person, and what else hangs on that person. What belongs to the present is told in the same way:
+
+| it is | when | among friends | at work | brought by |
+|---|---|---|---|---|
+| **direct** | something here names it: the same person, place, thing, matter or day | her promise to Ana, and Ana is coming | the reminder for today | code, always |
+| **indirect** | nothing names it, and several hints together point to it | a Friday, Ben, four people, a table booked: an evening like the last two | the draft is out, the client is quiet, it is the last week: a release like the one before | code, where the hints meet |
+| **related** | it is linked to what was found directly or indirectly | after those evenings the photo was missing | after those releases the notes were asked for | code for the first steps, then Nora |
+
+- **One hint alone says next to nothing.** It is Friday every week. The fewer other things the same hints fit
+  together, the more they say.
+- **Indirect is a likeness and never a certainty**, and it is shown with its hints, so that Nora can see that one of them is wrong.
+- **Related is only as good as the way that led there**, and the way is shown. Each further step says less.
+- **It holds for her mind as for the world**: a promise can name tonight, fit it without naming it, or be linked to somebody who is there.
+- **It works against people as well.** Hints that together tell what a room may not know are as closed to it as the thing itself
+  ([boundaries](boundaries.md)).
+
 ## From her own mind
 
 What only happened matters to nobody yet. So the walk starts from what is **in her mind** as well, and what she
@@ -106,8 +126,8 @@ is looking for is where the two sides meet:
 | what she **expects** | is it about to happen, or not happening? | the photo will be missing | the notes will be asked for |
 | what she **tried before** | how did it land? | Ben liked being asked first | Tom wants to hear it before the meeting |
 
-- **No promise of hers waits for a lucky walk.** Every open one that names somebody, something, a place or a day that is
-  here now is brought by code. The walk adds those that are touched in other ways.
+- **No promise of hers waits for a lucky walk.** Every open one that is direct is brought by code. The walk adds those
+  that are indirect or related.
 - **Her own wants are always there**; what others want comes when it is near.
 - **Where nothing from her mind is met**, what was found is only known. She need do nothing with it.
 - **Where a want is met and nothing is promised**, that is where an [initiative](cycle.md#initiative) begins: what
@@ -123,8 +143,9 @@ is looking for is where the two sides meet:
 | step | who | does |
 |---|---|---|
 | **start** | code | from everything in the [story](story.md) at once: who, where, what about, what day it is, what is planned; and from what is in her mind |
-| **go along links** | code | in either direction, and in time as well: what came before, what came after |
-| **use a door** where there is no link | code | what is alike in meaning, or names this day |
+| **take what is direct** | code | what the present names |
+| **find what is indirect** | code | the happenings that several hints lead to; what is alike in meaning is one hint among them |
+| **go on to what is related** | code | along links in either direction, and in time as well: what came before, what came after |
 | **lay side by side** | code | the happenings it reached that share something |
 | **show** | code | a small piece of the graph: the happenings, what is the same, what differs, where ways meet, what is missing, and which want, promise or expectation it touches, each with the way that led there |
 | **go on** | Nora | from any point of it, in any direction, or from a want: what else is there that could serve it? |
@@ -135,7 +156,7 @@ is looking for is where the two sides meet:
 - **Code shows that they meet, and never that it matters.** A want is no link by itself: that this touches it is Nora's
   to see, and once she has seen it she writes the link.
 - **The way is shown with what it leads to.** "Photo" alone is a word; "asked for after both dinners" is a reason.
-- **What was reached by a door is marked as such**, because likeness is no link.
+- **What only its meaning brought is marked as such**, because likeness is no link.
 - **A walk that finds nothing says so**, and so does one that stopped at its bound.
 
 ## Where the ways come from

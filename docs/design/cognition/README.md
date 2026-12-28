@@ -108,6 +108,7 @@ part is [emergence](emergence.md).
 | [acquaintances](acquaintances.md) | people she knows of who are not registered: how one is held, who may know it, what happens when they join |
 | [expecting](expecting.md) | what a belief expects, how she finds out by herself that she was wrong, and how far a correction reaches |
 | [the story](story.md) | what both loops are given: every source in one account, what it is made of, orientation, knowing and saying |
+| [remembering](remembering.md) | how she gets from now to what is related: happenings side by side; direct, indirect and related; from the world and from her own mind; where ways meet, and where one is missing |
 | [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, settle; looking around by herself; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |

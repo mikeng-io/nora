@@ -132,6 +132,7 @@
 | digital activity | online status, play, listening, voice and discrete platform milestones observed across adaptive activity sources, folded into a live head, bounded sessions and timeline queries |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | direct message scope |  |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | direct room | the sealed room of the primary unit for one identity's private conversation with Nora, owned by that identity and reached by no statement on the tree |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
+| direct, indirect, related | how something belongs to what is going on: it is named by it, several hints together point to it, or it is linked to what was found in one of these ways |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
 | discord bridge | the process that holds the Discord bot session, its command tree and its member, channel and presence reads |  | [design/platform/discord.md](design/platform/discord.md) |
 | discover | Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes |  | [design/cognition/story.md](design/cognition/story.md) |
 | display name | descriptive text reported by a platform for a person, room or space |  | [design/identity/identity.md](design/identity/identity.md) |

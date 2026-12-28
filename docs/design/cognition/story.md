@@ -97,12 +97,12 @@ may want to find out.
 ## What the graph adds
 
 The story is what is happening now. What it means often lies in what is long past, and that is not in it. So
-the picture is made in two moves:
+the picture is made in two moves, both of them [a walk through the graph](remembering.md):
 
 | | who | brings | among friends | at work |
 |---|---|---|---|---|
-| **[prefetch](loop.md#actions)** | code | what is happening now, before Nora thinks | everybody is at the lake house | the release goes out today |
-| **[discover](loop.md#actions)** | Nora | what in the graph is related to it, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
+| **[prefetch](loop.md#actions)** | code | what is happening now, and what [directly or indirectly](remembering.md#direct-indirect-related) belongs to it with its first links, before Nora thinks | everybody is at the lake house, as twice before | the release goes out today, and she promised Tom a reminder |
+| **[discover](loop.md#actions)** | Nora | what else is related to it, from any point of what she was shown or from what she wants, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
 
 - **Anything in the story can be asked about**: a person, a group, a place, a project, a thing, a matter, a kind of
   occasion. Which of them, and what about it, is Nora's to judge, and is [never listed](cycle.md#rules).
@@ -140,6 +140,5 @@ Two things are decided apart, and in this order:
 
 **The reading that would reopen this**: given the whole story, Nora still takes words at their face where the rest
 says otherwise; the same sources in blocks of their own, asked the same two questions, are understood as well; it grows so
-long that a shorter one understands better; something a room may not know is found to have shaped what she did there; or, told to look for
-what is related, she still does not ask, and code has to show her first what there is to ask about.
+long that a shorter one understands better; or something a room may not know is found to have shaped what she did there.
 **For a conversation**: her answers there turn out hardly ever to miss what a story would have shown.

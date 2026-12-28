@@ -22,7 +22,7 @@ everything it may see.
 | **scope** | code | fixes, once for the read's snapshot, the unit, room, persons and exposure the read may see, as conditions every later step applies; it enumerates no rows |
 | **resolve** | model | turns "that image", "we", "back then" into a reference with handles, time constraints and what stays ambiguous |
 | **seed** | code | resolves the read's anchors and exact references by key, then searches text and vectors through the [search index](storage.md#access), and scans the scope for the terms the read names as exact; each hit is resolved along its revision chain to its current revision, inside the scope |
-| **walk** | code | follows edges from the seeds by endpoint and type, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
+| **walk** | code | follows edges from all seeds together by endpoint and type, keeping by which [ways](remembering.md#the-walk) each row was reached, checking each edge and endpoint against the scope, bounded in depth, fan-out, rows and time |
 | **load** | code | reads each selected row's content and evidence handles from its table |
 | **return** | code | a subgraph, derived rows first, each row reduced to what its judgement turns on (below), with the read's coverage |
 
@@ -105,7 +105,7 @@ return x1: a transcript, not an answer.
 ## Prefetch anchors
 
 Prefetch brings back the [area](cycle.md#the-area) the pass's input lands in: near by link, by meaning
-and by time. Each occasion declares its anchors and bounds ([context](context.md)). The
+and by time. What it looks for there, and how it is laid out, is [remembering](remembering.md). Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
 - **called, proactive, wake**: the input, its room, its people, the
@@ -121,6 +121,8 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   a [gathering](reflection.md#gather). Its area is searched with the words of what came in; what has none, such as an
   arrival, by its people, place and time. [Looking around](reflection.md#looking-around) starts from a view of how
   things stand and not from a search, and what is taken up from it is an anchor like any other.
+- **what is in mind** is an anchor in each of these passes: Nora's own wants, her open intentions and what
+  she expects now ([from her own mind](remembering.md#from-her-own-mind)).
 - **review**: the rows due for verification or grading and a bounded window
   of later evidence about each.
 

@@ -61,7 +61,7 @@ flowchart TB
 | | what it is | among friends | at work |
 |---|---|---|---|
 | **happens** | an event enters, or it is time to look around | Ana plays until 04:00 and writes "tired again" | "review not started" |
-| **remembers** | its [area](#the-area) comes back by itself, and she [asks for what does not](story.md#what-the-graph-adds) | the exam, earlier late nights | the client, the last two delays |
+| **remembers** | its [area](#the-area) comes back by [a walk](remembering.md) from it and from her mind, and she [asks for what does not](story.md#what-the-graph-adds) | the exam, earlier late nights | the client, the last two delays |
 | **notices** | what matters is told from what does not | Ana wants to pass | the client wants no surprises |
 | **understands** | what belongs together is joined, what is behind it concluded, what rests on it looked at again | the nights cost her study time | the review holds up the release |
 | **expects** | what would be seen next if that is so | calmer after the 12th | the date moves again |
@@ -177,8 +177,10 @@ near comes back:
 | **meaning** | what is alike, in other words or from another source | what belongs together without being alike |
 | **time** | what else the same people or things did around then | what lies far apart |
 
-- **A point reached by several ways comes first.** That says how near it is and never that it is
-  true: it adds no support.
+- **A point reached by several ways comes first**, held against how often everything leads there
+  ([remembering](remembering.md#the-walk)). That says how near it is and never that it is true: it adds no support.
+- **It is entered from two sides**: from what happens, and from what Nora wants, has promised and
+  [expects](remembering.md#from-her-own-mind). Where they meet is what matters.
 - **A belief is a point like any other.** Later events land on it, join it or change it.
 - Events come back as well as notes, those among them that nobody thought about before.
 - An area is bounded by how near and how many, never by a fixed span of time, and is cut to what the
