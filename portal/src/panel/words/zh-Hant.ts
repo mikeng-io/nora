@@ -87,6 +87,7 @@ export const hant: Said = {
   "state.paused": "已暫停",
   "state.partly": "部分連接",
   "state.not_working": "停了",
+  "state.unwatched": "已在 Nora 的主機上設定",
   "state.unknown": "不清楚",
 
   "ways.chat": "大家在哪裏找她",

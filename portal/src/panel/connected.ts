@@ -16,7 +16,7 @@ const fromSetup = ({ id, state, since, last_message_at }: Schemas["ConnectionIte
 export function standing({ kind, way, state, used, credential }: Connection): Connection["state"] {
   if (way !== "paste" || kind === "chat" || kind === "posts") return state;
   if (used) return state === "not_set_up" ? "no_key" : state;
-  return credential && (state === "connected" || state === "unknown") ? "unused" : state;
+  return credential && (state === "connected" || state === "unwatched" || state === "unknown") ? "unused" : state;
 }
 
 /** Whether she can't answer anybody without it: of the providers of models the first is the one that answers people. */

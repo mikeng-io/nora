@@ -87,6 +87,7 @@ export const hans: Said = {
   "state.paused": "已暂停",
   "state.partly": "部分连接",
   "state.not_working": "停了",
+  "state.unwatched": "已在 Nora 的主机上设置",
   "state.unknown": "不清楚",
 
   "ways.chat": "大家在哪里找她",
