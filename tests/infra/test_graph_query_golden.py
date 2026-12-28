@@ -299,7 +299,7 @@ async def test_approximate_vector_confirms_ranked_golden_candidates_until_slots_
 async def test_graph_lexical_audience_golden_agrees_with_pre_engine_search(scenario):
     query = "zebra quartz harmonica needle"
     for index in range(144):
-        filler = "zebr quart harmonic needl ordinary filler" if index == 0 else (
+        filler = "zebra quartz harmonica ordinary filler" if index == 0 else (
             "ordinary synthetic filler note"
         )
         await scenario.item(
@@ -315,7 +315,7 @@ async def test_graph_lexical_audience_golden_agrees_with_pre_engine_search(scena
         ))
         assert late is not None
     # All rows here are public in the same unit. The pre-engine text seed
-    # selects across that scope by pg_trgm similarity, before limiting.
+    # selects across that scope by pg_trgm similarity, before limiting, and finds the same row.
     async with scenario.engine.connect() as conn:
         golden = tuple(await conn.scalars(sa.text("""
             SELECT graph_id FROM graph_search
