@@ -150,7 +150,7 @@ def poller(
         # the read-side exclusion lives in the store's reads (§2).
         store = social_store(
             engine, persons, None if access is None else access.live_social_off, metrics=metrics,
-            registration=engine.get_execution_options().get("item_registration"),
+            registration=engine.get_execution_options()["item_registration"],
         )
         units_of = _units_of(allowlist, access)
         social_poller = SocialPoller(
@@ -209,7 +209,7 @@ def expiry(blobs: Any, cfg: Any, engine: Any, metrics: Any)-> ExpiryWiring:
     story_expiry = (
         StoryMediaExpiry(
             store=SqlSocialStreamStore(
-                engine, registration=engine.get_execution_options().get("item_registration"),
+                engine, registration=engine.get_execution_options()["item_registration"],
             ),
             blobs=blobs,
             keep_days=cfg.social.story_media_keep_days,

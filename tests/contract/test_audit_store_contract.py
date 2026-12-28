@@ -13,6 +13,7 @@ from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage, Qu
 from nora.domain.ports import RecordStore
 from nora.infra.sql.audit import SqlRecordStore, reaction_states
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.schema import MESSAGE_REACTION
 from nora.testing.fakes import FakeRecordStore
 from tests.fixtures.receipt import received_when_sent
@@ -35,7 +36,7 @@ def _audit_db(pg_module_url: str) -> str:
 @pytest.fixture(params=["sql", "fake"])
 async def store(request):
     if request.param == "sql":
-        engine = create_sql_engine(request.getfixturevalue("_audit_db"))
+        engine = serve_every_unit(create_sql_engine(request.getfixturevalue("_audit_db")))
         s: RecordStore = SqlRecordStore(engine)
     else:
         s = FakeRecordStore()
@@ -938,11 +939,10 @@ async def test_recent_carries_the_folded_reaction_state(store):
 async def test_reaction_counts_and_provenance_share_a_snapshot(_audit_db, initial):
     """A second connection commits after the reader's first statement.
 
-    Both an ordinary read and the cap boundary must describe the old snapshot
-    consistently; the next read sees the committed append, honestly partial
-    when it exceeds the bound. These are real READ COMMITTED connections.
+    Both an ordinary read and the cap boundary describe the old snapshot; the next read sees the
+    committed append, honestly partial past the bound. Both are real READ COMMITTED connections.
     """
-    engine = create_sql_engine(_audit_db)
+    engine = serve_every_unit(create_sql_engine(_audit_db))
     record = SqlRecordStore(engine)
     try:
         target = await record.append(message=_msg(body="generated reaction race"))

@@ -268,8 +268,8 @@ def recorded_social_items(
         social_off=access.live_social_off)
 
 
-def put_back(engine: AsyncEngine, clock: Callable[[], datetime]) -> SqlPutBack:
-    return SqlPutBack(engine, clock)
+def put_back(engine: AsyncEngine) -> SqlPutBack:
+    return SqlPutBack(engine)
 
 
 def graph_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> GraphClock:

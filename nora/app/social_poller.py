@@ -686,7 +686,7 @@ class SocialPoller:
         )
         carries = any(i.location for i in known)
         for item in known:
-            if item.item_id not in current or current[item.item_id] == item.location:
+            if item.item_id not in current or current[item.item_id] == {item.location}:
                 continue
             if item.location is None and not carries:
                 continue

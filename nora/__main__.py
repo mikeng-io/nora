@@ -195,8 +195,6 @@ class App:
             register_bridge_routes(health_app, runtime=deps.bridge_runtime)
         await self._serve_http(health_app)
 
-        if deps.graph_observe is not None and not self.driven:
-            await deps.graph_observe.settle_back()
         self._start_clocks()
         # The deploy and every doctrine and Dreamer load, for `nora snapshot
         # --at T`; the config files were recorded at composition, before

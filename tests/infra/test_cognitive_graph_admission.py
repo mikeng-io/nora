@@ -27,6 +27,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     MEDIA_ITEM,
     REGISTRY,
 )
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.schema import (
     FETCHED_PAGES,
     MESSAGE_DELETE,
@@ -148,7 +149,7 @@ def _fault_service(engine: AsyncEngine, writer: SqlCognitiveGraph) -> AdmissionS
 
 @pytest.fixture
 async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     async with engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(id="item-1", unit="u", kind="item"))
         await conn.execute(

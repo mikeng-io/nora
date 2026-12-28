@@ -143,11 +143,6 @@
    "FirePath._turn": 223
   }
  },
- "nora/app/public_door.py": {
-  "functions": {
-   "_parts": 122
-  }
- },
  "nora/app/social_poller.py": {
   "file_lines": 969
  },

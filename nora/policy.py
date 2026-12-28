@@ -241,6 +241,10 @@ class _PermissivePolicy(Policy):
         can honestly name."""
         return tuple(self._seen.values())
 
+    def named_units(self) -> frozenset[str]:
+        """The one unit that every room it synthesizes is in, seen by now or not."""
+        return frozenset({Conversation.unit})
+
     def proactive_allowed(self, *, platform: str, conversation_id: str) -> bool:
         """Allow synthetic proactive deliveries without inventing home rooms."""
         return True

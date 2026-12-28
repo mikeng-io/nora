@@ -50,8 +50,10 @@ class SqlHeldItems:
 
     async def _items(self, statement: Any) -> tuple[HeldItem, ...]:
         """The statement's media rows as items, in the order each item first appears."""
+        # Whoever is handed an item works on every copy it has: none of a unit that is off.
+        on = units_on(self._engine)
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(statement)).all()
+            rows = [row for row in await conn.execute(statement) if on is None or row.unit in on]
         media: dict[tuple[str, str], dict[int, HeldMedium]] = {}
         copies: dict[tuple[str, str], dict[str, str]] = {}
         first: dict[tuple[str, str], Any] = {}
@@ -145,16 +147,18 @@ class SqlHeldItems:
         )).order_by(chosen.c.turn, m.c.unit, m.c.position))
 
     async def record_look(self, item: HeldItem, result: LookResult) -> None:
-        """Append the settled perception again with this look, unless it already says so."""
+        """Append the settled perception again with this look, unless it already says so. It is
+        counted against no unit's day: no model was called."""
         latest = sa.select(SOCIAL_PERCEPTION).where(
             _P.network == item.network, _P.item_id == item.item_id,
         ).order_by(_P.recorded_at.desc(), _P.id.desc()).limit(1).subquery().c
-        kept = ("network", "item_id", "person", "units", "origin", "outcome", "reason")
+        kept = ("network", "item_id", "person", "origin", "outcome", "reason")
         async with self._engine.begin() as conn:
             await conn.execute(sa.insert(SOCIAL_PERCEPTION).from_select(
-                [*kept, "calls", "at", "faces"],
+                [*kept, "units", "calls", "at", "faces"],
                 sa.select(
-                    *(latest[name] for name in kept), sa.literal(0), sa.func.now(),
+                    *(latest[name] for name in kept), sa.literal([], latest.units.type),
+                    sa.literal(0), sa.func.now(),
                     sa.literal(result, sa.Text),
                 ).where(latest.outcome.in_(_SETTLED), latest.faces.is_distinct_from(result)),
             ))

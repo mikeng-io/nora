@@ -15,8 +15,14 @@ import sqlalchemy as sa
 from nora.app.composition_recognition import recognition_erasers
 from nora.domain.faces import FaceResult
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.item_retention import tombstone_items
-from nora.infra.sql.schema import FACE_REFERENCE, SOCIAL_ITEM
+from nora.infra.sql.schema import (
+    FACE_REFERENCE,
+    FACE_WEIGHED,
+    SOCIAL_ITEM,
+    SOCIAL_PERCEPTION,
+)
 from nora.media.adapters.held_items import SqlHeldItems
 from nora.media.adapters.learning_lock import LearningLock
 from nora.media.adapters.learning_process import LearnApart, LearningFailedError
@@ -37,7 +43,7 @@ from tests.unit.face_fixtures import SETTINGS, Album
 
 @pytest.fixture
 async def world(clean_pg_url: str) -> AsyncIterator[World]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         yield await World.agreed(engine)
     finally:
@@ -216,6 +222,34 @@ async def test_whoever_removes_the_last_face_they_can_see_is_off_and_nothing_is_
     removed = await remove(world.references, "ada", last)
     assert removed is not None and removed.turned_off
     assert (await world.held(FRIENDS), await world.held(FAMILY)) == ({}, {})
+
+
+async def test_a_post_that_two_units_hold_is_looked_at_only_for_the_one_that_is_on(
+    world: World,
+) -> None:
+    await world.learned("ada", units=(FRIENDS, FAMILY))
+    world.finder.down = True
+    await world.post("missed", "ada", world.picture("ada"))
+    await world.post("nobody", "ada", world.picture())
+    await world.perception().tick()
+    world.finder.down = False
+    _family_is_off(world)
+
+    async def of_family() -> list[Any]:
+        async with world.engine.connect() as conn:
+            weighed = await conn.execute(sa.select(FACE_WEIGHED).where(
+                FACE_WEIGHED.c.unit == FAMILY).order_by(FACE_WEIGHED.c.graph_id))
+            looks = await conn.execute(sa.select(SOCIAL_PERCEPTION).where(
+                SOCIAL_PERCEPTION.c.units.contains([FAMILY])).order_by(SOCIAL_PERCEPTION.c.id))
+            return [*weighed.tuples(), *looks.tuples()]
+
+    before = await of_family()
+    item = await world.items.item("instagram", "missed")
+    assert item is not None and set(item.copies) == {FRIENDS}
+    assert await world.naming.beside_reading("instagram", "nobody") == "nothing_found"
+    await _loop(world, _NoLearning())._look_again()
+    assert await world.sighted("missed", FRIENDS) == ["ada"]
+    assert await of_family() == before
 
 
 async def test_a_unit_that_is_off_keeps_what_was_learned_and_loses_only_a_post_taken_back(
@@ -461,7 +495,7 @@ async def test_an_item_nobody_looked_at_says_nothing_of_the_service(world: World
         recorded.append(item.item_id)
 
     loop._items = SimpleNamespace(  # type: ignore[assignment]
-        units=world.items.units, unlooked=_unlooked, record_look=_record)
+        current_units=world.items.current_units, unlooked=_unlooked, record_look=_record)
     loop._naming = SimpleNamespace(  # type: ignore[assignment]
         name=_name, known=world.naming.known)
     await loop._look_again()

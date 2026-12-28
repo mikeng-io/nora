@@ -49,6 +49,7 @@ from nora.infra.sql import (
 )
 from nora.infra.sql.engine import database_address
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.tension import SqlTensionStore
 from nora.people import operator_token
 from nora.persons import Persons, PersonsError, load_persons
@@ -776,7 +777,7 @@ def _redacted(url: str) -> str:
 
 def readonly_store(url: str) -> SqlRecordStore:
     """Open a read-only store for operator queries."""
-    return SqlRecordStore(create_readonly_sql_engine(url))
+    return SqlRecordStore(serve_every_unit(create_readonly_sql_engine(url)))
 
 
 async def _unattributed(url: str, *, limit: int) -> list[UnattributedRow]:

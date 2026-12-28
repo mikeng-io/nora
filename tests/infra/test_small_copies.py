@@ -32,6 +32,7 @@ from nora.media.domain.small_copies import CannotBeMadeError, MadeCopy, MakingFa
 from nora.subject import sandbox_as_of
 from tests.hang_guard import ends
 from tests.infra.gallery_world import FRIENDS, GalleryWorld, gallery_world, still
+from tests.infra.recognition_world import policy_of
 from tests.infra.test_gallery_access import ENDS
 
 
@@ -251,6 +252,27 @@ async def test_each_held_picture_gets_one_copy_made_once_for_every_unit_and_post
     assert (detail["width"], detail["height"], detail["size"]) == (1280, 960, len(same))
     assert {(i["width"], i["height"]) for i in items if i["small"]["hash"] == big} == {(1280, 960)}
     assert (await world.bytes(detail["key"]))[1] == same
+
+
+async def test_a_unit_that_is_off_gets_no_copy_made_and_keeps_those_it_has(
+    world: GalleryWorld,
+) -> None:
+    async def copied() -> set[str]:
+        async with world.engine.connect() as conn:
+            return set(await conn.scalars(sa.select(SMALL_COPY.c.original_sha256).where(
+                SMALL_COPY.c.state == "kept")))
+
+    await world.post("before", "dee", still(640, 480))  # Of `FAMILY` alone.
+    await world.copies()
+    [kept] = await copied()
+    await world.post("waiting", "dee", still(800, 600))
+    scope = world.engine.get_execution_options()["item_registration"].scope
+    scope._policy = policy_of({FRIENDS: ("ada", "bea", "cy")})
+    await world.copies(times=2)
+    assert await copied() == {kept}
+    scope._policy = world.world.policy
+    await world.copies()
+    assert len(await copied()) == 2
 
 
 async def test_the_catch_up_is_bounded_and_takes_the_newest_first(world: GalleryWorld) -> None:

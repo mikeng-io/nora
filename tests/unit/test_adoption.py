@@ -235,8 +235,9 @@ async def test_adoption_against_the_real_postgres_store(clean_pg_url):
     production's storage — `person_id` is the idempotence marker, and a marker
     that only works in memory is no marker at all."""
     from nora.infra.sql import SqlRecordStore, create_sql_engine
+    from nora.infra.sql.item_registration import serve_every_unit
 
-    store = SqlRecordStore(create_sql_engine(clean_pg_url))
+    store = SqlRecordStore(serve_every_unit(create_sql_engine(clean_pg_url)))
     try:
         await store.append(message=_msg(body="older", ts=1))
         await store.append(message=_msg(body="newer", ts=2))

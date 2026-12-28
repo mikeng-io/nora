@@ -377,7 +377,8 @@ class UsageReads:
             settled = until + _MARGIN <= now <= since + KEPT - _MARGIN
             if settled and (rest := await self.record.used_outside_units(since=since, until=until)):
                 off.append(rest)
-        # Without a settled month, what belongs to no unit is left out, whether there is any.
+        # Units that are off are one sum. Work of no unit joins it only for a settled month, and is
+        # otherwise left out, whether there is any.
         if off:
             items.append(_usage(asked, None, functools.reduce(both, off), None))
         return Page(items=tuple(items), order="value", complete=settled)

@@ -37,6 +37,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_exchanges import SqlExchanges
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, SOCIAL_ITEM
 from nora.memory.app.admission import Stored
 from nora.memory.app.retrieval import RetrievalService
@@ -188,7 +189,7 @@ def claim_values(graph_id: str, **fields) -> dict:
 
 @pytest.fixture
 async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     people = {
         PERSON: PersonRef(PERSON, "Fixture reader"),
         OTHER: PersonRef(OTHER, "Fixture other reader"),

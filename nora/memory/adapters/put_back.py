@@ -1,15 +1,18 @@
-"""End without a word what came due in a unit while it was off, once it is on again."""
+"""End without a word what came due in a unit while it was off, before anything looks at it."""
 
+import logging
 from collections import defaultdict
-from collections.abc import Callable
 from datetime import datetime
 
+import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.source_coverage import CoverageReference, judge
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
+from nora.infra.sql.item_registration import units_on
+from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_coverage import epoch_millis
 from nora.memory.adapters.graph_clock import (
     _deadlines,
@@ -21,19 +24,49 @@ from nora.memory.adapters.intention_verdicts import record_intention_verdicts
 from nora.memory.adapters.proactive_claims import published_occurrences
 from nora.memory.domain.time_trigger import decode_time_trigger
 
+log = logging.getLogger(__name__)
+
 #: Why an occurrence closed that nobody was told of.
 WHILE_OFF = "unit_was_off"
 
 
 class SqlPutBack:
-    def __init__(self, engine: AsyncEngine, clock: Callable[[], datetime]) -> None:
-        self._engine, self._clock = engine, clock
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
         self._graph = SqlCognitiveGraph(engine)
+        self._revisions = SqlRevisionStore(engine)
+        #: The units whose past while they were off is settled, by since when they are on again.
+        self._settled: dict[str, datetime] = {}
 
-    async def settle(self, unit: str, since: datetime) -> None:
+    async def units_ready(self, now: datetime) -> frozenset[str] | None:
+        """The units whose plans and changes may be looked at: on, with nothing left from while they
+        were off. One that cannot be settled waits by itself. None where every unit counts.
+        Raises when the record of the units cannot be read, which says nothing of any."""
+        on = units_on(self._engine)
+        if on is None:
+            return None
+        since = await self._revisions.units_since()
+        return frozenset([unit for unit in sorted(on)
+                          if unit not in since or await self._ready(unit, since[unit], now)])
+
+    async def _ready(self, unit: str, since: datetime, now: datetime) -> bool:
+        if self._settled.get(unit) == since:
+            return True
+        try:
+            await self.settle(unit, since, now)
+        except Exception:
+            log.exception("what came due while a unit was off is not settled")
+            return False
+        self._settled[unit] = since
+        return True
+
+    async def settle(self, unit: str, since: datetime, now: datetime) -> None:
         """Leave no plan of `unit` to catch up with from before `since`: one whose time is over
         ends, and one that repeats goes on with its next time. Done twice it changes nothing."""
         async with self._engine.begin() as conn:
+            # Each loop asks for itself, and two that find it unsettled at once take turns.
+            await conn.execute(sa.select(sa.func.pg_advisory_xact_lock(
+                sa.func.hashtextextended(f"put back:{unit}", 0))))
             rows = await scheduled_intentions(conn, since, unit)
             held = defaultdict(list)
             for one in await published_occurrences(conn, unit, [row["id"] for row in rows]):
@@ -51,18 +84,19 @@ class SqlPutBack:
                     if over is None and missed and trigger.occurrence(elapsed) is None:
                         over = missed[-1]
                 for at in missed:
-                    await self._close(conn, row, at)
+                    await self._close(conn, row, at, now)
                 if over is not None:
                     await self._graph.end_intention_by_clock_in(
                         conn, row, _ending(row, over), ended_at=over, room=None)
                     ended = True
             if ended:
                 await record_intention_verdicts(
-                    conn, self._graph, self._clock, unit=unit, cover=_nothing_seen, quiet=True)
+                    conn, self._graph, lambda: now, unit=unit, cover=_nothing_seen, quiet=True)
 
-    async def _close(self, conn: AsyncConnection, row: RowData, at: datetime) -> None:
+    async def _close(
+        self, conn: AsyncConnection, row: RowData, at: datetime, now: datetime,
+    ) -> None:
         await _publish(conn, row, "intention_due", at)
-        now = self._clock()
         closed = {"state": "closed", "settled": now, "close_reason": WHILE_OFF}
         await conn.execute(insert(GRAPH_STIMULUS_CLAIM).values(
             unit=row["unit"], kind="intention_due", graph_id=row["id"],

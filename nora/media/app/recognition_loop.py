@@ -101,7 +101,7 @@ class RecognitionLoop:
         """Look again at items nobody could look at, while their bytes are held."""
         in_a_row, answered = 0, False
         held_up: list[str] = []
-        units = [unit for unit in await self._items.units()
+        units = [unit for unit in await self._items.current_units()
                  if await self._apart(self._naming.known(unit))]
         waiting = await self._items.unlooked(units, limit=SECOND_LOOKS, without={
             occasion for occasion, times in self._failed.items() if times >= GIVE_UP_AFTER})

@@ -29,6 +29,7 @@ from nora.infra.sql.item_registration import (
     DEFAULT_EMISSION_POLICY,
     RegistrationScope,
     SqlItemRegistration,
+    serve_every_unit,
 )
 from nora.infra.sql.migrations_runner import sync_url_for
 from nora.infra.sql.observations import SqlObservationStore
@@ -139,7 +140,7 @@ def _registration(
 
 @pytest.fixture
 async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         yield engine
     finally:

@@ -15,6 +15,7 @@ from nora.app.composition_models import lane
 from nora.app.usage import operator_usage
 from nora.config import Config
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.written_language import SqlWrittenLanguage
 
 
@@ -73,7 +74,8 @@ async def revise_claims(
     def screen(text: str) -> str | None:
         return scan_reply(text, content_checks=cfg.content_checks.enabled)
 
-    engine = create_sql_engine(url) if apply else create_readonly_sql_engine(url)
+    engine = serve_every_unit(
+        create_sql_engine(url) if apply else create_readonly_sql_engine(url))
     written = SqlWrittenLanguage(engine, cfg.doctrine.language_hint)
     asked, close = None, None
     try:

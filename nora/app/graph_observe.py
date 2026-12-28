@@ -1,7 +1,7 @@
 """Run Observe's clock, matcher and verifier without an agent occasion."""
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from time import monotonic
 from typing import Any, Protocol
@@ -15,7 +15,6 @@ from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.item_registration import units_on
-from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.work_nudges import nudges_of
 from nora.memory import DeliveryAudiences, RoomSlots
 
@@ -30,8 +29,8 @@ class _Clock(_Executor, Protocol):
     async def left(self, unit: str) -> datetime | None: ...
 
 
-class _PutBack(Protocol):
-    async def settle(self, unit: str, since: datetime) -> None: ...
+async def _every_unit() -> None:
+    return None
 
 
 class GraphObserve:
@@ -41,12 +40,10 @@ class GraphObserve:
         mono: Callable[[], float] = monotonic,
         startup_grace_seconds: float = 2.0 * TICK_SECONDS, nudges: LoopNudges | None = None,
         units: Callable[[], frozenset[str] | None] = lambda: None,
-        since: Callable[[], Awaitable[Mapping[str, datetime]]] | None = None,
-        put_back: _PutBack | None = None,
+        ready: Callable[[], Awaitable[frozenset[str] | None]] = _every_unit,
     ) -> None:
-        self._units, self._since, self._put_back = units, since, put_back
-        #: The units on whose past while they were off is settled.
-        self._settled: set[str] = set()
+        #: The units that are on, and those of them with nothing left from while they were off.
+        self._units, self._ready = units, ready
         self._pause = (nudges or LoopNudges()).pause(WorkKind.DUE_TIME)
         self._clock = clock
         self._executors = (("graph_clock", clock), ("condition_matcher", matcher),
@@ -66,36 +63,20 @@ class GraphObserve:
 
     async def tick(self, unit: str | None = None) -> bool:
         """One Observe pass over the units that are on, limited to `unit` when one is given. False
-        when a stage failed."""
-        whole = await self.settle_back()
-        on = self._units()
-        looks = [unit] if on is None else sorted(
-            self._settled if unit is None else self._settled & {unit})
+        when a stage failed, or a unit put back has to wait."""
+        try:
+            ready = await self._ready()
+            whole = ready is None or ready == self._units()
+        except Exception:
+            log.exception("which units are ready is not known")
+            ready, whole = frozenset(), False
+        if not whole:
+            self._metrics.inc("nora_errors_total", stage="put_back")
+        looks = [unit] if ready is None else sorted(ready if unit is None else ready & {unit})
         for one in looks:
             whole = await self._look(one) and whole
         self._last_tick = self._mono()
         return whole
-
-    async def settle_back(self) -> bool:
-        """End what came due in a unit while it was off, before anything looks at it. False when
-        that failed: until it is done, the unit waits."""
-        on = self._units()
-        if on is None:
-            return True
-        self._settled &= on
-        if not (back := on - self._settled):
-            return True
-        try:
-            since = await self._since() if self._since is not None else {}
-            for unit in sorted(back):
-                if self._put_back is not None and (at := since.get(unit)) is not None:
-                    await self._put_back.settle(unit, at)
-                self._settled.add(unit)
-        except Exception:
-            log.exception("what came due while a unit was off is not settled")
-            self._metrics.inc("nora_errors_total", stage="put_back")
-            return False
-        return True
 
     async def _look(self, unit: str | None) -> bool:
         whole = True
@@ -136,7 +117,7 @@ def graph_observe(
     import nora.memory as memory
 
     analytics = analytics if analytics is not None else AnalyticsConfig()
-    revisions = SqlRevisionStore(engine)
+    put_back = memory.wire.put_back(engine)
     return GraphObserve(
         clock=memory.wire.graph_clock(engine, clock),
         matcher=memory.wire.condition_matcher(
@@ -152,6 +133,5 @@ def graph_observe(
         watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider)
                  if provider is not None else None),
         metrics=metrics, nudges=nudges_of(engine),
-        units=lambda: units_on(engine), since=lambda: revisions.units_since(),
-        put_back=memory.wire.put_back(engine, clock),
+        units=lambda: units_on(engine), ready=lambda: put_back.units_ready(clock()),
     )

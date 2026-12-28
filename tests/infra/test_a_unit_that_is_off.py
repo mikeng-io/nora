@@ -1,6 +1,7 @@
 """A unit the policy no longer names: nothing works on it, nobody is shown it, and put back it goes
 on with what it had, without a word on what came due meanwhile."""
 
+import hashlib
 from dataclasses import asdict, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_stream import ItemCounts, SocialItem
 from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.activity_schema import HEAD
+from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     GRAPH_STIMULUS,
@@ -27,15 +29,29 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.item_registration import (
+    PolicyNotGivenError,
+    RegistrationScope,
+    SqlItemRegistration,
+    serve_every_unit,
+    units_on,
+)
+from nora.infra.sql.owed_readings import SqlOwedReadings
 from nora.infra.sql.revisions import SqlRevisionStore
-from nora.infra.sql.schema import METADATA
+from nora.infra.sql.schema import (
+    MEDIA_OBJECTS,
+    MESSAGES,
+    METADATA,
+    SOCIAL_ITEM,
+    SOCIAL_ITEM_STATE,
+)
 from nora.infra.sql.schema_group_music import MUSIC_WORK
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.memory import wire
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
+from nora.memory.adapters.put_back import SqlPutBack
 from nora.memory.domain.wake import WakeGroup, WakePolicy
 from nora.music.adapters.store import SqlMusicStore
 from nora.obs.metrics import Metrics
@@ -132,10 +148,28 @@ async def _seed(engine, unit):
             unit, "new_item", f"{unit}:item", NOW - timedelta(minutes=5), "fixture"))
         await conn.execute(sa.insert(MUSIC_WORK).values(
             kind="drop", subject=f"{unit}:song", unit=unit))
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+            sha256=_picture(unit), media_type="image/png", size=1, source="room", title="",
+            description="", created_at_ms=0, provenance=_owed(unit)))
+        await conn.execute(sa.insert(MESSAGES).values(
+            platform="signal", conversation_id=f"room-{unit}", conversation_type="group",
+            sender_id="generated-account", ts=1, body="Generated words.", unit=unit,
+            graph_id=f"{unit}:item", origin_room=f"signal:room-{unit}", occurred_at=LEFT,
+            asserted_at=LEFT, valid_from=LEFT))
         await conn.execute(sa.insert(HEAD).values(
             person_id=PERSON, source="generated", account_key=f"{unit}:account", units=[unit],
             observed_at=LEFT, visibility="observed", availability="online", activities=[],
             sessions=[asdict(Session("playing", "Game", "generated", 1, 2, settled=True))]))
+
+
+def _owed(unit):
+    return {"reading": {
+        "state": "owed", "label": "image", "platform": "signal", "unit": unit,
+        "conversation_id": f"room-{unit}", "since_ms": 0, "due_ms": 0}}
+
+
+def _picture(unit):
+    return hashlib.sha256(unit.encode()).hexdigest()
 
 
 async def _work(engine, policy):
@@ -161,14 +195,24 @@ async def _work(engine, policy):
     await SqlActivityStore(engine, registration).retire_unlinked("generated", set())
     assert await SqlSocialStreamStore(engine, registration=registration).record_counts(
         network="instagram", items=[_post(8)], read_id=None) == 1
+    store = SqlSocialStreamStore(engine, registration=registration)
+    await store.record_place(network="instagram", item_id="generated-post", place="New Pier")
+    assert [one.item_id for one in await store.unperceived(since=LEFT, limit=9)] == [
+        "generated-post"]
+    await store.record_perception(
+        network="instagram", item_id="generated-post", person=PERSON, units=(ON,), origin="poll",
+        outcome="ok", calls=1, at=NOW)
+    owed = await SqlOwedReadings(engine).due_readings(now_ms=1, limit=9)
+    assert {one.unit for one in owed} == {ON, None}, "what is of no unit is read all the same"
+    assert [row.unit for row in await SqlRecordStore(engine).unattributed(limit=9)] == [ON]
     assert await SqlSourceHealthLog(engine).record(
         source="presence", scope="generated-circle", event="poll", outcome="error",
         at_ms=int(NOW.timestamp() * 1000))
 
 
-def _post(likes):
+def _post(likes, item_id="generated-post"):
     return SocialItem(
-        network="instagram", item_id="generated-post", kind="post", account="generated",
+        network="instagram", item_id=item_id, kind="post", account="generated",
         taken_at=LEFT, expires_at=None, caption=None, alt_text=None, media=(),
         counts=ItemCounts(likes=likes, comments=1))
 
@@ -184,7 +228,19 @@ async def test_nothing_that_works_by_stored_rows_writes_for_a_unit_that_is_off(e
 
     registration.scope.person_units = both
     store = SqlSocialStreamStore(engine, registration=registration)
-    await store.insert_item(_post(7), person=PERSON, seen_at=LEFT, origin="poll")
+    await store.insert_item(_post(7), person=PERSON, seen_at=LEFT, origin="poll",
+                            media_ref=_picture(ON), location="Old Pier")
+
+    async def only_off(person):
+        return (OFF,)
+
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+            sha256=_picture("direct"), media_type="image/png", size=1, source="room", title="",
+            description="", created_at_ms=0, provenance=_owed(None)))
+    registration.scope.person_units = only_off
+    await store.insert_item(_post(7, "post-of-the-other"), person=PERSON, seen_at=LEFT,
+                            origin="poll", media_ref=_picture(OFF))
     async with engine.begin() as conn:
         await SqlSourceHealthLog(engine).record_in(
             conn, source="presence", scope="generated-circle", event="poll", outcome="ok",
@@ -199,7 +255,7 @@ async def test_nothing_that_works_by_stored_rows_writes_for_a_unit_that_is_off(e
     assert after == before | {"activity_head": []}
     worked = await rows_of(engine, ON)
     for table in ("graph_stimulus", "graph_stimulus_claim", "intention_verdict", "activity_event",
-                  "social_item_count", "source_health"):
+                  "social_item_count", "social_item_state", "source_health"):
         assert len(worked[table]) > len(beside[table]), table
 
 
@@ -239,11 +295,10 @@ async def test_put_back_a_plan_whose_time_passed_ends_silently_and_the_others_go
 
     named(engine, OFF, ON)
     observe = graph_observe(engine, lambda: NOW, Metrics(), room_slots=FakeRoomSlots({}))
-    assert await observe.settle_back()
+    assert await SqlPutBack(engine).units_ready(NOW) == {OFF, ON}
     assert await _seen(engine) == []
     before = await rows_of(engine, OFF)
-    assert await graph_observe(
-        engine, lambda: NOW, Metrics(), room_slots=FakeRoomSlots({})).settle_back()
+    assert await SqlPutBack(engine).units_ready(NOW) == {OFF, ON}
     assert await rows_of(engine, OFF) == before, "a later start settles nothing again"
     assert await observe.tick()
 
@@ -273,25 +328,163 @@ async def test_after_nora_was_stopped_and_no_unit_was_off_what_came_due_is_caugh
     assert [kind for kind, *_ in await _seen(engine)] == ["intention_due"]
 
 
-async def test_a_unit_waits_until_what_came_due_while_it_was_off_is_settled(engine):
+async def test_a_unit_waits_until_what_came_due_while_it_was_off_is_settled(
+    engine, monkeypatch,
+):
     named(engine, OFF)
     await plan(engine, OFF, "once", **at_time(LEFT + timedelta(days=2)))
     await loaded(engine, LEFT, ON)
     await loaded(engine, BACK, OFF)
     metrics = Metrics()
     observe = graph_observe(engine, lambda: NOW, metrics, room_slots=FakeRoomSlots({}))
-    since = observe._since
+    with monkeypatch.context() as down:
+        async def away(_store):
+            raise RuntimeError("generated outage")
 
-    async def away():
-        raise RuntimeError("generated outage")
-
-    observe._since = away
-    assert not await observe.tick()
+        down.setattr(SqlRevisionStore, "units_since", away)
+        assert not await observe.tick()
     assert metrics.get("nora_errors_total", stage="put_back") == 1
     assert await _seen(engine) == [] and await _states(engine) == {"once": ("open", None)}
-    observe._since = since
     assert await observe.tick()
     assert await _states(engine) == {"once": ("ended", "unknown")}
+
+
+async def test_a_unit_that_cannot_be_settled_holds_up_no_other(engine, monkeypatch):
+    first, never_off = f"a-{OFF}", f"z-{ON}"
+    named(engine, first, never_off)
+    for unit in (first, never_off):
+        await plan(engine, unit, "due", **at_time(BACK - timedelta(hours=1)))
+        await _published(engine, unit, "due", BACK - timedelta(hours=1))
+    await loaded(engine, LEFT, never_off)
+    await loaded(engine, BACK, first, never_off)
+    settle = SqlPutBack.settle
+
+    async def fails(self, unit, *rest):
+        if unit == first:
+            raise RuntimeError("generated outage")
+        await settle(self, unit, *rest)
+
+    monkeypatch.setattr(SqlPutBack, "settle", fails)
+    metrics, due = Metrics(), SqlProactiveClaims(engine)
+    await plan(engine, never_off, "later", **at_time(NOW - timedelta(minutes=3)))
+    assert not await graph_observe(
+        engine, lambda: NOW, metrics, room_slots=FakeRoomSlots({})).tick()
+    assert metrics.get("nora_errors_total", stage="put_back") == 1
+    assert ("intention_due", f"{never_off}:later") in [seen[:2] for seen in await _seen(engine)]
+    assert {one.unit for one in await due.due_intentions(NOW)} == {never_off}
+
+    monkeypatch.setattr(SqlPutBack, "settle", settle)
+    assert {one.unit for one in await due.due_intentions(NOW)} == {never_off}
+    assert await _units_states(engine, "due") == {first: "ended", never_off: "open"}
+
+
+async def test_a_unit_off_and_on_between_two_looks_brings_up_nothing_old(engine):
+    """Only the record of the files tells, each time anew: no look ever found it gone."""
+    named(engine, OFF, ON)
+    await loaded(engine, LEFT, OFF, ON)
+    now = BACK
+    observe = graph_observe(engine, lambda: now, Metrics(), room_slots=FakeRoomSlots({}))
+    due = SqlProactiveClaims(engine)
+    assert await observe.tick()
+    assert await due.due_intentions(now) == ()
+    for name in ("once", "once-more"):
+        came_due = now + timedelta(seconds=20)
+        await plan(engine, OFF, name, **at_time(came_due))
+        await loaded(engine, came_due - timedelta(seconds=5), ON)
+        await loaded(engine, came_due + timedelta(seconds=5), OFF, ON)
+        now += timedelta(minutes=1)
+        assert await observe.tick()
+        assert await _seen(engine) == []
+        assert await due.due_intentions(now) == ()
+        assert (await _states(engine))[name] == ("ended", "unknown")
+
+
+@pytest.mark.parametrize("poller", ["reminders", "reflection"])
+async def test_whatever_looks_first_after_the_return_finds_nothing_old(engine, poller):
+    """A reminder already published before the unit went off, and no look of the clock yet."""
+    policy = named(engine, OFF, ON)
+    at = LEFT - timedelta(minutes=1)
+    for unit in (OFF, ON):
+        await plan(engine, unit, "told", **at_time(at))
+        await _published(engine, unit, "told", at)
+    await loaded(engine, LEFT, ON)
+    await loaded(engine, BACK, OFF, ON)
+    if poller == "reminders":
+        due = SqlProactiveClaims(engine)
+        assert {one.unit for one in await due.due_intentions(NOW)} == {ON}
+    else:
+        access = IdentityAccess.for_files(Persons({}, {}), policy)
+        await wire.wake_claims(engine, access, LineagePolicy.from_policy(
+            policy, access=access)).groups(NOW, POLICY)
+    assert await _units_states(engine, "told") == {OFF: "ended", ON: "open"}
+
+
+async def test_what_was_found_due_is_not_begun_once_the_unit_is_off(engine):
+    policy = named(engine, OFF, ON)
+    await _seed(engine, OFF)
+    access = IdentityAccess.for_files(Persons({}, {}), policy)
+    wakes = wire.wake_claims(engine, access, LineagePolicy.from_policy(policy, access=access))
+    reminders = SqlProactiveClaims(engine)
+    [due], ([group], _) = await reminders.due_intentions(NOW), await wakes.groups(NOW, POLICY)
+    named(engine, ON)
+    before = await rows_of(engine, OFF)
+    assert await reminders.claim(due, NOW) is None
+    assert await wakes.claim(group, NOW, POLICY) is None
+    assert await rows_of(engine, OFF) == before
+
+
+async def _units_states(engine, name):
+    i = INTENTION.c
+    async with engine.connect() as conn:
+        return dict((await conn.execute(sa.select(i.unit, i.state).where(
+            i.id == i.unit + f":{name}"))).tuples().all())
+
+
+async def _published(engine, unit, name, at):
+    async with engine.begin() as conn:
+        await SqlGraphStimuli.append_in(conn, GraphStimulus(
+            unit, "intention_due", f"{unit}:{name}", at, "graph_clock", occurrence=at.isoformat()))
+
+
+async def test_what_is_taken_back_reaches_a_unit_that_is_off_and_a_change_follows_it_back(engine):
+    named(engine, OFF, ON)
+    registration = engine.get_execution_options()["item_registration"]
+
+    async def both(person):
+        return OFF, ON
+
+    registration.scope.person_units = both
+    store = SqlSocialStreamStore(engine, registration=registration)
+    for item_id in ("moved", "place-removed", "gone"):
+        await store.insert_item(_post(1, item_id), person=PERSON, seen_at=LEFT, origin="poll",
+                                location="Old Pier")
+    named(engine, ON)
+    away = SqlSocialStreamStore(
+        engine, registration=engine.get_execution_options()["item_registration"])
+    await away.record_place(network="instagram", item_id="moved", place="New Pier")
+    await away.record_place(network="instagram", item_id="place-removed", place=None)
+    await away.record_state(network="instagram", item_id="gone", state="gone")
+    ids = ["moved", "place-removed"]
+    assert await away.current_places(network="instagram", item_ids=ids) == {
+        "moved": {"New Pier"}, "place-removed": {None}}, "else every read would write it again"
+    s = SOCIAL_ITEM_STATE.c
+    async with engine.connect() as conn:
+        assert sorted(await conn.scalars(sa.select(s.item_id).where(s.unit == OFF))) == [
+            "gone", "place-removed"]
+        assert await conn.scalar(sa.select(sa.func.count()).select_from(SOCIAL_ITEM).where(
+            SOCIAL_ITEM.c.unit == OFF)) == 3
+    assert await store.current_places(network="instagram", item_ids=ids) == {
+        "moved": {"Old Pier", "New Pier"}, "place-removed": {None}}, "the next read tells it"
+
+
+async def test_an_engine_that_was_given_no_policy_says_so_and_takes_no_unit_for_on(engine):
+    with pytest.raises(PolicyNotGivenError):
+        units_on(engine)
+    with pytest.raises(PolicyNotGivenError):
+        await SqlOwedReadings(engine).due_readings(now_ms=1, limit=9)
+    assert units_on(serve_every_unit(engine)) is None
+    named(engine, ON)
+    assert units_on(engine) == {ON}
 
 
 async def test_since_when_a_unit_is_on_again_is_read_from_the_files_nora_started_with(engine):

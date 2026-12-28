@@ -21,13 +21,13 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
-from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.room_holds import work_held
 from nora.infra.sql.usage import cut_off, taken_up
 from nora.infra.sql.work_nudges import nudge_after_commit
 from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.proactive_claims import pass_before
+from nora.memory.adapters.put_back import SqlPutBack
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
     OUTSIDE_SCOPE,
@@ -201,6 +201,7 @@ class SqlWakeClaims:
         self._access = access
         self._hold_room = hold_room
         self._metrics = metrics
+        self._put_back = SqlPutBack(engine)
         self._seen_units: set[str] = set()
         #: What this process claimed and has not settled.
         self._own: set[str] = set()
@@ -344,6 +345,7 @@ class SqlWakeClaims:
         self, now: datetime, policy: WakePolicy,
     ) -> tuple[tuple[WakeGroup, ...], int]:
         """Every room scope holding a stimulus that can start a wake, oldest first."""
+        ready = await self._put_back.units_ready(now)
         crossing = S.kind == "aggregate_crossing"
         first = sa.func.min(S.eligible_at)
         pending = (_available(now)
@@ -365,8 +367,8 @@ class SqlWakeClaims:
             ])
             for row in rows
         }
-        on = units_on(self._engine)
-        rows = [row for row in rows if remaining[row] > 0 and (on is None or row.unit in on)]
+        rows = [row for row in rows
+                if remaining[row] > 0 and (ready is None or row.unit in ready)]
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}
@@ -399,6 +401,9 @@ class SqlWakeClaims:
     async def claim(
         self, group: WakeGroup, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None:
+        ready = await self._put_back.units_ready(now)
+        if ready is not None and group.unit not in ready:
+            return None
         async with self._engine.begin() as conn:
             await _lock_claims(conn, group.unit)
             _, keys, direct = await self._access.unit_room_index(group.unit)

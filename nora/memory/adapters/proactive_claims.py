@@ -18,7 +18,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.usage import cut_off, taken_up
 from nora.memory.adapters.act_store import (
     HoldRoom,
@@ -154,7 +153,11 @@ def _available(now: datetime) -> sa.Select:
 class SqlProactiveClaims:
     def __init__(self, engine: AsyncEngine, *, hold_room: HoldRoom | None = None) -> None:
         self._engine = engine
+        # Imported here: it reads this module's occurrences.
+        from nora.memory.adapters.put_back import SqlPutBack
+
         self._hold_room = hold_room
+        self._put_back = SqlPutBack(engine)
         #: What this process claimed and has not settled.
         self._own: set[str] = set()
 
@@ -176,14 +179,15 @@ class SqlProactiveClaims:
 
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]:
         """What may be tried now. One that failed or was held back is left out while it rests."""
+        ready = await self._put_back.units_ready(now)
         async with self._engine.connect() as conn:
             rows = await conn.execute(_available(now).order_by(
                 S.eligible_at, S.unit, S.graph_id, S.occurrence,
             ))
-            waiting, on = await held_intentions(conn), units_on(self._engine)
+            waiting = await held_intentions(conn)
             return tuple(DueIntention(*row) for row in rows
                          if (row.unit, row.graph_id) not in waiting
-                         and (on is None or row.unit in on))
+                         and (ready is None or row.unit in ready))
 
     async def next_free(self, unit: str, now: datetime, bound: timedelta) -> datetime | None:
         """When the first of `unit`'s occurrences that cannot be tried now can be: one that
@@ -201,6 +205,10 @@ class SqlProactiveClaims:
         return min([*times, *([claimed + bound] if claimed else [])], default=None)
 
     async def claim(self, due: DueIntention, now: datetime) -> ProactiveClaim | None:
+        # Asked again: a pass before this one takes minutes, and the unit may be off since.
+        ready = await self._put_back.units_ready(now)
+        if ready is not None and due.unit not in ready:
+            return None
         async with self._engine.begin() as conn:
             key = (S.unit == due.unit, S.graph_id == due.intention,
                    S.occurrence == due.occurrence)

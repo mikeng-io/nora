@@ -48,7 +48,7 @@ def _units_named(content: str) -> frozenset[str] | None:
         policy = tomllib.loads(content)
         rooms = {str(room.get("unit", Conversation.unit)) for room in policy.get(
             "conversations", ())}
-        return frozenset(rooms | set(policy.get("units", {})))
+        return frozenset(rooms - {""} | set(policy.get("units", {})))
     except (ValueError, AttributeError, TypeError):
         return None
 
@@ -66,6 +66,8 @@ class SqlRevisionStore:
 
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
+        #: `units_since` as it was at the loads counted here.
+        self._since: tuple[tuple[Any, ...], dict[str, datetime]] | None = None
 
     @property
     def process_engine(self) -> AsyncEngine:
@@ -135,6 +137,10 @@ class SqlRevisionStore:
         loads = sa.select(c.content_sha256, c.loaded_at).where(
             c.file == "policy.toml").order_by(c.loaded_at, c.id)
         async with self._engine.connect() as conn:
+            stand = tuple((await conn.execute(sa.select(
+                sa.func.count(), sa.func.max(c.id)).where(c.file == "policy.toml"))).one())
+            if self._since is not None and self._since[0] == stand:
+                return self._since[1]
             rows = (await conn.execute(loads)).all()
             named = {row.sha256: _units_named(row.content) for row in await conn.execute(
                 sa.select(b.sha256, b.content).where(
@@ -148,6 +154,7 @@ class SqlRevisionStore:
             if before is not None:
                 since.update(dict.fromkeys(units - before, row.loaded_at))
             before = units
+        self._since = stand, since
         return since
 
     async def record_reload(self, file: str, path: Path, content: str) -> None:

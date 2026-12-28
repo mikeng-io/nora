@@ -482,10 +482,24 @@ class RegistrationScope:
         }))
 
 
+class PolicyNotGivenError(LookupError):
+    """Work asks which units are on of an engine that nobody gave a policy."""
+
+
+def serve_every_unit(engine: AsyncEngine) -> AsyncEngine:
+    """Say that this engine's process has no policy and works on every unit: a command somebody
+    runs by hand, or a test of what has nothing to do with units."""
+    engine.update_execution_options(item_registration=None)
+    return engine
+
+
 def units_on(engine: AsyncEngine) -> frozenset[str] | None:
-    """The units that are on, for work that finds its units in stored rows. None in a process
-    without a policy, where every unit counts."""
-    registration = engine.get_execution_options().get("item_registration")
+    """The units that are on, for work that finds its units in stored rows. None after
+    `serve_every_unit`. Raises where neither was said, or a unit that is off would count as on."""
+    options = engine.get_execution_options()
+    if "item_registration" not in options:
+        raise PolicyNotGivenError("this engine was given no policy, nor told that it needs none")
+    registration = options["item_registration"]
     return None if registration is None else registration.scope.units_on()
 
 

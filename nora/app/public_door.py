@@ -433,6 +433,19 @@ def _graph_reads(
     return _graph
 
 
+def _registration(
+    cfg: Config, engine: AsyncEngine, policy: Policy, access: IdentityAccess,
+) -> SqlItemRegistration:
+    """How the door registers a row. Its engine is given it too, to answer which units are on."""
+    registration = SqlItemRegistration(
+        RegistrationScope(policy, None, access=access),
+        RuntimeRevisions(cfg.model_dump(), policy, None),
+        emission=EmissionPolicy(cfg.cognition.wake.emission),
+    )
+    engine.update_execution_options(item_registration=registration)
+    return registration
+
+
 def _parts(
     cfg: Config, engine: AsyncEngine, policy: Policy, database_url: str, shared: SharedParts,
     owned: list[Close],
@@ -455,11 +468,7 @@ def _parts(
     opener = KratosSessionOpener(public=kratos_public, admin=kratos_admin)
     recorded_health = RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine))
     sign_in = _sign_in(cfg, engine, shared, opener, recorded_health, database_url, owned)
-    registration = SqlItemRegistration(
-        RegistrationScope(policy, None, access=access),
-        RuntimeRevisions(cfg.model_dump(), policy, None),
-        emission=EmissionPolicy(cfg.cognition.wake.emission),
-    )
+    registration = _registration(cfg, engine, policy, access)
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
     memory, doctrine = wires["memory"], shared.doctrine
     issuer = wires["people"].issuer(ory, shared.ory)

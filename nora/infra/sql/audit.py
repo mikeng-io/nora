@@ -44,6 +44,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     epoch_ms,
     message_graph_cues,
+    of_units_on,
     touch_planes,
 )
 from nora.infra.sql.item_retention import EvidenceRevoked, hide_message_in, prune_sources
@@ -863,11 +864,10 @@ class SqlRecordStore:
                 # The custody index a reader joins what a photo showed on.
                 MESSAGES.c.media_json, MESSAGES.c.unit,
             )
-            .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0)
-            # A withdrawn message stays out when its sender is first mapped.
-            .where(visible_message_parent())
-            .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
-            .limit(limit)
+            .where(MESSAGES.c.person_id.is_(None), MESSAGES.c.is_nora == 0,
+                   sa.or_(MESSAGES.c.unit.is_(None), of_units_on(self._engine, MESSAGES.c.unit)),
+                   visible_message_parent())  # Withdrawn stays out though its sender is mapped.
+            .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc()).limit(limit)
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()
