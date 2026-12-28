@@ -195,3 +195,62 @@ test("a version that broke off on its way in does not hide the whole one before 
   await go("/you");
   expect(again).toHaveBeenCalledTimes(1);
 });
+
+test("a release that landed while the app was away is taken on as soon as it arrives on return", async () => {
+  const { again } = await open();
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  served = "new";
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await settled();
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+test("a page somebody already touched or scrolled after returning waits for the next change of page", async () => {
+  let finish = () => {};
+  const worker = new Worker();
+  worker.update = async () => {
+    asked++;
+    if (kept.has(`app-${served}`)) return;
+    const coming = (worker.installing = new EventTarget());
+    worker.dispatchEvent(new Event("updatefound"));
+    kept.set(`app-${served}`, "");
+    await new Promise<void>((go) => { finish = go; });
+    kept.set(`app-${served}`, page(served));
+    worker.installing = null;
+    coming.dispatchEvent(new Event("statechange"));
+  };
+  const { again, go } = await open("/", worker);
+  hidden = true;
+  document.dispatchEvent(new Event("visibilitychange"));
+  served = "new";
+  hidden = false;
+  document.dispatchEvent(new Event("visibilitychange"));
+  window.dispatchEvent(new Event("scroll"));
+  finish();
+  await settled();
+  expect(again).not.toHaveBeenCalled();
+  await go("/you");
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+test("an idle conversation sheet on a phone does not hold a newer version back, while words in it or another dialog do", async () => {
+  const { again, release } = await open();
+  const convo = document.body.appendChild(Object.assign(document.createElement("div"), { className: "convo" }));
+  convo.setAttribute("role", "dialog");
+  const field = convo.appendChild(document.createElement("textarea"));
+  await release();
+  // Words in the conversation or another dialog over it still wait.
+  field.value = "Draft";
+  back();
+  expect(again).not.toHaveBeenCalled();
+  field.value = "";
+  const modal = document.body.appendChild(document.createElement("div"));
+  modal.setAttribute("role", "dialog");
+  back();
+  expect(again).not.toHaveBeenCalled();
+  modal.remove();
+  back();
+  expect(again).toHaveBeenCalledTimes(1);
+});
