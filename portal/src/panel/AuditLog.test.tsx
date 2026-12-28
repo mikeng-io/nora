@@ -107,7 +107,7 @@ test("everybody who changed something can be chosen, also who is named further b
   await open("audit-log", { search: { kind: "answer" }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); asked.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 4), "four") : page(all.slice(4), null); } });
   await sees(() => expect(asked).toEqual([null]));
   await press(main().querySelector('[role=combobox][aria-label="Who"]'));
-  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["anybody", "Nora", "Ines", "Theo"]));
+  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["anybody", "Nora", "Ines", "RosalindFernandezMontgomeryWinterborough", "Theo"]));
   expect(asked).toEqual([null, "two", "four"]);
 });
 

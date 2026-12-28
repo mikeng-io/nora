@@ -16,7 +16,8 @@ export function Bar({ page, name, inside, children }: { page: PageName | undefin
     <div className="cp-bar">
       {page && (inside || who)
         // How a list was narrowed is still so when one comes back to it, and whose page was open is not.
-        ? <Link to={addressOf(page) as never} search={((was: object) => ({ ...was, ...list, who: undefined, over: undefined })) as never} className="cp-at" aria-label={p("bar.back", { page: p(`page.${page}`) })}>
+        ? <Link to={addressOf(page) as never} search={((was: object) => ({ ...was, ...list, who: undefined, over: undefined })) as never} className="cp-at">
+            <span className="sr">{p("bar.back")}</span>
             <ChevronLeft className="i" aria-hidden="true" />{one ? says(one, p(`page.${page}`)) : says(p(`page.${page}`), name)}
           </Link>
         : <p className="cp-at">{says(p(page ? `page.${page}` : "panel"), name)}</p>}

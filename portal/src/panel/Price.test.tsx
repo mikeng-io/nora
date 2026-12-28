@@ -21,7 +21,7 @@ const costs = () => figureOf("Cost") ?? figureOf("Cost at list price");
 test("each model stands with what it costs, the one without a price first, and leads to its own page", async () => {
   await open("usage");
   await sees(() => expect(table("What each model costs")).toEqual([
-    ["looker-1", "Doesn't apply", "Doesn't apply", "Doesn't apply", "Not priced"], ["hearer-2", "US$0.20", "US$0.20", "US$0.20", "List price"], ["talker-large", "US$1.10", "US$0.11", "US$4.40", "List price"], ["thinker-small", "US$0.30", "US$0.03", "US$1.20", "List price"],
+    ["looker-1", "Doesn't apply", "Doesn't apply", "Doesn't apply", "Not priced"], ["hearer/2", "US$0.20", "US$0.20", "US$0.20", "List price"], ["talker-large", "US$1.10", "US$0.11", "US$4.40", "List price"], ["thinker-small", "US$0.30", "US$0.03", "US$1.20", "List price"],
   ]));
   expect(main().querySelector("a[href='/panel/prices/looker-1']")).not.toBeNull();
   // A small part of a cent is no nothing.

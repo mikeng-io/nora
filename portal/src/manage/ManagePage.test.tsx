@@ -1007,7 +1007,7 @@ test("nobody is offered to give themselves a management action, not even one the
 test("what is about oneself is said to oneself", async () => {
   await open();
   await openUp("You");
-  expect(box.querySelector(".person1")!.textContent).toContain("In the portal they are shown to you alone.");
+  expect(box.querySelector(".person1")!.textContent).toContain("In the web app they are shown to you alone.");
   await press(button(at("All of Friends"), "Shut out"));
   expect(at("All of Friends").textContent).toContain("This is about you. Nora stops answering you in all of Friends");
   expect(button(at("All of Friends"), "Shut yourself out")).toBeDefined();

@@ -242,7 +242,7 @@ function Rail({ inert }: { inert: boolean }) {
   const phone = onPhone.use();
   if (isPanel(path)) {
     const menu = <Suspense><PanelMenu path={path} phone={phone} /></Suspense>;
-    return phone ? <div className="rail" inert={inert}>{menu}</div> : <Glaze className="rail" inert={inert}>{menu}</Glaze>;
+    return phone ? <div role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>{menu}</div> : <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>{menu}</Glaze>;
   }
   if (phone) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (

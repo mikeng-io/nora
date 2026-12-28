@@ -17,6 +17,8 @@ export const ICONS: Record<PageName, ReactNode> = {
 };
 /** Where a page of the panel is. */
 export const addressOf = (page: PageName) => (page === "overview" ? "/panel" : `/panel/${page}`);
+/** Where one step of the first set-up is. An address has hyphens where a step's id has a low line. */
+export const addressOfStep = (id: string) => `/panel/set-up/${id.replace("_", "-")}`;
 
 /** The instance itself, the one top of all places. */
 const isInstance = ({ kind }: Place) => kind === "instance";
