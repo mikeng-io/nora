@@ -104,8 +104,9 @@ def _bridge_app(state: dict[str, Any]) -> web.Application:
 
     async def get_self(req: web.Request) -> web.Response:
         state["calls"] += 1
-        if state["response_delay"]:
-            await asyncio.sleep(state["response_delay"])
+        state["asked"].set()
+        if state["never_answers"]:
+            await asyncio.Event().wait()
         if state["calls"] <= state["not_ready"]:
             return web.json_response(
                 {"outcome": "unavailable", "payload": None}, status=state["status"])
@@ -119,10 +120,10 @@ def _bridge_app(state: dict[str, Any]) -> web.Application:
 
 
 def _state(platform: str, *, not_ready: int = 0, status: int = 503,
-           response_delay: float = 0.0) -> dict[str, Any]:
-    """`status` while calls ≤ `not_ready`, else success; `response_delay` sleeps."""
+           never_answers: bool = False) -> dict[str, Any]:
+    """`status` while calls ≤ `not_ready`, else success. `asked` is set once a request is here."""
     return {"calls": 0, "platform": platform, "not_ready": not_ready,
-            "status": status, "response_delay": response_delay}
+            "status": status, "never_answers": never_answers, "asked": asyncio.Event()}
 
 
 @asynccontextmanager
@@ -312,7 +313,7 @@ async def test_cancelling_identity_resolution_closes_the_in_flight_adapter(
     — still closes the adapter's opened session, and the cancellation is
     what propagates, not a substitute error."""
     owner = StartupOwner()
-    state = _state("signal", response_delay=30.0)
+    state = _state("signal", never_answers=True)
     async with _serve(state) as base_url:
         cfg = _PlatformsCfg(
             signal=_SignalCfg(enabled=True, mode="bridge", base_url=base_url))
@@ -320,7 +321,9 @@ async def test_cancelling_identity_resolution_closes_the_in_flight_adapter(
             AdapterRegistry.from_config(
                 cfg, metrics=Metrics(), bridge_credentials=CREDENTIALS, owner=owner),
             owner))
-        await asyncio.sleep(0.1)
+        asked = asyncio.create_task(state["asked"].wait())
+        # A build that breaks before it asks is over as well, and is told below.
+        await asyncio.wait({asked, task}, return_when=asyncio.FIRST_COMPLETED)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

@@ -25,6 +25,7 @@
 | design | [design/appearance/stage.md](design/appearance/stage.md) | the stage, the world, its motifs and the story the landing page tells |
 | design | [design/appearance/typography.md](design/appearance/typography.md) | typography, shape and depth |
 | design | [design/cognition/README.md](design/cognition/README.md) | how Nora holds and works what she knows: one Cognitive Graph worked by two loops |
+| design | [design/cognition/acquaintances.md](design/cognition/acquaintances.md) | people Nora knows of who are not registered: how one is held, who may know it, and what happens when they join |
 | design | [design/cognition/acts.md](design/cognition/acts.md) | the act envelope and delegated work |
 | design | [design/cognition/boundaries.md](design/cognition/boundaries.md) | the authority of authored text, scope and egress |
 | design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds, what it is shown by, how it changes and how it ends; support and precedence, disputes and decay |

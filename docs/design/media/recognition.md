@@ -179,8 +179,8 @@ A [live call](../voice/live-call.md#who-is-in-the-picture) compares what its cam
 comes, with the references of the primary unit. There a name belongs to a
 face that is followed from picture to picture, so *sure* need not be reached in each one. These
 pictures are not held: they are no item, so none has a sighting and none is learned from. What was
-measured of a face goes when it is no longer followed, or with the call where its caller [says it is
-theirs](../voice/live-call.md#who-is-in-the-picture). Nora
+measured of a face goes when it is no longer followed, or with the call where its caller [says whose
+it is](../voice/live-call.md#who-is-in-the-picture). Nora
 herself asks the matcher, never the call host, and never a [managed one](#the-matcher-is-replaceable).
 
 ## In the graph
@@ -211,7 +211,8 @@ exposure.
 
 ## Boundaries
 
-- **A face is named or kept only as that of a member who said yes.** Learning compares the
+- **A face is named or kept only as that of a member who said yes**, but for the name a caller gives
+  [somebody who is no member](../voice/live-call.md#who-is-in-the-picture) for one live call. Learning compares the
   faces in their held posts with each other, in memory, for one run. Every face it does not give to
   one of them is discarded with the run: anybody else's numbers are never stored, numbered or followed
   from one run to the next, with [two exceptions](consent.md#what-is-measured-of-everybody-else). So she cannot remember that a stranger was once refused, and one who looks
