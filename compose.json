@@ -35,7 +35,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:d4ef123b8682c041273ea550f008d66bd7bf0a62eed60f02bc73c5957c65fb61",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:8c1e60a4904a2a65c73abc80dbc6e59edc3a16da6e607b77018a8c06a60f6aad",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -51,14 +51,14 @@
       ],
       "environment": [
         "XDG_DATA_HOME=/data",
-        "SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:?set SIGNAL_ACCOUNT in .env}",
+        "SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:-}",
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
         "NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}",
         "NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}",
         "NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
-        "NORA_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:?set SIGNAL_BRIDGE_ACCOUNT_KEY in .env}",
+        "NORA_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:-}",
         "NORA_BRIDGE_JOURNAL=/data/bridge/journal/signal.jsonl",
         "DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora",
         "NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments",
@@ -95,7 +95,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:a6c4fcc87cb568a1d357f08b70c0e9de0bae8cddaca75c192d1e04bb55c1ead1",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:670f43cd003a1a7b16569b486b200b3079533a32fe27e5d9414e1fceb41f4825",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -110,7 +110,7 @@
         "${NORA_RUNTIME_ROOT:?}/config.toml:/app/config.toml:ro"
       ],
       "environment": [
-        "DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?set in .env}",
+        "DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}",
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
         "NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}",
         "NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}",
@@ -119,7 +119,7 @@
         "VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
-        "NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:?set DISCORD_BRIDGE_ACCOUNT_KEY in .env}",
+        "NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:-}",
         "NORA_BRIDGE_JOURNAL=/data/bridge/journal/discord.jsonl",
         "DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora",
         "NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments",
@@ -160,7 +160,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:c33cd83ae8f748822ba3e6000269e5ffc4d351296ff8436c0c28494b4a0018c4",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:1425d99b82573c2f4c26088e5291b0092a443f7268e88f15452406bdd58bceca",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -181,7 +181,7 @@
         "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
-        "NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:?set WHATSAPP_BRIDGE_ACCOUNT_KEY in .env}",
+        "NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-}",
         "NORA_BRIDGE_JOURNAL=/data/bridge/journal/whatsapp.jsonl",
         "NORA_BRIDGE_PROJECTION_DIR=/bridge-projection",
         "DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora",
@@ -222,7 +222,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:2b493c9e850cce2b097a7d9b53f8c82a21e0b0d219fa2e1483a68dc60dc0809b",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:c56ec2f7e5c6c3d207d181b4f0bed2a415a16304e27b69fef17856c520bb7790",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -246,7 +246,7 @@
         "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
-        "NORA_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:?set INSTAGRAM_BRIDGE_ACCOUNT_KEY in .env}",
+        "NORA_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-}",
         "NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl",
         "NORA_BRIDGE_PROJECTION_DIR=/bridge-projection",
         "DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora",
@@ -292,7 +292,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:c309fe5d344b4287ec62022f3c355ebab0a362e31b13aa2d4df885fec8da66de",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:0e4bde2bbd861bf10373ecdc43f72a47cc141df33d1bf09de41a41d59fd75fe3",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -312,7 +312,7 @@
         "DISCORD_BRIDGE_PROJECTION_CREDENTIAL=${DISCORD_BRIDGE_PROJECTION_CREDENTIAL:-}",
         "WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL=${WHATSAPP_BRIDGE_PROJECTION_CREDENTIAL:-}",
         "INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL=${INSTAGRAM_BRIDGE_PROJECTION_CREDENTIAL:-}",
-        "SIGNAL_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:?set SIGNAL_BRIDGE_ACCOUNT_KEY in .env}",
+        "SIGNAL_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:-default}",
         "DISCORD_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:-default}",
         "WHATSAPP_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-default}",
         "INSTAGRAM_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-default}",
@@ -348,7 +348,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:f2f13fb84f134055bad51ffaa4c1bc1eada6eab0c36b5f4dd5c5e8e19b66b419",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -373,7 +373,8 @@
       ],
       "depends_on": {
         "signal-bridge": {
-          "condition": "service_healthy"
+          "condition": "service_healthy",
+          "required": false
         },
         "discord-bridge": {
           "condition": "service_healthy",
@@ -449,7 +450,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:d17171d9820b2f858b3e5bb7e9c92e0440736dbbc29fb03345fc4d2573349f41",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:32cb3ce280c5c57747babf10f1912b5a98c925531b193bac88149b4ef49fbdc8",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -467,7 +468,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:f2f13fb84f134055bad51ffaa4c1bc1eada6eab0c36b5f4dd5c5e8e19b66b419",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -523,7 +524,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:f2f13fb84f134055bad51ffaa4c1bc1eada6eab0c36b5f4dd5c5e8e19b66b419",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1033,7 +1034,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:f2f13fb84f134055bad51ffaa4c1bc1eada6eab0c36b5f4dd5c5e8e19b66b419",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1116,7 +1117,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:4114df89f9dafd64563bb71d3518b69bbf7bb43c48d1da3edee3d687ec3eb94c",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:0e4ec557588d5162642ebd87ad669f85c0a08d599b904acc7dc85f74a11764a0",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1220,7 +1221,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:f2f13fb84f134055bad51ffaa4c1bc1eada6eab0c36b5f4dd5c5e8e19b66b419",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:6f322ed689786c5324378c9936fb7df325627955d01569d4660f46fde924b648",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
