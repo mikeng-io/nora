@@ -6,7 +6,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0238_unit_erasure"
-down_revision = "0235_registry_operations"
+down_revision = "0236_unnamed_on_lists"
 branch_labels = None
 depends_on = None
 
@@ -14,7 +14,7 @@ depends_on = None
 # transaction that says so. A row without a unit is known by its room or its computer. The schemas
 # are named because a temporary table of the same name would be read first.
 _ERASING = """
-CREATE FUNCTION nora_erasing(of_unit text, VARIADIC places text[]) RETURNS boolean
+CREATE FUNCTION public.nora_erasing(of_unit text, VARIADIC places text[]) RETURNS boolean
 LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
         SELECT 1 FROM public.unit_erasure e
@@ -55,7 +55,7 @@ def _computer(table: str, erasable: str) -> str:
 
 
 def _may(unit: str, *places: str) -> str:
-    return (f"IF TG_OP = 'DELETE' THEN IF nora_erasing({', '.join((unit, *places))}) THEN "
+    return (f"IF TG_OP = 'DELETE' THEN IF public.nora_erasing({', '.join((unit, *places))}) THEN "
             "RETURN OLD; END IF; END IF;")
 
 
@@ -88,5 +88,5 @@ def downgrade() -> None:
     op.execute(_acts(""))
     op.execute(_computer("computer_events", ""))
     op.execute(_computer("computer_exports", ""))
-    op.execute("DROP FUNCTION nora_erasing(text, text[])")
+    op.execute("DROP FUNCTION public.nora_erasing(text, text[])")
     op.execute("DROP TABLE unit_erasure")

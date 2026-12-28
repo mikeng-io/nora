@@ -263,6 +263,9 @@ class RoomFacts:
     primary_id: str = ""
     #: Who of `persons` is in the room; `None` where the policy's list says both.
     present: frozenset[str] | None = None
+    #: Its member list holds somebody who is nobody Nora knows, or was not counted. `persons` is
+    #: then None, and `present` says who of the list is known.
+    unnamed: bool = False
 
     @property
     def in_room(self) -> frozenset[str]:
@@ -376,8 +379,8 @@ def own_room_lineage(room: str, sections: Iterable[str], *, keyed: bool = True) 
 
 @dataclass(frozen=True)
 class LineageSnapshot:
-    """Per room: everyone allowed to view it (`None` when open or unknown), and who of them is
-    on its member list."""
+    """Per room: everyone allowed to view it (`None` when open, unknown or `unnamed`), and who of
+    them is on its member list."""
 
     members: Mapping[str, frozenset[str] | None]
     present: Mapping[str, frozenset[str]]
@@ -385,3 +388,6 @@ class LineageSnapshot:
     aliases: Mapping[str, str]
     #: An answer was unavailable, so `members` may deny somebody it would allow later.
     unknown: bool = False
+    #: Rooms closed only because their list, or their server's, has somebody who is nobody she
+    #: knows, or has no count.
+    unnamed: frozenset[str] = frozenset()

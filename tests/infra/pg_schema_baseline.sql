@@ -2121,7 +2121,8 @@ CONSTRAINT ck_managed_authority_block_subject_id CHECK (((subject_id IS NULL) OR
 CONSTRAINT ck_managed_link_delivery_side CHECK ((side = ANY (ARRAY['initiating'::text, 'receiving'::text])))
 CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
 CONSTRAINT ck_managed_membership_state CHECK ((state = ANY (ARRAY['member'::text, 'left'::text])))
-CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text])))
+CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
+CONSTRAINT ck_managed_observation_unnamed CHECK ((unnamed >= 0))
 CONSTRAINT ck_managed_operation_state CHECK ((state = ANY (ARRAY['pending'::text, 'incomplete'::text, 'complete'::text, 'blocked'::text])))
 CONSTRAINT ck_managed_person_lifecycle CHECK ((lifecycle = ANY (ARRAY['active'::text, 'suspended'::text])))
 CONSTRAINT ck_managed_scoped_name_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text])))
@@ -3898,9 +3899,9 @@ IF TG_OP <> 'INSERT' THEN
 IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND new_key <> old_key) THEN
 IF TG_OP = 'DELETE' THEN
 IF TG_OP = 'DELETE' THEN
-IF TG_OP = 'DELETE' THEN IF nora_erasing(NULL, OLD.scope, OLD.platform || ':' || OLD.conversation_id) THEN RETURN OLD; END IF; END IF;
-IF TG_OP = 'DELETE' THEN IF nora_erasing(OLD.unit, OLD.scope, OLD.platform || ':' || OLD.conversation_id) THEN RETURN OLD; END IF; END IF;
-IF TG_OP = 'DELETE' THEN IF nora_erasing(OLD.unit, to_jsonb(OLD)->>'origin_room') THEN RETURN OLD; END IF; END IF;
+IF TG_OP = 'DELETE' THEN IF public.nora_erasing(NULL, OLD.scope, OLD.platform || ':' || OLD.conversation_id) THEN RETURN OLD; END IF; END IF;
+IF TG_OP = 'DELETE' THEN IF public.nora_erasing(OLD.unit, OLD.scope, OLD.platform || ':' || OLD.conversation_id) THEN RETURN OLD; END IF; END IF;
+IF TG_OP = 'DELETE' THEN IF public.nora_erasing(OLD.unit, to_jsonb(OLD)->>'origin_room') THEN RETURN OLD; END IF; END IF;
 IF TG_OP = 'INSERT' THEN
 IF TG_OP = 'INSERT' THEN RETURN NULL; END IF;
 IF TG_OP = 'TRUNCATE' AND current_setting('nora.row_history', true) = 'off' THEN
@@ -6972,6 +6973,7 @@ platform text NOT NULL,
 platform text NOT NULL,
 platform text,
 platform text,
+platform text,
 platform_message_id text,
 platform_message_ids_json jsonb,
 platform_ms bigint,
@@ -8274,6 +8276,7 @@ unit_key text,
 units text[] DEFAULT '{}'::text[] NOT NULL,
 units text[] NOT NULL,
 units text[],
+unnamed integer,
 unplayable boolean DEFAULT false NOT NULL,
 unprojected integer DEFAULT 0 NOT NULL,
 unsupported text[] DEFAULT '{}'::text[] NOT NULL,

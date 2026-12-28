@@ -8,8 +8,7 @@ import { listed, t } from "../i18n";
 import { nameOf } from "../manage/Board";
 import { keepName } from "../manage/Opened";
 import { useChange } from "./change";
-import { p, pn, type Word } from "./words";
-import { en } from "./words/en";
+import { en, p, pn, type Word } from "./words";
 
 /** Where one group, server or room is by itself. */
 export const addressOfPlace = (id: string) => `/panel/rooms/${encodeURIComponent(id)}`;
