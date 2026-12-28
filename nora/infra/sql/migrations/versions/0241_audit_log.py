@@ -167,7 +167,7 @@ CREATE FUNCTION audit_log_finds_its_place() """ + _TRIGGER + """BEGIN
 END $$;
 CREATE TRIGGER audit_log_finds_its_place BEFORE INSERT ON audit_log
     FOR EACH ROW EXECUTE FUNCTION audit_log_finds_its_place();
-"""
+"""  # noqa: S608 - no value from outside
 
 #: What may still come is that somebody took it up, and the true end of what was unknown or was
 #: closed by another. A person, a parent and what took it up are emptied when they are deleted,
@@ -232,7 +232,7 @@ CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON audit_log_count
     FOR EACH ROW EXECUTE FUNCTION audit_log_allows_a_part();
 CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON audit_log_usage
     FOR EACH ROW EXECUTE FUNCTION audit_log_allows_a_part();
-"""
+"""  # noqa: S608 - no value from outside
 
 #: Only of a run that ended or gave no sign for so long, and never of the one that asks. The last
 #: sign is the last moment anything is known of. It runs with its owner's right, as a login ends
