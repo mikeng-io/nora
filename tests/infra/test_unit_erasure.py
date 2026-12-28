@@ -230,13 +230,14 @@ async def test_rows_that_point_at_each_other_go_together_however_many(engine, mo
 
 
 async def test_the_erasing_writes_no_version_of_what_it_erases(engine) -> None:
-    last = (await _values(engine, "SELECT max(id) FROM row_history"))[0]
+    # Counted by the numbers given out, for a version that was written and erased again is one too.
+    given = "SELECT last_value FROM pg_sequences WHERE sequencename = 'row_history_id_seq'"
+    before = (await _values(engine, given))[0]
 
     await _erase(engine)
 
-    assert sorted(await _values(
-        engine, f"SELECT table_name FROM row_history WHERE id > {last}",
-    )) == ["managed_operation", "managed_operation"]  # what was loosened, and the record
+    # What was loosened, and the record of the erasing.
+    assert (await _values(engine, given))[0] - before == 2
 
 
 async def test_an_open_stay_goes_on_from_the_copies_of_a_persons_other_units(engine) -> None:

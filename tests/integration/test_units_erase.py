@@ -50,6 +50,11 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
         await conn.execute(sa.text(
             "UPDATE document_revision SET media = media || CAST(:more AS text) "
             "WHERE revision IN (11, 22)"), {"more": sha(PAPER)})
+        await conn.execute(sa.text("DELETE FROM media_objects"))
+        for words in ("picture-going", BOTH):
+            await conn.execute(sa.text(
+                "INSERT INTO media_objects (sha256, media_type, size, source, created_at_ms) "
+                "VALUES (:sha, 'image/png', 1, 'message', 1)"), {"sha": sha(words)})
         # The registry says that somebody took its places away.
         await conn.execute(sa.text("UPDATE resource SET state = 'removed' WHERE key = 'going'"))
         await conn.execute(sa.text(
@@ -98,7 +103,8 @@ async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
     entries = await redis_client.xrange(world.stream)
     left = [json.loads(fields[b"e"]) for _, fields in entries]
     assert {one["conversation_id"] for one in left} == {"chat-next"} and len(left) == 3
-    assert await world.count("media_objects") == 1, "nobody's own"
+    assert await world.count(f"media_objects WHERE sha256 = '{sha(BOTH)}'") == 1
+    assert await world.count("media_objects") == 1
     assert "nothing of the unit is left" in capsys.readouterr().out
     # Once more there is nothing to do, and nothing more is recorded.
     assert await world() == 0

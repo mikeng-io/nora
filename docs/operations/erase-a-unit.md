@@ -73,5 +73,7 @@ such things there are.
 - **Traces and logs** in the telemetry backend, until its own retention ends.
 - **What providers keep** of the calls they answered, by their own terms.
 - **The chat itself.** Its messages are on everybody's phones.
+- **The files of the database and the queue on the disk.** Both write over what was deleted by and by. `VACUUM FULL`
+  does it at once, and stops Nora for as long as it takes.
 - **Backups.** The one from before holds everything. Delete it, and older ones, once nobody will ask for the unit back;
   until then the unit is not gone.
