@@ -514,3 +514,23 @@ async def test_a_name_that_cannot_be_read_once_does_not_end_the_view(camera) -> 
     for _ in range(2):
         await camera.show(ADA, BEN)
     assert camera.told()[-1] == ("ok", ["Ada", "Ben"], 0)
+
+
+async def test_who_lost_their_name_for_a_moment_and_never_left_does_not_come_back(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA, BEN)
+    await camera.show(SIDE, turned=0.5)  # she looks aside while he is missed
+    for _ in range(3):
+        await camera.show(ADA, BEN)
+    assert camera.whole[-1].people[0].name == "Ada"
+    assert not any(one.came_back for who in camera.whole for one in who.people)
+
+
+async def test_who_was_there_before_the_camera_was_off_comes_back(camera) -> None:
+    for _ in range(2):
+        await camera.show(ADA)
+    camera.view.off()
+    await camera.looked()
+    for _ in range(2):
+        await camera.show(ADA)
+    assert camera.whole[-1].people[0].came_back

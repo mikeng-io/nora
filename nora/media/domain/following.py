@@ -141,7 +141,8 @@ class Following:
             done.add(way.old)
             given[way.new] = way.old
             way.old.saw(looks[way.new], "likeness" if way.kind else "place", way.like)
-        if any(old not in done and not old.missed for old in self.faces):
+        if any(old not in done and not old.missed and old.pictures >= HOLDS
+               for old in self.faces):
             # Somebody is not where they were: the camera may have moved, and with it every place.
             for old in given.values():
                 if old.joined == "place":

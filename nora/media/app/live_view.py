@@ -76,10 +76,10 @@ class LiveView:
         self._looked = self._missed = 0
         self._looked_at = clock()
         #: What was told last, who was there by name when that was known last, by what they are
-        #: called, and everybody named in this call.
+        #: called, and who was named in this call and has left since.
         self._told: object = None
         self._present: dict[str, str] = {}
-        self._met: set[str] = set()
+        self._went: set[str] = set()
         self._waited = False
         self._times_off = 0
         self._own: list[Face] = []
@@ -125,6 +125,7 @@ class LiveView:
     def _forget(self) -> None:
         self._following.end()
         self._looked = self._missed = 0
+        self._went |= self._present.keys()
         self._told, self._present, self._waited = None, {}, False
 
     async def _names(self) -> dict[str, str]:
@@ -158,13 +159,15 @@ class LiveView:
         if now == self._told:
             return
         before = self._present
-        left = tuple(before[person] for person in self._following.left() if person in before)
+        gone = [person for person in self._following.left() if person in before]
+        self._went.update(gone)
+        left = tuple(before[person] for person in gone)
         people = tuple(PersonInView(
             face.number, names.get(face.person or ""),
-            came_back=face.person in self._met and face.person not in before) for face in here)
+            came_back=face.person in self._went) for face in here)
         self._told = now
         self._present = {person: names[person] for person in known if person is not None}
-        self._met.update(self._present)
+        self._went -= self._present.keys()
         await told(WhoIsInView(True, people, left, may_be_caller))
 
     async def _look(self, picture: bytes) -> _Seen | None:

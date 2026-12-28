@@ -171,3 +171,10 @@ def test_where_one_of_two_cannot_be_told_neither_takes_a_doubtful_face() -> None
     after = following.follow([
         _look(NOBODY, 0.445, clear=False), _look(CLEO, 0.47, clear=False)])
     assert [face.person for face in after] == [None, None]
+
+
+def test_a_face_of_one_picture_that_was_none_costs_nobody_their_name() -> None:
+    following, [ada] = _named(("ada", _look(ADA)))
+    following.follow([_look(ADA), _look(CLEO, 0.8)])
+    assert following.follow([_look(NOBODY, clear=False)]) == [ada]
+    assert ada.person == "ada"
