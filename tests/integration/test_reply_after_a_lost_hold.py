@@ -14,8 +14,8 @@ from nora.app import turn_access
 from nora.domain.room_hold import CURRENT_HOLD
 from nora.engagement.slots import RoomHold
 from nora.engagement.stages import indicate
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.platform.bridge.client import BridgeAdapter
