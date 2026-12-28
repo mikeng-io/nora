@@ -113,7 +113,8 @@ def pytest_runtest_makereport(item, call):
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_testnodedown(node, error) -> None:
-    remote = node.workeroutput.get("nora_cost")
+    # A worker that crashed never handed its output over.
+    remote = getattr(node, "workeroutput", {}).get("nora_cost")
     if remote is None:
         cost(node.config)["servers"].append({"status": "unavailable", "error": "worker_lost"})
         return

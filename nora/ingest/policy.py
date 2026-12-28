@@ -81,6 +81,8 @@ class CompositePolicy:
         self._policies = policies
 
     async def should_engage(self, *, message: NormalizedMessage) -> EngageDecision:
+        if message.by_bot:  # two agents in one room would answer each other without end
+            return EngageDecision(engage=False, reason="from_bot")
         for policy in self._policies:
             decision = await policy.should_engage(message=message)
             if decision.engage:

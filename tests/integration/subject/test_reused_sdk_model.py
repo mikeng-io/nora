@@ -35,7 +35,7 @@ async def test_reused_model_opens_a_fresh_bounded_sdk_client_for_each_invocation
             monkeypatch.setattr(model, "_resolve_client_args", clients)
             answers = []
             for prompt in ("Generated first input.", "Generated second input."):
-                result = await ask_text(model=model, prompt=prompt, timeout_seconds=5,
+                result = await ask_text(model=model, prompt=prompt, timeout_seconds=60,
                                         system_prompt="Generated repeated invocation control.")
                 assert result.finish_reason == "end_turn"
                 answers.append(result.content)

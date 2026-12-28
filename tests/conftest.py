@@ -27,6 +27,7 @@ from testcontainers.redis import RedisContainer
 
 from scripts.ci_images import image_for_ci
 from scripts.ci_shards import NAMED_TEST_FILES
+from tests import hang_guard
 from tests.infra import postgres_servers
 from tests.infra.postgres_servers import PgAdmin, PgServers, copy_database
 from tests.isolation_hooks import (
@@ -52,6 +53,7 @@ def _span_export_threads() -> set[threading.Thread]:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Name the run's PostgreSQL servers; each starts when a test first needs it."""
+    config.pluginmanager.register(hang_guard)
     config.stash[_PG_SERVERS] = postgres_servers.this_run = PgServers(image_for_ci(PG_IMAGE))
 
 
@@ -566,6 +568,15 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
     left = getattr(socket.socket.connect, "_nora_eval_environment", None)
     if left is not None and left._released():
         left._unwind_guard()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def no_forgotten_client_is_closed_in_another_test() -> Iterator[None]:
+    """OpenAI's library closes a client nobody closed as soon as Python collects it, in whatever
+    loop runs then: that of another test, whose log gets the error."""
+    with after_import(
+            ("openai._base_client",), lambda m: delattr(m.AsyncHttpxClientWrapper, "__del__")):
+        yield
 
 
 @pytest.fixture(scope="session", autouse=True)

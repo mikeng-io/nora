@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowLeft, Check, Plus, UsersRound } from "lucide-react";
+import { Check, Plus, UsersRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { Checkbox } from "@portal/ui/checkbox";
@@ -32,11 +32,12 @@ import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registr
 import { hears, StandsThere, tellsWhere, toolNames } from "./Rooms";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
+import { WayBack } from "./WayBack";
 import { p, type Word } from "./words";
 
 /** How often it is looked whether somebody gave the sign that one waits for, in ms. */
 const LOOKS_MS = 10_000;
-export const BackToRooms = () => <Link to={"/panel/rooms" as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.rooms")}</Link>;
+export const BackToRooms = () => <WayBack to="rooms" />;
 
 /** One group, server or room at its own address: how it is set, who is there, and whatever can be done with it. */
 export function RoomPage({ id }: { id: string }) {
@@ -57,12 +58,14 @@ function One({ place, places }: { place: Place; places: Place[] }) {
   useEffect(() => { if (did.current) settle(main.current); did.current = false; }, [stands]);
   const facts: [string, ReactNode][] = [
     [p("rooms.in"), kind !== "unit" && <Link to={addressOfPlace(unit.id) as never}>{nameOf(unit)}</Link>], [p("rooms.server"), server && <Link to={addressOfPlace(server.id) as never}>{nameOf(server)}</Link>],
-    [p("rooms.came"), kind !== "unit" && p(origin === "discovered" ? "rooms.came.discovered" : can ? "rooms.came.declared" : "rooms.came.file")],
+    // Who added one and on which day is not told of one that she already takes part in, so of that nothing is said.
+    [p("rooms.came"), kind !== "unit" && (origin === "discovered" ? p("rooms.came.discovered") : !can && p("rooms.came.file"))],
   ];
   return (
     <>
       <BackToRooms />
       <div className="cp-top"><span className="tile">{kind === "unit" ? <UsersRound className="i" aria-hidden="true" /> : <Brand of={place.platform ?? ""} />}</span><div><Title>{name}</Title><p className="soft">{kindOf(place)}</p></div>{(kind !== "unit" || removed) && <StandsThere place={place} />}</div>
+      {kind === "room" && settings && !waiting && !removed && !retired && <p className="cp-room-is">{p(settings.home_room && settings.proactive ? (settings.ambient ? "rooms.she.allUnasked" : "rooms.she.addressedUnasked") : settings.ambient ? "rooms.she.all" : "rooms.she.addressed")}</p>}
       <div className="cp-one-way">
         <div ref={main} tabIndex={-1}>
           {waiting && <Waits place={place} waiting={waiting} unit={unit} />}
@@ -97,7 +100,7 @@ function Waits({ place: { kind, platform }, waiting: { since, by, member_list: l
   );
 }
 /** What is said in a room so that she takes part there. */
-export const InRoom = ({ unit }: { unit: Place }) => <div className="cp-say"><Words>{`@nora !!! register this room to the ${nameOf(unit)} unit`}</Words></div>;
+export const InRoom = ({ unit }: { unit: Place }) => <div className="cp-say"><Words>{`@nora !!! register this room to the ${nameOf(unit)} group`}</Words></div>;
 
 /** How a room is set, where nothing of it can be changed here. */
 const Told = ({ place, places }: { place: Place; places: Place[] }) => {

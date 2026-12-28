@@ -8,11 +8,11 @@ export function Approve() {
   const [answer, setAnswer] = useState<"approved" | "denied" | null>(null);
   const [proving, setProving] = useState(false);
   return (
-    <div className="gate">
+    <main className="gate">
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
         {answer ? (
-          <p className="swap">{t(answer === "approved" ? "approve.done" : "approve.denied")}</p>
+          <h1 className="swap" style={{ fontSize: 22 }}>{t(answer === "approved" ? "approve.done" : "approve.denied")}</h1>
         ) : (
           <>
             <h1 style={{ fontSize: 22 }}>{t("approve.title", { client: t("sample.client") })}</h1>
@@ -33,6 +33,6 @@ export function Approve() {
         )}
         <p className="small soft" style={{ textAlign: "center" }}><Link to="/">{t("approve.back")}</Link></p>
       </div>
-    </div>
+    </main>
   );
 }

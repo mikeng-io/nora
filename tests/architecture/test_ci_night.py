@@ -86,6 +86,37 @@ def test_the_load_ends_with_the_command_and_its_result_is_kept(monkeypatch):
     assert len(loads) == 2 and all(load.returncode is not None for load in loads)
 
 
+@pytest.mark.parametrize(("stands", "result", "told"), [
+    ("78", 5, 5), ("78", 0, 0), ("", 5, 5), ("", 0, 1), ("7", 0, 1), ("8", 0, 1)])
+def test_whatever_was_stopped_goes_on_and_a_run_that_spared_a_part_is_not_green(
+    tmp_path, monkeypatch, stands, result, told,
+):
+    enough, sent = tmp_path / "enough", []
+
+    def signal(name, pids):
+        sent.append((name, pids))
+        if {one for _, [one] in sent} == {"7", "8"} and name == "CONT":
+            enough.touch()
+
+    parts = {"the tests": ["7"], "pgvector a": ["8"]}
+    monkeypatch.setattr(ci_night, "_parts", lambda _tests: parts)
+    monkeypatch.setattr(ci_night, "_signal", signal)
+    monkeypatch.setattr(ci_night, "_stopped", lambda pids: pids[0] in stands)
+    monkeypatch.setattr(ci_night, "_BETWEEN_SECONDS", (0.0, 0.01))
+    monkeypatch.setattr(ci_night, "_STILL_SECONDS", 0.01)
+    waits = ("import pathlib, sys, time\n"
+             "while not pathlib.Path(sys.argv[1]).exists(): time.sleep(0.01)\nsys.exit(5)")
+    waits = waits.replace("exit(5)", f"exit({result})")
+    assert ci_night.with_stops([sys.executable, "-c", waits, str(enough)]) == told
+    assert len(sent) >= 4 and [name for name, _ in sent] == ["STOP", "CONT"] * (len(sent) // 2)
+    assert all(stop[1] == go[1] for stop, go in zip(sent[::2], sent[1::2], strict=True))
+
+
+def test_the_processes_below_one_are_found_at_any_depth(monkeypatch):
+    monkeypatch.setattr(ci_night, "_lines", lambda *_: ["2 1", "3 2", "4 3", "9 8", "1 0"])
+    assert sorted(ci_night._below(2)) == ["3", "4"]
+
+
 class _Ended:
     def __init__(self, returncode: int) -> None:
         self.returncode = returncode

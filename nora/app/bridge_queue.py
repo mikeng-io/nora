@@ -32,7 +32,6 @@ from nora.app.bridge_payloads import (
 from nora.app.bridge_reader import READER_NS as READER_NS
 from nora.app.bridge_reader import StreamReader as StreamReader
 from nora.app.bridge_reader import set_aside_counts
-from nora.app.bridge_reader import stream_name as stream_name
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
@@ -45,6 +44,7 @@ from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import V1_KINDS, Envelope, canonical_digest
 from nora.platform.bridge.inspection import QueueInspection, QueueInspector
 from nora.platform.bridge.queue import CONSUMER_GROUP
+from nora.platform.bridge.queue import stream_name as stream_name
 from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict, observation_from_dict
 
 log = logging.getLogger("nora.app.bridge_queue")

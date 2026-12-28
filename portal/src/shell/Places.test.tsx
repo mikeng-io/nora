@@ -40,7 +40,7 @@ afterEach(async () => { await act(async () => root.unmount()); at.remove(); vi.u
 test("the button lists every place the person may go to, says which one is open, and Nora comes last", async () => {
   await show("/people/mei");
   await act(async () => button().click());
-  expect(rows().map((r) => r.textContent)).toEqual(["Threads", "Circle (open now)", "Graph", "Music", "Documents", "You", "Status", "Settings", "Nora"]);
+  expect(rows().map((r) => r.textContent)).toEqual(["Threads", "Circle (open now)", "Graph", "Music", "Documents", "You", "Health", "Settings", "Nora"]);
   expect(rows().filter((r) => r.textContent!.includes("open now")).map((r) => r.textContent)).toEqual(["Circle (open now)"]);
   await show("/pictures");
   expect(rows().filter((r) => r.textContent!.includes("open now")).map((r) => r.textContent)).toEqual(["Circle (open now)"]);
@@ -99,7 +99,7 @@ test("a place that was chosen is gone to although the menu is opened anew, or go
 });
 
 test("whoever goes back before the menu has closed is not sent on", async () => {
-  await show("/status");
+  await show("/health");
   await act(async () => button().click());
   choose("Circle");
   history.location = { href: "/before", state: { __TSR_index: 0 } };
@@ -111,7 +111,7 @@ test("whoever goes back before the menu has closed is not sent on", async () => 
 test("a page that puts its own address right meanwhile does not undo the choice", async () => {
   await show("/circle");
   await act(async () => button().click());
-  choose("Status");
+  choose("Health");
   history.location = { href: "/circle?who=mei", state: { __TSR_index: 1 } };
   await arrived(1);
 });
@@ -122,12 +122,12 @@ test("a finger lifted from a row presses nothing that lay under it, and the butt
   expect([lift(row("You")), lift(button())]).toEqual([true, false]);
 });
 
-test("the row of the status page has the mark of what is wrong", async () => {
+test("the row of Health has the mark of what is wrong", async () => {
   client.setQueryDefaults(q.health.queryKey, { enabled: false });
   client.setQueryData(q.health.queryKey, ok(page([{ id: "files", state: "degraded", reason: null, since: null, last_event_at: null, first_recorded_at: null }, { id: "model", state: "ok", reason: null, since: null, last_event_at: null, first_recorded_at: null }], "id")) as never);
   await show("/");
   await act(async () => button().click());
-  expect(rows().flatMap((r) => [...r.querySelectorAll(".lamp")].map((m) => [r.textContent, m.getAttribute("aria-label")]))).toEqual([["Status", "File storage is slow."]]);
+  expect(rows().flatMap((r) => [...r.querySelectorAll(".lamp")].map((m) => [r.textContent, m.getAttribute("aria-label")]))).toEqual([["Health", "File storage is slow."]]);
   client.clear();
 });
 
@@ -143,7 +143,7 @@ test("the other agents that run here stand last among the rows, each in a tab of
   // What is kept of them is shown to nobody else.
   await act(async () => { client.setQueryData(q.places.queryKey, { ...all, payload: { ...all.payload!, items: all.payload!.items.filter((x) => x.kind !== "instance") } } as never); await new Promise((r) => setTimeout(r)); });  // Drawn anew a moment later.
   await act(async () => button().click());
-  expect(named()).toEqual(["Status", "Settings", "Nora"]);
+  expect(named()).toEqual(["Health", "Settings", "Nora"]);
   client.clear();
   opens.mockRestore();
 });

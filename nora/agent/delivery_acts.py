@@ -72,7 +72,9 @@ class DeliveryActs:
                 unit, ctx.tagger.person_id if ctx.tagger else None, intention, room, context,
             ),
             self._envelope,
-        ):
+        ) as active:
+            if occasion == "called":
+                active.woken_by = {"message": 1}
             yield
 
     async def run(

@@ -507,7 +507,8 @@ def test_privileged_metadata_jobs_use_only_default_branch_code():
         "pull-requests": "write",
         "issues": "write",
     }
-    metadata = workflow["jobs"]["pr-metadata"]["steps"][2]
+    metadata = next(step for step in workflow["jobs"]["pr-metadata"]["steps"]
+                    if step.get("run") == "python3 -m scripts.check_contribution_content")
     assert metadata["env"]["RELEASE_APP_BOT_USER_ID"] == "${{ vars.RELEASE_APP_BOT_USER_ID }}"
     assert "RELEASE_APP_ID" not in metadata["env"]
     assert workflow["jobs"]["issue-feedback"]["permissions"] == {

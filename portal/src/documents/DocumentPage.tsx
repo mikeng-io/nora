@@ -84,8 +84,9 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
         <ChevronLeft className="i" aria-hidden="true" />
         {t("documents.title")}
       </Link>
+      {!shown && read.error && <h1>{t("read.document")}</h1>}
       <ReadNotice error={read.error} what={t("read.document")} shownAt={read.data ? read.dataUpdatedAt : undefined} />
-      {read.data?.outcome === "nothing_found" && <NotThere>{t(old ? "document.versionNotThere" : "document.notThere")}{old && <> <Link data-slot="button" className={LINK} to="/documents/$id" params={{ id }}>{t("document.today")}</Link></>}</NotThere>}
+      {read.data?.outcome === "nothing_found" && <NotThere title={t(old ? "document.versionNotThere" : "document.notThere")}>{old && <Link data-slot="button" className={LINK} to="/documents/$id" params={{ id }}>{t("document.today")}</Link>}</NotThere>}
       {(read.isPending || (short && latest)) && <div className="docsheet waiting" role="status"><Waiting what={t("read.document")} like="words" many={9} /></div>}
       {shown && (
         <>

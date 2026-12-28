@@ -31,6 +31,10 @@ const back = () => act(async () => { const came = new Promise((go) => addEventLi
 const main = () => box.querySelector("main")!, below = () => document.querySelector<HTMLElement>(".cp-below");
 const button = (name: string) => [...below()!.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 const line = (name: string) => [...main().querySelectorAll(".cp-entry")].find((e) => e.querySelector("[data-slot=item-title]")!.textContent === name)!;
+/** The button that shows the places of one person that say nothing of their own. */
+const others = () => main().querySelector<HTMLElement>(".cp-alike button");
+/** Waits for a row, which may be one of those. */
+const there = async (name: string) => { await sees(() => expect(line(name) ?? others()).toBeTruthy()); if (!line(name)) await press(others()); };
 const pick = (name: string) => press([...below()!.querySelectorAll("label")].find((l) => l.textContent!.startsWith(name))!.querySelector("[role=radio]"));
 const over = () => new URLSearchParams(location.search).get("over");
 
@@ -67,7 +71,7 @@ const KINDS = [
 ];
 const to = async ({ at, row, begin, save }: (typeof KINDS)[number]) => {
   await go(at);
-  await sees(() => expect(line(row)).toBeDefined());
+  await there(row);
   const held = KINDS.find((k) => k.at === at && k.row === row)!.holds();
   await begin();
   await sees(() => expect(button(save)).toBeDefined());
@@ -123,7 +127,7 @@ test("saved it closes by itself, its row says so, and one step back leaves the p
 }, 30_000);
 
 test.each([["the way back", back], ["the cross", () => press(button("Close"))]])("what a list is narrowed by from below stays when it is closed by %s, and one step back then leaves the page", async (_, close) => {
-  await go("/panel/activity");
+  await go("/panel/audit-log");
   await sees(() => expect(main().querySelector(".cp-lines")).not.toBeNull());
   await press([...main().querySelectorAll("button")].find((b) => b.textContent === "Filters"));
   await sees(() => expect(below()).not.toBeNull());
@@ -165,7 +169,7 @@ test("with a room chosen among people, one of them opens with nothing over their
   await go("/panel/people?show=room-crag-topos");
   await sees(() => expect(line("Ada")?.querySelector("a")).toBeTruthy());
   await press(line("Ada").querySelector("a"));
-  await sees(() => expect(line("Flat 12")).toBeDefined());
+  await there("Flat 12");
   expect([below(), over()]).toEqual([null, null]);
   await press(line("Flat 12").querySelector(".cp-over"));
   await sees(() => expect(below()).not.toBeNull());

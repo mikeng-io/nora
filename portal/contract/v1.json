@@ -3702,6 +3702,33 @@
     "title": "InstallationItem",
     "type": "object"
    },
+   "InstanceItem": {
+    "description": "Another agent of this installation. Each has a sign-in of its own.",
+    "properties": {
+     "id": {
+      "description": "What it is called at the host.",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "description": "What people call it.",
+      "title": "Name",
+      "type": "string"
+     },
+     "url": {
+      "description": "Where its own web app is.",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "url"
+    ],
+    "title": "InstanceItem",
+    "type": "object"
+   },
    "IntakeOperationItem": {
     "description": "One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing.",
     "properties": {
@@ -3837,6 +3864,25 @@
      "until"
     ],
     "title": "InterruptionItem",
+    "type": "object"
+   },
+   "LaterPass": {
+    "properties": {
+     "began_at": {
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "began_at"
+    ],
+    "title": "LaterPass",
     "type": "object"
    },
    "LinkEffectItem": {
@@ -3998,6 +4044,39 @@
      "until"
     ],
     "title": "LongestStay",
+    "type": "object"
+   },
+   "LookCount": {
+    "properties": {
+     "count": {
+      "description": "How many times she looked, not how much she found.",
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "chat",
+       "memory",
+       "people",
+       "places",
+       "web",
+       "social",
+       "media",
+       "music",
+       "documents",
+       "computer",
+       "jobs",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "LookCount",
     "type": "object"
    },
    "LookItem": {
@@ -6925,6 +7004,45 @@
     "title": "PagePayload[InstallationItem]",
     "type": "object"
    },
+   "PagePayload_InstanceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/InstanceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[InstanceItem]",
+    "type": "object"
+   },
    "PagePayload_LinkItem_": {
     "properties": {
      "complete": {
@@ -8664,6 +8782,14 @@
       "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
       "title": "Kind"
      },
+     "looks": {
+      "description": "What she looked things up in, the most first.",
+      "items": {
+       "$ref": "#/components/schemas/LookCount"
+      },
+      "title": "Looks",
+      "type": "array"
+     },
      "models": {
       "items": {
        "$ref": "#/components/schemas/PassModelItem"
@@ -8700,6 +8826,27 @@
       ],
       "title": "Outcome",
       "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "restarted",
+         "provider_error",
+         "provider_timeout",
+         "rate_limited",
+         "error",
+         "not_delivered",
+         "refused"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, and null where it did not. `restarted`: the process it ran in ended. `provider_error`, `provider_timeout`, `rate_limited`: its last call of a model failed so. `refused`: she was not let do what it was for. `not_delivered`: nothing it sent arrived. `error`: that it failed is known and nothing more.",
+      "title": "Reason"
      },
      "rule": {
       "anyOf": [
@@ -8742,6 +8889,32 @@
       ],
       "description": "Whether what it sent arrived. Null: it sent nothing.",
       "title": "Sent"
+     },
+     "taken_up_again": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LaterPass"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The next pass that took up what this one left undone, where it failed and one is known."
+     },
+     "took_up": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What new things it took up, the most first. Null where that is not known.",
+      "title": "Took Up"
      },
      "tools": {
       "description": "The names of the tools it used, each once.",
@@ -8789,6 +8962,11 @@
      "kind",
      "rule",
      "outcome",
+     "reason",
+     "took_up",
+     "looks",
+     "kept",
+     "taken_up_again",
      "models",
      "tools",
      "sent",
@@ -8797,7 +8975,6 @@
      "uses",
      "sendings",
      "acts",
-     "kept",
      "costs",
      "calls_without_tokens",
      "calls_without_price"
@@ -8818,6 +8995,9 @@
       "title": "Id",
       "type": "string"
      },
+     "kept": {
+      "$ref": "#/components/schemas/PassKept"
+     },
      "kind": {
       "anyOf": [
        {
@@ -8834,6 +9014,14 @@
       ],
       "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
       "title": "Kind"
+     },
+     "looks": {
+      "description": "What she looked things up in, the most first.",
+      "items": {
+       "$ref": "#/components/schemas/LookCount"
+      },
+      "title": "Looks",
+      "type": "array"
      },
      "models": {
       "items": {
@@ -8872,6 +9060,27 @@
       "title": "Outcome",
       "type": "string"
      },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "restarted",
+         "provider_error",
+         "provider_timeout",
+         "rate_limited",
+         "error",
+         "not_delivered",
+         "refused"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, and null where it did not. `restarted`: the process it ran in ended. `provider_error`, `provider_timeout`, `rate_limited`: its last call of a model failed so. `refused`: she was not let do what it was for. `not_delivered`: nothing it sent arrived. `error`: that it failed is known and nothing more.",
+      "title": "Reason"
+     },
      "rule": {
       "anyOf": [
        {
@@ -8906,6 +9115,32 @@
       ],
       "description": "Whether what it sent arrived. Null: it sent nothing.",
       "title": "Sent"
+     },
+     "taken_up_again": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LaterPass"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The next pass that took up what this one left undone, where it failed and one is known."
+     },
+     "took_up": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What new things it took up, the most first. Null where that is not known.",
+      "title": "Took Up"
      },
      "tools": {
       "description": "The names of the tools it used, each once.",
@@ -8946,6 +9181,11 @@
      "kind",
      "rule",
      "outcome",
+     "reason",
+     "took_up",
+     "looks",
+     "kept",
+     "taken_up_again",
      "models",
      "tools",
      "sent",
@@ -9080,6 +9320,97 @@
       "title": "At",
       "type": "string"
      },
+     "does": {
+      "anyOf": [
+       {
+        "enum": [
+         "looks",
+         "changes"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Does"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "enum": [
+         "timeout",
+         "refused",
+         "not_found",
+         "error"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it did not fail.",
+      "title": "Error"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "chat",
+         "memory",
+         "people",
+         "places",
+         "web",
+         "social",
+         "media",
+         "music",
+         "documents",
+         "computer",
+         "jobs",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null for a tool that is not hers, or no longer, as is what it does.",
+      "title": "Kind"
+     },
+     "result_size": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ResultSize"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How much it gave. Null where it was not measured."
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was not measured.",
+      "title": "Seconds"
+     },
+     "state": {
+      "enum": [
+       "done",
+       "failed",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     },
      "tool": {
       "description": "Its name.",
       "title": "Tool",
@@ -9088,7 +9419,13 @@
     },
     "required": [
      "at",
-     "tool"
+     "tool",
+     "kind",
+     "does",
+     "state",
+     "seconds",
+     "result_size",
+     "error"
     ],
     "title": "PassToolItem",
     "type": "object"
@@ -10907,6 +11244,28 @@
     "title": "ResourceSettings",
     "type": "object"
    },
+   "ResultSize": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "unit": {
+      "enum": [
+       "things",
+       "bytes"
+      ],
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "unit",
+     "amount"
+    ],
+    "title": "ResultSize",
+    "type": "object"
+   },
    "RideGuessed": {
     "additionalProperties": false,
     "description": "The part of a guess on one railway line.",
@@ -11313,6 +11672,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -11333,7 +11693,8 @@
         "private_chats",
         "claiming_an_account",
         "being_known_in_chats",
-        "group_chats"
+        "group_chats",
+        "keeping_what_has_to_be_checked"
        ],
        "type": "string"
       },
@@ -11562,6 +11923,11 @@
       "title": "Runs Known",
       "type": "boolean"
      },
+     "slug": {
+      "description": "Its short name, as an address holds it: `reasoning-effort`.",
+      "title": "Slug",
+      "type": "string"
+     },
      "standard": {
       "description": "Whether nothing is set, so that the default holds.",
       "title": "Standard",
@@ -11604,6 +11970,7 @@
     },
     "required": [
      "id",
+     "slug",
      "area",
      "words",
      "kind",
@@ -12247,6 +12614,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -14338,6 +14706,39 @@
      "member_list"
     ],
     "title": "WaitingItem",
+    "type": "object"
+   },
+   "WakeCount": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "message",
+       "message_changed",
+       "file",
+       "post",
+       "whereabouts",
+       "activity",
+       "room_changed",
+       "own_act",
+       "due",
+       "job",
+       "watched",
+       "memory",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "WakeCount",
     "type": "object"
    },
    "access_changes.list": {
@@ -17569,6 +17970,62 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[InstallationItem]]",
+    "type": "object"
+   },
+   "instances.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_InstanceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[InstanceItem]]",
     "type": "object"
    },
    "intake_operations.dispute": {
@@ -22280,6 +22737,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -22316,6 +22774,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -29760,6 +30219,101 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "identities",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/instances": {
+   "get": {
+    "description": "The other agents that run where this one does, with their addresses, for whoever holds a management action on this instance; nothing found where there is none, and for anybody else.",
+    "operationId": "list_instances",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/instances.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/instances.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List the other agents of this installation.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "instances",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "instances",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

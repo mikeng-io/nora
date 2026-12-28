@@ -141,7 +141,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
   },
   {
     page: "music", draw: () => <MusicPage />, main: /^(rooms|music,)/,
-    whole: { late: [["The music"], ["Played"]], nothing: ["Nothing is playing"], unread: ["The music"] },
+    whole: { late: [["The music"], ["Played"]], nothing: [], unread: ["The music"] },
     parts: { late: [["Played"]], nothing: [], unread: ["Played"] },
   },
   {
@@ -180,7 +180,7 @@ const PAGES: { page: string; draw: () => ReactNode; whole: Say; main?: RegExp; p
     whole: { late: [["Nora's health"], PAST], nothing: ["Nora has recorded nothing about her parts yet."], unread: ["Nora's health"] },
     parts: { late: [PAST], nothing: [], unread: PAST },
   },
-  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: ["There is nothing here yet.", "There is no skill of her own to show you here yet. She learns one by doing the same thing more than once."], unread: HERS } },
+  { page: "nora", draw: () => <NoraPage />, whole: { late: [["Nora's state", ...HERS]], nothing: ["What she can do can't be read here.", "There is no skill of her own to show you here yet. She learns one by doing the same thing more than once."], unread: HERS } },
   // The frame says only what helps on every page.
   { page: "who is where, beside a page", draw: () => <NowMap />, whole: { late: [["Where people are"]], nothing: [], unread: ["Where people are"] } },
   { page: "Nora beside a page", draw: () => <NoraStatus />, whole: { late: [["Nora's state"]], nothing: [], unread: [] } },
@@ -540,8 +540,8 @@ test("the jump box says that a name may still come or cannot be read, and that t
   const field = box.querySelector<HTMLInputElement>(".jump input")!, found = () => said(".jump li .jn");
   await type(field, "pictures");
   expect(found()).toContain("Pictures");
-  await type(field, "status");
-  expect(found()).toContain("Status");
+  await type(field, "health");
+  expect(found()).toContain("Health");
   await type(field, "ravi person");
   expect([found(), seen()]).toEqual([["Ask Nora: ravi person"], { late: ["Some of the names"], nothing: [], unread: [] }]);
   await pass(4_100);
