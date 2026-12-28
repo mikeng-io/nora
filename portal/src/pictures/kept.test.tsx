@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { onceDone } from "../testWait";
 
 let box: HTMLElement, root: Root;
-const SLOW = { timeout: 10_000 };
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("scrollTo", () => {});
@@ -55,15 +54,15 @@ async function look(words: string) {
 /** What comes upon the gallery on the map's page, on somebody's, in «Go to» and at its own address. */
 async function comesUpon({ jump, client, go }: Awaited<ReturnType<typeof open>>, there: boolean) {
   await go("/circle");
-  await vi.waitFor(() => onceDone(() => expect([client.isFetching(), heads(".panel").length > 1, heads(".panel").includes("Pictures")]).toEqual([0, true, there])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([client.isFetching(), heads(".panel").length > 1, heads(".panel").includes("Pictures")]).toEqual([0, true, there])));
   await go("/people/person-theo");
-  await vi.waitFor(() => onceDone(() => expect([heads("main").includes("Rooms you share"), heads("main").includes("Pictures")]).toEqual([true, there])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([heads("main").includes("Rooms you share"), heads("main").includes("Pictures")]).toEqual([true, there])));
   await act(async () => jump.set(true));
   await look("pictures");
-  await vi.waitFor(() => onceDone(() => expect([found().length > 0, found().includes("Pictures")]).toEqual([true, there])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([found().length > 0, found().includes("Pictures")]).toEqual([true, there])));
   await act(async () => jump.set(false));
   await go("/pictures");
-  await vi.waitFor(() => onceDone(() => expect([box.querySelector("main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([there ? "Pictures" : "There is no page here", 1])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([box.querySelector("main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([there ? "Pictures" : "There is no page here", 1])));
 }
 
 test("over the sample the gallery can be come upon", async () => comesUpon(await open("sample"), true), 60_000);
@@ -77,20 +76,20 @@ test("where nothing can be told of the installation there is no gallery, nor whi
   await comesUpon(over, false);
   over.tells("late");
   await act(async () => { vi.advanceTimersByTime(60_000); });
-  await vi.waitFor(() => onceDone(() => expect(over.held()).toBe(1)), SLOW);
+  await vi.waitFor(() => onceDone(() => expect(over.held()).toBe(1)));
   expect(box.querySelector("main h1")?.textContent).toBe("There is no page here");
-}, 60_000);
+});
 
 test("an app that is open already follows the switch within a minute, on the very page and with nobody loading it anew", async () => {
   // Only what is done again and again goes by this clock.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const { go, tells } = await open("api", []);
   await go("/pictures");
-  const says = (title: string) => vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe(title)), SLOW);
+  const says = (title: string) => vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe(title)));
   await says("There is no page here");
   for (const [features, title] of [[["gallery"], "Pictures"], [[], "There is no page here"]] as const) {
     tells(features);
     await act(async () => { vi.advanceTimersByTime(60_000); });
     await says(title);
   }
-}, 60_000);
+});

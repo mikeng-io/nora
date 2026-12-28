@@ -36,7 +36,7 @@ async function open(to: string, real: boolean, search = {}, ways: object | null 
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={(cache = newCache())}><RouterProvider router={router} /></QueryClientProvider>));
   await act(async () => void (await router.navigate({ to: to as never, search: search as never })));
 }
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 /** Until the sign-in page has read which ways there are. On a slow machine that is long after it opened. */
 async function waysRead() {
   const { q } = await import("../api/queries");
@@ -58,7 +58,7 @@ test("whoever waits for the ways in is told so and about how long, and no longer
   const waking = "she may need a few seconds to wake up, seldom more than ten";
   await open("/sign-in", true);
   await sees(() => expect(box.querySelector(".box .tacked")).not.toBeNull());
-  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector('.box [role="status"]')?.textContent).toContain(waking); }, { timeout: 2_000 });
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector('.box [role="status"]')?.textContent).toContain(waking); });
   await act(async () => answer(new Response(JSON.stringify({ ...BY_CODE, code_platforms: [], providers: ["discord"] }), { headers: { "Content-Type": "application/json" } })));
   await sees(() => expect(buttons()).toEqual(["Continue with Discord"]));
   expect(box.textContent).not.toContain(waking);
@@ -131,7 +131,7 @@ test("where the ways cannot be read, or there is none, it says so and offers no 
   await act(async () => root?.unmount());
   vi.resetModules();
   await open("/sign-in", true, {}, null);
-  await vi.waitFor(() => onceDone(() => expect(box.textContent).toContain("The ways to sign in can't be read right now.")), { timeout: 8_000 });
+  await vi.waitFor(() => onceDone(() => expect(box.textContent).toContain("The ways to sign in can't be read right now.")));
   expect([box.querySelector("form"), buttons()]).toEqual([null, ["Try again"]]);
 });
 

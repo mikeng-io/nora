@@ -85,7 +85,7 @@ test("who did something is chosen among her and everybody who changed something"
   await sees(() => expect([new Set(rows().map((r) => cell(r, "Who"))), rows().length]).toEqual([new Set(["Nora"]), 25]));
   await choose("Kind", "Changes");
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));
-}, 15_000);
+});
 
 test("a Nora without a route for her acts says of an empty list that nothing matches, and offers no such kind", async () => {
   await open("audit-log", { real: () => null, search: { kind: "act" } });

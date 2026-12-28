@@ -63,7 +63,7 @@ async function modules() {
 const answers = (path: RegExp, outcome: "ok" | "nothing_found" | "unavailable", items: object[] = [], complete = true) => ({ routes }: Awaited<ReturnType<typeof modules>>) =>
   void routes.unshift(["GET", path, () => new Response(JSON.stringify({ outcome, when: new Date().toISOString(), payload: outcome === "ok" ? { items, complete, next_cursor: null, order: "" } : null }), { status: outcome === "unavailable" ? 503 : 200 })]);
 const MEMBERS = /\/rooms\/[^/]+\/members$/;
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const sees = (is: () => void) => act(async () => { await vi.waitFor(is); });
 const all = (what: string, within: ParentNode = box) => [...within.querySelectorAll(what)].map((e) => e.textContent!);
 const section = (name: string) => [...box.querySelectorAll(".blk")].find((b) => b.querySelector("h2")?.textContent === name);
 const rows = (name: string) => [...(section(name)?.querySelectorAll(".li > div > b") ?? [])].map((b) => b.textContent);

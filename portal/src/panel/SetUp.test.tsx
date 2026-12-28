@@ -76,7 +76,7 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await passed("Your own chat account", "A room", "2 steps are left.");
   // It is said in the room itself, so nobody has to look for its id.
   expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends group");
-}, 30_000);
+});
 
 test("the sample says where she is written to as Nora does: once for each wait, by what opens a chat there, and of one platform not at first", async () => {
   const { awaitAccount } = await import("../api/sample/begin"), { sampleState } = await import("../api/sample/state"), { connections } = await import("../api/sample/connections"), begin = (id: string) => awaitAccount({ kind: "await_account", id });

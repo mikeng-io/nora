@@ -32,7 +32,7 @@ async function open(address: string) {
   return { go: (to: string) => act(async () => { router.history.push(to); }) };
 }
 /** Looks only once the page has settled: what throws inside of `act` takes the redraw that waits there with it. */
-const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 5_000 });
+const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); });
 const titles = () => [...box.querySelectorAll(".leaf > a")].map((a) => a.textContent);
 const type = (words: string) => act(async () => {
   const input = box.querySelector<HTMLInputElement>("#doc-search")!;
@@ -151,7 +151,7 @@ test("only a plain picture opens in a tab of its own, and what may hold a script
   expect(only("IMG", true).length + only("AUDIO", false).length + only("VIDEO", false).length + only(undefined, false).length).toBe(Object.keys(said).length);
   // The last page is closed already.
   root = createRoot(box);
-}, 60_000);
+});
 
 const picture = () => box.querySelector(".onefile img"), lose = () => act(async () => void picture()!.dispatchEvent(new Event("error")));
 const buttons = () => [!!box.querySelector(".onefile a[target]"), !!box.querySelector("a[download]")];

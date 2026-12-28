@@ -89,8 +89,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each time other tests are met by a pause.
-        time: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -101,7 +100,7 @@ jobs:
       - run: npm ci --prefix portal
       - run: >-
           python3 -m scripts.ci_night load python3 -m scripts.ci_night stops-alone
-          npm run check --prefix portal
+          npm run check --prefix portal -- --shard=${{ matrix.part }}/4
 
   report:
     needs: [plan, backend, web]

@@ -449,7 +449,7 @@ test("opened from a mark on the map the form takes the keyboard to its heading, 
   document.body.append(mark);
   mark.querySelector("button")!.focus();
   await act(async () => page.moment.startAdding("event"));
-  await vi.waitFor(async () => { await act(async () => {}); expect(document.activeElement?.textContent).toBe("Add to the map"); }, 5_000);
+  await vi.waitFor(async () => { await act(async () => {}); expect(document.activeElement?.textContent).toBe("Add to the map"); });
   mark.remove();
 });
 
