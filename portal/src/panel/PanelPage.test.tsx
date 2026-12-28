@@ -1,7 +1,7 @@
 import { act } from "react";
 import { expect, test } from "vitest";
 import type { Place } from "../api/managed";
-import { box, button, gone, main, menu, open, press, sees } from "./inTest";
+import { answering, box, button, gone, main, menu, open, press, sees } from "./inTest";
 
 const EVERY = ["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"];
 test("whoever holds everything finds every page, and the menu says which one is open", async () => {
@@ -111,7 +111,7 @@ test("that a group is not theirs any more is said once, and not on every page fr
 
 test("the instance is called Nora where nobody named it, and the page says so where the menu can't", async () => {
   await open("overview", { places: today });
-  expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of")!.textContent]).toEqual(["Nora", "Nora"]);
+  expect([box.querySelector(".cp-mark b")!.textContent, main().querySelector(".cp-of b")!.textContent]).toEqual(["Nora", "Nora"]);
 });
 
 test("every value of a row carries its name for whoever hears it", async () => {
@@ -214,4 +214,38 @@ test("a switch that Nora refuses stays as it stands, and that is said", async ()
   await press(lever());
   await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toBeTruthy());
   expect(lever()!.getAttribute("aria-checked")).toBe("true");
+});
+
+test("the name at the top leads to the other agents that run here, each at its own address, and of none is more told", async () => {
+  await open("overview");
+  for (const top of [box.querySelector(".cp-mark")!, main().querySelector(".cp-of")!]) {
+    const name = top.querySelector("[data-slot=collapsible-trigger]")!;
+    expect([name.textContent, name.getAttribute("aria-expanded"), top.querySelector("a")]).toEqual(["Nora Also running here", "false", null]);
+    await press(name);
+    expect([...top.querySelectorAll("li a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")])).toEqual([["Fernfern.example", "https://fern.example/", "noreferrer"]]);
+  }
+});
+
+const plain = () => [box.querySelector(".cp-mark b")!.textContent, box.querySelectorAll(".cp-others").length];
+test("where Nora has no route for what else runs here her name is a name", async () => {
+  await open("overview", { real: () => null });
+  expect(plain()).toEqual(["Nora", 0]);
+});
+
+test("what else runs here is asked for only by whoever manages something of the whole of her, and is gone with that", async () => {
+  let all = true;
+  const { client } = await open("people", { places: (every) => (all ? every : every.filter((x) => x.id === "place-books" || x.parent === "place-books")) });
+  expect(plain()).toEqual(["Nora", 2]);
+  all = false;
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect(plain()).toEqual(["Nora", 0]));
+  await gone();
+  const { client: other } = await open("people", { oneGroup: true });
+  expect([plain(), other.getQueryCache().getAll().some((x) => x.queryKey[2] === "instances" && x.state.status !== "pending")]).toEqual([["Nora", 0], false]);
+});
+
+test("an address that a browser should not open is not led to", async () => {
+  await answering(() => ({ instances: () => ({ complete: true, items: [{ id: "a", name: "A", url: "http://a.example/" }, { id: "b", name: "B", url: "javascript:alert(1)" }] }) }));
+  await open("overview");
+  expect(plain()).toEqual(["Nora", 0]);
 });

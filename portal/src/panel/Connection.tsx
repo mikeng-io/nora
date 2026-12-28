@@ -93,12 +93,12 @@ function Does({ way, all, onDo, onReplace }: { way: Way; all: Way[]; onDo: () =>
   const back = p(way.way === "scan" ? "con.back.scan" : way.way === "sign_in" ? "con.back.sign_in" : `con.back.${told}`, { name });
   return (
     <>
-      <ul className="cp-acts">
+      {(onReplace || offers.some((o) => o === "resume" || o === "pause" || o === "disconnect")) && <ul className="cp-acts">
         {offers.includes("resume") && <Act name={p("con.do.resume")} note={p("con.do.resumeNote")}><Button disabled={busy} onClick={() => void to("resume_connection")}>{p("con.do.resumeGo")}</Button></Act>}
         {onReplace && <Act name={p(way.way === "scan" ? "con.do.relink" : way.way === "sign_in" ? "con.do.sign" : `con.do.replace.${told}`)} note={p("con.do.replaceNote")}><Button variant="outline" disabled={busy} onClick={onReplace}>{p(way.way === "scan" ? "con.do.relinkGo" : way.way === "sign_in" ? "con.do.signGo" : "con.do.replaceGo")}</Button></Act>}
         {offers.includes("pause") && <Act name={p("con.do.pause")} note={p("con.do.pauseNote")}><Sure name={p("con.do.pauseGo")} busy={busy} title={p("con.sure.pause", { name })} go={p("con.do.pauseGo")} onSure={() => void to("pause_connection")} all={[[p("con.sure.stops"), sentences([stops(way, all), last && p("con.sure.last")])], [p("con.sure.stays"), p("con.sure.paused")]]} /></Act>}
         {offers.includes("disconnect") && <Act name={p("con.do.end")} note={p("con.do.endNote")}><Sure bad name={p("con.do.endGo")} busy={busy} title={p("con.sure.end", { name })} go={p("con.do.endGo")} onSure={() => void to("disconnect")} all={[[p("con.sure.stops"), sentences([stops(way, all), last && p("con.sure.last")])], [p("con.sure.stays"), p(way.kind === "chat" ? "con.sure.keptChat" : "con.sure.kept")], [p("con.sure.back"), back]]} /></Act>}
-      </ul>
+      </ul>}
       {says}
     </>
   );

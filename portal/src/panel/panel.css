@@ -13,10 +13,21 @@
 .cp .cp-num { font-variant-numeric: tabular-nums; }
 
 /* its menu */
-.cp-mark { padding-bottom: 12px; }
-.cp-mark > span { display: grid; gap: 3px; min-width: 0; }
+.cp-mark { padding-bottom: 12px; align-items: flex-start; } .cp-mark > img { margin-top: 2px; }
+.cp-mark > span { flex: 1; display: grid; gap: 3px; min-width: 0; }
 .cp-mark b { font-weight: 650; font-size: 20px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-mark small { font: 400 13px/1.2 var(--body); letter-spacing: 0; color: var(--soft); }
+/* The other agents stand below the name that opens them, in what holds the name. */
+.cp-others { display: grid; min-width: 0; } .cp-mark .cp-others { gap: 3px; } .cp-of .cp-others { flex: 1; } .cp-of .cp-others [data-slot=collapsible-content] { padding-bottom: 20px; }
+.cp-others > [data-slot=collapsible-trigger] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; justify-self: start; max-width: 100%; border-radius: 8px; }
+.cp-others > [data-slot=collapsible-trigger] > .i { width: 15px; height: 15px; flex: none; color: var(--soft); }
+.cp-others > [data-slot=collapsible-trigger]:hover > .i { color: var(--ink); }
+.cp-others [data-slot=collapsible-content] { padding: 12px 0 6px; font: 400 14px/1.35 var(--body); letter-spacing: 0; }
+.cp-others a { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--p6); color: var(--ink); } .cp-others a > span { flex: 1; min-width: 0; display: grid; } .cp-others a :is(b, .small) { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cp-others a b { font-weight: 550; } .cp-others a .small { font-size: 13px; }
+.cp-others a > .i { width: 15px; height: 15px; flex: none; color: var(--copper-t); } .cp-others a:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.cp-others ul + p { margin-top: 8px; }
+@media (pointer: coarse) { .cp-others > [data-slot=collapsible-trigger] { min-height: 44px; } }
+.cp-of > b, .cp-of .cp-others > [data-slot=collapsible-trigger] b { font-size: 13px; font-weight: 400; color: var(--soft); }
 .nav.cp-back { color: var(--soft); font-weight: 400; } .nav.cp-back:hover { color: var(--ink); }
 .cp-menu > div { display: grid; gap: 2px; padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--p6); }
 .cp-menu > div:first-child { margin-top: 8px; }
@@ -161,6 +172,7 @@
 .cp-did h2 { padding: 20px 0 8px; font-size: 15px; } .cp-did .cp-heads + h2 { padding-top: 6px; }
 .cp-row { display: grid; grid-template-columns: 48px 20px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1fr) 72px 128px 160px 18px; gap: 0 16px; align-items: center; width: 100%; min-height: 46px; padding: 4px 0; border-top: 1px solid var(--p6); text-align: left; font-variant-numeric: tabular-nums; }
 .cp-did[data-short] .cp-row > :is(.cp-num, :nth-child(4)) { display: none; }
+@container (min-width: 901px) { .cp-did[data-short] .cp-row { grid-template-columns: 48px 20px minmax(0, 2.6fr) minmax(0, 1fr) 160px 18px; } }
 .cp-row.cp-heads { min-height: 34px; border: 0; font-size: 13px; font-weight: 500; color: var(--soft); }
 .cp-row time { color: var(--soft); } .cp-row > .i { width: 18px; height: 18px; color: var(--soft); }
 .cp-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; font-weight: 500; } .cp-what > span { font-weight: 400; }
@@ -190,7 +202,7 @@
 
 @media (max-width: 1099px) {
   .in.cp { padding-inline: 24px; }
-  .cp-mark > span { display: none; } .cp-of { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+  .cp-mark > span { display: none; } .cp-of { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 2px; }
   .cp > .top { padding-right: 0; }
   .cp-menu > div { justify-items: center; }
 }

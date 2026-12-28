@@ -970,4 +970,7 @@ export const en = {
   "step.model.silent": "She isn't answering yet. On her own machine it can be seen why.",
 
   "con.tried": "Something is being tried for {name} just now. Nothing else can be given until that has ended.",
+
+  "others": "Also running here",
+  "others.note": "Each has a sign-in of its own.",
 };

@@ -130,6 +130,11 @@ export const NOT_CHANGED = ["at_host", "not_allowed", "no_second_factor", "stale
 /** What comes back of each. `subject` is what was changed or made. */
 export type ResourceChanged = { outcome?: "denied"; reason?: (typeof NOT_CHANGED)[number] | "unconfirmed" | null; subject?: string; revision?: string | null; effects?: Effects | null };
 
+/* ───── what else runs where she does: *management* `instances`, of feat/second-instance at e632cb9ca8, for whoever manages anything of the whole of this one ───── */
+
+/** Another agent of this installation: what it is called at the host, what people call it, and where its own web app is. */
+export type Instance = { id: string; name: string; url: string };
+
 /* ───── set-up, for whoever may do any of it ───── */
 
 /** One step from nothing to her first answer: whether what it is for is there, what isn't possible until then, and whether nothing but the files on her own machine does it. */
@@ -264,6 +269,7 @@ export const panel = {
   // Nothing tells the page of a change, so it is asked again whenever somebody comes to it.
   settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => read(api.GET("/v1/management/settings")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
+  instances: queryOptions({ queryKey: ["managed", "panel", "instances"], queryFn: () => ask((s) => s.instances()) }),
   steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => read(api.GET("/v1/management/set-up-steps")) }),
   passes: (narrowed: Narrowed) => listed(["passes"], narrowed, (cursor) => passes(narrowed, cursor)),
   pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => read(api.GET("/v1/management/passes/{id}", { params: { path: { id } } })) }),

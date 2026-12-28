@@ -34,7 +34,7 @@ export function useSetup(places: Place[]) {
 /** Which changes of her they are told. */
 export const whoseChanges = (places: Place[]): Whose | null => { const keys = onIt(places, "manage_credentials"); return onIt(places, "manage_settings") ? (keys ? "both" : "settings") : keys ? "connections" : null; };
 /** What is read by the right to the settings: all of the panel but these, so that a new one is not forgotten here. */
-const OF_SETTINGS = Object.keys(panel).filter((what) => !["connections", "steps", "changed", "change"].includes(what));
+const OF_SETTINGS = Object.keys(panel).filter((what) => !["connections", "steps", "instances", "changed", "change"].includes(what));
 /** What the one who asks manages, and the pages that their actions open: null until both are known. A page that is not theirs is not named anywhere. */
 export function usePages() {
   const managed = useQuery(q.places), places = managed.data?.payload?.items ?? NONE, told = useSetup(places), { setup, asks } = told;
@@ -53,7 +53,7 @@ export function usePages() {
   // One that failed and is asked again was answered before: were it waited for anew, the page that asks would come and go without end.
   const known = managed.isFetched && (!asks || told.isFetched);
   // What was read by a right that is gone is not kept either.
-  const client = useQueryClient(), whose = whoseChanges(places), gone = !known ? "" : [!asks && "setup", !holds && "steps", !opens.connections && "connections", ...(settings ? [] : OF_SETTINGS), ...WHOSE.filter((of) => of !== whose).flatMap((of) => [`changed/${of}`, `change/${of}`])].filter(Boolean).join();
+  const client = useQueryClient(), whose = whoseChanges(places), gone = !known ? "" : [!asks && "setup", !holds && "steps", !holds && "instances", !opens.connections && "connections", ...(settings ? [] : OF_SETTINGS), ...WHOSE.filter((of) => of !== whose).flatMap((of) => [`changed/${of}`, `change/${of}`])].filter(Boolean).join();
   useEffect(() => { for (const what of gone.split(",")) if (what) client.removeQueries({ queryKey: what === "setup" ? q.setup.queryKey : ["managed", "panel", ...what.split("/")] }); }, [client, gone]);
   return { managed, places, told, setup, steps, holds, pages: known ? PAGES.filter((page) => opens[page]) : null };
 }

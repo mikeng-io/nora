@@ -209,7 +209,7 @@ test("whoever can do nothing with what is being tried is told that there is some
   expect(main().textContent).toContain("It is done on her own machine.");
   const id = await theirs("threads", "a-token-1");
   await sees(() => expect(main().querySelector(".cp-one-way > div")!.textContent).toBe("Something is being tried for Threads just now. Nothing else can be given until that has ended."));
-  expect(controls()).toEqual([]);
+  expect([controls(), main().querySelector(".cp-acts")]).toEqual([[], null]);
   // The sample tells them no more than Nora does.
   const { connections, lookConnecting } = await import("../api/sample/connections"), { being_tried: tried, trying, revision } = connections().items.find((c) => c.id === "threads")!;
   expect([tried, trying, await lookConnecting(id), revision]).toEqual([true, null, null, expect.stringMatching(/^[0-9a-f]{32}$/)]);

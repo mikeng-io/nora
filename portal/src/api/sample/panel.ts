@@ -1,7 +1,7 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Changed, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Changed, type Counts, type Instance, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { prices as allPrices, rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
@@ -9,6 +9,8 @@ import { sampleState } from "./state";
 
 export { steps } from "./begin";
 export { connections } from "./connections";
+/** What else runs where the sample's Nora does. */
+export const instances = (): Whole<Instance> => ({ items: [{ id: "fern", name: "Fern", url: "https://fern.example/" }], complete: true });
 export const prices = (): ReturnType<typeof allPrices> => (sampleState.anew ? { complete: true, items: [] } : allPrices());
 export { layers, settings } from "./settings";
 
