@@ -92,11 +92,23 @@ def test_where_the_schema_has_an_owner_a_release_migrates_as_it_before_anything_
 @DOCKER_CLI
 def test_one_agent_that_fails_holds_up_no_other_and_is_told(host, brought, capsys):
     _agents(host, bad="up", tim="up", asleep="stopped")
-    with pytest.raises(RuntimeError, match="an added agent"):
+    with pytest.raises(SystemExit, match="an added agent is not on this release"):
         komodo_deploy.main()
     assert brought == ["bad", "tim"]
     assert "FAILED: bad: start failed" in capsys.readouterr().err
     assert (host.control / "release-deploy.json").exists()  # the first agent is on the release
+
+
+@DOCKER_CLI
+def test_where_the_deployment_may_not_write_the_folder_of_the_others_it_says_so(
+    host, brought, capsys, monkeypatch,
+):
+    _agents(host, tim="up", asleep="stopped")
+    monkeypatch.setattr("scripts.instance.beside.os.access", lambda *_: False)
+    with pytest.raises(SystemExit, match="an added agent is not on this release"):
+        komodo_deploy.main()
+    assert brought == [] and (host.control / "release-deploy.json").exists()
+    assert "instances is read-only here" in capsys.readouterr().err
 
 
 @DOCKER_CLI

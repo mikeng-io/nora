@@ -6,6 +6,7 @@ environment, and the files. At each call it looks whether everything that runs c
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import re
 from collections.abc import Callable, Iterator
@@ -14,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from scripts.instance import files, queue, share
+from scripts.instance import cli, files, queue, share
 from scripts.instance.docker import StepError
 from scripts.instance.record import Installation, RefusedError
 from scripts.secret_delivery import dotenv
@@ -39,6 +40,7 @@ class Host:
             manifest={"version": "v1"} if releases else None)
         (root / "config.toml").write_text(
             f"[media.rustfs]\nenabled = {str(media).lower()}\n")
+        (root / "mine.yml").write_text("{}")
         (root / ".env").write_text("MINE='kept as it is'\n")
         self.roles = {"nora": ROOTS["POSTGRES_PASSWORD"], "monitor": "of-monitor"}
         self.owner, self.users = "nora", {"root": ROOTS["RUSTFS_ROOT_PASSWORD"]}
@@ -46,7 +48,10 @@ class Host:
         if media:
             self.buckets.add("nora-media")
         self.configured, self.connections, self.redis_shared = "", "100", False
+        self.public = {"postgres", "template1"}
         self.running = {name: self._environment(name, {}) for name in SERVICES}
+        self.waiting: dict[str, dict[str, str]] = {}
+        self.more: dict[str, Any] = {}
         self.calls: list[str] = []
         self.kill_at, self.fail, self.dead, self.made = 0, "", False, 0
         self._patch(monkeypatch)
@@ -61,7 +66,8 @@ class Host:
             else None, "roles": set(self.roles), "owner": self.owner, "users": set(self.users),
             "buckets": self.buckets, "configured": self.configured,
             "connections": self.connections, "redis": self.redis_shared,
-            "running": self.running, "note": share.note(self.home).exists()})
+            "running": self.running, "waiting": self.waiting,
+            "note": share.note(self.home).exists(), "public": self.public})
 
     def _environment(self, service: str, given: dict[str, str]) -> dict[str, str]:
         made = {"DATABASE_URL": given.get(f"NORA_{SERVICES[service]}_DATABASE_URL") or
@@ -105,8 +111,13 @@ class Host:
             login, password = share.login_of(owner)
             assert self.roles[login] == password and self.owner == login
         for service in SERVICES:
-            self.call(f"replace {service}")
-            self.running[service] = self._environment(service, given)
+            self.call(f"stop {service}")
+            # Compose has made the new one by now, and nothing starts it but the next that asks.
+            self.running.pop(service, None)
+            self.waiting[service] = self._environment(service, given)
+        for service in SERVICES:
+            self.call(f"start {service}")
+            self.running[service] = self.waiting.pop(service)
 
     def _patch(self, monkeypatch: pytest.MonkeyPatch) -> None:
         host = self
@@ -122,6 +133,14 @@ class Host:
 
             def close_all(self) -> None:
                 host.call("close the databases")
+                host.public.clear()
+
+            def open_to_everybody(self) -> list[str]:
+                return sorted(host.public)
+
+            def open_again(self, databases: list[str]) -> None:
+                host.call("open the databases again")
+                host.public |= set(databases)
 
             def opens(self, login: str, password: str, _database: str) -> bool:
                 host.call("try a login")
@@ -170,12 +189,14 @@ class Host:
         monkeypatch.setattr(share, "docker", self.docker)
         monkeypatch.setattr(share, "inspect", self.inspect)
         monkeypatch.setattr(share, "named", lambda *_: [])
-        monkeypatch.setattr(share, "labelled", lambda *_: [*self.running, "db", "rustfs"])
+        monkeypatch.setattr(share, "labelled", lambda *_: [
+            *self.running, *self.waiting, "db", "rustfs"])
         monkeypatch.setattr(share, "server", lambda _project, service: service if service in (
             *self.running, "db", "rustfs", "redis") else None)
         monkeypatch.setattr(share, "nora_at_database", self.make_logins)
         monkeypatch.setattr(share.time, "sleep", lambda _seconds: None)
-        monkeypatch.setattr(share.time, "monotonic", lambda: 0.0)
+        clock = itertools.count(0, 60)
+        monkeypatch.setattr(share.time, "monotonic", lambda: next(clock))
         for name in ("replace", "unlink"):
             real = getattr(Path, name)
 
@@ -223,11 +244,20 @@ class Host:
     def docker(self, *words: str, step: str, env: Any = None, **_: Any) -> str:
         if "printenv" in words:
             return ROOTS[words[-1]] + "\n"
+        if words[0] == "compose":
+            assert words[words.index("-f") + 1].endswith("mine.yml"), "not as it was started"
         self.call(step)
         if "config" in words:
             env = {**dotenv(self.home.root / ".env"), **env}
-            return json.dumps({"services": {name: {"environment": self._environment(name, env)}
-                                            for name in SERVICES}})
+            services = {name: {"environment": self._environment(name, env)} for name in SERVICES}
+            door = {"public-door": services.pop("public-door")}  # as the release has it
+            door["public-door"]["environment"] = [
+                f"{key}={value}" for key, value in door["public-door"]["environment"].items()]
+            return json.dumps({"services": services, "x-nora-portal": {"services": door},
+                               "x-nora-more": {"services": self.more},
+                               "x-nora-ory": {"services": {
+                                   name: {"networks": ["ory"]} for name in WITH_FILES}},
+                               "x-nora-issuer-host": True})
         if "gather again" in " ".join(words):
             return "OK\n"
         if words[0] == "restart":
@@ -237,11 +267,16 @@ class Host:
         return "tried"
 
     def inspect(self, _kind: str, *names: str) -> list[dict[str, Any]]:
-        return [{"Name": f"/{name}", "State": {"Running": True, "Health": {"Status": "healthy"}},
+        return [{"Name": f"/{name}", "State": {
+                    "Running": name not in self.waiting,
+                    "Health": {"Status": "starting" if name in self.waiting else "healthy"}},
                  "NetworkSettings": {"Networks": {"nora": {}}},
-                 "Config": {"Image": "redis", "Labels": {"com.docker.compose.service": name},
+                 "Config": {"Image": "redis", "Labels": {
+                     "com.docker.compose.service": name,
+                     "com.docker.compose.project.config_files": str(self.home.root / "mine.yml")},
                             "Env": [f"{key}={value}" for key, value in
-                                    self.running.get(name, ROOTS).items()]}} for name in names]
+                                    {**self.waiting, **self.running}.get(name, ROOTS).items()]}}
+                for name in names]
 
 
 @pytest.fixture(params=[False, True], ids=["without files", "with files"])
@@ -254,6 +289,7 @@ def host(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def _open(host: Host) -> None:
+    share.settle(host.home, host.restart)
     share.share(host.home, RELEASE, host.restart)
 
 
@@ -294,7 +330,7 @@ def _killed(host: Host, at: int, act: Callable[[Host], None] = _open) -> bool:
 #: One of each kind of thing that can go wrong later, in the order they come.
 LATER = ("make the logins", "try a login", "read the first agent's settings",
          "try the new start of Redis", "restart PostgreSQL", "start Redis anew", "replace .env",
-         "migrate as the owner", "replace public-door")
+         "migrate as the owner", "start public-door")
 
 
 def test_it_opens_the_servers_and_leaves_nothing_with_their_own_passwords(host):
@@ -313,7 +349,7 @@ def test_whatever_fails_the_first_agent_is_as_it_was_and_only_disturbed_if_it_wa
     assert host.fail == "", "nothing failed"
     _is_as_before(host)
     if LATER.index(fails) < LATER.index("restart PostgreSQL"):
-        assert not [one for one in host.calls if one.startswith(("replace nora", "restart Post"))]
+        assert not [one for one in host.calls if one.startswith(("start nora", "restart Post"))]
 
 
 def test_killed_anywhere_it_goes_on_and_ends_open(host):
@@ -352,6 +388,58 @@ def test_killed_anywhere_on_its_way_back_it_goes_on_with_it(host):
     _is_as_before(host)
 
 
+def _down(host: Host) -> None:
+    """Killed where every process of the first agent is made anew and none has started."""
+    _open(host)
+    at = host.calls.index("start nora") + 1
+    share.undo(host.home, host.restart)
+    assert _killed(host, at)
+    assert not host.running
+    host.again()
+
+
+def test_the_command_puts_a_first_agent_that_is_down_back_before_it_asks_anything(
+        host, monkeypatch):
+    _down(host)
+    monkeypatch.setattr(cli, "Release", lambda _home: RELEASE)
+    monkeypatch.setattr(cli, "first_restart", lambda *_: host.restart)
+
+    def ask(*_: Any) -> None:
+        _is_as_before(host)
+        raise RefusedError("asked")
+    monkeypatch.setattr(cli, "check_free", ask)
+    with pytest.raises(RefusedError, match="asked"):
+        cli.add(host.home, cli.parser().parse_args(
+            ["instance", "add", "tim", "--address", "https://tim.example", "--yes"]))
+
+
+def test_without_a_release_what_ran_before_is_started_though_nothing_runs_now(host, monkeypatch):
+    _down(host)
+    asked: list[tuple[str, ...]] = []
+
+    def docker(*words: str, **_: Any) -> str:
+        asked.append(words)
+        return " ".join([*SERVICES, "signal-bridge", "redis"])
+    monkeypatch.setattr(cli, "docker", docker)
+    monkeypatch.setattr(cli, "migrate", lambda *_, **__: None)
+    monkeypatch.setattr(cli, "server", share.server)
+    cli.first_up(host.home, RELEASE)
+    assert asked[-1][asked[-1].index("never") + 1:] == tuple(SERVICES)
+    assert str(host.home.root / "mine.yml") in asked[-1]
+
+
+def test_a_process_that_ran_and_does_not_come_back_is_not_well(host):
+    whole = host.restart
+
+    def without_the_door() -> None:
+        whole()
+        if "NORA_OWNER_DATABASE_URL" in (host.home.root / ".env").read_text():
+            host.running.pop("public-door")
+    with pytest.raises(StepError, match=r"not well: public-door.*is as it was before"):
+        share.share(host.home, RELEASE, without_the_door)
+    _is_as_before(host)
+
+
 def test_logins_that_the_operator_made_are_used_and_stay(host):
     host.make_logins()
     given = {f"NORA_{name}_DATABASE_URL": f"postgresql+asyncpg://nora_{name.lower()}:made-1@db/nora"
@@ -376,7 +464,24 @@ def test_a_process_that_would_keep_a_servers_password_is_named_before_anything_s
     with pytest.raises(StepError, match="exporter holds a server's own password"):
         _open(host)
     assert host.state() == first
-    assert not [one for one in host.calls if one.startswith(("replace nora", "restart Post"))]
+    assert not [one for one in host.calls if one.startswith(("start nora", "restart Post"))]
+
+
+def test_every_part_of_the_release_that_names_a_process_is_looked_at(host):
+    host.more = {"nora": {"environment": {"PGPASSWORD": ROOTS["POSTGRES_PASSWORD"]}}}
+    with pytest.raises(StepError, match="nora holds a server's own password"):
+        _open(host)
+    _is_as_before(host)
+
+
+def test_a_login_that_a_process_still_uses_is_not_taken_away(host):
+    _open(host)
+    with pytest.raises(StepError, match=r"nora.* still uses a login that was made for it"):
+        share.undo(host.home, lambda: None)
+    host.look()
+    host.again()
+    share.undo(host.home, host.restart)
+    _is_as_before(host)
 
 
 def test_a_release_that_cannot_close_the_first_agent_off_is_refused_before_anything(host):
@@ -393,7 +498,7 @@ def test_lines_that_would_not_be_read_back_never_take_the_files_place(host, monk
         _open(host)
     _is_as_before(host)
     assert sorted(path.name for path in host.home.root.iterdir()) == [
-        ".env", "config.toml", "instances"]
+        ".env", "config.toml", "instances", "mine.yml"]
 
 
 def test_the_servers_own_name_for_the_bucket_is_the_settings_word(host):

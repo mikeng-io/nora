@@ -4,6 +4,8 @@ and leave here what `nora instance` adds another one with."""
 from __future__ import annotations
 
 import json
+import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -15,8 +17,13 @@ from .release import Release
 def bring_added_agents(manifest: dict[str, Any], root: Path, project: str, control: Path,
                        compose: Path) -> list[str]:
     """Bring each to this release, whatever became of the first, and answer who failed."""
-    if not any((root / FOLDER).glob("*/instance.json")):
+    there = sorted((root / FOLDER).glob("*/instance.json"))
+    if not there:
         return []
+    if not os.access(root / FOLDER, os.W_OK):
+        print(f"FAILED: {root / FOLDER} is read-only here, so no added agent was brought to this "
+              "release: let Periphery write it (docs/operations/instances.md)", file=sys.stderr)
+        return [one.parent.name for one in there]
     home = Installation(root=root, project=project, compose=compose.resolve(), control=control,
                         manifest=manifest)
     failed = bring_all(home, Release(home))

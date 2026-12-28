@@ -134,6 +134,29 @@ refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
 recorded result.
 
+On a release host there is no checkout. Give the script to the running Nora, which has the
+database's address and Ory's networks, from the tag of the release that runs:
+
+```bash
+PERSON="<the approved person ID>"
+VERSION=$(docker exec nora /app/.venv/bin/python -c \
+    'import json; print(json.load(open("/app/nora/version.json"))["version"])')
+curl -fsSL -o /tmp/bootstrap.py \
+    "https://raw.githubusercontent.com/mikeng-io/nora/$VERSION/scripts/managed_operator_bootstrap.py"
+bootstrap() { docker exec -i nora /app/.venv/bin/python - "$1" --policy /app/policy.toml \
+    --scope-kind instance --delegatee "$PERSON" --kratos-admin-url http://kratos:4434 \
+    --keto-read-url http://keto:4466 --keto-write-url http://keto:4467 < /tmp/bootstrap.py; }
+bootstrap plan     # changes nothing
+bootstrap apply
+docker exec nora-db-1 psql -U nora -d nora -c "SELECT subject_id, action, effect
+    FROM access_statement WHERE resource_kind = 'instance' ORDER BY 1, 2"
+```
+
+**Read the table, not the word `complete`.** It must show five actions for that person. The
+command keeps one record for each person and place, so where a right was taken back later,
+`apply` answers `complete: replayed` with exit `0` and gives nothing; `plan` says
+`recorded-delegation` beforehand. Somebody who may delegate then gives it again in the web app.
+
 With a Discord server in the policy, `apply` answers `incomplete: rooms-unknown`: this
 command cannot list the server's channels, so it records the delegation and the running
 Nora publishes it, at her start or within `retry_seconds`.

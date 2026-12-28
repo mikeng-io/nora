@@ -66,6 +66,12 @@ def shared(home: Installation) -> bool:
     return note(home).exists() and json.loads(note(home).read_text()).get("done") is True
 
 
+def unfinished(home: Installation) -> dict[str, Any]:
+    """What was noted before a change that did not end, or runs now: how the first agent ran."""
+    kept = json.loads(note(home).read_text()) if note(home).exists() else {}
+    return {} if kept.get("done") else kept
+
+
 def plan(home: Installation) -> str:
     """What the first added agent changes for the one that runs, in words to say yes to."""
     where = "deploys the release anew" if home.manifest else "starts its processes anew"
@@ -90,10 +96,8 @@ def share(home: Installation, release: Any, restart: Callable[[], None]) -> None
     if "NORA_FILES_USER" not in json.dumps(release.model):
         raise RefusedError("this release cannot give the first agent a login of its own at the "
                            "object store: bring the installation to a newer one first")
-    if note(home).exists():
-        print("An earlier try did not finish: putting the first agent back first.", flush=True)
-        undo(home, restart)
-    before = {"done": False, "logins": _made_by_hand(home, postgres),
+    before = {"done": False, "logins": _made_by_hand(home, postgres), **_as_it_runs(home),
+              "open": postgres.open_to_everybody(),
               "bucket": objects.there(_bucket(home)), "connections": postgres.run(
                   "SELECT setting FROM pg_settings WHERE name = 'max_connections' AND "
                   "source = 'configuration file' AND sourcefile LIKE '%auto.conf'").strip()}
@@ -117,14 +121,25 @@ def share(home: Installation, release: Any, restart: Callable[[], None]) -> None
         raise StepError(f"{exc}. The first agent is as it was before") from exc
 
 
+def settle(home: Installation, restart: Callable[[], None]) -> None:
+    """Before anything is asked of the first agent, which may be down where a run was cut short."""
+    if unfinished(home):
+        print("An earlier try did not finish: putting the first agent back first.", flush=True)
+        undo(home, restart)
+
+
 def undo(home: Installation, restart: Callable[[], None]) -> None:
     """The one way back, from wherever a run stopped, this one too. The note goes last."""
     if not note(home).exists():
         raise RefusedError("the first agent is as it always was")
     before = json.loads(note(home).read_text())
+    if before.get("done"):  # the way back is a change of its own, and may be stopped as well
+        before |= {"done": False, **_as_it_runs(home)}
+        write_private(note(home), json.dumps(before))
     postgres, objects = Postgres(home), Objects(home)
     _take_lines_out(home)
-    if _on_new_logins(home, before):
+    # Where a replacement was cut short nothing may run at all, and only another one starts it.
+    if before.get("restarting") or _on_new_logins(home, before):
         _restarted(home, restart)
         if left := _on_new_logins(home, before):
             raise StepError(f"{', '.join(left)} still uses a login that was made for it")
@@ -133,6 +148,7 @@ def undo(home: Installation, restart: Callable[[], None]) -> None:
         postgres.run(f"SELECT s FROM unnest(ARRAY['DROP OWNED BY {quoted(login)}', "
                      f"'DROP ROLE {quoted(login)}']) s WHERE to_regrole('{login}') IS NOT NULL "
                      "\\gexec", database="nora", step="remove a login")
+    postgres.open_again(before.get("open", []))
     objects.remove_user(_bucket(home))
     if not before.get("bucket", True):
         objects.remove_if_empty(_bucket(home))
@@ -148,9 +164,15 @@ def undo(home: Installation, restart: Callable[[], None]) -> None:
     note(home).unlink()
 
 
+def _as_it_runs(home: Installation) -> dict[str, Any]:
+    """What has to run again after a change, and the files it was started from."""
+    return {"ran": sorted(_running(home)), "files": _files(home)}
+
+
 def _restarted(home: Installation, restart: Callable[[], None]) -> None:
     """Replace the processes, and note meanwhile that a deployment that stops here is this one."""
-    kept = json.loads(note(home).read_text())
+    kept = {name: value for name, value in json.loads(note(home).read_text()).items()
+            if name != "restarting"}
     write_private(note(home), json.dumps({**kept, "restarting": True}))
     restart()
     write_private(note(home), json.dumps(kept))
@@ -259,14 +281,15 @@ def _try_settings(home: Installation, postgres: Postgres, lines: dict[str, str])
     resolved = json.loads(docker(
         *first_compose(home), "config", "--format", "json", step="read the first agent's settings",
         log=home.control / "failed", env={**first_environment(home), **lines}))
-    described = {**resolved["services"], **{
-        name: service for part, more in resolved.items() if part.startswith("x-nora-")
-        for name, service in more.get("services", {}).items()}}
+    # A part of the release may name a service again only to add to it, a network for one. And one
+    # of them is no part but a plain yes: `x-nora-issuer-host`.
+    parts = [resolved, *(more for part, more in resolved.items()
+                         if part.startswith("x-nora-") and isinstance(more, dict))]
     passwords = _own_passwords(home)
     for name in _holders(home, passwords):
-        given = (described.get(name) or {}).get("environment")
-        if given is None or any(
-                one in str(value) for value in given.values() for one in passwords):
+        given = [words for part in parts
+                 if (words := _environment_of(part.get("services", {}).get(name)))]
+        if not given or any(one in words for words in given for one in passwords):
             raise RefusedError(
                 f"{name} holds a server's own password and would keep it, which opens every "
                 "agent: its container or its address comes from a file of yours. Give it a login "
@@ -277,6 +300,12 @@ def _try_settings(home: Installation, postgres: Postgres, lines: dict[str, str])
         if address and login_of(address)[0] == superuser:
             raise RefusedError(f"{name} of the first agent would still be PostgreSQL's superuser: "
                                "its address comes from a file of yours. Take DATABASE_URL out")
+
+
+def _environment_of(service: dict[str, Any] | None) -> str:
+    """All that a definition gives its process, which Compose writes as a list or as a mapping."""
+    given = (service or {}).get("environment") or []
+    return "\n".join(map(str, given.values() if isinstance(given, dict) else given))
 
 
 def process_logins(
@@ -390,14 +419,20 @@ def networks_of(home: Installation, service: str) -> set[str]:
     return set(inspect("container", found)[0]["NetworkSettings"]["Networks"]) if found else set()
 
 
-def first_compose(home: Installation) -> list[str]:
-    """The first agent's project as this host runs it, with the files its containers were made
-    from where there is no release."""
-    paths = [str(home.compose)]
-    if not home.manifest and (main := server(home.project, "nora")):
+def _files(home: Installation) -> list[str]:
+    """What its containers were made from where there is no release."""
+    if home.manifest:
+        return []
+    if main := server(home.project, "nora"):
         labels = inspect("container", main)[0]["Config"]["Labels"]
         kept = labels.get("com.docker.compose.project.config_files", "").split(",")
-        paths = [one for one in kept if Path(one).is_file()] or paths
+        return [one for one in kept if Path(one).is_file()]
+    return list(unfinished(home).get("files", []))
+
+
+def first_compose(home: Installation) -> list[str]:
+    """The first agent's project as this host runs it."""
+    paths = _files(home) or [str(home.compose)]
     env = home.root / ".env"
     return ["compose", "-p", home.project, "--project-directory", str(home.root),
             *(("--env-file", str(env)) if env.exists() else ()),
@@ -454,13 +489,15 @@ def _without_block(text: str) -> str:
 
 
 def well(home: Installation, within: float = 300) -> None:
-    """Wait until every process of the first agent that runs is healthy again."""
-    until = time.monotonic() + within
+    """Wait until every process of the first agent that runs is healthy again, and after a change
+    each that ran before it."""
+    until, ran = time.monotonic() + within, set(unfinished(home).get("ran", []))
     while True:
-        found = [one for name in _PROCESSES if (one := server(home.project, name))]
-        rows = inspect("container", *found)
-        bad = [one["Name"].lstrip("/") for one in rows
-               if (one["State"].get("Health") or {"Status": "healthy"})["Status"] != "healthy"]
+        found = {name: server(home.project, name) for name in _PROCESSES}
+        rows = inspect("container", *filter(None, found.values()))
+        bad = [name for name in sorted(ran) if name in found and not found[name]]
+        bad += [one["Name"].lstrip("/") for one in rows
+                if (one["State"].get("Health") or {"Status": "healthy"})["Status"] != "healthy"]
         if rows and not bad:
             return
         if time.monotonic() > until:

@@ -749,7 +749,7 @@ def bring_the_others(manifest: dict, runtime: Path, project: str, *, well: bool)
     if well:
         others.keep_installed(runtime, project, Path(__file__).parent, compose)
     if others.bring_added_agents(manifest, runtime, project, Path(__file__).parent, compose):
-        raise RuntimeError('an added agent is not on this release')
+        raise SystemExit('FAILED: an added agent is not on this release; the first is as told')
 
 
 def main() -> None:

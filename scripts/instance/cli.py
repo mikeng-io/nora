@@ -132,8 +132,9 @@ def first_up(home: Installation, release: Release) -> None:
     shared_parts = {part for part, _ in model.SHARED.values()}
     described = docker(*share.first_compose(home), "config", "--services",
                        step="read the first agent's services", env=share.first_environment(home))
-    names = [name for name in described.split()
-             if name not in shared_parts and server(home.project, name)]
+    ran = share.unfinished(home).get("ran", [])
+    names = [name for name in described.split() if name not in shared_parts and
+             (name in ran or server(home.project, name))]
     if names:
         docker(*share.first_compose(home), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
                *names, step="start the first agent anew", log=home.control / "failed", within=600,
@@ -154,6 +155,7 @@ def add(home: Installation, args: argparse.Namespace) -> int:
         raise RefusedError(f"{agent.name} is at {agent.address}: people's passkeys belong to that "
                            "address, so it is not changed")
     release = Release(home)
+    share.settle(home, first_restart(home, release))
     if agent is None:
         check_free(home, args.name)
         check_room(home, platforms, anyway=args.anyway)

@@ -144,6 +144,21 @@ def test_a_restored_database_lets_in_everybody_until_it_is_closed_and_then_no_ag
     assert postgres.opens("monitor", "of-monitor", "restored")
 
 
+def test_what_was_open_to_everybody_before_the_first_agent_was_closed_off_is_open_again(home, pair):
+    postgres = Postgres(home)
+    postgres.run("CREATE DATABASE theirs; CREATE DATABASE gone; "
+                 "CREATE ROLE later LOGIN PASSWORD 'of-later'")
+    before = postgres.open_to_everybody()
+    assert {"theirs", "gone"} <= set(before) and "template0" not in before
+    postgres.close_all()
+    assert postgres.open_to_everybody() == []
+    postgres.run("DROP DATABASE gone; REVOKE CONNECT ON DATABASE theirs FROM later")
+    assert not postgres.opens("later", "of-later", "theirs")
+    postgres.open_again(["theirs", "gone"])
+    assert postgres.open_to_everybody() == ["theirs"]
+    assert postgres.opens("later", "of-later", "theirs")
+
+
 def test_the_setup_of_ory_gives_no_agent_the_first_ones_database(home, pair):
     """`ory-provision` runs with every release that has Ory, also while its database is open."""
     postgres = Postgres(home)

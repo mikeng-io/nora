@@ -148,6 +148,20 @@ class Postgres:
             for database in homes.databases) + "COMMIT;", step="close the databases")
         self.refuse_guests()
 
+    def open_to_everybody(self) -> list[str]:
+        """The databases that any login may connect to, as PostgreSQL makes one."""
+        return self.run("""
+            SELECT datname FROM pg_database d WHERE datallowconn AND EXISTS (
+                SELECT 1 FROM aclexplode(coalesce(datacl, acldefault('d', datdba))) given
+                 WHERE given.grantee = 0 AND given.privilege_type = 'CONNECT') ORDER BY 1
+        """).splitlines()
+
+    def open_again(self, databases: list[str]) -> None:
+        """Undo `close_all` for what `open_to_everybody` named, once no agent is left."""
+        there = set(self.run("SELECT datname FROM pg_database").splitlines())
+        self.run("".join(f"GRANT CONNECT ON DATABASE {quoted(name)} TO PUBLIC;"
+                         for name in databases if name in there), step="open the databases again")
+
     def refuse_guests(self) -> None:
         """Ask the server of every login and every database who gets in where it is not at home."""
         homes = Homes(self)
