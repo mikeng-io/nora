@@ -2,7 +2,7 @@
 class: design
 subject: "what is between people, as something Nora understands like she understands a person"
 owns:
-  - relation: "what people are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart"
+  - relation: "what people, groups and things are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart"
 area: cognition
 links:
   - {to: docs/design/cognition/cycle.md, rel: uses}
@@ -31,6 +31,8 @@ The examples are invented.
   whole group is like is the group's own [profile](claims.md#parts-of-a-profile).
 - **It is written so that they could read it**, because they can: what was seen comes first, what she makes of it
   is marked as a guess, and nothing is counted up. "Maybe" is part of the sentence and not of the small print.
+- **What is between a person and a thing, or between two things, is held the same way**: Tom knows the old system best,
+  the release waits for the contract. This page speaks of people because between them it is hardest to see.
 - The words for it are open. There is no list of sorts of relations, and no number for how close
   somebody is.
 

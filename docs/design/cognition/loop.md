@@ -62,9 +62,9 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | | **record** | code | writes the item |
 | | **compute** | code | recomputes affected aggregates and baselines, an ended pass's [deed](observation.md#deeds) among them; matches the item against open intentions' conditions, writes closed-by and makes an intention due when its delivery trigger holds |
 | | **stimulate** | code | makes the change a durable stimulus, urgent or not by its structure ([observation](observation.md#stimuli)); after an engagement pass that left a deed, one stimulus carrying it |
-| orient | **prefetch** | code | brings back the [area](cycle.md#the-area) that the pass's input lands in, from its anchors |
+| orient | **prefetch** | code | brings back the [area](cycle.md#the-area) that the pass's input lands in, from its anchors, and composes the [story](story.md) |
 | | **notice** | model | in a wake, tells what of it deserves thought ([reflection](reflection.md#notice)) |
-| | **discover** | model | reads further through its read tools |
+| | **discover** | model | through its read tools finds in the graph what is related to the story, whatever it is about, and makes the picture fuller ([story](story.md#what-the-graph-adds)) |
 | | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange and a play session reach the same entity; code admits them |
 | | **rediscover** | code → model | brings back the area each admitted row lands in; discovery continues from it |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
@@ -163,7 +163,7 @@ pass's input**; everything after the input is the same run.
 - **One unit has one reflection loop.** A wake takes the unit's waiting changes
   together: every room's messages, a post, an arrival, a verdict. Rooms are how
   people gather, not how events divide: a message, a photo and someone leaving a
-  place can be one story, and a wake split by room would never see it whole.
+  place can be one [story](story.md), and a wake split by room would never see it whole.
   Whatever change starts it, the same waiting changes make the same input, and
   one scope, the unit's, holds for everything the wake claims, reads, is shown
   and writes. A

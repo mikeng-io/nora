@@ -399,6 +399,11 @@ def _read_payload(
         note += " Some computed rows depend on evidence that is no longer available."
     if result.raw_fallback:
         note += " Showing items because no derived row matched."
+    if near := [handles[row.graph_id] for row in selected if row.graph_id in result.near]:
+        note += (
+            f" Found by a near meaning and not by the words: {', '.join(near)}. Read what each"
+            " says before you take it for an answer; if none answers, you found nothing."
+        )
     omitted = len(result.rows) - len(selected)
     if already_in_pass:
         note += f" {sum(not row.already_shown for row in selected)} rows are new to this pass."

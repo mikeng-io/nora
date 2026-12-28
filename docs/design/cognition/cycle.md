@@ -3,7 +3,7 @@ class: design
 subject: "how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on"
 owns:
   - Cognitive Cycle: "how what happens and what Nora wants change what she knows and does, and how what comes of it returns; the loops run it, the graph is its state"
-  - remember: "what Nora holds comes back by itself when something touches it; storing alone is not remembering"
+  - remember: "what Nora holds comes back when something touches it, by itself or because she asks for it; storing alone is not remembering"
   - understand: "Nora can say what a thing means, why, and what to expect next, and changes her mind when it turns out otherwise"
   - grow: "what Nora lives through changes what she believes, how she does things and what she wants"
   - initiative: "Nora doing something because she wants it, with nobody asking and nothing having happened; its limit is the harm it could do"
@@ -61,7 +61,7 @@ flowchart TB
 | | what it is | among friends | at work |
 |---|---|---|---|
 | **happens** | an event enters, or it is time to look around | Ana plays until 04:00 and writes "tired again" | "review not started" |
-| **remembers** | its [area](#the-area) comes back | the exam, earlier late nights | the client, the last two delays |
+| **remembers** | its [area](#the-area) comes back by itself, and she [asks for what does not](story.md#what-the-graph-adds) | the exam, earlier late nights | the client, the last two delays |
 | **notices** | what matters is told from what does not | Ana wants to pass | the client wants no surprises |
 | **understands** | what belongs together is joined, what is behind it concluded, what rests on it looked at again | the nights cost her study time | the review holds up the release |
 | **expects** | what would be seen next if that is so | calmer after the 12th | the date moves again |
@@ -72,6 +72,26 @@ flowchart TB
 **Two things start it**: the world, by an event; and Nora, who [looks around](reflection.md#looking-around)
 with what she wants when nothing happens. From *remembers* to *understands* it repeats until nothing new
 connects or a bound stops it. **Consolidation** is that *understands*, as reflection runs it.
+
+**One table for all the words.** The cycle says what moves in her mind, a reflection says in which steps, and OODAS who
+may write what:
+
+| the cycle | what it works on | in a [reflection](reflection.md) | [OODAS](loop.md#oodas) | who |
+|---|---|---|---|---|
+| **happens** | every event, whatever its source | what came in, and the look around | observe | code |
+| **remembers** | **prefetch** brings the [story](story.md), what is happening now; **discover** finds what in the graph is related to it | gather, then think | orient | code, then Nora |
+| **notices** | the story against what is [in mind](reflection.md#notice) | notice | orient | Nora |
+| **understands** | the [orientation](story.md#orientation): what is going on, what does not fit, what else it could be; then why | think, the first question | orient | Nora, admitted by code |
+| **expects** | what a belief says will be seen next | think, the second question | orient | Nora, admitted by code |
+| **decides** | an intention, or none | think, the second question | decide | Nora, admitted by code |
+| **acts** | the intention, when its moment comes | none: the engagement loop does it | act | Nora, through the guards |
+| **returns** | what came of it, against what was expected | comes in again | observe, study | code and a judge, and Nora when she learns from it |
+
+They are three views of one thing and not three ways of thinking: only the cycle says what a movement means, and neither
+OODAS nor the steps of a reflection add a meaning of their own.
+
+Everything in the cycle can be about **anything Nora can hold**: a person, a group, a place, a project, a thing, a
+matter. People are whom she is with; they are not the only thing she thinks about.
 
 In a conversation the cycle runs for the answer, and what the talk meant is understood afterwards, by
 reflection. Her own wants are there in a conversation too: she may bring up something of her own
