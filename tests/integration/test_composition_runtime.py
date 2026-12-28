@@ -365,7 +365,7 @@ async def test_recognition_names_and_learns_only_while_it_is_enabled(cfg, monkey
         naming = deps.social_perception._naming
         assert naming is not None
         assert deps.recognition_loop._naming is naming
-        consent = naming._sightings._admission._store._consent
+        consent = naming._sightings._admission._store.writes._consent
         assert isinstance(consent, type(naming._references))
     finally:
         await deps.background.cancel_all()

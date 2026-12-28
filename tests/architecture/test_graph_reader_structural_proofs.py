@@ -38,7 +38,7 @@ DELIVERY_PROJECTIONS = {
         "ordinal", "idempotency_key", "fulfils",
     },
     # The about-link reads only pointer keys and the planes it inherits.
-    Site("nora.memory.adapters.admission_store", "_computed_about", "98356b8fe82e6d0b1735"): {
+    Site("nora.memory.adapters.write_engine", "_computed_about", "98356b8fe82e6d0b1735"): {
         "id", "unit", "state", "exposure", "lineage", "pointer_kind", "pointer_ref",
     },
     # The head read keeps its join on the fixed observation keys and drops one plane.
@@ -328,6 +328,12 @@ _RELOCATED_READERS = {
     Site("nora.memory.adapters.proactive_claims", "_reply_sent", key):
         Site("nora.memory.adapters.proactive_claims", "_reply_recorded", key)
     for key in ("02d6b6cc562fb64892f3", "2b24c221650410f29233", "b4c97e6d70ba2056ba43")
+} | {
+    # The write half of the admission store, now the write engine's; each read is as it was.
+    Site("nora.memory.adapters.write_engine", *read):
+        Site("nora.memory.adapters.admission_store", *read)
+    for read in (("_computed_about", "0093e2e285c3bd93ae30"),
+                 ("_lesson_inventory", "fa52d8593194094ce2b6"))
 }
 
 
@@ -335,14 +341,17 @@ def relocated_readers(
     current: Counter[Site], prior: Counter[Site], before: dict[Site, dict],
     after: dict[Site, dict],
 ) -> Counter[Site]:
-    """A relocated read keeps its module and classification and never grows; each pair is named."""
+    """A relocated read keeps its classification and never grows, and keeps its module or else its
+    symbol and statement; each pair is named."""
     moved: Counter[Site] = Counter()
     for new in current - prior:
         if (old := _RELOCATED_READERS.get(new)) is None:
             continue
-        if old.module != new.module:
+        if old.module == _RECONSTRUCTION:
             gone = Path(__file__).parents[2] / f"{old.module.replace('.', '/')}.py"
-            assert old.module == _RECONSTRUCTION and not gone.exists(), (old, new)
+            assert not gone.exists(), (old, new)
+        else:
+            assert old.module == new.module or old == new._replace(module=old.module), (old, new)
         assert old not in current and prior[old] >= current[new], (old, new)
         assert reader_classification(before[old]) == reader_classification(after[new]), (old, new)
         moved[new] = current[new]
