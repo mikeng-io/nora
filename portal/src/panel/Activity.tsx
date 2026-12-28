@@ -23,7 +23,7 @@ import { whoseChanges } from "./pages";
 import { declared, valued } from "./Setting";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { inShort } from "./Price";
-import { useView } from "./view";
+import { useOnward, useView } from "./view";
 import { p, pn, type Word } from "./words";
 
 const KINDS = ["answer", "reflection", "own", "act", "change"] as const, OUTCOMES = ["done", "silent", "failed"] as const;
@@ -151,14 +151,14 @@ function OneLine({ row }: { row: Deed | Changed }) {
   );
 }
 function Row({ row }: { row: Deed | Changed }) {
-  const pass = row.what === "pass" ? row : null, Icon = markOf(row);
+  const pass = row.what === "pass" ? row : null, Icon = markOf(row), onward = useOnward();
   // What some calls did not tell is not in the number, so where nobody told anything there is none.
   const each = pass?.of.models.map(({ input_tokens: input, output_tokens: output }) => tokensOf({ input, output })) ?? [], tokens = each.every((n) => n === null) ? null : each.reduce<number>((a, b) => a + (b ?? 0), 0);
   const line = (
     <>
       <time dateTime={row.at}>{hourMinute(Date.parse(row.at))}</time>
       <Icon className="i" aria-hidden="true" />
-      <span className="cp-what">{row.what === "change" ? <Link to={addressOfDeed(row) as never} search={true as never} className="cp-over"><ChangeLine of={row} /></Link> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
+      <span className="cp-what">{row.what === "change" ? <Link to={addressOfDeed(row) as never} {...onward} className="cp-over"><ChangeLine of={row} /></Link> : called(row)}{row.what === "change" && <Moved of={row} />}</span>
       <span className="soft">{row.group && (row.group.name ?? t("room.unnamed"))}</span>
       <span className="soft">{row.what === "change" && (row.by ? p("did.byWho", { name: whoOf(row) }) : whoOf(row))}</span>
       <span className="cp-num soft">{pass && took(pass.of.seconds)}</span>
@@ -185,6 +185,7 @@ function MovedToo({ of }: { of: Changed }) { const says = useFromTo(of); return 
 
 /** All that is told of one pass, and never what was said in it. */
 function Whole({ pass }: { pass: PassItem }) {
+  const onward = useOnward();
   return (
     <><Facts all={[
       [p("did.woken"), p(`did.woken.${pass.occasion ?? "unknown"}`)],
@@ -194,6 +195,6 @@ function Whole({ pass }: { pass: PassItem }) {
       ))],
       [p("did.tools"), pass.tools.length ? listed(pass.tools) : p("did.noTools")],
       [p("did.messages"), pass.sent && p(`did.sent.${pass.sent}`)],
-    ]} /><p className="cp-all"><Link to={addressOfDeed({ what: "pass", id: pass.id }) as never} search={true as never} className="cp-go">{p("deed.open")}<ArrowRight className="i" aria-hidden="true" /></Link></p></>
+    ]} /><p className="cp-all"><Link to={addressOfDeed({ what: "pass", id: pass.id }) as never} {...onward} className="cp-go">{p("deed.open")}<ArrowRight className="i" aria-hidden="true" /></Link></p></>
   );
 }

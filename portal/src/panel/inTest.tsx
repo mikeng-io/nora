@@ -14,7 +14,7 @@ export const at = held;
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search: _s, state: _st, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; state?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
-  useBlocker: () => {}, useNavigate: () => held.go, useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
+  useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
 }));
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
