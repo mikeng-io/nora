@@ -158,8 +158,10 @@ function tables(address: string): string[] {
   for (const el of all("button.cp-by, button[aria-sort], [aria-sort] button, button[aria-label^='Sort by' i]")) if (!el.closest("th")) faults.push([el, "T2 a sort button outside a column heading"]);
   for (const table of all("table")) {
     if (!table.querySelector("caption")?.textContent?.trim()) faults.push([table, "T2 a table without a caption"]);
-    if (!table.querySelector("thead th[scope=col]") || table.querySelector("thead td, thead th:not([scope=col])")) faults.push([table, "T2 a column without its heading"]);
-    if ([...table.querySelectorAll("tbody tr")].some((row) => !row.querySelector("th[scope=row], th[scope=rowgroup]"))) faults.push([table, "T2 a row without its name"]);
+    // The last row of the head names each column. Above it a heading may span several, beside cells that are empty.
+    if (!table.querySelector("thead th[scope=col]") || table.querySelector("thead tr:last-child td, thead th:not([scope=col], [scope=colgroup])")) faults.push([table, "T2 a column without its heading"]);
+    // One cell across the whole table is no row of figures: it is what a row above it has opened.
+    if ([...table.querySelectorAll("tbody tr")].some((row) => !row.querySelector("th[scope=row], th[scope=rowgroup]") && !(row.children.length === 1 && row.children[0]!.hasAttribute("colspan")))) faults.push([table, "T2 a row without its name"]);
   }
   return faults.map(([el, fault]) => `${where(el, address)} | ${fault}`);
 }
@@ -238,7 +240,7 @@ test("every address is a place or a collection that is allowed", async () => {
   ]);
 });
 
-const MOVED: [old: string, now: string][] = [["/panel/activity", "/panel/audit-log"], ["/artifacts/file-trail", "/files/file-trail"], ["/status", "/health"]];
+const MOVED: [old: string, now: string][] = [["/panel/activity", "/panel/audit-log"], ["/artifacts/file-trail", "/files/file-trail"], ["/status", "/health"], ["/panel/set-up/own_account", "/panel/set-up/own-account"]];
 test.each(MOVED)("the old address %s leads to %s", async (old, now) => {
   // What it shows there is judged by the walk.
   await open(old, "");

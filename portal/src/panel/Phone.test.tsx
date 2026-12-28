@@ -54,7 +54,7 @@ test("a line of the Overview unfolds to all that its card has, reads only then, 
   await open("overview", { ...phone, until: ".cp-fold" });
   expect(asked).not.toContain("job");
   await press(fold("What it went to").querySelector("h2 button"));
-  await sees(() => expect(fold("What it went to").textContent).toContain("Reflecting"));
+  await sees(() => expect(fold("What it went to").textContent).toContain("Reflection"));
   expect(asked).toContain("job");
   expect(fold("What it went to").querySelector(".cp-go")!.getAttribute("href")).toBe("/panel/usage");
   await gone();
