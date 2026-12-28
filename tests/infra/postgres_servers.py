@@ -39,6 +39,9 @@ SHARED_SETTINGS = (*SETTINGS, "-c", "max_connections=500")
 SHARED_LIMITS = {"tmpfs": {DATA: "size=8g"}, "shm_size": "1g"}
 USER = DATABASE = "test"
 PASSWORD = "test"  # noqa: S105 — a throwaway server on loopback
+#: Not `localhost`, which is `::1` first: nobody listens there, and a socket that happens to be
+#: given the server's port as its own then connects to itself.
+LOOPBACK = "127.0.0.1"
 
 _LABEL = "nora.test-postgres"
 _RUN = f"{UPKEEP}run"
@@ -170,15 +173,14 @@ def join_shared_server(image: str, run: str) -> tuple[SharedPostgres, psycopg.Co
                 environment={"POSTGRES_USER": USER, "POSTGRES_PASSWORD": PASSWORD,
                              "POSTGRES_DB": DATABASE},
                 # Loopback only: unlike a run's own server, this one outlives the run.
-                ports={"5432/tcp": ("127.0.0.1", None)}, **SHARED_LIMITS,
+                ports={"5432/tcp": (LOOPBACK, None)}, **SHARED_LIMITS,
             )
             container.reload()
         port = int(container.ports["5432/tcp"][0]["HostPort"])
-        host = docker.host()
-        connection = _connect(container, host, port)
+        connection = _connect(container, LOOPBACK, port)
         connection.execute("SELECT pg_advisory_lock(%s, %s)", (_RUN_LOCKS, _lock_key(run)))
         sweep(connection)
-    return SharedPostgres(container, host, port, started), connection
+    return SharedPostgres(container, LOOPBACK, port, started), connection
 
 
 def _drop(connection: psycopg.Connection, name: str, *, force: bool = True) -> None:
