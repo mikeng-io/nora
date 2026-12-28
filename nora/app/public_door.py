@@ -544,7 +544,7 @@ def _parts(
 
 
 def _reached_at(cfg: Config) -> list[tuple[str, str]]:
-    """Each platform where a private message reaches Nora, with her account if the settings say it."""
+    """Each platform where a private message reaches Nora, and her account if it is set."""
     # One without a bridge drops every private message.
     return [(name, getattr(platform, "account", "")) for name, platform in cfg.platforms
             if platform.enabled and platform.mode == "bridge"]
