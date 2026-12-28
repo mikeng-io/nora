@@ -20,7 +20,7 @@ export type Past = { ways: Map<number, { x: number; y: number; like: number | nu
 export const nothingYet = (): Past => ({ ways: new Map(), took: [], pictures: 0, log: [], here: new Map() });
 
 /** What is drawn of the pictures so far, with one more. */
-export function andThen(past: Past, { faces, took_ms }: Faces, at: string): Past {
+export function andThen(past: Past, { faces, took_seconds }: Faces, at: string): Past {
   const log = [...past.log], here = new Map(faces.map((f) => [f.number, f.name] as const));
   const say = (text: string) => log.push({ at, text });
   for (const f of faces) {
@@ -31,7 +31,7 @@ export function andThen(past: Past, { faces, took_ms }: Faces, at: string): Past
   for (const number of past.here.keys()) if (!here.has(number)) say(t("call.nerd.lost", { number }));
   const ways = new Map(faces.map(({ number, box: [left, top, width, height], likeness }) =>
     [number, [...(past.ways.get(number) ?? []), { x: left + width / 2, y: top + height / 2, like: likeness }].slice(-KEPT)] as const));
-  return { ways, here, took: [...past.took, took_ms].slice(-KEPT), pictures: past.pictures + 1, log: log.slice(-3) };
+  return { ways, here, took: [...past.took, took_seconds * 1_000].slice(-KEPT), pictures: past.pictures + 1, log: log.slice(-3) };
 }
 
 const two = (v: number | null) => (v === null ? "–" : v.toFixed(2));
@@ -88,11 +88,11 @@ const MEASURED: [MessageKey, (f: Face) => string][] = [
 ];
 
 /** What was measured of everybody in the newest picture, how long that took and what has happened. */
-export function Readings({ faces: { faces, took_ms }, past }: { faces: Faces; past: Past }) {
+export function Readings({ faces: { faces, took_seconds }, past }: { faces: Faces; past: Past }) {
   const named = faces.filter((f) => f.name !== null).length;
   return (
     <div className="facereadings mono" aria-hidden="true">
-      <p>{[["faces", faces.length], ["named", named], ["pictures", past.pictures], ["took", `${took_ms} ms`]].map(([of, is]) => <span key={of}>{t(`call.nerd.${of}` as MessageKey)} <b>{is}</b></span>)}</p>
+      <p>{[["faces", faces.length], ["named", named], ["pictures", past.pictures], ["took", `${Math.round(took_seconds * 1_000)} ms`]].map(([of, is]) => <span key={of}>{t(`call.nerd.${of}` as MessageKey)} <b>{is}</b></span>)}</p>
       <Spark of={past.took} most={Math.max(100, ...past.took)} />
       {faces.length > 1 && (
         <table>

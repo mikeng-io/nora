@@ -118,7 +118,7 @@ class LiveView:
             else:
                 self._missed, self._looked = 0, self._looked + 1
                 await looked(PictureLookedAt(
-                    picture=newest[0], took_ms=round((self._clock() - began) * 1000),
+                    picture=newest[0], took_seconds=round(self._clock() - began, 3),
                     faces=tuple(_measured(seen, i) for i in range(len(seen.followed)))))
             await self._tell(told, seen)
 
@@ -145,7 +145,7 @@ class LiveView:
             return
         if self._looked < HOLDS:
             return
-        if self._following.begun() and not self._waited:
+        if self._following.shows_a_new_face() and not self._waited:
             self._waited = True  # the next picture says whether it is somebody
             return
         self._waited = False

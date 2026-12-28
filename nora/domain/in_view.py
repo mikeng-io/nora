@@ -36,7 +36,7 @@ class PictureLookedAt:
 
     picture: int
     faces: tuple[FaceInPicture, ...]
-    took_ms: int
+    took_seconds: float
 
 
 @dataclass(frozen=True, slots=True)

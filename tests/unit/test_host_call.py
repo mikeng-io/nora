@@ -123,7 +123,7 @@ class _Call:
     async def looked_at(self, number: int, *names: str) -> None:
         """The pass says who is in the picture that came with this number."""
         self.held.come.put_nowait(PictureFaces(number=number, faces=Faces(
-            took_ms=30, faces=[FaceInView(
+            took_seconds=0.03, faces=[FaceInView(
                 number=1, name=name, box=(0.1, 0.1, 0.2, 0.2), joined="new", pictures=2,
                 steady=None, likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
                 for name in names])))

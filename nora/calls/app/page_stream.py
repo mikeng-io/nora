@@ -155,7 +155,7 @@ class Faces(BaseModel):
 
     type: Literal["faces"] = "faces"
     faces: list[FaceInView]
-    took_ms: int = Field(description="How long finding and comparing them took.")
+    took_seconds: float = Field(description="How long finding and comparing them took.")
 
 
 class Asked(BaseModel):

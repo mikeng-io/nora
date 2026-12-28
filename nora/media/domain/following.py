@@ -166,7 +166,7 @@ class Following:
             face.missed and any(other.pictures <= face.missed and not other.missed
                                 for other in self.faces))]
 
-    def begun(self) -> bool:
+    def shows_a_new_face(self) -> bool:
         """Whether a face of the newest picture is seen for the first time."""
         return any(face.pictures < HOLDS and not face.missed for face in self.faces)
 

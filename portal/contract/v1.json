@@ -15095,10 +15095,10 @@
       "title": "Faces",
       "type": "array"
      },
-     "took_ms": {
+     "took_seconds": {
       "description": "How long finding and comparing them took.",
-      "title": "Took Ms",
-      "type": "integer"
+      "title": "Took Seconds",
+      "type": "number"
      },
      "type": {
       "const": "faces",
@@ -15109,7 +15109,7 @@
     },
     "required": [
      "faces",
-     "took_ms"
+     "took_seconds"
     ],
     "title": "Faces",
     "type": "object"

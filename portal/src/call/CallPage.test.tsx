@@ -152,7 +152,7 @@ test("back in the conversation it says why the call ended, and its lines are rea
 
 type Face = NonNullable<Call["faces"]>["faces"][number];
 const FACE: Face = { number: 1, name: "Ada", box: [0.1, 0.2, 0.2, 0.3], joined: "likeness", pictures: 4, steady: 0.91, likeness: 0.71, score: 0.94, turn: 0.1, sharpness: 210, size: 120 };
-const faces = (...some: Partial<Face>[]): NonNullable<Call["faces"]> => ({ type: "faces", took_ms: 41, faces: some.map((f) => ({ ...FACE, ...f })) });
+const faces = (...some: Partial<Face>[]): NonNullable<Call["faces"]> => ({ type: "faces", took_seconds: 0.041, faces: some.map((f) => ({ ...FACE, ...f })) });
 
 test("the marks that she is given are on the caller's own picture, turned round with it where that is a mirror", async () => {
   await show({ ...OPEN, camera: camera(), faces: faces({}, { number: 2, name: null, likeness: null, box: [0.6, 0.2, 0.2, 0.3] }) });
