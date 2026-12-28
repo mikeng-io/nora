@@ -1308,6 +1308,8 @@ export const en = {
   "you.may.management.unset_setting": "put one of Nora's settings back to its default",
   "you.may.management.put_aside_step": "put aside a step of setting Nora up",
   "you.may.management.take_up_step": "take up a step of setting Nora up again",
+  "you.may.management.set_price": "set what one of Nora's models costs",
+  "you.may.management.unset_price": "go back to the list price of one of Nora's models",
   "you.may.management.give_credential": "give Nora a key or token for an outside service",
   "you.may.management.accept_account": "confirm the account Nora connects with",
   "you.may.management.leave_connecting": "stop connecting an account",

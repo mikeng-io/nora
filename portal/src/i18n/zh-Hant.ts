@@ -1283,6 +1283,8 @@ export const hant: Catalogue = {
   "you.may.management.unset_setting": "把 Nora 的設定還原為預設值",
   "you.may.management.put_aside_step": "暫時擱置設定 Nora 的一個步驟",
   "you.may.management.take_up_step": "重新進行設定 Nora 的一個步驟",
+  "you.may.management.set_price": "設定 Nora 所用模型的價格",
+  "you.may.management.unset_price": "把 Nora 所用模型的價格還原為公開定價",
   "you.may.management.give_credential": "給 Nora 外部服務的密鑰",
   "you.may.management.accept_account": "確認 Nora 連接的帳戶",
   "you.may.management.leave_connecting": "停止連接帳戶",

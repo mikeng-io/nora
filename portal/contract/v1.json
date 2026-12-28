@@ -1012,6 +1012,7 @@
           "management.renew_notified_device",
           "management.resume_connection",
           "management.retract",
+          "management.set_price",
           "management.set_setting",
           "management.take_up_step",
           "management.turn_off_feature",
@@ -1021,6 +1022,7 @@
           "management.turn_on_recognition",
           "management.turn_on_social_reading",
           "management.unlink",
+          "management.unset_price",
           "management.unset_setting",
           "music.add",
           "music.go_past",
@@ -1086,6 +1088,9 @@
         "type": "string"
        },
        {
+        "$ref": "#/components/schemas/SetRates"
+       },
+       {
         "type": "null"
        }
       ],
@@ -1112,6 +1117,9 @@
         "type": "string"
        },
        {
+        "$ref": "#/components/schemas/SetRates"
+       },
+       {
         "type": "null"
        }
       ],
@@ -1130,7 +1138,10 @@
       "description": "Null where it was done at the host."
      },
      "change": {
-      "const": "setting",
+      "enum": [
+       "setting",
+       "price"
+      ],
       "title": "Change",
       "type": "string"
      },
@@ -5887,6 +5898,59 @@
     "title": "OutsideConnection",
     "type": "object"
    },
+   "OwnPriceItem": {
+    "description": "One price that was set here.",
+    "properties": {
+     "price": {
+      "$ref": "#/components/schemas/Rates"
+     },
+     "set_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where nobody recorded it.",
+      "title": "Set At"
+     },
+     "set_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host."
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "From when it counts, until the next one. Null: for every recorded call.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "price",
+     "since",
+     "set_at",
+     "set_by"
+    ],
+    "title": "OwnPriceItem",
+    "type": "object"
+   },
    "PageFaultFrame": {
     "additionalProperties": false,
     "description": "One place in the web app's own built files.",
@@ -7165,6 +7229,45 @@
     "title": "PagePayload[PositionItem]",
     "type": "object"
    },
+   "PagePayload_PriceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PriceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PriceItem]",
+    "type": "object"
+   },
    "PagePayload_ProofItem_": {
     "properties": {
      "complete": {
@@ -8001,6 +8104,141 @@
     "title": "PartItem",
     "type": "object"
    },
+   "PassActItem": {
+    "description": "One thing it did besides sending.",
+    "properties": {
+     "act": {
+      "description": "`outside_tool` is one of a server that is not Nora's own.",
+      "enum": [
+       "document",
+       "social",
+       "vote",
+       "music",
+       "voice",
+       "computer",
+       "helper",
+       "outside_tool"
+      ],
+      "title": "Act",
+      "type": "string"
+     },
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "done",
+       "failed",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "act",
+     "state"
+    ],
+    "title": "PassActItem",
+    "type": "object"
+   },
+   "PassCallItem": {
+    "description": "One call of a model.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "cached_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Those of the input read from a cache.",
+      "title": "Cached Tokens"
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the provider did not tell.",
+      "title": "Input Tokens"
+     },
+     "job": {
+      "description": "What it was for, as `usage` tells it.",
+      "title": "Job",
+      "type": "string"
+     },
+     "model": {
+      "description": "As it was asked for.",
+      "title": "Model",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "ok",
+       "failed",
+       "timeout"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the provider did not tell.",
+      "title": "Output Tokens"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "number"
+     },
+     "served_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The model that answered. Null where the provider did not say.",
+      "title": "Served Model"
+     }
+    },
+    "required": [
+     "at",
+     "job",
+     "model",
+     "served_model",
+     "seconds",
+     "outcome",
+     "input_tokens",
+     "cached_tokens",
+     "output_tokens"
+    ],
+    "title": "PassCallItem",
+    "type": "object"
+   },
    "PassCount": {
     "description": "What she did in the last days, today among them, in units alone.",
     "properties": {
@@ -8078,6 +8316,212 @@
      "uncounted_before"
     ],
     "title": "PassCount",
+    "type": "object"
+   },
+   "PassDetail": {
+    "description": "All that the record may tell of one pass: each thing in the order of time.",
+    "properties": {
+     "acts": {
+      "items": {
+       "$ref": "#/components/schemas/PassActItem"
+      },
+      "title": "Acts",
+      "type": "array"
+     },
+     "began_at": {
+      "description": "When it first asked a model.",
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "calls": {
+      "items": {
+       "$ref": "#/components/schemas/PassCallItem"
+      },
+      "title": "Calls",
+      "type": "array"
+     },
+     "calls_without_price": {
+      "description": "With any, the cost is not whole.",
+      "title": "Calls Without Price",
+      "type": "integer"
+     },
+     "calls_without_tokens": {
+      "description": "With any, the cost is not whole.",
+      "title": "Calls Without Tokens",
+      "type": "integer"
+     },
+     "costs": {
+      "description": "Empty where nothing is priced, which is not free.",
+      "items": {
+       "$ref": "#/components/schemas/Cost"
+      },
+      "title": "Costs",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kept": {
+      "$ref": "#/components/schemas/PassKept"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "answer",
+         "reflection",
+         "own"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
+      "title": "Kind"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/PassModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "occasion": {
+      "anyOf": [
+       {
+        "enum": [
+         "called",
+         "proactive",
+         "wake",
+         "review"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What woke her. Null where the record does not say.",
+      "title": "Occasion"
+     },
+     "outcome": {
+      "description": "`failed` also where nothing it sent arrived. Where that is uncertain it is `done`, and `sent` says so.",
+      "enum": [
+       "done",
+       "silent",
+       "failed",
+       "running",
+       "unknown"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The rule that woke a `wake`, where there was one.",
+      "title": "Rule"
+     },
+     "seconds": {
+      "description": "Until its last answer, leaving out its helpers.",
+      "title": "Seconds",
+      "type": "number"
+     },
+     "sendings": {
+      "items": {
+       "$ref": "#/components/schemas/PassSendingItem"
+      },
+      "title": "Sendings",
+      "type": "array"
+     },
+     "sent": {
+      "anyOf": [
+       {
+        "enum": [
+         "arrived",
+         "partly",
+         "not_arrived",
+         "uncertain"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether what it sent arrived. Null: it sent nothing.",
+      "title": "Sent"
+     },
+     "tools": {
+      "description": "The names of the tools it used, each once.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "trace_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its trace, where one was made.",
+      "title": "Trace Id"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
+     },
+     "uses": {
+      "items": {
+       "$ref": "#/components/schemas/PassToolItem"
+      },
+      "title": "Uses",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "began_at",
+     "seconds",
+     "unit",
+     "unit_name",
+     "occasion",
+     "kind",
+     "rule",
+     "outcome",
+     "models",
+     "tools",
+     "sent",
+     "trace_id",
+     "calls",
+     "uses",
+     "sendings",
+     "acts",
+     "kept",
+     "costs",
+     "calls_without_tokens",
+     "calls_without_price"
+    ],
+    "title": "PassDetail",
     "type": "object"
    },
    "PassItem": {
@@ -8229,6 +8673,27 @@
     "title": "PassItem",
     "type": "object"
    },
+   "PassKept": {
+    "description": "How much it wrote down that is still held, and nothing of what.",
+    "properties": {
+     "claims": {
+      "description": "What she took to be so.",
+      "title": "Claims",
+      "type": "integer"
+     },
+     "intentions": {
+      "description": "What she means to do.",
+      "title": "Intentions",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "claims",
+     "intentions"
+    ],
+    "title": "PassKept",
+    "type": "object"
+   },
    "PassModelItem": {
     "description": "What one model took in a pass.",
     "properties": {
@@ -8286,6 +8751,65 @@
      "output_tokens"
     ],
     "title": "PassModelItem",
+    "type": "object"
+   },
+   "PassSendingItem": {
+    "description": "One thing it sent. What, and to whom, is not told.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "platform": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where it went to the room she was in. Null for any other place.",
+      "title": "Platform"
+     },
+     "verdict": {
+      "enum": [
+       "arrived",
+       "not_arrived",
+       "uncertain"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "platform",
+     "verdict"
+    ],
+    "title": "PassSendingItem",
+    "type": "object"
+   },
+   "PassToolItem": {
+    "description": "One use of a tool. What was asked of it and what it gave are not told.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "tool": {
+      "description": "Its name.",
+      "title": "Tool",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "tool"
+    ],
+    "title": "PassToolItem",
     "type": "object"
    },
    "PasskeyAssertion": {
@@ -9038,6 +9562,160 @@
     "title": "PostSource",
     "type": "object"
    },
+   "PriceItem": {
+    "description": "What one model costs.",
+    "properties": {
+     "id": {
+      "description": "The model by the name `usage` tells it under.",
+      "title": "Id",
+      "type": "string"
+     },
+     "list_price": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether that is its maker's list price, and not one that was set here. Null where it has none.",
+      "title": "List Price"
+     },
+     "listed": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rates"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its maker's list price, as this Nora knows it, which holds where none is set."
+     },
+     "own": {
+      "description": "What was set here, the latest first: one can count from later than now.",
+      "items": {
+       "$ref": "#/components/schemas/OwnPriceItem"
+      },
+      "title": "Own",
+      "type": "array"
+     },
+     "price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rates"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What holds now. Null: it is not priced."
+     },
+     "revision": {
+      "description": "Another one once anything of `own` changed.",
+      "title": "Revision",
+      "type": "string"
+     },
+     "set_as": {
+      "description": "The name that what is set stands under. Another one than `id` where one model answered by two names, such as with a date: a change of one is then one of both.",
+      "title": "Set As",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "price",
+     "list_price",
+     "listed",
+     "own",
+     "set_as",
+     "revision"
+    ],
+    "title": "PriceItem",
+    "type": "object"
+   },
+   "PriceOperationItem": {
+    "description": "One recorded change of a price, or why there was none.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "set_price",
+       "unset_price"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "stale_revision",
+         "no_such_price",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was changed. `stale_revision`: it was changed since. `no_such_price`: nothing was set that could be taken back.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With `stale_revision`, the one now, also when it is sent again. Null where the operation is read back.",
+      "title": "Revision"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome"
+    ],
+    "title": "PriceOperationItem",
+    "type": "object"
+   },
    "ProofByCode": {
     "additionalProperties": false,
     "description": "With a code that the `code` step had sent to an account of the person's own.",
@@ -9206,6 +9884,46 @@
      "reason"
     ],
     "title": "ProofItem",
+    "type": "object"
+   },
+   "Rates": {
+    "additionalProperties": false,
+    "description": "What a million tokens cost, as decimal numbers.",
+    "properties": {
+     "cached": {
+      "description": "Of those of the input that are read from a cache.",
+      "maxLength": 22,
+      "pattern": "^[0-9]{1,9}(\\.[0-9]{1,12})?$",
+      "title": "Cached",
+      "type": "string"
+     },
+     "currency": {
+      "description": "Its three-letter code.",
+      "maxLength": 3,
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+     },
+     "input": {
+      "maxLength": 22,
+      "pattern": "^[0-9]{1,9}(\\.[0-9]{1,12})?$",
+      "title": "Input",
+      "type": "string"
+     },
+     "output": {
+      "maxLength": 22,
+      "pattern": "^[0-9]{1,9}(\\.[0-9]{1,12})?$",
+      "title": "Output",
+      "type": "string"
+     }
+    },
+    "required": [
+     "currency",
+     "input",
+     "cached",
+     "output"
+    ],
+    "title": "Rates",
     "type": "object"
    },
    "ReachedAtItem": {
@@ -9975,6 +10693,49 @@
      "current"
     ],
     "title": "SessionItem",
+    "type": "object"
+   },
+   "SetRates": {
+    "description": "What was set as the price of a model: what a million tokens cost, as decimal numbers.",
+    "properties": {
+     "cached": {
+      "title": "Cached",
+      "type": "string"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "input": {
+      "title": "Input",
+      "type": "string"
+     },
+     "output": {
+      "title": "Output",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "From when it counts. Null: for every recorded call.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "currency",
+     "input",
+     "cached",
+     "output",
+     "since"
+    ],
+    "title": "SetRates",
     "type": "object"
    },
    "SetUpStepItem": {
@@ -14276,6 +15037,62 @@
     "title": "ReadEnvelope[PagePayload[ExportItem]]",
     "type": "object"
    },
+   "configuration_changes.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ConfigurationChangeItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ConfigurationChangeItem]",
+    "type": "object"
+   },
    "configuration_changes.list": {
     "properties": {
      "from": {
@@ -16786,6 +17603,9 @@
         "$ref": "#/components/schemas/SettingOperationItem"
        },
        {
+        "$ref": "#/components/schemas/PriceOperationItem"
+       },
+       {
         "$ref": "#/components/schemas/StepOperationItem"
        },
        {
@@ -16829,7 +17649,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, ConnectionChange, SettingOperationItem, StepOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem, StepOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -16926,6 +17746,9 @@
         "$ref": "#/components/schemas/SettingOperationItem"
        },
        {
+        "$ref": "#/components/schemas/PriceOperationItem"
+       },
+       {
         "$ref": "#/components/schemas/StepOperationItem"
        },
        {
@@ -16969,7 +17792,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, ConnectionChange, SettingOperationItem, StepOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem, StepOperationItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -18983,6 +19806,62 @@
     "title": "ReadEnvelope[PagePayload[PassCount]]",
     "type": "object"
    },
+   "passes.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PassDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PassDetail]",
+    "type": "object"
+   },
    "passes.list": {
     "properties": {
      "from": {
@@ -19488,6 +20367,146 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[PositionItem]]",
+    "type": "object"
+   },
+   "price_operations.set_price": {
+    "additionalProperties": false,
+    "description": "Typed request body for `set_price`: what a model costs here, whatever its maker lists. All\nof it zero is for a plan that is paid by the month. `revision` is that of the price the asker\nsaw; another one now refuses it.",
+    "properties": {
+     "applies": {
+      "description": "`from_now`: calls of before keep the price they had, and what was set for later is taken back. `every_call`: also those recorded before, and it takes the place of all that was set.",
+      "enum": [
+       "from_now",
+       "every_call"
+      ],
+      "title": "Applies",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "set_price",
+      "title": "Kind",
+      "type": "string"
+     },
+     "price": {
+      "$ref": "#/components/schemas/Rates"
+     },
+     "revision": {
+      "maxLength": 64,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "price",
+     "applies",
+     "revision"
+    ],
+    "title": "SetPriceOperation",
+    "type": "object"
+   },
+   "price_operations.unset_price": {
+    "additionalProperties": false,
+    "description": "Typed request body for `unset_price`: takes back all that was set for a model, for calls of\nbefore as well, so that its list price holds.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "unset_price",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 64,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "revision"
+    ],
+    "title": "UnsetPriceOperation",
+    "type": "object"
+   },
+   "prices.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PriceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PriceItem]]",
     "type": "object"
    },
    "proofs.item": {
@@ -26941,7 +27960,7 @@
   },
   "/v1/management/configuration-changes": {
    "get": {
-    "description": "Each setting that was changed, from what to what, when and by whom, the latest first; for whoever may manage settings, and nothing found for anybody else. What was refused changed nothing and is not here.",
+    "description": "Each setting and price that was changed, from what to what, when and by whom, the latest first; for whoever may manage settings, and nothing found for anybody else. What was refused changed nothing and is not here.",
     "operationId": "list_configuration_changes",
     "parameters": [
      {
@@ -27047,6 +28066,110 @@
     "x-nora-collection": "configuration-changes",
     "x-nora-contract": "management",
     "x-nora-kind": "list",
+    "x-nora-name": "configuration_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/configuration-changes/{id}": {
+   "get": {
+    "operationId": "get_configuration_changes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/configuration_changes.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/configuration_changes.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one configuration change by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "configuration-changes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
     "x-nora-name": "configuration_changes",
     "x-nora-outcomes": [
      "ok",
@@ -27925,6 +29048,7 @@
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
           "resume_connection": "#/components/schemas/connection_operations.resume_connection",
           "retract": "#/components/schemas/management_operations.retract",
+          "set_price": "#/components/schemas/price_operations.set_price",
           "set_setting": "#/components/schemas/setting_operations.set_setting",
           "take_up_step": "#/components/schemas/set_up_step_operations.take_up_step",
           "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
@@ -27934,6 +29058,7 @@
           "turn_on_recognition": "#/components/schemas/management_operations.turn_on_recognition",
           "turn_on_social_reading": "#/components/schemas/management_operations.turn_on_social_reading",
           "unlink": "#/components/schemas/management_operations.unlink",
+          "unset_price": "#/components/schemas/price_operations.unset_price",
           "unset_setting": "#/components/schemas/setting_operations.unset_setting"
          },
          "propertyName": "kind"
@@ -28034,6 +29159,12 @@
          },
          {
           "$ref": "#/components/schemas/setting_operations.unset_setting"
+         },
+         {
+          "$ref": "#/components/schemas/price_operations.set_price"
+         },
+         {
+          "$ref": "#/components/schemas/price_operations.unset_price"
          },
          {
           "$ref": "#/components/schemas/set_up_step_operations.put_aside_step"
@@ -28222,6 +29353,8 @@
      "disconnect",
      "set_setting",
      "unset_setting",
+     "set_price",
+     "unset_price",
      "put_aside_step",
      "take_up_step"
     ],
@@ -28260,6 +29393,8 @@
      "disconnect",
      "set_setting",
      "unset_setting",
+     "set_price",
+     "unset_price",
      "put_aside_step",
      "take_up_step"
     ],
@@ -28493,7 +29628,7 @@
   },
   "/v1/management/passes": {
    "get": {
-    "description": "The passes in which Nora asked a model, the latest first: when, what woke her, in which unit, how it ended, which models and tools, and whether what she sent arrived. Never what was said or by whom, and none of a private room. Of one kind, outcome or day a page may hold few or none and still name the next. For whoever may manage settings, and nothing found for anybody else.",
+    "description": "The passes in which Nora asked a model, the latest first: when, what woke her, in which unit, how it ended, which models and tools, and whether what she sent arrived. Never what was said or by whom, and none of a private room. Of one kind, outcome or day a page may hold few or none and still name the next. One is told with each thing it did, and one of a private room as if it was not there. For whoever may manage settings, and nothing found for anybody else.",
     "operationId": "list_passes",
     "parameters": [
      {
@@ -28691,6 +29826,110 @@
     ]
    }
   },
+  "/v1/management/passes/{id}": {
+   "get": {
+    "operationId": "get_passes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/passes.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/passes.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Read one pass by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "passes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "passes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/people": {
    "get": {
     "description": "The people Nora knows within a resource the caller manages, suspended ones too. They come in the order of `subjects`, and everybody on record who is in `subjects` of a resource is in its `people`, so the two join page by page. A name is searched for through queries.",
@@ -28811,6 +30050,101 @@
     "x-nora-contract": "management",
     "x-nora-kind": "list",
     "x-nora-name": "people",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/prices": {
+   "get": {
+    "description": "Each model that answered in a unit, and each that a price was set for, with its maker's list price, what was set here and since when; for whoever may manage settings, and nothing found for anybody else. A model that no unit used, but a private room or the trial of a key, is not told, and one that is only listed is not there: a price can be set for either.",
+    "operationId": "list_prices",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/prices.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/prices.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List what the models Nora used cost.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "prices",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "prices",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

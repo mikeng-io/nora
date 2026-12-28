@@ -14,6 +14,7 @@ from nora.app.connections_api import (
     manages_everything,
 )
 from nora.app.installation_api import InstallationItem, installations_route
+from nora.app.prices_api import DoorPrices, prices_route
 from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
 from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
 from nora.app.setup_api import Setup, setups_route
@@ -70,6 +71,7 @@ def management_routes(
     settings: DoorSettings | None,
     usage: UsageReads | None,
     steps: SetUpSteps | None,
+    prices: DoorPrices | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -119,6 +121,12 @@ def management_routes(
         routes += usage_routes(usage, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
             manages=manages_settings))
+    if prices is not None:
+        if topology is None or authority is None:
+            raise ValueError("prices, topology and authority go together")
+        routes.append(prices_route(prices, by_management=functools.partial(
+            read_by_management, topology=topology, authority=authority,
+            manages=manages_settings)))
     if installation is not None:
         routes.append(installations_route(installation, features=features))
     if statement_reads is not None or statements is not None:

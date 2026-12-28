@@ -5,7 +5,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0234_first_account"
-down_revision = "0232_connections"
+down_revision = "0233_price_operation"
 branch_labels = None
 depends_on = None
 

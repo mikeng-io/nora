@@ -8,27 +8,34 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.infra.sql.prices import SET, UNSET
 from nora.infra.sql.schema import DEPLOY_REVISION, DOCTRINE_REVISION, REVISION_BLOB
 from nora.infra.sql.schema_managed import MANAGED_ALIAS, MANAGED_OPERATION, SETTING
 from nora.infra.sql.settings import Stored, Value, stored_settings
 
+#: What a change of the configuration is of.
+ChangeOf = Literal["setting", "price"]
 Layer = Literal["character", "law", "practice"]
 #: Each kind of doctrine file by the layer it belongs to.
 _LAYERS: Mapping[str, Layer] = {
     "identity": "character", "constraint": "law", "conduct": "practice", "instrument": "practice"}
+_ID_LENGTH = 32
 _KIND = re.compile(r"^kind:\s*([a-z]+)\s*$", re.MULTILINE)
 _O = MANAGED_OPERATION.c
 #: Who asked, as the person they are now.
 _BY = sa.func.coalesce(MANAGED_ALIAS.c.person_id, _O.actor)
 _ASKED = MANAGED_OPERATION.outerjoin(
     MANAGED_ALIAS, MANAGED_ALIAS.c.former_person_id == _O.actor)
-_CHANGES = ("change_settings", "import_settings")
+#: What each kind of operation that changes the configuration changes. Its snapshot holds under
+#: `changes`, by the id of each thing it changed, what that was and what it is.
+_CHANGES: Mapping[str, ChangeOf] = {
+    "change_settings": "setting", "import_settings": "setting", SET: "price", UNSET: "price"}
 
 
 @dataclass(frozen=True)
@@ -40,13 +47,14 @@ class Set:
 
 
 @dataclass(frozen=True)
-class SettingChange:
-    """One setting that one operation changed. None is not set."""
+class ConfigurationChange:
+    """One thing that one operation changed. None is not set, and a price is told as its parts."""
 
     operation_id: str
+    of: ChangeOf
     name: str
-    before: Value | None
-    after: Value | None
+    before: Value | Mapping[str, str | None] | None
+    after: Value | Mapping[str, str | None] | None
     by: str | None
     at: datetime
 
@@ -58,6 +66,17 @@ class DoctrineLayer:
     name: Layer
     version: str
     since: datetime
+
+
+def change_id(one: ConfigurationChange) -> str:
+    """What one is told by: the operation's own id names who asked for it."""
+    return hashlib.sha256(f"{one.operation_id}\n{one.name}".encode()).hexdigest()[:_ID_LENGTH]
+
+
+def _change_id(operation_id: Any, name: Any) -> sa.ColumnElement[str]:
+    """`change_id`, as the database reckons it."""
+    text = sa.func.convert_to(sa.func.concat(operation_id, "\n", name), "UTF8")
+    return sa.func.left(sa.func.encode(sa.func.sha256(text), "hex"), _ID_LENGTH)
 
 
 class SqlSettingReads:
@@ -84,24 +103,28 @@ class SqlSettingReads:
                 d.started_at.desc(), d.id.desc()).limit(1))
         return found
 
-    async def setting_changes(
+    async def configuration_changes(
         self, *, limit: int, before: tuple[datetime, str, str] | None = None,
-    ) -> tuple[SettingChange, ...]:
-        """The latest changes, those after the one `before` names."""
+        only: str | None = None,
+    ) -> tuple[ConfigurationChange, ...]:
+        """The latest changes, those after the one `before` names, or the one whose id is `only`."""
         changed = sa.func.jsonb_each(_O.snapshot["changes"]).table_valued(
             sa.column("key", sa.Text), sa.column("value", pg.JSONB)).lateral("changed")
         place = sa.tuple_(_O.created_at, _O.operation_id, changed.c.key)
         query = sa.select(
-            _O.operation_id, changed.c.key, changed.c.value, _BY.label("by"), _O.created_at,
+            _O.operation_id, _O.kind, changed.c.key, changed.c.value, _BY.label("by"),
+            _O.created_at,
         ).select_from(_ASKED.join(changed, sa.true())).where(_O.kind.in_(_CHANGES)).order_by(
             _O.created_at.desc(), _O.operation_id.desc(), changed.c.key.desc()).limit(limit)
+        if only is not None:
+            query = query.where(_change_id(_O.operation_id, changed.c.key) == only)
         if before is not None:
             query = query.where(place < sa.tuple_(*(sa.literal(part) for part in before)))
         async with self._engine.connect() as conn:
             rows = (await conn.execute(query)).all()
-        return tuple(SettingChange(
-            row.operation_id, row.key, row.value["from"], row.value["to"], row.by, row.created_at,
-        ) for row in rows)
+        return tuple(ConfigurationChange(
+            row.operation_id, _CHANGES[row.kind], row.key, row.value["from"], row.value["to"],
+            row.by, row.created_at) for row in rows)
 
     async def doctrine_layers(self) -> tuple[DoctrineLayer, ...]:
         """The layers of the doctrine Nora loaded last; empty where no load was recorded."""

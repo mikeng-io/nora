@@ -20,6 +20,7 @@ from nora.domain.api import (
     Caller,
     CallerKind,
     ContractName,
+    InvalidCursorError,
     OperationOutcome,
     Page,
     Read,
@@ -85,6 +86,36 @@ async def refused_to_manage(
     if outcome.status is not OutcomeStatus.COMPLETE:
         return OperationOutcome.UNAVAILABLE
     return None if theirs else OperationOutcome.DENIED
+
+
+async def managed_read(
+    request: ReadRequest, source: str, read: Callable[[], Awaitable[Any]], *,
+    by_management: ByManagement, clock: Callable[[], datetime], log: logging.Logger,
+) -> Read[Any]:
+    """What `read` gives, for whoever manages what `by_management` asks. To anybody else it is as
+    if there were nothing, and so is what `read` finds nothing of."""
+    observed_at, scope = clock(), Scope(kind=ScopeKind.SELF)
+
+    async def _read(theirs: bool) -> Any:
+        return await read() if theirs else None
+
+    def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
+        told = outcome is not ReadOutcome.UNAVAILABLE
+        return Read(outcome=outcome, payload=payload, observed_at=observed_at, source=source,
+                    scope=scope, complete=told, failed_sources=() if told else (source,))
+
+    try:
+        outcome, found = await by_management(request.caller, _read)
+    except InvalidCursorError:
+        raise
+    except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
+        log.error("%s read unavailable: %s", source, type(exc).__name__)
+        return answer(ReadOutcome.UNAVAILABLE)
+    if outcome.status is not OutcomeStatus.COMPLETE:
+        return answer(ReadOutcome.UNAVAILABLE)
+    if found is None:
+        return answer(ReadOutcome.NOTHING_FOUND)
+    return answer(ReadOutcome.OK, found)
 
 
 class HealthHistory(Protocol):

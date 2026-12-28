@@ -1283,6 +1283,8 @@ export const hans: Catalogue = {
   "you.may.management.unset_setting": "把 Nora 的设置恢复为默认值",
   "you.may.management.put_aside_step": "暂时搁置设置 Nora 的一个步骤",
   "you.may.management.take_up_step": "重新进行设置 Nora 的一个步骤",
+  "you.may.management.set_price": "设定 Nora 所用模型的价格",
+  "you.may.management.unset_price": "把 Nora 所用模型的价格恢复为公开定价",
   "you.may.management.give_credential": "给 Nora 外部服务的密钥",
   "you.may.management.accept_account": "确认 Nora 连接的账户",
   "you.may.management.leave_connecting": "停止连接账户",

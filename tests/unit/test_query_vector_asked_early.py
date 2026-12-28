@@ -109,6 +109,7 @@ class _Reader:
 async def nothing_left_behind():
     """No task still runs afterwards, and none ended with a failure that nobody took."""
     loop, unhandled = asyncio.get_running_loop(), []
+    gc.collect()  # A client an earlier test dropped starts a task to close itself when it is freed.
     before = asyncio.all_tasks()
     loop.set_exception_handler(lambda _loop, context: unhandled.append(context))
     yield

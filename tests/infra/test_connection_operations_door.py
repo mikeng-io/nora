@@ -4,12 +4,14 @@ process's loop, each with a database login of its own, against stand-ins for the
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -25,20 +27,29 @@ from nora.app.connections_api import Connections, connections_route
 from nora.app.given_keys import GivenKeyring
 from nora.app.known_services import known_services
 from nora.app.management_routes import who_connects
+from nora.app.prices_api import DoorPrices, price_operations_route, prices_route
+from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
 from nora.app.status_api import RecordedHealth
+from nora.app.usage_api import UsageReads, usage_routes
 from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.connections import NoOutsideKeyError, OutsideAccount, key_now
 from nora.domain.credentials import SecretValue
 from nora.domain.resource_registry import INSTANCE
+from nora.domain.usage import measured
 from nora.infra.credentials import FileMasterKey, make_master_key
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.credentials import CredentialCustody, CredentialDoor
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
+from nora.infra.sql.prices import SqlPrices
+from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.infra.sql.setup_reads import SqlSetupReads
+from nora.infra.sql.usage import SqlUsage
 from nora.music.wire import person_names
 from nora.obs.tracing import root_span
+from nora.people import read_by_management
+from tests.infra.test_usage_record import Kept
 from tests.process_logins import own_logins
 from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
@@ -91,6 +102,12 @@ class Nora:
     async def give(self, service: str, value: str, **more: Any) -> Any:
         name = "token" if service == "telegram" else "key"
         return await self.ask("give_credential", service, values={name: value}, **more)
+
+    async def items(self, collection: str) -> list[dict[str, Any]]:
+        body = await (await self.client.get(
+            f"/v1/management/{collection}", headers=_h(EVERYTHING))).json()
+        assert body["outcome"] == "ok", body
+        return list(body["payload"]["items"])
 
     async def told(self, id_: str, person: str = EVERYTHING) -> dict[str, Any]:
         body = await (await self.client.get(f"{OPERATIONS}/{id_}", headers=_h(person))).json()
@@ -166,9 +183,23 @@ async def nora(
         (MANAGER, Action.MANAGE_CREDENTIALS), (EVERYTHING, Action.MANAGE_CREDENTIALS),
         (EVERYTHING, Action.MANAGE_SETTINGS))))
     who = who_connects(world.topology, world.authority)
+    of_settings = functools.partial(read_by_management, topology=world.topology,
+                                    authority=world.authority, manages=manages_settings)
+    names, unused = person_names(world.bindings.person), cast("Any", None)
+    prices = DoorPrices(SqlPrices(engines["door"]), names)
+    # Two months on, when the sum of what belongs to no unit is told.
+    usage = UsageReads(SqlUsage(engines["door"]), "UTC", str,
+                       clock=lambda: datetime.now(UTC) + timedelta(days=62))
     made.client = await aiohttp_client(build_public_door(
-        routes=(connections_route(connections, who=who),),
-        operations=(connection_operations_route(connections, who=who, fresh_proof=_missing),),
+        routes=(
+            connections_route(connections, who=who),
+            prices_route(prices, by_management=of_settings),
+            *usage_routes(usage, by_management=of_settings),
+            *settings_routes(DoorSettings(unused, SqlSettingReads(engines["door"]), unused, names),
+                             by_management=of_settings)),
+        operations=(
+            connection_operations_route(connections, who=who, fresh_proof=_missing),
+            price_operations_route(prices, by_management=of_settings, fresh_proof=_missing)),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     try:
         yield made
@@ -645,3 +676,55 @@ async def test_a_value_is_in_no_answer_log_span_error_or_row(
         assert sign in place, name
         for value in (VALUE, OTHER, VALUE.encode().hex()):
             assert value not in place, name
+
+
+RATES = {"currency": "USD", "input": "1", "cached": "1", "output": "1"}
+
+
+async def test_connections_and_prices_share_the_journal_and_neither_is_told_as_the_other(
+    nora: Nora,
+) -> None:
+    nora.answers[VALUE] = Tried("works")
+    given = await nora.give("tavily", VALUE)
+    assert await nora.done(given) == ("complete", None)
+    of_a_price: dict[str, Any] = {"price": RATES, "applies": "every_call", "revision": "0" * 32}
+    # The id of the one is refused for the other, whichever was first.
+    _, taken = await nora.post("set_price", "m", id_=given["id"], **of_a_price)
+    assert (taken["outcome"], taken["payload"]) == ("rejected", None)
+    assert await nora.items("prices") == []
+
+    _, stale = await nora.post("set_price", "m", **of_a_price)
+    assert stale["payload"]["reason"] == "stale_revision"
+    status, priced = await nora.post(
+        "set_price", "m", **{**of_a_price, "revision": stale["payload"]["revision"]})
+    assert (status, priced["outcome"]) == (200, "complete")
+    id_ = priced["payload"]["id"]
+    _, taken = await nora.post("pause_connection", "tavily", id_=id_, revision=given["id"])
+    assert (taken["outcome"], taken["payload"]) == ("rejected", None)
+    assert (await nora.shown("tavily"))["state"] == "connected"
+
+    assert [(await nora.told(one))["kind"] for one in (given["id"], id_)] == [
+        "give_credential", "set_price"]
+    assert [(one["change"], one["subject"]) for one in await nora.items(
+        "configuration-changes")] == [("price", "m")]
+
+
+async def test_the_trial_of_a_models_key_is_in_no_units_usage_and_brings_no_price(
+    nora: Nora, clean_pg_url: str,
+) -> None:
+    async def _asks_a_model(_value: SecretValue) -> Tried:
+        with measured("other", "tried-model") as call:
+            call.tell(input=9, output=2)
+        return Tried("works")
+
+    nora.main._trials = {"tavily": _asks_a_model}
+    kept = Kept(nora.owner)
+    assert await nora.done(await nora.give("tavily", VALUE)) == ("complete", None)
+    [row] = await kept.rows()
+    assert (row.job, row.model, row.unit_key, row.pass_id) == ("other", "tried-model", None, None)
+
+    assert await nora.items("usage?days=14&grouping=model") == []
+    [alone] = await nora.items(f"usage?month={row.at:%Y-%m}&grouping=model")
+    assert (alone["value"], alone["calls"], alone["input_tokens"], alone["output_tokens"]) == (
+        None, 1, 9, 2)
+    assert await nora.items("prices") == []
