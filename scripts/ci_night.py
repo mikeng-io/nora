@@ -1,19 +1,27 @@
-"""The whole suite on machines that are kept busy, once a night, to find the tests whose result
-depends on the machine before one of them stops a release. It holds nothing back."""
+"""The whole suite on machines that are kept busy and stand still now and then, once a night, to
+find the tests whose result depends on the machine before one of them stops a release. It holds
+nothing back."""
 
 from __future__ import annotations
 
 import json
 import os
+import random
 import subprocess
 import sys
-from contextlib import ExitStack
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from scripts import ci_ledger, ci_plan, ci_shards, release_alert
 
 _SHOWN = 20
 _MOST_CHARS = 4096  # Discord refuses a longer description.
+#: A hosted machine, or one service on it, stands still about this long now and then.
+_STILL_SECONDS = 3.0
+_BETWEEN_SECONDS = (4.0, 12.0)
 
 
 def under_load(command: list[str]) -> int:
@@ -24,6 +32,71 @@ def under_load(command: list[str]) -> int:
             cleanup.callback(load.wait)
             cleanup.callback(load.kill)
         return subprocess.run(command, check=False).returncode  # noqa: S603 - the workflow's own
+
+
+def _lines(*command: str) -> list[str]:
+    done = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+    return done.stdout.splitlines()
+
+
+def _below(top: int) -> list[str]:
+    """The processes that `top` started, and theirs."""
+    children: dict[str, list[str]] = {}
+    for line in _lines("ps", "-eo", "pid=,ppid="):
+        pid, parent = line.split()
+        children.setdefault(parent, []).append(pid)
+    found, left = [], [str(top)]
+    while left:
+        left += (below := children.get(left.pop(), []))
+        found += below
+    return found
+
+
+def _parts(tests: int) -> dict[str, list[str]]:
+    """What can stand still by itself: the tests' own processes, and each container's."""
+    parts = {"the tests": _below(tests)}
+    for line in _lines("docker", "ps", "--format", "{{.ID}} {{.Image}}"):
+        container, image = line.split(maxsplit=1)
+        parts[image] = _lines("docker", "top", container, "-eo", "pid")[1:]
+    return {name: pids for name, pids in parts.items() if pids}
+
+
+def _signal(name: str, pids: list[str]) -> None:
+    # Not `docker pause`: that refuses the commands a test runs in the container.
+    subprocess.run(["sudo", "kill", f"-{name}", *pids],  # noqa: S603, S607
+                   stderr=subprocess.DEVNULL, check=False)  # some have ended since
+
+
+def _stand_still(tests: int, over: threading.Event) -> None:
+    while not over.wait(random.uniform(*_BETWEEN_SECONDS)):  # noqa: S311 - no secret
+        parts = _parts(tests)
+        if not parts:
+            continue
+        name = random.choice(sorted(parts))  # noqa: S311 - no secret
+        print(f"{time.strftime('%H:%M:%S')} {name} stands still", flush=True)
+        _signal("STOP", parts[name])
+        try:
+            over.wait(_STILL_SECONDS)
+        finally:
+            _signal("CONT", parts[name])
+
+
+@contextmanager
+def standing_still_at_times(tests: int) -> Iterator[None]:
+    """Stop one part after another for a moment, while the others and every clock go on."""
+    over = threading.Event()
+    stops = threading.Thread(target=_stand_still, args=(tests, over))
+    stops.start()
+    try:
+        yield
+    finally:
+        over.set()
+        stops.join()
+
+
+def with_stops(command: list[str]) -> int:
+    with subprocess.Popen(command) as tests, standing_still_at_times(tests.pid):  # noqa: S603
+        return tests.wait()
 
 
 def _readable(reports: Path) -> list[ci_ledger.Results]:
@@ -84,9 +157,11 @@ def main() -> int:
     command, *values = sys.argv[1:]
     if command == "load" and values:
         return under_load(values)
+    if command == "stops" and values:
+        return with_stops(values)
     if command == "report" and not values:
         return report()
-    raise SystemExit("usage: ci_night load <command...> | report")
+    raise SystemExit("usage: ci_night load|stops <command...> | report")
 
 
 if __name__ == "__main__":
