@@ -1,25 +1,84 @@
-"""What becomes of a turn that access stopped: it runs again whole only when that repeats
-nothing. A tool that may have changed something, or words of hers in the room, keep it from
-running again; it then ends as a failure an operator can see."""
+"""What becomes of a turn that access, a stop or a fault cut off: it runs again whole only when
+that repeats nothing. A tool that may have changed something, or words of hers in the room, keep it
+from running again; it then ends as a failure an operator can see."""
 
 from __future__ import annotations
 
-from nora.agent.lasting_calls import LastingCalls
-from nora.agent.reply_access import ACCESS_UNAVAILABLE, UNANSWERED, ReplyAccess
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+
+from nora.agent.lasting_calls import NOT_RECORDED, LastingCalls
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, TIMED_OUT, UNANSWERED, ReplyAccess
+from nora.memory import ActRefused
 
 from .stages import deliver
 
+log = logging.getLogger("nora.engagement.run_again")
+#: The outcomes of a run that failed by itself, which the queue tries again.
+_FAILED = ("llm_error", "handler_error")
+
 
 class RunAgain:
-    """One turn's record of what it may have left behind. `durable`: a queue can run it again.
-    `keeps_lines`: words of hers in this room are settled when it does, so they do not stop it."""
+    """One turn's record of what it may have left behind. `durable`: a queue can run it again, after
+    a failure only before `last_try`. `keeps_lines`: words of hers here are settled when it does, so
+    they do not stop it. `note` keeps the record for the next run; False: this one may not go on."""
 
-    def __init__(self, permit: ReplyAccess, *, durable: bool, keeps_lines: bool = False) -> None:
+    def __init__(
+        self, permit: ReplyAccess, *, durable: bool, keeps_lines: bool = False,
+        note: Callable[[bool], Awaitable[bool]] | None = None, last_try: bool = False,
+    ) -> None:
         self.permit = permit
         self._durable = durable
         self.handle: deliver.DeliveryHandle | None = None
         self._keeps_lines = keeps_lines
-        self.calls = LastingCalls()
+        self.calls = LastingCalls(self.begin)
+        self.cut_off = False  # by whoever stops her, and not by a deadline or a fault of the turn
+        self._ended, self._slow = "", False
+        self._note, self._begun, self._one = note, note is None, asyncio.Lock()
+        self._last_try, self._unrecorded = last_try, False
+
+    def end(self, disposition: dict[str, str] | None, spent: float) -> None:
+        """The run's outcome, and the share of its time that the model took."""
+        self._ended, self._slow = (disposition or {}).get("value", ""), spent > 0.5
+
+    async def begin(self) -> bool:
+        """Before anything that may last: have it kept once, or let it not be done."""
+        async with self._one:
+            if not self._begun and self._note is not None:
+                self._begun = True  # while the write runs, a stop cannot tell whether it landed
+                try:
+                    self._begun = await self._note(False)
+                except Exception as error:  # noqa: BLE001 — what is not kept may not be done
+                    self._begun = False
+                    log.error("a turn's first act could not be recorded (%s)", type(error).__name__)
+                self._unrecorded = not self._begun
+        return self._begun
+
+    async def allowed(self) -> bool:
+        """`ReplyAccess.allowed`, with the send kept before it goes. A line that is settled when
+        the turn runs again needs no such record: the line is one."""
+        if not await self.permit.allowed():
+            return False
+        if not self._keeps_lines and not await self.begin():
+            raise ActRefused(NOT_RECORDED)
+        return True
+
+    @property
+    def left_nothing(self) -> bool:
+        said = self.permit.let_out and not self._keeps_lines
+        return self._durable and not (self._begun and (said or self.calls.any))
+
+    @property
+    def put_off(self) -> bool:
+        """Whether the run was only interrupted, so that nothing of it is kept as an outcome."""
+        return self.waits or (self.cut_off and self.left_nothing)
+
+    @property
+    def again(self) -> bool:
+        """Whether the turn runs again whole, so that its mark stays."""
+        failed = self.disposition(self._ended) in _FAILED and not self._last_try
+        return self.put_off or (failed and self.left_nothing)
 
     @property
     def owed(self) -> bool:
@@ -29,9 +88,12 @@ class RunAgain:
 
     @property
     def waits(self) -> bool:
-        """Whether the turn runs again whole."""
-        said = self.permit.let_out and not self._keeps_lines
-        return self._durable and self.owed and not said and not self.calls.any
+        """Whether the turn runs again whole once access can be asked."""
+        return self.owed and self.left_nothing
 
     def disposition(self, ended: str) -> str:
+        if self._unrecorded and ended in ("vetoed", "silent"):
+            ended = "handler_error"  # nothing was refused: it could not be done now
+        if self._slow and not self.cut_off and ended in _FAILED:
+            ended = TIMED_OUT
         return ACCESS_UNAVAILABLE if self.waits else UNANSWERED if self.owed else ended
