@@ -1052,10 +1052,11 @@
         "type": "null"
        }
       ],
-      "description": "Null: it was set back.",
+      "description": "Null: it was set back, or it is of a connection, where none is told.",
       "title": "After"
      },
      "at": {
+      "description": "When it was asked for.",
       "format": "date-time",
       "title": "At",
       "type": "string"
@@ -1081,7 +1082,7 @@
         "type": "null"
        }
       ],
-      "description": "Null: nothing was set.",
+      "description": "Null: nothing was set, or it is of a connection, where none is told.",
       "title": "Before"
      },
      "by": {
@@ -1096,9 +1097,16 @@
       "description": "Null where it was done at the host."
      },
      "change": {
+      "description": "All but `setting` and `price` are of a connection. `connected`: somebody said that the account a credential belongs to is meant.",
       "enum": [
        "setting",
-       "price"
+       "price",
+       "credential_given",
+       "credential_replaced",
+       "connected",
+       "paused",
+       "resumed",
+       "disconnected"
       ],
       "title": "Change",
       "type": "string"
@@ -1107,8 +1115,57 @@
       "title": "Id",
       "type": "string"
      },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What an outside service is called. Null for all else, and where none is known.",
+      "title": "Name"
+     },
+     "outcome": {
+      "description": "`running` and `failed` are of a connection alone, which is tried after it was asked for. One that failed changed nothing.",
+      "enum": [
+       "done",
+       "failed",
+       "running"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "turned_away",
+         "other_account",
+         "no_answer",
+         "waiting",
+         "lapsed",
+         "left",
+         "failed",
+         "stale_revision",
+         "not_allowed",
+         "at_host",
+         "not_connected",
+         "not_offered",
+         "no_such_attempt"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, as the operation itself tells it.",
+      "title": "Reason"
+     },
      "subject": {
-      "description": "What was changed, by its id. It may be there no more.",
+      "description": "What was changed, by its id, such as a connection's. It may be there no more.",
       "title": "Subject",
       "type": "string"
      }
@@ -1117,10 +1174,13 @@
      "id",
      "change",
      "subject",
+     "name",
      "before",
      "after",
      "at",
-     "by"
+     "by",
+     "outcome",
+     "reason"
     ],
     "title": "ConfigurationChangeItem",
     "type": "object"
@@ -27361,7 +27421,7 @@
   },
   "/v1/management/configuration-changes": {
    "get": {
-    "description": "Each setting and price that was changed, from what to what, when and by whom, the latest first; for whoever may manage settings, and nothing found for anybody else. What was refused changed nothing and is not here.",
+    "description": "What was changed, when, by whom and how it ended, the latest first: settings and prices, from what to what, for whoever may manage settings, and connections, without a credential or an account, for whoever may manage credentials. Nothing tells that there are changes the caller may not read, and to who may read none it is nothing found. What was refused at once is not here.",
     "operationId": "list_configuration_changes",
     "parameters": [
      {

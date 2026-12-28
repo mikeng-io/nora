@@ -143,9 +143,11 @@ holds each one's shape.
 - *Setups* has one item, for whoever holds a management action on the instance: what is
   still [missing](../system/connections.md#set-up-from-nothing), which optional parts are on, the host facts that may be
   told, and the version that runs. *Connections* are read by whoever may manage credentials and *settings*,
-  *doctrine layers*, *configuration changes*, *passes*, *pass counts*, *usage* and *prices* by whoever may manage settings. A *doctrine layer* tells which version
-  of it runs and nothing of what it says; a *configuration change* tells what was changed, from what to what,
-  when and by whom. None names a credential, and to anybody else each reads as
+  *doctrine layers*, *passes*, *pass counts*, *usage* and *prices* by whoever may manage settings. *Configuration changes*
+  are read by both, each only those they could make: of settings and prices with manage settings, of connections with manage
+  credentials, and nothing tells that there are others. A *doctrine layer* tells which version
+  of it runs and nothing of what it says; a *configuration change* tells what was changed, when, by whom and how it ended,
+  and of a setting or a price from what to what. None names a credential, and to anybody else each reads as
   nothing found.
 - In `system`, *page faults* are told and never read: a page of the web app says that it broke,
   in closed lists and numbers with no room for anyone's words. The door keeps none, and passes them

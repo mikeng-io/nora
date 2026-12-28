@@ -475,7 +475,9 @@ class _HeldChanges:
     rows = tuple(ConfigurationChange(f"generated-{n}", "setting", "llm.model", None,
                                      f"generated/{n}", None, ago(hours=n)) for n in (1, 2, 3))
 
-    async def configuration_changes(self, *, limit: int, before: Any = None) -> tuple[Any, ...]:
+    async def configuration_changes(
+        self, *, kinds: Any, limit: int, before: Any = None,
+    ) -> tuple[Any, ...]:
         left = [r for r in self.rows
                 if before is None or (r.at, r.operation_id, r.name) < before]
         return tuple(left[:limit])
@@ -490,7 +492,7 @@ async def _configuration_changes(_env: dict[str, Any]) -> list[Page]:
     reads = DoorSettings(cfg=unused, record=held, requests=unused, names=nobody)
 
     async def fetch(cursor: str | None) -> Page:
-        page = await reads.changes(cursor, 1)
+        page = await reads.changes(frozenset(), cursor, 1)
         return page.complete, page.next_cursor
     return await _follow(fetch)
 
