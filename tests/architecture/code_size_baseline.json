@@ -87,7 +87,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 222
+   "Deliverer.deliver": 213
   }
  },
  "nora/agent/registry.py": {

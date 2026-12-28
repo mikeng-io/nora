@@ -942,7 +942,7 @@ class WorkRunner:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
         if disposition == "vetoed" and hold is not None and hold.lost and not hold.spoke:
-            # Refused for the lost hold alone. The next claim ends it: its send was begun.
+            # Refused for the lost hold alone and nothing was heard, so the reply is still owed.
             raise HoldLost
         pause: float | None = None
         # A vetoed turn is terminal the same way a silent one is — the guards

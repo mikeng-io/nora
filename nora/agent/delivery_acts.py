@@ -10,6 +10,7 @@ from nora.domain.lineage import room_key
 from nora.domain.models import ConversationTarget, TagContext
 from nora.domain.spoken import said_in_call
 from nora.memory import (
+    NEVER_LEFT,
     Act,
     ActAuthority,
     ActEnvelope,
@@ -89,6 +90,8 @@ class DeliveryActs:
         async def attempt(_key: str | None) -> ActInvocation[_Result]:
             nonlocal result
             result = await invoke()
+            if getattr(result, "never_left", False):
+                return ActInvocation(result, Outcome("failed", NEVER_LEFT))
             return ActInvocation(result, Outcome(
                 "done" if result.ok else "uncertain" if getattr(result, "uncertain", False)
                 else "failed"
