@@ -16,7 +16,8 @@ import { useMends, type Mend } from "./mend";
 import { As, howMany, MARKS } from "./stands";
 import { howLong, PartMark } from "./Status";
 import { atPresent, faults, grouped, standOf, type HealthPart } from "./vitals";
-import { meaning, nameOf, saying } from "./words";
+import { meaning } from "./why";
+import { nameOf, saying } from "./words";
 
 const Opened = lazy(() => import("./Opened"));
 
@@ -39,13 +40,13 @@ function Parts({ read, barred }: { read: Schemas["health.list"]; barred: boolean
 
 /** One of them. For how long one was not well (`off`) is told by its days before, so of such a one they are read for its row already. `opens`: whether there is more to tell. `below`: whether how it is stands below its name. */
 function Part({ part, now, mend, opens, off = false, below }: { part: HealthPart; now: number; mend: Mend | null; opens: boolean; off?: boolean; below: boolean }) {
-  const sheet = useOver({ only: part.id }), past = useQuery({ ...q.interruptions(part.id), enabled: opens && off }).data?.payload, means = meaning(part), how = <As stand={standOf(part)}>{howLong(part, past, now)}</As>;
+  const sheet = useOver({ only: part.id }), past = useQuery({ ...q.interruptions(part.id), enabled: opens && off }).data?.payload, means = meaning(part, !!mend), how = <As stand={standOf(part)}>{howLong(part, past, now)}</As>;
   const again = mend && <Link to={mend.to as never} className="cp-go cp-mend">{mend.does}<ArrowRight className="i" aria-hidden="true" /></Link>;
   return (
     <li data-part={part.id}>
       <Line {...(opens && { onOpen: () => sheet.to(part.id) })} media={<PartMark id={part.id} />} name={nameOf(part)} {...(below ? { says: <Wants is={how}>{means}</Wants> } : { says: means, value: how })} />
       {again}
-      {opens && <Late><Opened part={part} now={now} sheet={sheet} how={how} again={again} /></Late>}
+      {opens && <Late><Opened part={part} now={now} sheet={sheet} how={how} means={means} again={again} /></Late>}
     </li>
   );
 }

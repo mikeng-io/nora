@@ -46,6 +46,8 @@ export const answers = ({ health_part: part }: Connection) => part === "model";
 export const halted = (one: Connection) => one.state === "paused" && answers(one);
 /** Whether somebody has to do something there. */
 export const needs = (state: Standing) => state === "needs_you" || state === "waiting" || state === "no_key";
+/** Whether whoever sees this one can mend it at its own page. The way there stands beside it, and it is they who are asked to. */
+export const mendable = (one: Connection) => (needs(one.state) && takes(one)) || halted(one);
 /** Her parts with what their connections know and her health does not: what was recorded of one that is being tried is of before that, and of one without a key, or whose key is paused, that it needs somebody. That nobody chose a model is no word on a connection. */
 export const besideWays = (parts: HealthPart[], ways: Connection[]): HealthPart[] => parts.map((part) => {
   const way = part.state === "ok" || part.reason === "no_model" ? undefined : ways.find((c) => c.health_part === part.id);

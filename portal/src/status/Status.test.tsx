@@ -153,7 +153,7 @@ test("each part ends in a thread of its state where the page is too narrow for t
 
 test("a fault is said by what it means for people, and why only where that is known", async () => {
   await show([part("platform.whatsapp", { state: "unavailable", reason: "signed_out", since: ago(47) }), part("platform.signal", { state: "unavailable" }), part("positions", { state: "degraded", reason: "behind" }), part("tomorrow", { state: "unavailable" })]);
-  expect(said("platform.whatsapp")).toContain("What is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.");
+  expect(said("platform.whatsapp")).toContain("What is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out. Connect it again to have it back.");
   expect(said("platform.whatsapp")).toContain("Needs you, down for 47 minutes");
   expect(said("platform.signal")).toMatch(/she can't answer there\.Down/);
   expect(said("positions")).toContain("It works late, or only in part. It is catching up");

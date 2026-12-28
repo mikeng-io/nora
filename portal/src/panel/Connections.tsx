@@ -6,10 +6,11 @@ import type { Connection } from "../api/panel";
 import { Brand } from "../gate/Brand";
 import { nameOf, platformName } from "../shell/people";
 import { onPhone } from "../shell/phone";
-import { meaning, sentences } from "../status/words";
+import { meaning } from "../status/why";
+import { sentences } from "../status/words";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
-import { answers, halted, takes, useConnections, type Way as Connected } from "./connected";
+import { answers, halted, mendable, takes, useConnections, type Way as Connected } from "./connected";
 import { Line, Lines, Wants } from "./Line";
 import { byNeed, Head, needs, saysOf, Stands, well } from "./parts";
 import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
@@ -34,7 +35,7 @@ export const whereKeys = ({ items, data, unserved, others }: ReturnType<typeof u
 export function whyOut(way: Connected): string | undefined {
   const { kind, state, reason, health_part: id } = way;
   if (id && (way.slow || state === "partly")) return meaning({ id, state: "degraded", reason });
-  if (id && (state === "not_working" || state === "needs_you" || (answers(way) && (needs(state) || halted(way))))) return sentences([meaning({ id, state: "unavailable", reason }), halted(way) && p("con.halted")]);
+  if (id && (state === "not_working" || state === "needs_you" || (answers(way) && (needs(state) || halted(way))))) return sentences([meaning({ id, state: "unavailable", reason }, mendable(way)), halted(way) && p("con.halted")]);
   return needs(state) ? p(state === "waiting" ? "con.waits" : state === "no_key" ? "con.noKey" : kind === "chat" ? "ways.out" : "ways.refused") : undefined;
 }
 /** That it has yet to show whether her model's key works, which is no fault: one that was given here was tried then. */
@@ -124,7 +125,7 @@ function Way({ way, short, others }: { way: Connection; short: boolean; others: 
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>
       {kind === "chat" && <Told soft name={p("ways.wrote")}>{last && age(last)}</Told>}
       <span className="cp-is"><Stands way={way} /></span>
-      {why && <p className="cp-do small">{sentences([why, !others && atHost(way)])}{((needs(state) && takes(way)) || halted(way)) && <> <span className="cp-go" aria-hidden="true">{p(state === "waiting" || way.being_tried || halted(way) ? "con.look" : state === "no_key" ? "con.giveKey" : way.way === "paste" && way.asks[0] !== "token" ? "con.do.replace.key" : "con.again")}<ArrowRight className="i" /></span></>}</p>}
+      {why && <p className="cp-do small">{sentences([why, !others && atHost(way)])}{mendable(way) && <> <span className="cp-go" aria-hidden="true">{p(state === "waiting" || way.being_tried || halted(way) ? "con.look" : state === "no_key" ? "con.giveKey" : way.way === "paste" && way.asks[0] !== "token" ? "con.do.replace.key" : "con.again")}<ArrowRight className="i" /></span></>}</p>}
     </li>
   );
 }

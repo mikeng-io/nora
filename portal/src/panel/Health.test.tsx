@@ -98,19 +98,24 @@ describe("one fault", () => {
     await open("overview");
     expect([text(main().querySelector(".cp-needs b")), text(main().querySelector(".cp-needs .small")), word(listed("Health", "WhatsApp"))]).toEqual(["WhatsApp needs you.", "What is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.", "Needs you"]);
   });
-  test("has one reason on every page", async () => {
-    await standing({ telegram: "needs_you" }, { parts: { "platform.telegram": ["unavailable", "signed_out"] } });
-    const why = "What is written on Telegram doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.";
+  test.each([["signed_out", "Its account was signed out. Connect it again to have it back."], ["refused", "It no longer accepts her key. With a new one it works again."]])("has one reason on every page, which asks it of whoever has the way there: %s", async (reason, asks) => {
+    await standing({ telegram: "needs_you" }, { parts: { "platform.telegram": ["unavailable", reason] } });
+    const why = `What is written on Telegram doesn't reach her, and she can't answer there. ${asks}`;
     await open("overview");
     const said = [text(main().querySelector(".cp-needs .small"))];
     await open("connections");
-    said.push(text([...main().querySelectorAll(".cp-way .cp-do")][0])!.slice(0, why.length));
-    await open("health");
+    said.push(text(main().querySelector(".cp-way .cp-do"))!.replace(/ Connect again$/, ""));
+    await open("connections", { item: "telegram" });
+    said.push(text(main().querySelector(".note.bad")));
+    await accounts((await open("health")).client);
     said.push(text(row(main(), "platform.telegram").querySelector(".says .small")), text(main().querySelector("header p")));
     await gone();
     await everybody({ phone: true });
     said.push(text(row(page, "platform.telegram").querySelector("[data-slot=item-description]"))!.replace(/^Needs you/, ""));
-    expect(said).toEqual(Array(5).fill(why));
+    await press(row(page, "platform.telegram").querySelector(".cp-over"));
+    await sees(() => expect(document.querySelector(".cp-below .seam")).not.toBeNull());
+    said.push(text(document.querySelectorAll(".cp-below p")[1]));
+    expect(said).toEqual(Array(7).fill(why));
   });
 });
 
@@ -151,6 +156,9 @@ test("whatever stands on a page stands in one of six ways, and each has its word
 });
 
 describe("what only somebody can mend", () => {
+  /** Of an account that was signed out, and of a key that was turned away. */
+  const YOURS = { en: ["Its account was signed out. Connect it again to have it back.", "It no longer accepts her key. With a new one it works again."], "zh-Hant-HK": ["它的帳戶被登出了，重新連接後就能恢復。", "它不再接受她的密鑰，換上新的就能恢復。"], "zh-Hans": ["它的账号被登出了，重新连接后就能恢复。", "它不再接受她的密钥，换上新的就能恢复。"] } as const;
+  const THEIRS = { en: ["Its account was signed out, so whoever runs Nora has to connect it again.", "It no longer accepts her key, so whoever runs Nora has to renew it."], "zh-Hant-HK": ["它的帳戶被登出了，需要由管理 Nora 的人重新連接。", "它不再接受她的密鑰，需要由管理 Nora 的人更新。"], "zh-Hans": ["它的账号被登出了，需要由管理 Nora 的人重新连接。", "它不再接受她的密钥，需要由管理 Nora 的人更新。"] } as const;
   const ways = (within: Element) => [...within.querySelectorAll('a[href^="/panel/connections/"]')].map((a) => [a.textContent, a.getAttribute("href")]);
   test("has the way to where it is done beside it, for whoever looks after her accounts, on a desktop and on a phone", async () => {
     const again = ["Connect again", "/panel/connections/whatsapp"];
@@ -175,10 +183,24 @@ describe("what only somebody can mend", () => {
     await everybody();
     expect([word(row(page, "model")), ways(row(page, "model"))]).toEqual(["Needs you", [[does, "/panel/connections/models.openrouter"]]]);
   });
-  test("has no way where it is done on her own machine", async () => {
+  test("has no way where it is done on her own machine, and is asked of whoever runs Nora", async () => {
     await standing({ instagram: "needs_you" }, { parts: { "platform.instagram": ["unavailable", "signed_out"] } });
     await everybody();
-    expect([word(row(page, "platform.instagram")), ways(page)]).toEqual(["Needs you", []]);
+    expect([word(row(page, "platform.instagram")), ways(page), text(row(page, "platform.instagram").querySelector(".says .small"))]).toEqual(["Needs you", [], expect.stringContaining(THEIRS.en[0])]);
+    await open("connections");
+    const why = text([...main().querySelectorAll(".cp-way")].find((li) => li.textContent!.includes("Instagram"))!.querySelector(".cp-do"));
+    expect(why).toMatch(/so whoever runs Nora has to connect it again\. It is connected again on her own machine\.$/);
+  });
+  test("is asked of whoever has the way to it beside it, and of whoever runs Nora by everybody else, in every language", async () => {
+    const [{ learn, language }, { meaning }] = await Promise.all([import("../i18n"), import("../status/why")]);
+    for (const keys of [true, false]) for (const of of ["en", "zh-Hant-HK", "zh-Hans"] as const) for (const phone of [false, true]) {
+      await learn(of);
+      language.set(of);
+      await everybody({ phone, keys });
+      const whatsapp = row(page, "platform.whatsapp"), says = text(whatsapp)!;
+      expect([of, phone, ways(whatsapp).length > 0, says.includes(YOURS[of][0]), says.includes(THEIRS[of][0])]).toEqual([of, phone, keys, keys, !keys]);
+      expect(meaning({ id: "positions", state: "unavailable", reason: "refused" }, keys)).toContain((keys ? YOURS : THEIRS)[of][1]);
+    }
   });
 });
 
