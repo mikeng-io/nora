@@ -27,6 +27,7 @@ from testcontainers.redis import RedisContainer
 
 from scripts.ci_images import image_for_ci
 from scripts.ci_shards import NAMED_TEST_FILES
+from tests import hang_guard
 from tests.infra import postgres_servers
 from tests.infra.postgres_servers import PgAdmin, PgServers, copy_database
 from tests.isolation_hooks import (
@@ -52,6 +53,7 @@ def _span_export_threads() -> set[threading.Thread]:
 
 def pytest_configure(config: pytest.Config) -> None:
     """Name the run's PostgreSQL servers; each starts when a test first needs it."""
+    config.pluginmanager.register(hang_guard)
     config.stash[_PG_SERVERS] = postgres_servers.this_run = PgServers(image_for_ci(PG_IMAGE))
 
 

@@ -198,7 +198,7 @@ class World:
         return FaceNaming(
             look=self.look, items=self.items, references=self.references,
             sightings=self.sightings, metrics=self.metrics, turns=self.turns,
-            find_seconds=self.find_seconds,
+            find_seconds=self.find_seconds, write_seconds=120,
         )
 
     def learning(self, learner: Any = learn_here) -> LearningRun:

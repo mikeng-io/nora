@@ -23,14 +23,24 @@ import { useOver } from "./over";
 import { counted } from "./parts";
 import { p } from "./words";
 
+/** A declaration's words, and whether its number counts seconds. */
+type Words = Declared & { seconds?: boolean };
 /** A setting whose release has no words in this language is called by its own name. */
-export const declared = ({ id, words }: Setting): Declared => words[language.get()] ?? { name: id, about: "", choices: {}, unit: null };
-/** A value as its declaration calls it. */
-export function valued(value: Value, { choices, unit }: Declared): string {
-  if (typeof value === "boolean") return p(value ? "set.on" : "set.off");
-  if (typeof value === "number") return unit ? `${counted(value)} ${unit}` : counted(value);
-  return value ? (choices[value] ?? value) : p("set.nothing");
+export const declared = ({ id, words }: Setting): Words => ({ ...(words[language.get()] ?? { name: id, about: "", choices: {}, unit: null }), seconds: words.en?.unit === "seconds" });
+const SPANS = [["day", 86_400], ["hour", 3_600], ["minute", 60], ["second", 1]] as const;
+/** A length of time that is counted in seconds, in the largest unit that says all of it: 1200 is "20 minutes" and 90 "90 seconds". */
+export function spanned(seconds: number): string {
+  const [unit, size] = SPANS.find(([, size]) => seconds >= size && seconds % size === 0) ?? SPANS[3];
+  return new Intl.NumberFormat(language.get(), { style: "unit", unit, unitDisplay: "long" }).format(seconds / size);
 }
+/** A value as its declaration calls it. */
+export function valued(value: Value, { choices, unit, seconds }: Words): string {
+  if (typeof value === "boolean") return p(value ? "set.on" : "set.off");
+  if (typeof value === "number") return seconds ? spanned(value) : unit ? `${counted(value)} ${unit}` : counted(value);
+  return value ? (choices[value] ?? value) : p("set.unset");
+}
+/** Where the page of one setting is. */
+export const addressOfSetting = ({ id, slug }: Pick<Setting, "id" | "slug">) => `/panel/behaviour/${slug ?? id}`;
 /** Without these she answers nobody. They count at once only while she runs without a model, and then she starts anew for them. */
 const OF_MODEL = ["llm.provider", "llm.model"];
 /** What is stored, and null while nothing is: what an operation names as seen. It may be one that does not hold. */
@@ -104,6 +114,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ph
   const holds = value === null ? p("set.none") : valued(value, words), drawn = { setting, words, value: meant?.to ?? value, ...(keyOf && { keyOf }), typed: meant?.typed ?? (value === null ? "" : String(value)), labelled: uid, described: `${uid}-does${fault ? ` ${uid}-fault` : ""}`, invalid: !!fault, held: busy, onMean: means };
   const whose = atHost ? p("set.host") : standard || ignored !== null || !at ? (value === null ? p("set.none") : p("set.default")) : by ? p("set.by", { when: clock(at), name: nameOf(by) }) : p("set.at", { when: clock(at) });
   const isSaved = saved && !meant && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>, untaken = ignored !== null && p("set.ignored", { value: valued(ignored, words), holds: value === null ? p("set.nothing") : valued(value, words) }), waits = runs !== null && value !== null && !meant && p("set.runs", { now: valued(runs, words), next: valued(value, words) });
+  const lasting = words.seconds && typeof drawn.value === "number" && drawn.value >= 60 && <span className="small">{spanned(drawn.value)}</span>;
   const form = { onSubmit: (e: FormEvent) => { e.preventDefault(); void save(); }, onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape" && meant && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); } };
   const asks = meant && (
     <div className="cp-ask swap" ref={question}>
@@ -133,11 +144,11 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ph
       <Below id={id} title={<span id={uid}>{words.name}</span>} sheet={sheet}>
         <form className="cp-change-it" {...form}>
           <p className="soft" id={`${uid}-does`}>{words.about}</p>
-          {atHost ? <p><strong>{holds}</strong></p> : <Control {...drawn} listed />}
+          {atHost ? <p><strong>{holds}</strong></p> : <><Control {...drawn} listed />{lasting}</>}
           {asks || <>
             {untaken && <p className="small cp-later">{untaken}</p>}
             {waits && <p className="small cp-later">{waits} {p("set.waitsNote")}</p>}
-            <div className="cp-set-by"><span className="small soft">{whose}</span>{goesBack && (!standard || ignored !== null) && <Button type="button" variant="ghost" size="sm" onClick={back}>{p(ignored === null ? "set.back" : "set.drop")}</Button>}</div>
+            <div className="cp-set-by"><span className="small soft">{whose}</span>{goesBack && (!standard || ignored !== null) && <Button type="button" variant="ghost" size="sm" onClick={back}>{ignored === null ? p("set.backTo", { to: valued(setting.default!, words) }) : p("set.drop")}</Button>}</div>
           </>}
         </form>
       </Below>
@@ -148,9 +159,9 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ph
       <form {...form}>
         <div className="cp-does"><b id={uid}>{words.name}</b><span className="small soft" id={`${uid}-does`}>{words.about}</span></div>
         <div className="cp-holds">
-          {atHost ? <strong>{holds}</strong> : <Control {...drawn} />}
+          {atHost ? <strong>{holds}</strong> : <><Control {...drawn} />{lasting}</>}
           <span className="small soft">{whose}</span>
-          {goesBack && !standard && ignored === null && <Button type="button" variant="link" size="xs" onClick={back}>{p("set.back")}<span className="sr">{`: ${words.name}`}</span></Button>}
+          {goesBack && !standard && ignored === null && <Button type="button" variant="link" size="xs" onClick={back}>{p("set.backTo", { to: valued(setting.default!, words) })}<span className="sr">{`: ${words.name}`}</span></Button>}
           <span role="status" className="small">{isSaved}</span>
         </div>
         {untaken && <p className="small cp-later">{untaken}{goesBack && <> <Button type="button" variant="link" size="xs" onClick={back}>{p("set.drop")}<span className="sr">{`: ${words.name}`}</span></Button></>}</p>}
@@ -173,7 +184,7 @@ function Control({ setting: { kind, choices, whole, most }, words, value, typed,
     const field = { ...says, readOnly: held, inputMode: whole ? "numeric" as const : "decimal" as const, autoComplete: "off", value: typed, size: Math.max(2, typed.length, String(most ?? "").length) + 1, onChange: (e: { target: { value: string } }) => onMean(e.target.value.trim() ? Number(e.target.value.replace(",", ".")) : NaN, e.target.value) };
     return <InputGroup className="cp-count"><InputGroupInput {...field} />{words.unit && <InputGroupAddon align="inline-end">{words.unit}</InputGroupAddon>}</InputGroup>;
   }
-  if (!choices) return <Input className="cp-text" {...says} readOnly={held} autoComplete="off" spellCheck={false} value={typed} onChange={(e) => onMean(e.target.value, e.target.value)} />;
+  if (!choices) return <Input className="cp-text" {...says} readOnly={held} autoComplete="off" spellCheck={false} placeholder={p("set.unset")} value={typed} onChange={(e) => onMean(e.target.value, e.target.value)} />;
   const items = choices.map((c) => ({ value: c, label: words.choices[c] ?? c }));
   // What is set and is no choice any more is shown all the same.
   if (typeof value === "string" && value && !choices.includes(value)) items.unshift({ value, label: value });

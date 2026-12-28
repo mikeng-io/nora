@@ -2,6 +2,7 @@
    A file for each part. What all parts have comes first, so a part can change it for itself. */
 @import "./lines.css";
 @import "./shared.css";
+@import "./table.css";
 @import "./overview.css";
 @import "./people.css";
 @import "./rooms.css";

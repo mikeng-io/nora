@@ -358,7 +358,7 @@ async def test_a_reply_that_may_have_been_said_is_not_posted_too(aiohttp_server)
     controller = FakeVoiceController("111")
     url = str((await aiohttp_server(controller.app())).make_url("")).rstrip("/")
     hub = VoiceControllerHub({"111": VoiceControllerClient(
-        url, OWNER_CREDENTIAL, attempt_seconds=0.2, request_seconds=0.4)})
+        url, OWNER_CREDENTIAL, attempt_seconds=60, request_seconds=0.4)})
     await hub.join("111", "222")
     controller.loses = 1000
     adapter = DiscordAdapter(

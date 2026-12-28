@@ -8,3 +8,12 @@
   .person1 h3 { margin: 0 14px 6px; font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); } .person1 h3 + .small { margin: 0 14px 8px; } .person1 .accounts, .person1 .changes { margin: 0 14px; } .person1 .cp-lines .cp-entry { min-height: 52px; } .person1 .sum { margin-bottom: 4px; }
   .cp-soul { flex-wrap: nowrap; gap: 14px; } .cp-soul > .av { flex: none; width: 52px; height: 52px; } .cp-top + .person1 { position: static; width: auto; padding: 0; } .cp-top + .person1::before { content: none; }
 }
+/* The places of one person that say nothing of their own, in one line. */
+.cp-alike { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-block: 10px; }
+.cp-lines > .cp-alike { padding-inline: 14px; }
+.cp-alike > [data-slot=button] { height: auto; padding: 0; }
+/* The four choices say what they are, and leave the place's name room for what is said under it. */
+.placed > div:first-child { flex-basis: 132px; }
+.placed [data-slot=toggle-group-item] { gap: 5px; padding-inline: 7px; }
+/* Where half of the board is too narrow for the four of them, the two sides of an opened person stand below each other. */
+@container (max-width: 800px) { .reach .person1 { grid-template-columns: minmax(0, 1fr); } }

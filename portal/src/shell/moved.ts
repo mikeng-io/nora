@@ -33,6 +33,12 @@ export function moved(href: string): string | null {
     asked.delete("view");
     return onward(MANAGED[view] ?? "/panel/people", asked, hash);
   }
+  // Where there is room for the board, one person's address was that of the board with their name in its question.
+  const who = path === "/panel/people" && asked.get("who");
+  if (who) {
+    asked.delete("who");
+    return onward(`${path}/${encodeURIComponent(who)}`, asked, hash);
+  }
   const known = NOW.find(([old]) => old.test(path));
   if (known) return onward(path.replace(...known), asked, hash);
   return path === pathname ? null : path + search + hash;
