@@ -288,7 +288,7 @@ async def test_a_tree_that_moves_while_it_is_asked_is_asked_once_more_and_no_mor
 async def _an_operation(conn: Any) -> str:
     return await conn.scalar(sa.text(
         "INSERT INTO managed_operation (operation_id, kind, state) "
-        "VALUES (gen_random_uuid()::text, 'test', 'complete') RETURNING operation_id"))
+        "VALUES (gen_random_uuid()::text, 'test', 'complete') RETURNING id"))
 
 
 @pytest.mark.parametrize("by_rows", [False, True])
