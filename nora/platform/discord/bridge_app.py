@@ -90,7 +90,7 @@ from .parser import (
 )
 from .poll_action import create_poll
 from .react import DiscordReactor
-from .roster import channel_readers, held_member_rows, live_client
+from .roster import channel_readers, held_member_rows, live_client, reader_rows
 from .self_id import render_handle
 from .send import DEFAULT_API_BASE, DiscordSender
 from .voice_presence import DiscordVoicePresence
@@ -332,7 +332,8 @@ class DiscordBridge:
         # Outbound sends/reacts go through the SAME REST implementations the adapter used — mention
         # resolution, allowed_mentions, rate-limit and thread semantics are theirs, not redone here.
         self._sender = DiscordSender(
-            bot_token, base_url=api_base, member_rows=self._member_rows)
+            bot_token, base_url=api_base,
+            reader_rows=lambda room: reader_rows(self.current_client(), self._listener, room))
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
 
         self.self_id = ""
@@ -344,8 +345,7 @@ class DiscordBridge:
         # transition state concurrently.
         self._capture_lock = asyncio.Lock()
 
-        # The read surfaces — the SAME implementations the app used, driven
-        # off this bridge's client getter (see _ClientHolder).
+        # The read surfaces the app used, driven off this bridge's client getter (_ClientHolder).
         self._holder = _ClientHolder(
             self.current_client, lambda: live_client(self.current_client(), self._listener))
         self._channels = ClientChannelDirectory(self.current_client)

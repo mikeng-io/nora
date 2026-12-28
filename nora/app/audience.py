@@ -330,8 +330,9 @@ def _who_read(seen: Any) -> frozenset[str] | None:
     """The accounts that could read the room then, or None where that is not known."""
     if seen.members is None or (seen.platform == "discord" and seen.outside is None):
         return None  # A server's list from before it said who of it is in the channel.
-    return frozenset(
-        form for member in seen.members for form in member).difference(seen.outside or ())
+    outside = frozenset(seen.outside or ())
+    return frozenset(form for member in seen.members if outside.isdisjoint(member)
+                     for form in member)
 
 
 def _room_then(

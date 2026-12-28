@@ -137,6 +137,22 @@ async def test_a_mention_resolves_from_the_held_members(world):
     assert world["rest"]["member_reads"] == []
 
 
+@pytest.mark.parametrize("mode", ["direct", "bridge"])
+async def test_whoever_may_not_read_a_channel_is_not_mentioned_in_it(world, mode):
+    world["guild"].channels[0].closed_to.add(int(MEMBER))
+    sender = world["bridge"]._sender
+    if mode == "direct":
+        adapter = DiscordAdapter("tok", base_url=sender._base_url)
+        adapter._current_client, adapter._listener = world["client"], world["bridge"]._listener
+        sender = adapter._sender
+
+    await sender.send(ConversationTarget(
+        platform="discord", conversation_id=CONV, conversation_type="group"), "@Alice hi")
+
+    assert world["rest"]["posts"] == [{
+        "content": "@Alice hi", "allowed_mentions": {"parse": [], "users": []}}]
+
+
 @pytest.mark.parametrize("break_it", [
     pytest.param(lambda w: w["client"]._handlers["on_disconnect"](), id="disconnected"),
     pytest.param(lambda w: w["client"]._handlers["on_guild_unavailable"](w["guild"]),

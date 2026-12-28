@@ -129,6 +129,15 @@ def channel_readers(
     return frozenset(readers)
 
 
+def reader_rows(client: Any, listener: DiscordListener | None, room: str) -> list[dict] | None:
+    """The `held_member_rows` of who may read a channel, None where that cannot be told."""
+    rows = held_member_rows(client, listener, room.partition("/")[0])
+    readers = None if rows is None else channel_readers(client, listener, room)
+    if rows is None or readers is None:
+        return None
+    return [row for row in rows if row["user"]["id"] in readers]
+
+
 class HeldRoster:
     """`RosterSource` over what the app's own gateway client holds."""
 

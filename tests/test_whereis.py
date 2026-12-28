@@ -75,10 +75,10 @@ async def store(clean_pg_url, persons):
 CIRCLE = Circle(circle_id=CIRCLE_ID, person_ids=frozenset({"miles_novak", "grant_carver"}))
 
 
-def _room(persons, *, members, fail=False, tagger=None, **listed):
+def _room(persons, *, members, fail=False, tagger=None):
     return Room(
         platform="signal", conversation_id=GROUP,
-        roster_source=FakeRosterSource(groups={GROUP: tuple(members)}, fail=fail, **listed),
+        roster_source=FakeRosterSource(groups={GROUP: tuple(members)}, fail=fail),
         persons=persons, self_ids=NORA, tagger=tagger,
     )
 

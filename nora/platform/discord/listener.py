@@ -74,7 +74,7 @@ class DiscordListener:
         """Use raw edits because cached callbacks miss older messages and reconnects. discord.py 2.4
         and later include the full message in the raw payload."""
         async def on_ready() -> None:
-            self.connected, self.outage_guilds = True, set()   # a full READY reloads members
+            self.connected, self.outage_guilds, self.gone_roles = True, set(), set()  # all reloaded
             # Count connection edges because after restart quiet channels may have no message to
             # start the liveness series.
             self.last_event_at = self._clock()
