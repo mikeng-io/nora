@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.58](https://github.com/mikeng-io/nora/compare/v8.0.57...v8.0.58) (2026-12-28)
+
+
+### Features
+
+* **identity:** change groups, servers and rooms through the API ([f6dc57f](https://github.com/mikeng-io/nora/commit/f6dc57f0824e584a1e1728ab9a81b443f7400486))
+
+
+### Bug Fixes
+
+* **connections:** ask for manage rooms too where it can be given ([a183404](https://github.com/mikeng-io/nora/commit/a183404b2b4dbb5613b2a133dc5b30cae73389c7))
+* **identity:** decide by the groups and rooms on record, wherever somebody is let in ([9f886be](https://github.com/mikeng-io/nora/commit/9f886be14560ba6b0f85c59521f21a7cf7dbe326))
+* **identity:** give what is on record and what is answered from one order ([1429cf4](https://github.com/mikeng-io/nora/commit/1429cf435560bb4bbd1714036f6f84d244425635))
+
 ## [8.0.57](https://github.com/mikeng-io/nora/compare/v8.0.56...v8.0.57) (2026-12-28)
 
 
