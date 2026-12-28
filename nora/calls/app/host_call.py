@@ -170,8 +170,12 @@ class HostCall:
         self._asking = False  # her turn so far asked for something
         self._pictures = itertools.count(1)
         #: The picture that waits for its marks, and what gives one to her plain when they are late.
-        self._unmarked: tuple[int, bytes] | None = None
+        self._unmarked: tuple[int, bytes, float] | None = None
         self._late: set[asyncio.Task[None]] = set()
+        self._times_off = 0
+        #: How long each marked picture waited for its marks, in seconds, and how many went plain.
+        self.marked_after: list[float] = []
+        self.plain = 0
         self._view: str | None = None
         self._memory: str | None = None
         self._answers: list[str] = []
@@ -229,6 +233,7 @@ class HostCall:
                 case Picture():
                     await self._pictured(told)
                 case CameraOff():
+                    self._times_off += 1
                     self._view, self._unmarked = "(camera) The camera is off.", None
                     if self._knows_faces:
                         await self._held.tell(Unseen())
@@ -256,7 +261,7 @@ class HostCall:
             return
         number = next(self._pictures)
         await self._plain()  # the one before, when its marks have not come
-        self._unmarked = number, jpeg
+        self._unmarked = number, jpeg, self._clock()
         late = asyncio.create_task(self._plain_when_late(number))
         self._late.add(late)
         late.add_done_callback(self._late.discard)
@@ -270,6 +275,7 @@ class HostCall:
     async def _plain(self) -> None:
         waits, self._unmarked = self._unmarked, None
         if waits is not None:
+            self.plain += 1
             with suppress(ConnectionError):  # a line that is lost ends the call by itself
                 await self._speech.see(waits[1])
 
@@ -280,13 +286,15 @@ class HostCall:
         if waits is None or waits[0] != told.number:
             return
         self._unmarked = None
-        jpeg = waits[1]
+        jpeg, before = waits[1], self._times_off
         if told.faces.faces and self._mark is not None:
             try:
                 jpeg = await asyncio.to_thread(self._mark, jpeg, told.faces.faces)
             except Exception as exc:  # noqa: BLE001 — a picture that cannot be drawn on goes plain
                 log.warning("a picture could not be marked: %s", type(exc).__name__)
-        await self._speech.see(jpeg)
+        if before == self._times_off:
+            self.marked_after.append(self._clock() - waits[2])
+            await self._speech.see(jpeg)
 
     # ---- the live pass ------------------------------------------------------------------------
 

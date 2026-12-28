@@ -11,14 +11,18 @@ from dataclasses import dataclass, field
 
 from nora.domain.in_view import Box, Joined
 
-#: Of a face's last pictures, a name must be sure in so many.
+#: Of a face's last pictures, a name must be sure in so many. After so many clear ones in a row
+#: that are not sure of it, it is lost.
 LOOKED, HOLDS = 4, 2
+#: How like its person's pictures a named face must be whenever it is seen clearly. In real clips
+#: 95 in 100 were over 0.53, and as many were under 0.41 to anybody else.
+ITS_PERSON = 0.40
 #: In so many pictures in a row without it, a face has left.
 GONE = 3
 #: Likeness of a face to what it was: enough by itself, or near where it was. In real clips a face
 #: was, a second later, 0.85 to 0.93 like itself at the median, and over 0.62 nine times in ten.
 SAME, ALIKE = 0.60, 0.40
-#: How far a face moves between two pictures, and how near a new one takes its place, in faces.
+#: How far a face that is alike moves between two pictures, and how near is its own place, in faces.
 NEAR, IN_PLACE = 1.5, 0.6
 #: Two ways to go on that differ by less cannot be told apart: in likeness, and in nearness.
 DOUBT_LIKE, DOUBT_NEAR = 0.05, 0.25
@@ -47,6 +51,8 @@ class Followed:
     joined: Joined = "new"
     steady: float | None = None
     _sure: deque[str | None] = field(default_factory=lambda: deque(maxlen=LOOKED))
+    #: Clear pictures in a row that were not sure of its name.
+    _unsure: int = 0
 
     @property
     def known_for(self) -> int:
@@ -58,16 +64,24 @@ class Followed:
         self.pictures += 1
         self.missed = 0
 
-    def sure_of(self, person: str | None) -> bool:
-        """Take in this picture's sure answer, and say whether it is now the face's name."""
+    def sure_of(self, person: str | None, like: float | None = None) -> bool:
+        """Take in this picture's sure answer and, where the face was seen clearly, how like it is
+        to the pictures of whom it is named as. Say whether the answer is now its name."""
         self._sure.append(person)
+        if self.person is not None and like is not None:
+            self._unsure = 0 if person == self.person else self._unsure + 1
+            if like < ITS_PERSON or self._unsure >= LOOKED:
+                self.lose_name()
+                self._sure.append(person)
         if person is None or person == self.person:
             return False
         self.person = None  # surely somebody else, whom two pictures must bear out
+        self._unsure = 0
         return self._sure.count(person) >= HOLDS
 
     def lose_name(self) -> None:
         self.person = None
+        self._unsure = 0
         self._sure.clear()
 
 
@@ -108,8 +122,9 @@ class Following:
                        if (way := _way(old, i, look)) is not None),
                       key=lambda way: (-way.kind, -way.fit, way.old.number, way.new))
         done: set[Followed] = set()
+        doubtful: set[int] = set()
         for way in ways:
-            if way.old in done or way.new in given:
+            if way.old in done or way.new in given or way.new in doubtful:
                 continue
             open_ways = [other for other in ways if other.kind == way.kind and other is not way
                          and other.old not in done and other.new not in given
@@ -117,6 +132,7 @@ class Following:
             unsure = [other for other in open_ways if way.fit - other.fit < (
                 DOUBT_LIKE if way.kind else DOUBT_NEAR)]
             if unsure:  # which is which cannot be told, so none of them goes on
+                doubtful |= {way.new, *(other.new for other in unsure)}
                 for old in {way.old, *(other.old for other in unsure)}:
                     done.add(old)
                     old.missed = GONE
@@ -125,6 +141,11 @@ class Following:
             done.add(way.old)
             given[way.new] = way.old
             way.old.saw(looks[way.new], "likeness" if way.kind else "place", way.like)
+        if any(old not in done and not old.missed for old in self.faces):
+            # Somebody is not where they were: the camera may have moved, and with it every place.
+            for old in given.values():
+                if old.joined == "place":
+                    old.lose_name()
         for old in self.faces:
             if old not in done:
                 old.missed += 1
@@ -137,16 +158,28 @@ class Following:
         self.faces = [old for old in self.faces if old.missed < GONE]
         return [given.get(i) or self._begin(look) for i, look in enumerate(looks)]
 
+    def here(self) -> list[Followed]:
+        """Who is there: whoever was seen more than once, for a face of one picture may be none, and
+        is not missing since before another began, who may be the same one."""
+        return [face for face in self.faces if face.pictures >= HOLDS and not (
+            face.missed and any(other.pictures <= face.missed and not other.missed
+                                for other in self.faces))]
+
+    def begun(self) -> bool:
+        """Whether a face of the newest picture is seen for the first time."""
+        return any(face.pictures < HOLDS and not face.missed for face in self.faces)
+
     def _begin(self, look: Look) -> Followed:
         self._numbers += 1
         face = Followed(self._numbers, look, clear=look if look.clear else None)
         self.faces.append(face)
         return face
 
-    def name(self, sure: Sequence[tuple[Followed, str | None]]) -> None:
-        """Take in whom each face of the picture surely is. Two faces never have one name."""
-        for face, person in sure:
-            if face.sure_of(person):
+    def name(self, sure: Sequence[tuple[Followed, str | None, float | None]]) -> None:
+        """Take in of each face of the picture whom it surely is, and how like it is to whom it is
+        named as, None where it was not seen clearly. Two faces never have one name."""
+        for face, person, like in sure:
+            if face.sure_of(person, like):
                 for other in self.faces:
                     if other.person == person:
                         other.lose_name()
@@ -170,8 +203,8 @@ def _way(old: Followed, i: int, look: Look) -> _Way | None:
         return None
     if like >= ALIKE:
         return _Way(1, like, old, i, like)
-    if look.clear and old.clear is not None:
-        return None  # both were seen clearly, and they are not one
+    if (look.clear and old.clear is not None) or old.missed or apart > IN_PLACE:
+        return None  # both were seen clearly and are not one, or anybody may have come there
     return _Way(0, 1 - apart / NEAR, old, i, like)
 
 

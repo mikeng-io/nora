@@ -9,12 +9,16 @@ from PIL import Image, ImageDraw, ImageFont
 
 from nora.calls.app.page_stream import FaceInView
 
+#: The longest side that is drawn on. A page sends 768; anything far larger is not from one.
+_LONGEST = 1024
 _KNOWN, _UNKNOWN, _INK = (46, 204, 113), (255, 176, 32), (12, 16, 20)
 
 
 def marked(jpeg: bytes, faces: Sequence[FaceInView]) -> bytes:
     """The picture with a box round each face: its number and its name, or a question mark."""
     with Image.open(io.BytesIO(jpeg), formats=("JPEG",)) as opened:
+        if max(opened.size) > _LONGEST:  # read from its first bytes, before any of it is decoded
+            raise ValueError("too large")
         picture = opened.convert("RGB")
     draw = ImageDraw.Draw(picture)
     line = max(2, round(max(picture.size) / 256))

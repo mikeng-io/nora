@@ -117,7 +117,7 @@ export function sampleLine(to: Listener): Line {
       const [, status, names, others] = now(s);
       if (status !== "ok") return;
       const there = [...names, ...Array<null>(others).fill(null)], wide = Math.min(0.26, 0.7 / there.length);
-      tell({ type: "faces", took_ms: Math.round(38 + 14 * Math.sin(s * 1.7)), compared: 38, faces: there.map((name, i) => {
+      tell({ type: "faces", took_ms: Math.round(38 + 14 * Math.sin(s * 1.7)), faces: there.map((name, i) => {
         const aside = i === 0 && s % 9 > 6, sway = Math.sin(s * 0.8 + i * 2);
         return {
           number: name === null ? 9 : [you.name, mei.name].indexOf(name) + 1, name, box: [(i + 0.5) / there.length - wide / 2 + sway * 0.03, 0.26 + 0.02 * Math.cos(s + i), wide, wide * 1.6],

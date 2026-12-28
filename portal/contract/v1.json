@@ -15088,11 +15088,6 @@
    "calls.to_page.Faces": {
     "description": "The faces of one picture as they are followed. The next one replaces it.",
     "properties": {
-     "compared": {
-      "description": "With how many pictures of people she knows.",
-      "title": "Compared",
-      "type": "integer"
-     },
      "faces": {
       "items": {
        "$ref": "#/components/schemas/calls.to_page.FaceInView"
@@ -15114,8 +15109,7 @@
     },
     "required": [
      "faces",
-     "took_ms",
-     "compared"
+     "took_ms"
     ],
     "title": "Faces",
     "type": "object"

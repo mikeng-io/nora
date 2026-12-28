@@ -277,7 +277,7 @@ class _Conversation:
 
     async def _looked_at(self, picture: PictureLookedAt) -> None:
         await self._tell(PictureFaces(number=picture.picture, faces=Faces(
-            took_ms=picture.took_ms, compared=picture.compared,
+            took_ms=picture.took_ms,
             faces=[FaceInView(
                 number=face.number, name=face.name, box=face.box, joined=face.joined,
                 pictures=face.pictures, steady=face.steady, likeness=face.likeness,

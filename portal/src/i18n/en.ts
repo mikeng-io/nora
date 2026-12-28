@@ -379,7 +379,6 @@ export const en = {
   "call.nerd.seen": "SEEN",
   "call.nerd.faces": "FACES",
   "call.nerd.named": "NAMED",
-  "call.nerd.compared": "COMPARED WITH",
   "call.nerd.pictures": "PICTURES",
   "call.nerd.took": "LOOK TOOK",
   "call.nerd.found": "face {number} found",

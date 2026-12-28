@@ -4,6 +4,7 @@ the test moves (docs/design/voice/live-call.md)."""
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
@@ -122,7 +123,7 @@ class _Call:
     async def looked_at(self, number: int, *names: str) -> None:
         """The pass says who is in the picture that came with this number."""
         self.held.come.put_nowait(PictureFaces(number=number, faces=Faces(
-            took_ms=30, compared=4, faces=[FaceInView(
+            took_ms=30, faces=[FaceInView(
                 number=1, name=name, box=(0.1, 0.1, 0.2, 0.2), joined="new", pictures=2,
                 steady=None, likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
                 for name in names])))
@@ -418,6 +419,7 @@ async def test_a_picture_waits_for_its_marks_and_is_given_once_with_them(seeing)
     seeing.late.set()
     await seeing.settle()
     assert seeing.pictures() == [A_PICTURE + b" marked Ada"]
+    assert (len(seeing.host.marked_after), seeing.host.plain) == (1, 0)
     assert [face.name for face in seeing.shown("faces")[0].faces] == ["Ada"]
 
 
@@ -427,6 +429,7 @@ async def test_a_picture_whose_marks_are_late_goes_plain_and_never_twice(seeing)
     await seeing.looked_at(1, "Ada")
     assert seeing.pictures() == [A_PICTURE]
     assert seeing.shown("faces")  # the page shows them nevertheless
+    assert (seeing.host.marked_after, seeing.host.plain) == ([], 1)
 
 
 async def test_marks_are_never_drawn_on_another_picture_than_their_own(seeing):
@@ -444,6 +447,24 @@ async def test_a_picture_that_waits_when_the_camera_goes_off_is_not_given_any_mo
     await seeing.settle()
     seeing.late.set()
     await seeing.looked_at(1, "Ada")
+    assert seeing.pictures() == []
+
+
+async def test_a_camera_that_goes_off_while_a_picture_is_drawn_keeps_it_from_the_model(seeing):
+    drawing, drawn = threading.Event(), threading.Event()
+
+    def slowly(jpeg: bytes, _faces: Any) -> bytes:
+        drawing.set()
+        drawn.wait(5)
+        return jpeg
+
+    seeing.host._mark = slowly
+    looked = asyncio.create_task(seeing.looked_at(1, "Ada"))
+    await asyncio.to_thread(drawing.wait, 5)
+    seeing.page.come.put_nowait(CameraOff(type="camera_off"))
+    await seeing.settle()
+    drawn.set()
+    await looked
     assert seeing.pictures() == []
 
 

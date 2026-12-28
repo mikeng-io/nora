@@ -88,11 +88,11 @@ const MEASURED: [MessageKey, (f: Face) => string][] = [
 ];
 
 /** What was measured of everybody in the newest picture, how long that took and what has happened. */
-export function Readings({ faces: { faces, took_ms, compared }, past }: { faces: Faces; past: Past }) {
+export function Readings({ faces: { faces, took_ms }, past }: { faces: Faces; past: Past }) {
   const named = faces.filter((f) => f.name !== null).length;
   return (
     <div className="facereadings mono" aria-hidden="true">
-      <p>{[["faces", faces.length], ["named", named], ["compared", compared], ["pictures", past.pictures], ["took", `${took_ms} ms`]].map(([of, is]) => <span key={of}>{t(`call.nerd.${of}` as MessageKey)} <b>{is}</b></span>)}</p>
+      <p>{[["faces", faces.length], ["named", named], ["pictures", past.pictures], ["took", `${took_ms} ms`]].map(([of, is]) => <span key={of}>{t(`call.nerd.${of}` as MessageKey)} <b>{is}</b></span>)}</p>
       <Spark of={past.took} most={Math.max(100, ...past.took)} />
       {faces.length > 1 && (
         <table>

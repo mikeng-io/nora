@@ -110,13 +110,14 @@ with the marks of an earlier one, and a plain picture says nothing of who is the
 **Following a face**
 
 - A face continues a followed one when it is **like** what that was a moment ago. A face too turned or too
-  blurred to compare continues the one that was **in its place**. So somebody who turns their
-  head stays who they are, also before a moving camera, and somebody else in the same seat does not
-  become them. Where that is in doubt, it is a new face.
+  blurred to compare continues the one that was **in its place** in the picture before, and none that was
+  out of sight between. A place says nothing once somebody else is not where they were, for then the
+  camera may have moved. So somebody who turns their head stays who they are, also before a moving
+  camera, and somebody else in the same seat does not become them. In doubt it is a new face.
 - **A name needs a *sure* answer that holds over several pictures**, because a name said aloud
   cannot be taken back. After that a face too turned or too blurred to compare says nothing against it.
-- **The name goes, and must be won again,** when the face is seen clearly and is not like its person,
-  when it can no longer be told which of two faces is which, for both of them, and when
+- **The name goes, and must be won again,** when the face is seen clearly and is not like its person's own
+  pictures, or for several clear pictures not surely, when it can no longer be told which of two faces is which, for both of them, and when
   [consent](../media/consent.md) no longer lets that person be recognised, from the next picture on.
 - Two faces in one picture never have one name.
 - A face out of sight for a moment is still there. After that it has left, and a face that

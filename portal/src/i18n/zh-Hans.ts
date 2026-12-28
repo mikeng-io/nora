@@ -373,7 +373,6 @@ export const hans: Catalogue = {
   "call.nerd.seen": "见过",
   "call.nerd.faces": "人脸",
   "call.nerd.named": "认得",
-  "call.nerd.compared": "比对照片",
   "call.nerd.pictures": "画面数",
   "call.nerd.took": "用时",
   "call.nerd.found": "找到人脸 {number}",

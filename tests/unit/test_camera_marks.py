@@ -44,6 +44,13 @@ def test_a_face_at_any_edge_is_marked_with_any_name(box, name) -> None:
     assert _changed(marked(_plain(), [_face(name, box)])).getbbox() is not None
 
 
+def test_a_picture_far_larger_than_a_page_sends_is_not_decoded() -> None:
+    out = io.BytesIO()
+    Image.new("RGB", (4000, 16)).save(out, "JPEG")
+    with pytest.raises(ValueError, match="too large"):
+        marked(out.getvalue(), [_face("Ada")])
+
+
 ADA, BEN, WHO = PersonInView(1, "Ada"), PersonInView(4, "Ben"), PersonInView(2, None)
 
 
