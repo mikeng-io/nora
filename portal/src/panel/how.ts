@@ -2,7 +2,7 @@ import type { Connection, Step } from "../api/panel";
 import { t } from "../i18n";
 import { yet, type HealthPart, type HerState } from "../status/vitals";
 import { saying, sentences } from "../status/words";
-import { answers } from "./connected";
+import { answers, halted } from "./connected";
 import { nameOfWay } from "./Connections";
 import { needs, well } from "./parts";
 import { p, pn } from "./words";
@@ -26,17 +26,17 @@ const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && sta
 
 /** How she is in one sentence, and whatever needs somebody. What stands first here is what is said, and that nothing needs anybody only where all of it was read. */
 export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
-  const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly"), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
+  const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly" || halted(c)), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
   // What is told of its part while one is being tried is of before that, so here too it is on its way and not down.
   const by = (x: HealthPart, some: Connection[]) => some.some((c) => c.health_part === x.id), tried = all.filter((c) => c.state === "connecting"), none = !!parts?.some((x) => x.reason === "no_model");
-  const down = (parts ?? []).filter((x) => x.state === "unavailable" && x.reason !== "no_model" && !by(x, tried) && !by(x, out));
+  const down = (parts ?? []).filter((x) => x.state === "unavailable" && x.reason !== "no_model" && !by(x, tried) && !by(x, out) && !(x.id === "model" && left.some((s) => s.id === "model")));
   const how = (mark: How["mark"], says: string | null): How => ({ mark, says, none, down, out, left }), still = (c: Connection) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) });
   if (her === "silent") return how("bad", p("how.silent"));
   if (none) return how("bad", sentences([p("how.notYet"), t("status.reason.no_model")]));
-  // Before that anything is down: without these there is nothing yet that could be.
-  if (left.some(lacks)) return how("open", sentences([p("how.notYet"), p("how.left")]));
-  const dead = (c: Connection) => needs(c.state) || c.state === "not_working";
-  if (her === "unavailable" || out.some((c) => answers(c) && dead(c))) return how("bad", sentences([p("how.down"), ...tried.filter(answers).map(still)]));
+  // Her model's provider tells why, where there is one. Else it comes before that anything is down: without these there is nothing yet that could be.
+  const dead = (c: Connection) => needs(c.state) || c.state === "not_working" || halted(c), mute = out.some((c) => answers(c) && dead(c));
+  if (!mute && left.some(lacks)) return how("open", sentences([p("how.notYet"), p("how.left")]));
+  if (her === "unavailable" || mute) return how("bad", sentences([p("how.down"), ...tried.filter(answers).map(still)]));
   if (her === "unserved") return how("unknown", null);
   if (her !== "awake" && her !== "fresh") return how("unknown", p("how.unknown"));
   const chats = ways ? all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused").map((c) => !dead(c)) : (parts ?? []).filter((x) => x.id.startsWith("platform.")).map((x) => x.state !== "unavailable");

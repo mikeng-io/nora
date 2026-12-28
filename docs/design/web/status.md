@@ -146,7 +146,7 @@ the model.
   lasts as long as any other failure.
 - **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
   was. Only after a start nothing is known until she asks for the first time, however long that takes. That
-  nothing was asked yet is a reason of its own, recorded from the start on. It is no fault and has no mark: it is said that the first
+  nothing was asked yet is a reason of its own, recorded from the start on. It is no fault and has no mark: it is said that the next
   message will show whether it answers. It ends with the first call that is answered or fails.
 - **While nobody has chosen a model it is down, and for that reason**, from the start on and whether or not anybody
   wrote.
@@ -176,7 +176,7 @@ hour she reads her own account in each way she reads theirs, and only that is re
 
 Beside her name, in the menu and on her page, stands how she is as a whole, told from these two
 parts and nothing else: that she is awake, that she takes messages and has yet to answer the first since
-she started, that she cannot answer right now because one of them is down, that nobody can say, or that
+she started or was given another key, that she cannot answer right now because one of them is down, that nobody can say, or that
 she does not answer the page. Where the page sees her at work or
 answering, that counts for more than what was last recorded.
 

@@ -976,7 +976,7 @@ export const hans: Said = {
   "price.willNone": "在此设置的价格会被移除，过往的调用也一样。之后它没有价格，所以不知道调用的费用。",
 
   "state.yet": "尚不知道",
-  "how.fresh": "Nora 可接收消息。她启动后收到第一条消息，就会知道她能否回答。",
+  "how.fresh": "Nora 可接收消息。她收到下一条消息时，就会知道她能否回答。",
   "how.freshNeeds.one": "Nora 可接收消息。有 {count} 件事需要你处理。",
   "how.freshNeeds.other": "Nora 可接收消息。有 {count} 件事需要你处理。",
   "con.againAtHost": "要在她的主机上重新连接。",
@@ -995,4 +995,9 @@ export const hans: Said = {
   "overview.giveKeyNote": "之后由管理她设置的人选择它的一个模型。",
 
   "con.how.anyKey": "在你自己的供应商账户创建密钥，然后粘贴到这里。",
+
+  "overview.paused": "{name}：她的密钥已暂停。",
+  "con.halted": "有人选择继续使用密钥后，她就可以再回答。",
+  "con.yet": "她收到下一条消息时，就会知道它能否使用。",
+  "con.yetGiven": "提供密钥时它可以使用。她收到下一条消息时，就会知道它是否仍然可以。",
 };

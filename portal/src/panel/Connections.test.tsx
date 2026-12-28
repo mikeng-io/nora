@@ -434,10 +434,24 @@ test("a provider that was asked nothing yet since she started is no fault, and o
   const items: Outside[] = [{ ...plain, ...HELD, id: "models", kind: "models", name: "models", reason: "not_asked", health_part: "model" }, { ...plain, id: "life360", kind: "positions", name: "Life360", way: "sign_in", health_part: "positions" }];
   await open("connections", { real: serves([], [{ ...plain, ...HELD, id: "tavily", kind: "search", name: "Tavily", state: "connected" }, ...items]) });
   // Nor does it stand before one that works, as what needs somebody does.
-  expect(Object.entries(stands())).toEqual([["Life360", ["Not known", undefined]], ["Tavily", ["Connected", undefined]], ["Model provider", ["Not known yet", undefined]]]);
+  expect(Object.entries(stands())).toEqual([["Life360", ["Not known", undefined]], ["Tavily", ["Connected", undefined]], ["Model provider", ["Not known yet", "Whether it works shows with the next message to her."]]]);
   await gone();
   await one("models", { real: serves([], items) });
-  expect([main().querySelector(".note")!.textContent, main().querySelector(".note.bad")]).toEqual(["The first message since she started shows whether it works.", null]);
+  expect([main().querySelector(".note")!.textContent, main().querySelector(".note.bad")]).toEqual(["Whether it works shows with the next message to her.", null]);
+  await gone();
+  // One that was given here was tried then, and may be the one after a key that was refused.
+  await open("connections", { real: serves([], [{ ...items[0]!, at_host: false, credential: { since: "2026-12-28T05:00:00Z", by: null } }]) });
+  expect(stands()).toEqual({ "Model provider": ["Not known yet", "The key worked when it was given. Whether it still does shows with the next message to her."] });
+});
+
+test("the key that she answers with says what follows from it while it is paused, and another that is paused is as somebody wants it", async () => {
+  const paused: Outside = { ...plain, id: "models.openrouter", kind: "models", name: "openrouter", asks: ["key"], state: "paused", health_part: "model", credential: { since: "2026-12-20T08:00:00Z", by: null }, offers: ["replace", "resume", "disconnect"] };
+  await open("connections", { real: serves([], [paused, { ...paused, id: "models.other", name: "other", health_part: null }]) });
+  const why = "Whatever she hears, she can't answer. She can again once somebody goes on with the key.";
+  expect(stands()).toEqual({ openrouter: ["Paused", `${why} Look`], other: ["Paused", undefined] });
+  await gone();
+  await one("models.openrouter", { real: serves([], [paused]) });
+  expect([main().querySelector(".note.bad")!.textContent, !!button(main(), "Go on")]).toEqual([why, true]);
 });
 
 test("one that nothing watches is said to be set up on her own machine, and that nothing checks it, and never to work", async () => {

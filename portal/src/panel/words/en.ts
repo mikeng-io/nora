@@ -975,7 +975,7 @@ export const en = {
   "price.willNone": "What was set here is gone, for past calls as well. It has no price then, and what its calls cost is not known.",
 
   "state.yet": "Not known yet",
-  "how.fresh": "Nora takes messages. Whether she can answer shows with the first one since she started.",
+  "how.fresh": "Nora takes messages. Whether she can answer shows with the next one.",
   "how.freshNeeds.one": "Nora takes messages. {count} thing needs you.",
   "how.freshNeeds.other": "Nora takes messages. {count} things need you.",
   "con.againAtHost": "It is connected again on her own machine.",
@@ -994,4 +994,9 @@ export const en = {
   "overview.giveKeyNote": "Whoever manages her settings then chooses one of its models.",
 
   "con.how.anyKey": "Make a key in your own account at the provider, and paste it here.",
+
+  "overview.paused": "{name}: her key is paused.",
+  "con.halted": "She can again once somebody goes on with the key.",
+  "con.yet": "Whether it works shows with the next message to her.",
+  "con.yetGiven": "The key worked when it was given. Whether it still does shows with the next message to her.",
 };

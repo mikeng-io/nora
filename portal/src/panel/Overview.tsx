@@ -15,7 +15,7 @@ import { ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { addressOfDeed, ChangeLine, Ended, whoOf } from "./Activity";
 import type { Row, Series } from "./charts";
-import { useConnections } from "./connected";
+import { answers, halted, useConnections } from "./connected";
 import { addressOfWay, atHost, MarkOf, nameOfWay, whyOut } from "./Connections";
 import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
@@ -86,15 +86,15 @@ function toModel(ways: Connection[], keys: boolean, sets: boolean): ToModel {
 }
 /** One sentence on how she is, and below it a row for each thing that needs somebody. */
 function How({ how: { mark, says, none, down, out: ways, left: all }, every, others, toModel }: { how: Said; every: number; others: boolean; toModel: ToModel }) {
-  // The step for a model, and the key that its provider lacks, are that one row already where there is one.
-  const [mood, Mark] = MARKS[mark], model = none && toModel, left = model ? all.filter((s) => s.id !== "model") : all, out = model ? ways.filter((c) => c.kind !== "models" || c.state !== "no_key") : ways;
+  // The step for a model, and the key that its provider lacks, are one row already where that or the provider has one.
+  const [mood, Mark] = MARKS[mark], model = none && toModel, left = model || ways.some(answers) ? all.filter((s) => s.id !== "model") : all, out = model ? ways.filter((c) => c.kind !== "models" || c.state !== "no_key") : ways;
   return (
     <>
       {says && <p className="cp-how" data-mood={mood} role="status"><Mark className="i" aria-hidden="true" />{says}</p>}
       {(model || down.length + out.length + left.length > 0) && <ul className="cp-needs">
         {model && <Need at={model.at} to={model.to} says={model.says}>{model.name}</Need>}
         {down.map((x) => <Need key={x.id} page="health" to={p("overview.toHealth")} says={meaning(x)}>{saying([x])[0]}</Need>)}
-        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={sentences([whyOut(c), !others && atHost(c)])}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key"}`, { name: nameOfWay(c) })}</Need>)}
+        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={sentences([whyOut(c), !others && atHost(c)])}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key" | "paused"}`, { name: nameOfWay(c) })}</Need>)}
         {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every - all.length, all: every })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
       </ul>}
     </>
@@ -131,7 +131,7 @@ const BAD: PartState[] = ["unavailable", "degraded", "unknown"];
 function Health({ read, ways, now }: { read: { data?: Parameters<typeof atPresent>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
   return (
     <Box size={6} title={p("page.health")} page="health"><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
-      const all = atPresent(read.data!, now), parts = all.filter((x) => x.reason === "no_model" || !ways.some((c) => c.state !== "not_set_up" && c.health_part === x.id && (x.state === "ok" || yet(x) || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
+      const all = atPresent(read.data!, now), parts = all.filter((x) => x.reason === "no_model" || !ways.some((c) => c.state !== "not_set_up" && c.health_part === x.id && (x.state === "ok" || yet(x) || !well(c.state) || halted(c)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
       const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={part && yet(part) ? CircleDashed : mark}>{part && yet(part) ? t("status.is.yet") : part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
       return (
         <>

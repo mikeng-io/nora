@@ -5840,7 +5840,7 @@
         "type": "null"
        }
       ],
-      "description": "Why it is `not_working` or `needs_you`, and `not_asked` where it is `unknown` because Nora has asked nothing there since she started: the same that `system/health` says of `health_part`. Null where that does not say, and else.",
+      "description": "Why it is `not_working` or `needs_you`, and `not_asked` where it is `unknown` because Nora has asked nothing there since she started or was given another key: the same that `system/health` says of `health_part`. Null where that does not say, and else.",
       "title": "Reason"
      },
      "revision": {
@@ -10098,7 +10098,7 @@
         "type": "null"
        }
       ],
-      "description": "Of `model` alone: `no_model`, nobody has chosen one, and it is `unavailable`; `not_asked`, no call of hers was answered or failed since she started, and it is `unknown`, which is no fault. Null where the record does not say.",
+      "description": "Of `model` alone: `no_model`, nobody has chosen one, and it is `unavailable`; `not_asked`, no call of hers was answered or failed since she started or was given another key, and it is `unknown`, which is no fault. Null where the record does not say.",
       "title": "Reason"
      },
      "since": {

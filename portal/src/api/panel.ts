@@ -30,7 +30,7 @@ export type SettingChanged = Partial<Pick<Schemas["SettingOperationItem"], "reas
 
 /** One outside service as Nora tells it. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
 type Served = Schemas["OutsideConnection"];
-/** How one stands. `partly` is told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last three are the page's own (panel/connected.ts). By `used`: her settings use one that she has no key for, and nothing uses one yet that she has a key for, of which it is only known that it was not turned away. By `reason`: she has asked nothing there since she started, so how it is has yet to show. */
+/** How one stands. `partly` is told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last three are the page's own (panel/connected.ts). By `used`: her settings use one that she has no key for, and nothing uses one yet that she has a key for, of which it is only known that it was not turned away. By `reason`: she has asked nothing there since she started or was given another key, so how it is has yet to show. */
 export type Standing = Served["state"] | "partly" | "no_key" | "unused" | "yet";
 /** What can be done with one now. */
 export type Offer = Served["offers"][number];

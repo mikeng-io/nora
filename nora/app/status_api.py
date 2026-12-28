@@ -235,7 +235,8 @@ class RecordedHealthPart(BaseModel):
     reason: FaultReason | None = Field(
         description="Of `model` alone: `no_model`, nobody has chosen one, and it is "
         "`unavailable`; `not_asked`, no call of hers was answered or failed since she "
-        "started, and it is `unknown`, which is no fault. Null where the record does not say.")
+        "started or was given another key, and it is `unknown`, which is no fault. Null where the "
+        "record does not say.")
     since: datetime | None = Field(
         description="When this state began. Null while the part is `ok`, without a record, and "
         "when it began more than a day ago: `interruptions` then tells a manager since when.")

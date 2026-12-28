@@ -72,9 +72,9 @@ test("it says first what is wrong, all of it, and that all is well only of what 
 });
 
 test("until the first message after a start it is no fault that nothing is known of her model, and it is not said to work", async () => {
-  const model = part("model", { state: "unknown", reason: "not_asked", since: null }), first = "Whether her AI model answers shows with the first message since she started.";
+  const model = part("model", { state: "unknown", reason: "not_asked", since: null }), first = "Whether her AI model answers shows with the next message to her.";
   await show([model, part("messages"), part("platform.signal")]);
-  expect([head(), [...box.querySelectorAll('[data-part="model"] :is(.says, .how)')].map((s) => s.textContent)]).toEqual([["Nothing here is wrong.", `${first} The other 2 parts work.`], ["Her AI modelThe first message since she started shows whether it works.", "Not known yet"]]);
+  expect([head(), [...box.querySelectorAll('[data-part="model"] :is(.says, .how)')].map((s) => s.textContent)]).toEqual([["Nothing here is wrong.", `${first} The other 2 parts work.`], ["Her AI modelThe next message to her shows whether it works.", "Not known yet"]]);
   expect(box.querySelector("header h2 button")).toBeNull();
   // Beside a fault it comes last, and is not counted as one.
   await show([model, part("messages"), part("files", { state: "unavailable" })]);

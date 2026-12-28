@@ -19,6 +19,8 @@ export function standing({ kind, way, state, reason, used, credential }: Connect
 
 /** Whether she can't answer anybody without it. */
 export const answers = ({ health_part: part }: Connection) => part === "model";
+/** Whether somebody paused the key that she answers with, so that she can't. */
+export const halted = (one: Connection) => one.state === "paused" && answers(one);
 
 /** What a page has to know of who asks and of how she is set up, to tell her connections. */
 export type Asking = Pick<ReturnType<typeof useSetup>, "setup" | "error" | "keys" | "everything">;

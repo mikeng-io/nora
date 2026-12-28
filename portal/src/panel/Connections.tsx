@@ -8,7 +8,7 @@ import { nameOf, platformName } from "../shell/people";
 import { meaning, sentences } from "../status/words";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
-import { answers, useConnections } from "./connected";
+import { answers, halted, useConnections } from "./connected";
 import { byNeed, Head, needs, Stands } from "./parts";
 import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
 import { useView } from "./view";
@@ -30,12 +30,14 @@ export const whereKeys = ({ items, data, unserved, others }: ReturnType<typeof u
 
 /** Whether an account or a key is given at its own page: where Nora offers that, while something is being tried there, and for the phone that she had before, which has a route of its own. */
 const takes = ({ id, state, offers, being_tried: tried }: Connection) => tried || offers.some((o) => o === "connect" || o === "replace") || (id === "whatsapp" && state !== "not_set_up");
-/** What is wrong with one that needs somebody or is down. Of what she can't answer without, and of what is down, it is said in the words of Status. */
+/** What is wrong with one that needs somebody or is down. Of what she can't answer without, and of what is down, it is said in the words of Status, and that a key is missing or paused is said beside it. */
 export function whyOut(way: Connection): string | undefined {
   const { kind, state, reason, health_part: id } = way;
-  if (id && (state === "not_working" || (state === "needs_you" && answers(way)))) return meaning({ id, state: "unavailable", reason });
+  if (id && (state === "not_working" || (answers(way) && (needs(state) || halted(way))))) return sentences([meaning({ id, state: "unavailable", reason }), halted(way) && p("con.halted")]);
   return needs(state) ? p(state === "waiting" ? "con.waits" : state === "no_key" ? "con.noKey" : kind === "chat" ? "ways.out" : "ways.refused") : undefined;
 }
+/** That it has yet to show whether her model's key works, which is no fault: one that was given here was tried then. */
+export const yetOf = ({ credential }: Connection): Word => (credential?.since ? "con.yetGiven" : "con.yet");
 /** That it is mended on her own machine, where that is so. */
 export const atHost = (way: Connection) => needs(way.state) && !takes(way) && p(way.state === "no_key" ? "set.keyAtHost" : "con.againAtHost");
 
@@ -94,7 +96,7 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
 
 /** `short`: neither accounts nor keys are told. `others`: they are somebody else's to look after. */
 function Way({ way, short, others }: { way: Connection; short: boolean; others: boolean }) {
-  const { id, kind, account, state, since, last_written_at: last } = way, why = whyOut(way);
+  const { id, kind, account, state, since, last_written_at: last } = way, why = whyOut(way) ?? (state === "yet" && p(yetOf(way)));
   return (
     <li className="cp-way" data-state={state}>
       <span className="cp-who"><span className="tile"><MarkOf {...way} /></span><span><Link to={addressOfWay(id) as never} className="cp-over">{nameOfWay(way)}</Link>{kind !== "chat" && <span className="small soft">{purposeOf(way)}</span>}</span></span>
@@ -103,7 +105,7 @@ function Way({ way, short, others }: { way: Connection; short: boolean; others: 
       <Told soft name={p("ways.since")}>{since && clock(since)}</Told>
       {kind === "chat" && <Told soft name={p("ways.wrote")}>{last && age(last)}</Told>}
       <span className="cp-is"><Stands state={state} /></span>
-      {why && <p className="cp-do small">{sentences([why, !others && atHost(way)])}{needs(state) && takes(way) && <> <span className="cp-go" aria-hidden="true">{p(state === "waiting" || way.being_tried ? "con.look" : state === "no_key" ? "con.giveKey" : way.way === "paste" && way.asks[0] !== "token" ? "con.do.replace.key" : "con.again")}<ArrowRight className="i" /></span></>}</p>}
+      {why && <p className="cp-do small">{sentences([why, !others && atHost(way)])}{((needs(state) && takes(way)) || halted(way)) && <> <span className="cp-go" aria-hidden="true">{p(state === "waiting" || way.being_tried || halted(way) ? "con.look" : state === "no_key" ? "con.giveKey" : way.way === "paste" && way.asks[0] !== "token" ? "con.do.replace.key" : "con.again")}<ArrowRight className="i" /></span></>}</p>}
     </li>
   );
 }

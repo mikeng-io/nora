@@ -111,8 +111,9 @@ class OutsideConnection(BaseModel):
     since: datetime | None
     reason: FaultReason | None = Field(
         description="Why it is `not_working` or `needs_you`, and `not_asked` where it is "
-        "`unknown` because Nora has asked nothing there since she started: the same that "
-        "`system/health` says of `health_part`. Null where that does not say, and else.")
+        "`unknown` because Nora has asked nothing there since she started or was given another "
+        "key: the same that `system/health` says of `health_part`. Null where that does not say, "
+        "and else.")
     health_part: str | None = Field(
         description="The part of `system/health` that tells of it. `model` is on the provider of "
         "the model that answers people, and on none where that one is not listed here, such as "

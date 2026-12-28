@@ -36,7 +36,7 @@ export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 export function atPresent({ when, payload }: Schemas["health.list"], now: number): HealthPart[] {
   return (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
 }
-/** Whether nothing is known of it only because she has asked nothing there since she started, in a quiet house for hours. That is no fault. */
+/** Whether nothing is known of it only because she has asked nothing there since she started or was given another key, in a quiet house for hours. That is no fault. */
 export const yet = ({ reason }: Pick<HealthPart, "reason">) => reason === "not_asked";
 
 /** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
@@ -45,7 +45,7 @@ export const silent = (error: unknown) => error instanceof Unavailable && !error
 /** What decides whether she can answer people: her model and her work on messages, as far as each is there. */
 export const hers = (parts: HealthPart[]) => parts.filter((p) => p.id === "model" || p.id === "messages");
 
-/** How she is as a whole: whether she can answer people, that she takes messages and has yet to answer the first since she started, that nobody can say, or that she gives no answer at all. */
+/** How she is as a whole: whether she can answer people, that she takes messages and has yet to answer the first since she started or was given another key, that nobody can say, or that she gives no answer at all. */
 export type HerState = "awake" | "fresh" | "unavailable" | "unknown" | "silent";
 /** Told from what decides that; null while it is being read. */
 export function herState({ data, error }: { data?: Schemas["health.list"] | undefined; error: unknown }, now: number): HerState | null {

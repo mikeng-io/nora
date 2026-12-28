@@ -8,7 +8,6 @@ import { begin, lookAt, type Begins } from "../api/change";
 import { SignedOut } from "../api/client";
 import { VALUE, type Connecting, type Connection as Way, type Lack } from "../api/panel";
 import { leaving } from "../gate/Provider";
-import { t } from "../i18n";
 import { Code, LinkAgain } from "../manage/LinkAgain";
 import { makeKey, openCode } from "../manage/sealed";
 import { useOnlyHere } from "../shell/onlyHere";
@@ -20,7 +19,7 @@ import { age, clock } from "../time";
 import { settle, useActHere } from "../you/keyboard";
 import { useChange } from "./change";
 import { answers, useConnections } from "./connected";
-import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut } from "./Connections";
+import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut, yetOf } from "./Connections";
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { p } from "./words";
@@ -70,7 +69,7 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
     <div ref={main} tabIndex={-1}>
       {said && <Ended how={said} way={way} />}
       {why && !trying && !said && <p className="note bad"><span>{why}</span></p>}
-      {(state === "yet" || state === "unwatched") && !trying && <p className="note"><span>{state === "yet" ? t("status.means.yet") : p("con.unwatched")}</span></p>}
+      {(state === "yet" || state === "unwatched") && !trying && <p className="note"><span>{p(state === "yet" ? yetOf(way) : "con.unwatched")}</span></p>}
       {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
       {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}

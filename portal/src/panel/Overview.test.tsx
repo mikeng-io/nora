@@ -15,14 +15,17 @@ const parts = (states: Record<string, Is>) => Object.entries({ messages: "ok", m
 const steps = (states: Partial<Record<Step["id"], Step["state"]>>) => Object.entries({ model: "done", group: "done", ...states }).map(([id, state]) => ({ id, state })) as Step[];
 type Case = { her?: HerState | "unserved"; w?: Record<string, Standing> | null; h?: Record<string, Is> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
 const YET: Case & { h: Record<string, Is>; w: Record<string, Standing> } = { her: "fresh", h: { model: ["unknown", "not_asked"] }, w: { models: "yet" } }, UNREAD = "Whether anything needs you can't be told right now.";
-const ANSWERS = "Nora answers people.", FRESH = "Nora takes messages. Whether she can answer shows with the first one since she started.";
+const ANSWERS = "Nora answers people.", FRESH = "Nora takes messages. Whether she can answer shows with the next one.";
 test.each<[what: string, is: Case, says: string | null, mark: string, rows: number]>([
   ["all is well", {}, "Nora is well. Nothing needs you.", "ok", 0],
   ["what was paused or never set up is as somebody wants it", { w: { signal: "paused", maps: "not_set_up" } }, "Nora is well. Nothing needs you.", "ok", 0],
   ["she gives no answer, whatever else is so", { her: "silent", w: { signal: "needs_you" }, s: { model: "open" } }, "Nora gives no answer right now.", "bad", 2],
   ["nobody has chosen a model", { her: "unavailable", h: { model: ["unavailable", "no_model"] }, s: { model: "open" } }, "Nora can't answer anybody yet. Nobody has chosen a model for her.", "bad", 1],
   ["nobody has chosen a model, and the steps can't be read", { her: "unavailable", h: { model: ["unavailable", "no_model"] }, s: null }, "Nora can't answer anybody yet. Nobody has chosen a model for her.", "bad", 0],
-  ["there is a model and no key for it", { her: "unavailable", h: { model: "unavailable" }, s: { model: "open" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 2],
+  ["there is a model and no key for it", { her: "unavailable", h: { model: "unavailable" }, w: { models: "no_key" }, s: { model: "open" } }, "Nora can't answer anybody right now.", "bad", 2],
+  ["the key of her model is paused", { her: "unavailable", h: { model: "unavailable" }, w: { models: "paused" }, s: { model: "open" } }, "Nora can't answer anybody right now.", "bad", 2],
+  ["there is no key for her model, for somebody who can't see the accounts", { her: "unavailable", h: { model: "unavailable" }, w: null, theirs: false, s: { model: "open" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 1],
+  ["she was given another key after one was refused", { ...YET, w: { models: "connecting" } }, `${FRESH} Model provider is still connecting.`, "slow", 0],
   ["there is no group yet, and somebody put that aside", { s: { group: "aside" } }, "Nora can't answer anybody yet. Her set-up isn't finished.", "open", 1],
   ["a step that she can do without was put aside", { s: { room: "aside" } }, "Nora is well. Nothing needs you.", "ok", 0],
   ["her work on messages is down", { her: "unavailable", h: { messages: "unavailable" } }, "Nora can't answer anybody right now.", "bad", 1],
@@ -179,6 +182,25 @@ test("a key of her model's provider that is turned away is why she can't answer,
   expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, main().querySelector(".cp-needs a")!.getAttribute("href")]).toEqual([
     ["Nora can't answer anybody right now.", "bad"], ["openrouter: her key is refused."], "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, or the account has run out of credit.", "/panel/connections/models.openrouter",
   ]);
+  expect(card("Health").textContent).not.toContain("AI model");
+});
+
+test("a model without a key, or whose key is paused, is one row that leads to where that is mended", async () => {
+  const rows = () => [...main().querySelectorAll(".cp-needs a")].map((a) => [a.querySelector("b")!.textContent, a.querySelector(".small")!.textContent, a.getAttribute("href")]), CANT = "Whatever she hears, she can't answer.", at = "/panel/connections/models.openrouter";
+  const as = async (state: string) => {
+    await standing({ whatsapp: "connected", "models.openrouter": state, "models.anthropic": "not_set_up" }, { parts: { model: "unavailable" } });
+    await answering(({ connections, steps }) => ({
+      connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "models.openrouter" && state === "not_set_up" ? { ...c, credential: null } : c)) }; },
+      steps: () => { const all = steps(); return { ...all, items: all.items.map((s) => (s.id === "model" ? { ...s, state: "open" } : s)) }; },
+    }));
+    await open("overview");
+  };
+  await as("not_set_up");
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter has no key.", CANT, at]]]);
+  expect(card("Health").textContent).not.toContain("AI model");
+  await gone();
+  await as("paused");
+  expect([how(), rows()]).toEqual([["Nora can't answer anybody right now.", "bad"], [["openrouter: her key is paused.", `${CANT} She can again once somebody goes on with the key.`, at]]]);
   expect(card("Health").textContent).not.toContain("AI model");
 });
 
