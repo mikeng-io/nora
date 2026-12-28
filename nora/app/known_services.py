@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from nora.agent import no_model
 from nora.config_models import BEDROCK, ModelRoute
 from nora.domain.connections import KnownService, Way, model_service
 
@@ -68,6 +69,8 @@ def _models(cfg: Config) -> tuple[KnownService, ...]:
             continue  # it signs in through AWS and holds no key
         env, url = ((cfg.llm.api_key_env, cfg.llm.base_url) if endpoint is None
                     else (endpoint.api_key_env, endpoint.base_url))
+        if not (name or url):
+            continue  # no provider was chosen yet, and the file names no address
         found.append(KnownService(
             # The plain one has no name, and the host of its address can be one inside.
             model_service(name), "models", name or "models", "paste", (KEY,),
@@ -82,7 +85,10 @@ def tried_model(cfg: Config, service: str) -> tuple[str, str | None]:
         provider = cfg.model_routes.get(purpose, ModelRoute()).provider or cfg.llm.provider
         if model_service(provider) == service:
             address, _, model = cfg.endpoint(purpose)
-            return address, model
+            if address != no_model.ADDRESS:
+                return address, model
+            # Nobody gave her a model yet, and the key comes first.
+            return cfg.providers[provider].base_url if provider else cfg.llm.base_url, None
     for modality in ("image", "video", "audio"):
         describer = cfg.media.describer_for(modality)
         if describer is not None and model_service(describer.provider) == service:

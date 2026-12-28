@@ -39,6 +39,9 @@ ENGINE_SQL_OWNERS = (
     # When somebody last wrote on each platform, for whoever looks after the installation: the time
     # alone, and only of messages that reads may see.
     | {("nora.infra.sql.setup_reads", "SqlSetupReads.last_messages")}
+    # Whether she ever said anything, and whether anybody ever looked after her: yes or no alone.
+    | {("nora.infra.sql.set_up_steps", "SqlSetUpSteps.she_spoke"),
+       ("nora.infra.sql.set_up_links", "_looked_after")}
     # What a pass did, for whoever may manage settings: its occasion, the names of its tools, how
     # its deliveries and its claims ended. No word, person or room leaves the read, and of a
     # private room no pass is asked about.

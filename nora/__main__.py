@@ -28,6 +28,7 @@ from .app.settings_cli import add_settings_subcommands
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
+from .app.stopping import begin_again, serve_until
 from .app.stopping import run_until_stopped as run_until_stopped
 from .app.telegram_inside import TelegramInside
 from .app.usage import add_list_prices
@@ -289,10 +290,10 @@ class App:
             deps.metrics,
         )
         try:
-            if adapter_tasks:
-                await asyncio.gather(*adapter_tasks)
-            else:  # no platform is on: she serves on until she is stopped
-                await asyncio.Event().wait()
+            # With no platform on she serves on until she is stopped.
+            serving = asyncio.gather(*adapter_tasks) if adapter_tasks else asyncio.Event().wait()
+            await serve_until(
+                asyncio.Event() if self.live is None else self.live.start_again, serving)
         finally:
             if deps.computer_lifecycle is not None:
                 await deps.computer_lifecycle.close()
@@ -484,15 +485,18 @@ def main() -> int:
 
     setup_logging(service="nora", level="INFO", format="json", secrets=[])
 
-    async def _run() -> None:
+    async def _run() -> bool:
         app = await build_app(Path(args.config))
-        await run_until_stopped(app)
+        stopped = await run_until_stopped(app)
+        return not stopped and app.live is not None and app.live.start_again.is_set()
 
     try:
-        asyncio.run(_run())
+        again = asyncio.run(_run())
     except StartupError as exc:
         log.error("startup failed: %s", exc)
         return 1
+    if again:
+        begin_again()
     return 0
 
 

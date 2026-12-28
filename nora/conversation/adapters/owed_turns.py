@@ -12,9 +12,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.conversation.domain.direct_transcript import OwedTurn
 from nora.domain.lineage import PORTAL
-from nora.domain.turn_step import TurnStep
+from nora.domain.turn_step import NO_MODEL, TurnStep
 from nora.infra.sql.bridge_store import WORK_TERMINAL
-from nora.infra.sql.schema import BRIDGE_WORK
+from nora.infra.sql.schema import BRIDGE_WORK, DEPLOY_REVISION
 
 
 class SqlOwedTurns:
@@ -32,6 +32,9 @@ class SqlOwedTurns:
         work = BRIDGE_WORK.c
         line = work.payload["message_row_id"].astext
         step = work.result["step"]
+        d = DEPLOY_REVISION.c
+        model = sa.select(d.settings["llm.model"].astext).order_by(
+            d.started_at.desc(), d.id.desc()).limit(1).scalar_subquery()
         query = (
             sa.select(
                 line.label("line"), work.id,
@@ -40,6 +43,9 @@ class SqlOwedTurns:
                 # An earlier run's step stays on the row; only this run's is where she is now.
                 sa.case((step["generation"].as_integer() == work.generation, step["at"].astext))
                 .label("step"),
+                # The row says it until its next claim, and her last start sooner that she has one.
+                sa.func.coalesce((work.result["waiting_for"].astext == NO_MODEL) & (model == ""),
+                                 sa.false()).label("lacks_model"),
             )
             .where(work.kind == "turn", work.platform == PORTAL, work.account_key == PORTAL,
                    work.conversation_id.in_(sorted(owners)),
@@ -50,4 +56,5 @@ class SqlOwedTurns:
             rows = (await conn.execute(query)).all()
         return {int(row.line): OwedTurn(
             id=row.id, working=bool(row.working), ended=row.ended,
-            step=row.step if row.step in get_args(TurnStep) else None) for row in rows}
+            step=row.step if row.step in get_args(TurnStep) else None,
+            lacks_model=row.lacks_model) for row in rows}

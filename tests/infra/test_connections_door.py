@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -21,22 +21,25 @@ from nora.app.connecting import Connecting, kept_at_host
 from nora.app.connections_api import (
     Connections,
     connections_route,
+    door_connections,
     manages_credentials,
     manages_everything,
 )
 from nora.app.known_services import known_services
 from nora.app.management_routes import who_connects
 from nora.app.status_api import RecordedHealth, recorded_parts
+from nora.config_models import ProviderConfig
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.identity import PlatformIdentity
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
-from nora.infra.sql.schema import MESSAGES, SOURCE_HEALTH
+from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
 from nora.testing.statement_record import FakeStatementRecord
+from tests.builders import override_config
 from tests.infra.test_health_history import MINUTE
 from tests.web.test_management_reach_api import ADMINS, World, _allow, _h, _seeded
 
@@ -79,7 +82,7 @@ async def door(
     await world.add(_allow("unitadmin", Action.MANAGE_CREDENTIALS, INSTANCE))
     engine = create_sql_engine(clean_pg_url)
     connections = Connections(
-        known_services(example_config), world.policy,
+        lambda _: known_services(example_config), world.policy,
         RecordedHealth(recorded_parts(example_config), SqlHealthHistory(engine)),
         SqlSetupReads(engine), SqlConnections(engine), person_names(world.bindings.person),
         clock=lambda: NOW)
@@ -129,6 +132,30 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
     assert not any(item["offers"] for item in items.values())
     told = json.dumps(items)
     assert "sk-held" not in told and "8529123" not in told and "generated-detail" not in told
+
+
+async def test_a_door_that_began_before_the_first_model_tells_what_nora_runs_with_since(
+    door: Door, example_config: Any,
+) -> None:
+    providers = {name: ProviderConfig(base_url=f"http://{name}.invalid/v1", api_key_env="NOBODY")
+                 for name in ("one", "other")}
+    cfg = override_config(example_config, {"providers": providers, "model_routes": {},
+        "llm": example_config.llm.model_copy(update={
+            "provider": "", "model": "", "base_url": ""})})
+    connections = door_connections(
+        cfg, door.engine, door.world.policy, door.connections.health, door.connections.names)
+
+    async def used() -> list[str]:
+        return [item.id for item in await connections.items(NOW, person=None, everything=True)
+                if item.kind == "models" and item.used]
+
+    for ago, provider, model in ((3, "", ""), (2, "other", "talker")):
+        async with door.engine.begin() as conn:
+            await conn.execute(sa.insert(DEPLOY_REVISION).values(
+                started_at=NOW - timedelta(minutes=ago), manifest_status="ok",
+                settings={"llm.provider": provider, "llm.model": model}))
+        assert await used() == ([f"models.{provider}"] if provider else [])
+    assert next(s.part for s in await connections.known() if s.id == "models.other") == "model"
 
 
 async def test_what_left_the_host_is_told_so_and_a_waiting_bridge_holds_nothing(

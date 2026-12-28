@@ -193,8 +193,10 @@ def _sign_in_responses(
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         },
         "403": {
-            "description": "Request origin refused." if not step.from_server else
-            "`refused` whatever did not fit; `forbidden` where an origin is named, as by a page.",
+            "description": "`refused` whatever did not fit; `forbidden` where an origin is named, "
+            "as by a page." if step.from_server else
+            "`refused` what the device made, and it may be tried again; `forbidden` another origin."
+            if step.one_first else "Request origin refused.",
             "content": {"application/json": {"schema": _UNIDENTIFIED}},
         } if not step.needs_session else {
             "description": "The origin or what was shown was refused, or fresh proof is "
@@ -212,6 +214,11 @@ def _sign_in_responses(
     }
     if step.success_status == 200 and not step.from_server:
         responses["401"] = _UNAUTHORIZED
+    if step.one_first:
+        responses["409"] = {
+            "description": "Somebody else was first, and nothing was changed.",
+            "content": {"application/json": {"schema": _UNIDENTIFIED}},
+        }
     return responses
 
 

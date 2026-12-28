@@ -14,6 +14,7 @@ from nora.app.connections_api import (
 )
 from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.prices_api import DoorPrices, prices_route
+from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
 from nora.app.settings_api import (
     DoorSettings,
     manages_settings,
@@ -33,7 +34,7 @@ from nora.people import (
     SocialChoiceOperations,
     StatementRecord,
     identities_route,
-    looks_after_primary,
+    looks_after_instance,
     manage_people_routes,
     read_by_management,
     resources_route,
@@ -73,6 +74,7 @@ def management_routes(
     settings: DoorSettings | None,
     usage: UsageReads | None,
     prices: DoorPrices | None,
+    steps: SetUpSteps | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -99,7 +101,13 @@ def management_routes(
             raise ValueError("setup, topology and authority go together")
         routes.append(setups_route(setup, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
-            manages=looks_after_primary)))
+            manages=looks_after_instance)))
+    if steps is not None:
+        if topology is None or authority is None:
+            raise ValueError("steps, topology and authority go together")
+        routes.append(set_up_steps_route(steps, by_management=functools.partial(
+            read_by_management, topology=topology, authority=authority,
+            manages=manages_instance)))
     if connections is not None:
         if topology is None or authority is None:
             raise ValueError("connections, topology and authority go together")

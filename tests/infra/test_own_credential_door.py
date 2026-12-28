@@ -210,7 +210,7 @@ async def test_where_no_credential_is_taken_the_bridge_that_is_registered_finds_
 async def test_a_bridge_with_the_hosts_token_says_so_and_nothing_is_given_beside_it(
     nora: Nora, private: Private,  # noqa: F811
 ) -> None:
-    [telegram] = [s for s in nora.connections.services if s.id == "telegram"]
+    [telegram] = [s for s in nora.connections.services(None) if s.id == "telegram"]
     services = [replace(telegram, enabled=True)]
     registry = type("R", (), {"states": {"telegram": "live"}, "identities": {}})()
     nora.main._at_host = lambda used: kept_at_host(
@@ -253,7 +253,7 @@ def test_where_one_could_be_given_here_it_is_the_hosts_by_word_or_while_it_is_li
 
 def _with_its_platform(nora: Nora, private: Private) -> Platforms:  # noqa: F811
     """The main process as it is put together, over a platform whose bridge answers."""
-    [telegram] = [s for s in nora.connections.services if s.id == "telegram"]
+    [telegram] = [s for s in nora.connections.services(None) if s.id == "telegram"]
     platforms = Platforms()
     platforms.answers.set()
     nora.main._bridges, nora.main._platforms = private.own.at_host, SetAside(platforms)
