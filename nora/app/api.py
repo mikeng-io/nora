@@ -632,8 +632,7 @@ def public_operations(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             looks=None if people is None else people.looks, links=links, grants=grants,
-            social=social, proofs=proofs,
-            issuer=issuer,
+            social=social, proofs=proofs, issuer=issuer,
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
