@@ -107,6 +107,8 @@ the picture is made in two moves:
 - **Anything in the story can be asked about**: a person, a group, a place, a project, a thing, a matter, a kind of
   occasion. Which of them, and what about it, is Nora's to judge, and is [never listed](cycle.md#rules).
 - **In a reflection it is asked before anything is concluded**, and also when nothing in the story looks like a question.
+- **Where two things could be behind it, she looks for what would tell them apart**, and not only for what is like it:
+  Ben was missing three times, so was it the work, the day, or no more wish to come?
 - **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came after it.
   She goes on until nothing new connects or a bound stops her.
 - **Finding nothing is a result**, and not being able to look is another.

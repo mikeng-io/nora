@@ -87,6 +87,9 @@ may write what:
 | **acts** | the intention, when its moment comes | none: the engagement loop does it | act | Nora, through the guards |
 | **returns** | what came of it, against what was expected | comes in again | observe, study | code and a judge, and Nora when she learns from it |
 
+They are three views of one thing and not three ways of thinking: only the cycle says what a movement means, and neither
+OODAS nor the steps of a reflection add a meaning of their own.
+
 Everything in the cycle can be about **anything Nora can hold**: a person, a group, a place, a project, a thing, a
 matter. People are whom she is with; they are not the only thing she thinks about.
 

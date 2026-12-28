@@ -114,7 +114,9 @@ Code composes the [story](story.md) first. A gathering is a part of it, whatever
 
 ## Notice
 
-It [orients](story.md#orientation) only to tell what matters. What it took to be going on is not handed on: it was a quick look.
+It [orients](story.md#orientation) only to tell what may matter. **It is a first guess and never a judgement of
+relevance**: what a thing means is known only after it is understood. So what it took to be going on is not handed on, in
+doubt it lets through, and when thinking shows that something passed over belongs here, it is taken up after all.
 
 Without something to hold it against, nothing matters more than anything else. **In mind** are Nora's own wants,
 always; and, near what came in, what people want, what she [expects](expecting.md) and what she wants to
