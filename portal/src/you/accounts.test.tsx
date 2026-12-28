@@ -63,13 +63,15 @@ const give = async (code: string) => {
 const kept = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.title]);
 
 test("a code is shown until it lapses, is there again after a walk through other pages, and is kept nowhere", async () => {
-  replies = [done({ code: CODE, until: later(600_000) })];
+  const until = later(600_000), { clock } = await import("../time");
+  replies = [done({ code: CODE, until })];
   await draw();
   await press("Link another");
   button("Show a code")!.focus();
   await press("Show a code");
   await sees(() => expect(box.querySelector(".linkcode")?.textContent).toBe(CODE));
   await sees(() => expect(document.activeElement?.className).toContain("linkcode"));
+  expect(box.textContent).toContain(clock(until));
   expect(kept()).not.toContain(CODE);
   // Whoever shows one need not enter one, though they may choose to.
   expect([box.querySelector("form"), !!button("Enter one from there instead")]).toEqual([null, true]);
