@@ -4,6 +4,7 @@
 
 | term | definition | plain word | owner |
 |---|---|---|---|
+| a clearance | what given readers may be shown, as conditions on where a record came from; given by Clearance alone and never widened after |  | [design/system/read-path.md](design/system/read-path.md) |
 | a display name never authenticates |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | a linked post suppresses the redundant cover read | a link points at the item itself, so its cover is not offered as a second, easier read |  | [design/media/presentation.md](design/media/presentation.md) |
 | A-n | an architectural invariant, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
@@ -81,6 +82,7 @@
 | checkpoint | a job's own record of what is done, doing, next and decided, kept apart from what code observed |  | [design/subagents/README.md](design/subagents/README.md) |
 | claim | an inferred row, a belief about an entity or relation, supported or contradicted by the observed and computed rows it cites |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | clasp emblem | the project's mark, Nora's Bauhinia clasp as a crest: one shape in petal with its stamens in one cut, never drawn as her |  | [design/appearance/identity.md](design/appearance/identity.md) |
+| Clearance | the one part that decides who may know what, by the golden principles; it holds no data and opens no store |  | [design/system/read-path.md](design/system/read-path.md) |
 | client sign-in | what a client other than the browser holds to call one Nora for a person: standard OAuth issued by that Nora's own Ory Hydra, approved by the person in the browser, listed with their devices and ended there |  | [design/api/callers.md](design/api/callers.md) |
 | cognition | the whole of it: the Cognitive Graph, which is the state, and the Cognitive Cycle, which moves it, run by two loops; the graph alone neither thinks nor acts |  | [design/cognition/README.md](design/cognition/README.md) |
 | Cognitive Cycle | how what happens and what Nora wants change what she knows and does, and how what comes of it returns; the loops run it, the graph is its state |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
@@ -179,6 +181,7 @@
 | group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
 | group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | grow | what Nora lives through changes what she believes, how she does things and what she wants |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
+| guard | Clearance asked again, record by record, on what a store found, before anybody is shown it |  | [design/system/read-path.md](design/system/read-path.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | health place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down, needs somebody or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -314,7 +317,9 @@
 | quiet | what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | R-n | a behavioural rule that must hold, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | read context | what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
+| read path | the way of every answer that shows what Nora holds: its readers, their clearance, a store that searches within it, and the guard |  | [design/system/read-path.md](design/system/read-path.md) |
 | read window | one bounded temporal slice of long media, read on its own and ordered by its source start |  | [design/media/reading.md](design/media/reading.md) |
+| readers | the identities an answer is for; nobody, when Nora thinks something over |  | [design/system/read-path.md](design/system/read-path.md) |
 | reading coverage | the set of source intervals a reading actually read, holes included |  | [design/media/reading.md](design/media/reading.md) |
 | reading join | the one shared step that puts an item's reading beside its handle in every presentation |  | [design/media/comprehension.md](design/media/comprehension.md) |
 | Real-Text Rule | every word on the stage is live text in the document, even when a scene draws it over WebGL |  | [design/appearance/typography.md](design/appearance/typography.md) |
