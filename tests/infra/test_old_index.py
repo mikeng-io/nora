@@ -56,11 +56,18 @@ async def test_a_post_that_expires_leaves_the_old_index_with_its_pictures(engine
     assert await _left(engine) == {f"{network}:{item}9", f"{network}:{item}9:{SHA}"}
 
 
-async def test_a_message_is_hidden_where_the_next_release_dropped_the_old_index(engine):
-    """A deploy migrates while the processes it has not replaced yet still serve."""
+@pytest.mark.parametrize("gone", ["memory_node", "memory_edge"])
+async def test_a_message_is_hidden_even_when_the_index_cannot_drop_it(engine, caplog, gone):
+    """A deploy may have dropped the tables while this process still serves."""
     writer = _Writer(engine, _registration())
     store = SqlRecordStore(engine, registration=writer.registration)
-    key = await store.append(message=writer._message(), person_id=_PERSON)
+    hidden = await store.append(message=writer._message(), person_id=_PERSON)
     async with engine.begin() as conn:
-        await conn.execute(sa.text("DROP TABLE memory_node, memory_edge"))
-    assert await store.hide_message(message_id=key, now_ms=9000)
+        await conn.execute(sa.text(f"DROP TABLE {gone}"))
+    assert await store.hide_message(message_id=hidden, now_ms=9000)
+    async with engine.begin() as conn:
+        held = sa.select(MESSAGES.c.hidden_at).where(MESSAGES.c.id == hidden)
+        assert await conn.scalar(held) == 9000
+        assert await tombstone_items(conn, MESSAGES, MESSAGES.c.id == hidden)
+        assert await conn.scalar(held) is None
+    assert "the old index keeps the words" in caplog.text

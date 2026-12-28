@@ -24,6 +24,8 @@ from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOURCE_HEALTH
 from nora.memory import AGGREGATE_FAMILIES, ITEM_SOURCES
 
 _MARK = "_source_mark"
+FROM_BEFORE_THE_GRAPH = (
+    "the database is from before the graph; it is restored with the release of its time")
 _BOUND = 100_000
 _HIDDEN_PRESENCE = (
     "presence_stays", "presence_trips", "presence_derived_places", "presence_places",
@@ -97,8 +99,7 @@ async def capture_restore_revocations(authority: str) -> RestoreRevocations:
 
 async def read_revocations_in(conn: AsyncConnection) -> RestoreRevocations:
     if not await conn.scalar(sa.text("SELECT to_regclass('forget_request') IS NOT NULL")):
-        raise RevocationsUnavailableError(
-            "the database is from before the graph; it is restored with the release of its time")
+        raise RevocationsUnavailableError(FROM_BEFORE_THE_GRAPH)
     revision = (await conn.scalars(sa.text("SELECT version_num FROM alembic_version"))).one()
     mark = await _graph_mark(conn, revision)
     hidden_presence = await _hidden_presence_keys(conn)

@@ -3390,7 +3390,7 @@
   {
     "module": "nora.infra.sql.snapshot_at",
     "symbol": "_copy_history",
-    "fingerprint": "d8f195561825779efe26",
+    "fingerprint": "ee9c01ec8c5ffb001eb3",
     "count": 1,
     "tables": "H of G and non-graph tables",
     "purpose": "All source images through cut; preservation needs trusted copier semantics",
@@ -3462,7 +3462,7 @@
       "to": "excused",
       "reason": "The restore planner counts live versions at its requested cut from the history lifecycle envelope.",
       "proof_kind": "structural-columns",
-      "owner": "16972a212904dca2ca5b"
+      "owner": "1ee7500f2f9cf7a77a5c"
     },
     "excuse": "operational-metadata"
   },
@@ -3487,7 +3487,7 @@
   {
     "module": "nora.infra.sql.snapshot_at",
     "symbol": "plan",
-    "fingerprint": "b8800c87b93a2f9d7df5",
+    "fingerprint": "2f055901d01344c5da5c",
     "count": 1,
     "tables": "H of G and other tables; APPEND_ONLY",
     "purpose": "Dynamic schema-sized counts by cut",
