@@ -254,7 +254,7 @@ class GraphReadTools:
         try:
             start = datetime.fromtimestamp(0, tz=UTC)
             bounds = RetrievalBounds(0, 1, 20, start, now)
-            anchors = RetrievalAnchors(exact_terms=(words,), kind="message")
+            anchors = RetrievalAnchors(exact_terms=(words,), kind="message", this_room=True)
             time = GraphReadTime(now, clock, historical, SeedWindow(start, now))
             budget = GraphReadBudget(
                 anchors=32, candidates=128, revision_hops=8, edges=256, rows=128,

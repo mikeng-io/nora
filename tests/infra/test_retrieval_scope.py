@@ -431,7 +431,9 @@ async def test_a_claim_from_a_post_or_a_place_keeps_its_limits(scenario, source)
     other_live = LiveRoom(frozenset({PERSON if is_location else OTHER}))
     denied = await service.retrieve(ReadingRoom("signal", OTHER_ROOM, other_live), request, bounds)
     there = {row.graph_id for row in denied.rows}
-    assert "control-there" in there and "limited-claim" not in there
+    # A post is the unit's. What was said of one stays with its room, and where somebody was is
+    # told only where location is on.
+    assert "control-there" in there and ("limited-claim" in there) is (source == "post")
     if source in ("post", "nested-post"):
         scenario.persons = replace(scenario.persons, _social_off=frozenset({PERSON}))
         opted_out = await scenario.service().retrieve(READ, request, bounds)
@@ -489,6 +491,25 @@ async def test_words_of_closed_rooms_take_no_place_in_a_search(scenario, monkeyp
     assert result.status == "ok", result
     assert {"here", "names-it"} <= {row.graph_id for row in result.rows}
     assert not any(row.graph_id.startswith("elsewhere") for row in result.rows)
+
+
+async def test_exact_words_are_looked_for_in_every_room_the_readers_are_in(scenario) -> None:
+    """A search that looked in one room and said that it was complete told of nothing."""
+    await scenario.exchange("said-there", "The brass lantern", room=OTHER_ROOM, person=OTHER,
+                            lineage=[["message", None, f"signal:{OTHER_ROOM}"]])
+    await scenario.exchange("said-elsewhere", "The brass lantern", person=PERSON)
+    chat = ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER})))
+    service = scenario.service()
+
+    async def found(kind, **limit) -> set[str]:
+        asked = RetrievalAnchors(exact_terms=("brass lantern",), kind=kind, **limit)
+        result = await service.search(chat, asked, replace(BOUNDS, depth=0), concerns=frozenset(),
+                                      as_of=None, already_shown=frozenset(), now=AT)
+        return {row.graph_id for row in result.rows}
+
+    for kind, row in ((None, "said-there"), ("message", "said-there-message")):
+        assert await found(kind) == {row}
+        assert not await found(kind, this_room=True)
 
 
 async def test_an_exact_stay_label_is_found_through_the_stay_with_complete_coverage(

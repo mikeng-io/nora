@@ -144,11 +144,11 @@ platforms are connected, paired cleanly with Cognitive Graph retrieval:
   inspected or disclosed. Source states (`not_linked`, `private_hidden`,
   `unavailable`) appear only for resolved, authorised subjects within the
   caller's scope.
-- **Room and DM boundaries.** Digital activity carries no location-circle
-  guard, because the invoking room's roster already defines the presence
-  audience. Co-activity rollups and pass-floor context expose only participants
-  all visible in the reading room and unit; a sealed direct room exposes only
-  the asker and never leaks co-participants, other units' heads or coverage.
+- **Room and DM boundaries.** What was played is [the unit's](../principles.md#who-may-know-what), and
+  no location switch applies to it. A remembered session, alone or together, is told wherever
+  everybody is known and in the unit, a private chat included, and nowhere while a guest is there.
+  The two activity tools and the pass-floor context are stricter: they name only who is in the
+  reading room, for they answer who of those present is, or was, at it.
 - **Explicit coverage on timeline queries.** `activity_query` reports per-source
   coverage across the queried interval so an uncollected window or collector
   outage reads as `partial` or `unavailable`, never as "did nothing".

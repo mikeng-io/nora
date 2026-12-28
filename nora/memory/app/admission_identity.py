@@ -162,7 +162,8 @@ class AdmissionIdentity:
             people, unnamed = frozenset({holder}), 0
             target = replace(target, room=replace(target.room, persons=people, present=people))
         return target.with_live(
-            LiveRoom(people, unnamed) if people is not None else None)
+            LiveRoom(people, unnamed, recorded=not destination.is_dm)
+            if people is not None else None)
 
     async def circles_around(self, unit: str, room: str) -> dict[str, frozenset[str]]:
         """The location circles that hold everyone of a room, each with every id of its people:
