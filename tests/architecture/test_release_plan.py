@@ -440,9 +440,9 @@ def test_a_job_has_time_for_both_tries_of_its_checkout_and_its_work(workflow, na
 
 
 def _jobs_with_a_checkout() -> list:
-    """Every job whose red counts; `named` is started by hand and read by who started it."""
+    """Of the workflows a merge or a release waits for; `named` is started by hand."""
     found = []
-    for workflow in ("ci", "affected", "complete", "release-please"):
+    for workflow in ("ci", "affected", "complete", "release-please", "contribution-content"):
         jobs = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"]
         found += [pytest.param(job, id=f"{workflow}-{name}") for name, job in jobs.items()
                   if name != "named" and any(step.get("uses", "").startswith("actions/checkout@")
@@ -456,6 +456,8 @@ def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(job):
     first, second = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
     between = steps[steps.index(first) + 1:steps.index(second)]
     assert [(s["if"], s["run"]) for s in between] == [(second["if"], "pkill -9 '^git' || true")]
+    if "defaults" in job:  # that folder does not exist before the checkout
+        assert between[0]["working-directory"] == "${{ github.workspace }}"
     assert (first["uses"], first["with"]) == (second["uses"], second["with"])
     assert (first["timeout-minutes"], first["continue-on-error"]) == (1, True)
     assert second["if"] == f"steps.{first['id']}.outcome != 'success'"
