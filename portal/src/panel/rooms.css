@@ -13,7 +13,7 @@
 .cp-rooms .dt [data-names] > div > span:first-child { flex: none; } .cp-rooms [data-names] .brand { width: 20px; height: 20px; margin-top: 1px; }
 .cp-rooms .dt [data-names] .soft { display: block; font-size: 13px; }
 .cp-rooms .dt th:has(.cp-inside-mark) { padding-left: 28px; }
-.cp-rooms .cp-do { display: block; max-width: 44ch; margin-top: 2px; }
+.cp-rooms .cp-do { display: block; max-width: 34ch; margin-top: 2px; }
 .cp-server-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; } .cp-server-head .brand { width: 18px; height: 18px; } .cp-server-head > span { font-weight: 400; } .cp-server-head a { min-height: 24px; } .cp-server-head a:hover { text-decoration: underline; text-underline-offset: 4px; } .cp-waits { flex: 1 0 100%; }
 .cp-rooms .cp-lines > li:has(.cp-server-mark) [data-slot=item-title] { font-weight: 650; }
 .cp-rooms .cp-lines > li:has(.cp-server-mark) ~ li .cp-entry { padding-left: 50px; min-height: 48px; }
