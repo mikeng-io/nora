@@ -15,7 +15,7 @@ from strands.types.exceptions import (
     ModelThrottledException,
 )
 
-from nora.agent.factory import RetryPolicy, connect
+from nora.agent.factory import RetryPolicy, connect, create_model_provider
 from nora.agent.guards import ReplyGuard
 from nora.agent.ports import ToolSpec, adapt
 from nora.app.agent_runner import LiveAgentRunner
@@ -26,6 +26,7 @@ from tests.fakes import FakeClock, FixedModelSource
 from tests.unit.test_agent_runner_follow_up import LIMITS, _ctx, _doctrine, _ScriptedModel
 
 ANSWERS, FAILS, UNKNOWN = ("up", None), "since", ("unknown", None)
+REFUSED = "refused since"
 NOT_ASKED = ("not_asked", None)
 SEND, SAY = ("tool", "message_send"), ("text", "done")
 
@@ -71,10 +72,10 @@ class _Turn:
         """What is known once a failure is old enough to tell."""
         self.clock.advance(PATIENCE_SECONDS)
         known = self.answers.known()
-        return FAILS if known and known[0] == "down" else known
+        return {"down": FAILS, "refused": REFUSED}.get(known[0], known) if known else known
 
     async def run(self, *script: tuple[str, Any], tool_fails: bool = False,
-                  model: _Model | None = None) -> _Model:
+                  model: Any = None) -> Any:
         model = model or _Model(list(script))
         model.entered = asyncio.Event()
 
@@ -107,7 +108,7 @@ async def _ends_in_error(turn: _Turn, *script: tuple[str, Any]) -> None:
 
 
 @pytest.mark.parametrize("error", [
-    ConnectionError("unreachable"), TimeoutError(), _Status(401), _Status(402), _Status(404),
+    ConnectionError("unreachable"), TimeoutError(), _Status(404),
     _Status(500), _Status(503), ModelThrottledException("busy"),
 ], ids=lambda error: f"{type(error).__name__}{getattr(error, 'status_code', '')}")
 async def test_a_turn_that_ends_because_the_model_failed_counts(turn, error):
@@ -128,35 +129,63 @@ async def test_a_request_turned_down_for_what_is_in_it_changes_nothing(turn, err
     assert turn.said() == {"nothing": UNKNOWN, "answers": ANSWERS, "fails": FAILS}[before]
 
 
-#: As the providers answer: a wrong key at Google and at xAI, an account in arrears at Alibaba.
+async def test_a_key_that_is_turned_away_in_the_middle_of_a_turn_is_why(turn):
+    await _ends_in_error(turn, ("error", ModelThrottledException("busy")), ("error", _Status(401)))
+    assert turn.answers.known() == ("refused", turn.clock())
+
+
+#: As the providers answer, each with the words left out that nothing goes by.
 _GOOGLE = {"code": 400, "message": "generated", "status": "INVALID_ARGUMENT"}
 _WRONG_KEY = {"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "API_KEY_INVALID",
               "domain": "googleapis.com"}
 
 
-@pytest.mark.parametrize(("body", "said"), [
-    ([{"error": {**_GOOGLE, "details": [_WRONG_KEY]}}], FAILS),
-    ({"error": {"message": "generated", "type": "Arrearage", "code": "Arrearage"}}, FAILS),
-    ([{"error": {**_GOOGLE, "details": [{"reason": "FIELD_INVALID"}, "generated"]}}], UNKNOWN),
-    ({"error": {"message": "API_KEY_INVALID Arrearage", "code": "invalid_value"}}, UNKNOWN),
-    ({"code": "Client specified an invalid argument", "error": "Incorrect API key"}, UNKNOWN),
-    ("API_KEY_INVALID", UNKNOWN), (None, UNKNOWN),
-], ids=["google_key", "arrears", "google_other", "its_words", "xai_key", "no_object", "nothing"])
-async def test_a_400_counts_where_its_code_says_that_it_is_the_key_or_the_account(
-    turn, aiohttp_server, body, said,
+def _named(code: str, **more: Any) -> dict[str, Any]:
+    return {"error": {"message": "generated", "code": code, **more}}
+
+
+@pytest.mark.parametrize(("status", "body", "at_once", "said"), [
+    (400, [{"error": {**_GOOGLE, "details": [_WRONG_KEY]}}], True, REFUSED),
+    (400, _named("Arrearage", type="Arrearage"), True, REFUSED),
+    (400, [{"error": {**_GOOGLE, "details": [{"reason": "FIELD_INVALID"}, "generated"]}}],
+     False, UNKNOWN),
+    (400, {"error": {"message": "API_KEY_INVALID Arrearage", "code": "invalid_value"}},
+     False, UNKNOWN),
+    (400, {"code": "Client specified an invalid argument", "error": "Incorrect API key"},
+     False, UNKNOWN),
+    (400, "API_KEY_INVALID", False, UNKNOWN), (400, None, False, UNKNOWN),
+    (401, _named("invalid_api_key"), True, REFUSED), (401, None, True, REFUSED),
+    (402, _named("invalid_request_error"), True, REFUSED),
+    (429, _named("credit_balance_exhausted", type="insufficient_quota"), True, REFUSED),
+    (429, _named("", details={"error_code": "enforced_spend_limit_reached"}), True, REFUSED),
+    (429, _named("rate_limit_exceeded"), False, FAILS),
+    # Alibaba's word for too many tokens a minute.
+    (429, _named("insufficient_quota"), False, FAILS),
+    (403, _named("permission_error"), False, REFUSED), (403, None, False, REFUSED),
+    (403, _named("model_not_found"), False, FAILS), (403, _named("access_denied"), False, FAILS),
+    (403, _named("403", metadata={"reasons": ["generated"], "flagged_input": "generated"}),
+     False, UNKNOWN),
+    (403, _named("403", metadata={"patterns": ["generated"]}), False, UNKNOWN),
+], ids=["google_key", "arrears", "google_other", "its_words", "xai_key", "no_object", "nothing",
+        "401", "401_bare", "402", "openai_money", "anthropic_money", "busy", "alibaba_busy", "403",
+        "403_bare", "openai_model", "alibaba_model", "flagged", "injection"])
+async def test_what_a_refusal_is_about_is_told_by_its_status_and_code_and_never_by_its_words(
+    turn, aiohttp_server, status, body, at_once, said,
 ):
     async def refuses(_request: web.Request) -> web.Response:
-        return web.json_response(body, status=400)
+        # The client's own repeats are not the point, and take their time.
+        return web.json_response(body, status=status, headers={"x-should-retry": "false"})
 
     app = web.Application()
     app.router.add_post("/v1/chat/completions", refuses)
     client: Any = connect(address=str((await aiohttp_server(app)).make_url("/v1")),
                           api_key="generated", timeout_seconds=30)
     async with client:
-        with pytest.raises(openai.BadRequestError) as refused:
-            await client.chat.completions.create(
-                model="generated", messages=[{"role": "user", "content": "x"}], stream=True)
-    await _ends_in_error(turn, ("error", refused.value))
+        model = create_model_provider(
+            model="generated", max_tokens=100, temperature=0, client=client)
+        with pytest.raises((openai.APIStatusError, ModelThrottledException)):
+            await turn.run(model=model)
+    assert ((turn.answers.known() or ("",))[0] == "refused") is at_once
     assert turn.said() == said
 
 

@@ -141,6 +141,7 @@ def _at(minutes_ago: int) -> datetime:
 
 
 GIVEN = ConnectionFacts(given=Given(_at(60), "somebody"), changed_at=_at(60))
+RENEWED = replace(GIVEN, given=Given(_at(2), "somebody"))
 DOWN = PartNow("unavailable")
 
 
@@ -158,6 +159,13 @@ DOWN = PartNow("unavailable")
     (replace(GIVEN, given=Given(_at(1), "somebody")), DOWN, _at(60),
      ("connecting", _at(1), None)),
     (replace(GIVEN, changed_at=_at(1)), DOWN, _at(60), ("connecting", _at(1), None)),
+    # A new key ends what the service said of the one before, and its own refusal is told at once.
+    (RENEWED, PartNow("unavailable", "refused"), _at(60), ("connecting", _at(2), None)),
+    (RENEWED, PartNow("unknown", "not_asked"), _at(60), ("connecting", _at(2), None)),
+    (replace(GIVEN, given=Given(_at(10), "somebody")), PartNow("unavailable", "refused"), _at(60),
+     ("needs_you", _at(9), "refused")),
+    (replace(GIVEN, given=Given(_at(3), "somebody")), PartNow("unknown", "not_asked"), _at(60),
+     ("unknown", None, "not_asked")),
     # Nothing tells, or nothing was asked yet, which is not on its way.
     (GIVEN, PartNow(), _at(60), ("unknown", None, None)),
     (GIVEN, PartNow("unknown", "not_asked"), _at(1), ("unknown", None, "not_asked")),
@@ -176,6 +184,13 @@ def test_how_one_that_has_its_credential_stands(
     fact: ConnectionFacts, now: PartNow | None, started: datetime | None, stands: Any,
 ) -> None:
     assert _standing(fact, now, _at(9), at=NOW, started=started) == stands
+
+
+@pytest.mark.parametrize(("now", "stands"), [
+    (PartNow("unavailable", "refused"), ("needs_you", _at(1), "refused")),
+    (PartNow("unknown", "not_asked"), ("connecting", _at(2), None))])
+def test_what_is_recorded_after_a_new_key_is_of_that_key(now: PartNow, stands: Any) -> None:
+    assert _standing(RENEWED, now, _at(1), at=NOW, started=_at(60)) == stands
 
 
 async def test_one_that_is_down_is_told_with_the_part_that_says_so(
@@ -198,6 +213,11 @@ async def test_one_that_is_down_is_told_with_the_part_that_says_so(
 
     assert await told() == {"signal": ("not_working", None, "platform.signal"),
                             "models": ("unknown", "not_asked", "model")}
+    async with door.engine.begin() as conn:
+        await conn.execute(sa.insert(SOURCE_HEALTH), [
+            {"source": "model", "scope": STATUS_SCOPE, "event": "transition", "outcome": "refused",
+             "detail": "", "at_ms": NOW_MS}])
+    assert (await told())["models"] == ("needs_you", "refused", "model")
     async with door.engine.begin() as conn:
         await conn.execute(sa.insert(DEPLOY_REVISION).values(
             started_at=_at(1), manifest_status="ok"))

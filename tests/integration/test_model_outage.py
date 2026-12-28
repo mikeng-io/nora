@@ -53,18 +53,20 @@ class Nora:
     def __init__(self, world: Any, door: Any, engine: Any, clock: FakeClock) -> None:
         self.clock, self.answering, self.asked = clock, True, 0
         self._world, self._door, self._engine = world, door, engine
-        self.answers = ModelAnswers(clock)
+        self.refusal, self.key = 503, "first"
+        self.answers = ModelAnswers(clock, key=lambda: self.key)
         self._recorder = AdapterHealthRecorder(
             log=SqlSourceHealthLog(engine), metrics=Metrics(), clock=clock)
         self.process: Any = None
+        self.key: str | None
         self._said = 0
 
     async def respond(self, request: web.Request) -> web.StreamResponse:
-        """The gateway: `message_send`, then a closing word; or 503 to everything."""
+        """The gateway: `message_send`, then a closing word; or `refusal` to everything."""
         self.asked += 1
         body = await request.json()
         if not self.answering:
-            return web.json_response({"error": {"message": ERROR}}, status=503)
+            return web.json_response({"error": {"message": ERROR}}, status=self.refusal)
         response = web.StreamResponse(headers={"content-type": "text/event-stream"})
         await response.prepare(request)
         if body["messages"][-1]["role"] == "tool":
@@ -108,6 +110,17 @@ class Nora:
         assert status == 200
         assert [word for word in (ERROR, MODEL, PERSON, OTHER) if word in body] == []
         return {item["id"]: item for item in json.loads(body)["payload"]["items"]}
+
+    async def model(self) -> dict[str, tuple[str, str | None]]:
+        """How her model is and why, as a member and as a manager are told."""
+        await self.records(60)  # a change is dated at the full minute after it
+        told = {}
+        for who, person in (("member", "viewer"), ("manager", "spaceadmin")):
+            _, body = await self._door.get(HEALTH, person)
+            told[who] = next((item["state"], item["reason"])
+                             for item in json.loads(body)["payload"]["items"]
+                             if item["id"] == "model")
+        return told
 
     async def past(self) -> list[tuple[str, str]]:
         """The interruptions that whoever may manage is told of: the state and its beginning."""
@@ -271,3 +284,28 @@ async def test_without_a_model_everybody_is_told_so_from_the_start_on_and_nobody
         assert (told["state"], told["reason"], told["since"]) == (
             "unavailable", "no_model", _at(started))
         await nora.records(600)
+
+
+@pytest.mark.parametrize("refusal", [401, 402], ids=["wrong_key", "no_money"])
+async def test_a_key_that_is_turned_away_is_told_to_managers_until_there_is_another(nora, refusal):
+    nora.answering, nora.refusal = False, refusal
+    owed = await nora.writes()
+    assert await nora.tries(owed) == "retryable_failure"
+    refused = {"member": ("unavailable", None), "manager": ("unavailable", "refused")}
+    assert await nora.model() == refused
+    await nora.records(3_600)
+    assert await nora.model() == refused, "however long nobody asks"
+
+    nora.key = "second"
+    assert await nora.model() == dict.fromkeys(refused, ("unknown", "not_asked"))
+    nora.answering = True
+    assert await nora.tries(owed) == "done"
+    assert await nora.model() == dict.fromkeys(refused, ("ok", None))
+
+
+async def test_without_a_key_everybody_is_told_that_she_is_down_and_nobody_need_write(nora):
+    nora.key = None
+    assert await nora.model() == {
+        "member": ("unavailable", None), "manager": ("unavailable", None)}
+    nora.key = "first"
+    assert (await nora.model())["member"] == ("unknown", "not_asked")

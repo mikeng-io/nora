@@ -21,6 +21,7 @@ import tomli_w
 from nora.__main__ import build_app
 from nora.app.settings import Change, change_settings
 from nora.config_settings import SETTINGS
+from nora.infra.credentials import make_master_key
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import DEPLOY_REVISION
 from tests.test_main import env as env
@@ -129,5 +130,24 @@ async def test_she_is_composed_without_a_model_whatever_else_is_on(env, engine, 
         assert app.cfg.llm.model == "" and app.live.changes
         assert app.deps.model_answers.known() == ("no_model", None), "Status is told so at once"
         assert str(app.deps.client.base_url) == "http://no-model.invalid"
+    finally:
+        await app.shutdown()
+
+
+@pytest.mark.parametrize(("at_host", "known"), [
+    (False, ("down", None)), (True, ("not_asked", None))], ids=["no_key", "key_at_the_host"])
+async def test_a_chosen_model_without_a_key_is_told_at_the_start(
+    env, engine, monkeypatch, tmp_path, at_host, known,
+):
+    monkeypatch.delenv("GENERATED_KEY", raising=False)
+    if at_host:
+        monkeypatch.setenv("GENERATED_KEY", "generated")
+    public = make_master_key(tmp_path / "master")
+    _new(env, llm={"provider": "maker", "model": "talker"}, settings={"source": "file"},
+         custody={"instance": "nora", "public_key": public.text,
+                  "master_key_file": str(tmp_path / "master")})
+    app = await build_app(env)
+    try:
+        assert app.deps.model_answers.known() == known
     finally:
         await app.shutdown()

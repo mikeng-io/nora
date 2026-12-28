@@ -253,11 +253,14 @@ def _standing(
             "connected", fact.given.since, None)
     if now.state in ("ok", "degraded"):
         return "connected", since, None
+    given = None if fact.given is None else fact.given.since
+    if given is not None and at - given < _COMES and (
+            now.reason == "not_asked" or since is None or since < given):
+        return "connecting", given, None  # what is recorded is of the key before it
     if now.reason in ("signed_out", "refused"):
         return "needs_you", since, now.reason
     if now.reason == "not_asked":
         return "unknown", None, now.reason
-    given = None if fact.given is None else fact.given.since
     begun = max((one for one in (started, fact.changed_at, given) if one is not None),
                 default=None)
     if begun is not None and at - begun < _COMES:

@@ -95,6 +95,94 @@ def test_a_turn_that_gives_up_late_does_not_undo_an_answer_that_came_since(answe
     assert answers.known() == ("up", None)
 
 
+def test_a_key_that_is_turned_away_is_told_at_once_and_until_the_first_answer(answers, clock):
+    answers.answered()
+    clock.advance(10)
+    first = clock()
+    answers.failed(first, "key")
+    assert answers.known() == ("refused", first)
+    clock.advance(86_400)
+    answers.failed(clock())  # nothing came back, so what the provider said last still stands
+    assert answers.known() == ("refused", first)
+    answers.answered()
+    assert answers.known() == ("up", None)
+    answers.failed(clock())
+    clock.advance(PATIENCE_SECONDS)
+    assert answers.known() == ("down", clock() - PATIENCE_SECONDS), "that was of the last time"
+
+
+def test_what_the_provider_says_last_is_why(answers, clock):
+    first = clock()
+    answers.failed(first, "key")
+    answers.failed(clock(), "other")
+    clock.advance(PATIENCE_SECONDS)
+    assert answers.known() == ("down", first)
+
+
+def test_a_refusal_that_may_be_of_something_else_is_believed_when_it_lasts(answers, clock):
+    answers.answered()
+    first = clock()
+    answers.failed(first, "perhaps_key")
+    clock.advance(PATIENCE_SECONDS - 1)
+    assert answers.known() is None
+    clock.advance(1)
+    assert answers.known() == ("refused", first)
+
+
+class _Key:
+    """Which key she has, by its name."""
+
+    def __init__(self, name: str | None) -> None:
+        self.name = name
+
+    def __call__(self) -> str | None:
+        return self.name
+
+
+def test_with_another_key_nothing_that_was_known_of_the_last_one_holds(clock):
+    key = _Key("first")
+    answers = ModelAnswers(clock, key=key)
+    began = clock()
+    answers.failed(began, "key")
+    clock.advance(60)
+    key.name = "second"
+    assert answers.known() == ("not_asked", None)
+    answers.failed(began + 1, "key")  # a turn that began with the first one ends only now
+    assert answers.known() == ("not_asked", None)
+    answers.failed(clock(), "key")
+    assert answers.known() == ("refused", clock()), "the second is no better"
+    key.name = "third"
+    answers.answered()
+    assert answers.known() == ("up", None), "an answer of it counts, whoever noticed it first"
+
+
+def test_without_a_key_she_is_down_before_anybody_writes_and_nothing_is_held_against_the_next(
+    clock,
+):
+    key = _Key(None)
+    answers = ModelAnswers(clock, key=key)
+    assert answers.known() == ("down", None)
+    answers.went_wrong()
+    answers.failed(clock())
+    key.name = "first"
+    assert answers.known() == ("not_asked", None)
+
+
+@pytest.mark.parametrize("was", ["up", "refused"])
+def test_a_key_that_was_paused_goes_on_as_it_was(clock, was):
+    key = _Key("first")
+    answers = ModelAnswers(clock, key=key)
+    answers.answered()
+    if was == "refused":
+        answers.failed(clock(), "key")
+    key.name = None
+    assert answers.known() == ("down", None)
+    answers.failed(clock())
+    clock.advance(86_400)
+    key.name = "first"
+    assert (answers.known() or ("",))[0] == was
+
+
 async def test_what_is_known_is_recorded_each_minute_and_an_outage_from_when_it_began(
     answers, clock,
 ):
