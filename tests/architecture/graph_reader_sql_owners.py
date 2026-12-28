@@ -259,7 +259,7 @@ WRITE_SQL_OWNERS = {
         "SqlUnitErasure._read", "SqlUnitErasure._versions", "SqlUnitErasure._work_off",
         "SqlUnitErasure._drop", "SqlUnitErasure.quicken", "SqlUnitErasure.count",
         "SqlUnitErasure._hashes_of", "SqlUnitErasure.files_held",
-        "SqlUnitErasure.cited_elsewhere")),
+        "SqlUnitErasure.cited_elsewhere", "SqlUnitErasure.names_of")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),
     # Transaction input for closing one named witness. No row goes to a model.
