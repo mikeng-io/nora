@@ -31,7 +31,7 @@ person's request as an item.
 | tool | stage | writes |
 |---|---|---|
 | read tools: **graph_search** (text, vectors and exact terms over the scope), **graph_read** (a row and its neighbourhood), the transcript (the words as written and who wrote them, over a room's whole history), domain timeline queries (`location_query`, `activity_query`, `social_read`), live reads (`location_read`, `activity_read`), media and permitted outside reads (`social_fetch`, `social_search`, public web) | orient, decide | nothing |
-| **graph_propose** | orient, study's learn and grade | entities, claims, edges (inferred); lessons are claims about Nora's practice; a grade is a claim about the graded row, citing its later evidence |
+| **graph_propose** | orient, study's learn and grade | entities, claims, [links](links.md#the-kinds-of-links) (inferred); lessons are claims about Nora's practice; a grade is a claim about the graded row, citing its later evidence |
 | **graph_commit** | decide | intentions (committed): open, revise, drop, and close — a close names the `closing_evidence` its condition requires ([graph](graph.md)), and observe's compute writes the closed-by edge; a deadline ending is never proposed, study's verify writes it |
 | **graph_dispute** | act, on request | nothing directly: records a dispute or forget request as an item, which hides or flags the claim ([claims](claims.md)) |
 | **message_send** | act | nothing; delivery is recorded by observe |
@@ -135,7 +135,7 @@ item of the wake's pass and changes no claim or intention.
 
 ## Admission
 
-Every write passes code before its table:
+What a pass proposes is checked by the [write engine](write-engine.md) before it is stored:
 
 - its citations resolve to rows the pass was shown or read, and every chain
   ends in observed or computed rows;

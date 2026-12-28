@@ -63,8 +63,8 @@ A committed row may rest on rows of any basis, because resting is what makes
 its reasons reconsiderable.
 
 **Edges take a basis by the same rule.** An edge recorded with an item
-(authored by, replied to) is observed; an edge code derives (co-located with,
-closed by) is computed; an edge Nora judges (came of, part of) is inferred; an
+(carries) is observed; an edge code derives (at, closed
+by) is computed; an edge Nora judges (came of, part of) is inferred; an
 edge from her own decision (rests on, serves) is committed.
 
 **Which edges there are, what each says and what it carries is told in [points and links](links.md)**; `cites` alone is
@@ -130,9 +130,9 @@ own graph pointer to a canonical identity, preserving that unit's disclosure
 boundary. A sender code cannot resolve stays unresolved on the item. Other
 entities are inferred and exist only as endpoints of admitted, evidenced edges:
 a new inferred entity is admitted with a claim about it that cites the items or
-exchanges naming it, and only then can `about` edges reach it. The exception is a thing a platform names by a stable key (a game's or a track's id),
+exchanges naming it, and only then can [links](links.md) reach it. The exception is a thing a platform names by a stable key (a game's or a track's id),
 which code resolves when an item carries that key. A chat mention links to that
-entity by an inferred `about` edge; a judged sameness is a claim, never a merge
+entity by an inferred edge; a judged sameness is a claim, never a merge
 of the code-resolved entity. A graph entity or inferred same-as claim never
 establishes account ownership.
 
@@ -265,7 +265,7 @@ presentation.
 | note (an open matter) | achieve intention |
 | memo (a settled matter) | a closed intention, kept with its verdict |
 | commitment | achieve intention owed to a person |
-| decision | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
+| decision of Nora's own | intention whose deliberation recorded the options; "reopen if" is a rests-on condition |
 | reminder | the scheduled delivery of an intention |
 | event, a gathering | an item once it happens; before it, a claim about the plan, and the event of Nora's intention for her own part |
 | topic | entity, with the claims about it |

@@ -161,7 +161,7 @@ is looking for is where the two sides meet:
 | **show** | code | a small piece of the graph: the happenings, what is the same, what differs, where ways meet, what is missing, and which want, promise or expectation it touches, each with the way that led there |
 | **go on** | Nora | from any point of it, in any direction, or from a want: what else is there that could serve it? |
 
-- **What counts is where ways meet**, and never how strong one of them is.
+- **What counts most is where ways meet**: several weak ways to one point say more than a single strong one.
 - **It is held against every day.** What everything leads to, such as a greeting or the person who writes most, is no
   meeting point.
 - **Code shows that they meet, and never that it matters.** A want is no link by itself: that this touches it is Nora's
@@ -200,6 +200,8 @@ everything:
 - **A want moves no distance.** It is one more place to start from, so what lies between it and tonight is near to both.
 - **Nora sees how near and by which way, and is not bound by it.** She may take up the last one shown, or walk on from any point,
   and then that point is the start.
+- **It is worked out in what this place may know, and in nothing else**: how busy a point is, how many ways lead there and what is
+  missing. So no nearness and no gap tells of something that is kept back.
 - **The rule is one for every kind of point and every caller**, is set by measuring on past moments, and is not changed for one of them.
   Nora does not set it: what she liked to find would come nearer each time, and she would see less and less of the rest.
 
@@ -223,7 +225,8 @@ What she learned in this way is there at the start of the next one, before anybo
 - **It may guide what she does and is hardly ever said.** She asks Ben which place would suit everybody. She does not
   say that Ana and Carl avoid each other.
 - **What [this room may not know](boundaries.md) is taken out before the walk**, the ways through it too. A link carries
-  the sources it was made from. A gap that comes only from what was taken out is not shown as one.
+  the sources it was made from. Whoever may not know that two have met sees them as never seen together, and that is
+  one more reason why a gap is only a question.
 - **Any kind of thing can be the start, the way or the end.** Which parts matter is never listed.
 - **A conclusion of hers may lead the way and is no support**: two ways that rest on one event are one way.
 

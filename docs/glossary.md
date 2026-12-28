@@ -122,6 +122,7 @@
 | custody completes before the record promises bytes | a handle exists only for bytes Nora holds |  | [design/media/custody.md](design/media/custody.md) |
 | custody roles | the two sets of database rights over credentials, one for the public door and one for the main process, that a process's own database user is a member of |  | [design/security/credential-custody.md](design/security/credential-custody.md) |
 | DEC-n | a decision that holds now, one row; a row that no longer holds is deleted and its number never reused |  | [design/decisions.md](design/decisions.md) |
+| decision | what was settled by those it was theirs to settle, with why and what would open it again; one of Nora's own is an intention |  | [design/cognition/commitments.md](design/cognition/commitments.md) |
 | decorative test | a test that stays green when the code it names is reverted, and so proves nothing |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | deed | what one pass did and how it ended, folded by code from the pass's items into one aggregate that links to them |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | degraded platform | an enabled platform whose own identity could not be resolved, which sends and reads nothing until it recovers without a restart |  | [design/platform/liveness.md](design/platform/liveness.md) |
@@ -230,7 +231,7 @@
 | leftovers | what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | lesson | a claim about how to act in a unit, induced from several verdicts or one correction and graded by its later consequences |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lineage | the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled |  | [design/cognition/graph.md](design/cognition/graph.md) |
-| link | an edge between two points that says how they belong together, on what it rests, since when and until when, and who may know it |  | [design/cognition/links.md](design/cognition/links.md) |
+| link | the word for an edge where it is read: an edge between two points that says how they belong together, on what it rests, since when and until when, and who may know it |  | [design/cognition/links.md](design/cognition/links.md) |
 | link code | a short-lived, single-use code a person carries from one of their accounts to another, which brings the two into one link request and approves nothing |  | [design/identity/linking.md](design/identity/linking.md) |
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | link owner | the network reader that alone recognises, and is redirected to for, one family of page shapes |  | [design/social/README.md](design/social/README.md) |
@@ -265,6 +266,7 @@
 | missing link | two that are each joined to a third and were never seen joined to each other; a question, and never a finding about them |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
 | model relay | the per-session endpoint through which a worker reaches a model without holding a key |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | modeling evidence levels | canonical art, anchors, modeling references, a mesh, a rig and an accepted animation are different deliverables, each claimed only on its own artifact |  | [design/appearance/modeling.md](design/appearance/modeling.md) |
+| mood | how somebody is right now, as far as it shows; a guess that fades within hours or days and never becomes what they are like |  | [design/cognition/story.md](design/cognition/story.md) |
 | music session |  |  | [design/voice/music.md](design/voice/music.md) |
 | native observation | a platform event that is not an utterance, such as a reaction, poll vote, pin, membership change or shared artifact |  | [design/platform/observations.md](design/platform/observations.md) |
 | nearness | how strongly the graph joins a point to where a walk started, worked out by code from the ways between them; it says what is looked at first and never that it matters |  | [design/cognition/remembering.md](design/cognition/remembering.md) |
@@ -281,6 +283,7 @@
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | OODAS | the five stages of the Cognitive Cycle, which both loops run: observe, orient, decide, act, study |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| opening | the moment where a want or a promise of Nora's meets something that is so, and there is something she could do; it is seen and not kept |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | operation kind | one named change a contract offers, with one owner, which alone carries it out |  | [design/api/contracts.md](design/api/contracts.md) |
 | operation outcomes | the closed set of ways a request to change something ends |  | [design/api/conventions.md](design/api/conventions.md) |
 | operation table | a bridge's closed list of the platform operations it will forward, and of the parameters each may be given |  | [design/platform/administration.md](design/platform/administration.md) |
@@ -314,7 +317,7 @@
 | platform state | the live, degraded or disabled state of each platform |  | [design/platform/liveness.md](design/platform/liveness.md) |
 | playing device | the one device a group's music sounds on; every other device is a remote |  | [design/web/music.md](design/web/music.md) |
 | plugin | an operator-installed package that contributes tools, with their source adapters, configuration, authored skills and evaluation cases, to the one registry |  | [design/agent/plugins.md](design/agent/plugins.md) |
-| point | anything the graph can join: a person, a group, a place, a thing, a matter, a happening, a talk, a belief, a want, a promise |  | [design/cognition/links.md](design/cognition/links.md) |
+| point | the word for a row where it is joined to others; anything the graph can join: a person, a group, a place, a thing, a matter, a happening, a talk, a belief, a want, a promise |  | [design/cognition/links.md](design/cognition/links.md) |
 | portal | the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves |  | [design/web/README.md](design/web/README.md) |
 | portal pages are laid out by code | Nora composes only inside her messages and documents; no model runs to draw a page |  | [design/web/README.md](design/web/README.md) |
 | portal room | an identity's direct room for its conversation with Nora on her own surface, keyed on the identity and that surface, kept apart from its account room |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
@@ -355,6 +358,7 @@
 | remember | what Nora holds comes back when something touches it, by itself or because she asks for it; storing alone is not remembering |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | reminder | the scheduled delivery of an intention to its person or room, put to Nora as a request when it comes due and never a stored message replayed |  | [design/agenda/README.md](design/agenda/README.md) |
 | replay checkpoint | a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
+| request | something asked of somebody who has not said yes or no yet |  | [design/cognition/commitments.md](design/cognition/commitments.md) |
 | requires | the deployment features a case needs, whose absence makes the trial ERROR, never a skip |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | resolve within scope | a lookup resolves only among what its scope may see, so a row outside it reads exactly as one that does not exist, and is never resolved then filtered |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | resolved quote | quoted text shown to the model is the stored parent's text, or nothing |  | [design/conversation/README.md](design/conversation/README.md) |
@@ -422,6 +426,7 @@
 | speech model | a model that hears sound and answers in sound by itself, with no text step between |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | stage and desk | the two registers of one system: the cinematic public site, and the quiet portal and docs |  | [design/appearance/README.md](design/appearance/README.md) |
 | stage motifs | slip, thread, lantern, logbook and pavilion, each with one meaning everywhere on the stage, the Cognitive Graph made visible |  | [design/appearance/stage.md](design/appearance/stage.md) |
+| stakes | what happens if nobody does anything, to whom, and by when; it says what comes first, which nearness does not |  | [design/cognition/commitments.md](design/cognition/commitments.md) |
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | stop | a person's own act that ends an intention owed to them, effective when it is recorded |  | [design/web/threads.md](design/web/threads.md) |
@@ -440,7 +445,7 @@
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
-| thing | an entity that is no person, room or unit: a place, a game, a song, a page, a product, a project; code makes it where a source names it for certain, and Nora where people do |  | [design/cognition/links.md](design/cognition/links.md) |
+| thing | an entity that is nobody and no room or unit: a place, a game, a song, a page, a product, a project; code makes it where a source names it for certain, and Nora where people do |  | [design/cognition/links.md](design/cognition/links.md) |
 | thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |

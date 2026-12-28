@@ -2,9 +2,9 @@
 class: design
 subject: "what the points of the graph are joined by: the kinds of links, what each says, who may make it and what it carries"
 owns:
-  - point: "anything the graph can join: a person, a group, a place, a thing, a matter, a happening, a talk, a belief, a want, a promise"
-  - link: "an edge between two points that says how they belong together, on what it rests, since when and until when, and who may know it"
-  - thing: "an entity that is no person, room or unit: a place, a game, a song, a page, a product, a project; code makes it where a source names it for certain, and Nora where people do"
+  - point: "the word for a row where it is joined to others; anything the graph can join: a person, a group, a place, a thing, a matter, a happening, a talk, a belief, a want, a promise"
+  - link: "the word for an edge where it is read: an edge between two points that says how they belong together, on what it rests, since when and until when, and who may know it"
+  - thing: "an entity that is nobody and no room or unit: a place, a game, a song, a page, a product, a project; code makes it where a source names it for certain, and Nora where people do"
 area: cognition
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -37,12 +37,14 @@ flowchart LR
 Every [row](graph.md#five-kinds) is one, whatever it is about. Three things make the graph more than a list of what
 people said:
 
-- **A thing is a point from the first time a source names it for certain.** A game, a song, a page, an account or a saved
+- **A thing is a point from the first time a source names it for certain.** A game, a song, a page or a saved
   place has a key of its own, so code makes the point and nobody has to think of it. What only people name, such as "that
   noodle place", Nora makes when she links to it.
-- **A [happening](remembering.md#a-point-holds-a-list) is a point.** Code makes it where events bound it: an outing, a
-  game night, a call. Where people only told of it, the [situation](claims.md#situations) that holds it is the
-  point; when both exist, the one is part of the other.
+- **A [happening](remembering.md#a-point-holds-a-list) is a point, and no new kind of row.** Where events bound it, it is the
+  [computed episode](observation.md#aggregates): an outing, a game night, a call. Where people only told of it, it is the
+  [situation](claims.md#situations) that holds it; when both exist, the situation is about the episode.
+- **Each of Nora's [first wants](cycle.md#where-her-wants-come-from) is a point in each unit.** Code makes it, as it does for a person or
+  a room, and it points to the doctrine. It is no belief and rests on nothing, but it can be served, and a walk can start from it.
 - **What names another point is a link.** Where somebody was, whom a promise was made to, which game was played: a
   field or a word in a sentence can be read, but nothing can be reached through it.
 
@@ -64,8 +66,12 @@ Nora's own mind hangs in the same graph:
 | **what Nora means to come back to** | an [intention](graph.md#intentions) with its moment | what was left open, and when to look again | asks about the photo on Sunday | looks on Friday whether the draft is there |
 | **what Nora makes of it**: a belief, a guess, a want, an expectation, a lesson | a [claim](claims.md) | what it rests on, what it is about, what speaks against it | perhaps the soup was why | perhaps nobody asked Tom |
 
-- **What is seen in a picture is joined to what it shows**, by the [reading](../media/comprehension.md) that looked at it, and is held as
-  what was seen and not as what somebody said.
+- **What a picture shows is joined to it by [reflection](reflection.md)**, from what the [reading](../media/comprehension.md) says. The reading
+  itself names nobody and is the same in every room; the link belongs to that picture in that room and is known where the picture is.
+- **Whom a picture shows is only for [recognition](../media/recognition.md) to say.** A place seen in a picture tells where somebody was, and is
+  known only where [that may be](../principles.md).
+- **A thing gets a point from a picture when it is particular or comes again**: this grill, the third pizza. A table or a street stays in the
+  words of the reading, where a search finds it.
 - **Seen once is seen once.** That a pizza is in Ana's picture does not say that Ana likes pizza. Three pizzas on three evenings may.
 - **No source is joined less than another because it has no words.** One that brings points and no links is not finished.
 
@@ -77,21 +83,21 @@ The list is closed and reviewed, because code checks each one. What they join is
 |---|---|---|---|
 | **took part** | a person → a happening, a talk | was there, played, wrote | code |
 | **at** | a happening, a stay, a picture → a place | where it was | code; Nora where people told it |
-| **part of** | anything → what it belongs to | the talk to the evening, the question to the matter, the evening to the Friday dinners | code by form; Nora by meaning |
-| **came of** | anything → what it came from | it followed from that, and not only after it | Nora, as a guess with its reason |
+| **part of** | a talk, a picture, a happening → the larger one it lies in | the talk to the evening, the evening to the Friday dinners | code by form; Nora by meaning, each its own |
+| **came of** | anything → what it came from | it followed from that, and not only after it | Nora, citing what shows it, with how sure she is |
 | **about** | anything → any point | what it concerns: a person, a thing, a happening, a matter | code from what a row names; Nora by meaning |
-| **shows** | a picture, a video, a story, a post → a thing, a place, a person, a happening | what can be seen in it; a person only as [recognition](../media/recognition.md) allows | the reading of the picture, as a guess with how sure it is |
+| **shows** | a picture, a video, a story, a post → a thing, a place, a happening; never a person | what can be seen in it, which is not what it is about | Nora, with how sure she is |
 | **owed by, owed to** | a [commitment](commitments.md) → a person, a group | who took it on, and for whom | whoever writes the promise |
 | **serves** | an intention, a commitment → a want, or a larger intention | what it is for | Nora |
 | **rests on** | an intention → a belief | why it makes sense | Nora |
-| **draws on** | a belief, an intention → a belief, an intention | the premise it was built on | Nora |
-| **cites** | anything Nora made → what happened | what shows it; the only support | whoever writes the row |
-| **speaks against** | what happened → a belief | what does not fit it | Nora |
-| **maybe the same** | a point → a point of its kind | perhaps one and the same, kept apart until it is settled | Nora, as a guess |
+| **draws on** | a belief, an intention → a belief, an intention | the premise it was built on; a question of a matter [hangs on it](claims.md#one-matter-one-situation) this way | Nora |
+| **cites** | anything made → what happened | what shows it, or speaks against it, and which of the two; the only evidence | whoever writes the row |
 | **merged into, grades, closed by, watches, carries** | as [the graph](graph.md) says of the kind they belong to | how a row stands to another in its own life | code, and the judge for grades |
 
 - **Before and after are no links.** Everything has its time, so a [walk](remembering.md#the-walk) can go from an evening to
   what came after it without one. *Came of* is what Nora adds when she sees that it was no accident.
+- **"Maybe the same" is a belief about both and no link**: it can be wrong, and what happens settles it. So is anything else that
+  says what will be seen next.
 - **There is no link "friends".** What people are to each other is [understood](relations.md), in words, from both sides,
   and changes.
 - **A new meaning is a new reviewed kind of link**, never a new store, and never a word hidden in the text of another.
@@ -104,7 +110,7 @@ The list is closed and reviewed, because code checks each one. What they join is
 | **draws on** | no: it says what a belief was built on, so that a change can follow it |
 | **all others** | no: they say how things belong together, and help to find them |
 
-When a row is revised, retired or spoken against, every claim that draws on it and every intention that rests on it is due for
+When a row is revised, retired or contradicted, every claim that draws on it and every intention that rests on it is due for
 reconsideration.
 
 ## What a link carries
@@ -118,7 +124,9 @@ reconsideration.
 
 - **A link is shown only to whoever may know the link and both its ends.**
 - **Nora can end what she joined**, and says why. What code joined is put right where it was read, and joined afresh.
-- **The same link is there once.** Seen again, it is held better and not twice.
+- **The same link of one maker is there once.** What code joined and what Nora joined stand beside each other, so rebuilding the one
+  never touches the other.
+- **What is said in links is read from them.** Who owes a matter and to whom is the link; the [label](claims.md#the-label) shows it.
 
 ## Why this shape
 

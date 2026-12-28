@@ -2,6 +2,9 @@
 class: design
 subject: "what somebody took on for somebody, Nora or anybody else: its parts, its life, how it is heard and how it comes back"
 owns:
+  - request: "something asked of somebody who has not said yes or no yet"
+  - decision: "what was settled by those it was theirs to settle, with why and what would open it again; one of Nora's own is an intention"
+  - stakes: "what happens if nobody does anything, to whom, and by when; it says what comes first, which nearness does not"
   - commitment: "something somebody took on for somebody, whoever they are; Nora's own is an intention, anybody else's a situation that is owed, and both are read in one form"
 area: cognition
 links:
@@ -47,6 +50,23 @@ A commitment answers the same questions as a [happening](remembering.md#a-point-
 
 **Both are read in one form**, so that a question such as "what is still open for Saturday?" finds all of them.
 
+## Asked, taken on, decided
+
+Three things are easily taken for one another, and each asks something else of people:
+
+| | is | is held as | is open until | among friends | at work |
+|---|---|---|---|---|---|
+| **request** | asked, and not answered | a [situation](claims.md#situations) that asks for something, with who asked whom | somebody says yes or no, or it is not needed any more | "can all of us go?" | "can you look at the draft?" |
+| **commitment** | taken on | as above | it is kept or let go | Ben books | Tom sends it by Friday |
+| **decision** | settled | a [fact](claims.md#parts-of-a-profile) of the group or the matter, with why | something it rested on changes | always on a Friday | reviews are on Thursdays |
+
+- A yes turns a request into a commitment, and the one came of the other. **Silence is no yes.**
+- What is planned later rests on what was decided. When the reason is gone, the decision is open again.
+
+**Each open one says what is at stake**, as far as Nora can tell: if nobody asks, it will be two dinners again; if nobody looks, the
+client finds the mistake. It is her judgement, and is marked so. A thing can be near and not matter, and matter much and be
+far.
+
 ## Its life
 
 | | what happens | among friends | at work |
@@ -73,8 +93,8 @@ held already: is it done, or has it changed?
 ## How it comes back
 
 **A commitment can be reached from each of its ends**: from who took it on, from whom it is for, from what it is about, from its
-day, from the talk it was made in and from the want behind it. An open one that names somebody or something is joined to it, or it is
-not written.
+day, from the talk it was made in and from the want behind it. An open one is joined to everybody and everything it names; one that names
+nobody is held all the same and says so.
 
 - What is [direct](remembering.md#direct-indirect-related) is brought by code each time, Nora's own first, and never waits for a walk.
 - **It is shown with what is still open in it**, and what she could do for that.

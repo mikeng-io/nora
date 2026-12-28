@@ -48,9 +48,9 @@ Both sides are asked in the same way, so whoever knows one knows the other:
 | **what it sees** | one state of the graph for the whole request | the same, and the one it changes |
 | **how much** | a bound, and it says when it stopped there | the same |
 | **the answer** | ok, partial or unavailable, with the cause | the same for each group: written, refused with the reason, or unavailable |
-| **checked again** | the guard, on what was found | what was stored, read back by the query engine under the writer's own clearance |
+| **checked again** | the guard, on what was found | the store, on what was written |
 
-- **What is written can be read back in the same form.** A writer gets the point as a reader would see it, never a form of its own.
+- **What is written reads the same afterwards**: there is no form that only the writer knows.
 - **There is one list of kinds, links and states**, and both sides take it from there.
 - **They share the contract and not the work**: neither calls the other to do its own part, and a fault in one stops only
   that one.
@@ -65,7 +65,7 @@ There are five, for everybody:
 | **link** | joins two points by one of the [kinds](links.md#the-kinds-of-links) | the photo talk came of the dinner | the notes are part of the release |
 | **change** | a new revision of what is held; the old one stays readable | the dinner moved to Saturday | the date moved |
 | **end** | it is over, or was wrong, and how it came out | the photo was sent | the review is done |
-| **forget** | removes what was asked to be forgotten, and closes what rested on it alone | Ana wants a story gone | a page was withdrawn |
+| **forget** | hides at once what was asked to be forgotten, in the [way it is kept](storage.md#retention-and-forgetting); what rested on it is weighed again and never withdrawn by itself | Ana wants a story gone | a page was withdrawn |
 
 **What only makes sense together is one group.** A dinner with who was there and where stands or falls as one; a note beside
 it with a fault is refused alone and takes nothing else with it.
@@ -77,8 +77,8 @@ it with a fault is refused alone and takes nothing else with it.
 | **a source** | add what it observed, and the links it names for certain | say what it means |
 | **computing** | add and rebuild what follows from events: talks, evenings, stays, verdicts, and their links | read a belief to do so |
 | **the reflection loop** | add, link, change and end beliefs, things, wants and intentions; end links of hers | change what was observed or computed |
-| **a conversation** | what its reply promises | understand on the side |
-| **a person** | forget, dispute, and change a matter of a room they are in | change what others said |
+| **a conversation** | what its reply promises; on a delivery of Nora's own, move or end the intention it delivers | understand on the side |
+| **a person** | ask to forget, dispute, stop what is owed to them, and [change a matter](boundaries.md#scope) of a room they are in | change what others said |
 | **the clock and the judge** | end what is due, and grade | add an understanding |
 | **the operator** | the same as Nora, and repairs, each of which can be taken back | leave no trace of it |
 
@@ -99,6 +99,9 @@ it was shown. This is the same rule as [each stage writing only its own basis](l
 - **What Nora proposes is checked for all of them; that is [admission](surface.md#admission).** What a source or a computation brings
   needs no proof that it happened, and is checked for form, known already and Clearance like everything else.
 - **A refusal says why and what would do**, so that the writer can put it right.
+- **It knows and says only what the writer may know.** Whether something is there already, whether it has changed and why a write was
+  refused are answered within the writer's own clearance. What lies outside reads as not there, so two that are the same may stand
+  beside each other, and [stay apart](acquaintances.md#how-one-is-held).
 - **The engine judges no meaning.** That the photo came of the dinner is Nora's to say; that a talk can come of an evening is
   the engine's to know.
 
@@ -108,9 +111,13 @@ Clearance is asked on both sides, and it is the same one part. On the way out it
 in it says two things:
 
 - **What it may rest on.** A writer can name only what its own read was cleared for. What was told in a private chat cannot
-  become the ground of something that belongs to a group.
+  become the ground of something that belongs to a group. The one exception is a room's own matter that somebody
+  [asked in private to change](boundaries.md#scope): the matter keeps the people it had.
 - **Who may know it later.** What is written keeps every source that shaped it, also one it does not quote, and is for those
   who may know all of them. A writer can keep it to fewer people and never open it to more.
+
+**What a source brings needs no list of people to be written.** It carries the place it came from; who is there is asked
+when it is read. So a list that cannot be read never holds up a message.
 
 **A link has sources of its own.** Ana and the clinic may both be known to everybody, and that Ana goes there may not.
 
@@ -120,26 +127,28 @@ counterpart: what is stored without a source is a fault, is reported and is show
 ## One write
 
 Everything belonging to one write happens together or not at all: the points and links, their place in the registry, the
-earlier revision, what search will find, and the news for whoever has to know. So nothing is ever half joined, or stored
-and not found.
+earlier revision, and the note of what search and the reflection loop still have to take up. So nothing is ever half joined, and
+nothing waits for them.
 
 - **The same thing written twice is there once.** A source that sends again changes nothing.
-- **There is one order in which anything is locked**, the engine's, so two writers never wait for each other.
-- **What the write touches is told to the [reflection loop](observation.md#stimuli)** by the engine and by nobody else. What only
-  arranges, such as joining and naming, wakes nothing.
+- **There is one order in which anything is locked**, for the engine and for whoever still writes beside it, so two writers never
+  wait for each other.
+- **What a write touches is told to the [reflection loop](observation.md#stimuli)** by the engine alone; what is due by the clock is the
+  clock's to tell. What only arranges, such as joining and naming, wakes nothing.
 - **A write that could not be confirmed is unavailable**, never taken as nothing written.
 - **Every write can be found again by who made it and why**, and a repair can be taken back.
 
 ## What stays outside
 
-- **The stores of the sources.** Words, pictures and raw positions are taken in and kept where they arrive, fast and
-  even when Nora cannot think. The engine is how they become points, in the same step.
+- **Taking in.** Words, pictures and raw positions are kept where they arrive, first and by themselves, also when
+  everything else stands still. The engine makes points of them right after, and catches up on what it missed.
 - **Work over everything**, such as a rebuild or a restore: a declared job, which uses the same engine in larger steps.
 - **Reading.** A writer that has to look something up asks the query engine.
 
 ## What keeps it one
 
-- **Code that changes a graph table outside the engine fails the build**, as reading outside the query engine does.
+- **Code that changes a graph table outside the engine fails the build**, as reading outside the query engine does. Whoever
+  still does is on a list that can only get shorter.
 - **One table of cases** is asked of every writer: the same content from a room, from a private chat and from both.
 - **A writer that moves here loses its own rules in the same change.**
 
