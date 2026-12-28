@@ -273,7 +273,11 @@ class LiveView:
         if caller in sure.values():
             self._claimed_until = 0.0  # what was said of their face is answered
         if may_be_called:
-            self._take_name(faces, looks, followed, called, unknown - sure.keys())
+            own = () if caller is None else self._own_references(caller, settings.matcher)
+            theirs_maybe = {face.index for face in faces if (
+                _alike(face.vector, caller, own) or 0.0) >= settings.possible_similarity}
+            self._take_name(
+                faces, looks, followed, called, unknown - sure.keys() - theirs_maybe)
         return called | sure
 
     def _known_as_called(

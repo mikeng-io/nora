@@ -668,6 +668,16 @@ async def test_the_callers_own_face_gets_no_other_name(camera) -> None:
     assert camera.told()[-1] == ("ok", ["Cleo"], 0)
 
 
+async def test_a_face_that_may_be_the_callers_own_gets_no_other_name(camera) -> None:
+    camera.view.claim()
+    for _ in range(2):
+        await camera.show(STRANGER)
+    camera.view.off()
+    await camera.looked()
+    await _named(camera, _vector(0, 0, 0.45, 0.89))  # like theirs, and not enough to say so
+    assert [picture.faces[0].name for picture in camera.pictures[-4:]] == [None] * 4
+
+
 async def test_nobody_is_known_by_word_while_somebodys_choice_cannot_be_read(camera) -> None:
     await _named(camera, STRANGER)
     camera.standing["ada"] = "unreadable"
