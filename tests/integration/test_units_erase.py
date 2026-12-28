@@ -12,12 +12,14 @@ from pathlib import Path
 import psycopg
 import pytest
 import sqlalchemy as sa
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy.exc import DBAPIError
 
 from nora.app import units_cli
 from nora.app.bridge_reader import stream_name
 from nora.app.units_cli import run_erase
 from nora.config import load
+from nora.infra.blobs import FilesystemBlobStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import SqlUnitErasure
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
@@ -29,7 +31,16 @@ from nora.platform.bridge.queue import (
     held_of_unit,
 )
 from nora.policy import bound_in
-from tests.infra.unit_rows import GOING, NEXT, pg_template, sha
+from tests.infra.unit_rows import (
+    GOING,
+    LAST,
+    NEXT,
+    everything,
+    keep_files_in,
+    pg_template,
+    put_rules_back,
+    sha,
+)
 
 __all__ = ["pg_template"]
 
@@ -39,12 +50,15 @@ BOTH, PAPER = "a picture two units have", "a document two units have"
 
 
 @pytest.fixture
-async def world(clean_pg_url: str, example_config_path: Path, redis_client, monkeypatch):
+async def world(
+    clean_pg_url: str, example_config_path: Path, tmp_path: Path, redis_client, monkeypatch,
+):
     """Three units with the same people, and a picture and a document two of them have."""
     monkeypatch.setattr(units_cli, "PUT_GRACE_SECONDS", 0.0)
     pool = redis_client.connection_pool.connection_kwargs
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     monkeypatch.setenv("NORA_REDIS_URL", f"redis://{pool['host']}:{pool['port']}")
+    keep_files_in(tmp_path / "data", example_config_path)
     cfg = load(example_config_path, require_secrets=False)
     engine = create_sql_engine(clean_pg_url)
     async with engine.begin() as conn:
@@ -73,7 +87,7 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
 
     async def run(*, yes: bool = True, typed: str = "wedding", unit: str = "wedding",
                   asked=None) -> int:
-        return await run_erase(cfg, clean_pg_url, example_config_path, unit, yes=yes,
+        return await run_erase(run.cfg, clean_pg_url, example_config_path, unit, yes=yes,
                                asked=asked or (lambda _: typed))
 
     async def count(table: str) -> int:
@@ -114,6 +128,109 @@ async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
     assert await world() == 0
     assert "nothing is held of wedding" in capsys.readouterr().out
     assert await world.count("managed_operation WHERE kind = 'erase_unit'") == 1
+
+
+async def test_nothing_of_another_unit_is_changed(world, redis_client, tmp_path: Path) -> None:
+    """Its rows, its files as they lie on the disk and its entries in the queue."""
+    async def theirs() -> tuple[dict[str, list[str]], dict[str, bytes], list]:
+        rows = {table: [row for row in found if NEXT.in_row(row) or LAST.in_row(row)]
+                for table, found in (await everything(world.engine)).items()}
+        files = {name: path.read_bytes() for path in (tmp_path / "data").rglob("*")
+                 if path.is_file() and sha("picture-wedding") not in (
+                     name := "".join(path.parts))}
+        entries = [one for one in await redis_client.xrange(world.stream)
+                   if NEXT.chat in one[1][b"e"].decode()]
+        return rows, files, entries
+
+    await put_rules_back(world.engine)
+    before = await theirs()
+    assert len(before[1]) == 3 and len(before[2]) == 3
+    assert await world() == 0
+    assert await theirs() == before
+
+
+async def test_a_part_that_the_database_refuses_ends_the_run_and_the_next_goes_on(
+    world, capsys, monkeypatch,
+) -> None:
+    """Each part of a run in turn, on what the runs before it left."""
+    parts = ["begin", "loosen", "quicken", "erase_rows", "drop_made", "settle", "finish"]
+    did: list[str] = []
+
+    def noted(name: str, *, refused: bool):
+        real = getattr(SqlUnitErasure, name)
+
+        async def call(*args, **more):
+            did.append(name)
+            if refused:
+                raise DBAPIError("DELETE", {}, TimeoutError())
+            return await real(*args, **more)
+        return call
+
+    for part in parts:
+        did.clear()
+        with monkeypatch.context() as patch:
+            for name in parts:
+                patch.setattr(SqlUnitErasure, name, noted(name, refused=name == part))
+            assert await world() == 1, part
+        told = capsys.readouterr().out
+        assert told.endswith("the database stopped a step (TimeoutError); what went stays gone, "
+                             "run it again to go on\n"), part
+        assert "erased:" not in told and "nothing of the unit is left" not in told
+        assert [name for name in parts if name in did] == parts[:parts.index(part) + 1]
+    assert await world() == 0
+    assert "nothing of the unit is left" in capsys.readouterr().out
+
+
+async def test_a_queue_that_fails_or_a_file_that_cannot_go_ends_the_run_too(
+    world, capsys, monkeypatch,
+) -> None:
+    async def lost(*_, **__):
+        raise RedisConnectionError
+
+    async def broken(*_, **__):
+        raise OSError("the disk")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(units_cli, "forget_unit", lost)
+        assert await world() == 1
+    assert "does not answer (ConnectionError); what went stays gone" in capsys.readouterr().out
+    assert await world.count("messages") == 3
+    with monkeypatch.context() as patch:
+        patch.setattr(FilesystemBlobStore, "delete", broken)
+        with pytest.raises(OSError, match="the disk"):
+            await world()
+    assert "erased:" not in capsys.readouterr().out
+    assert await world.count("unit_erasure") == 1
+    assert await world() == 0
+    assert await world.blobs.get(key=sha("picture-wedding")) is None
+
+
+async def test_rows_that_come_again_and_again_are_told_and_not_called_erased(
+    world, capsys, monkeypatch,
+) -> None:
+    async def goes_on(*_) -> bool:
+        return False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlUnitErasure, "erase_rows", goes_on)
+        assert await world() == 1
+    told = capsys.readouterr().out
+    assert "still there: messages: 1 rows" in told and "not finished" in told
+    assert "erased:" not in told
+
+
+async def test_a_rule_that_refuses_the_change_of_a_shared_row_stops_it_before_anything_goes(
+    world, capsys, redis_client,
+) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "ALTER TABLE model_call ADD CONSTRAINT refuses CHECK (unit_key IS NOT NULL)"))
+    assert await world() == 1
+    assert "the database stopped a step (CheckViolationError)" in capsys.readouterr().out
+    assert await world.count("messages") == 3 and await redis_client.xlen(world.stream) == 6
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text("ALTER TABLE model_call DROP CONSTRAINT refuses"))
+    assert await world() == 0
 
 
 async def test_a_hash_that_a_message_only_quotes_is_no_file_of_it(world, capsys) -> None:
@@ -281,6 +398,27 @@ async def test_a_login_that_may_not_delete_arrivals_is_refused_before_anything_g
     assert await world.count("unit_erasure") == 0 and await world.count("messages") == 3
 
 
+@pytest.mark.parametrize(("url", "password", "why"), [
+    (None, "of-nobody", "the queue does not take the password in NORA_REDIS_ERASER_PASSWORD"),
+    ("redis://nobody:x@{host}:{port}", "", "the queue does not take the login of Nora's own"),
+    ("redis://127.0.0.1:1", "", "the queue of what arrives does not answer"),
+])
+async def test_a_queue_that_lets_nobody_in_is_named_before_anything_begins(
+    world, capsys, monkeypatch, redis_client, example_config_path: Path, url: str | None,
+    password: str, why: str,
+) -> None:
+    if url is not None:
+        pool = redis_client.connection_pool.connection_kwargs
+        monkeypatch.setenv("NORA_REDIS_URL", url.format(host=pool["host"], port=pool["port"]))
+        world.cfg = load(example_config_path, require_secrets=False)
+    monkeypatch.setenv("NORA_REDIS_ERASER_PASSWORD", password)
+    assert await world() == 1
+    said = capsys.readouterr().out
+    assert why in said and "erased" in said
+    assert "stays gone" not in said and "held of" not in said
+    assert await world.count("unit_erasure") == 0 and await world.count("messages") == 3
+
+
 async def test_the_command_logs_in_to_the_queue_as_the_eraser_where_it_has_its_password(
     example_config_path: Path, monkeypatch,
 ) -> None:
@@ -326,19 +464,6 @@ async def test_a_question_that_is_ended_erases_nothing(world, capsys) -> None:
     assert await world(asked=ended) == 1
     assert "nothing erased" in capsys.readouterr().out
     assert await world.count("messages") == 3
-
-
-async def test_a_step_that_the_database_stops_is_said_and_the_next_run_goes_on(
-    world, capsys, monkeypatch,
-) -> None:
-    async def refused(*_):
-        raise DBAPIError("DELETE", {}, TimeoutError())
-
-    with monkeypatch.context() as patch:
-        patch.setattr(SqlUnitErasure, "erase_rows", refused)
-        assert await world() == 1
-    assert "the database stopped a step (TimeoutError)" in capsys.readouterr().out
-    assert await world() == 0
 
 
 async def test_a_bridge_that_sends_its_journal_again_brings_nothing_back(redis_client) -> None:

@@ -152,7 +152,8 @@ identity. It names its entry. What was changed, from what to what, is told by th
 
 ### Erasing a unit
 
-Erasing deletes every entry that names the unit, one of its spaces or one of its rooms, also those of the instance about them. One entry
+Erasing deletes every entry of the unit, and those of the instance that are about it, one of its spaces or one of its rooms and about
+no other unit. An entry of another unit stays, and loses only a room or a space that has become this unit's since. One entry
 stays: that a unit was erased, when and by whom, with an id that nothing answers to any more.
 
 - **The unit's writers end first.** It is marked, and from then on nothing new is written about it.

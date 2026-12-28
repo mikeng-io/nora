@@ -30,32 +30,99 @@ that belongs to their other units. Only the host can do it; no page, tool or cha
    anew, so this is done by hand. Where [Redis still lacks its loading rights](bridge-operations.md#before-redis-first-starts-with-its-loading-rights),
    do that step first: without it what waits is lost, or comes back later. Its last command then takes the login up as
    well. Write a new password (`openssl rand -hex 32`) into the `.env` beside `docker-compose.yml` as
-   `NORA_REDIS_ERASER_PASSWORD`, with that file from the release that runs, and in the shell that step describes:
+   `NORA_REDIS_ERASER_PASSWORD`, with that file from the release that runs. Then open the shell that step describes, which a
+   failing command closes, and create Redis anew under the deploy lock:
 
    ```bash
-   grep -q "user nq-eraser" docker-compose.yml && docker compose up -d --no-deps redis
+   set -euo pipefail
+   cd "$HOME/workspace/nora"
+   exec 9>>/tmp/nora-deploy.lock
+   flock -w 900 9
+   grep -q "user nq-eraser" docker-compose.yml
+   docker compose up -d --no-deps redis
+   exit
    ```
 
    Redis keeps what it holds, and the bridges what arrives in those seconds.
 
-## Erase it
+## Try it on a copy first
 
-First count. This changes nothing, and shows no word and no name:
+**No unit is erased for real before this has ended well.** It runs the whole command against the backup you just made, in a
+database server of its own without a network. The copy has an empty folder for files and no queue, so no file and no
+arrival can go: how many there are, only the count below tells. It needs as much free disk as the database.
 
 ```bash
-docker exec -it nora uv run --no-sync python -m nora units erase <key>
+bash
+set -euo pipefail
+umask 077
+BACKUP="$HOME/backups/nora-20260101T000000Z"   # the set you just made
+UNIT="<key>"
+OTHER="<the key of a unit that stays>"
+cd "$HOME/workspace/nora"
+TRIAL="$HOME/nora-trial"
+mkdir "$TRIAL"
+cp -p config.toml identity.toml policy.toml "$TRIAL/"
+awk '/^\[/ {part = $1}
+  part == "[store]" && /^data_dir *=/ {$0 = "data_dir = \"/tmp/trial\""}
+  part == "[media.rustfs]" && /^enabled *=/ {$0 = "enabled = false"}
+  {print}' config.toml > "$TRIAL/config.toml"
+docker run -d --name nora-trial --network none --shm-size 1g -e POSTGRES_USER=nora -e POSTGRES_DB=nora \
+  -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" "$(docker inspect -f '{{.Config.Image}}' nora-db-1)" > /dev/null
+until docker exec nora-trial pg_isready -q -h 127.0.0.1 -U nora; do sleep 1; done
+docker exec -i nora-trial psql -U nora -d postgres -q < "$BACKUP/globals.sql"
+scripts/restore_database.sh rehearsal --container nora-trial --dump "$BACKUP/nora.dump" < /dev/null
+MEDIA_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+export MEDIA_ENCRYPTION_KEY
+try() {
+  docker run --rm "$1" --network container:nora-trial -e MEDIA_ENCRYPTION_KEY \
+    -e DATABASE_URL=postgresql+asyncpg://nora:none@127.0.0.1:5432/nora \
+    -v "$TRIAL/config.toml:/app/config.toml:ro" -v "$TRIAL/identity.toml:/app/identity.toml:ro" \
+    -v "$TRIAL/policy.toml:/app/policy.toml:ro" "$(docker inspect -f '{{.Image}}' nora)" units erase "${@:2}"
+}
+try -i "$OTHER" > "$TRIAL/before" || true   # it says why that one is not erased
+try -it "$UNIT" --yes
+try -i "$OTHER" > "$TRIAL/after" || true
+diff "$TRIAL/before" "$TRIAL/after" && echo "THE OTHER UNIT IS AS IT WAS"
+```
+
+`role "nora" already exists` is expected. It has ended well when the command says `erased:` and the other unit is as it was.
+What `diff` shows may only be fewer `revision_blob`, by the [settings files](#what-goes-that-others-may-miss) that had both,
+with the sums they are in. Anything else, a refusal or an error included, is a reason not to go on. A step
+that fails closes the shell. Remove the copy afterwards, in any case:
+
+```bash
+docker rm -fv nora-trial
+rm -r "$HOME/nora-trial"
+```
+
+## Erase it
+
+In a shell of its own, take the queue's password from where you wrote it, never typed. Then count. This changes nothing,
+and shows no word and no name:
+
+```bash
+bash
+cd "$HOME/workspace/nora"
+export NORA_REDIS_ERASER_PASSWORD="$(sed -n 's/^NORA_REDIS_ERASER_PASSWORD=//p' .env)"
+docker exec -it -e NORA_REDIS_ERASER_PASSWORD nora uv run --no-sync python -m nora units erase <key>
 ```
 
 It tells per table how many rows and earlier versions there are, how many files are the unit's own and how many others
 have too, what stays, and why it would refuse: the primary unit, a unit with a room or server in it, one that a settings
 file still names, or a login that may not do all of it. An installation with [a login for each process](configuration.md)
-gives this command the login that migrates (`-e DATABASE_URL=…`), because no other one gets past the tables that refuse
-a deletion. Then, with the queue's password read from where you wrote it and not typed:
+gives this command the login that migrates, because no other one gets past the tables that refuse a deletion. Put its
+address into the shell so that it is neither shown nor in the history, and add `-e DATABASE_URL`, without a value, to
+both commands:
 
 ```bash
-export NORA_REDIS_ERASER_PASSWORD="$(sed -n 's/^NORA_REDIS_ERASER_PASSWORD=//p' .env)"
+read -rsp "The owner's address: " DATABASE_URL && export DATABASE_URL
+```
+
+Then erase, and leave the shell, so that neither secret stays in it:
+
+```bash
 docker exec -it -e NORA_REDIS_ERASER_PASSWORD nora uv run --no-sync python -m nora units erase <key> --yes
-unset NORA_REDIS_ERASER_PASSWORD
+exit
 ```
 
 It asks for the key once more. Nora goes on meanwhile: each step is a small transaction. Stop it whenever you like and
@@ -67,7 +134,19 @@ so.
 700,000 rows with 1.1 million earlier versions took four minutes on a busy laptop. No single step was longer than two
 seconds, and nothing that was written meanwhile waited longer than 0.2 seconds.
 
-Afterwards take the password out of `.env` and create Redis anew once more, so that nobody can delete arrivals.
+Afterwards take the password out of `.env` and create Redis anew once more, so that nobody can delete arrivals. Do it in a
+new shell, opened as in step 4 before: Compose takes a password that is still in the shell over the one missing in `.env`,
+and would make the login again.
+
+```bash
+set -euo pipefail
+cd "$HOME/workspace/nora"
+unset NORA_REDIS_ERASER_PASSWORD
+exec 9>>/tmp/nora-deploy.lock
+flock -w 900 9
+docker compose up -d --no-deps redis
+exit
+```
 
 ## A room that was another unit's too
 
@@ -75,10 +154,11 @@ There each row is looked at by itself. It goes when it says this unit, or when i
 That is known from what `policy.toml` said at each start, from the earlier versions of the rooms in the database and from
 the rows of the room that say a unit. A right or a setting of the room is of whoever has the room now.
 
-What nobody can tell apart stays. The command counts it and names its tables, before and at the end, and the entry of the
+What nobody can tell apart stays. The command counts it and names its tables, before and at the end, and the record of the
 erasing keeps those counts:
 
 - rows without a unit from between the last record of the one unit in the room and the first one of the other;
+- entries of the audit log that say themselves that their unit was not known;
 - rows that say an id and no platform, where a room of another platform has the same id;
 - rows without a unit in the tables that refuse every deletion: what her computer did, and her acts, from before each of
   them had its unit;
@@ -86,6 +166,14 @@ erasing keeps those counts:
   the other unit's.
 
 To be rid of those as well, erase the other unit too, or delete the rows by hand with somebody who can tell them.
+
+## What goes that others may miss
+
+Every entry of the audit log of the unit goes, and what the models used in it with them: the sums of tokens in that log are
+smaller afterwards. What calls cost is counted beside it and stays.
+
+Each earlier `policy.toml` that had the unit goes as a whole file. Who could be heard where at that time is then unknown for
+the other units too.
 
 ## What stays in the database and the queue
 
@@ -95,11 +183,13 @@ To be rid of those as well, erase the other unit too, or delete the rows by hand
 | what a person is by themselves: name, accounts, look, consent, faces they refused | it is no unit's |
 | that calls of models were made, when and what they cost, without the unit | the sums of the installation |
 | who changed what kind of thing and when, without what and where | it stays known that something was changed |
-| the settings files as they were when accounts were taken over from them, named as `managed_operation` | they are everybody's |
+| each `config.toml` and `identity.toml` of an earlier start that names the unit or a room of it, named as `revision_blob`, and the settings files as they were when accounts were taken over from them, named as `managed_operation` | they are everybody's |
+| in the audit log, what she did in another unit while a room was that one's, without the room | it is the other unit's |
+| in the audit log, an entry from before the database knew its unit | nobody can tell whose it is; it has no words, and goes by its age |
 | that a reaction or a pin of another unit was about a message, without which one | it is theirs, and the message is gone |
 | what somebody asked under a public Instagram post | no unit is known of it |
 | in the queue, that each of its messages arrived: a key of the platform's own ids of room, message and sometimes sender, and no text | so that a bridge that sends its journal again brings none of it back |
-| one entry that this key was erased, when and how many rows | so that somebody can know it later |
+| one operation that this key was erased, when and how many rows | so that somebody can know it later |
 
 What another unit learned by itself stays there, also when it was said in this one too; the count tells how many
 such things there are.

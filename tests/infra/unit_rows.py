@@ -10,6 +10,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -29,6 +30,8 @@ _PEOPLE = {"person_id", "person", "subject_id", "sender_id", "created_by", "requ
 #: Tables whose rows outlive the unit, so that no words in them are its own.
 _SHARED = {"source_health", "model_call", "managed_operation", "config_revision"}
 SHARED_WORDS = "words-of-nobody"
+#: Tables where an erasing changes rows that stay, so that these rows keep every rule of theirs.
+CHANGED = {*LOOSENED, "audit_log", "resource", "rollup_fold_state"}
 _AT = "2026-01-02T03:04:05+00:00"
 
 
@@ -64,17 +67,25 @@ class MadeUnit:
     def picture(self) -> str:
         return sha(f"picture-{self.key}")
 
+    @property
+    def entry(self) -> str:
+        """Its entry of the audit log, whose id begins with a time."""
+        return f"01900000-0000-7000-8000-{self.at:012}"
+
     def in_row(self, row: str) -> bool:
         """Whether a row says anything of the unit; that a person is called so does not count."""
         said = json.dumps(_without_people(json.loads(row)))
         return any(mark in said for mark in (
-            f'"{self.key}"', self.chat, self.words, self.guild, self.picture, self.id))
+            f'"{self.key}"', self.chat, self.words, self.guild, self.picture, self.id,
+            self.entry))
 
     def value(self, table: str, column: str, kind: str) -> Any:
         """What stands in one column, by its name first and else by its type."""
         if (table, column) == ("managed_operation", "id") or (
                 column == "operation_id" and kind == "uuid"):
             return str(uuid.uuid5(uuid.NAMESPACE_URL, f"operation-{self.at}"))
+        if table in _RULED and column in _RULED[table]:
+            return _RULED[table][column]
         named = _named(self, table, column)
         if named is not None:
             return named
@@ -95,6 +106,20 @@ class MadeUnit:
                 "words": self.words, "room": f"signal:{self.chat}"}
         return {"bool": False, "timestamptz": _AT, "date": _AT[:10], "bytea": "\\x00",
                 "chat_platform": "signal", "timestamp": _AT[:19]}.get(kind)
+
+
+#: What the rules of a table that an erasing changes let stand in a column.
+_RULED: dict[str, dict[str, Any]] = {
+    "social_perception": {"origin": "poll", "outcome": "ok", "faces": None},
+    "source_health": {"event": "poll"},
+    "model_call": {"outcome": "ok"},
+    "managed_operation": {"state": "pending"},
+    "resource": {"kind": "unit", "state": "active", "waiting_since": None, "waiting_for_id": None},
+    "audit_log": {
+        "kind": "pass.answer", "status": "success", "status_code": None, "error_type": None,
+        "cause": "asked", "actor": "nora", "person_id": None, "parent_id": None,
+        "taken_up_by_id": None, "trace_id": "a" * 32, "span_id": "b" * 16},
+}
 
 
 def _without_people(said: Any) -> Any:
@@ -127,8 +152,9 @@ def _named(unit: MadeUnit, table: str, column: str) -> Any:
         return "policy.toml"
     if (table, column) in (("unit_place", "id"), ("place_operation", "subject")):
         return unit.id
-    if table == "resource" and column == "kind":
-        return "unit"
+    if (table, column) == ("audit_log", "id") or (
+            table.startswith("audit_log_") and column == "entry_id"):
+        return unit.entry
     if (table, column) == ("resource", "slug"):
         return unit.key
     if column in ("room", "origin_room"):
@@ -182,12 +208,17 @@ async def _insert(
 
 
 async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
-    """Write the rows. The checks of single columns are dropped first: the words are made up."""
+    """Write the rows. Their words are made up, so the rules of single columns are put away first,
+    but for those of a table in `CHANGED`."""
     async with engine.begin() as conn:
-        checks = (await conn.execute(sa.text(
-            "SELECT conrelid::regclass::text, conname FROM pg_constraint WHERE contype = 'c' "
-            "AND conrelid <> 0 AND connamespace = 'public'::regnamespace"))).all()
-        for table, name in checks:
+        await conn.execute(sa.text("CREATE SCHEMA put_away"))
+        await conn.execute(sa.text(
+            "CREATE TABLE put_away.rules AS SELECT conrelid::regclass::text AS of, "
+            "conname AS name, pg_get_constraintdef(oid) AS said FROM pg_constraint "
+            "WHERE contype = 'c' AND conrelid <> 0 AND connamespace = 'public'::regnamespace "
+            "AND conrelid::regclass::text <> ALL(CAST(:changed AS text[]))"),
+            {"changed": sorted(CHANGED)})
+        for table, name, _ in await _put_away(conn):
             await conn.execute(sa.text(f'ALTER TABLE {table} DROP CONSTRAINT "{name}"'))
         # No trigger may add rows of its own, and a row may stand before the one it points at.
         await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
@@ -214,6 +245,19 @@ async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
                     f"'{op}', to_jsonb(t), now(), {until} FROM {table} t"))
 
 
+async def _put_away(conn: AsyncConnection) -> list[Any]:
+    return list(await conn.execute(sa.text("SELECT of, name, said FROM put_away.rules")))
+
+
+async def put_rules_back(engine: AsyncEngine) -> None:
+    """From now on every row that is written or changed has to keep the rules of its table."""
+    async with engine.begin() as conn:
+        for table, name, said in await _put_away(conn):
+            await conn.execute(sa.text(
+                f'ALTER TABLE {table} ADD CONSTRAINT "{name}" {said.replace(":", chr(92) + ":")} '
+                "NOT VALID"))
+
+
 #: The unit that a test erases, one that begins with its name, and a third.
 GOING, NEXT, LAST = MadeUnit("wedding", 11), MadeUnit("wedding-2", 22), MadeUnit("last", 33)
 
@@ -229,6 +273,13 @@ def pg_template(pg_admin, pg_template: str) -> Iterator[str]:
 
         asyncio.run(filled())
         yield url.rpartition("/")[2]
+
+
+def keep_files_in(folder: Path, config: Path) -> None:
+    """The example's settings name the folder of whoever runs this; no test writes there."""
+    example, theirs = config.read_text("utf-8"), 'data_dir = "~/workspace/nora/data"'
+    assert example.count(theirs) == 1
+    config.write_text(example.replace(theirs, f'data_dir = "{folder}"'), "utf-8")
 
 
 async def everything(engine: AsyncEngine) -> dict[str, list[str]]:

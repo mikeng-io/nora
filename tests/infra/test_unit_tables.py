@@ -23,6 +23,9 @@ _TELLING = {
 }
 #: Refusals that no unit's rows meet.
 _NEVER_A_UNITS = {"credential_event", "managed_operation"}
+#: Keys that hold nothing back: the entry is emptied of the other one, or goes with it. What an
+#: entry was done to is looked at after the entries, for it tells of which unit one is.
+_LET_GO = {("audit_log", "audit_log", "n"), ("audit_log_target", "audit_log", "c")}
 
 
 @pytest.fixture
@@ -49,7 +52,7 @@ async def _columns(rows) -> dict[str, set[str]]:
 
 
 async def test_every_table_of_the_schema_is_declared_once(rows) -> None:
-    groups = {"erased or loosened": {*ERASED, *LOOSENED}, "by hash": set(BY_HASH),
+    groups = {"erased": set(ERASED), "loosened": set(LOOSENED), "by hash": set(BY_HASH),
               "stays": set(STAYS), "nothing": set(NOTHING)}
     tables = set(await _columns(rows))
     declared = set().union(*groups.values())
@@ -67,11 +70,22 @@ async def test_a_table_that_says_whose_its_rows_are_is_erased(rows) -> None:
                 and table not in {"unit_erasure", "row_history"}}
 
 
+async def test_a_row_that_is_only_loosened_says_of_every_column_what_becomes_of_it(rows) -> None:
+    """A column that nobody thought of would go on leading to the unit, or break a rule of the
+    table with those that are emptied."""
+    columns = await _columns(rows)
+    for table, ways in LOOSENED.items():
+        for one in ways:
+            assert one.sets() | one.keeps == columns[table], table
+            assert one.sets() and not one.sets() & one.keeps, table
+
+
 async def test_what_points_at_a_row_goes_before_it(rows) -> None:
     order = list(ERASED)
-    keys = await rows(
-        "SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint "
-        "WHERE contype = 'f' AND connamespace = 'public'::regnamespace")
+    keys = [key[:2] for key in await rows(
+        "SELECT conrelid::regclass::text, confrelid::regclass::text, confdeltype::text "
+        "FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace")
+        if key not in _LET_GO]
     late = {(child, parent) for child, parent in keys
             if parent in ERASED and child in ERASED and child != parent
             and order.index(child) > order.index(parent)}

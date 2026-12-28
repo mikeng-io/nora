@@ -22,8 +22,17 @@ from nora.infra.sql.blob_refs import BLOB_KEY_COLUMNS, NAMES_A_KEY_WHERE
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.schema_registry import UNIT_ERASURE
-from nora.infra.sql.unit_places import BoundIn, Erasing, Stretch, find_places
-from nora.infra.sql.unit_tables import BY_HASH, ECHOES, ERASED, LOOSENED, WHOLE, Held, written_after
+from nora.infra.sql.unit_places import BoundIn, Erasing, Stretch, find_places, names_one
+from nora.infra.sql.unit_tables import (
+    BY_HASH,
+    ECHOES,
+    ERASED,
+    LOOSENED,
+    MADE,
+    WHOLE,
+    Held,
+    written_after,
+)
 
 __all__ = ["KIND", "ErasingElsewhereError", "SqlUnitErasure"]
 
@@ -34,6 +43,7 @@ _LOCK = "nora.unit_erasure"
 _FOUND, _BATCH = 50_000, 1_000
 #: How often all tables are gone through before what still comes is called a fault.
 _ROUNDS = 4
+_TABLES = (*LOOSENED, *ERASED)
 _SHA = r"\m([0-9a-f]{64})\M"
 #: Where a row names bytes. What was made from them names them too, and goes with them.
 _BLOBS = tuple(sorted(one for one in BLOB_KEY_COLUMNS if one[0] not in BY_HASH))
@@ -54,6 +64,17 @@ _UNSERVED = """
                OR pg_get_expr(i.indpred, i.indrelid) = format('(%I IS NOT NULL)', a.attname)))
     ORDER BY 1, 2"""
 _HELPS = "erasing_"
+
+#: Whole settings files that stay, everybody's. A policy.toml of an earlier start goes.
+_SETTINGS = {
+    "revision_blob": (
+        "SELECT sha256 AS id, content AS said FROM revision_blob WHERE sha256 IN (SELECT "
+        "content_sha256 FROM config_revision WHERE file IN ('config.toml', 'identity.toml'))"),
+    "managed_operation": (
+        "SELECT o.id, s.value AS said FROM managed_operation o, jsonb_each_text("
+        "CASE jsonb_typeof(o.snapshot->'sources') WHEN 'object' THEN o.snapshot->'sources' "
+        "ELSE '{}' END) s"),
+}
 
 
 class ErasingElsewhereError(RuntimeError):
@@ -137,35 +158,46 @@ class SqlUnitErasure:
                 {"unit": unit}) or 0)
 
     async def count(self, erasing: Erasing) -> dict[str, tuple[int, int]]:
-        """Per table, the unit's rows and their earlier versions; only those with any. A shared
-        row that names the unit counts too."""
-        return await self._counts(
+        """Per table, the rows and earlier versions that an erasing deletes or changes; only those
+        with any. What was made from the unit's own bytes is among them."""
+        found = await self._counts(
             erasing, lambda held: held.rows(), lambda held: held.earlier())
+        if alone := sorted(await self.files_alone(erasing)):
+            async with self._engine.connect() as conn:
+                for table in BY_HASH:
+                    rows, versions = [int(await conn.scalar(sa.text(
+                        f"SELECT count(*) FROM {of}").bindparams(_texts("hashes")),
+                        {"hashes": alone}) or 0) if of else 0 for of in _made_of(table)]
+                    if rows or versions:
+                        found[table] = (rows, versions)
+        return found
 
     async def unclear(self, erasing: Erasing) -> dict[str, int]:
         """Per table, the rows and earlier versions of which nobody can tell whether they are the
         unit's. They are left as they are."""
-        if not (erasing.stretches or erasing.doubled):
-            return {}
+        # Without a place that another had too, only what says so itself is unclear.
+        asked = _TABLES if erasing.stretches or erasing.doubled else tuple(
+            table for table, held in ERASED.items() if held.nobody != "false")
         found = await self._counts(
-            erasing, lambda held: held.unsure(), lambda held: held.unsure_earlier())
+            erasing, lambda held: held.unsure(), lambda held: held.unsure_earlier(), asked)
         return {table: rows + versions for table, (rows, versions) in found.items()}
 
     async def _counts(
         self, erasing: Erasing, live: Callable[[Held], str], earlier: Callable[[Held], str],
+        tables: Iterable[str] = _TABLES,
     ) -> dict[str, tuple[int, int]]:
         found: dict[str, tuple[int, int]] = {}
         async with self._engine.connect() as conn:
-            for table in dict.fromkeys((*ERASED, *LOOSENED)):
-                # A row that would be erased is among those that would be loosened.
-                rows = max([await _scalar(
-                    conn, f"SELECT count(*) FROM {table} t WHERE {live(held)}", erasing)
-                    for held in _held(table)])
+            for table in tables:
+                # One rule may find what another finds too, and each what no other does.
+                rows = await _scalar(conn, f"SELECT count(*) FROM {table} t WHERE " + " OR ".join(
+                    f"({live(held)})" for held in _held(table)), erasing)
                 versions = 0
                 if table in HISTORY_TABLES:
-                    versions = max([await _scalar(
+                    versions = await _scalar(
                         conn, "SELECT count(*) FROM row_history h WHERE h.table_name = "
-                        f"'{table}' AND ({earlier(held)})", erasing) for held in _held(table)])
+                        f"'{table}' AND (" + " OR ".join(
+                            f"({earlier(held)})" for held in _held(table)) + ")", erasing)
                 if rows or versions:
                     found[table] = (rows, versions)
         return found
@@ -176,12 +208,11 @@ class SqlUnitErasure:
             found = {table: await _scalar(
                 conn, f"SELECT count(*) FROM {table} t WHERE {written_after(place)}", erasing)
                 for table, place in ECHOES.items()} if erasing.stretches else {}
-            # Taking accounts over from the files kept both files whole, everybody's.
-            kept = await conn.scalars(sa.text(
-                "SELECT snapshot #>> '{sources,policy_toml}' FROM managed_operation "
-                "WHERE snapshot #>> '{sources,policy_toml}' IS NOT NULL"))
-            found["managed_operation"] = sum(
-                erasing.unit in self._bound_in(text)[0] for text in kept)
+            # The settings as they were at each start, and as accounts were taken over from them.
+            wanted = {erasing.unit, *erasing.rooms, *erasing.chats, *erasing.guilds}
+            for table, texts in _SETTINGS.items():
+                found[table] = len({row.id for row in await conn.execute(sa.text(texts))
+                                    if names_one(row.said, wanted)})
         return {table: rows for table, rows in found.items() if rows}
 
     async def cited_elsewhere(self, erasing: Erasing) -> int:
@@ -262,19 +293,26 @@ class SqlUnitErasure:
                 f"WHERE starts_with(c.relname, '{_HELPS}') {which}"))).all():
             await conn.execute(sa.text(f'DROP INDEX CONCURRENTLY "{name}"'))
 
+    async def loosen(self, erasing: Erasing, told: Callable[[str, int], None]) -> int:
+        """Take the unit out of every row that is not its alone. This comes before anything goes,
+        so that a rule of a table that refuses it stops the run while all is there."""
+        gone = 0
+        for table, ways in LOOSENED.items():
+            for one in ways:
+                if one.alone != "false":
+                    gone += await self._work_off(table, Held(one.alone).rows(), erasing, told)
+                gone += await self._work_off(
+                    table, one.where.rows(), erasing, told, change=one.change)
+                if table in HISTORY_TABLES:
+                    gone += await self._versions(table, one.where.earlier(), erasing, told)
+        return gone
+
     async def erase_rows(self, erasing: Erasing, told: Callable[[str, int], None]) -> bool:
         """Delete every row of the unit. False when rows of it still came at the end."""
         for _ in range(_ROUNDS):
-            gone = 0
+            gone = await self.loosen(erasing, told)
             for table in ERASED:
                 gone += await self._erase_table(table, erasing, told)
-            for table, ways in LOOSENED.items():
-                for loosened in ways:
-                    gone += await self._work_off(
-                        table, loosened.where.rows(), erasing, told, change=loosened.change)
-                    if table in HISTORY_TABLES:
-                        gone += await self._versions(
-                            table, loosened.where.earlier(), erasing, told)
             if not gone:
                 return True
         return False
@@ -325,7 +363,7 @@ class SqlUnitErasure:
                         _text(f"{act} WHERE t.ctid = ANY(CAST(:places AS text[])::tid[]) "
                               f"AND ({where})", _texts("places")),
                         _only(erasing, where) | {"places": list(places)})).rowcount
-                    await _counted(conn, erasing, done)
+                    await _counted(conn, erasing, 0 if table in MADE else done)
                 gone += done
                 told(table, done)
             if gone == before:
@@ -472,21 +510,25 @@ async def _hashes(conn: AsyncConnection, said: str, of: str, erasing: Erasing) -
     return set(await conn.scalars(_text(query), _only(erasing, query)))
 
 
+def _made_of(table: str) -> tuple[str, str]:
+    """Which rows of a table were made from the bytes `:hashes`, and which earlier versions."""
+    column = BY_HASH[table]
+    return (f"{table} t WHERE t.{column} = ANY(:hashes)",
+            f"row_history h WHERE h.table_name = '{table}' AND h.image->>'{column}' = ANY(:hashes)"
+            if table in HISTORY_TABLES else "")
+
+
 async def _drop_made(conn: AsyncConnection, hashes: Iterable[str]) -> int:
     """Delete the rows made from these bytes, and their earlier versions."""
     gone, params = 0, {"hashes": sorted(hashes)}
-    # Somebody may have sent the same bytes again since that was asked.
-    since = "NOT EXISTS (SELECT 1 FROM media_item i WHERE i.sha256 = {})"
     for table, column in BY_HASH.items():
-        if table in HISTORY_TABLES:
-            named = f"h.image->>'{column}'"
-            gone += (await conn.execute(sa.text(
-                f"DELETE FROM row_history h WHERE h.table_name = '{table}' AND "
-                f"{named} = ANY(:hashes) AND {since.format(named)}").bindparams(_texts("hashes")),
-                params)).rowcount
-        gone += (await conn.execute(sa.text(
-            f"DELETE FROM {table} t WHERE t.{column} = ANY(:hashes) "
-            f"AND {since.format(f't.{column}')}").bindparams(_texts("hashes")), params)).rowcount
+        rows, versions = _made_of(table)
+        # Somebody may have sent the same bytes again since that was asked.
+        for of, named in ((versions, f"h.image->>'{column}'"), (rows, f"t.{column}")):
+            if of:
+                gone += (await conn.execute(sa.text(
+                    f"DELETE FROM {of} AND NOT EXISTS (SELECT 1 FROM media_item i "
+                    f"WHERE i.sha256 = {named})").bindparams(_texts("hashes")), params)).rowcount
     return gone
 
 

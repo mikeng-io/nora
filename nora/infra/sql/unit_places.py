@@ -5,7 +5,8 @@ where it was written is told apart by the time it was written at."""
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Collection, Iterable, Mapping
+import tomllib
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,7 +21,8 @@ from nora.domain.observations import object_handle
 from nora.domain.resource_registry import room_address, space_address, unit_address
 from nora.domain.rollup import room_key
 
-__all__ = ["BoundIn", "Erasing", "Place", "Stretch", "arrivals_of", "find_places"]
+__all__ = ["BoundIn", "Erasing", "Place", "Stretch", "arrivals_of", "find_places", "names_one",
+           "naming"]
 
 #: The units a text of `policy.toml` has, and the unit of each room and server by platform and id.
 BoundIn = Callable[[str], tuple[Collection[str], Mapping[tuple[str, str], str]]]
@@ -91,6 +93,30 @@ def arrivals_of(erasing: Erasing) -> Callable[[str, str, int | None], bool | Non
         return next((one.own for one in erasing.stretches if at is not None
                      and one.place == place and one.since <= at <= one.until), None)
     return whose
+
+
+def naming(value: object, wanted: Collection[str], at: str = "") -> Iterator[str]:
+    """Where a settings file has one of these as a value, or as the name of a unit's table."""
+    if isinstance(value, Mapping):
+        for name, inner in value.items():
+            here = f"{at}.{name}" if at else str(name)
+            if at == "units" and name in wanted:
+                yield here
+            yield from naming(inner, wanted, here)
+    elif isinstance(value, list):
+        for number, inner in enumerate(value, 1):
+            yield from naming(inner, wanted, f"{at}[{number}]")
+    elif isinstance(value, str) and value in wanted:
+        yield at
+
+
+def names_one(text: str, wanted: Collection[str]) -> bool:
+    """Whether a settings file names one of these. Of one that nobody can read any more it is
+    enough that the word stands in it."""
+    try:
+        return any(naming(tomllib.loads(text), wanted))
+    except tomllib.TOMLDecodeError:
+        return any(one in text for one in wanted)
 
 
 async def find_places(

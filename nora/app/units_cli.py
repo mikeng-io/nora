@@ -8,7 +8,7 @@ import asyncio
 import os
 import signal
 import tomllib
-from collections.abc import Callable, Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import redis.asyncio as aioredis
-from redis.exceptions import RedisError
+from redis.exceptions import AuthenticationError, RedisError
 from sqlalchemy.exc import DBAPIError
 
 from nora.app.file_store import check_bucket, files_client, media_cipher
@@ -27,7 +27,8 @@ from nora.domain.ports import BlobStore
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import ErasingElsewhereError, SqlUnitErasure
-from nora.infra.sql.unit_places import Erasing, arrivals_of
+from nora.infra.sql.unit_places import Erasing, arrivals_of, naming
+from nora.infra.sql.unit_tables import MADE
 from nora.platform.bridge.queue import forget_unit, held_of_unit, may_forget, stream_name
 from nora.policy import PolicyError, bound_in, load_policy
 
@@ -37,6 +38,7 @@ PUT_GRACE_SECONDS = 3600.0
 ERASER_ENV = "NORA_REDIS_ERASER_PASSWORD"
 _ERASER = "nq-eraser"
 _GO_ON = "what went stays gone, run it again to go on"
+_NOTHING_WENT = "this run erased nothing"
 
 
 class _RefusedError(Exception):
@@ -64,7 +66,8 @@ def add_units_subcommand(
         "erase", parents=[parent],
         help="erase a unit and everything held of it; without --yes it only counts",
         description="Take the unit's rooms and servers away first, take it out of the settings, "
-        "start Nora again and make a backup. A run that was stopped goes on when it is repeated.")
+        "start Nora again, make a backup and try it on a restored copy. A run that was stopped "
+        "goes on when it is repeated.")
     erasing.add_argument("key", help="the unit's key, as the settings wrote it")
     erasing.add_argument("--yes", action="store_true",
                          help="erase; it asks for the key once more. What is gone is gone")
@@ -81,6 +84,8 @@ async def run_erase(
     try:
         erasure = SqlUnitErasure(engine, bound_in, _text_of(cfg.policy_file))
         blobs, queue = await _blobs(cfg), _queue(cfg)
+        if queue is not None:
+            await queue.sign_in()
         erasing = await erasure.names_of(unit)
         if not await _tell(erasure, erasing, blobs, queue):
             return 0
@@ -111,9 +116,11 @@ async def run_erase(
     except ErasingElsewhereError:
         print("refused: another run is erasing a unit now")
     except DBAPIError as exc:
-        print(f"the database stopped a step ({type(exc.orig).__name__}); {_GO_ON}")
+        print(f"the database stopped a step ({type(exc.orig).__name__}); "
+              f"{_GO_ON if begun else _NOTHING_WENT}")
     except RedisError as exc:
-        print(f"the queue of what arrives does not answer ({type(exc).__name__}); {_GO_ON}")
+        print(f"the queue of what arrives does not answer ({type(exc).__name__}); "
+              f"{_GO_ON if begun else _NOTHING_WENT}")
     except asyncio.CancelledError:
         print(f"\nstopped; {_GO_ON}" if begun else "\nstopped; nothing erased")
         return 130
@@ -144,10 +151,6 @@ async def _erase(
     queue: _Queue | None,
 ) -> int:
     erasing = await erasure.begin(erasing)
-    # What waits there would be written as new rows.
-    if queue is not None:
-        print(f"queue: {await queue.forget(erasing)} arrivals")
-    await erasure.quicken()
     gone: dict[str, int] = {}
 
     def told(table: str, rows: int) -> None:
@@ -155,6 +158,11 @@ async def _erase(
             print(f"  {(last := next(reversed(gone)))}: {gone[last]}", flush=True)
         gone[table] = gone.pop(table, 0) + rows
 
+    await erasure.loosen(erasing, told)
+    # What waits there would be written as new rows.
+    if queue is not None:
+        print(f"queue: {await queue.forget(erasing)} arrivals")
+    await erasure.quicken()
     settled = await erasure.erase_rows(erasing, told)
     alone = await erasure.files_alone(erasing)
     await erasure.drop_made(alone, erasing)
@@ -175,7 +183,7 @@ async def _erase(
     if unsure_waiting:
         unsure["the queue"] = unsure_waiting
     rows = await erasure.finish(erasing, f"erase_unit:{uuid4()}", _untold(unsure, erasing.echoes))
-    print(f"erased: {rows} rows and earlier versions")
+    print(f"erased: {rows} rows and earlier versions, and what the database kept with them")
     if unsure or erasing.echoes:
         _tell_what_stays(unsure, erasing.echoes)
         print("all that is certain to be the unit's is gone; the above is not")
@@ -201,8 +209,7 @@ def _untold(unsure: Mapping[str, int], echoes: Mapping[str, int]) -> dict[str, i
 def _tell_what_stays(unsure: Mapping[str, int], echoes: Mapping[str, int]) -> None:
     """Name what an erasing leaves although it may hold something of the unit."""
     if unsure:
-        print("stays, because nobody can tell whether it is the unit's or another's that had the "
-              "same room or id:")
+        print("stays, because nobody can tell whether it is the unit's or another's:")
         for table, rows in sorted(unsure.items()):
             print(f"  {table}: {rows}")
     if echoes:
@@ -224,10 +231,10 @@ async def _tell(
             for table, rows in sorted(stayed.items()):
                 print(f"  {table}: {rows}")
         return False
-    rows = sum(rows for rows, _ in held.values())
+    rows = sum(rows for table, (rows, _) in held.items() if table not in MADE)
     versions = sum(versions for _, versions in held.values())
     print(f"held of {erasing.unit}: {rows} rows and {versions} earlier versions "
-          f"in {len(held)} tables")
+          f"in {len(held)} tables, and what the database keeps with them")
     for table, (here, before) in sorted(held.items(), key=lambda one: -sum(one[1])):
         print(f"  {table}: {here}" + (f" (and {before} earlier versions)" if before else ""))
     own, size, shared = await erasure.files_held(erasing)
@@ -289,28 +296,13 @@ async def _refusals(
         path = file.expanduser()
         if path.exists():
             reasons += [f"{file.name} names it or a room of it at {where}"
-                        for where in _naming(tomllib.loads(path.read_text("utf-8")), wanted)]
+                        for where in naming(tomllib.loads(path.read_text("utf-8")), wanted)]
     return reasons
 
 
 def _text_of(file: Path) -> str:
     path = file.expanduser()
     return path.read_text("utf-8") if path.exists() else ""
-
-
-def _naming(value: object, wanted: set[str], at: str = "") -> Iterator[str]:
-    """Where a settings file has one of these as a value, or as the name of a unit's table."""
-    if isinstance(value, Mapping):
-        for name, inner in value.items():
-            here = f"{at}.{name}" if at else str(name)
-            if at == "units" and name in wanted:
-                yield here
-            yield from _naming(inner, wanted, here)
-    elif isinstance(value, list):
-        for number, inner in enumerate(value, 1):
-            yield from _naming(inner, wanted, f"{at}[{number}]")
-    elif isinstance(value, str) and value in wanted:
-        yield at
 
 
 async def _blobs(cfg: Config) -> BlobStore | None:
@@ -332,6 +324,17 @@ class _Queue:
 
     client: aioredis.Redis
     streams: tuple[str, ...]
+
+    async def sign_in(self) -> None:
+        """Raise `_RefusedError` with the reason when the queue takes this login not at all."""
+        try:
+            await self.client.ping()
+        except AuthenticationError:
+            raise _RefusedError(
+                f"the queue does not take the password in {ERASER_ENV}: it is another one than in "
+                ".env, or Redis was not created anew since it was written there"
+                if os.environ.get(ERASER_ENV) else
+                "the queue does not take the login of Nora's own settings") from None
 
     async def may_forget(self) -> bool:
         return await may_forget(self.client, self.streams)

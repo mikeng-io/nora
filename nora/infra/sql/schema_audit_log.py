@@ -72,7 +72,7 @@ AUDIT_LOG = sa.Table(
     _key("audit_log", "service_instance_id", "service_instance", nullable=False),
     # Of a room: the unit it is in at this moment, which a trigger fills in.
     _key("audit_log", "unit_id", "unit"),
-    _key("audit_log", "room_id", "room"),
+    _key("audit_log", "room_id", "room", "SET NULL"),
     # It belongs to a unit that is no row here yet, so nothing says which.
     sa.Column("unplaced", sa.Boolean, nullable=False, server_default=sa.false()),
     _key("audit_log", "parent_id", "audit_log", "SET NULL"),

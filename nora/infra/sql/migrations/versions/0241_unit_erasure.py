@@ -1,6 +1,6 @@
 """Let a group be erased whole: the record of an erasing under way, the one way past the triggers
-that refuse a DELETE on append-only tables, and no other unit's reading retired by it. No row is
-changed."""
+that refuse a DELETE on append-only tables, no other unit's reading retired by it, and another
+unit's entry of the audit log left standing without its room. No row is changed."""
 
 from __future__ import annotations
 
@@ -43,11 +43,28 @@ _RETIRES_BUT_FOR_THIS = """                IF TG_OP = 'DELETE' THEN
                     PERFORM extraction_retire(OLD.id);"""
 
 
-def _replace(before: str, after: str) -> None:
-    written = op.get_bind().scalar(sa.text(
-        "SELECT pg_get_functiondef('public.extraction_source_changed()'::regprocedure)"))
+# An entry says the unit its room was in at that moment. Where the room is another's since and goes
+# with that one, the entry stays and loses the room. Every other deletion of a room is refused.
+_WITH_ROOM = "NEW.unit_id, NEW.room_id,", "OLD.unit_id, OLD.room_id,"
+_WITHOUT_ROOM = "NEW.unit_id,", "OLD.unit_id,"
+_A_PERSON = "OR NEW.person_id IS NOT NULL AND"
+_A_ROOM = f"""OR NEW.room_id IS DISTINCT FROM OLD.room_id AND NOT (by_owner AND NEW.room_id IS NULL
+          AND public.nora_erasing(current_setting('nora.erasing_unit', true), ''))
+       {_A_PERSON}"""
+
+
+def _entry_loses_room(on_delete: str) -> None:
+    op.execute("ALTER TABLE audit_log DROP CONSTRAINT audit_log_room_fkey, "
+               "ADD CONSTRAINT audit_log_room_fkey FOREIGN KEY (room_id) REFERENCES room (id)"
+               f"{on_delete}")
+
+
+def _replace(function: str, before: str, after: str) -> None:
+    written = op.get_bind().scalar(
+        sa.text("SELECT pg_get_functiondef(CAST(:name AS regprocedure))"),
+        {"name": f"public.{function}()"})
     if written.count(before) != 1:
-        raise RuntimeError("extraction_source_changed() is not as an earlier migration left it")
+        raise RuntimeError(f"{function}() is not as an earlier migration left it")
     op.get_bind().exec_driver_sql(written.replace(before, after))
 
 
@@ -110,7 +127,10 @@ def upgrade() -> None:
             END IF;
         END $$""")
     op.execute(_ERASING)
-    _replace(_RETIRES, _RETIRES_BUT_FOR_THIS)
+    _replace("extraction_source_changed", _RETIRES, _RETIRES_BUT_FOR_THIS)
+    for before, after in (*zip(_WITH_ROOM, _WITHOUT_ROOM, strict=True), (_A_PERSON, _A_ROOM)):
+        _replace("audit_log_keeps_what_happened", before, after)
+    _entry_loses_room(" ON DELETE SET NULL")
     op.execute(_acts(_may("OLD.unit", "to_jsonb(OLD)->>'origin_room'")))
     room = "OLD.platform || ':' || OLD.conversation_id"
     op.execute(_computer("computer_events", _may("OLD.unit", "OLD.scope", room)))
@@ -118,7 +138,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    _replace(_RETIRES_BUT_FOR_THIS, _RETIRES)
+    _entry_loses_room("")
+    for before, after in ((_A_ROOM, _A_PERSON), *zip(_WITHOUT_ROOM, _WITH_ROOM, strict=True)):
+        _replace("audit_log_keeps_what_happened", before, after)
+    _replace("extraction_source_changed", _RETIRES_BUT_FOR_THIS, _RETIRES)
     op.execute(_acts(""))
     op.execute(_computer("computer_events", ""))
     op.execute(_computer("computer_exports", ""))

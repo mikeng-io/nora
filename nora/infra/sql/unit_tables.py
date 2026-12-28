@@ -12,8 +12,8 @@ from types import MappingProxyType
 from nora.infra.sql.history import HISTORY_TABLES
 
 __all__ = [
-    "BY_HASH", "ECHOES", "ERASED", "LOOSENED", "NOTHING", "STAYS", "WHOLE", "Held", "Loosened",
-    "written_after",
+    "BY_HASH", "ECHOES", "ERASED", "LOOSENED", "MADE", "NOTHING", "STAYS", "WHOLE", "Held",
+    "Loosened", "written_after",
 ]
 
 # A condition reads `t.column` as text and `j.column` as JSON, so that the same one finds a row and
@@ -87,6 +87,8 @@ class Held:
     own: str = "false"
     through: tuple[Through, ...] = ()
     at: tuple[At, ...] = ()
+    # The rows that say themselves that nobody knows whose they are.
+    nobody: str = "false"
 
     def rows(self) -> str:
         """The condition over the table itself, called `t`."""
@@ -104,7 +106,8 @@ class Held:
 
     def unsure(self) -> str:
         """The rows of which nobody can tell whether they are the unit's."""
-        return f"({_live(_unsure(self.at))}) AND NOT coalesce({self.rows()}, false)"
+        return (f"({_live(_unsure(self.at))} OR {_live(self.nobody)}) "
+                f"AND NOT coalesce({self.rows()}, false)")
 
     def unsure_earlier(self) -> str:
         return f"({_earlier(_unsure(self.at))}) AND NOT coalesce({self.earlier()}, false)"
@@ -152,6 +155,13 @@ class Loosened:
 
     where: Held
     change: str
+    # Every other column of the table. One that is in neither fails the tests.
+    keeps: frozenset[str]
+    # Of those rows the ones that name nobody else. They go whole.
+    alone: str = "false"
+
+    def sets(self) -> frozenset[str]:
+        return frozenset(re.findall(r"(?:^|, )(\w+) = ", self.change))
 
 
 def _time(column: str) -> str:
@@ -237,6 +247,12 @@ def _memory_node() -> Held:
 
 
 _NODES = f"(SELECT t.kind, t.source_id FROM memory_node t WHERE {_memory_node().rows()})"
+# An entry of the audit log is of the unit it says. One that says none is about the unit where it
+# was done to the unit or a place of it, and to no other unit's.
+_ENTRY = (
+    "t.unit_id::text = ANY(:keys) OR (t.unit_id IS NULL AND {0} = ANY(:keys)) AND NOT {0} "
+    "<> ALL(:keys)))").format("EXISTS (SELECT 1 FROM audit_log_target g WHERE g.entry_id = t.id "
+                              "AND g.resource_id::text")
 # What became of an arrival says its unit; one still on its way says only where it came from.
 _ARRIVED = "coalesce(j.payload #>> '{handoff,unit}', j.payload #>> '{ingest_ended,unit}')"
 
@@ -364,7 +380,6 @@ ERASED: Mapping[str, Held] = _declared({
     "place_operation": _of("subject", "unit_place", outlives=True),
     "unit_place": _UNIT,
     "expired_coverage": _UNIT,
-    "activity_head": "j.units = to_jsonb(ARRAY[:unit])",
     "activity_event": _UNIT,
     "activity_session": _UNIT,
     "rollup_colocation": _UNIT,
@@ -373,7 +388,6 @@ ERASED: Mapping[str, Held] = _declared({
     "rollup_outing": _UNIT,
     "rollup_response": _UNIT,
     "rollup_tie": _UNIT,
-    "social_perception": "j.units = to_jsonb(ARRAY[:unit])",
     "social_item_count": _UNIT,
     "social_item_state": _UNIT,
     "social_item": _UNIT,
@@ -463,6 +477,14 @@ ERASED: Mapping[str, Held] = _declared({
     "registry": _UNIT,
     # policy.toml as it was read at an earlier start, whole files that have the unit.
     "revision_blob": "t.sha256 = ANY(:revisions)",
+    # What she did and what was done to the unit. What another unit's entries were done to goes from
+    # them where that was a place of this one, and so does the room they are of: that by the
+    # foreign key, with the room.
+    "audit_log_count": _of("entry_id", "audit_log"),
+    "audit_log_usage": _of("entry_id", "audit_log"),
+    "audit_log": Held(_ENTRY, nobody="t.unplaced"),
+    "audit_log_target": ("t.resource_id::text = ANY(:keys) OR t.entry_id IN "
+                         f"(SELECT t.id FROM audit_log t WHERE {_ENTRY})"),
     # The unit itself.
     "room_name": _at(_room(_time("seen_at"), "{until}", chat="t.chat_id")),
     # Who was in a room, until somebody looked again.
@@ -490,19 +512,33 @@ _SUPPORTS = (
 #: Where the record of a change of access or of the registry says what it was about.
 _RESOURCES = ("->>'resource'", "->>'unit'", "#>> '{asked,unit}'", "#>> '{asked,subject}'")
 
-#: Shared rows that name the unit beside others, or whose sums hold for the installation.
+_OPERATION = frozenset({
+    "id", "operation_id", "kind", "steps", "outcome", "actor", "created_at", "updated_at"})
+_ALONE = "j.units = to_jsonb(ARRAY[:unit])"
+
+#: Shared rows that name the unit beside others, or whose sums hold for the installation. None of
+#: these tables is in `ERASED`.
 LOOSENED: Mapping[str, tuple[Loosened, ...]] = MappingProxyType({
     "activity_head": (Loosened(
-        Held("j.units ? :unit"), "units = array_remove(units, :unit)"),),
+        Held("j.units ? :unit"), "units = array_remove(units, :unit)", frozenset({
+            "person_id", "source", "account_key", "observed_at", "visibility", "availability",
+            "activities", "sessions"}), _ALONE),),
     "social_perception": (Loosened(
-        Held("j.units ? :unit"), "units = array_remove(units, :unit)"),),
+        Held("j.units ? :unit"), "units = array_remove(units, :unit)", frozenset({
+            "id", "network", "item_id", "person", "origin", "outcome", "calls", "reason", "at",
+            "recorded_at", "faces"}), _ALONE),),
     "source_health": (Loosened(
         Held("j.units ? :unit OR j.registrations ? :unit"),
-        "units = array_remove(units, :unit), registrations = registrations - :unit"),),
+        "units = array_remove(units, :unit), registrations = registrations - :unit", frozenset({
+            "id", "source", "scope", "event", "outcome", "detail", "at_ms", "recorded_at",
+            "revoked"})),),
     # What calls cost stays in the sums; that this group had them made does not.
     "model_call": (Loosened(
         Held("t.unit_key = :unit"),
-        "unit_key = NULL, pass_id = NULL, trace_id = NULL, occasion = NULL"),),
+        "unit_key = NULL, pass_id = NULL, trace_id = NULL, occasion = NULL, woken_by = NULL, "
+        "taken_up_by = NULL", frozenset({
+            "id", "at", "job", "model", "served_model", "input_tokens", "cached_tokens",
+            "output_tokens", "duration_ms", "outcome", "error_type"})),),
     # Who did what kind of thing and when stays; to what, and in which words, does not. It is the
     # unit's only where its scope or its resource says so: a person may be called as the unit is.
     "managed_operation": (Loosened(
@@ -514,10 +550,11 @@ LOOSENED: Mapping[str, tuple[Loosened, ...]] = MappingProxyType({
                  _name(f"(j.snapshot #>> '{{{scope},id}}')", _CREATED,
                        only=f"j.snapshot #>> '{{{scope},kind}}' IN ('space', 'room')")
                  for scope in ("scope", "target_scope", "profile_scope")))),
-        "snapshot = '{}'::jsonb, detail = '', state = 'complete'"), Loosened(
+        "snapshot = '{}'::jsonb, detail = '', state = 'complete'", _OPERATION), Loosened(
         Held("EXISTS (" + _SUPPORTS("(j.snapshot->'supports')") + ")"),
         "snapshot = jsonb_set(snapshot, '{supports}', (snapshot->'supports') - "
-        "ARRAY(" + _SUPPORTS("(snapshot->'supports')") + "))")),
+        "ARRAY(" + _SUPPORTS("(snapshot->'supports')") + "))",
+        _OPERATION | {"state", "detail"})),
 })
 
 #: Rows of other units that may repeat what was said here, for they were written in a room after
@@ -538,6 +575,10 @@ BY_HASH: Mapping[str, str] = MappingProxyType({
     "small_copy": "original_sha256",
     "blob_tombstone": "sha256",
 })
+
+#: The database takes these away itself with the rows they belong to, and makes some anew
+#: meanwhile. So they are in no sum: it would be another one before than after.
+MADE = frozenset({"graph_search", "audit_log_target"})
 
 #: Rows point at rows of the same table, so all of a unit's go in one statement.
 WHOLE = frozenset({
@@ -577,5 +618,5 @@ NOTHING = frozenset({
     "managed_account", "managed_alias", "managed_authority_block", "managed_identifier",
     "managed_identity_hold", "managed_person", "memory_index_state", "model_price",
     "notified_device_operation", "otp_attempt", "otp_challenge", "otp_claim", "person_consent",
-    "person_look", "portal_open", "rollup_build", "setting",
+    "person_look", "portal_open", "rollup_build", "service_instance", "setting",
 })

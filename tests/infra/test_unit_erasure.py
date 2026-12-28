@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator
 
 import pytest
@@ -12,9 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.infra.sql import unit_erasure
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import ErasingElsewhereError, SqlUnitErasure
-from nora.infra.sql.unit_tables import ERASED, LOOSENED
+from nora.infra.sql.unit_tables import ERASED, LOOSENED, MADE
 from nora.policy import bound_in
-from tests.infra.unit_rows import GOING, LAST, NEXT, everything, pg_template
+from tests.infra.unit_rows import GOING, LAST, NEXT, everything, pg_template, put_rules_back
 
 __all__ = ["pg_template"]
 
@@ -30,7 +31,9 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
 
 async def _erase(engine: AsyncEngine, unit: str = GOING.key) -> dict[str, int]:
     erasure, gone = SqlUnitErasure(engine, bound_in), {}
-    erasing = await erasure.begin(await erasure.names_of(unit))
+    erasing = await erasure.names_of(unit)
+    counted = None if erasing.begun else await erasure.count(erasing)
+    erasing = await erasure.begin(erasing)
 
     def told(table: str, rows: int) -> None:
         gone[table] = gone.get(table, 0) + rows
@@ -38,7 +41,10 @@ async def _erase(engine: AsyncEngine, unit: str = GOING.key) -> dict[str, int]:
     assert await erasure.erase_rows(erasing, told)
     await erasure.drop_made(await erasure.files_alone(erasing), erasing)
     assert await erasure.count(erasing) == {}
-    await erasure.finish(erasing, "erase:one")
+    erased = await erasure.finish(erasing, "erase:one")
+    if counted is not None:
+        # What it said before is what went.
+        assert erased == sum(sum(rows) for table, rows in counted.items() if table not in MADE)
     return gone
 
 
@@ -48,6 +54,7 @@ async def test_nothing_of_the_unit_is_left_and_nothing_of_the_others_is_touched(
             if any(GOING.in_row(row) for row in rows)}
     # Its rows are numbers alone.
     assert {*ERASED, *LOOSENED} - held == {"presence_corridor_speed"}
+    await put_rules_back(engine)
 
     await _erase(engine)
 
@@ -58,6 +65,8 @@ async def test_nothing_of_the_unit_is_left_and_nothing_of_the_others_is_touched(
     # A room's address and a server's.
     assert {table: len(after[table]) for table in ERASED if len(after[table]) != 2} == {
         "platform_address": 4}
+    # Of those rows that name several units, one that named this one alone goes whole.
+    assert [len(after[table]) for table in ("activity_head", "social_perception")] == [2, 2]
     for other in (NEXT, LAST):
         for table, rows in before.items():
             own = [row for row in rows if other.in_row(row)]
@@ -90,14 +99,56 @@ async def test_a_row_of_several_units_stays_and_no_longer_names_this_one(engine)
     await _erase(engine)
 
     for table in ("activity_head", "social_perception", "source_health"):
-        assert sorted(await _values(engine, f"SELECT units::text FROM {table} "
-                                            "WHERE units <> '{}'")) == ["{last}", "{wedding-2}"]
+        units = await _values(engine, f"SELECT units::text FROM {table} ORDER BY 1")
+        assert units == [*(["{}"] if table == "source_health" else []), "{last}", "{wedding-2}"]
     assert await _values(
         engine, "SELECT registrations FROM source_health WHERE units = ARRAY['wedding-2']",
     ) == [{"wedding-2": "2"}]
     # What its calls cost is still in the sums.
     assert await _values(engine, "SELECT count(*) FROM model_call") == [3]
-    assert await _values(engine, "SELECT count(*) FROM model_call WHERE unit_key IS NULL") == [1]
+    left = json.loads((await _values(
+        engine, "SELECT to_jsonb(c)::text FROM model_call c WHERE unit_key IS NULL"))[0])
+    assert {name for name, value in left.items() if value is None} == {
+        "unit_key", "pass_id", "trace_id", "occasion", "woken_by", "taken_up_by"}
+
+
+async def test_a_rule_that_refuses_a_change_stops_it_while_every_row_is_there(engine) -> None:
+    await _run(engine, "ALTER TABLE model_call ADD CHECK (unit_key IS NOT NULL) NOT VALID")
+    before = await everything(engine)
+    erasure = SqlUnitErasure(engine, bound_in)
+    erasing = await erasure.begin(await erasure.names_of(GOING.key))
+    with pytest.raises(sa.exc.IntegrityError):
+        await erasure.loosen(erasing, lambda *_: None)
+    after = await everything(engine)
+    assert {table for table in before if before[table] != after[table]} <= {
+        *LOOSENED, "unit_erasure", "row_history"}
+
+
+async def test_what_the_database_keeps_with_other_rows_is_in_no_sum(engine) -> None:
+    """Nobody's row stands behind this one, so nothing takes it away before the erasing does."""
+    await _run(engine, "INSERT INTO graph_search SELECT (jsonb_populate_record(s, "
+                       "jsonb_build_object('graph_id', 'alone', 'id', 'alone'))).* "
+                       "FROM graph_search s WHERE unit = 'wedding'")
+    assert (await _erase(engine))["graph_search"] > 0
+
+
+async def test_a_room_that_an_entry_names_goes_only_in_an_erasing(engine) -> None:
+    await _run(engine, f"UPDATE room SET unit_id = '{NEXT.id}' WHERE id = '{LAST.id}'",
+               "DELETE FROM platform_address", "DELETE FROM tool_permit")
+    going = f"DELETE FROM room WHERE id = '{LAST.id}'"
+    mark = "SELECT set_config('nora.erasing_unit', 'wedding-2', true)"
+    for first in ("SELECT 1", mark):
+        async with engine.connect() as conn:
+            await conn.execute(sa.text(first))
+            with pytest.raises(sa.exc.DBAPIError, match="what happened is not written again"):
+                await conn.execute(sa.text(going))
+    erasure = SqlUnitErasure(engine, bound_in)
+    await erasure.begin(await erasure.names_of(NEXT.key))
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(mark))
+        await conn.execute(sa.text(going))
+    assert await _values(engine, f"SELECT unit_id::text || coalesce(room_id::text, '') "
+                                 f"FROM audit_log WHERE id = '{LAST.entry}'") == [LAST.id]
 
 
 async def test_a_name_that_is_spelled_as_the_key_is_somebody_elses(engine) -> None:

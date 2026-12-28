@@ -13,6 +13,7 @@ from nora.app.units_cli import run_erase
 from nora.config import load
 from nora.domain.resource_registry import room_address, space_address, unit_address
 from tests.infra.registry_desk import Desk, open_desk, said
+from tests.infra.unit_rows import keep_files_in
 
 pytestmark = pytest.mark.asyncio
 
@@ -35,6 +36,7 @@ async def test_a_group_of_the_database_is_erased_once_the_web_app_took_it_away(
 ) -> None:
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     monkeypatch.delenv("NORA_REDIS_URL", raising=False)
+    keep_files_in(tmp_path / "data", example_config_path)
     cfg = load(example_config_path, require_secrets=False)
 
     async def erase() -> tuple[int, str]:

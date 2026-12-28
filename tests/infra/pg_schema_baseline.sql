@@ -110,7 +110,7 @@ $q$, rows_query) INTO content;
 'unit', p_unit, 'graph_id', p_id, 'table_name', p_source,
 'unit'::text AS parent_kind,
 ((o.unit = p_unit OR o.unit = '' OR p_unit IS NULL) AND o.key_kind = p_source
-(OLD.id, OLD.kind, OLD.cause, OLD.actor, OLD.service_instance_id, OLD.unit_id, OLD.room_id,
+(OLD.id, OLD.kind, OLD.cause, OLD.actor, OLD.service_instance_id, OLD.unit_id,
 (OLD.status, OLD.status_code, OLD.error_type, OLD.ended_at, OLD.duration_ms)
 (SELECT jsonb_agg(DISTINCT jsonb_build_array(unit, was)) FROM pairs
 (SELECT jsonb_agg(DISTINCT k) FROM (
@@ -494,7 +494,7 @@ ADD CONSTRAINT audit_log_count_pkey PRIMARY KEY (entry_id, part, sort);
 ADD CONSTRAINT audit_log_parent_fkey FOREIGN KEY (parent_id) REFERENCES public.audit_log(id) ON DELETE SET NULL;
 ADD CONSTRAINT audit_log_person_fkey FOREIGN KEY (person_id) REFERENCES public.managed_person(id) ON DELETE SET NULL;
 ADD CONSTRAINT audit_log_pkey PRIMARY KEY (id);
-ADD CONSTRAINT audit_log_room_fkey FOREIGN KEY (room_id) REFERENCES public.room(id);
+ADD CONSTRAINT audit_log_room_fkey FOREIGN KEY (room_id) REFERENCES public.room(id) ON DELETE SET NULL;
 ADD CONSTRAINT audit_log_service_instance_fkey FOREIGN KEY (service_instance_id) REFERENCES public.service_instance(id);
 ADD CONSTRAINT audit_log_taken_up_by_fkey FOREIGN KEY (taken_up_by_id) REFERENCES public.audit_log(id) ON DELETE SET NULL;
 ADD CONSTRAINT audit_log_target_entry_fkey FOREIGN KEY (entry_id) REFERENCES public.audit_log(id) ON DELETE CASCADE;
@@ -1691,6 +1691,7 @@ AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
 AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
 AND pg_has_role(session_user, (SELECT relowner FROM pg_class
 AND place.lineage = s.lineage
+AND public.nora_erasing(current_setting('nora.erasing_unit', true), ''))
 AND r.family = p_family AND r.native_key = p_native)
 AND r.state = 'live')
 AND s.build_id = (SELECT id FROM rollup_build WHERE status = 'current')
@@ -4028,7 +4029,7 @@ FROM source_health h WHERE true
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
 IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
-IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id, NEW.room_id,
+IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id,
 IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
 IF EXISTS (SELECT 1 FROM public.unit_erasure e
@@ -4478,6 +4479,7 @@ OR NEW.mention_persons_json IS DISTINCT FROM OLD.mention_persons_json THEN
 OR NEW.parent_id IS NOT NULL AND NEW.parent_id IS DISTINCT FROM OLD.parent_id
 OR NEW.person_id IS DISTINCT FROM OLD.person_id
 OR NEW.person_id IS NOT NULL AND NEW.person_id IS DISTINCT FROM OLD.person_id
+OR NEW.room_id IS DISTINCT FROM OLD.room_id AND NOT (by_owner AND NEW.room_id IS NULL
 OR NEW.status IS NULL
 OR NEW.taken_up_by_id IS DISTINCT FROM OLD.taken_up_by_id AND OLD.taken_up_by_id IS NOT NULL
 OR NEW.ts IS DISTINCT FROM OLD.ts

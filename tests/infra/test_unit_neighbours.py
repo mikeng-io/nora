@@ -17,8 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import SqlUnitErasure
 from nora.infra.sql.unit_places import Erasing
+from nora.infra.sql.unit_tables import MADE
 from nora.policy import bound_in
-from tests.infra.unit_rows import GOING, NEXT, everything, pg_template, sha
+from tests.infra.unit_rows import GOING, LAST, NEXT, PERSON, everything, pg_template, sha
 
 __all__ = ["pg_template"]
 
@@ -75,9 +76,15 @@ class World:
             await self.message(at, THEIRS)
 
     async def erase(self) -> Erasing:
-        erasing = await self.erasure.begin(await self.erasure.names_of(OURS))
-        assert await self.erasure.erase_rows(erasing, lambda *_: None)
-        await self.erasure.drop_made(await self.erasure.files_alone(erasing), erasing)
+        named = await self.erasure.names_of(OURS)
+        counted = await self.erasure.count(named)
+        erasing, gone = await self.erasure.begin(named), []
+        assert await self.erasure.erase_rows(
+            erasing, lambda table, rows: gone.append(0 if table in MADE else rows))
+        gone.append(await self.erasure.drop_made(
+            await self.erasure.files_alone(erasing), erasing))
+        assert sum(gone) == sum(
+            sum(rows) for table, rows in counted.items() if table not in MADE), "as counted before"
         assert await self.erasure.count(erasing) == {}
         return erasing
 
@@ -148,12 +155,15 @@ async def test_a_row_of_a_room_that_moved_is_of_whoever_had_the_room_then(world:
         assert [await world.has(table, row) for row in others] == [True] * len(others), table
 
 
-async def test_an_arrival_and_its_work_are_of_the_unit_that_they_say(world: World) -> None:
+@pytest.mark.parametrize("says", ["handoff", "ingest_ended"])
+async def test_an_arrival_and_its_work_are_of_the_unit_that_they_say(
+    world: World, says: str,
+) -> None:
     await world.moved()
     rows = {}
     for unit, at in ((OURS, 9_500), (THEIRS, 1_500)):
         event = await world.add("bridge_event", conversation_id=ROOM, received_ms=at,
-                                payload={"handoff": {"unit": unit}})
+                                payload={says: {"unit": unit}})
         rows[unit] = [("bridge_event", event), (
             "bridge_work", await world.add("bridge_work", conversation_id=ROOM,
                                            event_id=event["id"], payload={"n": 1}))]
@@ -424,3 +434,70 @@ async def test_a_right_in_a_room_is_of_whoever_has_the_room_now(world: World) ->
 
     for table, row in rows:
         assert await world.has(table, row), table
+
+
+async def test_the_whole_settings_files_that_stay_and_name_the_unit_are_told(world: World) -> None:
+    said = f'[units."{OURS}"]\ntitle = "x"\n'
+    texts = {"config.toml": said, "identity.toml": f'home = "{GOING.chat}"\n',
+             "none": f'home = "{NEXT.chat}"\n# {OURS}\n', "broken": f'home = "{OURS}'}
+    for name, text in texts.items():
+        await world.add("revision_blob", sha256=sha(name), content=text)
+        await world.add("config_revision", content_sha256=sha(name), loaded_at=_day(1),
+                        file="identity.toml" if name != "config.toml" else name)
+    taken = [await world.add("managed_operation", kind="k", snapshot={"sources": sources})
+             for sources in ({"identity_toml": said, "policy_toml": ""}, {"policy_toml": said},
+                             {"policy_toml": "", "identity_toml": ""}, "none")]
+
+    erasing = await world.erase()
+
+    assert erasing.echoes == {"revision_blob": 3, "managed_operation": 2}
+    for row in taken:
+        assert await world.has("managed_operation", row)
+
+
+async def test_an_entry_of_the_audit_log_goes_only_where_it_is_the_units(world: World) -> None:
+    room = (await world.add("room", unit_id=GOING.id))["id"]
+
+    async def entry(unit: str | None, *targets: str, **said: Any) -> tuple[dict, list[dict]]:
+        made = f"01900000-0000-7000-8000-{next(_NUMBERS):012}"
+        row = await world.add("audit_log", id=made, unit_id=unit, **{
+            "room_id": None, "actor": "service", "unplaced": False, **said})
+        return row, [await world.add("audit_log_target", entry_id=made, position=at, type="room",
+                                     name=None, object_id=None, person_id=None, resource_id=one)
+                     for at, one in enumerate(targets, 1)]
+
+    gone = [await entry(GOING.id, NEXT.id), await entry(None, room), await entry(None, GOING.id)]
+    # The room was the other unit's when that was done there.
+    in_room, _ = await entry(NEXT.id, room_id=room)
+    about, (ours, theirs) = await entry(NEXT.id, room, NEXT.id)
+    both, (one_ours, one_theirs) = await entry(None, GOING.id, LAST.id)
+    unknown, _ = await entry(None, unplaced=True)
+    unnamed, _ = await entry(None)
+    assert await world.erasure.unclear(await world.erasure.names_of(OURS)) == {"audit_log": 1}
+
+    erasing = await world.erase()
+
+    for row, targets in gone:
+        assert not await world.has("audit_log", row)
+        for target in targets:
+            assert not await world.has("audit_log_target", target)
+    for row in ({**in_room, "room_id": None}, about, both, unknown, unnamed):
+        assert await world.has("audit_log", row)
+    assert [await world.has("audit_log_target", one)
+            for one in (ours, theirs, one_ours, one_theirs)] == [False, True, False, True]
+    assert await world.erasure.unclear(erasing) == {"audit_log": 1}
+
+
+async def test_a_person_of_two_units_loses_nothing_in_the_other(world: World) -> None:
+    """Everybody is in each unit, and is called as the one that goes is."""
+    before = await everything(world.engine)
+    kept = {table: [row for row in rows if not GOING.in_row(row)] for table, rows in before.items()}
+    # Numbers alone, which say of no unit whose they are.
+    del kept["presence_corridor_speed"]
+    assert sum(f'"{PERSON}"' in row for rows in kept.values() for row in rows) > 50
+
+    await world.erase()
+
+    after = await everything(world.engine)
+    for table, rows in kept.items():
+        assert not set(rows) - set(after[table]), table
