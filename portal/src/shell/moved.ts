@@ -28,16 +28,16 @@ export function moved(href: string): string | null {
   const { pathname, search, hash } = new URL(href, location.origin), asked = new URLSearchParams(search);
   // Two strokes at the front would name another site.
   const path = pathname.replace(/^\/(en|zh-Hant)(?=\/|$)/i, "").replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+  if (path === "/manage") {
+    const view = asked.get("view") ?? "";
+    asked.delete("view");
+    return onward(MANAGED[view] ?? "/panel/people", asked, hash);
+  }
   // Where there is room for the board, one person's address was that of the board with their name in its question.
   const who = path === "/panel/people" && asked.get("who");
   if (who) {
     asked.delete("who");
     return onward(`${path}/${encodeURIComponent(who)}`, asked, hash);
-  }
-  if (path === "/manage") {
-    const view = asked.get("view") ?? "";
-    asked.delete("view");
-    return onward(MANAGED[view] ?? "/panel/people", asked, hash);
   }
   const known = NOW.find(([old]) => old.test(path));
   if (known) return onward(path.replace(...known), asked, hash);
