@@ -1,6 +1,6 @@
 """The durable per-source roster observation mark (`management.md`).
 
-`SqlBindingStore`'s two observation methods delegate here so the store's
+`SqlBindingStore`'s observation methods delegate here so the store's
 file stays inside the size limit; every call is one statement inside the
 store's own connection pattern, serialized by the mutation gate's
 advisory lock like every other write."""
@@ -21,6 +21,15 @@ def _scope_from(kind: str, scope_id: str) -> Scope:
     return Scope(kind=ScopeKind(kind), id=scope_id)
 
 
+def _observation(row: Any) -> SourceObservation:
+    return SourceObservation(
+        service=row.service, collection=row.collection,
+        scope=_scope_from(row.scope_kind, row.scope_id),
+        observed_ms=row.observed_ms, operation_id=row.operation_id, effect=row.effect,
+        unnamed=row.unnamed,
+    )
+
+
 async def observation_for(
     engine: Any, *, service: str, collection: str, scope: Scope
 ) -> SourceObservation | None:
@@ -35,14 +44,15 @@ async def observation_for(
                 )
             )
         ).fetchone()
-        if row is None:
-            return None
-        return SourceObservation(
-            service=row.service, collection=row.collection,
-            scope=_scope_from(row.scope_kind, row.scope_id),
-            observed_ms=row.observed_ms,
-            operation_id=row.operation_id, effect=row.effect,
-        )
+        return None if row is None else _observation(row)
+
+
+async def marks_with_unnamed(engine: Any) -> tuple[SourceObservation, ...]:
+    unnamed = MANAGED_OBSERVATION.c.unnamed
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.select(MANAGED_OBSERVATION).where(
+            sa.or_(unnamed.is_(None), unnamed > 0)))).fetchall()
+    return tuple(_observation(row) for row in rows)
 
 
 async def record_observation(
@@ -59,6 +69,7 @@ async def record_observation(
                 observed_ms=observation.observed_ms,
                 operation_id=observation.operation_id,
                 effect=observation.effect,
+                unnamed=observation.unnamed,
             )
             .on_conflict_do_update(
                 index_elements=[
@@ -68,6 +79,7 @@ async def record_observation(
                     "observed_ms": observation.observed_ms,
                     "operation_id": observation.operation_id,
                     "effect": observation.effect,
+                    "unnamed": observation.unnamed,
                     "updated_at": sa.func.now(),
                 },
             )

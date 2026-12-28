@@ -616,6 +616,10 @@ class FakeBindingStore(FakeFirstAccounts, BindingStore):
         self._up()
         return self.observations.get((service, collection, scope))
 
+    async def lists_with_unnamed(self) -> tuple[SourceObservation, ...]:
+        self._up()
+        return tuple(o for o in self.observations.values() if o.unnamed != 0)
+
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         self._up()
         o = observation

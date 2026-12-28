@@ -304,6 +304,9 @@ class FileBindingStore(BindingStore):
         # File mode records no managed observation marks.
         return None
 
+    async def lists_with_unnamed(self) -> tuple[SourceObservation, ...]:
+        return ()
+
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 

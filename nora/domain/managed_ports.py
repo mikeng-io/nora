@@ -309,6 +309,11 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
         against. `None` means none recorded."""
         ...
 
+    async def lists_with_unnamed(self) -> tuple[SourceObservation, ...]:
+        """Every accepted member list with somebody on it who is nobody Nora knows, or that has no
+        count."""
+        ...
+
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         """Persist `observation` as this source's newest accepted mark —
         ordering is decided by the caller under `mutation()`; this write

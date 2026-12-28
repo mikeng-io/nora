@@ -321,9 +321,12 @@ MANAGED_OBSERVATION = sa.Table(
               server_default=sa.func.now()),
     sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False,
               server_default=sa.func.now()),
+    # How many listed identifiers name nobody; null where it was not counted, which is not zero.
+    sa.Column("unnamed", sa.Integer),
     sa.CheckConstraint(
         "scope_kind IN ('instance','unit','space','room')",
         name="ck_managed_observation_scope_kind"),
+    sa.CheckConstraint("unnamed >= 0", name="ck_managed_observation_unnamed"),
 )
 
 # The canonical person's descriptive nickname inside ONE scope — Nora-owned

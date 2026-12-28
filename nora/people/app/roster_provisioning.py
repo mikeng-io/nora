@@ -9,6 +9,7 @@ from types import MappingProxyType
 
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
+    AccountState,
     IdentifierConflictError,
     ObservedMember,
     OperationConflictError,
@@ -100,6 +101,9 @@ class RosterProvisioning:
             if recorded.status is not OutcomeStatus.COMPLETE:
                 return recorded
         for group in ordered:
+            held = await self.bindings.accounts_naming(group)
+            if held and all(account.state is not AccountState.BOUND for account in held):
+                continue  # Unlinked: registering gives it to nobody, and the sync counts it.
             outcome = await self._account(key, actor, group)
             if outcome.status is not OutcomeStatus.COMPLETE:
                 await _finish(self.bindings, record, OperationJournalState.INCOMPLETE,

@@ -459,6 +459,8 @@ class SourceObservation:
     observed_ms: int
     operation_id: str
     effect: str
+    #: How many of the listed identifiers name nobody. None: not counted, or not wholly known.
+    unnamed: int | None = None
 
     def __post_init__(self) -> None:
         _nonblank("service", self.service)

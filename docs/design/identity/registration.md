@@ -86,6 +86,10 @@ reconciliation repairs missed events.
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
+- **An account that belongs to nobody stops no list.** It counts as somebody unknown who is there. While a list has one, or
+  was not counted, its room and every room of its server are not read as ones where everybody is known: what
+  was said there stays there, and nothing from elsewhere, no document and no post is used there. The count falls only
+  once a whole list without them is in force.
 - **Every room's list is read now and then**, also where nobody calls Nora: when she
   starts and some times a day, one room after the other. What the platform
   [calls the room](resources.md#what-a-room-is-called) comes with it.
