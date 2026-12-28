@@ -7,6 +7,7 @@ import tomllib
 import tomlkit
 
 from evals.subject_config import build, divergences
+from nora.config_custody import CustodyConfig
 from nora.subject.obtain import SubjectSpec, _baseline, _with, build_config
 
 
@@ -24,6 +25,12 @@ def test_subject_baseline_preserves_enabled_features_modes_and_self_identity(
     for name in ("heartbeat", "compute", "presence"):
         assert getattr(baseline, name) == getattr(cfg, name)
     assert baseline.credentials == cfg.credentials
+
+
+def test_a_subject_opens_nothing_that_was_given_to_the_running_nora(example_config, tmp_path):
+    running = _with(example_config, "custody", CustodyConfig(
+        instance="nora", public_key="made-up", master_key_file=tmp_path / "hers"))
+    assert running.custody.on and not _baseline(running, tmp_path).custody.on
 
 
 def test_generated_config_preserves_functional_settings_and_reports_feature_drift(
