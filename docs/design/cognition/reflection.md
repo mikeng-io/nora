@@ -2,7 +2,7 @@
 class: design
 subject: "how one reflection runs the Cognitive Cycle: gather, notice, think, settle; how Nora looks around by herself"
 owns:
-  - looking around: "Nora looking at how things stand with the people and matters around her, with what she wants, at a rhythm of her own and without anything having happened"
+  - looking around: "Nora looking at how things stand with the people, places, things and matters around her, with what she wants, at a rhythm of her own and without anything having happened"
   - gathering: "one part of what came in, put together because the areas its changes land in meet; what a reflection thinks about, instead of single changes"
   - noticing: "telling, of all that landed, what deserves thought: what touches a want, contradicts a prediction, answers something open or keeps coming back with no note"
   - in mind: "Nora's own wants, what the people near what came in want, what she expects and what she wants to find out; what a change is held against to tell whether it matters"
@@ -29,13 +29,13 @@ the list never reaches the step that thinks.
 ```mermaid
 flowchart TB
     accTitle: How a reflection runs
-    accDescr: What came in and Nora's own looking around go to gather, done by code. A quick look notices what matters, and if nothing does the reflection ends. She then thinks and decides about one gathering at a time. Code settles each one. An intention goes to the engagement loop when its moment comes, and what comes of it is something that came in. Every step reads her mind, the graph, and thinking changes it.
+    accDescr: What came in and Nora's own looking around go to gather, done by code. A quick look notices what matters, and if nothing does the reflection ends. She then asks the graph what is related, thinks and decides, about one gathering at a time. Code settles each one. An intention goes to the engagement loop when its moment comes, and what comes of it is something that came in. Every step reads her mind, the graph, and thinking changes it.
 
     Came["What came in"] --> Gather
     Around["She looks around<br>with what she wants"] --> Gather
     Gather["1. Gather<br>code"] --> Notice["2. Notice<br>one quick look"]
     Notice -->|"nothing matters"| End(["ends"])
-    Notice --> Think["3. Think<br>understand and decide"]
+    Notice --> Think["3. Think<br>ask the graph,<br>understand, decide"]
     Think --> Settle["4. Settle<br>code"]
     Settle -->|"next one"| Think
     Settle -->|"an intention,<br>when its moment comes"| Engage["Engagement loop<br>acts, or stays silent"]
@@ -74,6 +74,7 @@ different, since she last looked and against how it used to be:
 | who has gone quiet, or come alive | Ana writes half as much | the design channel is busy again |
 | what comes back at its times, and what has not come for longer than ever before | badminton, not for three weeks | the Friday report |
 | what keeps coming and has no note | climbing, four times | the client's old system, in every call |
+| a place, a thing or a project that changed, or stopped | nobody has been at the lake house since spring | three faults in the old system in one week |
 | what is open, and nobody moves | who books the cabin | the review without a name |
 | what was shared, and nobody made anything of | forty pictures of the trip | notes from five interviews |
 | what became of what she started herself | six suggestions, two taken up, four unanswered | the same |
@@ -82,7 +83,8 @@ different, since she last looked and against how it used to be:
   them, and which notes are open and whom they are about. It is made afresh for each look and kept about nobody.
 - **She picks from it, and then the area comes.** The quick look reads the view; for what it takes up code brings back
   the area before she thinks. So "Ben" brings the late work on Fridays.
-- **Each is measured against its own past**, never against others: somebody who seldom writes has not gone quiet.
+- **Each is measured against its own past**, never against others: somebody who seldom writes has not gone quiet, and a
+  project that ships twice a year has not stopped.
 - **It says what it cannot know.** Where nobody told who was at dinner, she cannot miss anybody. She can ask.
 - **It is as large after a year as after a week**: what changed most comes first, up to a bound, and it says
   what it left out. What she has looked at and left is not shown again until something about it changes, or something in
