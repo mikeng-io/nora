@@ -123,7 +123,7 @@ def file_key(name: str) -> str:
 
 #: Where people write to a phone number, and how one is written. An id of digits is none.
 _NUMBERED = frozenset({"signal", "whatsapp"})
-_NUMBER = re.compile(r"\+\d{8,15}")
+_NUMBER = re.compile(r"\+[0-9]{8,15}")
 
 
 class BridgeAdapter(DegradeLatch):
@@ -316,14 +316,18 @@ class BridgeAdapter(DegradeLatch):
     async def own_address(self) -> str | None:
         """What a person needs to open a private chat with Nora: her number where the platform
         goes by one, else her public name. None when the bridge does not tell it now."""
-        if self.platform not in _NUMBERED:
-            return await self.own_name() or None
         try:
             accounts = await self._calls.own_accounts()
         except BridgeUnavailableError:
             return None
-        forms = (accounts[0].get("accounts") or ()) if accounts else ()
-        return next((form for form in map(str, forms) if _NUMBER.fullmatch(form)), None)
+        if len(accounts) != 1 or not isinstance(accounts[0], Mapping):
+            return None  # nobody can say which of them is meant
+        name, forms = accounts[0].get("name"), accounts[0].get("accounts")
+        if self.platform not in _NUMBERED:
+            return name if isinstance(name, str) and name else None
+        numbers = [form for form in forms if isinstance(form, str) and _NUMBER.fullmatch(form)
+                   ] if isinstance(forms, list) else []
+        return numbers[0] if len(numbers) == 1 else None
 
     async def listen(self, *, on_message: Callable[[NormalizedMessage],
                                                    Awaitable[None]]) -> None:
