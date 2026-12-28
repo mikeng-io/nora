@@ -86,8 +86,8 @@ test("back to the list price takes back all that was set, for past calls too, an
   await saved();
   expect([(await held("talker-large")).list_price, main().querySelector("aside")]).toEqual([true, null]);
   await gone();
-  await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: talker-large");
+  await open("audit-log", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
+  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: talker-large.");
 });
 
 test("a price is taken back also where its maker lists none, and it is said that its calls have none then", async () => {
@@ -104,8 +104,8 @@ test("a price is taken back also where its maker lists none, and it is said that
   await saved();
   expect([(await held("looker-1")).price, (await held("looker-1")).own, chosen(), main().querySelector(".top .st")!.textContent]).toEqual([null, [], ["No price"], "Not priced"]);
   await gone();
-  await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: looker-1");
+  await open("audit-log", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
+  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: looker-1.");
 });
 
 test("where somebody else took back a price that no list has, that is what is said", async () => {
@@ -237,7 +237,7 @@ test("a change of a price says from what to what, and for which calls", async ()
   const { changePrice } = await sample(), { changesMade } = await import("../api/sample/record");
   changePrice({ kind: "set_price", subject: "talker-large", price: usd("2", "1", "3"), applies: "every_call", revision: (await held("talker-large")).revision });
   const { id } = changesMade()[0]!;
-  await open("activity", { item: `change-${id}` });
+  await open("audit-log", { item: `change-${id}` });
   const facts = () => Object.fromEntries([...main().querySelectorAll("dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
   await sees(() => expect(facts()).toMatchObject({ "From and to": "none set here to US$2.00 · US$1.00 · US$3.00", "For which calls": "It counts for every call on record." }));
 });

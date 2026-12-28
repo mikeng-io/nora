@@ -121,8 +121,7 @@
 .cp-sorts { display: none; margin-bottom: 12px; } .cp-find > .cp-sorts { margin: 0; }
 .cp-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; } .cp-find > [data-slot=input-group] { width: min(100%, 360px); }
 .cp-empty { display: grid; justify-items: start; gap: 12px; padding: 24px 0 40px; }
-.cp-row:hover .cp-over::after, .cp-lately li:hover .cp-over::after { background: color-mix(in oklab, var(--ink) 4%, transparent); }
-.cp-order { padding: 0; margin: 8px 0 14px; list-style: none; border-bottom: 1px solid var(--p6); }
+.cp-lately li:hover .cp-over::after { background: color-mix(in oklab, var(--ink) 4%, transparent); }
 .cp-doing > * { margin: 0; min-width: 0; }
 
 /* health is read across, and no thread is longer than the eye follows */
@@ -248,7 +247,7 @@
   .cp-tiles { margin-bottom: 14px; }
   .cp-find { gap: 8px; margin-bottom: 14px; } .cp-find > [data-slot=input-group] { flex: 1 1 170px; width: auto; } .cp-find > [role=status] { flex: 1 1 100%; } .cp-find > [role=status]:empty { display: none; } .cp > .note { margin: 0 0 16px; }
   /* What is known, and what can be done with it, as such lists too. */
-  .cp .told:not(.cp-whose), .cp-acts, .cp-order { gap: 0; margin: 0; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); overflow: clip; }
+  .cp .told:not(.cp-whose), .cp-acts { gap: 0; margin: 0; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); overflow: clip; }
   .cp .told:not(.cp-whose) > div, .cp-one-way > aside .told > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; padding: 11px 14px; border-top: 0; }
   .cp-acts > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; min-height: 60px; padding: 12px 14px; } .cp-acts > li:last-child { border-bottom: 0; } .cp-acts > li > div { display: contents; } .cp-acts > li > div > .small { grid-column: 1 / -1; grid-row: 2; } .blk:has(> .cp-acts) { margin-bottom: 22px; }
   .cp-one-way { gap: 8px; } .cp .blk { margin-top: 24px; } .cp .there .names { margin-inline: 14px; } .cp > p > .cp-go { min-height: 44px; } .cp :is(.blk, .there, .cp-one-way > *) h2, .cp-halves h2 { margin: 0 14px 6px; font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); }

@@ -123,7 +123,7 @@ test("saved it closes by itself, its row says so, and one step back leaves the p
 }, 30_000);
 
 test.each([["the way back", back], ["the cross", () => press(button("Close"))]])("what a list is narrowed by from below stays when it is closed by %s, and one step back then leaves the page", async (_, close) => {
-  await go("/panel/activity");
+  await go("/panel/audit-log");
   await sees(() => expect(main().querySelector(".cp-lines")).not.toBeNull());
   await press([...main().querySelectorAll("button")].find((b) => b.textContent === "Filters"));
   await sees(() => expect(below()).not.toBeNull());

@@ -84,8 +84,9 @@ export const card = (name: string) => [...main().querySelectorAll("[role=region]
 export const figureOf = (name: string) => [...main().querySelectorAll(".cp-figures > section")].find((s) => s.querySelector("h2, h3")?.textContent === name)!;
 /** What such a figure is, and what is said below it. */
 export const figure = (name: string) => [figureOf(name).querySelector(".cp-figure")!.textContent, figureOf(name).querySelector(".cp-change")!.textContent];
-/** What did she do and who changed what, row by row. */
-export const rows = () => [...main().querySelectorAll(".cp-row:not(.cp-heads)")];
+/** What happened, row by row, and each of them in the words of its cells. */
+export const rows = () => [...main().querySelectorAll(".dt tbody tr:not([data-group])")];
+export const said = (row: Element | undefined) => [...(row?.children ?? [])].map((cell) => cell.textContent!.trim());
 /** The sample with something else for some of its reads. */
 export async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
 /** The connections, steps and parts of the sample, made into others. */

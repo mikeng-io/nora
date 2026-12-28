@@ -260,7 +260,7 @@ test("a figure and what it is held against are both of full days, and it says so
   expect(figure("Messages answered")).toEqual([String(now), `in 13 full days, ${before} in the 13 before${Math.round((now / before - 1) * 100)}% more`]);
   expect(figure("Time to answer")).toEqual(["6.3 sec", "7.1 sec in the 14 days before11% shorter"]);
   expect(figure("Cost at list price")[1]).toMatch(/^in 13 full days, US\$[\d.]+ in the 13 before\d+% (more|less)$/);
-  expect(["Messages answered", "Time to answer", "Cost at list price"].map((n) => figureOf(n).querySelector("h3 a")!.getAttribute("href"))).toEqual(["/panel/activity", "/panel/activity", "/panel/usage"]);
+  expect(["Messages answered", "Time to answer", "Cost at list price"].map((n) => figureOf(n).querySelector("h3 a")!.getAttribute("href"))).toEqual(["/panel/audit-log", "/panel/audit-log", "/panel/usage"]);
   expect(main().querySelector(".cp-figures > p")!.textContent).toBe("Private rooms, and work for no single group, are in none of these figures.");
 });
 
@@ -410,6 +410,6 @@ test("a change that failed or is not over is not told as done among the last one
   const items = [one("1", { outcome: "failed", reason: "turned_away" }), one("2", { outcome: "running" }), one("3", {}), one("4", { change: "disconnected", outcome: "failed", reason: "no_answer" })];
   await open("overview", { real: (url) => (url.pathname.endsWith("/configuration-changes") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items, order: "at desc", complete: true, next_cursor: null } })) : null) });
   expect([...main().querySelectorAll(".cp-lately li")].map((li) => [li.querySelector("a")!.textContent, li.querySelector(".st")?.textContent])).toEqual([
-    ["Replaced a key: Telegram", "Failed"], ["Replaced a key: Telegram", "Under way"], ["Replaced a key: Telegram", undefined], ["Disconnected: Telegram", "Failed"],
+    ["Couldn't replace a key: Telegram.", "Failed"], ["Replaced a key: Telegram.", "Under way"], ["Replaced a key: Telegram.", undefined], ["Couldn't disconnect: Telegram.", "Failed"],
   ]);
 });

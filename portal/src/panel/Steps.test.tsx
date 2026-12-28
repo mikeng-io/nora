@@ -80,15 +80,19 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
   await sees(() => expect([first(), here()]).toEqual(["f35", "/panel/usage?sort=-size&page=2"]));
 }, 30_000);
 
-test.each([["kind=change", null], ["outcome=failed", ".cp-one .cp-go"]])("one thing of Activity has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen, opens) => {
-  await go(`/panel/activity?${chosen}`);
-  await sees(() => expect(main().querySelector(".cp-row:not(.cp-heads)")).not.toBeNull());
-  // A pass unfolds first, and leads on from there.
-  if (opens) await press(main().querySelector(".cp-row:not(.cp-heads)"));
-  await sees(() => expect(main().querySelector(opens ?? ".cp-row .cp-over")).not.toBeNull());
-  await press(main().querySelector(opens ?? ".cp-row .cp-over"));
+test.each(["kind=change", "outcome=failed"])("one thing of the audit log has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen) => {
+  await go(`/panel/audit-log?${chosen}`);
+  await sees(() => expect(main().querySelector("tbody th a")).not.toBeNull());
+  await press(main().querySelector("tbody th a"));
   await sees(() => expect(main().querySelector(".cp-back-to")).not.toBeNull());
-  expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/activity\/(pass|change)-/), ""]);
+  expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/audit-log\/(pass|change)-/), ""]);
   await press(main().querySelector(".cp-back-to"));
-  await sees(() => expect(here()).toBe(`/panel/activity?${chosen}`));
+  await sees(() => expect(here()).toBe(`/panel/audit-log?${chosen}`));
+}, 30_000);
+
+test("what was kept of the old address leads on, with what was chosen there and for one thing too", async () => {
+  await go("/panel/activity?outcome=failed");
+  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log?outcome=failed", "Audit log"]));
+  await go("/panel/activity/change-c7");
+  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log/change-c7", "Replaced a key: Google Maps."]));
 }, 30_000);

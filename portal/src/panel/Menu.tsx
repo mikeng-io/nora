@@ -17,7 +17,7 @@ import { p } from "./words";
 import "./panel.css";
 
 /** The pages in the parts people look for them in: who is there, how she works, what she did, and what she runs on. */
-const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections", "behaviour"], ["activity", "usage", "health"], ["instance", "set-up"]];
+const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections", "behaviour"], ["audit-log", "usage", "health"], ["instance", "set-up"]];
 
 /** What has an address in one of these is opened on the page itself, and leaves it by being closed. */
 const ON_PAGE: PageName[] = ["behaviour", "set-up"];

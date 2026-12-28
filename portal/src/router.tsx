@@ -226,13 +226,15 @@ const settings = createRoute({ getParentRoute: () => frame, path: "/settings", s
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
 /** The control panel: its first page, and each other one below that. */
 const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
+/** An address that is another one now leads there, for good. */
+const leadOn = ({ location }: { location: { href: string } }) => { const href = moved(location.href); if (href) throw redirect({ href, replace: true }); };
 /** What of a page is shown stands in its address as words, whatever they look like. */
 const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(VIEWS.map((k) => [k, s[k] === undefined || s[k] === "" || typeof s[k] === "object" ? undefined : k === "page" ? Number(s[k]) || undefined : String(s[k])])) } as const;
 const panel = createRoute({ ...ofPanel, ...viewed, path: "/panel", component: () => <PanelPage page="overview" /> });
 const PageOfPanel = ({ page, item }: { page: string; item?: string }) => <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} item={item} />;
-const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", component: () => <PageOfPanel {...panelPage.useParams()} /> });
+const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", beforeLoad: leadOn, component: () => <PageOfPanel {...panelPage.useParams()} /> });
 /** One thing of a page, such as a connection or something she did. */
-const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", component: () => <PageOfPanel {...panelItem.useParams()} /> });
+const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", beforeLoad: leadOn, component: () => <PageOfPanel {...panelItem.useParams()} /> });
 const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
@@ -240,10 +242,7 @@ const other = createRoute({
   getParentRoute: () => frame,
   path: "$",
   staticData: { called: "lost.title" },
-  beforeLoad: ({ location }) => {
-    const href = moved(location.href);
-    if (href) throw redirect({ href, replace: true });
-  },
+  beforeLoad: leadOn,
   component: NoPage,
 });
 

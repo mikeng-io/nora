@@ -20,6 +20,8 @@ export function moved(href: string): string | null {
   // Two strokes at the front would name another site.
   const path = pathname.replace(/^\/(en|zh-Hant)(?=\/|$)/i, "").replace(/\/+/g, "/").replace(/\/$/, "") || "/";
   if (path === "/manage") return MANAGED[new URLSearchParams(search).get("view") ?? ""] ?? "/panel/people";
+  // The list of what happened has another name now, and is the same list.
+  if (/^\/panel\/activity(\/|$)/.test(path)) return path.replace("activity", "audit-log") + search + hash;
   const known = NOW.find(([old]) => old.test(path));
   // What was asked of a page that is another one now means nothing to that. A sign-in still knows where somebody was going.
   if (known) return path.replace(...known) + (path === "/login" ? search : "");

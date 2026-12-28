@@ -20,7 +20,7 @@ test("the foot says which page of which Nora is open, and holds the search and t
   await press(button(foot(), "Go to a page, setting, room or connection"));
   expect((await import("../shell/Jump")).jump.get()).toBe(true);
   await press(foot().querySelector("[aria-haspopup=menu]"));
-  expect(texts(foot().querySelectorAll("[role=menuitem]"))).toEqual(["Back to the portal", "Overview", "People", "Groups and rooms", "Connections", "Behaviour (open now)", "Activity", "Usage", expect.stringMatching(/^Health/), "This instance", "Set up", expect.stringMatching(/^Fern/), "Nora"]);
+  expect(texts(foot().querySelectorAll("[role=menuitem]"))).toEqual(["Back to the portal", "Overview", "People", "Groups and rooms", "Connections", "Behaviour (open now)", "Audit log", "Usage", expect.stringMatching(/^Health/), "This instance", "Set up", expect.stringMatching(/^Fern/), "Nora"]);
 });
 
 test("on one thing of a page the foot has its name, and all of that is the way back to the page", async () => {
@@ -118,7 +118,7 @@ test("a number opens to what it is of, how it was before and the page that has a
   expect(main().querySelector(".cp-tiles")!.textContent).not.toContain("full days");
   await press(button(main(), "Messages answered"));
   await sees(() => expect(below()?.textContent).toContain("in 13 full days"));
-  expect([below()!.querySelector("h2")!.textContent, below()!.textContent!.includes("Private rooms, and work for no single group"), below()!.querySelector(".cp-go")!.getAttribute("href")]).toEqual(["Messages answered", true, "/panel/activity"]);
+  expect([below()!.querySelector("h2")!.textContent, below()!.textContent!.includes("Private rooms, and work for no single group"), below()!.querySelector(".cp-go")!.getAttribute("href")]).toEqual(["Messages answered", true, "/panel/audit-log"]);
 });
 
 test("a setting is one row with its name and value, and opens to what it does, who set it and the way back to the default", async () => {
@@ -299,28 +299,32 @@ test("connections begin with those that need somebody, each with why, and none o
   await vi.waitFor(() => expect(Object.keys(lists())).toEqual(["Where people reach her", "What she works with", "Not connected"]));
 });
 
-test("activity is a list for each day that leads to the page of each thing, and says of what was done only if it wasn't", async () => {
-  await open("activity", { ...phone, until: ".cp-lines" });
-  expect([Object.keys(lists())[0], main().querySelector(".cp-row, table")]).toEqual(["Today", null]);
-  const all = [...main().querySelectorAll(".cp-entry")], of = (href: RegExp) => all.filter((e) => href.test(e.querySelector("a")?.getAttribute("href") ?? ""));
-  expect(of(/activity\/pass-/).length).toBeGreaterThan(5);
-  expect(of(/activity\/pass-/).every((e) => e.querySelector(".cp-worth")?.textContent)).toBe(true);
-  expect(lines(of(/activity\/change-/)[0]!.parentElement!)).toEqual([["Changed a setting: Effort", expect.stringMatching(/^\d\d:\d\d, by Ines, Default to Medium$/), ""]]);
-  // There is no more to tell of an act, so it opens nothing.
-  const act = line("Revised a document");
-  expect([act.querySelector("a, button"), act.querySelector("[data-slot=item-actions]")]).toEqual([null, null]);
-  await press(button(main(), "Failed only"));
-  await vi.waitFor(() => expect(new Set(lines(main()).map(([, , is]) => is))).toEqual(new Set(["Failed"])));
-  await press(button(main(), "Filters (1)"));
-  await sees(() => expect([...below()!.querySelectorAll("[role=combobox]")].map((c) => c.getAttribute("aria-label"))).toEqual(["Kind", "Group", "Result", "Day", "Changed by"]));
+test("the audit log is a list for each day that leads to the page of each thing, tells what came of it and says how it ended only if something is to be said of that", async () => {
+  await open("audit-log", { ...phone, until: ".cp-lines" });
+  expect([Object.keys(lists())[0], main().querySelector("table")]).toEqual(["Today", null]);
+  const time = /^\d\d:\d\d/, told = (what: string) => lines(main()).find(([name]) => name!.startsWith(what))!.slice(1);
+  expect(told("Looked back at 14 new messages")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · Took 6 things to be so, means to do 1\.$/), ""]);
+  expect(told("Didn't answer a message.")).toEqual([expect.stringMatching(/^\d\d:\d\d, Book circle · no answer from the model$/), "Failed"]);
+  expect(told("Set “Effort”")).toEqual([expect.stringMatching(/^\d\d:\d\d, Ines$/), ""]);
+  expect([...main().querySelectorAll(".cp-entry")].every((e) => time.test(e.querySelector("[data-slot=item-description]")!.textContent!))).toBe(true);
+  const links = [...main().querySelectorAll<HTMLAnchorElement>(".cp-entry a")].map((a) => a.getAttribute("href")!);
+  expect([links.filter((x) => x.includes("audit-log/pass-")).length > 5, links.some((x) => x.includes("audit-log/change-"))]).toEqual([true, true]);
+  // Of an act there is no page, so what there is to tell of it opens from below.
+  await press(line("Revised a document.").querySelector("button"));
+  await sees(() => expect(below()!.textContent).toMatch(/Where.*Friends.*Who.*Nora/));
+  await press(button(below()!, "Close"));
+  await press(button(main(), "Filters"));
+  await sees(() => expect([...below()!.querySelectorAll("[role=combobox]")].map((c) => c.getAttribute("aria-label"))).toEqual(["Result", "Kind", "Group", "Who", "Day"]));
 });
 
-test("one pass begins with what it came to, and its order follows", async () => {
-  await open("activity", { ...phone, until: ".cp-lines a" });
+test("one pass begins with what happened and what came of it, and how it went is folded below", async () => {
+  await open("audit-log", { ...phone, until: ".cp-lines a" });
   const href = main().querySelector(".cp-lines a[href*=pass-]")!.getAttribute("href")!;
   await gone();
-  await open("activity", { ...phone, item: decodeURIComponent(href.split("/").at(-1)!), until: ".cp-order" });
-  expect(main().querySelector("aside")!.compareDocumentPosition(main().querySelector(".cp-order")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await open("audit-log", { ...phone, item: decodeURIComponent(href.split("/").at(-1)!), until: ".log-fold" });
+  const order = ["h1", ".log-more", ".log-parts", ".log-fold"].map((x) => main().querySelector(x)!);
+  expect(order.slice(1).every((x, i) => order[i]!.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(main().querySelector(".log-steps")).toBeNull();
 });
 
 test("usage is three numbers and a line for each of the rest, and what is folded is read once it is unfolded", async () => {

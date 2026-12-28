@@ -14,6 +14,10 @@ test("what stood under Manage leads to its page of the control panel", () => {
   expect(["/manage", "/manage?view=rooms", "/manage?view=nora", "/manage?view=x", "/en/manage"].map(moved)).toEqual(["/panel/people", "/panel/rooms", "/panel/instance", "/panel/people", "/panel/people"]);
 });
 
+test("the list of what happened leads on by its new name, with what was chosen there", () => {
+  expect(["/panel/activity", "/panel/activity?outcome=failed&page=2", "/en/panel/activity/pass-wake%3Aa1#b", "/panel/activity-of-old"].map(moved)).toEqual(["/panel/audit-log", "/panel/audit-log?outcome=failed&page=2", "/panel/audit-log/pass-wake%3Aa1#b", null]);
+});
+
 test("what still has its address only loses the language, and an address that never was one stays unknown", () => {
   expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/artifacts/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/artifacts/a1", "/nowhere"]);
   expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);
