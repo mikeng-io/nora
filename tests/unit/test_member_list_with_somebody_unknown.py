@@ -317,6 +317,8 @@ async def test_the_people_of_a_channel_are_those_its_server_lets_view_it(world, 
     seen, room = await world.snapshot(HALL), _scope(HALL).id
     assert seen.members[room] == {anna, ben, dora, carl}
     assert seen.present[room] == {anna, ben}
+    both = await world.access.lineage_snapshot((_scope(LOUNGE), _scope(GAMES)))
+    assert carl in both.present[_scope(GAMES).id], "a room's own list says who is in it"
 
 
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
