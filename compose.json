@@ -35,7 +35,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:84891b70fd49d5085cb34bc4eb571739f74fb10eea9666b5952497d9488186b7",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:1a0f8b6ad072bf34f7d1c9e5f74081d42346c4a718b2d75e2493217b1f221216",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -95,7 +95,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:f0535292955e746792da568e088f2f1b2f09d4abd46c94e561e43fcf58935868",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:96801cc3b7f82edc735ef27d79477917399a04bcbfe0501ade3052d8d6e3a330",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -292,7 +292,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:4ad2aa302df5c4eee85873af11657b86f3cbe86b127de4faef2280c9b82ef51b",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:495f4ce49e7a18f280d2cc2949b0ed95a7fbe29948b62324f7103c55e322ed82",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -348,7 +348,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:2bc0fb809cdb73fcec305094c6e29bb4eda569ddac70b55b659535b3a2632316",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:410ea2817fdfb88482c774fbeb148ae65dfd3b70c0c51951013ba24c5147674e",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -450,7 +450,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:4036b50644b77e1158e83bbbc55ec8ab5259ff1310bfe57bdcabe00ed8c2cce2",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:bb410d4a33b879ae3b7db241505723040c0af8702b5dce40de3b22fd15481c42",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -468,7 +468,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:2bc0fb809cdb73fcec305094c6e29bb4eda569ddac70b55b659535b3a2632316",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:410ea2817fdfb88482c774fbeb148ae65dfd3b70c0c51951013ba24c5147674e",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -524,7 +524,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:2bc0fb809cdb73fcec305094c6e29bb4eda569ddac70b55b659535b3a2632316",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:410ea2817fdfb88482c774fbeb148ae65dfd3b70c0c51951013ba24c5147674e",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1034,7 +1034,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:2bc0fb809cdb73fcec305094c6e29bb4eda569ddac70b55b659535b3a2632316",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:410ea2817fdfb88482c774fbeb148ae65dfd3b70c0c51951013ba24c5147674e",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1117,7 +1117,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:62258d63ae4e0f581943bbc75d5d405ff36c64cc2995366e9a7f16892120226e",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:42f4e9111e272dbda9fab4e4faacfa6ec687969d59d9595fda4f2825369a6544",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1221,7 +1221,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:2bc0fb809cdb73fcec305094c6e29bb4eda569ddac70b55b659535b3a2632316",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:410ea2817fdfb88482c774fbeb148ae65dfd3b70c0c51951013ba24c5147674e",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
