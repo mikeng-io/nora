@@ -206,6 +206,14 @@ test("the same failure again and again is one row that says how often and since 
   ]);
 });
 
+test("when it was taken up again is told with its day where that was another one", async () => {
+  const again = (began_at: string) => ({ reason: "restarted", began_at: "2026-12-19T08:00:00Z", taken_up_again: { id: "wake:z", began_at } });
+  await open("audit-log", { real: tells([pass("a", again("2026-12-19T08:05:00Z")), pass("b", again("2026-12-20T08:05:00Z")), pass("c", { ...again("2026-12-20T08:05:00Z"), reason: "provider_error" })]) });
+  const time = names()[0]!.match(/\d\d:\d\d/)![0];
+  expect(names().slice(0, 2)).toEqual([`Broke off, because Nora was restarted. Taken up again at ${time}.`, `Broke off, because Nora was restarted. Taken up again at ${time} on 20 December.`]);
+  expect(cell(rows()[2], "What happened")).toBe(`Didn't answer a message. Looked in her memory. Taken up again at ${time} on 20 December.`);
+});
+
 test("no internal name reaches the page, and what this version has no word for is told as something else", async () => {
   await open("audit-log", { real: tells([pass("a", { kind: "reflection", occasion: "wake", outcome: "done", reason: null, woken_by: [{ kind: "comet", count: 2 }], looked_at: [{ kind: "stars", count: 1 }], kept: { claims: 1, intentions: 0 } }), pass("b", { reason: "eclipse" })]) });
   expect(rows().map((r) => said(r)[1])).toEqual(["Looked back at 2 other things. Took 1 thing to be so.", "Didn't answer a message. Looked in her memory."]);

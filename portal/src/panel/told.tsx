@@ -3,7 +3,7 @@ import { BookOpenText, CircleQuestionMark, FileText, Heart, Image, LoaderCircle,
 import { panel, type Act, type Changed, type Deed, type Many, type Pass, type PassItem, type SetRates } from "../api/panel";
 import { inLanguage, t } from "../i18n";
 import { nameOf } from "../shell/people";
-import { calendarDay, clock, hourMinute } from "../time";
+import { calendarDay, dateOfDay, hourMinute, writtenDay } from "../time";
 import { addressOfWay, nameOfService } from "./Connections";
 import type { PageName } from "./names";
 import { counted, Is, took } from "./parts";
@@ -32,8 +32,8 @@ export const lookedIn = (kind: string) => p(kindOf("log.looked", kind) as Word);
 export const changedIn = (kind: string) => p(kindOf("log.changed", kind) as Word);
 const looksOf = ({ looked_at }: PassItem) => (looked_at.length ? p("log.looked", { where: all(looked_at.map(({ kind }) => lookedIn(kind))) }) : null);
 
-/** A moment beside another one: its day is said where it is not the same. */
-const beside = (at: string, other: string) => (calendarDay(Date.parse(at)) === calendarDay(Date.parse(other)) ? hourMinute(Date.parse(at)) : clock(at));
+/** A moment as a row of another one tells it: with its day where that is not the same, today too, for a time alone would be taken for one of the row's own day. */
+const beside = (at: string, other: string) => { const ms = Date.parse(at), day = calendarDay(ms), time = hourMinute(ms); return day === calendarDay(Date.parse(other)) ? time : p("log.onDay", { time, day: writtenDay(dateOfDay(day)) }); };
 const messages = ({ woken_by }: PassItem) => woken_by?.find((x) => x.kind === "message")?.count ?? 1;
 const cutOff = ({ outcome, reason }: PassItem) => outcome === "failed" && reason === "restarted";
 /** What happened. */

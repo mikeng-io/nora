@@ -52,7 +52,7 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
   [540, "friends", "liked"],
 ];
 const DAYS = 9;
-const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter((_, i) => day === 0 || (i * 7 + day * 3) % 5 !== 0).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter(([, , told], i) => day === 0 || ((i * 7 + day * 3) % 5 !== 0 && (typeof told === "string" || told.reason !== "restarted"))).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 /** What some tools were used for, counted by what they are about. */
 const about = (uses: string[]) => { const n = new Map<PassItem["looked_at"][number]["kind"], number>(); for (const tool of uses) { const [kind, does] = TOOLS[tool]!; if (does === "looks") n.set(kind, (n.get(kind) ?? 0) + 1); } return [...n].map(([kind, count]) => ({ kind, count })); };
 const usesOf = new Map<string, string[]>();
