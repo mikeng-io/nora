@@ -191,6 +191,19 @@ the read partial.
   coverage. A read that names no exact terms claims no coverage: finding
   nothing close is not "nothing says X". The read states the window it
   searched.
+- **A time is a question without words**, as a person or a kind is. It lists what is remembered of
+  it, of every kind unless one is named: what was told or done in it, a talk or a stay that ran
+  into or out of it, and a plan on its own day, whenever it was told and also while that day is
+  still to come. A plan is not listed between its telling and its day. The kinds take turns, so many
+  claims never hide what was said and done, and a list that was cut says so.
+- **What may not be told takes no place.** Every search, by exact words, by likeness or by time, says
+  only what it looks for and in which order. One piece of code takes the rows: it asks the one check
+  about them in that order until the places are full, so a row it leaves out neither pushes another
+  out nor counts as more. A new way to search takes its rows there too.
+- **A word is found as a word.** Text that does not part its words holds one wherever its letters
+  stand; a word of parted letters is never found inside another.
+- **Whoever is in a room that a read may use can be asked for by name**, in a private chat as in a
+  pass for the whole unit. Anybody else is unknown to it.
 - **A profile reads the claims about its entity**, never every item about it,
   so an entity with no claims has an empty, complete profile. Reading an
   entity's neighbourhood, such as the exchanges and play sessions about a

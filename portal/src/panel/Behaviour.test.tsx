@@ -1,7 +1,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Setting } from "../api/panel";
-import { at, box, button, choose, gone, main, open, press, proven, sees, type } from "./inTest";
+import { answering, at, box, button, choose, gone, main, open, press, proven, sees, type } from "./inTest";
 
 const row = (name: string) => [...main().querySelectorAll<HTMLElement>(".cp-sets > li")].find((li) => li.querySelector("b")!.textContent === name)!;
 const asks = (name: string) => row(name).querySelector(".cp-ask > p[role=status]")?.textContent ?? null;
@@ -104,6 +104,14 @@ test("what Nora refuses says why, and leads to what is missing", async () => {
   await choose("Effort", "Maximum");
   await save("Effort");
   await sees(() => expect(alert("Effort")).toBe("Nora couldn't start with this. The model does not think this much or this little."));
+});
+
+test("where Nora takes no key from here, that is said of a provider without one, and nothing leads there", async () => {
+  await answering(({ connections }) => ({ connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => ({ ...c, offers: [] })) }; } }));
+  await open("behaviour");
+  await choose("Model provider", "anthropic no key yet");
+  const asks = row("Model provider").querySelector(".cp-ask")!;
+  expect([asks.querySelector(".danger")!.textContent, asks.querySelector("a")]).toEqual([expect.stringMatching(/^She has no key for anthropic yet\. .* The key is given on her own machine\.$/), null]);
 });
 
 test("a provider without a key is told as one before it is chosen, with the way to give it one, and Nora takes it all the same", async () => {
@@ -284,9 +292,9 @@ test("where a key is given is said by what was read: at that connection, on her 
   await save("Search service");
   await sees(() => expect(alert("Search service")).toBe("She has no key for Exa yet, and couldn't start with it. The key is given on her own machine."));
   expect(row("Search service").querySelector(".cp-ask a")).toBeNull();
-  const { whereKeys } = await import("./Connections"), read = { items: [{ id: "exa" }], data: {}, unserved: null, others: false } as never;
-  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: {}, unserved: null, others: true } as never, true)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa"), whereKeys({ items: [], data: {}, unserved: {}, others: false } as never, true)(null)])
-    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, "host", "others", "others", null, "host"]);
+  const { whereKeys } = await import("./Connections"), read = { items: [{ id: "exa", offers: ["connect"] }, { id: "tavily", offers: [] }, { id: "brave", offers: [], being_tried: true }], data: {}, unserved: null, others: false } as never;
+  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, true)("tavily"), whereKeys({ items: [{ id: "tavily", offers: [] }], data: {}, unserved: null, others: false } as never, true)(null), whereKeys(read, true)("anybody"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: {}, unserved: null, others: true } as never, true)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa"), whereKeys({ items: [], data: {}, unserved: {}, others: false } as never, true)(null)])
+    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, { to: "/panel/connections/brave" }, "host", "host", "host", "others", "others", null, "host"]);
 });
 
 test("what was read of her settings is on the page no more once the right to them is gone, though the page stays", async () => {

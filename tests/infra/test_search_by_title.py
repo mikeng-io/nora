@@ -58,6 +58,12 @@ async def test_a_search_puts_what_is_called_so_before_what_mentions_it(scenario,
         assert await _searched(scenario, titles=titles, query=query) == expected
 
 
+async def test_a_title_without_spaces_is_found_by_a_word_in_it(scenario):
+    await scenario.claim("trip", title="下個月去旅行嘅安排", content={"text": "Generated note"})
+    assert await _searched(scenario, titles=True, query="旅行") == ["trip"]
+    assert await _searched(scenario, titles=False, query="旅行") == []
+
+
 @pytest.mark.parametrize("query,on", [
     ("when does the boiler repair happen", ["boiler"]),
     ("where is release 8.0.3 at", ["release"]),

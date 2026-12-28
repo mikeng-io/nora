@@ -27,7 +27,7 @@ export const hans: Said = {
   "read.connections": "她的账户和密钥",
   "read.settings": "她的设置",
   "read.deeds": "她做过的事",
-  "read.acts": "她另外做过的事",
+  "read.acts": "她制作、关注和点赞过什么",
   "read.counts": "她做了多少",
   "read.changed": "更改记录",
   "read.usage": "用量",
@@ -74,7 +74,7 @@ export const hans: Said = {
   "dash.moreGroups.other": "另外 {count} 个群组",
   "dash.idle": "这段时间她没有做过什么。",
   "dash.unwritten": "暂时没有消息",
-  "overview.not_working": "{name} 未能运作。",
+  "overview.not_working": "{name} 停了。",
   "overview.partly": "{name} 只连接了一部分。",
   "overview.connecting": "{name} 仍在连接。",
   "overview.unknown": "不清楚 {name} 的状况。",
@@ -86,7 +86,8 @@ export const hans: Said = {
   "state.needs_you": "需要你处理",
   "state.paused": "已暂停",
   "state.partly": "部分连接",
-  "state.not_working": "未能运行",
+  "state.not_working": "停了",
+  "state.unwatched": "已设置，未检查",
   "state.unknown": "不清楚",
 
   "ways.chat": "大家在哪里找她",
@@ -257,8 +258,8 @@ export const hans: Said = {
   "how.well": "Nora 一切正常，没有事情需要你处理。",
   "how.needs.one": "Nora 能回答大家。有 {count} 件事需要你处理。",
   "how.needs.other": "Nora 能回答大家。有 {count} 件事需要你处理。",
-  "how.left": "Nora 能回答大家，但初始设置还未完成。",
-  "how.unread": "Nora 能回答大家。暂时无法得知有没有事情需要你处理。",
+  "how.left": "初始设置还未完成。",
+  "how.unread": "暂时无法得知有没有事情需要你处理。",
   "how.down": "Nora 现在不能回答任何人。",
   "how.silent": "Nora 现在没有回应。",
   "how.unknown": "暂时无法得知 Nora 能不能回答大家。",
@@ -391,7 +392,7 @@ export const hans: Said = {
 
   "doctrine.since": "{when} 载入",
   "doctrine.untold": "目前无法得知正在使用哪些版本。",
-  "how.notYet": "Nora 还不能回答任何人，初始设置还没完成。",
+  "how.notYet": "Nora 还不能回答任何人。",
   "how.noChat": "现在没有人能在聊天软件中找到 Nora。",
   "how.answers": "Nora 能回答大家。",
   "how.wellSeen": "Nora 一切正常。你在这里看得到的，没有事情需要你处理。",
@@ -424,7 +425,7 @@ export const hans: Said = {
   "con.bound": "Nora 认得，但没有名称",
   "con.token": "令牌",
   "con.secret": "所需资料",
-  "con.heldAtHost": "它使用 Nora 主机上文件内的资料，要在那里更改。",
+  "con.heldAtHost": "它用的资料在 Nora 主机上的文件内，要在那里更改。",
   "con.doneAtHost": "这个 Nora 不能在这里更改这项，要在她的主机上进行。",
   "con.everyAction": "她在这里的第一个账户，要由可以管理这个 Nora 所有事项的人选择。",
   "con.give": "连接 {name}",
@@ -813,7 +814,6 @@ export const hans: Said = {
   "price.unknown": "没有使用过这个名称的模型，这里也没有它的价格。",
   "price.lede": "它每一百万个 token 的价格。用量按此计算。",
   "price.now": "它的价格",
-  "price.notListed": "这个版本没有它的公开定价。",
   "price.changed": "在此设置",
   "price.since": "适用于 {when} 起的调用。",
   "price.always": "适用于所有已记录的调用。",
@@ -842,7 +842,7 @@ export const hans: Said = {
   "price.meanwhile": "期间有人把它设为 {now}。",
   "price.meanwhileBack": "期间有人把它恢复为公开定价。",
   "read.prices": "模型的价格",
-  "change.priceBack": "恢复公开定价：{what}",
+  "change.priceBack": "收回了价格：{what}",
 
   "deed.unknown": "没有这项记录，可能已超出保存期限。",
   "deed.order": "它依次做了什么",
@@ -973,5 +973,31 @@ export const hans: Said = {
   "con.tried": "现正为 {name} 试用新的密钥或账户。完成之前不能再提供其他的。",
 
 
-  "price.willNone": "在此设置的价格会被移除，之后它没有价格，所以不知道调用的费用。",
+  "price.willNone": "在此设置的价格会被移除，过往的调用也一样。之后它没有价格，所以不知道调用的费用。",
+
+  "state.yet": "尚不知道",
+  "how.fresh": "Nora 可接收消息。她收到下一条消息时，就会知道她能否回答。",
+  "how.freshNeeds.one": "Nora 可接收消息。有 {count} 件事需要你处理。",
+  "how.freshNeeds.other": "Nora 可接收消息。有 {count} 件事需要你处理。",
+  "con.againAtHost": "要在她的主机上重新连接。",
+
+  "price.toNone": "没有价格",
+  "price.toNoneNote": "这个版本没有它的公开定价，所以它的调用不计入任何总数。",
+  "price.meanwhileNone": "期间有人收回了它的价格。",
+
+  "use.under": "少于 {amount}",
+
+  "con.unwatched": "Nora 不会检查它能否使用。",
+  "overview.choose": "为她选择模型。",
+  "overview.chooseKey": "先要有供应商的密钥，再选择它的一个模型。",
+  "overview.chooseReady": "她已有供应商的密钥，只差选择它的一个模型。",
+  "overview.giveKey": "为她添加供应商的密钥。",
+  "overview.giveKeyNote": "之后由管理她设置的人选择它的一个模型。",
+
+  "con.how.anyKey": "在你自己的供应商账户创建密钥，然后粘贴到这里。",
+
+  "overview.paused": "{name}：她的密钥已暂停。",
+  "con.halted": "有人选择继续使用密钥后，她就可以再回答。",
+  "con.yet": "她收到下一条消息时，就会知道它能否使用。",
+  "con.yetGiven": "提供密钥时它可以使用。她收到下一条消息时，就会知道它是否仍然可以。",
 };

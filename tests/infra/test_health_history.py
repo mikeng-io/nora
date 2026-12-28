@@ -94,6 +94,33 @@ async def record(clean_pg_url: str) -> AsyncIterator[Record]:
         await engine.dispose()
 
 
+async def test_that_nothing_was_asked_yet_is_told_for_as_long_as_it_is_said(
+    record: Record,
+) -> None:
+    await record.bridge(("up", 60, 41), ("not_asked", 40, 31), ("unknown", 30, 30),
+                        ("down", 27, 21), ("not_asked", 20, 0))
+    now = await record.now(BRIDGE)
+    assert (now.state, now.reason, now.since_ms) == ("unknown", "not_asked", NOW - 20 * MINUTE)
+    assert [(s.state, s.reason, (NOW - s.from_ms) // MINUTE)
+            for s in (await record.past(BRIDGE)).stretches] == [
+        ("unknown", "not_asked", 20), ("unavailable", None, 27), ("unknown", None, 30),
+        ("unknown", "not_asked", 40)]
+
+    await record.forget()  # she stopped, so nobody knows any more that nothing was asked
+    await record.bridge(("not_asked", 40, 10))
+    now = await record.now(BRIDGE)
+    assert (now.state, now.reason) == ("unknown", None)
+
+
+async def test_what_is_not_known_of_one_track_is_no_reason_for_one_that_fails(
+    record: Record,
+) -> None:
+    await record.write(("activity.steam", STATUS_SCOPE, "not_asked", ago) for ago in (2, 1, 0))
+    await record.write(("activity.discord", STATUS_SCOPE, "unavailable", ago) for ago in (2, 1, 0))
+    now = await record.now(ACTIVITY)
+    assert (now.state, now.reason) == ("degraded", None)
+
+
 @pytest.mark.parametrize(("outcome", "state"), [
     ("up", "ok"), ("stale", "ok"), ("degraded", "degraded"), ("down", "unavailable"),
     ("unknown", "unknown"), ("never_heard_of", "unknown"),

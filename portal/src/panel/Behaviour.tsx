@@ -12,7 +12,7 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
 import { useConnections, type Asking } from "./connected";
-import { addressOfWay, whereKeys } from "./Connections";
+import { addressOfWay, whereKeys, type KeyAt } from "./Connections";
 import { Facts, Head } from "./parts";
 import { declared, SettingRow } from "./Setting";
 import { Finds } from "./sort";
@@ -28,7 +28,7 @@ export function meant(setting: Setting, words: string): boolean {
 }
 
 /** How a value of a provider stands, where one is chosen: undefined where there is nothing to say of it. */
-export type KeyOf = { how: "none" | "paused" | "untold"; at: string | null };
+export type KeyOf = { how: "none" | "paused" | "untold"; at: KeyAt };
 
 /** Something under a heading, with about how many rows it has, and whether what is looked for is not in it. */
 type Group = [rows: number, is: ReactNode, out?: boolean];
@@ -48,7 +48,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: 
   const keyOf = (name: string): KeyOf | undefined => {
     const way = ways.items.find((c) => c.id === `models.${name}` || c.id === name);
     if (!way) return accounts && !ways.others ? undefined : { how: "untold", at: null };
-    return !way.credential ? { how: "none", at: addressOfWay(way.id) } : way.state === "paused" ? { how: "paused", at: addressOfWay(way.id) } : undefined;
+    return !way.credential ? { how: "none", at: whereKeys(ways, accounts)(way.id) } : way.state === "paused" ? { how: "paused", at: { to: addressOfWay(way.id) } } : undefined;
   };
   const area = (of: Setting["area"]): Group => {
     // What is not looked for is out of sight and stays as it is, with what was begun in it.

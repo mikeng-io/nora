@@ -151,7 +151,7 @@ function Row({ row }: { row: Deed | Changed }) {
     </>
   );
   // Of an act there is nothing more to tell, so there is nothing to open.
-  if (!pass) return <div className="cp-row">{line}{row.what === "change" ? <ChevronRight className="i" aria-hidden="true" /> : <span />}</div>;
+  if (!pass) return <div className="cp-row" data-change={row.what === "change" || undefined}>{line}{row.what === "change" ? <ChevronRight className="i" aria-hidden="true" /> : <span />}</div>;
   return (
     <Collapsible className="cp-one">
       <CollapsibleTrigger className="cp-row">{line}<ChevronDown className="i turn" aria-hidden="true" /></CollapsibleTrigger>

@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Coroutine, Mapping
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Literal, Protocol, TypeVar
 
 from nora.agent.clock import local_now
@@ -22,6 +22,7 @@ from nora.agent.live_looks import LiveLooks, Look, unmade
 from nora.agent.prefill import engagement_floor
 from nora.agent.room import Room
 from nora.domain import audience as audience_names
+from nora.domain.framing import LIVE_HEADER
 from nora.domain.lineage import PORTAL
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.ports import EngageDecision, EngagementRequest
@@ -42,8 +43,6 @@ MAX_LINE_CHARS = 6000
 LOOK_SECONDS = 8.0
 #: A question's budget of each tool is given this often in one call.
 CALLS_EACH = 25
-#: What the call's own look at the day may add to its context.
-_DAY_CHARS = 4500
 _BEGINS = "(calls you)"
 
 
@@ -379,19 +378,9 @@ class LivePasses:
             context_window=self._context_window, catalogue="")
         prefill, last, shown = await self._graph.prompt(
             "live", ctx, floor=floor, unit=call.unit, display_name=self._display_name, now=now,
-            header="", room=room, show_nora_profile=False)
+            header=LIVE_HEADER, room=room, show_nora_profile=False)
         seed_pass_shown(shown)
         context = "\n".join(part["text"] for turn in prefill if turn["role"] == "user"
                             for part in turn["content"])
-        day = await looks.make("the-day", "graph_search", _the_day(now)) \
-            if "graph_search" in looks.names else unmade()
-        about = f"What you found when you looked at today:\n{day.said[:_DAY_CHARS]}"
         return Opening(call=call.pass_id, looks=tuple(looks.declared()),
-                       instructions="\n\n".join((doctrine.text, context, about, last)))
-
-
-def _the_day(now: datetime) -> dict[str, Any]:
-    # A call begins without a question to search for, so the day itself is, as people write it.
-    return {"exact_terms": [f"{now.day}/{now.month}", f"{now.day}號", f"{now.day} 號",
-                            f"{now.month}月{now.day}", "今晚", "tonight"],
-            "since": (now - timedelta(days=7)).date().isoformat()}
+                       instructions="\n\n".join((doctrine.text, context, last)))

@@ -15,6 +15,7 @@ from tests.fixtures.graph_query_measurements import (
     _lexical_read_parts,
     _request_work,
 )
+from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -169,3 +170,34 @@ async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenar
              if "lexical_scope_count" in plan["statement"])
     counted, scored = _lexical_read_parts(plan)
     assert counted <= 7_655 and scored <= 7_655, plan
+
+
+@pytest.mark.parametrize("query", ["旅行", "旅行 機票"])
+async def test_words_inside_a_sentence_without_spaces_are_found(scenario, query):
+    await scenario.claim("claim:held", content={"text": "大家下個月去旅行但係未買機票"})
+    await scenario.claim("claim:other", content={"text": "今晚食乜嘢好"})
+    found = await specs(scenario)["graph_search"](query=query)
+    assert found["keys"] == [["claim", "claim:held"]]
+
+
+@pytest.mark.parametrize(("query", "held", "inside"), (
+    ("art", "likes art", "party number"), ("art", "likes art", "smart chart"),
+    ("ann", "met Ann, twice", "annual plan"),
+    ("party", "尋晚party好開心", "partying again"),
+))
+async def test_a_word_is_never_found_inside_another(scenario, query, held, inside):
+    await scenario.claim("claim:zz-held", content={"text": held})
+    for number in range(60):
+        await scenario.claim(f"claim:{number}", content={"text": f"{inside} {number}"})
+    assert (await specs(scenario)["graph_search"](query=query))["keys"][0] == [
+        "claim", "claim:zz-held"]
+
+
+async def test_the_nearest_rows_that_may_not_be_told_push_none_out(scenario):
+    both = Lineage.of({ROW: (message(f"signal:{ROOM}"), message("signal:zz-elsewhere"))})
+    for number in range(300):
+        await scenario.claim(f"claim:{number}", content={"text": QUERY},
+                             origin_room=f"signal:{ROOM}", lineage=both.to_json())
+    await scenario.claim("claim:told", content={"text": f"{QUERY} and more"})
+    found = await specs(scenario)["graph_search"](query=QUERY)
+    assert found["keys"] == [["claim", "claim:told"]]

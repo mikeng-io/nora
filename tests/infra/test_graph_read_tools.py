@@ -57,7 +57,7 @@ def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=Non
     })
     access = IdentityAccess.for_files(people, scenario.policy)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
-    roster = (frozenset({member_account}), frozenset({DM})) if room_id != DM else ()
+    roster = (*((frozenset({member_account}),) if room_id != DM else ()), frozenset({DM}))
     room = Room(
         platform="signal", conversation_id=room_id, access=access, persons=people,
         roster_source=FakeRosterSource(groups={room_id: roster}),

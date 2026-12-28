@@ -32,6 +32,7 @@ from nora.domain.api import (
 from nora.domain.managed import Outcome, OutcomeStatus
 from nora.domain.source_health import (
     STATUS_SCOPE,
+    TOLD_TO_EVERYONE,
     FaultReason,
     HealthTrack,
     PartNow,
@@ -221,8 +222,8 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
 
 class RecordedHealthPart(BaseModel):
     """One part of Nora as she last recorded it. No account, person, room or error text. A caller
-    who holds no management action is shown its `id` and `state`, and of some parts `since`; the
-    rest is null."""
+    who holds no management action is shown its `id` and `state`, of some parts `since`, and of
+    `model` why she has none or nothing is known of it yet; the rest is null."""
 
     id: str = Field(
         description="`platform.<name>`, `messages` (whether they are taken up and worked on, "
@@ -231,7 +232,11 @@ class RecordedHealthPart(BaseModel):
         "not there, and neither is `messages` where no chat platform has a bridge of its own.")
     state: PartState = Field(
         description="`unknown` when its last sign of life is too old, or it has no record.")
-    reason: FaultReason | None = Field(description="Null where the record does not say.")
+    reason: FaultReason | None = Field(
+        description="Of `model` alone: `no_model`, nobody has chosen one, and it is "
+        "`unavailable`; `not_asked`, no call of hers was answered or failed since she "
+        "started or was given another key, and it is `unknown`, which is no fault. Null where the "
+        "record does not say.")
     since: datetime | None = Field(
         description="When this state began. Null while the part is `ok`, without a record, and "
         "when it began more than a day ago: `interruptions` then tells a manager since when.")
@@ -266,7 +271,8 @@ def _at(ms: int | None) -> datetime | None:
 
 def _item(part: RecordedPart, now: PartNow, *, manages: bool) -> RecordedHealthPart:
     if not manages:
-        now = PartNow(now.state, since_ms=now.since_ms)
+        now = PartNow(now.state, now.reason if now.reason in TOLD_TO_EVERYONE else None,
+                      since_ms=now.since_ms)
     return RecordedHealthPart(
         id=part.id, state=now.state, reason=now.reason, since=_at(now.since_ms),
         last_event_at=None, first_recorded_at=_at(now.recorded_since_ms),

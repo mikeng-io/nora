@@ -87,6 +87,14 @@ class AdapterHealthRecorder:
             since=since,
         )
 
+    async def told(
+        self, source: str, state: str, *, scope: str, since: float | None = None,
+    ) -> None:
+        """Record what a source says of itself, `since` as in `sample`. That it is unknown is told
+        once: the next state may have begun before that would be told again."""
+        if state != "unknown" or self._last.get(source, ("",))[0] != state:
+            await self._transition(source, scope, state, "", since=since)
+
     async def unknown(self, platform: str, *, scope: str = "") -> None:
         """`health()` raised for `platform`."""
         await self._transition(platform, scope, "unknown", "health() raised")
@@ -141,11 +149,10 @@ async def record_messages_forever(
 
 
 async def record_model(answers: ModelAnswers, recorder: AdapterHealthRecorder) -> None:
-    """Record whether her model answers, or nothing while nobody can say."""
+    """Record how her model is, or nothing while what was recorded last still stands."""
     if (known := answers.known()) is not None:
-        answering, since = known
-        await recorder.sample(
-            AdapterHealth(MODEL, connected=answering), scope=STATUS_SCOPE, since=since)
+        state, since = known
+        await recorder.told(MODEL, state, scope=STATUS_SCOPE, since=since)
 
 
 async def record_model_forever(answers: ModelAnswers, recorder: AdapterHealthRecorder) -> None:

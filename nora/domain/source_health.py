@@ -11,7 +11,10 @@ from typing import Literal
 STATUS_SCOPE = "status"
 
 PartState = Literal["ok", "degraded", "unavailable", "unknown"]
-FaultReason = Literal["signed_out", "reconnecting", "not_answering", "behind", "refused"]
+FaultReason = Literal[
+    "signed_out", "reconnecting", "not_answering", "behind", "refused", "no_model", "not_asked"]
+#: The reasons that are about Nora alone and no person, so everyone signed in is told them.
+TOLD_TO_EVERYONE: frozenset[FaultReason] = frozenset({"no_model", "not_asked"})
 
 #: What each recorded outcome says of its part. One that is not here says nothing: unknown.
 OUTCOME_STATES: Mapping[str, PartState] = MappingProxyType({
@@ -23,10 +26,13 @@ OUTCOME_STATES: Mapping[str, PartState] = MappingProxyType({
     "challenge": "unavailable", "banned": "unavailable",
     # An activity source that turned Nora herself away.
     "refused": "unavailable",
+    # Her model: none is chosen, or no call has shown how it is since she started, no fault.
+    "no_model": "unavailable", "not_asked": "unknown",
 })
 #: The outcomes that also say why. No other recorded outcome tells one reason from another.
 OUTCOME_REASONS: Mapping[str, FaultReason] = MappingProxyType(
-    {"banned": "refused", "refused": "refused", "signed_out": "signed_out"})
+    {"banned": "refused", "refused": "refused", "signed_out": "signed_out",
+     "no_model": "no_model", "not_asked": "not_asked"})
 
 
 @dataclass(frozen=True, slots=True)

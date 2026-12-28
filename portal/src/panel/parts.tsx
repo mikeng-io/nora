@@ -1,4 +1,4 @@
-import { ArrowUpRight, Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, TriangleAlert, X, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, CircleDashed, CirclePause, CircleQuestionMark, KeyRound, LoaderCircle, Server, TriangleAlert, X, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import type { Spent, Standing } from "../api/panel";
@@ -29,18 +29,18 @@ export function Is({ mood, mark: Mark = mood === "ok" ? Check : mood === "bad" ?
   return <span className={mood === "ok" ? "st sent" : mood === "bad" ? "st refused" : "st soft"}><Mark aria-hidden="true" />{children}</span>;
 }
 const STANDS: Record<Standing, [Mood, LucideIcon?]> = {
-  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound],
+  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound], unwatched: ["soft", Server], yet: ["soft"],
 };
 export function Stands({ state }: { state: Standing }) {
   const [mood, mark] = STANDS[state];
   return <Is mood={mood} {...(mark && { mark })}>{p(`state.${state}`)}</Is>;
 }
-/** Whether it is as it should be: it works, or somebody wants it so. */
-export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up" || state === "unused";
+/** Whether it is as it should be: it works, somebody wants it so, or that nobody knows how it is is no fault. */
+export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up" || state === "unused" || state === "unwatched" || state === "yet";
 /** Whether somebody has to do something there. */
 export const needs = (state: Standing) => state === "needs_you" || state === "waiting" || state === "no_key";
 
-const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
+const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" || state === "unwatched" || state === "yet" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
 /** Those that need somebody first, then what else is not as it should be, and what is not there last. */
 export const byNeed = <T extends { state: Standing }>(all: T[]) => [...all].sort((a, b) => weight(a.state) - weight(b.state));
 
@@ -58,7 +58,11 @@ export function Choice<T extends string>({ label, value, items, onChoose, onOpen
 export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => value && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 
 const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
-export const money = (amount: number, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency }).format(amount), MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l));
+const MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l)), purse = (currency: string, digits?: number) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, ...(digits !== undefined && { minimumFractionDigits: digits, maximumFractionDigits: digits }) }), digitsOf = (currency: string) => purse(currency).resolvedOptions().maximumFractionDigits ?? 2;
+/** An amount of money. One that is too small for its currency is not nothing, and is said to be small. */
+export function money(amount: number, currency: string) { const least = 10 ** -digitsOf(currency); return amount > 0 && amount < least / 2 ? p("use.under", { amount: purse(currency).format(least) }) : purse(currency).format(amount); }
+/** The same at a line of a chart, with as many digits as tell it from the next, `step` further. */
+export const moneyAt = (amount: number, currency: string, step: number) => purse(currency, Math.max(digitsOf(currency), step.toFixed(9).replace(/0+$/, "").split(".")[1]!.length)).format(amount);
 /** What a million tokens cost. A price is a decimal number as text, and may be a small part of a cent. */
 export const rate = (amount: string, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(amount));
 const seconds = inLanguage((l) => new Intl.NumberFormat(l, { style: "unit", unit: "second", unitDisplay: "short", maximumFractionDigits: 1 }));

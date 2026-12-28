@@ -12,7 +12,7 @@ import { still } from "../thread/pace";
 import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
 import { dayLabel, hourMinute, lasted } from "../time";
-import { atPresent, begun, days, DAYS, faults, fromBefore, grouped, old, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
+import { atPresent, begun, days, DAYS, faults, fromBefore, grouped, old, yet, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
 import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
 const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
@@ -70,7 +70,7 @@ function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undef
     <>
       {on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />}
       <span className="says"><b>{nameOf(part)}</b>{means && <span className="small soft">{means}</span>}</span>
-      <span className="how small">{since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) })}</span>
+      <span className="how small">{yet(part) ? t("status.is.yet") : since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) })}</span>
     </>
   );
 }

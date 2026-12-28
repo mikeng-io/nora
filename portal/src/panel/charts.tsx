@@ -20,23 +20,24 @@ function Hatch({ id, colour }: { id: string; colour: string }) {
   return <pattern id={id} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill={colour} opacity=".35" /><rect width="3" height="6" fill={colour} /></pattern>;
 }
 
-/** Even, round numbers from none to at least `most`: 0, 20, 40, 60 and never 0, 55, 110. */
+/** Even, round numbers from none to at least `most`: 0, 20, 40, 60 and never 0, 55, 110. Of money that was none there is that alone, for no other sum is near it. */
 export function steps(most: number, broken: boolean): number[] {
+  if (broken && !most) return [0];
   const rough = Math.max(most, broken ? 1e-6 : 3) / 3, ten = 10 ** Math.floor(Math.log10(rough)), step = [1, 2, 2.5, 5, 10].map((n) => n * ten).find((n) => n >= rough && (broken || Number.isInteger(n)))!;
   return Array.from({ length: Math.max(1, Math.ceil(most / step - 1e-9)) + 1 }, (_, i) => Number((i * step).toPrecision(12)));
 }
 
 /** Bars on one shared zero, each of its parts on the other. `across`: they lie, each beside its name. */
-export function Bars({ rows, series, say, across = false, broken = false, every }: { rows: Row[]; series: Series[]; say: Say; across?: boolean; /** What is counted is no whole number, as money is. */ broken?: boolean; /** Which names stand under it, where not as many as fit. */ every?: string[] }) {
+export function Bars({ rows, series, say, axis = say, across = false, broken = false, every }: { rows: Row[]; series: Series[]; say: Say; /** What stands at the lines, where that takes more digits: they are `step` apart. */ axis?: (n: number, step: number) => string; across?: boolean; /** What is counted is no whole number, as money is. */ broken?: boolean; /** Which names stand under it, where not as many as fit. */ every?: string[] }) {
   const id = useId().replace(/\W/g, "");
   // As wide as its longest number, for the library measures them before the letters are there.
-  const most = Math.max(0, ...rows.map((r) => series.reduce((n, s) => n + Number(r[s.id] ?? 0), 0))), ticks = steps(most, broken), wide = 14 + 8 * Math.max(...ticks.map((n) => say(n).length));
-  const names = { dataKey: "label", type: "category", tickLine: false, axisLine: false } as const, numbers = { type: "number", tickLine: false, axisLine: false, ticks, domain: [0, ticks.at(-1)!], tickFormatter: say } as const;
+  const most = Math.max(0, ...rows.map((r) => series.reduce((n, s) => n + Number(r[s.id] ?? 0), 0))), ticks = steps(most, broken), at = (n: number) => (most ? axis(n, ticks[1]!) : say(n)), wide = 14 + 8 * Math.max(...ticks.map((n) => at(n).length));
+  const names = { dataKey: "label", type: "category", tickLine: false, axisLine: false } as const, numbers = { type: "number", tickLine: false, axisLine: false, ticks, domain: [0, ticks.at(-1) || 1], tickFormatter: at, /* Where all of it is none the library forgets the range it was given, and draws no axis. */ ...(!most && { allowDataOverflow: true }) } as const;
   return (
     <ChartContainer config={configOf(series)}>
       <BarChart data={rows} layout={across ? "vertical" : "horizontal"} margin={{ top: 10, right: 14, bottom: 0, left: 0 }} accessibilityLayer={false}>
         <defs>{series.filter((s) => s.look === "hatched").map((s) => <Hatch key={s.id} id={`${id}${s.id}`} colour={s.colour} />)}</defs>
-        <CartesianGrid vertical={across} horizontal={!across} stroke="var(--p6)" />
+        <CartesianGrid vertical={across} horizontal={!across} syncWithTicks stroke="var(--p6)" />
         {across ? <><XAxis {...numbers} /><YAxis {...names} width={104} /></> : <><XAxis {...names} {...(every && { ticks: every, interval: 0 })} /><YAxis {...numbers} width={wide} /></>}
         {near(series, say)}
         {series.map((s) => (

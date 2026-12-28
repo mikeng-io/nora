@@ -86,10 +86,11 @@ export const rows = () => [...main().querySelectorAll(".cp-row:not(.cp-heads)")]
 /** The sample with something else for some of its reads. */
 export async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
 /** The connections, steps and parts of the sample, made into others. */
-export async function standing(states: Record<string, string>, { steps = "done", parts = {} }: { steps?: "done" | "unread"; parts?: Record<string, string> } = {}) {
+export async function standing(states: Record<string, string>, { steps = "done", parts = {} }: { steps?: "done" | "unread"; parts?: Record<string, string | [state: string, reason: string]> } = {}) {
+  const told = (id: string | null) => { const [state = "ok", reason = null] = [id === null ? [] : (parts[id] ?? [])].flat(); return { state, reason }; };
   const sample = await import("../api/sample/panel"), { connections } = sample, all = connections(), vital = await import("../api/sample/health"), { healthList } = vital, read = healthList();
-  vi.doMock("../api/sample/panel", () => ({ ...sample, connections: () => ({ ...all, items: all.items.map((c) => ({ ...c, state: states[c.id] ?? "connected" })) }), steps: () => { if (steps === "unread") throw new Error("no line"); return { items: [{ id: "model", state: "done" }, { id: "group", state: "done" }], complete: true }; } }));
-  vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => ({ ...read, payload: { ...read.payload, items: read.payload!.items.map((x) => ({ ...x, state: parts[x.id] ?? "ok", reason: null, since: null })) } }) }));
+  vi.doMock("../api/sample/panel", () => ({ ...sample, connections: () => ({ ...all, items: all.items.map((c) => ({ ...c, state: states[c.id] ?? "connected", reason: told(c.health_part).reason })) }), steps: () => { if (steps === "unread") throw new Error("no line"); return { items: [{ id: "model", state: "done" }, { id: "group", state: "done" }], complete: true }; } }));
+  vi.doMock("../api/sample/health", () => ({ ...vital, healthList: () => ({ ...read, payload: { ...read.payload, items: read.payload!.items.map((x) => ({ ...x, ...told(x.id), since: null })) } }) }));
   vi.resetModules();
 }
 

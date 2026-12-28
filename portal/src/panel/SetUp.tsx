@@ -70,7 +70,7 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
           );
         })}
       </ol>
-      {!left && <p><Link to={"/panel" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{p("page.overview")}<ArrowRight className="i" aria-hidden="true" /></Link></p>}
+      {!left && <p className="cp-onward"><Link to={"/panel" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{p("page.overview")}<ArrowRight className="i" aria-hidden="true" /></Link></p>}
     </>
   );
 }

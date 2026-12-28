@@ -24,7 +24,7 @@ export function moodOf(state: HerState | null, step: Step | null, by: "typed" | 
   if (by === "spoke") return "speaking";
   if (step === "noModel") step = null; // she is there, and at nothing
   if (step && step !== "taken" && state !== "silent") return "thinking";
-  if (state !== "awake") return "away";
+  if (state !== "awake" && state !== "fresh") return "away";
   if (step) return "thinking";
   return by === "typed" ? "listening" : "awake";
 }

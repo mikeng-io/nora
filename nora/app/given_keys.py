@@ -62,6 +62,11 @@ class GivenKeyring:
 
         return _ask
 
+    def version(self, service: str) -> str | None:
+        """What names the key `service` has now, or None while it has none that opens."""
+        held = self._held.get(service)
+        return None if held is None or held.value is None else held.version
+
     def given(self, service: str) -> OutsideKey | None:
         """What tells the key of `service` at each call; None for one that is not used here."""
         return self._asks.get(service)
