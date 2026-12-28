@@ -33,7 +33,7 @@ has as well. So neither can do what the other cannot.
   their addresses, here and in the portal's menu. It does so for whoever holds a management action on this one, and for everybody
   signed in only while the setting for that is on, since a name tells that the other exists. It shows nothing of them, for each
   has [its own sign-in](../system/README.md#instances).
-- **On a phone** it is the same pages, one below the other, with nothing left out.
+- **On a phone** it is the same pages with nothing left out, [told in rows that open](#on-a-phone).
 - **Each page answers one question** and has one address. What needs somebody stands first on it.
 
 ## Pages
@@ -120,6 +120,36 @@ Zero is one, for a plan that is paid by the month.
 - **A model only private rooms used is not listed**, since its first row would tell that somebody just talked with her there.
 - The door carries the change out itself, since no start depends on a price.
 
+## On a phone
+
+Whoever looks after a Nora opens it there to see how she is and what needs them, and to change one thing with one
+hand. Pages, addresses and what each holds are the same. What is not in sight stands one tap deeper.
+
+- **The foot stays.** A bar below every page holds what is open and of which Nora, the way back from one thing to its page,
+  the search, and the portal's own button for [going anywhere](README.md#getting-around), in the corner where the portal
+  has it. It keeps its place to itself: nothing of a page is ever under it or under anything else.
+- **A page begins with what is on it.** Its name, and then the first row. The sentence that says what it is there for stands at its
+  end. On the Overview how she is takes the place of the name.
+- **A list is rows.** What something is stands at the left, what it comes to at the right, and pressed anywhere the row
+  opens. A switch in it is the one thing pressed by itself. A row that waits for the next start, or needs somebody, says so.
+- **One thing opens from below**, over the page and at the thumb: a setting, or what a figure is made of. The way back closes it,
+  and the page is where it was. What has a page of its own, such as a connection, a room or a person, opens that.
+- **A setting is changed there.** It shows what it does, all that can be chosen, who set it and, quietly, the way back to the
+  default. A choice, and a switch pressed in its row as well, is asked about there and counts once it is saved. While it is on
+  its way it stays open, since the answer is told there.
+- **What is folded is not read** until somebody unfolds it. Its line says what it comes to, or that it cannot be read.
+
+| page | first | one tap deeper |
+|---|---|---|
+| **Overview** | how she is, what needs somebody, and three figures: how much she answered, how fast, at what cost | what a figure is made of; each card, folded to one line |
+| **People** | everyone, with where they are. With a room chosen it is turned round: who was given what there and from where, and apart from them who has nothing there | one person: what they may, place by place, and changing it |
+| **Groups and rooms** | the rooms, with what she does in each | how one is set, and adding one |
+| **Connections** | those that need somebody, then the rest, with how each stands | its account, since when, and connecting |
+| **Behaviour** | every setting with its value | what it does, who set it, and changing it |
+| **Activity** | the days, newest first, and what failed by itself | the other filters, and one pass |
+| **Usage** | the month and what it came to | each day, model, job and group, and the prices |
+| **Health** | what does not work | each part, with the days before |
+
 ## What it never shows
 
 - A credential, a part of one, or an address at which something inside is reached.
@@ -134,5 +164,10 @@ Starting, stopping and updating processes and adding an instance are the host's.
 - **Apart from the portal's places.** Those are for everybody and about people. Administration is for few, is dense, and
   wants width that reading a thread does not.
 - **Pages by question, not by component.** Nobody looks for the queue. They look for why she does not answer on Telegram.
+- **One way around, in the portal and here.** Its button floats where a page is looked at, such as the map. A row says what
+  matters at its right end, right where the button floats, so here it stands in a bar. Button, list and corner are the
+  same, and whoever knows one knows the other.
+- **At the foot, not at the head.** A head is what other apps have, and says the name of a page once instead of twice. It is also
+  what a thumb reaches worst, and would put the same button in another corner than everywhere else.
 - **No charts of servers.** Tools that draw them are better at it, and an installation that has none misses nothing that is about
   Nora.

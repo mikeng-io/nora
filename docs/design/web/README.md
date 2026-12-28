@@ -94,8 +94,8 @@ the same presentations.
 
 ## Getting around
 
-- **The menu** names every place the person may go to, and which of their groups is shown. A group
-  chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
+- **The menu** names every place the person may go to, and which of their groups is shown. On a phone it is behind one button at the
+  thumb, which stands [in a bar](control-panel.md#on-a-phone) in the control panel. A group chosen on one page that shows a single one, Threads or Music, holds for the others as long as they
   are here. The control panel is left out only once Nora has answered that they look after nothing, and an app is there
   only once she has named it. Her name at the top leads to the [other agents](../system/README.md#instances) of the host, for whoever administers her, or for all where that is set.
 - **Go to** finds a page, a person, a thread, a place, a room or a document by its name, and of people

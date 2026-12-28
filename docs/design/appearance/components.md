@@ -60,7 +60,8 @@ radius, 16 to 24px padding, no eyebrow labels.
 - **Desk, desktop:** a left rail of glass, icon plus
   label, the active item in copper text on paper 4.
 - **Desk, mobile:** on a phone, held either way, one round button of glass at the bottom right, which grows into a
-  list of every place with Nora nearest the thumb. The conversation with her opens as a
+  list of every place with Nora nearest the thumb. In the [control panel](../web/control-panel.md#on-a-phone) it stands in
+  a solid bar at the foot, which keeps its own place. The conversation with her opens as a
   sheet over any page, and beside it on a desktop.
 
 ## Map
