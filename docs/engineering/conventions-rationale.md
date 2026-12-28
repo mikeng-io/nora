@@ -369,8 +369,10 @@ edits of which units there are refuse the whole reload until recreation. The
 refused changes (see `docs/design/identity/README.md`). `identity.toml` takes one
 `[[persons.<id>.<platform>]]` block **per account**, all resolving to one
 `person_id` (their Honcho peer, A2/DEC-14). `policy.toml` is deny-by-default and
-Nora **refuses to start** if it is missing or allows nothing (R-5). Its `[units]`
-says which units there are, all of the one instance (DEC-214).
+Nora **refuses to start** if it is missing or malformed, or if it allows nothing with
+a platform on where an earlier one listed rooms; on a first set-up she starts and
+answers nobody. Its `[units]` says which units there are, all of the one instance
+(DEC-214).
 
 ## Design discipline — incidents
 

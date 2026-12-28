@@ -1,5 +1,46 @@
 # Changelog
 
+## [8.0.52](https://github.com/mikeng-io/nora/compare/v8.0.51...v8.0.52) (2026-12-28)
+
+
+### Features
+
+* start with nothing connected, and let a bridge without an account wait ([b764dd4](https://github.com/mikeng-io/nora/commit/b764dd47c1a06c3aaf96faecb024ad7da11eed9b))
+
+
+### Bug Fixes
+
+* **bridge:** a publisher takes an emptied policy for settings it cannot load ([cd41be5](https://github.com/mikeng-io/nora/commit/cd41be5e4610f9734408a85b85ff5b91ddc00023))
+* **bridge:** a waiting bridge answers unavailable for files and acts ([2044218](https://github.com/mikeng-io/nora/commit/20442188fb7e0aa5eee14b1b4723ac6117edfc07))
+* **bridge:** an account without its account key is refused, not sent to default ([5c11b79](https://github.com/mikeng-io/nora/commit/5c11b79c27154825897c931ad92c3fd7aebd5f1e))
+* **bridge:** the account key default starts, only an empty one is refused ([ac21160](https://github.com/mikeng-io/nora/commit/ac211600fb0124384138e9698206ff73b4e22b8a))
+* **deploy:** a release says whether an account was never there or is gone ([f717254](https://github.com/mikeng-io/nora/commit/f7172541fcbc466bb4f2eacf0d1a1b391696d139))
+* **platform:** a platform that loses its account is a fault, not one never set up ([8824f91](https://github.com/mikeng-io/nora/commit/8824f91b8800acc8c71fcf3552145cc1da3147f0))
+* **policy:** Nora does not start on an emptied policy that once had rooms ([5230496](https://github.com/mikeng-io/nora/commit/52304962fe4e586b79bd65f4d73180a96261f090))
+* **policy:** an emptied policy takes no room that was allowed before ([11330e6](https://github.com/mikeng-io/nora/commit/11330e61c7a762260bccab042899db915b24ee5f))
+* **status:** a platform nobody has set up is not on Status ([d7376e0](https://github.com/mikeng-io/nora/commit/d7376e01b48ac7e1c999c1e9e71f9f05ba2e94c7))
+* **status:** the setup page shows a platform never set up as off ([240aac9](https://github.com/mikeng-io/nora/commit/240aac9036c05e08933b2d6ba621a5aa7b7547d2))
+
+## [8.0.51](https://github.com/mikeng-io/nora/compare/v8.0.50...v8.0.51) (2026-12-27)
+
+
+### Features
+
+* **usage:** Nora keeps its own record of what each model call took ([0842dc3](https://github.com/mikeng-io/nora/commit/0842dc3b954635d7e57e02f7c4a16d5a8abd640d))
+* **usage:** count what Nora did, and narrow the passes ([f7fcc93](https://github.com/mikeng-io/nora/commit/f7fcc93f8478c0b3892343ed0e44e880cb5e641c))
+* **usage:** price a call by the model that answered, at list price ([e81a0d4](https://github.com/mikeng-io/nora/commit/e81a0d4d0babaf6c752aacc9f255d6cbf40351f5))
+* **usage:** tell usage of the last days in place of a month ([0ab4ba5](https://github.com/mikeng-io/nora/commit/0ab4ba51f8b151e3b00148dbead7af198d33efd4))
+
+
+### Bug Fixes
+
+* **evals:** a call's length is no moment for the trial cut ([5c73430](https://github.com/mikeng-io/nora/commit/5c7343015a256a85d6b907d6eaec69f5fbf8d1a1))
+* **obs:** say that the usage tables are production's own at a cutover ([40003c9](https://github.com/mikeng-io/nora/commit/40003c9c5fffb683b15d2675a948fac14bb7e9b6))
+* **usage:** keep no usage record where the clock is not the wall clock ([35ee54e](https://github.com/mikeng-io/nora/commit/35ee54efe7b0793e62980be8f69e2927f8799265))
+* **usage:** repair the first review of the usage record ([27bfe17](https://github.com/mikeng-io/nora/commit/27bfe179d94a26f2c13bd5d71de8ca29c2f0c535))
+* **usage:** repair the second review of the usage record ([706fef9](https://github.com/mikeng-io/nora/commit/706fef9af500779d4d15b6d8d1bc1a0989ed4f7e))
+* **usage:** tell a pass that reached nobody as failed ([65d111f](https://github.com/mikeng-io/nora/commit/65d111febe4fa419faa5c7c4e7d3e8bd708ecaad))
+
 ## [8.0.50](https://github.com/mikeng-io/nora/compare/v8.0.49...v8.0.50) (2026-12-27)
 
 

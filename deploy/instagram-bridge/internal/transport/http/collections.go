@@ -214,6 +214,8 @@ func (p *Part) healthParts() []healthPart {
 	now := p.App.Health()
 	var session, signIn string
 	switch {
+	case p.NotSetUp != nil && p.NotSetUp() && now.State != domain.StateAuthenticated:
+		session, signIn = "not_set_up", "not_set_up"
 	case now.State == domain.StateCheckpointed:
 		session, signIn = "checkpointed", "checkpointed"
 	case now.State != domain.StateAuthenticated && now.Detail != app.DetailStarting:

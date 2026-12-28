@@ -33,7 +33,7 @@ mode = "bridge"
 # SIGNAL_BRIDGE_ACCOUNT_KEY at bridge-projection; never derived from the number.
 account_key = "signal-acct-1"
 account = ""                     # empty = derive from the signal-cli daemon
-enabled = true                   # false with no other platform enabled refuses to start
+enabled = true                   # without SIGNAL_ACCOUNT its bridge waits, not set up
 
 [platforms.discord]
 enabled = false                  # off by default

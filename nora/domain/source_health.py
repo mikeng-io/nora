@@ -60,6 +60,8 @@ class RecordedPart:
     silence_ms: int
     stands_ms: int
     everyone: Literal["nothing", "state", "state_and_since"] = "nothing"
+    #: Lives on an account: while nobody has ever given it one it is no part of Status.
+    needs_account: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,6 +73,8 @@ class PartNow:
     reason: FaultReason | None = None
     since_ms: int | None = None
     recorded_since_ms: int | None = None
+    #: Nobody has ever given it its account.
+    absent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,3 +94,4 @@ class PartPast:
     stretches: tuple[Stretch, ...]
     since_ms: int
     until_ms: int
+    absent: bool = False

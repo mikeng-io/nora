@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.domain.api import CallerKind
+from nora.domain.platform_state import NOT_SET_UP
 from nora.obs.health import HealthMeasurement, measure_health
 from nora.web.v1 import CollectionRoute, HealthPart, measured_health_route
 
@@ -21,6 +22,7 @@ def _parts_from_measurement(measurement: HealthMeasurement) -> tuple[HealthPart,
         HealthPart(
             id=f"platform.{plat.name}",
             state=plat.part_state,
+            reason=NOT_SET_UP if plat.registry_state == NOT_SET_UP else None,
             last_event_age_seconds=plat.last_event_age_seconds,
             set_aside=plat.set_aside,
             set_aside_oldest_seconds=plat.set_aside_oldest_seconds,

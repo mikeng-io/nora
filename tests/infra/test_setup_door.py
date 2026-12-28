@@ -19,6 +19,7 @@ from nora.app.source_health import state_of
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config import PresenceConfig
 from nora.domain.ports import AdapterHealth
+from nora.domain.source_health import STATUS_SCOPE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.features import SqlFeatures
 from nora.infra.sql.health_history import SqlHealthHistory
@@ -127,6 +128,14 @@ async def test_it_tells_how_each_way_in_is_since_when_and_when_somebody_last_wro
     assert {part["id"]: part["on"] for part in item["parts"]}["map"] is True
     for secret in SECRETS:
         assert secret not in json.dumps(found), secret
+
+
+async def test_a_way_in_that_was_never_given_its_account_is_off(door: Door) -> None:
+    await door.write("whatsapp", STATUS_SCOPE, "not_set_up", 0)
+    [item] = (await door.get("unitadmin"))["payload"]["items"]
+    ways = {way["id"]: way for way in item["connections"]}
+    assert (ways["whatsapp"]["state"], ways["whatsapp"]["since"]) == ("off", None)
+    assert ways["signal"]["state"] == "unknown", "one with no record is still not known"
 
 
 async def test_the_newest_message_of_a_platform_is_found_over_all_its_rooms(door: Door) -> None:
