@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.ci_shards import NAMED_TEST_FILES
-from tests import hang_guard, short_limits
+from tests import hang_guard, limits
 from tests.fakes import SkippedTime, limits_end_once
 from tests.hang_guard import ends
 from tests.ports import lease_port
@@ -278,20 +278,19 @@ async def test_skipped_time_is_exact_and_refuses_an_open_socket() -> None:
         server.close()
 
 
-async def test_a_short_limit_can_be_over_at_once() -> None:
-    """What Night turns on: Nora's limits and the tests', not a library's, a test that moves the
-    time itself or one that measures how much of a limit was used."""
-    own, library = f"{ROOT}/nora/a.py", f"{ROOT}/.venv/lib/a.py"
-    assert short_limits.shortened(1.0, own, "test_a") == short_limits.PASSED
-    assert [short_limits.shortened(limit, own, "test_a") for limit in (None, 0, 1.5)] == [
-        None, 0, 1.5]
-    assert short_limits.shortened(1.0, library, "test_a") == 1.0
-    assert short_limits.shortened(1.0, own, short_limits.MEASURED[0]) == 1.0
-    with SkippedTime():
-        assert short_limits.shortened(1.0, own, "test_a") == 1.0
-    now = asyncio.get_running_loop().time()
-    soon, late = (short_limits.timeout_at(now + left).when() for left in (1, 9))
-    assert soon < now + 1 < late == now + 9
+async def test_what_a_limit_means_in_a_test() -> None:
+    hers, ours, library = (f"{ROOT}/{path}/a.py" for path in ("nora", "tests", ".venv/lib"))
+
+    def lasts(limit: float | None, asked_in: str, *, test: str = "test_a", passed: bool = False):
+        return limits.meant(limit, asked_in, test, passed=passed)
+
+    assert [lasts(limit, hers) for limit in (None, 0, 1, 5, 15, 16)] == [None, 0, 1, 60, 180, 16]
+    assert [lasts(5, where) for where in (ours, library)] == [5, 5]
+    assert [lasts(1, where, passed=True) for where in (hers, ours, library)] == [
+        limits.PASSED, limits.PASSED, 1]
+    assert lasts(1, hers, test=limits.MEASURED[0], passed=True) == 1
+    with SkippedTime():  # a test that moves the time itself
+        assert (lasts(5, hers), lasts(1, hers, passed=True)) == (5, 1)
 
 
 @pytest.mark.parametrize("how", ["timeout", "wait_for"])
