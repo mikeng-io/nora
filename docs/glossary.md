@@ -368,6 +368,7 @@
 | semantic clock | the one domain clock that starts at the trial's cut and can advance explicitly or with elapsed time |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | sent file | a held file that a person's message carried, other than a picture or a video, as whoever may see that message now finds it |  | [design/media/custody.md](design/media/custody.md) |
 | service | a process of Nora's own that calls her API under a credential of its own, registered by the instance and never an identity |  | [design/api/callers.md](design/api/callers.md) |
+| service instance | one run of one of her processes, from its start to its stop, with the release it ran |  | [design/obs/audit-log.md](design/obs/audit-log.md) |
 | sessionless | Nora's continuity lives in persisted records and the graph, not in a retained agent or SDK session; each pass assembles context for a fresh agent, while bounded computer and browser sessions still exist |  | [design/agent/README.md](design/agent/README.md) |
 | set-up link | a link the host prints, with which the first person signs in to an instance nobody looks after yet |  | [design/system/connections.md](design/system/connections.md) |
 | setting | one declared choice of how an instance behaves, held in its database and changed while it runs |  | [design/system/settings.md](design/system/settings.md) |
@@ -445,7 +446,7 @@
 | unlink |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
-| usage record | what one model call used: which model and how many tokens, held with the call's entry in the audit log, without a word of it |  | [design/obs/audit-log.md](design/obs/audit-log.md) |
+| usage record | what one model call used: whose model, which one and how many tokens, held with the call's entry in the audit log, without a word of it |  | [design/obs/audit-log.md](design/obs/audit-log.md) |
 | venue | the world's first building, where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |
