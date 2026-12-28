@@ -1,10 +1,16 @@
 // One truth about how she is, on every page that tells it (docs/design/web/status.md#one-answer-everywhere): one count, one word and one reason, whoever looks and however wide the window is.
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import type { Standing } from "../api/panel";
 import { answering, at, box, card, gone, main, open, press, sees, standing } from "./inTest";
+
+/** Waits until her accounts were read. Her health is known by then from the mark in the menu, so the page is drawn before they are asked for, and that nothing is being read says not yet that they were. */
+async function accounts(client: QueryClient) {
+  await sees(() => { const read = client.getQueryState(["managed", "panel", "connections"]); expect([read?.fetchStatus, read?.status]).toEqual(["idle", "success"]); });
+  await act(async () => { await new Promise((told) => setTimeout(told)); });
+}
 
 let root: Root | undefined, page: HTMLElement;
 /** Health as everybody has it, outside of the control panel. */
@@ -21,9 +27,8 @@ async function everybody({ phone = false, manages = true, keys = true } = {}) {
   root = createRoot(page);
   await act(async () => root!.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>));
   await sees(() => { expect(page.querySelector("[data-part]")).not.toBeNull(); expect(client.isFetching()).toBe(0); });
-  // Her connections are asked for only once it is known who looks, so that nothing is being read says not yet that they were.
-  if (manages && keys) await sees(() => { const read = client.getQueryState(["managed", "panel", "connections"]); expect([read?.fetchStatus, read?.status]).toEqual(["idle", "success"]); });
-  await act(async () => { await new Promise((told) => setTimeout(told)); });
+  if (manages && keys) await accounts(client);
+  else await act(async () => { await new Promise((told) => setTimeout(told)); });
   return client;
 }
 const leave = async () => { if (root) await act(async () => root!.unmount()); root = undefined; page?.remove(); };
@@ -83,7 +88,7 @@ describe("one fault", () => {
     if (is !== "Works") words.push(word(listed("Health", "Telegram")));
     await open("connections");
     words.push(word([...main().querySelectorAll(".cp-way")].find((li) => li.textContent!.includes("Telegram"))));
-    for (const phone of [false, true]) { await open("health", { phone }); words.push(word(row(main(), "platform.telegram"))); }
+    for (const phone of [false, true]) { await accounts((await open("health", { phone })).client); words.push(word(row(main(), "platform.telegram"))); }
     await gone();
     for (const phone of [false, true]) { await everybody({ phone }); words.push(word(row(page, "platform.telegram"))); }
     expect(words.map((w) => w.split(", ")[0])).toEqual(Array(words.length).fill(is));
@@ -154,7 +159,7 @@ describe("what only somebody can mend", () => {
     expect(ways(page)).toEqual([again, again]);
     await everybody({ phone: true });
     expect([ways(page), ways(row(page, "platform.whatsapp"))]).toEqual([[again], [again]]);
-    await open("health");
+    await accounts((await open("health")).client);
     expect(ways(main())).toEqual([again, again]);
   });
   test("is offered to nobody who could not do it", async () => {
