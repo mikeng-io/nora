@@ -137,12 +137,11 @@ class _DiesClosing(SqlBridgeStore):
         super().__init__(engine)
         self.reached = reached
 
-    async def finish_work(self, conn, work_id, *, generation, state, result=None) -> bool:
+    async def finish_work(self, conn, work_id, *, state, **more) -> bool:
         if state == "done":
             self.reached.set()
             await asyncio.Event().wait()
-        return await super().finish_work(
-            conn, work_id, generation=generation, state=state, result=result)
+        return await super().finish_work(conn, work_id, state=state, **more)
 
 
 async def test_a_turn_whose_process_died_before_the_model_call_is_reclaimed_and_answers(world):
@@ -508,6 +507,24 @@ async def test_a_turn_that_answered_and_then_failed_ends_answered_without_a_mode
         (line["text"], "sent") for line in said]
     assert await reply_acts(world, row["payload"]["tag_id"]) == ["done"] * len(said)
     assert row["state"] == "done" and row["result"]["disposition"] == "answered"
+
+
+async def test_a_message_forgotten_while_its_turn_waits_is_not_answered(world):
+    turn_id = await owe(world, "Fixture question", at_ms=MS)
+    nora = process(world, _Scripted(((), "fails"), ((ANSWER,), "fails")))
+    try:
+        await nora.run_next()
+        row = await turn_row(world, turn_id)
+        assert row["state"] == "retryable_failure"
+        assert await nora.store.hide_message(
+            message_id=row["payload"]["message_row_id"], now_ms=MS)
+        await due(world, turn_id)
+        await nora.run_next()
+    finally:
+        await nora.close()
+    row = await turn_row(world, turn_id)
+    assert (row["state"], row["result"]["admission"]) == ("intentional_skip", "message_deleted")
+    assert nora.model.invocations == 1
 
 
 async def test_a_heads_up_then_failures_to_the_last_attempt_end_the_turn_failed_not_answered(
