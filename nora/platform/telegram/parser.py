@@ -226,6 +226,7 @@ def parse_update(update: Any, me: BotSelf) -> Captured | Passed:
         mentions=frozenset() if forwarded else _mentions(text, entities, me),
         quote=_quote(message),
         media=media,
+        by_bot="sender_chat" not in message and message.get("from", {}).get("is_bot") is True,
         message_id=str(message["message_id"]),
         thread=(str(message["message_thread_id"])
                 if message.get("is_topic_message")
