@@ -5,8 +5,7 @@ import type { Spent, Standing } from "../api/panel";
 import { inLanguage } from "../i18n";
 import { secure } from "../shell/secure";
 import { Title } from "./title";
-import { p, type Word } from "./words";
-import { en } from "./words/en";
+import { en, p, type Word } from "./words";
 
 /** The head of a page: what it is, what it answers, and what is chosen for all of it. */
 export const Head = ({ title, lede, children }: { title: ReactNode; lede?: ReactNode; children?: ReactNode }) => (

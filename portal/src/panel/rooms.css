@@ -1,0 +1,15 @@
+/* the rooms of a group, with what each does beside its name */
+.cp-lead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 44px; margin-bottom: 12px; } .cp-lead > div { display: flex; flex-wrap: wrap; gap: 8px; } .cp-lead h2 { margin: 0; }
+.cp-how-set { outline: 0; } .cp-line { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(300px); gap: 8px 24px; padding: 14px 0; } .cp-line .cp-holds { min-width: 0; max-width: none; } .cp-line [data-slot=select-trigger] { max-width: 100%; }
+.cp-tools { display: grid; justify-items: start; gap: 0; min-width: 180px; } .cp-tools label { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+.cp-saves { position: sticky; bottom: 12px; margin-top: 14px; box-shadow: 0 10px 30px -18px rgb(0 0 0 / .5); z-index: 2; } .cp-saves > [role=status] { display: grid; gap: 4px; }
+.cp-also { display: grid; gap: 8px; line-height: 1.5; } .cp-also li { padding-left: 16px; position: relative; } .cp-also li::before { content: ""; position: absolute; left: 0; top: .68em; width: 7px; height: 1.5px; background: var(--soft); }
+.cp-to-unit { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.cp-new { display: grid; max-width: 720px; } .cp-new > .cp-asks { margin-bottom: 20px; } .cp-native { font-family: var(--mono, ui-monospace, monospace); font-size: 14px; }
+@media (pointer: coarse) { .cp-tools label { min-height: 44px; } }
+@container (max-width: 620px) { .cp-line { grid-template-columns: minmax(0, 1fr); } .cp-line .cp-holds { justify-items: start; max-width: none; text-align: left; } .cp-acts > li:has(.cp-to-unit) { flex-wrap: wrap; } .cp-to-unit { justify-content: flex-start; } }
+.cp-inside .cp-entry { padding-left: 50px; min-height: 48px; } .cp-server [data-slot=item-title] { font-weight: 650; }
+@media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
+  .cp-acts .cp-to-unit { grid-column: 1 / -1; margin-top: 8px; }
+  .cp .blk > .cp-lead { min-height: 0; margin: 0; }
+}
