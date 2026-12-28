@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Literal, cast, get_args
 
 from nora.domain.acquaintances import SAME_PERSON
+from nora.domain.doctrine_check import LawRule
 from nora.domain.graph_registration import (
     Exposure,
     InputScope,
@@ -93,6 +94,9 @@ class Admitted:
     topics: tuple[Admitted, ...] = ()
     deliveries: tuple[Admitted, ...] = ()
     lesson_evidence_at: datetime | None = None
+    #: What the independent check of a lesson or skill went by; its write compares it once more.
+    checked_law: tuple[LawRule, ...] | None = None
+    skill_rules: skills.SkillRules | None = None
 
     @property
     def held_lesson(self) -> str | None:

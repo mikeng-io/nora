@@ -85,8 +85,10 @@ from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES as MAX_EXCHANGE_M
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES as MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.exchanges import clip_exchange_text as clip_exchange_text
 from nora.memory.domain.exchanges import exchanges as exchanges
+from nora.memory.domain.graph import EDGES as EDGES
 from nora.memory.domain.graph import EdgeType as EdgeType
 from nora.memory.domain.graph import PointerKind as PointerKind
+from nora.memory.domain.graph import basis_legal as basis_legal
 from nora.memory.domain.intention_operations import IntentionProposal as IntentionProposal
 from nora.memory.domain.intention_operations import limit_to_delivery as limit_to_delivery
 from nora.memory.domain.intention_operations import (
