@@ -17,6 +17,7 @@
 | accounts sandbox | the one virtual machine that holds the signed-in browser of Nora's own site accounts and nothing else |  | [design/social/accounts.md](design/social/accounts.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
+| added agent | an instance made by `nora instance add`, whose folder is `instances/<name>/` of the runtime root and is its only register |  | [operations/instances.md](operations/instances.md) |
 | administration pass | the called pass a marked request opens, holding the administration tool class and the reply and nothing else |  | [design/identity/administration.md](design/identity/administration.md) |
 | administration request | a fresh message whose sender marks it with `!!!` as an instruction to change who is admitted, which rooms Nora is in or a room itself |  | [design/identity/administration.md](design/identity/administration.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
@@ -302,6 +303,7 @@
 | portal room | an identity's direct room for its conversation with Nora on her own surface, keyed on the identity and that surface, kept apart from its account room |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | possible match | a likeness too weak to be a sighting, worked out when a person opens a picture, shown to them alone and never stored |  | [design/media/recognition.md](design/media/recognition.md) |
 | prediction | what a belief says will be seen next, on a day, at its rhythm or when something else happens, and what would speak against it |  | [design/cognition/expecting.md](design/cognition/expecting.md) |
+| preparing | the one time that the first agent is given logins of its own and the shared servers are made ready for others |  | [operations/instances.md](operations/instances.md) |
 | presentation | a read over rows assembled for an occasion, such as a profile, intentions and situations, lessons or likes, which nothing writes |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | proactive | acting when nobody asked: a pass started when the delivery trigger of Nora's own intention, a time or a typed condition, holds; it re-judges the room and delivers or stays silent |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | profile | the claims about one entity in one unit, read in three parts: facts, traits and guesses, the last shown as unconfirmed |  | [design/cognition/claims.md](design/cognition/claims.md) |

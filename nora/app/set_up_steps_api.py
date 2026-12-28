@@ -58,14 +58,17 @@ _SOURCE = "management.set-up-steps"
 _SELF = Scope(kind=ScopeKind.SELF)
 _PLATFORM = "platform."
 
-StepName = Literal["passkey", "model", "group", "account", "own_account", "room", "answer"]
+StepName = Literal[
+    "passkey", "model", "second_model", "group", "account", "own_account", "room", "answer"]
 Kept = Literal["signing_in_without_a_chat", "answering", "talking_here", "adding_rooms",
-               "private_chats", "claiming_an_account", "being_known_in_chats", "group_chats"]
+               "private_chats", "claiming_an_account", "being_known_in_chats", "group_chats",
+               "keeping_what_has_to_be_checked"]
 
 #: What does not work while a step is left. After the last nothing is missing: it is the proof.
 _KEEPS: Mapping[StepName, tuple[Kept, ...]] = MappingProxyType({
     "passkey": ("signing_in_without_a_chat",),
     "model": ("answering",),
+    "second_model": ("keeping_what_has_to_be_checked",),
     "group": ("talking_here", "adding_rooms"),
     "account": ("private_chats", "claiming_an_account", "group_chats"),
     "own_account": ("being_known_in_chats",),
@@ -73,10 +76,11 @@ _KEEPS: Mapping[StepName, tuple[Kept, ...]] = MappingProxyType({
     "answer": (),
 })
 #: What is done with the files of the host for as long as they hold the groups and rooms.
-_AT_HOST: frozenset[StepName] = frozenset({"group", "room"})
+_AT_HOST: frozenset[StepName] = frozenset({"second_model", "group", "room"})
 #: The action somebody needs for a step, where it is not one for whoever manages anything here.
 _NEEDS: Mapping[StepName, Action] = MappingProxyType({
-    "model": Action.MANAGE_SETTINGS, "account": Action.MANAGE_CREDENTIALS,
+    "model": Action.MANAGE_SETTINGS, "second_model": Action.MANAGE_SETTINGS,
+    "account": Action.MANAGE_CREDENTIALS,
     "group": Action.DELEGATE, "room": Action.DELEGATE,
 })
 
@@ -183,6 +187,7 @@ class SetUpSteps:
         told: dict[StepName, bool] = {
             "passkey": await self._has_passkey(caller),
             "model": await self._runs_a_model(),
+            "second_model": await self.record.model_answered(await self._second_model()),
             "group": registry.primary_unit() is not None,
             "account": await self._has_account(),
             "own_account": await self._is_known_in_chats(caller),
@@ -207,6 +212,11 @@ class SetUpSteps:
             return bool(llm.model)  # one on Bedrock signs in through AWS and has no key
         key = (await self.connections.connection_facts()).get(model_service(llm.provider))
         return key is not None and not key.paused and (key.at_host or key.given is not None)
+
+    async def _second_model(self) -> str:
+        """The one that checks what she learns, by the name its calls are recorded under."""
+        cfg = as_started(self.cfg, await self.settings.settings_at_start())
+        return cfg.endpoint("lesson_check", cfg.judge.model)[2]
 
     async def _has_account(self) -> bool:
         """Whether she has an account on a chat platform, however it is doing now."""
