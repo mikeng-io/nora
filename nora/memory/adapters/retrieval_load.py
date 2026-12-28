@@ -5,9 +5,10 @@ from datetime import datetime
 from typing import Any
 
 from nora.agent.social_read import location_shown
-from nora.domain.lineage import RenderRoom
+from nora.domain.lineage import Lineage, RenderRoom
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
+from nora.memory.domain.told_of import acquaintances_in
 
 _ROLE = {
     "person_id": "author",
@@ -51,6 +52,8 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
             "sender_name": image.get("sender_name"),
             "is_nora": bool(image.get("is_nora")),
         }
+    if source == "entity" and acquaintances_in(Lineage.from_json(image.get("lineage"))):
+        return {"name": image.get("name"), "aliases": image.get("aliases"), "no_member": True}
     if source == "graph_exchange":
         return image.get("text")
     if source == "graph_deed":

@@ -49,6 +49,7 @@ from nora.memory.domain.review_admission import (
 )
 from nora.memory.domain.sightings import SightingRefusal, is_sighting, misplaced_sighting
 from nora.memory.domain.time_trigger import same_schedule
+from nora.memory.domain.told_of import acquaintances_in, as_a_source, with_told_of
 
 FormRefusal = Literal[
     "unknown_kind", "unknown_edge_type", "illegal_endpoints", "illegal_basis",
@@ -332,10 +333,10 @@ class _Admission:
         inputs = restricting_inputs(
             (*grounding, *endpoints, *((base,) if base is not None else ())))
         if not sourced_row:
-            sources = tuple(row for row in inputs if row.pointer_kind is None)
+            sources = tuple(as_a_source(data, row) for row in inputs if row.pointer_kind is None)
         row = self._scope(data, kind, state, inputs, sources, base)
         row = replace(
-            row,
+            with_told_of(data, row, base, links, self.rows),
             source_ref=source_ref,
             identities=self._claim_identities(data, row, base, links),
             date_moves=date_moves,
@@ -388,7 +389,8 @@ class _Admission:
             for field, row in (("source", source), ("survivor", target)):
                 if row.pointer_kind is not None:
                     raise _RefusalError("pointer_entity", field)
-                if row.kind != "entity" or row.basis != "inferred" or row.state != "admitted":
+                if (row.kind != "entity" or row.basis != "inferred" or row.state != "admitted"
+                        or acquaintances_in(row.lineage)):  # A merge would carry what is private.
                     raise _RefusalError("invalid_merge", field)
             if source.id == target.id:
                 raise _RefusalError("invalid_merge", "survivor")
@@ -702,24 +704,10 @@ class _Admission:
             and (row.id not in (link.source, link.target) or link.type == "cites")
         ):
             raise _RefusalError("illegal_endpoints", "links")
-        source = (
-            row
-            if link.source == row.id
-            else self._get(
-                link.source,
-                "source",
-                reason="illegal_endpoints",
-            )
-        )
-        target = (
-            row
-            if link.target == row.id
-            else self._get(
-                link.target,
-                "target",
-                reason="illegal_endpoints",
-            )
-        )
+        source = row if link.source == row.id else self._get(
+            link.source, "source", reason="illegal_endpoints")
+        target = row if link.target == row.id else self._get(
+            link.target, "target", reason="illegal_endpoints")
         if not graph.endpoints_legal(link.type, source.kind, target.kind):
             raise _RefusalError("illegal_endpoints", "target")
         if link.type == "about":

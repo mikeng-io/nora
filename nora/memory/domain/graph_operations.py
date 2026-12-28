@@ -35,6 +35,8 @@ from nora.memory.domain.row_header import without_row_header
 from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored_skill
 
 Sort = Literal["plan", "question", "ongoing", "noticed"]
+#: What an entry is made for. It is asked each time: a person's is closed to them once they join.
+Entry = Literal["person", "place", "game", "subject"]
 GraphOperationName = Literal["create_entity", "create_claim", "add_edge", "revise", "retire"]
 WAKE_OPERATIONS: frozenset[GraphOperationName] = frozenset(get_args(GraphOperationName))
 
@@ -55,6 +57,7 @@ class EvidenceInput(TypedDict):
 
 class EntityInput(EvidenceInput):
     op: Literal["create_entity"]
+    what: Entry
     name: str
     aliases: NotRequired[list[str]]
     ref: NotRequired[str]
@@ -185,9 +188,11 @@ def parse_graph_operation(
         if ref is not None and not topics.get(ref):
             raise InvalidFieldError("ref")
         if op == "create_entity":
+            if (what := _string(raw, "what")) not in get_args(Entry):
+                raise InvalidFieldError("what")
             return CreateEntity(
                 **shared, id=topics[ref] if ref is not None else f"entity:{uuid4().hex}",
-                name=_string(raw, "name"), aliases=_ids(raw, "aliases"),
+                name=_string(raw, "name"), aliases=_ids(raw, "aliases"), person=what == "person",
             )
         if op == "add_edge":
             kind = _string(raw, "type")

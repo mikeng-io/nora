@@ -32,6 +32,7 @@ BASIS = {"reasoning": "deduced", "confidence": "high"}
 
 def surface(scenario, **admitting):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    wire.tell_acquaintances(scenario.engine, access)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     return wire.WakeToolSurface(
         service(scenario, slots(scenario), **admitting),
@@ -44,9 +45,9 @@ def surface(scenario, **admitting):
     )
 
 
-def topic(ref="generated-topic"):
-    return {"op": "create_entity", "name": "Generated subject", "citations": [], "ref": ref,
-            **BASIS}
+def topic(ref="generated-topic", what="subject"):
+    return {"op": "create_entity", "what": what, "name": "Generated subject", "citations": [],
+            "ref": ref, **BASIS}
 
 
 def claim_payload(**changes):

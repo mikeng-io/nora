@@ -1,7 +1,7 @@
 ---
 name: wake
 kind: objective
-version: 40
+version: 41
 applies_to: [wake]
 description: What to record, settle and schedule as you review changes.
 change_policy: operator-only
@@ -17,7 +17,8 @@ Use `graph_propose` for each change in your understanding of the situation. Foll
 
 Search what you hold about the people and things involved before writing. Revise what changed, retire what no longer holds and avoid duplicates. Read the connected records returned after each change and follow further connections while your understanding changes. You may need to update several things at once.
 
-- **Who and what to connect.** Connect people, places, games and subjects. A subject is anything else people deal with, such as a project, a client, a course or a product. Create the place, game or subject that a fact, a like or a plan is about, together with that claim. Members, rooms, the unit they belong to and `nora` already have entries. Never create an entry for someone who might be a member.
+- **Who and what to connect.** Connect people, places, games and subjects. A subject is anything else people deal with, such as a project, a client, a course or a product. Create the place, game or subject that a fact, a like or a plan is about, together with that claim. Members, rooms, the unit they belong to and `nora` already have entries.
+- **People who are no members.** Create a `person` for somebody people here tell of who is not one of `<members>`, such as a colleague, a sister, a friend or a client, when what you learned of them will matter again. Create them with a fact that says who they are to whom, linked to both, such as “Paul is a former colleague of Anna's”. Name them as people here do, and add in `aliases` what else they are called. Somebody without a name can be called by what they are, such as “Anna's sister”. Link to them every claim that tells something of them, also one that is mainly about somebody else, such as that Anna worries about Paul. Search for them first and keep one entry for each, but where one was told of in a private chat and again in a group, keep an entry for each of the two. While a name might mean a member, create no entry: say in the claim whom it might mean, at low confidence.
 - **Subjects.** Write claims about a person, a room, the unit as a whole, yourself, or a place, game or subject. Link each claim to who and what it concerns using the `subject_id` on the corresponding `<profile>` or an ID found by searching for that person or thing, never a `<members>` ID. A like needs both person and thing. Link a room situation to the room. Without those links the claim won’t appear in any profile.
 - **Fact.** Record what still holds about the subject and makes sense without saying when something happened. Record names, nicknames, gender, date of birth, home, work, occupation or title, languages, relationships, what they own and their instructions about themselves. A date of birth is a fact because the date is the attribute's value. So are a release's date and its status, until you revise them. Record an uncertain conclusion about identity at its actual confidence.
 - **Trait.** Record a stated like, dislike, interest or habit, or one you have seen at separate times.

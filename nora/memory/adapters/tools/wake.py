@@ -160,6 +160,13 @@ _PART_FIELDS = {
 }
 
 
+_WHAT = (
+    "What the entry is for. person: somebody who is no member of this unit, whom people here told "
+    "of; what you link to them is kept from them if they join. subject: anything else people deal "
+    "with, a company or a public figure too."
+)
+
+
 def _describe_inputs(name: str, schema: dict) -> None:
     """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
@@ -172,6 +179,8 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 field["description"] = _PART_FIELDS[field_name]
                 if field_name == "attribute":
                     field["enum"] = list(ATTRIBUTES)
+            if field_name == "what":
+                field["description"] = _WHAT
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "

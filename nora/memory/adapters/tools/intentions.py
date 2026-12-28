@@ -616,6 +616,9 @@ def _invalid_field(field: str, raw: dict) -> str:
 
 
 def _field_note(field: str, raw: dict) -> str:
+    if field == "what":
+        return ("Say what the entry is for: person for somebody who is no member, place, game, or "
+                "subject for anything else.")
     trigger = raw.get("trigger")
     trigger = trigger if isinstance(trigger, dict) else {}
     if field == "trigger.at" and (day := _wrong_weekday(trigger.get("at"))) is not None:
