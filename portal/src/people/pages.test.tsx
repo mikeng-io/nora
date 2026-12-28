@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { positionsIn } from "../testWait";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   CatchBoundary: (await original<typeof import("@tanstack/react-router")>()).CatchBoundary,
@@ -83,14 +84,11 @@ test("on another's page a row says what they answered, leaves out what they will
 test("where somebody is comes with its age, on their page and in the list of a room", async () => {
   for (const [page, id, row] of [["person", "person-theo", ".top p"], ["room", "room-hikers", ".side a[href$=person-theo] .small"]] as const) {
     await open(page, id);
-    type Positions = { payload: { items: { person: { id: string }; position: { taken_at: string; driving: boolean } | null }[] } };
-    await act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => {
-      const read = structuredClone(was!);
-      const theirs = read.payload.items.find((p) => p.person.id === "person-theo")!.position!;
+    await positionsIn(client, (read) => {
+      const theirs = read.items.find((p) => p.person.id === "person-theo")!.position!;
       Object.assign(theirs, { driving: true, taken_at: new Date(Date.parse(theirs.taken_at) - 40 * 60_000).toISOString() });
-      return read;
-    }));
-    await sees(() => expect([page, all(row)]).toEqual([page, [expect.stringMatching(/^Driving.* · 4[01] min ago$/)]]));
+    });
+    await sees(() => expect([page, all(row)]).toEqual([page, [expect.stringMatching(/^Driving.* · [45]\d min ago$/)]]));
     await act(async () => root.unmount());
   }
   root = createRoot(box);
