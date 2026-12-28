@@ -10,7 +10,6 @@ from __future__ import annotations
 import sqlalchemy as sa
 
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.migrations_runner import (
     current_revision,
@@ -18,6 +17,7 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
     sync_url_for,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import METADATA
 
 

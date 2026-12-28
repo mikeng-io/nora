@@ -6,10 +6,10 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
-from nora.infra.sql.audit import SqlRecordStore
-from tests.contract.test_audit_store_contract import (  # noqa: F401 - fixtures used by name
-    _audit_db,
+from nora.infra.sql.record_store import SqlRecordStore
+from tests.contract.test_record_store_contract import (  # noqa: F401 - fixtures used by name
     _msg,
+    _record_db,
     store,
 )
 from tests.fixtures.receipt import received_when_sent

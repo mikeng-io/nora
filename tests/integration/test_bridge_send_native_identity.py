@@ -123,7 +123,7 @@ async def test_a_confirmed_send_lands_its_native_id_for_a_later_reaction():
     # A reaction naming that handle records against the row — not orphaned.
     message, touch = _reaction(REF)
     result = await touch_stage.run(
-        message=message, touch=touch, audit=store,
+        message=message, touch=touch, record_store=store,
         access=IdentityAccess.for_files(_persons(), permissive_policy()), metrics=Metrics())
     assert result.ending == "reaction_recorded"
     assert store.reactions[-1]["message_id"] == found.id
@@ -177,7 +177,7 @@ async def test_a_multi_post_send_lands_every_native_id_for_a_later_reaction():
     # records against the row.
     message, touch = _reaction(refs[1])
     result = await touch_stage.run(
-        message=message, touch=touch, audit=store,
+        message=message, touch=touch, record_store=store,
         access=IdentityAccess.for_files(_persons(), permissive_policy()), metrics=Metrics())
     assert result.ending == "reaction_recorded"
     assert store.reactions[-1]["message_id"] == row.id

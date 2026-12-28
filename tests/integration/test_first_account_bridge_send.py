@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from nora.app.link_notices import DirectNotices
 from nora.doctrine.loader import Doctrine
 from nora.engagement.slots import ConversationSlots
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.client import BridgeAdapter

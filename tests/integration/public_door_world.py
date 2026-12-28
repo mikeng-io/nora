@@ -33,11 +33,11 @@ from nora.domain.identity import Identifier
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.infra.ory import KratosClient, KratosPublicClient
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.people import KratosSessionOpener
 from tests.builders import override_config
 from tests.infra.test_direct_transcript import say

@@ -152,7 +152,7 @@ async def test_a_whole_nora_rings_for_her_line_and_forgets_whose_sessions_she_en
         _, held = await sessions.list_sessions(external_id=person)
         assert held is not None
         await _add(engine, person, held[0].session_id, ADDRESS, public)
-        await say(app.deps.audit, (PORTAL, person), person=None, ts=1_800_000_000_000,
+        await say(app.deps.record_store, (PORTAL, person), person=None, ts=1_800_000_000_000,
                   body="generated words", nora=True)
         assert await _eventually(_rung, [ADDRESS]) == [ADDRESS]
 

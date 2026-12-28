@@ -26,11 +26,11 @@ from nora.domain.managed import PersonLifecycle
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.ports import AdapterHealth, SendResult
 from nora.engagement.slots import ConversationSlots
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_RESTORE_REVOCATION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.otp import SqlOtpStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES, OTP_CHALLENGE
 from nora.ingest.pipeline import IngestPipeline
 from nora.people.app.link_notices import LinkNotices
@@ -105,7 +105,7 @@ class ChatWorld(FirstWorld):
                 raise AssertionError("a step reached what decides whether she speaks")
 
         self.ingest = IngestPipeline(
-            audit=self.records, policy=NoModel(), allowlist=policy, access=access,
+            record_store=self.records, policy=NoModel(), allowlist=policy, access=access,
             metrics=self.metrics, spawn=lambda task: task.close(), link_step=self.chat.step)
         return self
 

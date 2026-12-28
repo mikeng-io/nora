@@ -311,7 +311,9 @@ def _entity(row: RetrievedRow, now: datetime) -> str:
         return f"{kind} {row.pointer_ref or ''}".rstrip()
     if isinstance(row.content, Mapping) and row.content.get("name"):
         aliases = render_graph_content(row.content.get("aliases"))
-        return str(row.content["name"]) + (f" is also called {aliases}" if aliases else "")
+        return "".join((
+            str(row.content["name"]), f" is also called {aliases}" if aliases else "",
+            ". A person who is no member" if row.content.get("no_member") else ""))
     return render_graph_content(row.content, now) or "Entity"
 
 

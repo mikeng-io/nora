@@ -123,7 +123,7 @@ async def env(tmp_path, aiohttp_server, monkeypatch, clean_pg_url, example_confi
     return state
 
 
-async def audit(env, *, sender, raw, ts=1, body="hi", person_id=None):
+async def recorded(env, *, sender, raw, ts=1, body="hi", person_id=None):
     store = SqlRecordStore(create_sql_engine(env["url"]))
     try:
         return await store.append(
@@ -250,9 +250,9 @@ async def test_two_ids_of_one_account_collapse_into_one_pending_entry(env, capsy
     would invite two `[[persons.x.signal]]` blocks — the copy-paste duplicate
     `load_persons` refuses to start on."""
     env["contacts"] = [{"number": MILES_PHONE, "uuid": MILES_ACI, "name": "Miles Novak"}]
-    await audit(env, sender=MILES_PHONE, ts=1,
+    await recorded(env, sender=MILES_PHONE, ts=1,
                 raw=envelope(source=MILES_PHONE, number=MILES_PHONE, name="Miles Novak"))
-    await audit(env, sender=MILES_ACI, ts=2, raw=envelope(uuid=MILES_ACI, name="Miles Novak"))
+    await recorded(env, sender=MILES_ACI, ts=2, raw=envelope(uuid=MILES_ACI, name="Miles Novak"))
 
     assert await invoke(env, "persons", "pending") == 0
     out = capsys.readouterr().out
@@ -268,8 +268,8 @@ async def test_a_group_roster_correlates_ids_no_contact_pairs(env, capsys):
     contact list that pairs nothing must still collapse the account."""
     env["contacts"] = [{"number": MILES_PHONE, "name": "Miles Novak"}]      # no uuid
     env["groups"] = [group_row(members=[MILES_MEMBER])]
-    await audit(env, sender=MILES_PHONE, ts=1, raw=envelope(source=MILES_PHONE))
-    await audit(env, sender=MILES_ACI, ts=2, raw=envelope(uuid=MILES_ACI))
+    await recorded(env, sender=MILES_PHONE, ts=1, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_ACI, ts=2, raw=envelope(uuid=MILES_ACI))
 
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
@@ -281,7 +281,7 @@ async def test_one_envelope_alone_collapses_its_own_id_forms(env, capsys):
     """The correlator of last resort, and the only one left when the daemon is
     down: ids that arrived on the SAME envelope named one sender by
     construction."""
-    await audit(env, sender=MILES_PHONE, ts=1,
+    await recorded(env, sender=MILES_PHONE, ts=1,
                 raw=envelope(source=MILES_PHONE, number=MILES_PHONE, uuid=MILES_ACI))
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
@@ -299,9 +299,9 @@ async def test_a_later_row_merges_two_accounts_already_filed_apart(env, capsys):
     cfg = tomllib.loads(env["path"].read_text())
     cfg["platforms"]["signal"]["base_url"] = "http://127.0.0.1:1"
     env["path"].write_text(tomli_w.dumps(cfg))
-    await audit(env, sender=MILES_ACI, ts=1, raw=envelope(uuid=MILES_ACI))
-    await audit(env, sender=MILES_PHONE, ts=2, raw=envelope(source=MILES_PHONE))
-    await audit(env, sender=MILES_PHONE, ts=3,
+    await recorded(env, sender=MILES_ACI, ts=1, raw=envelope(uuid=MILES_ACI))
+    await recorded(env, sender=MILES_PHONE, ts=2, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_PHONE, ts=3,
                 raw=envelope(source=MILES_PHONE, uuid=MILES_ACI))
 
     await invoke(env, "persons", "pending")
@@ -312,7 +312,7 @@ async def test_a_later_row_merges_two_accounts_already_filed_apart(env, capsys):
 
 async def test_a_sender_absent_from_listcontacts_reads_unknown(env, capsys):
     env["contacts"] = [{"number": MILES_PHONE, "uuid": MILES_ACI, "name": "Miles Novak"}]
-    await audit(env, sender=STRANGER, raw=envelope(source=STRANGER, number=STRANGER))
+    await recorded(env, sender=STRANGER, raw=envelope(source=STRANGER, number=STRANGER))
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
     assert "# ── unknown  (signal)" in out
@@ -323,7 +323,7 @@ async def test_a_sender_absent_from_listcontacts_reads_unknown(env, capsys):
 async def test_a_spoofable_profile_name_is_never_the_identification(env, capsys):
     """`sourceName` is chosen by the sender and changeable at will. It
     is reported and labelled, never printed as who this account IS."""
-    await audit(env, sender=STRANGER,
+    await recorded(env, sender=STRANGER,
                 raw=envelope(source=STRANGER, name="Miles Novak"))
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
@@ -336,8 +336,8 @@ async def test_the_emitted_stanza_parses_and_resolves_every_id(env, capsys, tmp_
     """The output is worthless if a paste breaks startup. Round-trip it through
     the real loader and confirm every id form resolves to the same person."""
     env["contacts"] = [{"number": MILES_PHONE, "uuid": MILES_ACI, "name": "Miles Novak"}]
-    await audit(env, sender=MILES_PHONE, ts=1, raw=envelope(source=MILES_PHONE))
-    await audit(env, sender=MILES_ACI, ts=2, raw=envelope(uuid=MILES_ACI))
+    await recorded(env, sender=MILES_PHONE, ts=1, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_ACI, ts=2, raw=envelope(uuid=MILES_ACI))
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
 
@@ -353,8 +353,8 @@ async def test_the_emitted_stanza_parses_and_resolves_every_id(env, capsys, tmp_
 async def test_two_unknown_accounts_get_distinct_person_ids(env, capsys, tmp_path):
     """Both slug to `person`, and two `[persons.person]` tables in one file is
     a TOML duplicate-key error — the stanza would not even load."""
-    await audit(env, sender=STRANGER, ts=1, raw=envelope(source=STRANGER))
-    await audit(env, sender="+85211111111", ts=2, raw=envelope(source="+85211111111"))
+    await recorded(env, sender=STRANGER, ts=1, raw=envelope(source=STRANGER))
+    await recorded(env, sender="+85211111111", ts=2, raw=envelope(source="+85211111111"))
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
     stanza = out[out.index("[persons."):out.index("# Paste into identity.toml")]
@@ -370,7 +370,7 @@ async def test_a_sender_mapped_since_ingest_is_no_longer_pending(env, capsys):
     env["tmp"].joinpath("identity.toml").write_text(
         f'[persons.miles]\nname = "Miles"\n[[persons.miles.signal]]\nphone = "{MILES_PHONE}"\n'
     )
-    await audit(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
     await invoke(env, "persons", "pending")
     out = capsys.readouterr().out
     assert "# No unmapped senders" in out
@@ -385,7 +385,7 @@ async def test_mapping_one_id_form_retires_the_whole_account(env, capsys):
     env["tmp"].joinpath("identity.toml").write_text(
         f'[persons.miles]\nname = "Miles"\n[[persons.miles.signal]]\nphone = "{MILES_PHONE}"\n'
     )
-    await audit(env, sender=MILES_ACI, raw=envelope(uuid=MILES_ACI))
+    await recorded(env, sender=MILES_ACI, raw=envelope(uuid=MILES_ACI))
     await invoke(env, "persons", "pending")
     assert "# No unmapped senders" in capsys.readouterr().out
 
@@ -396,7 +396,7 @@ async def test_pending_survives_an_unreachable_daemon(env, capsys):
     cfg = tomllib.loads(env["path"].read_text())
     cfg["platforms"]["signal"]["base_url"] = "http://127.0.0.1:1"
     env["path"].write_text(tomli_w.dumps(cfg))
-    await audit(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE, name="Miles Novak"))
+    await recorded(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE, name="Miles Novak"))
 
     assert await invoke(env, "persons", "pending") == 0
     out = capsys.readouterr().out
@@ -410,7 +410,7 @@ async def test_pending_survives_an_unreachable_daemon(env, capsys):
 
 
 async def test_pending_only_asks_the_daemon_to_read(env):
-    await audit(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
     await invoke(env, "persons", "pending")
     assert sorted(env["seen"]) == ["listContacts", "listGroups"]
 
@@ -435,7 +435,7 @@ async def test_noras_own_rows_are_never_offered_for_adoption(env, capsys):
 async def test_a_truncated_scan_says_so(env, capsys):
     """A silently truncated list is one an operator would read as complete."""
     for i in range(3):
-        await audit(env, sender=f"+8521111111{i}", ts=i,
+        await recorded(env, sender=f"+8521111111{i}", ts=i,
                     raw=envelope(source=f"+8521111111{i}"))
     await invoke(env, "persons", "pending", "--limit", "2")
     out = capsys.readouterr().out
@@ -446,7 +446,7 @@ async def test_a_non_positive_limit_is_refused(env, capsys):
     """`unattributed(limit=0)` returns `[]`, so without this the report would
     announce "no unattributed audit rows at all" — a false statement about the
     database, produced by a typo in a flag."""
-    await audit(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
     assert await invoke(env, "persons", "pending", "--limit", "0") == 1
     captured = capsys.readouterr()
     assert "--limit must be positive" in captured.err
@@ -498,7 +498,7 @@ async def test_neither_command_writes_a_host_file(env, capsys, argv):
     `test_neither_command_changes_a_single_audit_row`."""
     env["groups"] = [group_row(members=[MILES_MEMBER])]
     env["contacts"] = [{"number": MILES_PHONE, "uuid": MILES_ACI, "name": "Miles Novak"}]
-    await audit(env, sender=MILES_ACI, raw=envelope(uuid=MILES_ACI))
+    await recorded(env, sender=MILES_ACI, raw=envelope(uuid=MILES_ACI))
 
     before = _tree(env["tmp"])
     assert {"config.toml", "identity.toml", "policy.toml"} <= set(before)
@@ -512,7 +512,7 @@ async def test_neither_command_changes_a_single_audit_row(env, capsys, argv):
     """Closes the gap the sidecar exemption above leaves: the rows themselves,
     read back through a fresh store."""
     env["contacts"] = [{"number": MILES_PHONE, "uuid": MILES_ACI, "name": "Miles Novak"}]
-    await audit(env, sender=MILES_ACI, raw=envelope(uuid=MILES_ACI))
+    await recorded(env, sender=MILES_ACI, raw=envelope(uuid=MILES_ACI))
     before = await _rows(env)
     assert before, "the fixture must have audited something to compare"
     await invoke(env, *argv)
@@ -530,7 +530,7 @@ async def test_the_store_the_cli_actually_opens_refuses_a_write(env):
     grow into ("adopt them for me"), and it must not. The driver
     refuses it, so no future edit can add it by accident.
     """
-    row_id = await audit(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
+    row_id = await recorded(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
     store = cli.readonly_store(env["url"])
     try:
         assert await store.unattributed(limit=10), "the store must still READ"
@@ -547,7 +547,7 @@ async def test_pending_needs_no_llm_credential(env, capsys, monkeypatch):
     Refusing to list group ids over a credential nothing on this path uses
     would be a self-inflicted outage."""
     monkeypatch.delenv("OMNIROUTE_API_KEY", raising=False)
-    await audit(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
+    await recorded(env, sender=MILES_PHONE, raw=envelope(source=MILES_PHONE))
     assert await invoke(env, "persons", "pending") == 0
     assert "OMNIROUTE_API_KEY" not in capsys.readouterr().out
 

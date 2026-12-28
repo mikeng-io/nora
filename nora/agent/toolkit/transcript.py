@@ -231,9 +231,10 @@ async def _read_window(
     before_ts: int | None,
     as_of_ms: int | None = None,
     kind: TranscriptKind = "all",
+    closed: frozenset[int] = frozenset(),
 ) -> tuple[list[TranscriptRow], bool]:
-    """Return the newest eligible rows and whether older history remains."""
-    fetch = asked + 1
+    """Return the newest eligible rows, none of them `closed`, and whether older history remains."""
+    fetch = asked + 1 + len(closed)
     bound = before_ts
     if as_of_ms is not None:
         bound = as_of_ms + 1 if bound is None else min(bound, as_of_ms + 1)
@@ -248,7 +249,7 @@ async def _read_window(
             as_of_ms=as_of_ms,
             **filters,
         )
-    return _trim_window(rows, asked=asked)
+    return _trim_window([row for row in rows if row.id not in closed], asked=asked)
 
 
 def _trim_window(

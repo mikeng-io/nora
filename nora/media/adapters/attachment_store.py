@@ -66,7 +66,9 @@ def admitted(
     parts = []
     for source, admits in (
         (room, (_M.conversation_type == "group", _M.platform == room.c.platform,
-                _M.conversation_id == room.c.conversation_id, _M.unit == room.c.unit)),
+                _M.conversation_id == room.c.conversation_id, _M.unit == room.c.unit,
+                *((_M.graph_id != sa.all_(text_array(sorted(scope.closed))),)
+                  if scope.closed else ()))),
         (owner, (_M.conversation_type == "dm", _M.direct_owner == owner.c.id,
                  _M.unit == sa.any_(text_array(sorted(scope.direct_units))))),
     ):

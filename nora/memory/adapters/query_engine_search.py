@@ -106,6 +106,8 @@ def _search_scope(
         filters.append(s.exposure != "operator")
         if audience.search_rooms is not None:
             filters.extend(_room_lineage_scope(audience))
+        if audience.clearance is not None and (held := audience.clearance.before.records):
+            filters.append(s.graph_id != sa.all_(sa.cast(sorted(held), ARRAY(sa.Text))))
     return tuple(filters)
 
 

@@ -1,5 +1,49 @@
 # Changelog
 
+## [8.0.77](https://github.com/mikeng-io/nora/compare/v8.0.76...v8.0.77) (2026-12-28)
+
+
+### Features
+
+* **obs:** write what she did into one audit log ([6549b23](https://github.com/mikeng-io/nora/commit/6549b237f08ca0e824e676d9dedfef96f1d72a3c))
+* **registry:** have the rows of groups and rooms follow policy.toml ([bec6291](https://github.com/mikeng-io/nora/commit/bec62911e59bc8fcdc8a396e6cca4f9f10bb31ab))
+
+
+### Bug Fixes
+
+* **obs:** give a stop one deadline, and let a login end only what it wrote ([8815f65](https://github.com/mikeng-io/nora/commit/8815f65e5cc273b50d9e96c5abd6db527d7e7086))
+* **obs:** let a login add only to what it wrote, whatever tables it makes ([f426b1d](https://github.com/mikeng-io/nora/commit/f426b1d52dc83cbe8b5b3ae6e2309408d4f1fe7b))
+* **obs:** tell an unsent reminder's limit, and prove who sees an entry ([38bd6b1](https://github.com/mikeng-io/nora/commit/38bd6b1eca00ad9026ccbfbc8ee3350515e906e3))
+* **registry:** let a home or voice room that left the file make room for the next ([8129264](https://github.com/mikeng-io/nora/commit/812926473bac2cd912d2a5423fc427f587b1c006))
+
+## [8.0.76](https://github.com/mikeng-io/nora/compare/v8.0.75...v8.0.76) (2026-12-28)
+
+
+### Features
+
+* **clearance:** close to somebody what was held of them before they joined ([b1b1026](https://github.com/mikeng-io/nora/commit/b1b102664f9488060bc9f482c5e5b5dca8b2b0ce))
+* **clearance:** leave what is closed to somebody out of the talk of their room ([812b86e](https://github.com/mikeng-io/nora/commit/812b86e5bc2aa96c6d6b8dc16c36facd2e485e37))
+
+
+### Bug Fixes
+
+* **clearance:** close what was held of somebody in the readers that were missed ([2737ac3](https://github.com/mikeng-io/nora/commit/2737ac3bc1f5e33cd37a1336e46d78ac0aa6404f))
+* **memory:** say that nobody could look when one row is asked for alone ([f1d1086](https://github.com/mikeng-io/nora/commit/f1d1086b80fff9bf038b044e20c032d157ca3a1d))
+
+## [8.0.75](https://github.com/mikeng-io/nora/compare/v8.0.74...v8.0.75) (2026-12-28)
+
+
+### Bug Fixes
+
+* **access:** let Nora herself say who may link WhatsApp again ([f43050f](https://github.com/mikeng-io/nora/commit/f43050fc8cca0d3d19e43ae963019f20c3bd9b43))
+* **access:** let only who manages credentials link WhatsApp again ([2e97c70](https://github.com/mikeng-io/nora/commit/2e97c70f3ab78ae27fa0bfd869bfb6a5549db127))
+* **access:** tell of linking again beside what else is offered ([4c473d6](https://github.com/mikeng-io/nora/commit/4c473d6877d7389f073c61b97682b75b511880a8))
+* **engagement:** limit the tries of a turn that loses its room each time ([405a766](https://github.com/mikeng-io/nora/commit/405a766651def04c93a50a1bd041654fca1ef9f4))
+* **engagement:** send a reply once after her hold ran out before the send ([bd55107](https://github.com/mikeng-io/nora/commit/bd551072e8deb9f01d8e0d3410f059ec85e1fe40))
+* **memory:** begin only a failed act again that never left ([d43b9ed](https://github.com/mikeng-io/nora/commit/d43b9ed342fb2c6016f20fd58061d6669dfef9b4))
+* **portal:** ask how WhatsApp stands once it is linked again ([c8ed979](https://github.com/mikeng-io/nora/commit/c8ed9796cfc4f53c87beb6582fcb1926eaee71a8))
+* **portal:** offer to link WhatsApp again only to who may ([be86481](https://github.com/mikeng-io/nora/commit/be86481a0743018227a3a2c5062118c3ed0f5c9a))
+
 ## [8.0.74](https://github.com/mikeng-io/nora/compare/v8.0.73...v8.0.74) (2026-12-28)
 
 

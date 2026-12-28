@@ -5,6 +5,7 @@ owns:
   - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known"
   - prefetch: "code bringing what is happening now before Nora thinks: the story, and what is near it"
   - discover: "Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes"
+  - mood: "how somebody is right now, as far as it shows; read from the story each time and kept nowhere"
   - orientation: "what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading"
 area: cognition
 links:
@@ -52,6 +53,9 @@ they are. The examples are invented.
 - **It is made shorter by its form, never by a summary.** What is far back stands as [exchanges and
   stays](observation.md#aggregates), what repeats stands once with its count, and what was left out is named with where to
   find it. What is new is never what is left out.
+- **How somebody is today belongs to right now**, as far as it shows: from what they say of themselves first, then from how they write.
+  Such a **mood** tells her how to say a thing and whether today is the day. She reads it afresh each time and writes it down nowhere, and it
+  is no news to tell a room. What somebody said of themselves is held like anything they say.
 - **It is composed afresh each time and kept nowhere.** The graph holds the events, and what she makes of
   them she writes as [claims](claims.md).
 
@@ -97,11 +101,11 @@ may want to find out.
 ## What the graph adds
 
 The story is what is happening now. What it means often lies in what is long past, and that is not in it. So
-the picture is made in two moves:
+the picture is made in two moves, both by the same [walk](retrieval.md#the-walk):
 
 | | who | brings | among friends | at work |
 |---|---|---|---|---|
-| **[prefetch](loop.md#actions)** | code | what is happening now, before Nora thinks | everybody is at the lake house | the release goes out today |
+| **[prefetch](loop.md#actions)** | code | what is happening now and what is nearest to it, her open promises first, before Nora thinks | everybody is at the lake house; she promised Ana a picture of it | the release goes out today; she promised Tom a reminder |
 | **[discover](loop.md#actions)** | Nora | what in the graph is related to it, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
 
 - **Anything in the story can be asked about**: a person, a group, a place, a project, a thing, a matter, a kind of
@@ -109,8 +113,8 @@ the picture is made in two moves:
 - **In a reflection it is asked before anything is concluded**, and also when nothing in the story looks like a question.
 - **Where two things could be behind it, she looks for what would tell them apart**, and not only for what is like it:
   Ben was missing three times, so was it the work, the day, or no more wish to come?
-- **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came after it.
-  She goes on until nothing new connects or a bound stops her.
+- **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came before and after it. She
+  picks the point to walk on from, as often as she needs, until nothing new connects or she knows enough.
 - **Finding nothing is a result**, and not being able to look is another.
 - In a conversation she goes only as far as the answer can wait.
 

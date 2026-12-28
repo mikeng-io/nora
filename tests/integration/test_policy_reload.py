@@ -33,7 +33,7 @@ async def running(cfg, monkeypatch):
         yield deps
     finally:
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 async def reloaded(deps, file, outcome, count=1):
@@ -84,7 +84,7 @@ async def test_the_composed_reload_is_recorded_before_it_is_live(running, cfg):
     cfg.policy_file.write_text(text)
     await reloaded(running, "policy.toml", "applied")
     assert await admitted(running, "g2")
-    async with running.audit._engine.connect() as conn:
+    async with running.record_store._engine.connect() as conn:
         shas = set((await conn.execute(sa.text(
             "SELECT content_sha256 FROM config_revision WHERE file = 'policy.toml'"
         ))).scalars())
@@ -143,7 +143,7 @@ async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
             assert await admitted(deps, "g1")
         finally:
             await deps.background.cancel_all()
-            await deps.audit.aclose()
+            await deps.record_store.aclose()
     finally:
         await engine.dispose()
 
@@ -335,7 +335,7 @@ async def test_removing_the_last_room_keeps_its_declared_unit(cfg, monkeypatch):
         assert deps.ingest._allowlist.declared_units == {"nora", "work"}
     finally:
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 _PRIMARY_UNITS = """
@@ -373,7 +373,7 @@ async def test_a_change_in_effective_primary_refuses_the_whole_policy(cfg, monke
         assert not await admitted(deps, "g2")
     finally:
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 async def test_direct_tools_and_listings_reload_without_moving_primary(cfg, monkeypatch):
@@ -397,7 +397,7 @@ async def test_direct_tools_and_listings_reload_without_moving_primary(cfg, monk
         assert not deps.config_reload.status()["policy"]["stale"]
     finally:
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
@@ -413,7 +413,7 @@ async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
         assert await admitted(deps, "g2")
     finally:
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 _IN_A_UNIT = (

@@ -1,4 +1,4 @@
-"""The audit write. Failure drops the message; it never re-raises.
+"""The write of the record. Failure drops the message; it never re-raises.
 
 `on_event` is awaited by the SSE reader (`platform/signal/listener.py`), so a
 raise here would stop ingest for every conversation on this adapter. Dropping
@@ -19,7 +19,7 @@ log = logging.getLogger("nora.ingest.audit")
 async def run(
     *,
     message: NormalizedMessage,
-    audit: RecordStore,
+    record_store: RecordStore,
     metrics: Any,
     person: PersonRef | None = None,
     tx_hook: Any = None,
@@ -37,7 +37,7 @@ async def run(
                                "absorbed": absorbed, "decision": decision,
                                "unit": unit})
         )
-        return await audit.append(
+        return await record_store.append(
             message=message, person_id=person.person_id if person else None,
             tx_hook=inner,
         )

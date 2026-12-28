@@ -177,7 +177,7 @@ they only narrow what the audience at τ admits.
 
 ## Boundaries
 
-- The engine is read-only. Writes go through admission and the source stores;
+- The engine is read-only. Writes go through the [write engine and its store part](write-engine.md);
   their in-transaction row locks and base checks are write-side concurrency
   control, never a read surface. A mechanical worker may run engine operations
   inside its own write transaction.

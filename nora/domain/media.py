@@ -383,10 +383,10 @@ class RoomSightings:
 async def room_sightings(
     store: RecordStore, *, platform: str, conversation_id: str, now_ms: int,
     window: int = 0, days: int = ROOM_MEDIA_DAYS,
-    media: MediaObjectStore | None = None,
+    media: MediaObjectStore | None = None, closed: frozenset[int],
 ) -> RoomSightings:
     """Read distinct blobs from the caller's room in recency order. Propagate failures so
-    callers can distinguish unavailable history from no matches.
+    callers can distinguish unavailable history from no matches. `closed` lines are left out.
     """
     days = max(1, min(days, ROOM_MEDIA_DAYS))
     # Project at now_ms because a historical lookup must exclude later edits and reactions.
@@ -394,7 +394,7 @@ async def room_sightings(
         r.id: r
         for r in (await store.recent(
             conversation_id=conversation_id, limit=window, as_of_ms=now_ms)
-            if window > 0 else [])
+            if window > 0 else []) if r.id not in closed
     }
     # Over-fetch by one: a full answer means there may be more behind it.
     fetched = await store.media_rows(
@@ -403,7 +403,8 @@ async def room_sightings(
     )
     truncated = len(fetched) > ROOM_MEDIA_ROWS
     for r in fetched[:ROOM_MEDIA_ROWS]:
-        rows.setdefault(r.id, r)
+        if r.id not in closed:
+            rows.setdefault(r.id, r)
     seen: dict[str, Sighting] = {}
     for row in sorted(rows.values(), key=lambda r: (r.ts, r.id), reverse=True):
         for blob in blobs_from_media_json(row.media_json):

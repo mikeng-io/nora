@@ -10,9 +10,9 @@ import sqlalchemy as sa
 
 from nora.app.graph_observe import graph_observe
 from nora.config import AnalyticsConfig
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION, INTENTION_VERDICT
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.rollups import SqlRollupStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.act_store import SqlActStore

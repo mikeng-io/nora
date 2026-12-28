@@ -147,7 +147,7 @@ class PollActs:
 
     async def _poll_settled(self, row_id: int, body: str, result: SendResult,
                             refusal: str) -> str:
-        """Settle the poll's audit row; only a confirmed create counts as delivered."""
+        """Settle the poll's message row; only a confirmed create counts as delivered."""
         status = ("withheld" if refusal == STOPPED else "sent" if result.ok
                   else "uncertain" if result.uncertain
                   else "failed" if result.supported else "unsupported")

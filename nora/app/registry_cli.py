@@ -1,5 +1,6 @@
 """`nora registry`: bring the groups, servers and rooms of `policy.toml` into the database, and tell
-where the two differ. Nothing reads the rows yet, so neither changes what Nora does.
+where the two differ. They follow the file by themselves, for entries of the audit log to point at,
+and nothing is answered from them yet, so neither changes what Nora does.
 
 An install whose people still come from files is handed over first (`managed_identity_handoff`):
 that asks for a target no other operation has touched."""
@@ -38,7 +39,7 @@ def add_registry_subcommand(
     commands = registry.add_subparsers(dest="registry_command", required=True)
     importing = commands.add_parser(
         "import", parents=[parent],
-        help="write policy.toml's groups, servers and rooms into the database, once")
+        help="hand policy.toml's groups, servers and rooms over to the database, once")
     importing.add_argument("--apply", action="store_true", help="write; without it only check")
     importing.set_defaults(func=bring)
     commands.add_parser(
@@ -87,7 +88,7 @@ async def run_import(cfg: Config, url: str, *, apply: bool) -> int:
         print("the names under `ignore` and `ambient` keep the ids of today's channels: "
               "one that is called so later is not among them")
     if not written:
-        print("the database holds the file's registry already; nothing written")
+        print("the file's registry was handed over already; nothing written")
     else:
         print("imported" if apply else "it can be imported; nothing written, give --apply to write")
     return 0

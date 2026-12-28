@@ -49,6 +49,7 @@ from nora.memory.domain.holdings import (
 )
 from nora.memory.domain.member_scope import stored_room_refs
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     GraphEdge,
     GraphReadResult,
     GraphRow,
@@ -332,6 +333,8 @@ async def range_rows(
             tuple(last(key) for key in found), projection="shape")
         if opened.status != "ok" and not opened.rows_withheld:
             return GraphReadResult("unavailable", cause=opened.cause or "range_admission")
+        if opened.cause == LINKS_UNREAD:
+            withheld = withheld or opened.cause  # Which rows is not told: each reads as absent.
         rows = {row.graph_id: row for row in opened.values}
         for key in found:
             row = rows.get(last(key))

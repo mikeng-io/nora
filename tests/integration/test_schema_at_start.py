@@ -72,10 +72,10 @@ class _OpenedError(BaseException):
 async def _nora(process: Process) -> AsyncIterator[AsyncEngine]:
     deps = await build_dependencies(process.load())
     try:
-        yield deps.audit._engine
+        yield deps.record_store._engine
     finally:
         await deps.background.cancel_all()
-        await deps.audit.aclose()
+        await deps.record_store.aclose()
 
 
 @asynccontextmanager

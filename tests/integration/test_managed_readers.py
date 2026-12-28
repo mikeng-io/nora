@@ -274,10 +274,10 @@ async def test_an_earlier_message_is_given_to_the_person_the_service_holds(
 ) -> None:
     monkeypatch.setattr(main, "ADOPTION_START_DELAY_SECONDS", 0.0)
     for sender in (ACCOUNT, "+85290000199"):
-        await managed.deps.audit.append(message=NormalizedMessage(
+        await managed.deps.record_store.append(message=NormalizedMessage(
             "signal", ROOM, "group", sender, "Generated", 1, "hello", {}))
     await main.App(cfg=managed.cfg, deps=managed.deps)._adopt_pending()
-    assert [row.sender_id for row in await managed.deps.audit.unattributed(limit=10)] == [
+    assert [row.sender_id for row in await managed.deps.record_store.unattributed(limit=10)] == [
         "+85290000199"]
 
 

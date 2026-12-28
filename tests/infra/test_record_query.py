@@ -131,20 +131,20 @@ async def test_audit_resolves_only_known_mention_ids(
     from dataclasses import replace
 
     from nora.access import IdentityAccess
-    from nora.app.composition_stores import build_audit
+    from nora.app.composition_stores import build_record_store
     from nora.domain.models import NormalizedMessage
     from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
     from scripts.backfill_mention_people import backfill
 
     access = IdentityAccess.for_files(persons, None)
-    audit = build_audit(
+    record_store = build_record_store(
         example_config, engine, None, access=access, self_ids=lambda _: frozenset(),
-    ).audit
+    ).record_store
     message = NormalizedMessage(
         "discord", "ROOM-B", "group", "1001", None, T0, "hello", {}, mentions=frozenset({account}),
     )
-    row_id = await audit.append(message=message)
-    await audit.append_edit(message_id=row_id, message=replace(message, timestamp=T0 + 1))
+    row_id = await record_store.append(message=message)
+    await record_store.append_edit(message_id=row_id, message=replace(message, timestamp=T0 + 1))
     rows = ((MESSAGES, MESSAGES.c.id == row_id),
             (MESSAGE_EDIT, MESSAGE_EDIT.c.message_id == row_id))
     async with engine.begin() as conn:
@@ -336,7 +336,7 @@ async def test_by_refs_never_returns_a_message_the_withdrawal_cascade_hid(engine
 async def test_by_refs_at_an_as_of_cut_still_never_returns_a_current_withdrawal(engine, said):
     """A row hidden after the evidence instant stays absent at that instant;
     the control row at the same instant still reads."""
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
 
     hidden = said["a_hotel"]
     control = said["a_camp"]

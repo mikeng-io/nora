@@ -262,7 +262,7 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
             sender_id="+85200000001", sender_name="Jordan", timestamp=BEFORE_MS,
             body="@nora which bike was it?", raw={},
         )
-        tag_id = await live.deps.audit.append(message=tag, person_id="")
+        tag_id = await live.deps.record_store.append(message=tag, person_id="")
         await _cite_tag(graph, engine)
         recorded = await render_tag_blocks(live, message=tag, now=NOW, row_id=tag_id)
         # The open intention and the folded position are Standing now; the
@@ -276,7 +276,7 @@ async def test_a_restore_renders_the_blocks_the_turn_was_handed(
         at = await _clock(engine)
 
         # THE SOURCE MOVES ON, in every tier the blocks read.
-        await live.deps.audit.append(
+        await live.deps.record_store.append(
             message=replace(tag, sender_id="+85200000002", sender_name="Sam",
                             timestamp=BEFORE_MS - 5 * MINUTE, body="a late line"),
             person_id="",
@@ -425,7 +425,7 @@ async def test_the_snapshot_render_forwards_the_row_and_a_recorded_roster(
                             store=SimpleNamespace(context_window=50)),
         deps=SimpleNamespace(
             assembler=SimpleNamespace(assemble=AsyncMock(return_value=ctx)),
-            access=None, audit=None,
+            access=None, record_store=None,
             registry=SimpleNamespace(
                 identity_for=lambda _p: SimpleNamespace(aliases=())),
             engagement=SimpleNamespace(called_pass_prompt=prompt)))

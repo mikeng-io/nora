@@ -14,9 +14,9 @@ from nora.domain.models import NormalizedMessage
 from nora.domain.notes import NoteSupersedeReason
 from nora.domain.reminders import Reminder, ReminderState
 from nora.domain.standing import Standing
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.notes import SqlNoteStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.snapshot import snapshot
 from nora.infra.sql.standing import SqlStandingStore

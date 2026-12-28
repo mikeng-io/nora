@@ -141,10 +141,11 @@ def _make__held_media(deps):
         """Check custody while retaining the blob's media type."""
         truncated = False
         try:
+            closed = await deps.closed_lines()
             if tool == "image_create":
                 reach = await room_sightings(
                     store, platform=deps.room.platform, conversation_id=conversation_id,
-                    now_ms=now_ms(), window=_media_window,
+                    now_ms=now_ms(), window=_media_window, closed=closed,
                 )
                 truncated = reach.truncated
                 matches = {sha: sighting.media_type
@@ -153,7 +154,8 @@ def _make__held_media(deps):
                 rows = await store.recent(conversation_id=conversation_id, limit=_media_window)
                 matches = {
                     blob.sha256: blob.media_type
-                    for row in rows for blob in blobs_from_media_json(row.media_json)
+                    for row in rows if row.id not in closed
+                    for blob in blobs_from_media_json(row.media_json)
                     if blob.sha256.startswith(marker)
                 }
             if matches and deps.media_store is not None:

@@ -194,7 +194,7 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
         canary="test-canary", display_name="Nora",
         ai_peer="nora", context_window=10, limits={},
         timeout_seconds=120.0, clock=lambda: T0,
-        quote_window=QuoteWindow(audit=record_store, metrics=metrics),
+        quote_window=QuoteWindow(record_store=record_store, metrics=metrics),
     )
 
     ctx = await path.build_context(_job_occasion(conversation_id="conv-1"))

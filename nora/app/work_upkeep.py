@@ -27,8 +27,8 @@ class Upkeep:
 
     def __init__(self, cfg: Any, deps: Any) -> None:
         self._cfg, self._deps, self._metrics = cfg, deps, deps.metrics
-        stores = (deps.audit if keeps_horizons(cfg) else None, deps.lapsed_files, deps.drafts,
-                  deps.usage)
+        stores = (deps.record_store if keeps_horizons(cfg) else None, deps.lapsed_files,
+                  deps.drafts, deps.usage, deps.audit_log)
         self._passes: list[tuple[str, Callable[[], Awaitable[object]]]] = [
             ("prune", store.prune_all) for store in stores if store is not None]
         if deps.usage is not None:

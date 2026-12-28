@@ -1,5 +1,5 @@
-"""Sequence normalized messages through ambient stages. Check room scope before audit so denied
-rooms leave no record. A missing message indicates refusal or a failed audit write."""
+"""Sequence normalized messages through ambient stages. Check room scope before storing so denied
+rooms leave no record. A missing message indicates refusal or a failed write of the record."""
 
 from __future__ import annotations
 
@@ -27,7 +27,6 @@ from nora.obs.tracing import TRACE_KIND, annotate, span
 from nora.platform.registry import MediaSourceRegistry
 from nora.policy import Policy
 
-from .stages import audit as audit_stage
 from .stages import edit_gate as edit_gate_stage
 from .stages import edit_media as edit_media_stage
 from .stages import edit_record as edit_record_stage
@@ -37,6 +36,7 @@ from .stages import gate as gate_stage
 from .stages import identity as identity_stage
 from .stages import media as media_stage
 from .stages import quote_target as quote_target_stage
+from .stages import record as record_stage
 from .stages import scope as scope_stage
 from .stages import touch as touch_stage
 
@@ -45,7 +45,7 @@ log = logging.getLogger("nora.ingest.pipeline")
 # Derive outcome labels from a closed type so vocabulary stays aligned.
 IngestOutcome = Literal[
     "scope_refused",        # the room is not allowlisted; nothing was recorded
-    "audit_refused",        # the audit write failed; the message was dropped
+    "audit_refused",        # the write of the record failed; the message was dropped
     "sender_not_allowed",   # recorded, and deliberately not answered
     "sender_unavailable",   # authority unreadable; durable admission stays pending
     "engaged",              # recorded, and handed to the engagement path
@@ -120,7 +120,7 @@ class IngestPipeline:
     def __init__(
         self,
         *,
-        audit: RecordStore,
+        record_store: RecordStore,
         policy: EngagePolicy,
         allowlist: Policy,
         access: IdentityAccess,
@@ -138,7 +138,7 @@ class IngestPipeline:
         """None for media sources or blob storage leaves custody disabled. `link_step` says
         whether a private message was a step of a first account, which goes no further."""
         self._link_step = link_step
-        self._audit = audit
+        self._record_store = record_store
         self._access = access
         self._policy = policy
         self._allowlist = allowlist
@@ -175,7 +175,7 @@ class IngestPipeline:
 
     async def withdrawn(self, message: NormalizedMessage, row_id: int | None) -> bool:
         """Whether a recorded message was deleted or forgotten since. A row not found is neither."""
-        found = await self._audit.find_edited(
+        found = await self._record_store.find_edited(
             conversation_id=message.conversation_id, sender_id=message.sender_id,
             target=EditTarget(message_id=message.message_id, sent_ts=message.timestamp))
         return found is not None and found.id == row_id and found.hidden
@@ -243,7 +243,7 @@ class IngestPipeline:
         if message.edit_of is not None:
             with span("ingest.edit_target"):
                 found = await edit_target_stage.run(
-                    message=message, target=message.edit_of, audit=self._audit,
+                    message=message, target=message.edit_of, record_store=self._record_store,
                     access=self._access, metrics=m,
                 )
             if found.ending is not None or found.original is None:
@@ -261,7 +261,7 @@ class IngestPipeline:
         if message.touch is not None:
             return await self._run_touch(message=message, touch=message.touch)
 
-        # Resolve once through the selected backend before the audit INSERT.
+        # Resolve once through the selected backend before the record INSERT.
         with span("ingest.identity"):
             person = await identity_stage.run(
                 message=message, access=self._access, metrics=m
@@ -271,7 +271,7 @@ class IngestPipeline:
         if waited and await self._access_is_out(message, person):
             _outcome(m, message, "sender_unavailable")
             return IngestResult(message=None, decision=None, outcome="sender_unavailable")
-        # Take custody before audit so the inserted message already carries durable attachment
+        # Take custody before storing so the inserted message already carries durable attachment
         # handles.
         with span("ingest.media"), usage_of_unit(_usage_unit(message)):
             message = await media_stage.run(
@@ -285,7 +285,7 @@ class IngestPipeline:
                 person=person, language=self._language,
             )
         # Shared file links become handles in the record: pure, no network, on
-        # every platform, and before the audit so the refs land in the same
+        # every platform, and before the record so the refs land in the same
         # INSERT as the row.
         with span("ingest.external_files"):
             message = await external_files_stage.run(message=message)
@@ -294,7 +294,7 @@ class IngestPipeline:
         # written, so every reader resolves the parent against the transcript.
         with span("ingest.quote_target"):
             message = await quote_target_stage.run(
-                message=message, audit=self._audit, metrics=m,
+                message=message, record_store=self._record_store, metrics=m,
             )
         decision: EngageDecision | None = None
         if durable:
@@ -304,8 +304,8 @@ class IngestPipeline:
                 return IngestResult(message=None, decision=decision,
                                     outcome="sender_unavailable")
         with span("ingest.audit"):
-            row_id = await audit_stage.run(
-                message=message, audit=self._audit, metrics=m, person=person,
+            row_id = await record_stage.run(
+                message=message, record_store=self._record_store, metrics=m, person=person,
                 tx_hook=tx_hook, absorbed=absorbed, decision=decision,
                 unit=room.unit if room is not None else None,
             )
@@ -448,7 +448,7 @@ class IngestPipeline:
         )
         with span("ingest.edit_record"):
             recorded = await edit_record_stage.run(
-                message=message, original=original, audit=self._audit, metrics=m,
+                message=message, original=original, record_store=self._record_store, metrics=m,
                 tx_hook=tx_hook if durable else None,
                 answered_as=answered_as, decision=decision,
             )
@@ -476,7 +476,7 @@ class IngestPipeline:
         m = self._metrics
         with span("ingest.touch"):
             done = await touch_stage.run(
-                message=message, touch=touch, audit=self._audit,
+                message=message, touch=touch, record_store=self._record_store,
                 access=self._access, metrics=m,
             )
         _outcome(m, message, done.ending)

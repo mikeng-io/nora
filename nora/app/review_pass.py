@@ -37,6 +37,7 @@ from nora.memory import (
     act_event,
     act_pass,
     grade_target,
+    note_pass_end,
     pass_shown,
     seed_pass_shown,
 )
@@ -418,6 +419,8 @@ class ReviewPass:
             shown = pass_shown()
             # Each staged grade was checked alone, so running out of room keeps the finished ones.
             finished = result.stop_reason in ("end_turn", *LIMIT_STOP_REASONS)
+            if not finished:
+                note_pass_end("error")
             if not finished or not batch.grades or not shown:
                 return False
             admitted = await self._admission.admit(batch.grades.values(), context, shown)

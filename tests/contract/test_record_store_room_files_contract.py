@@ -6,9 +6,9 @@ from __future__ import annotations
 import dataclasses
 
 from nora.domain.external_files import ExternalFileRef
-from tests.contract.test_audit_store_contract import (  # noqa: F401 - fixtures used by name
+from tests.contract.test_record_store_contract import (  # noqa: F401 - fixtures used by name
     G1,
-    _audit_db,
+    _record_db,
     _with_media,
     store,
 )

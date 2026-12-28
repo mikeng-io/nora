@@ -7,7 +7,7 @@ from nora.agent.registry import ToolRegistry
 from nora.app.fire import FirePath
 from nora.domain.events import Event
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.tag_traces import SqlTagTraceStore
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -33,10 +33,10 @@ async def test_tag_and_fire_write_the_trace_and_link_their_sent_rows(
     tag_trace_engine, doctrine_store, occasion,
 ):
     traces = SqlTagTraceStore(tag_trace_engine)
-    audit = SqlRecordStore(tag_trace_engine)
+    record_store = SqlRecordStore(tag_trace_engine)
     if occasion == "tag":
         pipeline, _, _, background = _build_pipeline(
-            audit=audit, runner=_agent(), tag_trace_store=traces, policy=_policy(),
+            record_store=record_store, runner=_agent(), tag_trace_store=traces, policy=_policy(),
         )
         msg = NormalizedMessage(
             platform="signal", conversation_id="room-a", conversation_type="group",
@@ -47,7 +47,7 @@ async def test_tag_and_fire_write_the_trace_and_link_their_sent_rows(
         await _drain(background)
     else:
         path = FirePath(
-            persons=Persons(by_person={}, index={}), records=audit,
+            persons=Persons(by_person={}, index={}), records=record_store,
             doctrine_store=doctrine_store, metrics=Metrics(), runner=_agent(),
             adapters={"signal": FakeAdapter(account="self")}, registry=ToolRegistry(),
             canary="test-canary", display_name="Nora", ai_peer="nora", context_window=10,
@@ -63,7 +63,7 @@ async def test_tag_and_fire_write_the_trace_and_link_their_sent_rows(
     assert rows[0].occasion == occasion
     assert rows[0].unit == "u1"
     assert rows[0].sent_message_ids
-    sent = await audit.recent(conversation_id="room-a", limit=10)
+    sent = await record_store.recent(conversation_id="room-a", limit=10)
     own = [r for r in sent if r.is_nora and r.id in rows[0].sent_message_ids]
     assert own and own[-1].turn_handle == rows[0].handle
     assert own[-1].id in rows[0].sent_message_ids

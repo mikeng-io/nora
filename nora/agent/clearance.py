@@ -5,10 +5,12 @@ message is refused before it is recorded, and a listed room that is one is no gr
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import LineagePolicy
+from nora.agent.lineage import LineagePolicy, links_in
+from nora.agent.room import Room
 from nora.domain.clearance import Clearance, for_oneself, for_room
 from nora.domain.lineage import PORTAL, LiveRoom, RenderRoom, RoomFacts
 from nora.persons import names_private_chat
@@ -55,6 +57,25 @@ class Readers:
         if _joined(target.live, holder):
             return target, for_room(target)
         return target, for_oneself(target, holder, here.references)
+
+
+def closed_lines(
+    access: IdentityAccess, lineage: LineagePolicy, room_for: Callable[[str, str], Room],
+) -> Callable[[str, str], Awaitable[frozenset[int]]]:
+    """Which lines of a room's own talk were said of somebody there before they joined, by
+    platform and room. Who is there is asked only in a unit where Nora has connected somebody. It
+    raises when the links cannot be read, for then any line may be one."""
+    readers = Readers(access, lineage)
+
+    async def closed(platform: str, conversation_id: str) -> frozenset[int]:
+        unit = readers.lineage.unit_of(platform, conversation_id)
+        if platform == PORTAL or unit is None or await links_in(access, unit) == ():
+            return frozenset()  # A web chat's lines are its holder's own.
+        live = (await room_for(platform, conversation_id).scope()).live()
+        _, clearance = await readers.clearance_for(platform, conversation_id, live)
+        return clearance.before.closed_lines()
+
+    return closed
 
 
 def _joined(live: LiveRoom | None, holder: str) -> bool:

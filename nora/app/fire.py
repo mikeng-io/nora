@@ -184,7 +184,7 @@ def relay_occasion(
 ) -> Event:
     """Carry a requested message to a different room under the destination's
     delivery guards. Never call `adapter.send` directly: that would bypass the
-    leak scan, egress scan and audit-first write."""
+    leak scan, egress scan and record-first write."""
     return Event(
         platform=destination.platform,
         conversation_id=destination.primary_id,
@@ -538,7 +538,7 @@ class FirePath:
             identity = await bound_adapter.resolve_identity()
             self_ids = frozenset(getattr(identity, "aliases", ()))
             # Replace mention placeholders with names before the transcript reaches the
-            # model: here, not at ingest (the audit stores what arrived) and not in the
+            # model: here, not at ingest (the record store what arrived) and not in the
             # prefill (which may not import nora.platform).
             ctx = await MentionRenderer(
                 display_name=self._display_name, access=self._access,
@@ -654,13 +654,16 @@ class FirePath:
                 reasoning_watch=handle.reasoning_watch,
                 tag_message=tag_message, ctx=ctx,
                 platform=occasion.platform, deliverer=handle.deliverer,
-                proactive=proactive,
-                audience=audience,
+                proactive=proactive, audience=audience,
             )
             completed = failure is None
             await record_pass_failure(
                 timed_out=failure == FAILED_TIMEOUT,
                 veto=handle.deliverer.called and not handle.deliverer.attempted,
+                or_else="llm_error" if failure is not None else
+                None if handle.deliverer.delivered else
+                stop_reason if stop_reason in deliver.BUDGET_STOP_REASONS else
+                None if proactive else "no_send_call",
             )
             if not handle.deliverer.delivered:
                 if failure is not None:
@@ -686,13 +689,10 @@ class FirePath:
             if self._llm_state is not None:
                 self._llm_state.last_success_at = time.time()
             if proactive:
-                self._metrics.inc(
-                    "nora_proactive_spoke_total", platform=occasion.platform,
-                )
+                self._metrics.inc("nora_proactive_spoke_total", platform=occasion.platform)
                 await self._determined(
                     occasion, ctx, verdict="spoke",
-                    texts=handle.deliverer.sent_texts,
-                    stop_reason=stop_reason,
+                    texts=handle.deliverer.sent_texts, stop_reason=stop_reason,
                 )
             return SENT
         except Exception:
@@ -711,7 +711,7 @@ class FirePath:
             except Exception:
                 log.exception("fire silence item could not be written (tag=%s)", ctx.tag_id)
             finally:
-                await settle_pass()
+                await settle_pass(None if completed else "error")
                 act_scope.close()
             if stop_reason is not None:
                 annotate(**{"nora.stop_reason": stop_reason})
@@ -833,9 +833,7 @@ class FirePath:
         # call.
         if failure is None and not deliverer.delivered and not deliverer.called:
             if proactive and stop_reason not in deliver.BUDGET_STOP_REASONS:
-                self._metrics.inc(
-                    "nora_proactive_silence_total", platform=platform,
-                )
+                self._metrics.inc("nora_proactive_silence_total", platform=platform)
             else:
                 # Distinguish missing send calls from budget exhaustion for required
                 # deliveries.

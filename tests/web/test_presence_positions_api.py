@@ -314,7 +314,7 @@ async def test_contract_document_matches_router_coordinate_is_exclusive_and_bad_
     # Private door does not serve presence positions.
     doctrine = SimpleNamespace(get=lambda: SimpleNamespace(sha256="a" * 64))
     deps = SimpleNamespace(
-        registry=AdapterRegistry(), audit=FakeRecordStore(), doctrine_store=doctrine,
+        registry=AdapterRegistry(), record_store=FakeRecordStore(), doctrine_store=doctrine,
     )
     priv_app = build_private_door(
         routes=private_routes(deps), metrics=Metrics(), token=OP_TOKEN,

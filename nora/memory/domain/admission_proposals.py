@@ -136,6 +136,8 @@ class RowFacts:
     output_kind: str | None = None
     deed_revision: int | None = None
     about_nora_only: bool = False
+    #: The acquaintances it is linked to as what it is about, a plan too.
+    about_acquaintances: frozenset[str] = frozenset()
     deadline: datetime | None = None
     drop_when_form: str | None = None
     drop_when: object = None
@@ -234,6 +236,8 @@ class CreateEntity(ProposalFields):
     pointer_ref: str | None = None
     links: tuple[Link, ...] = ()
     source_ref: SourceReference | None = None
+    #: Somebody who is no member of the unit: an acquaintance.
+    person: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

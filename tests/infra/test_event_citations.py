@@ -15,8 +15,8 @@ import sqlalchemy as sa
 
 from nora.domain.lineage import Lineage, message
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     ROLLUP_BUILD,

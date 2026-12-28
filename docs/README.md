@@ -40,12 +40,13 @@
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
 | design | [design/cognition/reflection.md](design/cognition/reflection.md) | how one reflection runs the Cognitive Cycle: gather, notice, think, settle; how Nora looks around by herself |
-| design | [design/cognition/relations.md](design/cognition/relations.md) | what is between people, as something Nora understands like she understands a person |
+| design | [design/cognition/relations.md](design/cognition/relations.md) | what is between two or more entities, as something Nora understands like she understands each of them |
 | design | [design/cognition/retrieval.md](design/cognition/retrieval.md) | one read semantics for prefetch and read tools |
 | design | [design/cognition/storage.md](design/cognition/storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | design | [design/cognition/story.md](design/cognition/story.md) | the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
 | design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |
+| design | [design/cognition/write-engine.md](design/cognition/write-engine.md) | how the graph is written: the store part every writer uses, and the write engine for what Nora proposes and people ask |
 | design | [design/computer/README.md](design/computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope |
 | design | [design/computer/browser.md](design/computer/browser.md) | the scoped anonymous browser, its tasks, capture and security |
 | design | [design/computer/external-files.md](design/computer/external-files.md) | a shared provider file is a handle, opened only on request and never kept |

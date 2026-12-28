@@ -305,7 +305,7 @@ async def test_each_door_refuses_the_others_credential_on_real_unknown_and_contr
 
     deps = SimpleNamespace(
         registry=AdapterRegistry(adapters={}, identities={}),
-        audit=FakeRecordStore(),
+        record_store=FakeRecordStore(),
         doctrine_store=_FixedDoctrineStore(),
     )
     private_app = build_private_door(

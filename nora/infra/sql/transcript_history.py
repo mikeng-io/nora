@@ -22,14 +22,14 @@ from nora.domain.transcript_history import (
     RecordQuery,
     RecordRefHit,
 )
-from nora.infra.sql.audit import (
+from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.record_store import (
     _latest_edit,
     reaction_states,
     transcript_row,
     transcript_select,
     with_reactions,
 )
-from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 
 __all__ = ["WORD_SIMILARITY_MIN", "SqlTranscriptHistory"]

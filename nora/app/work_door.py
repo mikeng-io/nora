@@ -9,6 +9,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext, suppress
+from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from time import monotonic
@@ -23,6 +24,7 @@ from nora.app.startup import StartupError
 from nora.app.telegram_inside import TelegramInside
 from nora.app.work_upkeep import Upkeep
 from nora.domain.lineage import PORTAL, room_key
+from nora.domain.usage import note_stop
 from nora.domain.work_nudges import WorkKind, WorkNudges, send_nudge
 from nora.infra.sql.engine import one_piece_of_work
 from nora.infra.sql.work_nudges import nudges_of
@@ -222,6 +224,8 @@ class WorkDoorProcess:
             upkeep=Upkeep(cfg, deps).run)
         self._runner: web.AppRunner | None = None
         self._calls: set[asyncio.Task[Any]] = set()
+        #: Where the calls are made: only there can they be told that the process stops.
+        self._around = copy_context()
         self._read_at = 0.0
 
     @property
@@ -231,6 +235,7 @@ class WorkDoorProcess:
         return int(self._runner.addresses[0][1])
 
     async def start(self) -> None:
+        self._around = copy_context()
         app = web.Application()
         app.router.add_get(LIVE_PATH, self._live)
         app.router.add_post(WORK_PATH, self._work)
@@ -245,6 +250,9 @@ class WorkDoorProcess:
         await asyncio.Event().wait()
 
     async def shutdown(self) -> None:
+        if self.deps.audit_log is not None:
+            self.deps.audit_log.stopping()
+        self._around.run(note_stop)
         for call in self._calls:
             call.cancel()
         await asyncio.gather(*self._calls, return_exceptions=True)

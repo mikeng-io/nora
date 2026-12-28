@@ -274,13 +274,13 @@ async def run_case(
         identity_path.write_text(_IDENTITY_TOML)
         persons = load_persons(identity_path)
 
-        audit = FakeRecordStore()
+        record_store = FakeRecordStore()
         if seed is not None:
             # Production-shape start state: real transcript rows, already remapped onto the eval
             # room (`_EVAL_GROUP_ID`), seeded through the store's append-shaped list, so the prompt
             # LOOKS like production's without this run's writes leaving the fakes.
             for row in seed.recents:
-                audit.rows.append({
+                record_store.rows.append({
                     "id": row.id, "platform": "signal",
                     "conversation_id": _EVAL_GROUP_ID,
                     "sender_id": row.sender_id, "sender_name": row.sender_name,
@@ -328,7 +328,7 @@ async def run_case(
         )
         try:
             dispatcher, _engagement, background = build_offline_pipeline(
-                cfg, adapter=adapter, audit=audit,
+                cfg, adapter=adapter, record_store=record_store,
                 access=IdentityAccess.for_files(persons, permissive_policy()),
                 doctrine_store=doctrine_store, runner=runner, metrics=metrics,
                 tool_registry=tool_registry, roster_source=roster,
@@ -346,7 +346,7 @@ async def run_case(
                 await dispatcher.on_message(message)
             await _drain(background)
         finally:
-            await audit.aclose()
+            await record_store.aclose()
 
         sent = list(adapter.texts)
         stop_reason = _stop_reason_from_metrics(metrics)

@@ -32,6 +32,7 @@ BASIS = {"reasoning": "deduced", "confidence": "high"}
 
 def surface(scenario, **admitting):
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    wire.tell_acquaintances(scenario.engine, access)
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     return wire.WakeToolSurface(
         service(scenario, slots(scenario), **admitting),
@@ -44,9 +45,9 @@ def surface(scenario, **admitting):
     )
 
 
-def topic(ref="generated-topic"):
-    return {"op": "create_entity", "name": "Generated subject", "citations": [], "ref": ref,
-            **BASIS}
+def topic(ref="generated-topic", what="subject"):
+    return {"op": "create_entity", "what": what, "name": "Generated subject", "citations": [],
+            "ref": ref, **BASIS}
 
 
 def claim_payload(**changes):
@@ -58,8 +59,8 @@ def about(target="generated-topic"):
     return {"target": target, **BASIS}
 
 
-async def propose(scenario, operations, **admitting):
-    tool = next(tool for tool in surface(scenario, **admitting).bind(SCOPE, NOW, lambda: None)
+async def propose(scenario, operations, scope=SCOPE, **admitting):
+    tool = next(tool for tool in surface(scenario, **admitting).bind(scope, NOW, lambda: None)
                 if tool.tool_name == "graph_propose")
     return await _call(tool, operations=operations)
 

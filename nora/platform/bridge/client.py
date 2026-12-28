@@ -406,7 +406,7 @@ class BridgeAdapter(DegradeLatch):
                 "sent_at": moment(quote.ts).isoformat()}))
         outcome = item.get("outcome")
         if outcome == "complete":
-            # The platform's own handle for the sent message lands on the audited row, so a later
+            # The platform's own handle for the sent message lands on the message row, so a later
             # reaction, edit or quote naming it resolves.
             return self._sent(item)
         if outcome in _REFUSED:

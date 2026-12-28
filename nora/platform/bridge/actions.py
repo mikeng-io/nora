@@ -30,7 +30,7 @@ OTP_REDACTED = "[redacted]"
 
 @dataclass(frozen=True)
 class OwnerVerdict:
-    """The authority answer: `ok` plus the pending outbound audit row the
+    """The authority answer: `ok` plus the pending outbound message row the
     action links (`bridge_action.message_id`), or `reason` when denied."""
     ok: bool
     reason: str = ""
@@ -49,7 +49,7 @@ async def _pending_outbound(
     conn: Any, *, platform: str, conversation_id: str,
     tag_id: str | None = None, row_id: int | None = None,
 ) -> int | None:
-    """Verify the pending audit row in scope by owner ID or linked tag."""
+    """Verify the pending message row in scope by owner ID or linked tag."""
     pred = sa.and_(
         MESSAGES.c.is_nora == 1,
         MESSAGES.c.delivery_status == "pending",

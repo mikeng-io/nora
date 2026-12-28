@@ -55,6 +55,8 @@ class _Graph:
         self._claims, self._lexical, self._found = claims, lexical, found
         self.vectors: list[list[float]] = []
 
+    left_out = None
+
     async def _read(self, step=None):
         assert not self._busy, "two tasks read the session at once"
         self._busy = True

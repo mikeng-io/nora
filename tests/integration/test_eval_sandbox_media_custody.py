@@ -26,10 +26,10 @@ from sqlalchemy.engine import make_url
 from nora.domain.media import MediaBlob
 from nora.infra.blobs.cipher import BlobCipher
 from nora.infra.embedder import fingerprint
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.embed_schedule import EMBED_MAX_ATTEMPTS
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.subject.decoder_admission import PinnedDecoders
 from nora.subject.embedder_dependency import EmbedderDependency
 from nora.subject.environment import IsolatedServices
