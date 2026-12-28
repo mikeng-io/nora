@@ -59,6 +59,8 @@ search. It works inside the search all the same: it hands over conditions, and t
 | **sending** | whoever is where it arrives | as for that place | as there | as there |
 
 - All of it stays inside one unit.
+- What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
+  no clearance that has them among its readers. Whoever asks for a clearance hands over the links this needs.
 - What rests on where somebody was, on what they played or on a saved place follows the last two columns, also in the room
   it was written in.
 - What Nora makes while thinking alone shows nobody anything by itself. It keeps its sources, and they decide later.

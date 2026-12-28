@@ -138,7 +138,7 @@ row inspectable.
 
 | kind | basis | is | lifecycle |
 |---|---|---|---|
-| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit or Nora, or a thing people deal with, such as a place, a project, a client, a course, a game, a topic or a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
+| **entity** | computed when code resolves it; inferred when its identity is judged | an anchor: a person, room, unit or Nora, an [acquaintance](acquaintances.md), or a thing people deal with, such as a place, a project, a client, a course, a game, a topic or a [kept thing](../media/recognition.md#in-the-graph) | admitted, merged, retired |
 | **item** | observed | something that happened: a message, link, reaction, online-status change, presence event (a stay or trip began or ended), fetched page, watch result, tool outcome, Nora's own send | append-only |
 | **aggregate** | computed | a derivation over items: computed episodes (exchanges, deeds, stays, trips, co-locations, outings), rollups, counts and baselines, verdicts, track records, support tallies | recomputed, never edited |
 | **claim** | inferred | a belief about an entity or a relation | revised, retired, or ended by its valid-to time |

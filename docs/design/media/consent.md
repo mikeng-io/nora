@@ -104,8 +104,8 @@ is without weighing the face of somebody who has not said yes.
 In a [live call](../voice/live-call.md#who-is-in-the-picture) every face in view is measured and
 followed, also that of somebody she does not know, to tell it from the others. That is held in memory
 while the face is in view and a moment longer, and is never written down. So of somebody she does not
-know she cannot say that they were there before. A caller who may be recognised can say that a face is theirs. That is held for the call alone and is
-no reference.
+know she cannot say that they were there before. A caller who may be recognised can say that a face is theirs. They can also name somebody
+she does not know, who is no member. Either is held for the call alone and is no reference.
 
 Where no unit that holds a post knows anybody's face, she does not look at it by herself; the faces
 of a picture that somebody opens are found for them, and forgotten. Whatever anybody answered, the

@@ -15,6 +15,8 @@
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
 | account room | an identity's direct room for its conversation with Nora on its chat accounts, keyed on the identity |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
 | accounts sandbox | the one virtual machine that holds the signed-in browser of Nora's own site accounts and nothing else |  | [design/social/accounts.md](design/social/accounts.md) |
+| acquaintance | a person Nora knows of only from what others told her: an entity of one unit with no account, never an identity |  | [design/cognition/acquaintances.md](design/cognition/acquaintances.md) |
+| acquaintance link | the belief that an acquaintance is a registered identity; it joins what is held of both without making them one |  | [design/cognition/acquaintances.md](design/cognition/acquaintances.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
 | added agent | an instance made by `nora instance add`, whose folder is `instances/<name>/` of the runtime root and is its only register |  | [operations/instances.md](operations/instances.md) |
