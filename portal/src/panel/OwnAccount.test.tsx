@@ -81,6 +81,13 @@ const button = (name: string) => at(main(), name), sentences = () => box()!.text
 const why = () => box()?.querySelector("[role=alert]")?.textContent, note = () => main().querySelector(".cp-brought")!;
 /** The step of her set-up. */
 const open = async () => { await page("set-up", { item: "own_account", real: answer, until: ".cp-own, .cp-doing, .cp-left" }); };
+/** Called before a wait begins. What the page does at the end of that quarter of an hour is then done when this is called, and never by itself. */
+function ending() {
+  const soon = setTimeout;
+  let end: (() => void) | undefined;
+  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => (ms > 14 * MINUTE && ms <= 15 * MINUTE ? ((end = does), 0) : soon(does, ms)));
+  return () => act(async () => { her.wait!.until = 0; end!(); });
+}
 async function waits() { await press(button("I'm about to write to her")); await sees(() => expect(field()).not.toBeNull()); }
 const brings = async (code: string) => { await type(field(), code); await press(button("Go on")); };
 const asked = (kind: string) => her.sent.filter((op) => op.kind === kind);
@@ -325,11 +332,12 @@ test("what is confirmed is the code that was shown, whatever stands in the field
 });
 
 test("an answer that comes once the time is over asks about nothing", async () => {
-  her.lasts = 2_500;
   await open();
+  const over = ending();
   await waits();
   const answers = held();
   await brings(CODE);
+  await over();
   await sees(() => expect(sentences()).toContain("The time for it is over."));
   await answers();
   expect([box()!.querySelector(".cp-whose"), button("It's mine"), why(), button("I'm about to write to her")!.disabled, asked("claim_account").length]).toEqual([null, undefined, undefined, false, 1]);
@@ -479,12 +487,14 @@ test("where nobody knows what became of it, \"It isn't mine\" doesn't say that n
 });
 
 test("that it isn't known is still said once the time is over", async () => {
-  her.lasts = 4_000;
   await open();
+  const over = ending();
   await waits();
   await shown(CODE);
   her.away = true;
   await press(button("It's mine"));
+  await sees(() => expect(why()).toBe("Nora did not answer. Try again."));
+  await over();
   await sees(() => expect(sentences()).toContain("The time for it is over."));
   expect(sentences()).toContain("it isn't known whether that account counts as yours now");
 });
@@ -566,13 +576,14 @@ test("whoever left before her answer is told nothing of it later, and one who si
 });
 
 test("a code that was typed is not lost to a newer version, and is gone once the time is over", async () => {
-  her.lasts = 5_000;
   await open();
+  const over = ending();
   await waits();
   expect(await losing()).toBe(false);
   await type(field(), CODE);
   expect(await losing()).toBe(true);
   const { anyOnlyHere } = await import("../shell/onlyHere");
+  await over();
   await sees(() => expect([sentences().includes("The time for it is over."), anyOnlyHere()]).toEqual([true, false]));
   await press(button("I have a code already"));
   expect(field()!.value).toBe("");
@@ -590,9 +601,10 @@ test("where it had ended before the answer to it came, that is said", async () =
 });
 
 test("once the time is over the code is asked for no more", async () => {
-  her.lasts = 2_500;
   await open();
+  const over = ending();
   await waits();
+  await over();
   await sees(() => expect(sentences()).toContain("The time for it is over."));
   expect([field(), button("I'm about to write to her")!.disabled, localStorage.getItem(KEPT)]).toEqual([null, false, null]);
 });

@@ -6,10 +6,11 @@ import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest"
 import { people } from "../api/sample/common";
 import { onceDone } from "../testWait";
 
-// The clock of the sample runs twenty times as fast as ours, so on a slow machine it would be another hour for the later tests. Here it runs as ours.
+// The clock of the sample runs twenty times as fast as ours, so on a slow machine it would be another hour for the later tests. Here it runs as ours,
+// and what goes by its pace does not slow down once its first minutes are over.
 vi.mock("../api/sample/clock", async (real) => {
-  const clock = await real<typeof import("../api/sample/clock")>(), opened = Date.now(), start = clock.sampleNow();
-  return { ...clock, sampleNow: () => start + Date.now() - opened };
+  const clock = await real<typeof import("../api/sample/clock")>(), opened = Date.now(), start = clock.sampleNow(), pace = clock.samplePace();
+  return { samplePace: () => pace, sampleNow: () => start + Date.now() - opened };
 });
 
 let box: HTMLElement, root: Root, client: QueryClient;

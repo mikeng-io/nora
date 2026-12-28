@@ -148,6 +148,8 @@ test("a tick stays on this device, with its own document only", async () => {
 });
 
 test("paper gets what nobody came near and what is closed, and the page is as it was afterwards", async () => {
+  // A page that is calm for 0.7 s draws the rest by itself. Here that time never passes.
+  vi.spyOn(performance, "now").mockReturnValue(performance.now());
   await open("/documents/doc-hill");
   await shows(() => expect(title()).toBe("The Peak on Sunday"));
   const sheet = () => [...box.querySelectorAll<HTMLDetailsElement>(".docsheet details")].map((d) => d.open);
