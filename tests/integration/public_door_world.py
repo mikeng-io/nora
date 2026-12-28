@@ -69,16 +69,19 @@ def ory() -> Iterator[Any]:
         yield stack
 
 
-def door_config(example_config: Any, tmp_path: Path, ory: Any, **door: Any) -> Any:
-    """The example configuration, with the door on over `ory` and files of its own."""
+def door_config(
+    example_config: Any, tmp_path: Path, ory: Any, *, ory_seconds: float = 30.0, **door: Any,
+) -> Any:
+    """The example configuration, with the door on over `ory` and files of its own. A busy
+    service answers within the default; a test that silences one gives less and waits it out."""
     (tmp_path / "policy.toml").write_text(POLICY, encoding="utf-8")
     (tmp_path / "identity.toml").write_text("", encoding="utf-8")
     managed = ManagedOryConfig(
         kratos_admin_url=ory.kratos_admin, kratos_public_url=ory.kratos_public,
-        keto_read_url=ory.keto_read, keto_write_url=ory.keto_write, timeout_seconds=2.0,
+        keto_read_url=ory.keto_read, keto_write_url=ory.keto_write, timeout_seconds=ory_seconds,
     )
     settings = {"enabled": True, "port": 0, "portal_origin": PORTAL_ORIGIN, "pool_size": 2,
-                "statement_timeout_seconds": 1.0, **door}
+                "statement_timeout_seconds": 30.0, **door}
     return override_config(example_config, {
         "policy_file": tmp_path / "policy.toml", "identity_file": tmp_path / "identity.toml",
         "store.data_dir": tmp_path / "data", "presence.enabled": False,

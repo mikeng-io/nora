@@ -15,6 +15,7 @@ from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_managed import MANAGED_OPERATION
+from nora.infra.sql.schema_usage import MODEL_CALL
 
 PUT_ASIDE, TAKE_UP = "put_aside_step", "take_up_step"
 _O = MANAGED_OPERATION.c
@@ -64,6 +65,14 @@ class SqlSetUpSteps:
                 _O.operation_id == operation_id,
                 _O.kind.in_((PUT_ASIDE, TAKE_UP))))).one_or_none()
         return None if row is None else StepChange(row.step, row.kind == PUT_ASIDE, row.created_at)
+
+    async def model_answered(self, model: str) -> bool:
+        """Whether the last call of this model to check what she learns brought an answer."""
+        last = (sa.select(MODEL_CALL.c.outcome)
+                .where(MODEL_CALL.c.model == model, MODEL_CALL.c.job.in_(("checking", "reviewing")))
+                .order_by(MODEL_CALL.c.at.desc(), MODEL_CALL.c.id.desc()).limit(1))
+        async with self._engine.connect() as conn:
+            return await conn.scalar(last) == "ok"
 
     async def she_spoke(self) -> bool:
         """Whether anything she said to anybody is on record."""

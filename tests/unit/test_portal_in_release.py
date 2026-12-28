@@ -63,7 +63,10 @@ class Host:
         self.calls: list[tuple[str, list[str]]] = []
         self.models: list[dict[str, Any]] = []
         self.answers: dict[str, str] = {}
+        self.given: dict[str, dict[str, str] | None] = {}
         self.unwell: dict[str, Any] = {}
+        self.unstarted: list[str] = []
+        self.refuses_to_remove = False
         self._run = wrapper.run
         shutil.copy(ROOT / "scripts/verify-deploy.py", self.control)
         monkeypatch.setattr(wrapper, "__file__", str(self.control / "komodo_deploy.py"))
@@ -92,8 +95,10 @@ class Host:
     def stage(self, name: str) -> list[list[str]]:
         return [command for stage, command in self.calls if stage == name]
 
-    def run(self, command: list[str], *, stage: str, output: bool = False) -> str:
+    def run(self, command: list[str], *, stage: str, output: bool = False,
+            env: dict[str, str] | None = None) -> str:
         self.calls.append((stage, command))
+        self.given[stage] = env
         if "config" in command and command[:2] == ["docker", "compose"]:
             text = self._run(command, stage=stage, output=True)
             if stage == "final-compose-config":
@@ -110,13 +115,19 @@ class Host:
             return command[3]
         started = [name for name in self.models[-1]["services"]
                    if any(name in up for up in self.stage("recreate"))]
+        if "status=created" in command:
+            return "\n".join(self.unstarted)
         if command[1] == "ps":
             return "\n".join(started)
+        if command[1] == "rm":
+            if self.refuses_to_remove:
+                raise self.wrapper.CommandError("readback", 1, None)
+            return ""
         return json.dumps([{
-            "Id": name, "Image": self.models[-1]["services"][name]["image"],
+            "Id": name, "Image": self.models[-1]["services"][name.split("_")[-1]]["image"],
             "RestartCount": self.unwell.get(name, 0), "State": {"Running": True},
             "Config": {"Labels": {"com.docker.compose.project": PROJECT,
-                                  "com.docker.compose.service": name}},
+                                  "com.docker.compose.service": name.split("_")[-1]}},
         } for name in command[3:]])
 
 

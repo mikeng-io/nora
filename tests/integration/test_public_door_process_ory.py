@@ -137,18 +137,19 @@ async def test_the_running_process_gives_kratos_the_accounts_that_sign_people_in
 async def test_ory_down_at_start_is_not_ready_until_it_answers(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str, which: int,
 ) -> None:
-    cfg = door_config(example_config, tmp_path, ory)
+    cfg = door_config(example_config, tmp_path, ory, ory_seconds=2.0)
     with paused(ory.containers[which]):
         async with started(cfg) as process:
             assert await _ready_answer(process) == (503, {"ready": False})
     async with started(cfg) as process:
+        await until_ready(process)
         assert await _ready_answer(process) == (200, {"ready": True})
 
 
 async def test_a_dependency_down_later_is_unavailable_and_served_again_when_it_returns(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
-    cfg = door_config(example_config, tmp_path, ory)
+    cfg = door_config(example_config, tmp_path, ory, ory_seconds=2.0)
     async with door_world(cfg, clean_pg_url) as world:
         assert (await world.get("/v1/files/documents", headers=world.headers))[0] == 200
         for container in ory.containers:
@@ -422,7 +423,7 @@ async def test_requests_held_by_a_writer_never_grow_the_pool_and_readiness_still
 async def test_run_brings_readiness_back_and_a_policy_change_in(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
-    cfg = door_config(example_config, tmp_path, ory)
+    cfg = door_config(example_config, tmp_path, ory, ory_seconds=2.0)
     process = PublicDoorProcess(cfg, readiness_seconds=0.2, reload_seconds=0.2)
     running: asyncio.Task[None] | None = None
     try:
@@ -457,7 +458,7 @@ async def test_no_log_line_names_a_key_a_credentialed_url_a_person_or_a_session(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    cfg = door_config(example_config, tmp_path, ory)
+    cfg = door_config(example_config, tmp_path, ory, ory_seconds=2.0)
     async with door_world(cfg, clean_pg_url) as world:
         with paused(ory.containers[0]):
             assert not await world.process.readiness.check()

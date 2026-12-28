@@ -105,7 +105,7 @@ def world(tmp_path):
 def _reads(engine, access, clock: _Clock, screen=lambda _text: None) -> DirectTranscriptReads:
     return DirectTranscriptReads(
         access=access, primary_unit=lambda: "u1", rows=SqlTranscriptHistory(engine),
-        screen=screen, turns=SqlOwedTurns(engine), clock=clock,
+        screen=screen, turns=SqlOwedTurns(engine), clock=clock, read_timeout=60,
     )
 
 

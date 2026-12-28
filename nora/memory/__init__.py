@@ -18,6 +18,7 @@ from nora.memory.app.act_scope import note_pass_end as note_pass_end
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
 from nora.memory.app.act_scope import pass_social_act as pass_social_act
+from nora.memory.app.act_scope import pass_woken_by as pass_woken_by
 from nora.memory.app.act_scope import portal_corpus as portal_corpus
 from nora.memory.app.act_scope import record_interrupted_pass_tools as record_interrupted_pass_tools
 from nora.memory.app.act_scope import record_pass_expression as record_pass_expression
@@ -198,6 +199,7 @@ from nora.memory.domain.wake import WakePass as WakePass
 from nora.memory.domain.wake import WakePolicy as WakePolicy
 from nora.memory.domain.wake import WindowStep as WindowStep
 from nora.memory.domain.wake import next_wake as next_wake
+from nora.memory.domain.wake import wake_lane as wake_lane
 
 _API_EXPORTS = frozenset({"claims_route"})
 

@@ -91,8 +91,10 @@ processes changed or did. It is narrowed by group, kind, person who changed some
 sentence what it was about and what came of it.
 
 - **Of a pass** it tells when, how many new things of which sort woke her, in which group, how many things of which sort she looked at,
-  what came of it as numbers, how and why it ended and whether a later one took it up, how long it took, which models with how many
-  tokens, which tools by name, and whether what she sent arrived.
+  what came of it as numbers, how it ended, how long it took, which models with how many tokens, which tools by name, and whether what
+  she sent arrived.
+- **Of one that failed** it tells why, as far as something proves it and never from what is likely, and which later pass took
+  up what it left undone.
 - **Of a tool use** it tells how it ended, how long it took and how much went in and out. What it was asked and what it answered
   opens only for somebody who was in that room.
 - **One pass by itself** also tells each of these things in its order, what it did besides sending, such as a document or a

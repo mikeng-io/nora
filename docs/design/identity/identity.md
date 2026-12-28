@@ -163,7 +163,10 @@ removes that account's ability to act as the identity. Suspending an identity is
 separate authorised operation enforced at every entry point, including existing
 web sessions; a login-state change alone is not assumed to stop messages that
 arrive on another platform. Suspension is held with the identity and stands in front
-of every [access](access.md#evaluation) check.
+of every [access](access.md#evaluation) check. It refuses and takes nothing away: what
+the identity was given stands, and is in force again when the suspension ends. A member
+list that no longer names it takes back its own, as from anybody; one that names it
+gives it nothing new meanwhile.
 
 ## Nora's own accounts
 

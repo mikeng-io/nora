@@ -402,8 +402,8 @@ class SqlRecordStore:
                     mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
-                    linked=owner_required and not is_nora, stimulate=stimulate,
-                ))
+                    linked=owner_required and not is_nora,
+                    stimulate=stimulate and not message.by_bot))
             row_id = int((await conn.execute(stmt)).scalar_one())
             tells = is_nora and self._device_notices
             await publish_portal_line(conn, message, owner, nora_line=row_id if tells else None)
@@ -738,7 +738,7 @@ class SqlRecordStore:
                     conn, MESSAGE_EDIT, platform=message.platform,
                     unit=registration.scope.message_unit(message),
                     room=original.conversation_id, occurred_at=epoch_ms(message.timestamp),
-                    identities=(original.person_id,), own=bool(original.is_nora),
+                    identities=(original.person_id,), own=bool(original.is_nora) or message.by_bot,
                     mentioned_people=tuple(json.loads(mentions or "[]")),
                     cues=() if original.is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),

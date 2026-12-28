@@ -65,7 +65,7 @@ class SenseVoiceTranscriber:
                     ) as response,
                 ):
                     if response.status != 200:
-                        call.refused()
+                        call.refused(response.status)
                         log.warning("stt refused (http %s)", response.status)
                         return SttResult(available=False, reason="error")
                     payload: Any = await response.json(content_type=None)

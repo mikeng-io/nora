@@ -1,5 +1,6 @@
-# The whole suite on busy machines, to find the tests whose result depends on the machine. No
-# release and no pull request waits for it, and it takes at most nine machines at once.
+# The whole suite on machines that are busy and stand still at times, to find the tests whose
+# result depends on the machine. No release and no pull request waits for it, and it takes at most
+# nine machines at once.
 name: Night
 
 on:
@@ -63,7 +64,8 @@ jobs:
           SHARDS: ${{ needs.plan.outputs.shards }}
           SHARD: ${{ matrix.shard }}
           NORA_TEST_CHROME_REQUIRED: '1'
-        run: uv run python -m scripts.ci_night load python -m scripts.ci_plan affected shard "$SHARD"
+        run: uv run python -m scripts.ci_night load python -m scripts.ci_night stops
+          python -m scripts.ci_plan affected shard "$SHARD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: backend-acceptance-shard-${{ matrix.shard }}-${{ github.run_attempt }}

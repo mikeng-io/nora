@@ -24,7 +24,8 @@ from nora.infra import work_queue as work_queue_module
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.work_nudges import nudge_after_commit, send_after_commit
 from nora.infra.work_queue import SEND_SECONDS, QueueNudges, work_queue
-from tests.fakes import FakeClock, ends
+from tests.fakes import FakeClock
+from tests.hang_guard import ends
 from tests.unit.bedrock_wire import made_up_sign_in
 
 QUEUE = "arn:aws:sqs:ap-southeast-1:123456789012:generated-work.fifo"

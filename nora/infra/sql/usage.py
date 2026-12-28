@@ -4,8 +4,8 @@ and never as a day's or a pass, because it is what happened in private rooms."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, fields, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, fields
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, get_args
@@ -13,18 +13,21 @@ from typing import Any, Literal, get_args
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.graph_stimuli import WakeKind
 from nora.domain.model_names import same_model
-from nora.domain.usage import ModelCall
+from nora.domain.usage import CallError, ModelCall
 from nora.infra.list_prices import Price
 from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
     GRAPH_STIMULUS_CLAIM,
+    INTENTION,
     NORA_ACT,
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.graph_revocations import graph_visible
-from nora.infra.sql.one_pass import PassSteps, pass_steps, tool_of, verdict_of
+from nora.infra.sql.one_pass import PassSteps, kept, pass_steps, tool_of, verdict_of
 from nora.infra.sql.prices import ANSWERED, price_columns, price_of
 from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
 
@@ -40,10 +43,13 @@ _OCCASIONS: Mapping[PassKind, tuple[PassOccasion, ...]] = {
 #: When a pass began, and its id.
 PassPlace = tuple[datetime, str]
 PassEnd = Literal["done", "silent", "failed", "running", "unknown"]
+PassReason = Literal[CallError, "not_delivered", "refused"]
+#: The failures a pass notes where it was not let do what it meant to, or a provider would not.
+_REFUSED = ("veto", "refused", "refused_commit", "content_filtered", "guardrail_intervened")
 
-#: How many passes are looked at first for those of one end, and for one page at most: a
-#: page that finds few says where to go on.
-_FIRST_LOOK, _MOST_LOOKED = 200, 5000
+#: How many passes are looked at for a page of those of one end: one that finds few says where to
+#: go on.
+_MOST_LOOKED = 5000
 #: No pass lasts longer, so that one is known to have begun before a time by its calls after it.
 _LONGEST_PASS = timedelta(days=1)
 
@@ -60,6 +66,7 @@ class CallRow:
     unit: str | None
     pass_id: str | None
     occasion: str | None = None
+    woken_by: Mapping[WakeKind, int] | None = None
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -111,6 +118,11 @@ class PassFacts:
     trigger_rule: str | None = None
     tools: tuple[str, ...] = ()
     deliveries: tuple[str, ...] = ()
+    claims: int = 0
+    intentions: int = 0
+    reason: PassReason | None = None
+    woken_by: Mapping[WakeKind, int] | None = None
+    taken_up_again: PassPlace | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +163,7 @@ class SqlUsage:
             await conn.execute(sa.insert(MODEL_CALL), [
                 {name: value for name, value in asdict(row.call).items() if name != "span_id"} | {
                     "unit_key": row.unit, "pass_id": row.pass_id, "occasion": row.occasion,
+                    "woken_by": row.woken_by,
                     "trace_id": row.call.trace_id if row.unit is not None else None}
                 for row in rows])
 
@@ -263,78 +276,45 @@ class SqlUsage:
         """The passes of the units that asked a model, the latest begun first, and where to go on,
         None at the end. Those of one time are told by their id: a row's own number counts the
         calls of private rooms too."""
-        look, looked, found = limit + 1 if outcome is None else _FIRST_LOOK, 0, []
+        look = limit + 1 if outcome is None else _MOST_LOOKED
+        places = _places(look, before, unit, kind, since, until)
+        facts = _facts(_C.pass_id == places.c.pass_id, of=places).lateral("facts")
+        page = sa.select(facts, places.c.position).select_from(places.join(facts, sa.true()))
+        if outcome is not None:
+            # The last one looked at comes along whatever its end: the next page goes on there.
+            page = page.where(sa.or_(facts.c.outcome == outcome, places.c.position == look))
+        # By the order the places come in, not by their number, so that it stops once it has enough.
+        page = page.order_by(places.c.at.desc(), places.c.pass_id.desc()).limit(limit + 1)
         async with self._engine.connect() as conn:
-            while True:
-                places = await self._places(conn, look, before, unit, kind, since, until)
-                facts = await self._facts_of(conn, [id_ for _, id_ in places])
-                found += [one for one in facts if outcome in (None, one.outcome)]
-                ended, looked = len(places) < look, looked + len(places)
-                if ended or len(found) > limit or looked >= _MOST_LOOKED:
-                    break
-                before, look = places[-1], min(look * 5, _MOST_LOOKED - looked)
-            following: PassPlace | None
-            if len(found) > limit:
-                found = found[:limit]
-                following = found[-1].began, found[-1].id
-            else:
-                following = None if ended else places[-1]
-            return await self._whole(conn, found), following
+            rows = (await conn.execute(_whole(page.subquery("page")))).all()
+        found = [_read(row) for row in rows[:limit] if outcome in (None, row.outcome)]
+        if len(rows) > limit:
+            return found, (rows[limit - 1].began, rows[limit - 1].pass_id)
+        if rows and rows[-1].position == look:
+            return found, (rows[-1].began, rows[-1].pass_id)
+        return found, None
 
     async def unit_pass(self, id_: str) -> tuple[PassFacts, PassSteps, Used] | None:
         """One of a unit's passes with each thing it did and what its calls took. None where there
         is none, and a call of a private room names no pass at all."""
         async with self._engine.connect() as conn:
-            found = await self._whole(conn, await self._facts_of(conn, [id_]))
-            if not found:
+            row = (await conn.execute(_whole(
+                _facts(_C.pass_id == id_).subquery("page")))).one_or_none()
+            if row is None:
                 return None
-            steps = await pass_steps(conn, found[0].unit, id_)
+            found = _read(row)
+            steps = await pass_steps(conn, found.unit, id_)
         used = Used()
         for _, some in await self._sums(
-            sa.literal(""), _C.pass_id == id_, _C.unit_key == found[0].unit,
+            sa.literal(""), _C.pass_id == id_, _C.unit_key == found.unit,
         ):
             used = _both(used, some)
-        return found[0], steps, used
-
-    async def _whole(self, conn: Any, found: list[PassFacts]) -> list[PassFacts]:
-        told = {one.id: one for one in found}
-        if told:
-            for tell in (self._models, self._outputs, self._deliveries, self._rules):
-                await tell(conn, told)
-        return list(told.values())
-
-    @staticmethod
-    async def _places(
-        conn: Any, limit: int, before: PassPlace | None, unit: str | None,
-        kind: PassKind | None, since: datetime | None, until: datetime | None,
-    ) -> list[PassPlace]:
-        earlier = MODEL_CALL.alias("earlier").c
-        rows = (await conn.execute(sa.select(_C.at, _C.pass_id).where(
-            _C.pass_id.is_not(None),
-            _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
-            ~sa.exists().where(earlier.pass_id == _C.pass_id, sa.tuple_(
-                earlier.at, earlier.id) < sa.tuple_(_C.at, _C.id)),
-            *(() if before is None else (sa.tuple_(_C.at, _C.pass_id) < before,)),
-            *(() if kind is None else (_C.occasion.in_(_OCCASIONS[kind]),)),
-            *(() if since is None else (_C.at >= since,)),
-            *(() if until is None else (_C.at < until,)),
-        ).order_by(_C.at.desc(), _C.pass_id.desc()).limit(limit))).all()
-        return [(row.at, row.pass_id) for row in rows]
-
-    @staticmethod
-    async def _facts_of(conn: Any, ids: list[str]) -> list[PassFacts]:
-        if not ids:
-            return []
-        rows = (await conn.execute(sa.select(_facts(_C.pass_id == sa.any_(
-            sa.cast(ids, pg.ARRAY(sa.Text))))))).all()
-        by_id = {row.pass_id: PassFacts(
-            row.pass_id, row.unit, row.began, float(row.seconds), row.occasion, row.kind,
-            row.outcome) for row in rows}
-        return [by_id[id_] for id_ in ids if id_ in by_id]
+        return found, steps, used
 
     async def pass_counts(self, *, since: datetime, asked: datetime, timezone: str) -> Counted:
         """Count the passes begun from `since` on, and apart those begun from `asked` on."""
-        one = _facts(_C.at >= since - _LONGEST_PASS).c
+        one = _facts(_C.at >= since - _LONGEST_PASS).cte("facts").prefix_with(
+            "MATERIALIZED").c  # else each mention of an end looks it up again
         local = sa.func.timezone(timezone, one.began)
         begun = sa.select(
             (one.began >= asked).label("now"), sa.cast(local, sa.Date).label("day"),
@@ -373,66 +353,76 @@ class SqlUsage:
         return Counted(began, told[0b011], told[0b101], told[0b110],
                        told[0b111].get(True, Did()), told[0b111].get(False, Did()))
 
-    @staticmethod
-    async def _models(conn: Any, found: dict[str, PassFacts]) -> None:
-        rows = (await conn.execute(sa.select(MODEL_CALL).where(
-            _C.pass_id.in_(found)).order_by(_C.at, _C.id))).all()
-        for id_, one in found.items():
-            calls = [row for row in rows if row.pass_id == id_]
-            found[id_] = replace(
-                one, trace_id=next((row.trace_id for row in calls if row.trace_id), None),
-                models=tuple(PassModel(
-                    model, served, len(some), _told(row.input_tokens for row in some),
-                    _told(row.output_tokens for row in some),
-                ) for model, served in dict.fromkeys((row.model, row.served_model) for row in calls)
-                    if (some := [row for row in calls
-                                 if (row.model, row.served_model) == (model, served)])))
 
-    @staticmethod
-    async def _outputs(conn: Any, found: dict[str, PassFacts]) -> None:
-        for row in (await conn.execute(sa.select(
-            _OUT["pass"].label("pass_id"), tool_of().label("tool"),
-        ).where(sa.tuple_(_OUT.unit, _OUT["pass"]).in_(_keys(found)), _OUT.state == "live",
-                _OUT.output_kind == "tool_call", graph_visible(NORA_PASS_OUTPUT)).order_by(
-            _OUT.asserted_at, _OUT.id))).all():
-            if row.tool is not None:
-                one = found[row.pass_id]
-                found[row.pass_id] = replace(one, tools=(*one.tools, row.tool))
-
-    @staticmethod
-    async def _deliveries(conn: Any, found: dict[str, PassFacts]) -> None:
-        for row in (await conn.execute(sa.select(
-            _ACT["pass"].label("pass_id"), verdict_of().label("verdict"),
-        ).where(sa.tuple_(_ACT.unit, _ACT["pass"]).in_(_keys(found)),
-                _ACT.act_kind == "delivery", _ACT.state == "live",
-                graph_visible(NORA_ACT)))).all():
-            one = found[row.pass_id]
-            found[row.pass_id] = replace(one, deliveries=(*one.deliveries, row.verdict))
-
-    @staticmethod
-    async def _rules(conn: Any, found: dict[str, PassFacts]) -> None:
-        for row in (await conn.execute(sa.select(
-            _CLAIM.pass_id, sa.func.max(_CLAIM.trigger_rule).label("rule"),
-        ).where(_CLAIM.pass_id.in_(found)).group_by(_CLAIM.pass_id))).all():
-            found[row.pass_id] = replace(found[row.pass_id], trigger_rule=row.rule)
+async def cut_off(conn: AsyncConnection, pass_ids: Collection[str]) -> None:
+    """Note of these passes that the end of their process cut them off, on the last call each made:
+    a call that was under way then is in no record where the process was killed. Why that call
+    failed stays where it is known, and so does that the time of its turn was up."""
+    if pass_ids:
+        last = sa.select(_C.id).distinct(_C.pass_id).where(
+            _C.pass_id.in_(pass_ids), _C.job != "helping",
+        ).order_by(_C.pass_id, _C.at.desc(), _C.id.desc())
+        await conn.execute(sa.update(MODEL_CALL).where(
+            _C.id.in_(last), _C.outcome != "timeout",
+            sa.func.coalesce(_C.error_type, "error") == "error",
+        ).values(error_type="restarted"))
 
 
-def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
+async def taken_up(conn: AsyncConnection, pass_ids: Collection[str], by: str) -> None:
+    """Note that the pass `by` takes up what these left undone, where none did before it. One of
+    them that never got to ask a model is in no list, so what it had taken up is now with `by`."""
+    if pass_ids:
+        listed = MODEL_CALL.alias("listed").c
+        await conn.execute(sa.update(MODEL_CALL).where(sa.or_(
+            sa.and_(_C.pass_id.in_(pass_ids), _C.taken_up_by.is_(None)), sa.and_(
+                _C.taken_up_by.in_(pass_ids),
+                ~sa.exists().where(listed.pass_id == _C.taken_up_by)),
+        )).values(taken_up_by=by))
+
+
+def _places(
+    limit: int, before: PassPlace | None, unit: str | None,
+    kind: PassKind | None, since: datetime | None, until: datetime | None,
+) -> sa.Subquery:
+    """The first call of each pass, the latest first, with its number in that order."""
+    earlier = MODEL_CALL.alias("earlier").c
+    order = (_C.at.desc(), _C.pass_id.desc())
+    return sa.select(
+        _C.at, _C.pass_id, sa.func.row_number().over(order_by=order).label("position"),
+    ).where(
+        _C.pass_id.is_not(None),
+        _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
+        ~sa.exists().where(earlier.pass_id == _C.pass_id, sa.tuple_(
+            earlier.at, earlier.id) < sa.tuple_(_C.at, _C.id)),
+        *(() if before is None else (sa.tuple_(_C.at, _C.pass_id) < before,)),
+        *(() if kind is None else (_C.occasion.in_(_OCCASIONS[kind]),)),
+        *(() if since is None else (_C.at >= since,)),
+        *(() if until is None else (_C.at < until,)),
+    ).order_by(*order).limit(limit).subquery("places")
+
+
+def _facts(
+    which: sa.ColumnElement[bool], of: sa.FromClause | None = None,
+) -> sa.Select[Any]:
     """How each pass among these calls went. Nothing else says how one ended."""
     # A helper works on after the pass that sent it has ended.
-    own, broke = _C.job != "helping", _C.outcome != "ok"
+    own = _C.job != "helping"
     ends = _C.at + _C.duration_ms * sa.text("interval '1 millisecond'")
-    last = sa.func.max(_C.at)
+    latest = (own.desc(), _C.at.desc(), _C.id.desc())
+
+    def of_last(column: sa.ColumnElement[Any]) -> sa.ColumnElement[Any]:
+        return sa.func.array_agg(pg.aggregate_order_by(column, *latest))[1]
+
     grouped = sa.select(
         _C.pass_id, sa.func.min(_C.unit_key).label("unit"), sa.func.min(_C.at).label("began"),
         sa.func.coalesce(sa.func.max(ends).filter(own), sa.func.max(ends)).label("ended"),
         sa.func.min(_C.occasion).filter(
             _C.occasion.in_(get_args(PassOccasion))).label("occasion"),
-        sa.case(
-            (sa.func.bool_or(own), last.filter(own, broke) == last.filter(own)),
-            else_=last.filter(broke) == last).label("broke"),
+        of_last(sa.or_(_C.outcome != "ok", _C.error_type.is_not(None))).label("broke"),
+        of_last(_C.error_type).label("error_type"),
+        sa.func.max(_C.taken_up_by).label("taken_up_by"),
     ).where(_C.pass_id.is_not(None), _C.unit_key.is_not(None), which,
-            ).group_by(_C.pass_id).subquery()
+            ).group_by(_C.pass_id).correlate(of).subquery()
     calls = grouped.c
 
     # One row at a time by the pass, and none once the end is known: whether a row may be seen
@@ -454,7 +444,8 @@ def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
     ).where(_CLAIM.pass_id == calls.pass_id).lateral("claims")
     claims = settled.c
     return sa.select(
-        calls.pass_id, calls.unit, calls.began, calls.occasion,
+        calls.pass_id, calls.unit, calls.began, calls.occasion, calls.error_type,
+        calls.taken_up_by, arrived,
         sa.extract("epoch", calls.ended - calls.began).label("seconds"),
         sa.case(*((calls.occasion.in_(occasions), kind)
                   for kind, occasions in _OCCASIONS.items())).label("kind"),
@@ -462,9 +453,68 @@ def _facts(which: sa.ColumnElement[bool]) -> sa.CTE:
             (claims.undone, "failed"), (left("failure"), "failed"), (claims.claimed, "running"),
             (sa.or_(calls.broke, ~arrived), "failed"),
             (sa.or_(claims.closed, calls.occasion == "review", arrived), "done"),
+            # Its claims are another's now, so nothing but this says that it did not end them.
+            (calls.taken_up_by.is_not(None), "failed"),
             (left("silence"), "silent"), else_="unknown").label("outcome"),
-    ).select_from(grouped.join(settled, sa.true()).join(sends, sa.true())).cte("facts").prefix_with(
-        "MATERIALIZED")  # else each mention of an end looks it up again
+    ).select_from(grouped.join(settled, sa.true()).join(sends, sa.true()))
+
+
+def _whole(page: sa.Subquery) -> sa.Select[Any]:
+    """These passes with all else that a list tells of each, in the one read."""
+    one, first = page.c, (_C.at, _C.id)
+    calls = sa.select(
+        sa.func.json_agg(pg.aggregate_order_by(sa.func.json_build_array(
+            _C.model, _C.served_model, _C.input_tokens, _C.output_tokens), *first)).label("models"),
+        sa.func.array_agg(pg.aggregate_order_by(_C.trace_id, *first)).filter(
+            _C.trace_id.is_not(None))[1].label("trace_id"),
+        sa.func.array_agg(_C.woken_by).filter(_C.woken_by.is_not(None))[1].label("woken_by"),
+    ).where(_C.pass_id == one.pass_id).lateral("calls")
+    left = sa.select(
+        sa.func.array_agg(pg.aggregate_order_by(tool_of(), _OUT.asserted_at, _OUT.id)).filter(
+            _OUT.output_kind == "tool_call").label("tools"),
+        sa.func.bool_or(_OUT.content[0].astext.in_(_REFUSED)).filter(
+            _OUT.output_kind == "failure").label("refused"),
+    ).where(_OUT.unit == one.unit, _OUT["pass"] == one.pass_id, _OUT.state == "live",
+            _OUT.output_kind.in_(("tool_call", "failure")), graph_visible(NORA_PASS_OUTPUT),
+            ).lateral("left_behind")
+    sends = sa.select(sa.func.array_agg(verdict_of())).where(
+        _ACT.unit == one.unit, _ACT["pass"] == one.pass_id, _ACT.act_kind == "delivery",
+        _ACT.state == "live", graph_visible(NORA_ACT)).scalar_subquery()
+    rule = sa.select(sa.func.max(_CLAIM.trigger_rule)).where(
+        _CLAIM.pass_id == one.pass_id).scalar_subquery()
+    later = MODEL_CALL.alias("later").c
+    again = sa.select(sa.func.min(later.at)).where(
+        later.pass_id == one.taken_up_by, later.unit_key == one.unit).scalar_subquery()
+    return sa.select(
+        page, calls, left, sends.label("deliveries"), rule.label("rule"), again.label("again"),
+        kept(CLAIM, one.unit, one.pass_id).label("claims"),
+        kept(INTENTION, one.unit, one.pass_id).label("intentions"),
+    ).select_from(page.join(calls, sa.true()).join(left, sa.true())).order_by(
+        one.began.desc(), one.pass_id.desc())
+
+
+def _read(row: Any) -> PassFacts:
+    models: dict[tuple[str, str | None], list[tuple[int | None, int | None]]] = {}
+    for model, served, used, made in row.models:
+        models.setdefault((model, served), []).append((used, made))
+    failed = row.outcome == "failed"
+    return PassFacts(
+        row.pass_id, row.unit, row.began, float(row.seconds), row.occasion, row.kind, row.outcome,
+        trace_id=row.trace_id, models=tuple(
+            PassModel(*name, len(some), _told(used for used, _ in some),
+                      _told(made for _, made in some)) for name, some in models.items()),
+        trigger_rule=row.rule, tools=tuple(tool for tool in row.tools or () if tool),
+        deliveries=tuple(row.deliveries or ()), claims=row.claims, intentions=row.intentions,
+        reason=_reason(row) if failed else None, woken_by=row.woken_by,
+        taken_up_again=(row.again, row.taken_up_by) if failed and row.again else None)
+
+
+def _reason(row: Any) -> PassReason:
+    """What is known of why it failed. `error` says that it did and nothing more."""
+    if row.error_type not in (None, "error"):
+        known: CallError = row.error_type
+        return known
+    return "refused" if row.refused else "not_delivered" if row.arrived is False else "error"
 
 
 def _both(one: Used, other: Used) -> Used:
@@ -476,10 +526,6 @@ def _both(one: Used, other: Used) -> Used:
         at = cost.currency, cost.listed
         costs[at] = costs.get(at, Decimal(0)) + cost.amount
     return Used(**added, costs=tuple(sorted(Cost(*at, amount) for at, amount in costs.items())))
-
-
-def _keys(found: dict[str, PassFacts]) -> list[tuple[str, str]]:
-    return [(one.unit, one.id) for one in found.values()]
 
 
 def _told(counts: Any) -> int | None:

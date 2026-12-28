@@ -46,7 +46,7 @@ class OpenAICodexImageGenerator(GptImageGenerator):
 
     async def _send(
         self, payload: dict[str, object], endpoint: str,
-    ) -> tuple[int | None, bytes] | ImageResult:
+    ) -> tuple[int, bytes] | ImageResult:
         auth = await self._oauth.access_token()
         if auth.status != "ok":
             return self._unavailable(auth.reason or "auth")
@@ -61,7 +61,7 @@ class OpenAICodexImageGenerator(GptImageGenerator):
 
     async def _post(
         self, payload: dict[str, object], token: str, account_id: str, endpoint: str,
-    ) -> tuple[int | None, bytes]:
+    ) -> tuple[int, bytes]:
         headers = {
             "Authorization": f"Bearer {token}",
             "chatgpt-account-id": account_id,
@@ -69,15 +69,12 @@ class OpenAICodexImageGenerator(GptImageGenerator):
             "Accept": "application/json",
             "originator": "codex_cli_rs",
         }
-        try:
-            timeout = aiohttp.ClientTimeout(total=self._timeout)
-            async with (
-                aiohttp.ClientSession(timeout=timeout) as session,
-                session.post(f"{self._url}/{endpoint}", headers=headers, json=payload) as resp,
-            ):
-                return resp.status, await resp.read()
-        except (aiohttp.ClientError, TimeoutError):
-            return None, b""
+        timeout = aiohttp.ClientTimeout(total=self._timeout)
+        async with (
+            aiohttp.ClientSession(timeout=timeout) as session,
+            session.post(f"{self._url}/{endpoint}", headers=headers, json=payload) as resp,
+        ):
+            return resp.status, await resp.read()
 
     async def health(self) -> bool:
         state = await self._oauth.access_token()

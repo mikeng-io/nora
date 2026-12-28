@@ -109,6 +109,30 @@ class EmissionPolicy:
         return not self.stimulates(source, platform, event_kind)
 
 
+#: What new things a pass took up, in kinds that people know; `other` for what is none of them.
+WakeKind = Literal[
+    "message", "message_changed", "file", "post", "whereabouts", "activity", "room_changed",
+    "own_act", "due", "job", "watched", "memory", "other",
+]
+_WAKE_KIND_OF_KIND: Mapping[str, WakeKind] = {
+    **dict.fromkeys(("intention_due", "review_time", "valid_to", "deadline"), "due"),
+    **dict.fromkeys(("failed_act", "leftovers"), "own_act"),
+    **dict.fromkeys(("dependency", "aggregate_crossing", "verdict"), "memory"),
+    **dict.fromkeys(("presence_change", "absence"), "whereabouts"),
+    "watched_source_changed": "watched", "job_outcome": "job",
+}
+_WAKE_KIND_OF_SOURCE: Mapping[str, WakeKind] = {
+    **dict.fromkeys(("message_edit", "message_reaction", "message_delete"), "message_changed"),
+    **dict.fromkeys(("social_item", "social_item_count", "social_item_state"), "post"),
+    **dict.fromkeys(("dispute", "forget_request"), "memory"),
+    "messages": "message", "media_item": "file", "presence_event": "whereabouts",
+    "activity_event": "activity", "nora_act_outcome": "own_act", "watch_result": "watched",
+}
+_WAKE_KIND_OF_OBSERVATION: Mapping[str | None, WakeKind] = {
+    **dict.fromkeys(("reaction", "message_metadata"), "message_changed"),
+    **dict.fromkeys(("room", "membership", "pin"), "room_changed"),
+}
+
 #: Prefixes the occurrence of the request an ended parent raises for each held child.
 RECONSIDER_CHILDREN = "children"
 
@@ -158,3 +182,12 @@ class GraphStimulus:
             raise ValueError("stimulus requires a unit, graph id and source")
         if self.kind not in STIMULUS_KINDS or self.eligible_at.utcoffset() is None:
             raise ValueError("stimulus requires a declared kind and an aware instant")
+
+
+def wake_kind(stimulus: GraphStimulus) -> WakeKind:
+    """What it is about, by what it is and else by where it came from."""
+    if (kind := _WAKE_KIND_OF_KIND.get(stimulus.kind)) is not None:
+        return kind
+    if stimulus.source == "platform_observation":
+        return _WAKE_KIND_OF_OBSERVATION.get(stimulus.event_kind, "other")
+    return _WAKE_KIND_OF_SOURCE.get(stimulus.source, "other")

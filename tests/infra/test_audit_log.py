@@ -4,6 +4,7 @@ tools and calls of models, who may see an entry, and how entries are closed and 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 from collections.abc import AsyncIterator
@@ -192,6 +193,16 @@ async def test_a_pass_that_breaks_names_the_error_and_closes_its_tool(logged, er
     whole, [tool] = await logged.story()
     assert (whole.status_code, whole.error_type) == (reason, type(error).__name__)
     assert (tool.status, tool.status_code) == ("failure", "stopped")
+
+
+@pytest.mark.parametrize(("error", "reason"), [
+    (ConnectionError("words"), "provider"), (TimeoutError("words"), "timeout"),
+    (type("Throttled", (Exception,), {})("words"), "rate_limited"), (ValueError("words"), "error")])
+async def test_a_call_that_failed_says_why(logged, error, reason):
+    with a_pass(), contextlib.suppress(type(error)), measured("talking", "made-up-model"):
+        raise error
+    _, [call] = await logged.story()
+    assert (call.status, call.status_code) == ("failure", reason)
 
 
 async def test_a_reflection_says_what_woke_it_what_it_saw_and_what_came_of_it(

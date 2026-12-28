@@ -63,6 +63,7 @@ def message_to_dict(m: NormalizedMessage) -> dict[str, Any]:
                    "target_author": m.touch.target_author, "emoji": m.touch.emoji,
                    "removed": m.touch.removed} if m.touch else None),
         **({"about": {"kind": m.about.kind, "id": m.about.id}} if m.about else {}),
+        **({"by_bot": True} if m.by_bot else {}),
     }
 
 
@@ -98,6 +99,7 @@ def message_from_dict(d: dict[str, Any]) -> NormalizedMessage:
                      emoji=t.get("emoji", ""),
                      removed=bool(t.get("removed"))) if t else None),
         about=AboutReference(about["kind"], about["id"]) if about else None,
+        by_bot=d.get("by_bot") is True,
     )
 
 
@@ -127,6 +129,7 @@ def observation_to_dict(o: Observation) -> dict[str, Any]:
         "revision_scope": o.revision_scope,
         "coverage": o.coverage.to_dict(),
         "payload": o.payload.to_dict(),
+        **({"by_bot": True} if o.by_bot else {}),
     }
 
 
@@ -171,5 +174,6 @@ def observation_from_dict(
         source_revision=d.get("source_revision"),
         source_position=d.get("source_position"),
         revision_scope=str(d.get("revision_scope") or ""),
+        by_bot=d.get("by_bot") is True,
         coverage=Coverage.from_dict(dict(d.get("coverage") or {})),
     )

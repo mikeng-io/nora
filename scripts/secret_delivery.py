@@ -131,8 +131,18 @@ def service_references(config: dict) -> dict[str, set[str]]:
     }
 
 
+def with_own_files_user(config: dict, values: dict[str, str]) -> dict[str, str]:
+    """`values` as Nora and her door read them: her own user of the object store under the names
+    that config.toml gives it, where `nora instance` made her one, and the store's root nowhere."""
+    files = config.get("media", {}).get("rustfs", {})
+    names = {files.get("access_key_env") or "RUSTFS_ROOT_USER": "NORA_FILES_USER",
+             files.get("secret_key_env") or "RUSTFS_ROOT_PASSWORD": "NORA_FILES_PASSWORD"}
+    return {**values, **{name: values[own] for name, own in names.items() if values.get(own)}}
+
+
 def public_door_credentials(config: dict, values: dict[str, str]) -> dict[str, str]:
     """The credentials config.toml names for what the public API door reads, and no other."""
+    values = with_own_files_user(config, values)
     media = config.get("media", {})
     read = {
         **{k: config[k] for k in ("store", "obs") if k in config},
@@ -247,6 +257,7 @@ def validate_voice_credentials(model: dict, settings: dict) -> None:
 def projection(config: dict, values: dict[str, str]) -> dict:
     """Project each reader's credentials under the names it reads."""
     scopes = service_references(config)
+    values = with_own_files_user(config, values)
     services = {
         service: {"environment": {k: values[k] for k in sorted(keys) if k in values}}
         for service, keys in scopes.items()

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { flushSync } from "react-dom";
 import { Switch } from "@portal/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
+import { Button } from "@portal/ui/button";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -157,24 +158,34 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
   const all = inTree(places, unit.parent).filter(({ place }) => !place.retired);
   // Anyone at all can be let in and never shut out, and to let them look is a choice of its own.
   const choices = CHOICES.filter(({ value }) => !anyone || value === "none" || value === "talk");
-  const choosing = !suspended && all.some(({ place }) => may(place, "manage_grants"));
+  // What anyone may do holds for this person as well, unless it is denied them or they are suspended.
+  const besides = (place: Place) => {
+    const about = [place, ...above(places, place)], open = anyone || suspended ? [] : about.flatMap((p) => stands("anyone", p.id)), mine = about.flatMap((p) => stands(who, p.id));
+    return ([["speak", "manage.anyoneTalks"], ["view", "manage.anyoneLooks"]] as const).flatMap(([action, says]) => {
+      const some = open.filter((s) => s.action === action && !states(mine, action, "deny"));
+      return some.length ? [parts([t(says), !some.some((s) => s.in_force) && t("manage.notYet")])] : [];
+    });
+  };
+  const talk = (place: Place) => stands(who, place.id).filter((s) => s.action === "speak" || s.action === "view");
+  const where = useApart(all, (place) => place.id === unit.id || !readable(place) || talk(place).length > 0 || besides(place).join() !== places.filter((p) => p.id === place.parent).flatMap(besides).join());
+  // Of anyone at all it is also told where they were shown what is there.
+  const shown = useApart(anyone ? all.filter(({ place }) => readable(place)) : NONE, (place) => place.id === unit.id || stands(who, place.id).some((s) => s.action === "view"));
+  const list = useRef<HTMLUListElement>(null), sights = useRef<HTMLHeadingElement>(null);
+  /** The places that say nothing of their own, in one line. */
+  const alike = ({ rest, show }: ReturnType<typeof useApart>, then: () => void) => rest.length > 0 && (
+    <li className="cp-alike">
+      <span className="small soft">{rest.length > NAMED ? say("where.restMany", { count: rest.length }) : say("where.rest", { places: listed(rest.map((place) => (place.kind === "room" ? told(places, place) : called(place)))) })}</span>
+      <Button type="button" variant="link" size="xs" onClick={() => { flushSync(show); then(); }}>{say("where.showRest")}</Button>
+    </li>
+  );
   return (
     <div className="person1 swap" ref={box} style={anyone ? undefined : ({ "--h": hue(who) } as CSSProperties)}>
       {!suspended && <Sum who={who} member={member} unit={unit} places={places} stands={stands} />}
       <div>
-        <div className="key">
-          <h3>{t("manage.where")}</h3>
-          {choosing && !phone && <ul aria-hidden="true">{choices.map(({ value, Icon, name }) => <li key={value} data-choice={value}><Icon className="i" />{t(name)}</li>)}</ul>}
-        </div>
-        <ul className={phone ? "cp-lines" : "where"}>
-          {all.map(({ place, depth }) => {
-            const own = stands(who, place.id), is = given(own), about = [place, ...above(places, place)];
-            // What anyone may do holds for this person as well, unless it is denied them or they are suspended.
-            const open = anyone || suspended ? [] : about.flatMap((p) => stands("anyone", p.id)), mine = about.flatMap((p) => stands(who, p.id));
-            const too = ([["speak", "manage.anyoneTalks"], ["view", "manage.anyoneLooks"]] as const).flatMap(([action, says]) => {
-              const some = open.filter((s) => s.action === action && !states(mine, action, "deny"));
-              return some.length ? [parts([t(says), !some.some((s) => s.in_force) && t("manage.notYet")])] : [];
-            });
+        <h3>{t("manage.where")}</h3>
+        <ul className={phone ? "cp-lines" : "where"} ref={list} tabIndex={-1}>
+          {where.apart.map(({ place, depth }) => {
+            const own = stands(who, place.id), is = given(own), too = besides(place);
             const value = anyone ? (states(own, "speak") ? "talk" : "none") : choices.find((c) => c.value === is)?.value ?? null, choice = may(place, "manage_grants") && !suspended;
             // The choice is told by a mark alone, so what stands is said in words beside it. Of a shut-out the line about since when says it.
             if (phone) {
@@ -201,7 +212,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
                     // A press only asks: what is shown as chosen is what Nora says stands, and the arrows move without choosing.
                     // Tab always comes to that one, and not to where the arrows left off, for a press there would ask for something else.
                     <ToggleGroup aria-label={t("manage.givenAt", { name, place: nameOf(place) })} aria-busy={busy} data-stands={is} value={value ? [value] : []} onValueChange={([to]) => { if (!busy && to) choose(place, to as Choice); }}>
-                      {choices.map(({ value: v, Icon, name }) => <ToggleGroupItem key={v} value={v} tabIndex={v === (value ?? choices[0]!.value) ? 0 : -1} title={t(name)}><Icon className="i" aria-hidden="true" /><span className="sr">{t(name)}</span></ToggleGroupItem>)}
+                      {choices.map(({ value: v, Icon, name }) => <ToggleGroupItem key={v} value={v} tabIndex={v === (value ?? choices[0]!.value) ? 0 : -1} title={say(anyone && v === "talk" ? "give.anyone" : MEANS[v])}><Icon className="i" aria-hidden="true" />{t(name)}</ToggleGroupItem>)}
                     </ToggleGroup>
                   ) : <span className={is === "shut" ? "st refused" : is === "none" ? "st soft" : "st"}>{t(is === "none" && (around(stands, who, places, place).length || too.length) ? "manage.given.here" : GIVEN[is])}</span>}
                 </div>
@@ -209,13 +220,14 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
               </li>
             );
           })}
+          {alike(where, () => list.current?.focus())}
         </ul>
       </div>
       {anyone ? (
         <div>
-          <h3>{t("manage.shown")}</h3>
+          <h3 ref={sights} tabIndex={-1}>{t("manage.shown")}</h3>
           <p className="small soft">{t("manage.shownNote")}</p>
-          {inOne(all.filter(({ place }) => readable(place)).map(({ place }) => kept("view", place, called(place), "")))}
+          {inOne(<>{shown.apart.map(({ place }) => kept("view", place, called(place), ""))}{phone ? alike(shown, () => sights.current?.focus()) : shown.rest.length > 0 && <ul>{alike(shown, () => sights.current?.focus())}</ul>}</>)}
           <Changes who={who} unit={unit} places={places} />
         </div>
       ) : (
@@ -241,6 +253,19 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
       {!able && <p className="unserved small soft">{t("manage.notAble")}{!anyone && places.some((p) => p.actions.includes("manage_grants")) && <> <button type="button" onClick={toNew}>{t("manage.notHereHow")}</button></>}</p>}
     </div>
   );
+}
+
+const NONE: never[] = [];
+/** Parts places into those that say something of their own, with what they are in, and the rest, which is only what stands around it. One that was
+    apart once stays so while this is open, so that nothing goes away under a hand. */
+function useApart(all: { place: Place; depth: number }[], says: (place: Place) => boolean) {
+  const [every, setEvery] = useState(false), seen = useRef(new Set<string>());
+  const inside = new Map(all.map(({ place }) => [place.id, place]));
+  for (const { place } of all) if (every || says(place)) for (let at: Place | undefined = place; at; at = inside.get(at.parent ?? "")) seen.current.add(at.id);
+  // A line for one place alone would take the room of its row and say less.
+  const left = all.filter(({ place }) => !seen.current.has(place.id));
+  if (left.length === 1) seen.current.add(left[0]!.place.id);
+  return { apart: all.filter(({ place }) => seen.current.has(place.id)), rest: left.length > 1 ? left.map(({ place }) => place) : NONE, show: () => setEvery(true) };
 }
 
 const SAID = ["talk", "speak", "look", "beneath", "shut", "mute", "blind"] as const;

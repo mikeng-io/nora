@@ -62,6 +62,8 @@ class NativeTool:
     # What people read of the tool (`system` `tools`); a tool without it is her own plumbing and is
     # told to nobody.
     for_people: ForPeople | None = field(default=None, kw_only=True)
+    # The group of such plumbing; any other tool's is in its words for people.
+    plumbing_of: ToolGroup | None = field(default=None, kw_only=True)
     # Do not cache results whose disclosure depends on the room or person at call time.
     cacheable: bool = False
     # Background research may look but cannot act outside the turn.
@@ -104,6 +106,19 @@ class NativeTool:
             raise ValueError(
                 f"reported_to_subject=True is valid only for 'look' tools, not {self.tool_class!r}"
             )
+
+    @property
+    def group(self) -> ToolGroup:
+        return self.for_people.group if self.for_people else self.plumbing_of or "other"
+
+    @property
+    def does(self) -> Literal["looks", "changes"]:
+        return "looks" if self.side_effect_state == "none" else "changes"
+
+    @property
+    def looks_up(self) -> bool:
+        """Whether a use of it looks something up, which fetching a tool or a skill does not."""
+        return self.does == "looks" and self.tool_class != "runtime"
 
 
 SIDE_EFFECT_STATES: frozenset[str] = frozenset({"none", "confirmed", "unknown"})

@@ -198,7 +198,7 @@ async def test_the_survivor_reads_what_a_former_ids_portal_room_holds(scenario):
     reads = DirectTranscriptReads(
         access=IdentityAccess.for_files(scenario.persons, scenario.policy),
         primary_unit=lambda: UNIT, rows=SqlTranscriptHistory(scenario.engine),
-        screen=lambda _text: None, clock=_Clock(),
+        screen=lambda _text: None, clock=_Clock(), read_timeout=60,
     )
 
     read = await reads.list_messages(OTHER, room="portal")
