@@ -104,7 +104,7 @@ part is [emergence](emergence.md).
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [Cognitive Cycle](cycle.md) | the movements, initiative, where her wants come from, growing, the area |
-| [relations](relations.md) | what is between people: how it is held, learned by trying, and comes to mind before she speaks |
+| [relations](relations.md) | what is between entities, shown for people, where it is hardest to see: how it is held, learned by trying, and comes to mind before she speaks |
 | [acquaintances](acquaintances.md) | people she knows of who are not registered: how one is held, who may know it, what happens when they join |
 | [expecting](expecting.md) | what a belief expects, how she finds out by herself that she was wrong, and how far a correction reaches |
 | [the story](story.md) | what both loops are given: every source in one account, what it is made of, orientation, knowing and saying |
@@ -126,6 +126,8 @@ part is [emergence](emergence.md).
 
 ## Invariants
 
+- **The graph is about entities, and a person is one kind of entity** beside a place, a project, a game or a matter. All are
+  held, walked and asked about in the same way. Only who may know something is decided by people.
 - Every row carries one basis and one scope; nothing else classifies it.
 - Each stage writes only its own basis; study's two bases have two writers.
 - The model proposes inferred and committed rows; code admits them. Code

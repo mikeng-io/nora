@@ -5,7 +5,7 @@ owns:
   - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known"
   - prefetch: "code bringing what is happening now before Nora thinks: the story, and what is near it"
   - discover: "Nora finding in the graph what is related to the story, whatever it is about, and making the picture fuller with it before she concludes"
-  - mood: "how somebody is right now, as far as it shows; a guess that is over within days and never becomes what they are like"
+  - mood: "how somebody is right now, as far as it shows; read from the story each time and kept nowhere"
   - orientation: "what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading"
 area: cognition
 links:
@@ -54,8 +54,8 @@ they are. The examples are invented.
   stays](observation.md#aggregates), what repeats stands once with its count, and what was left out is named with where to
   find it. What is new is never what is left out.
 - **How somebody is today belongs to right now**, as far as it shows: from what they say of themselves first, then from how they write.
-  Such a **mood** is a [guess](claims.md#parts-of-a-profile) with a window of days, so nobody else sees it as something that is held about
-  them. It tells her how to say a thing and whether today is the day.
+  Such a **mood** tells her how to say a thing and whether today is the day. She reads it afresh each time and writes it down nowhere, and it
+  is no news to tell a room. What somebody said of themselves is held like anything they say.
 - **It is composed afresh each time and kept nowhere.** The graph holds the events, and what she makes of
   them she writes as [claims](claims.md).
 

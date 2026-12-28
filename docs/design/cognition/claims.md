@@ -33,7 +33,7 @@ A profile is the claims about one entity in one unit, read in three parts.
 |---|---|---|
 | **fact** | an attribute that still holds about the entity and needs no time to make sense: its name, a person's home, work or instruction about themselves, what it has, a course's teacher, a project's status or date, a fault of a thing nobody is dealing with, what comes back at fixed times, or what was decided and keeps holding, with why | a direct statement or a resolved record; authored names and accounts render from identity, never from a claim |
 | **trait** | a recurring interest, habit, preference, disposition or aim | distinct occasions, counted by code; never message count or the writer's confidence. It says what it [expects](expecting.md) |
-| **guess** | a pattern seen once, why a pattern occurs, or [how somebody is right now](story.md#what-it-is-made-of) | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
+| **guess** | a pattern seen once, or why a pattern occurs | carries a falsifiable prediction and window; an independent verdict confirms, refutes, expires or leaves it unknown |
 
 A date of birth is a fact because the date is the value of the attribute, and
 so is a release's date. What somebody tends to do, such as travelling most years, is a trait; what
@@ -147,9 +147,10 @@ name the day. A day that is past, or that could be read as two, is left alone.
 ### As few words as possible
 
 **A claim is written only for what rows and edges do not already say.** That Ana and Ben ate at the grill on Friday is an
-episode with its people and its place; a claim about it adds nothing and hides that nothing was understood. Words are
-for why something may be so, what somebody is like, what is wanted, owed or settled, and what one thing has to do with
-another. One short sentence, about everything it joins.
+episode with its people and its place; a claim about it adds nothing and hides that nothing was understood. Words are for
+everything else that is worth holding: a fact, what somebody or something is like, a plan, a request, what is wanted, owed or
+settled, what was only told of, why something may be so, and what one thing has to do with another. One short sentence, about
+everything it joins.
 
 ## Three layers
 

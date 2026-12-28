@@ -71,7 +71,7 @@ search. It works inside the search all the same: it hands over conditions, and t
   except what tells of an acquaintance who is linked to somebody: who is there decides that.
 
 **Clearance is asked on the way in as well.** The [write engine](../cognition/write-engine.md#clearance-on-the-way-in) asks the same part what a
-proposal may rest on, and keeps the sources by which it is judged here.
+proposal, or what a person asks for, may rest on, and keeps the sources by which it is judged here.
 
 ## The guard
 

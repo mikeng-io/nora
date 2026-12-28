@@ -260,7 +260,7 @@
 | Mini and adult are one Nora | Mini and the adult form are two representations of one identity, never two characters and never a more real Nora |  | [design/appearance/identity.md](design/appearance/identity.md) |
 | model relay | the per-session endpoint through which a worker reaches a model without holding a key |  | [design/subagents/worker.md](design/subagents/worker.md) |
 | modeling evidence levels | canonical art, anchors, modeling references, a mesh, a rig and an accepted animation are different deliverables, each claimed only on its own artifact |  | [design/appearance/modeling.md](design/appearance/modeling.md) |
-| mood | how somebody is right now, as far as it shows; a guess that is over within days and never becomes what they are like |  | [design/cognition/story.md](design/cognition/story.md) |
+| mood | how somebody is right now, as far as it shows; read from the story each time and kept nowhere |  | [design/cognition/story.md](design/cognition/story.md) |
 | music session |  |  | [design/voice/music.md](design/voice/music.md) |
 | native observation | a platform event that is not an utterance, such as a reaction, poll vote, pin, membership change or shared artifact |  | [design/platform/observations.md](design/platform/observations.md) |
 | nearness | how strongly the graph joins a row to where a walk started; it says what is looked at first and never that it matters |  | [design/cognition/retrieval.md](design/cognition/retrieval.md) |

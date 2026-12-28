@@ -35,17 +35,21 @@ model-chosen anchors. Both return the same shape.
 
 A list answers what is asked. A walk also finds what nobody asked for, because ways that start apart can meet.
 
-- **It starts from two sides at once**: from what is going on, and from what is in Nora's mind, her open intentions, what others owe,
-  what she wants and what she expects. What lies between the two is where something can be done.
+- **It starts from two sides at once**: from what is going on, and from what the graph holds of Nora's mind: her open intentions, what
+  others owe, the wants that grew and what she expects. What lies between the two is where something can be done. Her
+  [first wants](cycle.md#where-her-wants-come-from) are doctrine and start no walk; with them she reads what it brings.
+- **It starts from, passes and ends at any entity**: a person, a place, a project, a game, a matter. A way from one place by a dish to
+  another place needs nobody on it.
 - **What belongs here is direct, indirect or related**: something names it, several hints together point to it, or it is joined to what
   was found that way. This is no mechanism, it is what a graph is.
 - **The nearest comes first, never ring by ring.** A way through something with few edges says more than one through a person who is
   joined to everything; several ways to one row bring it nearer; a rare hint says more than one that fits every day.
-- **Time makes things fade and cuts nothing off.** A mood is far within days, a talk within months, and what comes again is near again. What is
+- **Time makes things fade and cuts nothing off.** What mattered for a day is far within days, a talk within months, and what comes again is near again. What is
   open, wanted or still holds does not fade.
 - **It has no fixed number of steps or days.** What bounds it is the work one walk may do; whoever needs more walks again from where
   they are.
-- **Everything is worked out within the reader's own scope**, how busy a row is too, so no nearness and no gap tells of something kept back.
+- **Everything is worked out within the reader's own scope**, how busy a row is too, so no nearness and no gap tells of something kept
+  back. Edges are counted only up to a bound: beyond it a row is simply busy.
 - **Each row comes back with the way that led to it**, by the kinds of its edges, and the walk says what it left out. The way is the
   reason: "the photo" is a word, "asked for after both dinners" is a thought.
 
@@ -137,7 +141,7 @@ Prefetch brings back the [area](cycle.md#the-area) the pass's input lands in: ne
 and by time. Each occasion declares its anchors and bounds ([context](context.md)). The
 anchors follow from the pass's input ([loop](loop.md#passes)):
 
-- **called, proactive, wake**: the input, its room, its people, the
+- **called, proactive, wake**: the input, its room, its people and every other entity code can tell that it names, the
   open intentions they touch, the most recently settled ones and the entities the
   presentations need. A wake on a verdict adds the earlier verdicts of the same
   class; a wake on a pass's [leftovers](loop.md#what-a-pass-leaves) anchors

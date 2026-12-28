@@ -52,7 +52,7 @@ One gate for both would make a message wait for lists of people, or let a propos
   Nothing is written now and made a graph row later.
 - **It knows the form**: which [edge](graph.md#rows-edges-and-two-axes) may join which kinds, on which basis, and that both ends are in the same unit.
 - **It takes scope from what a row rests on**, and never widens it. A row without a source is a fault.
-- **There is one order in which anything is locked**, so two writers never wait for each other.
+- **There is one order in which anything is locked**, and a graph row is locked only here, so two writers never wait for each other.
 - **What is written twice is there once**, so a source may send again and code may rebuild.
 - **It notes for the [reflection loop](observation.md#stimuli)** what has changed for whoever rests on it.
 
@@ -68,8 +68,8 @@ It has the contract of the read side, so whoever knows one knows the other:
 | **who may know** | Clearance | Clearance |
 | **the answer** | ok, partial or unavailable, with the cause | written, refused with the reason, or unavailable |
 
-- **What Nora proposes passes [admission](surface.md#admission)**, which is this engine's check for it. What a person asks passes the checks of
-  [its own](claims.md#disputes-deletion-and-decay).
+- **What Nora proposes passes [admission](surface.md#admission)**, which is this engine's check for it. What a person asks passes the checks of its
+  own: [forget and dispute](claims.md#disputes-deletion-and-decay), [stop](graph.md#intentions), [change](boundaries.md#scope).
 - **What belongs together is one group and stands or falls as one**; groups beside each other do not wait for one another.
 - **It says only what the writer may know.** Whether something is there already, has changed or was refused is answered within the
   writer's own clearance; what lies outside reads as not there.

@@ -1,6 +1,6 @@
 ---
 class: design
-subject: "what is between people, as something Nora understands like she understands a person"
+subject: "what is between two or more entities, as something Nora understands like she understands each of them"
 owns:
   - relation: "what people, groups and things are to each other, Nora among them: held as beliefs about all of them together, each side's own view apart"
 area: cognition
@@ -10,7 +10,7 @@ links:
   - {to: docs/design/cognition/expecting.md, rel: uses}
 ---
 
-# What is between people
+# What is between them
 
 To know Ana and to know Ben is not to know Ana and Ben. Whether a word is welcome, who may be asked and
 how a joke lands is decided between them. So Nora holds what is between people as something of its own.
