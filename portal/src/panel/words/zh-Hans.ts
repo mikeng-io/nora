@@ -27,7 +27,7 @@ export const hans: Said = {
   "read.connections": "她的账户和密钥",
   "read.settings": "她的设置",
   "read.deeds": "她做过的事",
-  "read.acts": "她另外做过的事",
+  "read.acts": "她制作、关注和点赞过什么",
   "read.counts": "她做了多少",
   "read.changed": "更改记录",
   "read.usage": "用量",
@@ -977,4 +977,6 @@ export const hans: Said = {
   "price.toNone": "没有价格",
   "price.toNoneNote": "这个版本没有它的公开定价，所以它的调用不计入任何总数。",
   "price.meanwhileNone": "期间有人收回了它的价格。",
+
+  "use.under": "少于 {amount}",
 };

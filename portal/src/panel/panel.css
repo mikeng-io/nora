@@ -1,7 +1,11 @@
 /* The control panel: dense, across all of the window, and loaded only with it. Its colours, type and controls are those of every page (../styles.css). */
 .in.cp { max-width: none; padding-inline: 40px; }
-/* Clear of the button that opens the conversation, which stands in the corner. */
-.cp > .top { padding-right: 112px; margin-bottom: 28px; align-items: center; }
+.cp > .top { margin-bottom: 28px; align-items: center; }
+/* The button that opens the conversation has the edge of the page to itself, all the way down: here it would lie on switches and on what is told. */
+@media (min-width: 1100px) {
+  .frame.solo .main > .in.cp { padding-right: 72px; }
+  .main:has(> .in.cp) > .talk { right: 14px; > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .wrote { position: absolute; right: 4px; top: 4px; margin: 0; } }
+}
 .frame.solo .main > .in.cp { padding-top: calc(32px + var(--off)); }
 .cp > .top p { max-width: 76ch; }
 :where(.cp) h2 { font-size: 18px; }
@@ -34,10 +38,12 @@
 /* What a number leaves out stands below it, so that the column stays narrow. */
 .cp-sheet td .small { display: block; }
 .cp-sheet [data-slot=table] { font-variant-numeric: tabular-nums; }
+/* A name breaks before a column is cut off, and nothing of the last one stands out over the edge. */
+.cp-sheet :is([data-slot=table-head], .cp-by) { white-space: normal; } .cp-sheet .cp-by { text-align: inherit; } .cp-sheet [data-slot=table-head]:last-child > .cp-by { margin-right: 0; padding-right: 0; }
 .cp-sheet [data-slot=table-header] [data-slot=table-head] { height: 34px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .cp-sheet [data-slot] > [data-slot]:first-child { padding-left: 0; } .cp-sheet [data-slot] > [data-slot]:last-child { padding-right: 0; }
 .cp-sheet [data-slot=table-body] :is([data-slot=table-head], [data-slot=table-cell]) { height: 44px; font-weight: 400; }
-.cp-sheet [data-slot=table-body] [data-slot=table-head] { font-weight: 550; }
+.cp-sheet [data-slot=table-body] [data-slot=table-head] { padding-block: 6px; font-weight: 550; }
 .cp-sheet [data-slot][data-number] { text-align: right; }
 
 /* overview: how she is, and what needs somebody */
@@ -81,6 +87,8 @@
 .cp-numbers { font-size: 14px; } .cp-numbers summary { width: fit-content; padding-block: 6px; color: var(--copper-t); cursor: pointer; } .cp-numbers > div { max-height: 320px; overflow: auto; margin-top: 4px; }
 .cp-numbers table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .cp-numbers :is(th, td) { padding: 6px 0 6px 12px; border-bottom: 1px solid var(--p6); text-align: right; font-weight: 400; } .cp-numbers :is(th, td):first-child { padding-left: 0; text-align: left; } .cp-numbers thead th { color: var(--soft); font-weight: 500; vertical-align: bottom; line-height: 1.3; }
 .cp-shares { display: grid; gap: 14px; } .cp-shares li { display: grid; grid-template-columns: minmax(0, 1fr) auto 60px; gap: 6px 12px; font-variant-numeric: tabular-nums; } .cp-shares li > :nth-child(3) { text-align: right; } .cp-shares b { font-weight: 600; }
+.cp-shares li > :first-child { overflow-wrap: anywhere; }
+.cp-shares[data-long] li { grid-template-columns: minmax(0, 1fr) 44px 60px; } .cp-shares[data-long] li > :first-child { grid-column: 1 / -1; } .cp-shares[data-long] b { grid-column: 2; text-align: right; } .cp-shares[data-long] i { grid-column: 1; grid-row: 2; align-self: center; }
 .cp-shares i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: linear-gradient(to right, var(--indigo) var(--of), var(--p6) 0); }
 .cp-list li { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--p6); } .cp-list li:last-child { border-bottom: 0; } .cp-list li > :nth-child(2) { margin-left: auto; text-align: right; } .cp-list .st { flex: none; }
 .cp-lately { padding: 0; list-style: none; } .cp-lately li { position: relative; display: grid; gap: 1px; padding: 0 0 16px 24px; }
@@ -151,7 +159,7 @@
 .cp-noted { display: flex; align-items: center; gap: 8px; }
 @media (prefers-reduced-motion: no-preference) { .cp-noted > .i { animation: turns 1.4s linear infinite; } }
 @keyframes turns { to { rotate: 1turn; } }
-.cp-by { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; margin-inline: -8px; padding-inline: 8px; border-radius: 8px; font: inherit; color: inherit; white-space: nowrap; } .cp-by:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); } .cp-by svg { width: 13px; height: 13px; opacity: .55; } .cp-by[data-on] { color: var(--ink); } .cp-by[data-on] svg { opacity: 1; }
+.cp-by { display: inline-flex; align-items: center; gap: 4px; min-height: 34px; margin-inline: -8px; padding-inline: 8px; border-radius: 8px; font: inherit; color: inherit; white-space: nowrap; } .cp-by:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); color: var(--ink); } .cp-by svg { flex: none; width: 13px; height: 13px; opacity: .55; } .cp-by[data-on] { color: var(--ink); } .cp-by[data-on] svg { opacity: 1; }
 .cp-sorts { display: none; margin-bottom: 12px; } .cp-find > .cp-sorts { margin: 0; }
 .cp-find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 20px; } .cp-find > [data-slot=input-group] { width: min(100%, 360px); }
 .cp-empty { display: grid; justify-items: start; gap: 12px; padding: 24px 0 40px; }
@@ -163,8 +171,12 @@
 .cp-filters > .cp-more { display: none; }
 .cp-did { margin-bottom: 16px; transition: opacity .2s; } .cp-did[aria-busy=true] { opacity: .5; transition-delay: .3s; }
 .cp-did h2 { padding: 20px 0 8px; font-size: 15px; } .cp-did .cp-heads + h2 { padding-top: 6px; }
-.cp-row { display: grid; grid-template-columns: 48px 20px minmax(0, 2.6fr) minmax(0, 1fr) minmax(0, 1fr) 72px 128px 160px 18px; gap: 0 16px; align-items: center; width: 100%; min-height: 46px; padding: 4px 0; border-top: 1px solid var(--p6); text-align: left; font-variant-numeric: tabular-nums; }
+.cp-row { display: grid; grid-template-columns: 48px 20px minmax(0, 2.2fr) minmax(0, 1.2fr) minmax(36px, .4fr) 72px 112px 150px 18px; gap: 0 16px; align-items: center; width: 100%; min-height: 46px; padding: 4px 0; border-top: 1px solid var(--p6); text-align: left; font-variant-numeric: tabular-nums; }
 .cp-did[data-short] .cp-row > :is(.cp-num, :nth-child(4)) { display: none; }
+/* A change took no time and no tokens, and may be of no group: who made it, and what it was, has their place. */
+@container (min-width: 901px) {
+  .cp-did:not([data-short]) .cp-row[data-change] { > .cp-num, > :nth-child(4):empty { display: none; } > :nth-child(5) { grid-column: 5 / span 3; } > :nth-child(3):has(+ :empty) { grid-column: 3 / span 2; } }
+}
 @container (min-width: 901px) { .cp-did[data-short] .cp-row { grid-template-columns: 48px 20px minmax(0, 2.6fr) minmax(0, 1fr) 160px 18px; } }
 .cp-row.cp-heads { min-height: 34px; border: 0; font-size: 13px; font-weight: 500; color: var(--soft); }
 .cp-row time { color: var(--soft); } .cp-row > .i { width: 18px; height: 18px; color: var(--soft); }
@@ -181,6 +193,7 @@
 .cp-left { font-weight: 500; margin-bottom: 12px; }
 .cp-steps { max-width: 860px; padding: 0; list-style: none; border-top: 1px solid var(--p6); }
 .cp-steps > li { border-bottom: 1px solid var(--p6); } .cp-steps > li[data-open] { margin-block: -1px 20px; border: 1px solid var(--p6); border-radius: 20px; padding-inline: 24px; background: var(--raised); }
+.cp-steps + .cp-onward { margin-top: 24px; }
 .cp-step { position: relative; display: flex; align-items: flex-start; gap: 8px 24px; padding: 16px 0; } .cp-step > span:first-child { flex: 1; min-width: 0; display: grid; gap: 2px; } .cp-step b { font-weight: 500; } .cp-step .st { flex: none; }
 .cp-steps > li[data-open] .cp-over { font: 600 19px/1.35 var(--display); } .cp-steps > li[data-open] .cp-over::after { content: none; } .cp-steps > li[data-state=done] .cp-step { align-items: center; } .cp-steps > li[data-state=done] .cp-go { position: relative; }
 .cp-doing { display: grid; gap: 16px; padding: 4px 0 20px; outline: 0; } .cp-doing > * { margin: 0; min-width: 0; } .cp-doing .cp-give { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; } .cp-doing h2, .cp-doing h3 { font: 600 16px/1.35 var(--display); } .cp-doing > [role=combobox] { justify-self: start; }
@@ -196,7 +209,6 @@
 @media (max-width: 1099px) {
   .in.cp { padding-inline: 24px; }
   .cp-mark > span { display: none; } .cp-of { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 2px; }
-  .cp > .top { padding-right: 0; }
   .cp-menu > div { justify-items: center; }
 }
 @media (max-width: 639px) {
@@ -238,6 +250,8 @@
   .cp-sheet [data-slot=table-cell]:empty { display: none; } .cp-sheet [data-name]::before { content: attr(data-name); font-size: 13px; color: var(--soft); }
   .cp-one .told, .cp-all { padding-left: 0; }
   .cp-sets form { grid-template-columns: minmax(0, 1fr); } .cp-holds { justify-items: start; max-width: none; text-align: left; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  /* What a finger presses stands on the left, and what is only told may pass under the round button in the corner. */
+  .cp-holds > :first-child, .cp-holds > [data-slot=button] { order: -1; } .cp-sides .kept > [role=switch] { order: -1; align-self: start; margin-top: 2px; }
   .cp-needs a { flex-wrap: wrap; padding: 14px 16px; } .cp-needs a > span:not(.cp-go) { flex: 1 1 calc(100% - 60px); }
   .cp-numbers { font-size: 13px; } .cp-numbers :is(th, td) { padding-left: 4px; } .cp-numbers thead th { font-size: 11.5px; hyphens: auto; }
   .cp-filters > .cp-more { display: inline-flex; } .cp-filters > div { flex: 0 0 100%; } .cp-filters > div:not([data-open]) { display: none; }

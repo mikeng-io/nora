@@ -27,11 +27,11 @@ export function steps(most: number, broken: boolean): number[] {
 }
 
 /** Bars on one shared zero, each of its parts on the other. `across`: they lie, each beside its name. */
-export function Bars({ rows, series, say, across = false, broken = false, every }: { rows: Row[]; series: Series[]; say: Say; across?: boolean; /** What is counted is no whole number, as money is. */ broken?: boolean; /** Which names stand under it, where not as many as fit. */ every?: string[] }) {
+export function Bars({ rows, series, say, axis = say, across = false, broken = false, every }: { rows: Row[]; series: Series[]; say: Say; /** What stands at the lines, where that takes more digits: they are `step` apart. */ axis?: (n: number, step: number) => string; across?: boolean; /** What is counted is no whole number, as money is. */ broken?: boolean; /** Which names stand under it, where not as many as fit. */ every?: string[] }) {
   const id = useId().replace(/\W/g, "");
   // As wide as its longest number, for the library measures them before the letters are there.
-  const most = Math.max(0, ...rows.map((r) => series.reduce((n, s) => n + Number(r[s.id] ?? 0), 0))), ticks = steps(most, broken), wide = 14 + 8 * Math.max(...ticks.map((n) => say(n).length));
-  const names = { dataKey: "label", type: "category", tickLine: false, axisLine: false } as const, numbers = { type: "number", tickLine: false, axisLine: false, ticks, domain: [0, ticks.at(-1)!], tickFormatter: say } as const;
+  const most = Math.max(0, ...rows.map((r) => series.reduce((n, s) => n + Number(r[s.id] ?? 0), 0))), ticks = steps(most, broken), at = (n: number) => axis(n, ticks[1]!), wide = 14 + 8 * Math.max(...ticks.map((n) => at(n).length));
+  const names = { dataKey: "label", type: "category", tickLine: false, axisLine: false } as const, numbers = { type: "number", tickLine: false, axisLine: false, ticks, domain: [0, ticks.at(-1)!], tickFormatter: at } as const;
   return (
     <ChartContainer config={configOf(series)}>
       <BarChart data={rows} layout={across ? "vertical" : "horizontal"} margin={{ top: 10, right: 14, bottom: 0, left: 0 }} accessibilityLayer={false}>

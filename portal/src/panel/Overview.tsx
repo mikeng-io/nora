@@ -193,7 +193,7 @@ function Figures({ length }: Of) {
 function Cost({ taken, length }: Of & { taken: ReturnType<typeof useDays> }) {
   const days = recorded(taken.data?.payload.items ?? []), some = full(days, length), whole = together(some);
   return (
-    <Figure title={p(whole.listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
+    <Figure title={p(together(some.length ? some : days).listed ? "use.costListed" : "use.cost")} page="usage"><Shown read={taken} what={p("read.usage")} high={120} none={p("use.none")}>{() => {
       const one = together(days).cost, currency = one.length === 1 ? one[0]!.currency : null, tokens = tokensOf(whole);
       const change = currency ? compared(days, length, (d) => together(d).cost[0]?.amount ?? null) : null, was = compared(days, length, (d) => tokensOf(together(d))), lacks = (of: typeof whole) => of.unpriced + of.untold > 0;
       return (
@@ -261,7 +261,7 @@ const MOST = 6;
 export function WentTo({ items, by, most = MOST, said = false }: { items: UsageItem[]; by: "job" | "model"; most?: number; /** That what is missing stands on the page already. */ said?: boolean }) {
   const each = items.map((i) => ({ id: i.value!, name: by === "job" ? jobName(i.value!) : i.value!, value: i.input_tokens + i.output_tokens })).filter((x) => x.value).sort((a, b) => b.value - a.value);
   const cut = each.length > most ? most - 1 : most, rest = each.slice(cut).reduce((n, x) => n + x.value, 0), untold = items.reduce((n, i) => n + i.calls_without_tokens, 0);
-  return <><Shares say={few} of={[...each.slice(0, cut), ...(rest ? [{ id: "others", name: p("use.others"), value: rest }] : [])]} />{!said && untold > 0 && <p className="small soft">{pn("use.untold", untold)}</p>}</>;
+  return <><Shares say={few} long={by === "model"} of={[...each.slice(0, cut), ...(rest ? [{ id: "others", name: p("use.others"), value: rest }] : [])]} />{!said && untold > 0 && <p className="small soft">{pn("use.untold", untold)}</p>}</>;
 }
 
 function Groups({ length }: Of) {

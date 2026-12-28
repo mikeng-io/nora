@@ -93,8 +93,8 @@ export function Bars({ label, first, high, open = false, rows, series, say, exac
   );
 }
 
-/** Parts of a whole as lengths, each with its share. */
-export function Shares({ of, say = counted }: { of: { id: string; name: string; value: number }[]; say?: (n: number) => string }) {
+/** Parts of a whole as lengths, each with its share. `long`: their names are, so each has a line to itself. */
+export function Shares({ of, say = counted, long = false }: { of: { id: string; name: string; value: number }[]; say?: (n: number) => string; long?: boolean }) {
   const all = of.reduce((n, s) => n + s.value, 0);
-  return <ul className="cp-shares">{of.map((s) => <li key={s.id}><span>{s.name}</span><b>{part(s.value, all)}</b><span className="soft">{say(s.value)}</span><i aria-hidden="true" style={{ "--of": `${all ? (100 * s.value) / all : 0}%` } as CSSProperties} /></li>)}</ul>;
+  return <ul className="cp-shares" data-long={long || undefined}>{of.map((s) => <li key={s.id}><span>{s.name}</span><b>{part(s.value, all)}</b><span className="soft">{say(s.value)}</span><i aria-hidden="true" style={{ "--of": `${all ? (100 * s.value) / all : 0}%` } as CSSProperties} /></li>)}</ul>;
 }

@@ -26,7 +26,7 @@ export const en = {
   "read.connections": "Her accounts and keys",
   "read.settings": "Her settings",
   "read.deeds": "What she did",
-  "read.acts": "The things she did beside that",
+  "read.acts": "What she made, followed and liked",
   "read.counts": "How much she did",
   "read.changed": "What was changed",
   "read.usage": "What it took",
@@ -976,4 +976,6 @@ export const en = {
   "price.toNone": "No price",
   "price.toNoneNote": "This release has no list price for it, so its calls are in no sum.",
   "price.meanwhileNone": "Somebody else has taken its price back meanwhile.",
+
+  "use.under": "under {amount}",
 };
