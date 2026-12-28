@@ -237,7 +237,8 @@ async def test_revoked_binding_is_never_re_registered_by_a_later_snapshot(surfac
     original_people = set(services.bindings.people)
     await services.bindings.revoke_binding(
         account=Identifier("discord", "user_id", "generated-1"))
-    body["operation_id"] = "generated-after-revocation"
-    assert (await client.post(PATH, json=body, headers=AUTH)).status == 409
+    body.update(operation_id="generated-after-revocation", observed_ms=body["observed_ms"] + 1)
+    assert (await client.post(PATH, json=body, headers=AUTH)).status == 200
+    assert [mark.unnamed for mark in await services.bindings.lists_with_unnamed()] == [1]
     assert set(services.bindings.people) == original_people
     assert await services.bindings.account_for("discord", "user_id", "generated-1") is None
