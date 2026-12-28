@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from nora.app.status_api import ByManagement
+from nora.app.status_api import ByManagement, managed_read
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     CallerKind,
@@ -28,14 +28,12 @@ from nora.domain.api import (
     InvalidCursorError,
     Page,
     Read,
-    ReadOutcome,
     ReadRequest,
-    Scope,
-    ScopeKind,
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.managed import OutcomeStatus
+from nora.infra.sql.one_pass import Deed
+from nora.infra.sql.prices import plain
 from nora.infra.sql.usage import (
     KEPT,
     Did,
@@ -163,6 +161,66 @@ class PassItem(BaseModel):
     trace_id: str | None = Field(description="Its trace, where one was made.")
 
 
+class PassCallItem(BaseModel):
+    """One call of a model."""
+
+    at: datetime
+    job: str = Field(description="What it was for, as `usage` tells it.")
+    model: str = Field(description="As it was asked for.")
+    served_model: str | None = Field(
+        description="The model that answered. Null where the provider did not say.")
+    seconds: float
+    outcome: Literal["ok", "failed", "timeout"]
+    input_tokens: int | None = Field(description="Null where the provider did not tell.")
+    cached_tokens: int | None = Field(description="Those of the input read from a cache.")
+    output_tokens: int | None = Field(description="Null where the provider did not tell.")
+
+
+class PassToolItem(BaseModel):
+    """One use of a tool. What was asked of it and what it gave are not told."""
+
+    at: datetime
+    tool: str = Field(description="Its name.")
+
+
+class PassSendingItem(BaseModel):
+    """One thing it sent. What, and to whom, is not told."""
+
+    at: datetime
+    platform: str | None = Field(
+        description="Where it went to the room she was in. Null for any other place.")
+    verdict: Literal["arrived", "not_arrived", "uncertain"]
+
+
+class PassActItem(BaseModel):
+    """One thing it did besides sending."""
+
+    at: datetime
+    act: Deed = Field(description="`outside_tool` is one of a server that is not Nora's own.")
+    state: Literal["done", "failed", "uncertain"]
+
+
+class PassKept(BaseModel):
+    """How much it wrote down that is still held, and nothing of what."""
+
+    claims: int = Field(description="What she took to be so.")
+    intentions: int = Field(description="What she means to do.")
+
+
+class PassDetail(PassItem):
+    """All that the record may tell of one pass: each thing in the order of time."""
+
+    calls: list[PassCallItem]
+    uses: list[PassToolItem]
+    sendings: list[PassSendingItem]
+    acts: list[PassActItem]
+    kept: PassKept
+    costs: list[Cost] = Field(description="Empty where nothing is priced, which is not free.")
+    calls_without_tokens: int = Field(
+        description="With any, the cost is not whole.")
+    calls_without_price: int = Field(description="With any, the cost is not whole.")
+
+
 class PassesQuery(BaseModel):
     """Those of all, or of one unit, one kind, one outcome or one day of Nora's."""
 
@@ -279,6 +337,31 @@ class UsageReads:
                 **_narrowed(asked), "at": following[0].astimezone(UTC).isoformat(),
                 "p": following[1]}))
 
+    async def one(self, id_: str) -> PassDetail | None:
+        # What no database holds, it would refuse to look for.
+        if len(id_) > 128 or not id_.isprintable():
+            return None
+        found = await self.record.unit_pass(id_)
+        if found is None:
+            return None
+        facts, steps, used = found
+        sent = {"done": "arrived", "failed": "not_arrived", "uncertain": "uncertain"}
+        return PassDetail.model_validate({
+            **self._pass(facts).model_dump(),
+            "calls": [{
+                "at": call.at, "job": call.job, "model": call.model, "served_model": call.served,
+                "seconds": call.duration_ms / 1000, "outcome": call.outcome,
+                "input_tokens": call.input_tokens, "cached_tokens": call.cached_tokens,
+                "output_tokens": call.output_tokens} for call in steps.calls],
+            "uses": [{"at": at, "tool": tool} for at, tool in steps.uses],
+            "sendings": [{"at": act.at, "platform": act.platform, "verdict": sent[act.verdict]}
+                         for act in steps.acts if act.did is None],
+            "acts": [{"at": act.at, "act": act.did, "state": act.verdict}
+                     for act in steps.acts if act.did is not None],
+            "kept": {"claims": steps.claims, "intentions": steps.intentions},
+            "costs": _costs(used), "calls_without_tokens": used.without_tokens,
+            "calls_without_price": used.without_price})
+
     async def counts(self, days: int) -> Page[PassCount]:
         today, asked, first = self._today(), self._first(days), self._first(2 * days)
         told = await self.record.pass_counts(
@@ -335,8 +418,12 @@ def _usage(asked: UsageQuery, value: str | None, used: Used, name: str | None) -
         output_tokens=used.output_tokens, calls_without_tokens=used.without_tokens,
         calls_without_price=used.without_price,
         calls_without_served_model=used.without_served,
-        costs=[Cost(currency=cost.currency, list_price=cost.listed,
-                    amount=format(cost.amount.normalize(), "f")) for cost in used.costs])
+        costs=_costs(used))
+
+
+def _costs(used: Used) -> list[Cost]:
+    return [Cost(currency=cost.currency, list_price=cost.listed, amount=plain(cost.amount))
+            for cost in used.costs]
 
 
 def _numbers(did: Did) -> dict[str, int]:
@@ -383,27 +470,8 @@ def usage_routes(
     anybody else is answered as if there were none."""
 
     async def _told(request: ReadRequest, source: str, page: Callable[[], Any]) -> Read[Any]:
-        observed_at, scope = reads.clock(), Scope(kind=ScopeKind.SELF)
-
-        async def _read(theirs: bool) -> Any:
-            return await page() if theirs else None
-
-        def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
-            return Read(outcome=outcome, payload=payload, observed_at=observed_at, source=source,
-                        scope=scope)
-
-        try:
-            outcome, found = await by_management(request.caller, _read)
-        except InvalidCursorError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — fail closed; the error's text may quote a row
-            log.error("%s read unavailable: %s", source, type(exc).__name__)
-            return answer(ReadOutcome.UNAVAILABLE)
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return answer(ReadOutcome.UNAVAILABLE)
-        if found is None:
-            return answer(ReadOutcome.NOTHING_FOUND)
-        return answer(ReadOutcome.OK, found)
+        return await managed_read(request, source, page, by_management=by_management,
+                                  clock=reads.clock, log=log)
 
     async def _usage_page(request: ReadRequest) -> Read[Page[UsageItem]]:
         return await _told(request, "management.usage", lambda: reads.usage(request.params))
@@ -411,6 +479,10 @@ def usage_routes(
     async def _passes_page(request: ReadRequest) -> Read[Page[PassItem]]:
         return await _told(request, "management.passes", lambda: reads.passes(
             request.params, request.cursor, request.limit or DEFAULT_PAGE_LIMIT))
+
+    async def _one_pass(request: ReadRequest) -> Read[PassDetail]:
+        return await _told(request, "management.passes",
+                           lambda: reads.one(request.item_id or ""))
 
     async def _counts_page(request: ReadRequest) -> Read[Page[PassCount]]:
         return await _told(request, "management.pass_counts",
@@ -446,10 +518,12 @@ def usage_routes(
             summary="List the passes in which Nora asked a model.",
             item_type=PassItem, callers=frozenset({CallerKind.PERSON}),
             list_handler=_passes_page, query_type=PassesQuery, paged=True, item_name="pass",
+            item_handler=_one_pass, detail_type=PassDetail,
             description="The passes in which Nora asked a model, the latest first: when, what "
             "woke her, in which unit, how it ended, which models and tools, and whether what she "
             "sent arrived. Never what was said or by whom, and none of a private room. Of one "
-            "kind, outcome or day a page may hold few or none and still name the next. For "
+            "kind, outcome or day a page may hold few or none and still name the next. One "
+            "is told with each thing it did, and one of a private room as if it was not there. For "
             "whoever may manage settings, and nothing found for anybody else.",
         ),
     )

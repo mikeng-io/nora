@@ -23,7 +23,7 @@ from nora.app.page_visits_api import page_visits_route
 from nora.calls.adapters.door import DoorCalls
 from nora.calls.adapters.pass_line import PassLines
 from nora.domain.api import SESSION_COOKIE_NAME
-from nora.people import app_sign_in_steps, proof_steps
+from nora.people import app_sign_in_steps, proof_steps, set_up_steps
 from nora.people.adapters.provider_sign_in_api import provider_sign_in_steps
 from nora.people.adapters.sign_in_api import sign_in_steps
 from nora.platform.bridge import contract as platform
@@ -59,7 +59,8 @@ def _public_contract() -> str:
     changes = ChangesRoute(hub=_StandIn(), start=_StandIn(), stop=_StandIn())
     document = build_contract_document(
         routes, sign_in_steps=(*sign_in_steps(_StandIn()), *provider_sign_in_steps(_StandIn()),
-                               *proof_steps(_StandIn()), *app_sign_in_steps(_StandIn())),
+                               *proof_steps(_StandIn()), *set_up_steps(_StandIn()),
+                               *app_sign_in_steps(_StandIn())),
         operations=operations, blobs=blobs, changes=changes,
         reports=(page_faults_route(None), page_visits_route(enabled=False)),
         session_cookie=SESSION_COOKIE_NAME,

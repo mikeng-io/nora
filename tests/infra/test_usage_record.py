@@ -40,6 +40,7 @@ from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_retrieval_scope import UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, _stored_message, claim, observation, runner
+from tests.process_logins import own_logins
 from tests.unit.test_finished_answer import ScriptedModel
 from tests.unit.test_signoz_telemetry import _strands_provider as _strands_provider
 
@@ -301,6 +302,30 @@ async def test_calls_that_wait_when_nora_stops_are_written(kept):
     await kept.record.close()
     assert len(await kept.rows()) == 2
     assert LOST not in kept.metrics.render()
+
+
+async def test_the_main_process_keeps_the_record_and_the_door_tells_it_each_by_its_login(
+    clean_pg_url,
+):
+    from nora.app.usage_api import UsageQuery, UsageReads
+    from nora.infra.sql.usage import SqlUsage
+
+    with own_logins(clean_pg_url) as logins:
+        main, door = create_sql_engine(logins["main"]), create_sql_engine(logins["door"])
+        try:
+            kept = Kept(main)
+            await kept.record.add_list_prices()
+            with usage_of_unit("family"):
+                record_usage(a_call())
+            await kept.background.drain()
+            assert await kept.record.prune_all() == 0
+            assert LOST not in kept.metrics.render()
+            told = await UsageReads(SqlUsage(door), "UTC", str.title).usage(
+                UsageQuery(grouping="unit", days=14))
+            assert [item.value for item in told.items] == ["family"]
+        finally:
+            await main.dispose()
+            await door.dispose()
 
 
 async def test_calls_are_deleted_once_they_are_older_than_they_are_kept(kept):

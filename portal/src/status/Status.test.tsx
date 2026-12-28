@@ -298,11 +298,11 @@ test("where Nora does not answer the page says that, and not that there is nothi
   expect(box.querySelectorAll("[data-part], .nothing").length).toBe(0);
   // Over what was known before, only that it could not be read again.
   await act(async () => void client.refetchQueries());
-  await vi.waitFor(() => onceDone(() => expect(head()[0]).toBe("File storage is slow.")));
+  await vi.waitFor(() => onceDone(() => expect(head()[0]).toBe("WhatsApp is down.")));
   vi.mocked(healthList).mockReturnValueOnce({ outcome: "unavailable", when: "w", payload: null } as never);
   await act(async () => void client.refetchQueries({ queryKey: q.health.queryKey }));
   await vi.waitFor(() => onceDone(() => expect(box.querySelector(".note.bad")?.textContent).toContain("What you see was read at")));
-  expect(head()[0]).toBe("File storage is slow.");
+  expect(head()[0]).toBe("WhatsApp is down.");
 });
 
 test("that Nora does not answer is said only when she was asked properly", async () => {

@@ -1,8 +1,13 @@
 // What whoever looks after something reads there (docs/design/web/manage.md): the places, and what was given to whom in them. Statements, never a verdict.
 import { api, every, read, type Schemas } from "./client";
+import type { Registered } from "./panel";
 
 /** One place that the one who asks manages, with the management actions they hold there. One whose parent is not theirs has none, so there may be several tops. */
-export type Place = Schemas["ResourceItem"];
+export type Place = Schemas["ResourceItem"] & Registered;
+/** The management action over groups, servers and rooms, which the contract does not name yet. */
+/** Whether she takes part there: one that waits for its sign or was taken away is told only to whoever may manage it, and nobody has anything there. */
+export const isHere = (place: Place) => !place.waiting && !place.removed;
+export const managesRooms = (place: Place | undefined) => !!place && (place.actions as string[]).includes("manage_rooms");
 export type RoomSettings = Schemas["RoomSettingsItem"];
 /** One statement with the place it stands on. It stands while any of its sources holds it; one that is not in force is written and has no effect yet, or none any more. */
 export type Statement = Schemas["PlacedStatementItem"] & { subject: Holder["subject"] };
@@ -43,6 +48,8 @@ export const people = (within: string, named: string, cursor: string | null) => 
 /** What was given to somebody, or to anyone, and taken back within a place, newest first. */
 export const changes = (within: string, person: string, cursor: string | null) => read(api.GET("/v1/management/changes", { params: { query: { within, person, ...after(cursor) } } }));
 
-/** Everybody who was given a management action within a place, with those statements alone. */
-export const keepers = (within: string) =>
-  every((cursor) => read(api.GET("/v1/management/subjects", { params: { query: { within, action: ["manage_members", "manage_grants", "delegate"], ...after(cursor) } } })));
+/** Everybody who was given a management action within a place, with those statements alone. The one over rooms is asked for where Nora knows it (`rooms`), for she refuses a name that she does not know. */
+export const keepers = (within: string, rooms: boolean) => {
+  const action = ["manage_members", "manage_grants", "manage_settings", "manage_credentials", "delegate", ...(rooms ? ["manage_rooms"] : [])] as Action[];
+  return every((cursor) => read(api.GET("/v1/management/subjects", { params: { query: { within, action, ...after(cursor) } } })));
+};

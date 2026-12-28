@@ -4,7 +4,7 @@ import { q } from "../api/queries";
 import { inLanguage } from "../i18n";
 import { now } from "../now";
 
-/** Whether there is a page of the pictures, as it was switched under Manage. Undefined until that is known, and where Nora cannot tell there is none. */
+/** Whether there is a page of the pictures, as it was switched in the control panel. Undefined until that is known, and where Nora cannot tell there is none. */
 export function useGallery(): boolean | undefined {
   // Asked again after it failed, a read is pending once more: that it was answered before still counts.
   const { data, isFetched } = useQuery(q.installation);

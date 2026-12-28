@@ -40,12 +40,12 @@ has as well. So neither can do what the other cannot.
 
 | page | answers | opened by |
 |---|---|---|
-| **Overview** | does anything need me: connections that do, what is still missing, the last changes, what today took; each part for whoever may open its page | any action on the instance |
+| **Overview** | how she is, in one sentence made of her health, her connections and her set-up, and what needs me; then how busy she was, what it took and the last changes; each part for whoever may open its page | any action on the instance |
 | **People** | who may do what, and where ([manage](manage.md)) | any management action, for what lies below it |
 | **Groups and rooms** | which groups, servers and rooms there are, who is there, how each is set ([manage](manage.md)) | the same; changing needs manage rooms |
 | **Connections** | which accounts and providers she uses and how each stands | manage credentials |
 | **Behaviour** | which models she uses, what she may do and when she speaks unasked | manage settings |
-| **Activity** | what she did and who changed what | manage settings |
+| **Activity** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
 | **Usage** | what it took, by model, job, group and day | manage settings |
 | **Health** | [Status](status.md), as whoever may manage sees it | any management action |
 | **This instance** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
@@ -91,12 +91,15 @@ day.
 
 - **Of a pass** it tells when, what woke her, in which group, how it ended, how long it took, which models with how many
   tokens, which tools by name, and whether what she sent arrived.
+- **One pass by itself** also tells each of these things in its order, what it did besides sending, such as a document or a
+  song, and how many claims and intentions it left. Where something was sent is told only of the room she was in, as it can
+  otherwise be a private one.
 - **Never what was said**, looked up, believed or sent, nor who said it.
-- **Of a change** it tells what was changed, by whom or by which process, and how it ended. A credential's is told
+- **Of a change**, in the list and by itself, it tells what was changed, by whom or by which process, and how it ended. A credential's is told
   without the credential.
 - **What happens in private rooms has no row**, neither a pass nor an act there. Its usage is one sum a month for all of them
   together, in no group's figure and in no day's, so the page does not show who talks with her privately or when.
-- **Of changes it holds only those of settings, connections and resources**, each for whoever may make such a change, and those
+- **Of changes it holds only those of settings, prices, connections and resources**, each for whoever may make such a change, and those
   of access as far as the reader [may read statements](../identity/access.md#reading-access). What a person chose or did for themselves, such as recognition, social reading, a
   link, a proof or a device, has no row for anybody, and neither has a suspension.
 - Where a trace viewer is named, a pass leads to it. Whoever follows needs their own way in there.
@@ -104,6 +107,17 @@ day.
 **Usage** adds up the [usage records](../obs/README.md#her-record-and-her-telemetry). What a provider did not tell is counted as
 not known and shown beside the sum. A model without a price reads *not priced*, and a sum with one in it says that it is
 not whole.
+
+A **price** is what a maker lists, which comes with each release, until whoever may manage settings sets another.
+Zero is one, for a plan that is paid by the month.
+
+- **It counts from now on or for every recorded call**, and taking it back lets the list price hold again, also for what was
+  used before. Cost is worked out when it is read, so nothing recorded changes with it.
+- **One model has one price**, by whatever names it answered: with its maker before it, a date or a region. Only a price
+  that was set for a name with its maker is for that very name, as somebody who resells a model asks another price.
+- What was set for later goes when a price is set from now on.
+- **A model only private rooms used is not listed**, since its first row would tell that somebody just talked with her there.
+- The door carries the change out itself, since no start depends on a price.
 
 ## What it never shows
 

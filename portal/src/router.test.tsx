@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { newCache } from "./api/cache";
+import { talk } from "./conversation/state";
 import { router } from "./router";
 import { onceDone } from "./testWait";
 
@@ -38,7 +39,7 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
 
 test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
+  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
   }
@@ -65,8 +66,20 @@ test("a page that somebody opened takes the focus to its heading, and one that o
   expect(at()).toEqual(["/you", "H1", "Ines"]);
 }, 60_000);
 
+test("the control panel has a menu of its own, opens with the conversation closed, and takes the focus to its heading", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const rail = () => box.querySelector(".rail")!.textContent!, go = (to: string) => act(async () => void (await router.navigate({ to: to as never })));
+  await go("/settings");
+  await vi.waitFor(() => onceDone(() => expect(rail()).toContain("Threads")), SLOW);
+  await act(async () => talk.open.set(true));
+  await go("/panel/usage");
+  await vi.waitFor(() => onceDone(() => expect([document.activeElement?.tagName, document.activeElement?.textContent, document.title, talk.open.get(), rail().includes("Threads"), rail().includes("Back to the portal")]).toEqual(["H1", "Usage", "Usage · Nora", false, false, true])), SLOW);
+  await go("/settings");
+  await vi.waitFor(() => onceDone(() => expect(rail()).toContain("Threads")), SLOW);
+}, 60_000);
+
 test("what a page does not take from its address never reaches it", async () => {
-  for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/manage?view=x", "view"], ["/you?view=x", "view"]] as const) {
+  for (const [to, name] of [["/?unit=5", "unit"], ["/music?unit=5", "unit"], ["/circle?at=5", "at"], ["/graph?row=5", "row"], ["/documents?tab=x", "tab"], ["/documents/doc-hill?version=x", "version"], ["/documents/doc-hill?slide=x", "slide"], ["/you?view=x", "view"]] as const) {
     const matches = router.matchRoutes(router.parseLocation({ href: to, pathname: to.split("?")[0]!, search: `?${to.split("?")[1]}`, hash: "", state: {} as never }));
     expect([to, (matches.at(-1)!.search as Record<string, unknown>)[name]]).toEqual([to, undefined]);
   }

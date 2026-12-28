@@ -50,9 +50,29 @@ class CredentialRedactor:
         return self._bytes.sub(b"***REDACTED***", value) if self._bytes is not None else value
 
 
-def _make_redactor(secrets: list[str]) -> _Processor:
+class _RedactingFormatter(structlog.stdlib.ProcessorFormatter):
+    """The formatter of every line, with the redactor its processors share."""
+
+    def __init__(self, redactor: CredentialRedactor, **more: Any) -> None:
+        super().__init__(**more)
+        self.redactor = redactor
+
+
+#: A shorter value would take ordinary words and letters out of every line.
+LEAST_SECRET_CHARS = 8
+
+
+def never_log(secret: str) -> None:
+    """Redact `secret` in this process's log from now on, beside what the start configured."""
+    if len(secret) < LEAST_SECRET_CHARS:
+        return
+    for handler in logging.getLogger().handlers:
+        if isinstance(handler.formatter, _RedactingFormatter):
+            handler.formatter.redactor.include([secret])
+
+
+def _make_redactor(redactor: CredentialRedactor) -> _Processor:
     """Redact configured secrets across messages, formatted exceptions and extra fields."""
-    redactor = CredentialRedactor(secrets)
 
     def redact(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
         if not redactor:
@@ -155,8 +175,8 @@ def _trace_ids(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
     return event_dict
 
 
-def _shared_processors(service: str, secrets: list[str]) -> list[_Processor]:
-    redact = _make_redactor(secrets)
+def _shared_processors(service: str, redactor: CredentialRedactor) -> list[_Processor]:
+    redact = _make_redactor(redactor)
     return [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_logger_name,
@@ -218,14 +238,16 @@ def setup_logging(*, service: str, level: str, format: str, secrets: list[str]) 
     if format != "json":
         raise ValueError(f"unsupported obs.logging.format: {format!r} (only 'json' exists)")
 
-    shared = _shared_processors(service, secrets)
+    redactor = CredentialRedactor(secrets)
+    shared = _shared_processors(service, redactor)
     structlog.configure(
         processors=[*shared, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
         cache_logger_on_first_use=False,
     )
-    formatter = structlog.stdlib.ProcessorFormatter(
+    formatter = _RedactingFormatter(
+        redactor,
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
             structlog.processors.EventRenamer("message"),

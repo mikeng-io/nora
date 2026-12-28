@@ -51,6 +51,8 @@ class LiveSettings:
         self.changes = cfg.settings.source == "database"
         self._now = {name: setting.of(cfg) for name, setting in SETTINGS.items()}
         self.at_start: Mapping[str, Value | None] = MappingProxyType(dict(self._now))
+        #: Set once somebody gave a Nora who runs without a model her first one: she starts again.
+        self.start_again = asyncio.Event()
 
     def value_of(self, name: str) -> Any:
         return self._now[name]
@@ -59,6 +61,8 @@ class LiveSettings:
         for name, setting in SETTINGS.items():
             if setting.applies == "at_once":
                 self._now[name] = setting.of(cfg)
+        if cfg.llm.model and not self.at_start["llm.model"]:
+            self.start_again.set()
 
     def loop(self, engine: AsyncEngine, managed: Any) -> SettingsLoop:
         """What keeps them. `managed` is None where people are in a file: nobody can ask at the
@@ -109,7 +113,9 @@ class SettingsLoop:
         return asked is not None
 
     def _built(self, stored: Stored) -> Config:
-        return build(read_file(self._path), self._path.parent, stored).config
+        return build(
+            read_file(self._path), self._path.parent, stored,
+            may_lack_model=not self._live.at_start["llm.model"]).config
 
     async def _carry_out(self, asked: SettingRequest, by_management: ByManagement) -> None:
         operation_id = _operation_id(asked)

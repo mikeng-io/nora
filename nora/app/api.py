@@ -14,12 +14,17 @@ from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
+from nora.app.connection_operations import connection_operations_route
+from nora.app.connections_api import Connections
 from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
-from nora.app.management_routes import management_routes
+from nora.app.management_routes import management_routes, who_connects
+from nora.app.own_credential_api import own_credentials_route
+from nora.app.prices_api import DoorPrices, price_operations_route
 from nora.app.queues_api import queues_route
 from nora.app.relink_api import relink_operations_route
+from nora.app.set_up_steps_api import SetUpSteps, may_do, step_operations_route
 from nora.app.settings_api import DoorSettings, manages_settings
 from nora.app.settings_operations_api import setting_operations_route
 from nora.app.setup_api import Setup
@@ -114,6 +119,7 @@ from nora.people import (
     RecognitionOperations,
     ReplacedSessions,
     SessionAuthority,
+    SetUp,
     SocialChoiceOperations,
     SqlRecognitionChoice,
     StatementRecord,
@@ -133,6 +139,7 @@ from nora.people import (
     read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
+    set_up_steps,
     sign_in_routes,
     sign_in_steps,
     unavailable_sign_in_steps,
@@ -202,7 +209,7 @@ def build_public_door(
     sign_in: CodeSignIn | None = None,
     sign_in_unavailable: bool = False,
     providers: ProviderSignIn | None = None,
-    proofs: OwnProofs | None = None,
+    proofs: OwnProofs | None = None, set_up: SetUp | None = None,
     portal_origin: str | None = None,
     operations: Sequence[OperationRoute] = (),
     blobs: Sequence[BlobRoute] = (),
@@ -259,6 +266,7 @@ def build_public_door(
              else unavailable_sign_in_steps() if sign_in_unavailable else ())
     steps += () if providers is None else provider_sign_in_steps(providers)
     steps += () if proofs is None else proof_steps(proofs, codes=sign_in)
+    steps += () if set_up is None else set_up_steps(set_up)
     steps += () if portal_origin is None else app_sign_in_steps(app_sign_in)
     replaced = ReplacedSessions(sessions)
     close_hooks = tuple(
@@ -324,6 +332,8 @@ def private_routes(deps: Any) -> tuple[CollectionRoute[Any], ...]:
     ]
     if bridge_runtime is not None:
         routes.append(queues_route(runtime=bridge_runtime))
+    custody = getattr(deps, "custody", None)
+    routes.append(own_credentials_route(None if custody is None else custody.own))
     return tuple(routes)
 
 
@@ -370,11 +380,12 @@ def public_routes(
     roster_services: Mapping[str, frozenset[str]] | None = None,
     recorded_health: RecordedHealth | None = None, installation: InstallationItem | None = None,
     music: DoorMusic | None = None, calls: DoorCalls | None = None,
-    places: DoorPlaces | None = None, issuer: Issuer | None = None,
+    places: DoorPlaces | None = None, issuer: Issuer | None = None, steps: SetUpSteps | None = None,
     people: DoorPeople | None = None, herself: Herself | None = None,
     notifications: DeviceNotifications | None = None, links: PortalLinks | None = None,
     drafts: Drafts | None = None, setup: Setup | None = None, features: SqlFeatures | None = None,
     settings: DoorSettings | None = None, usage: UsageReads | None = None,
+    prices: DoorPrices | None = None, connections: Connections | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
@@ -403,8 +414,7 @@ def public_routes(
         routes.append(computer_exports_route(
             store=exports, room_label=room_label, primary_room=primary_room,
             named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority),
-        ))
+                named_viewable_rooms, topology=topology, authority=authority)))
     if any(dep is not None for dep in (presence, presence_circles, location_unit)):
         if (presence is None or presence_circles is None or location_unit is None
                 or topology is None or authority is None):
@@ -454,8 +464,7 @@ def public_routes(
         statements=statements, roster_services=roster_services, people=people,
         recorded_health=recorded_health, installation=installation, sessions=sessions,
         recognition=recognition, social=social, setup=setup, features=features, settings=settings,
-        usage=usage,
-    )
+        usage=usage, prices=prices, connections=connections, steps=steps)
     routes += _music_and_places(music, places, room_label, primary_room, primary_unit)
     routes += media_area().gallery_routes(gallery) if gallery is not None else ()
     routes += (media_area().attachments_route(attachments),) if attachments is not None else ()
@@ -539,11 +548,14 @@ def _member_graph_routes(
 
 def _instance_operations(
     relinks: SqlRelinks | None, features: SqlFeatures | None, settings: DoorSettings | None,
+    prices: DoorPrices | None, connections: Connections | None, steps: SetUpSteps | None,
     topology: TopologySource, authority: AuthorityService, fresh_proof: FreshProofCheck,
 ) -> list[OperationRoute]:
-    """What only whoever looks after the primary unit may do, and whoever may manage settings."""
+    """What only whoever looks after the primary unit, or manages settings or credentials, may."""
     theirs = functools.partial(read_by_management, topology=topology, authority=authority,
                                manages=looks_after_primary)
+    of_settings = functools.partial(read_by_management, topology=topology, authority=authority,
+                                    manages=manages_settings)
     routes = []
     if relinks is not None:
         routes.append(relink_operations_route(
@@ -551,12 +563,21 @@ def _instance_operations(
     if features is not None:
         routes.append(feature_operations_route(
             features, fresh_proof=fresh_proof, by_management=theirs))
+    if connections is not None:
+        routes.append(connection_operations_route(
+            connections, who=who_connects(topology, authority), fresh_proof=fresh_proof))
     if settings is not None:
         routes.append(setting_operations_route(
             settings.requests, at_host=settings.at_host, fresh_proof=fresh_proof,
-            by_management=functools.partial(
+            by_management=of_settings))
+    if prices is not None:
+        routes.append(price_operations_route(
+            prices, fresh_proof=fresh_proof, by_management=of_settings))
+    if steps is not None:
+        routes.append(step_operations_route(
+            steps.record, fresh_proof=fresh_proof, by_management=lambda step: functools.partial(
                 read_by_management, topology=topology, authority=authority,
-                manages=manages_settings)))
+                manages=may_do(step))))
     return routes
 
 
@@ -589,10 +610,11 @@ def public_operations(
     social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
     places: DoorPlaces | None = None,
     issuer: Issuer | None = None, sent_files: SentFiles | None = None,
-    drafts: Drafts | None = None, cards_on: bool = False,
+    drafts: Drafts | None = None, cards_on: bool = False, steps: SetUpSteps | None = None,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
     relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
-    settings: DoorSettings | None = None,
+    settings: DoorSettings | None = None, prices: DoorPrices | None = None,
+    connections: Connections | None = None,
 ) -> tuple[OperationRoute, ...]:
     """Every operation route the public door serves. Fresh proof needs `fresh_proof_seconds`,
     `statements`, `codes`; a message is unavailable until `portal_answered`, a reply also without
@@ -610,14 +632,14 @@ def public_operations(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             looks=None if people is None else people.looks, links=links, grants=grants,
-            social=social, proofs=proofs,
-            issuer=issuer,
+            social=social, proofs=proofs, issuer=issuer,
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
         if topology is not None and authority is not None:
             routes += _instance_operations(
-                relinks, features, settings, topology, authority, fresh)
+                relinks, features, settings, prices, connections, steps, topology, authority,
+                fresh)
     elif notifications is not None:
         raise ValueError("notifications need bindings, sessions and fresh_proof_seconds")
     intake = (memory_operations, claims, thread_stops, thread_graph)

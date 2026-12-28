@@ -14,7 +14,7 @@ function lie(step: Step, u: number, i: number, s: number): [number, number] {
     const near = Math.exp(-(((u - 0.5 - 0.4 * Math.sin(s * 1.7)) / 0.13) ** 2));
     return [x, mid + 17 * near * Math.sin(turn + s * 2.4) + held * 1.6 * Math.sin(u * 20 - s * 5 + i)];
   }
-  if (step === "taken") return [x, mid + held * 7 * Math.sin(u * 7 - s * 2.6 + turn)];
+  if (step === "taken" || step === "noModel") return [x, mid + held * 7 * Math.sin(u * 7 - s * 2.6 + turn)];
   if (step === "working") return [x, mid + held * 12 * Math.sin(u * 9 - s * 4.4 + turn) * Math.cos(turn * 0.5 + s * 0.9)];
   if (step === "drafting") return [x, mid + 16 * u ** 1.4 * ((i / (STRANDS - 1)) * 2 - 1) * (0.8 + 0.2 * Math.sin(u * 14 - s * 6))];
   const loop = u * 6.283 * 8;
@@ -34,6 +34,12 @@ function useSteady({ step, of }: Doing): Step {
     return () => clearTimeout(timer);
   }, [step, of, shown]); // eslint-disable-line react-hooks/exhaustive-deps
   return shown.step;
+}
+
+/** The words of a step with where each begins: a line ends between two of them, and never inside one. A sign of Chinese is one by itself. */
+function inWords(text: string): [word: string, from: number][] {
+  let from = 0;
+  return (text.match(/\p{Script=Han}|[^\s\p{Script=Han}]+|\s+/gu) ?? []).map((word) => { const at = from; from += [...word].length; return [word, at]; });
 }
 
 /** What she is doing about what was said, before her words are there: her thread at work, and the step in words. */
@@ -91,7 +97,7 @@ export function Working(told: Doing) {
     return () => { cancelAnimationFrame(frame); document.removeEventListener("visibilitychange", go); };
   }, []);
   useEffect(() => show.current(), [step]);
-  const words = t(`talk.step.${step}`), general = step === "taken" ? step : "working";
+  const words = t(`talk.step.${step}`), general = step === "taken" || step === "noModel" ? step : "working";
   return (
     <div className="m hers working swap">
       <div className="bub">
@@ -99,7 +105,7 @@ export function Working(told: Doing) {
         <span className="sr" role="status">{t(`talk.step.${general}`)}</span>
         {step !== general && <span className="sr">{words}</span>}
         <canvas ref={canvas} aria-hidden="true" />
-        <span key={step} className="stepword" aria-hidden="true">{[...words].map((c, i) => <span key={i} style={{ "--n": i } as React.CSSProperties}>{c}</span>)}</span>
+        <span key={step} className="stepword" aria-hidden="true">{step === "noModel" ? words : inWords(words).map(([word, from]) => (word.trim() ? <span key={from}>{[...word].map((c, i) => <span key={i} style={{ "--n": from + i } as React.CSSProperties}>{c}</span>)}</span> : word))}</span>
       </div>
     </div>
   );

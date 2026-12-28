@@ -5,7 +5,7 @@ import { q } from "../api/queries";
 import { nameOf } from "../shell/people";
 import { useMe } from "../shell/session";
 import { holdOrder } from "../threads/heldOrder";
-import { above, looksAfter, reader } from "./access";
+import { above, knowsRooms, looksAfter, reader } from "./access";
 
 const NONE: never[] = [];
 
@@ -25,7 +25,7 @@ const gathered = (all: UseQueryResult<Statement[]>[]) => ({
 
 /** Those who look after a unit, however many people it has. */
 export function useKeepers(unit: Place, places: Place[]) {
-  const { data: given, error: failed, dataUpdatedAt } = useQuery(q.keepers(unit.id)), { statements, error } = useAround(unit, places);
+  const { data: given, error: failed, dataUpdatedAt } = useQuery(q.keepers(unit.id, knowsRooms(places))), { statements, error } = useAround(unit, places);
   const keepers = useMemo(() => {
     if (!given || !statements) return NONE;
     const all = [...statements, ...(given.payload?.items ?? []).flatMap(stated)], stands = reader(all);

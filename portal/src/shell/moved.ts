@@ -10,12 +10,16 @@ const NOW: [RegExp, string][] = [
   [/^(\/documents\/[^/]+)\/revisions\/(\d+)$/, "$1?version=$2"],
 ];
 
+/** What stood under Manage, by the part of it that an address names. */
+const MANAGED: Record<string, string> = { rooms: "/panel/rooms", nora: "/panel/instance" };
+
 /** Where an old address leads now, or null where there never was a page. Links in chats, bookmarks and installed apps still hold them,
     most with a language in front, which this device chooses for itself. */
 export function moved(href: string): string | null {
   const { pathname, search, hash } = new URL(href, location.origin);
   // Two strokes at the front would name another site.
   const path = pathname.replace(/^\/(en|zh-Hant)(?=\/|$)/i, "").replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+  if (path === "/manage") return MANAGED[new URLSearchParams(search).get("view") ?? ""] ?? "/panel/people";
   const known = NOW.find(([old]) => old.test(path));
   // What was asked of a page that is another one now means nothing to that. A sign-in still knows where somebody was going.
   if (known) return path.replace(...known) + (path === "/login" ? search : "");

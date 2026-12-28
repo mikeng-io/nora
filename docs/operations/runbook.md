@@ -339,7 +339,7 @@ posture, session on `./state/whatsapp` (chmod 700, never commit). It is only
 relevant when `[platforms.whatsapp] enabled = true`.
 
 **Linking again in the web app:** when WhatsApp signed the account out, whoever looks
-after the primary unit opens *Manage → This Nora* and presses *Link again*
+after the primary unit opens *Control panel → Connections* and presses *Link again*
 ([how it works](../design/platform/whatsapp.md#linking-again)). The new session is kept in
 `state/whatsapp/linked-<number>/`, named by `state/whatsapp/link.json`, and the bridge
 restarts once with it. The first pairing, or an account whose earlier number the
@@ -422,7 +422,9 @@ answers text; media arrives as sent and unavailable.
 
 1. In @BotFather: `/newbot`, then keep the token it prints. The token is the
    bot's whole credential: put it in `.env` as `TELEGRAM_BOT_TOKEN`, never in a
-   file in the repo, a ticket or a chat.
+   file in the repo, a ticket or a chat. It can also be [given while Nora
+   runs](configuration.md#credentials-given-while-she-runs); the bridge then waits
+   for it, healthy.
 2. In @BotFather: `/mybots` → the bot → Bot Settings → Group Privacy → Turn
    off. With privacy on, the bot receives only what is addressed to it, so the
    room's record is never complete.

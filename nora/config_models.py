@@ -156,6 +156,22 @@ def validate_media_providers(cfg: Any) -> None:
                     )
 
 
+def check_models_together(cfg: Any, *, none: bool) -> None:
+    """Refuse models that do not go together. With `none` nobody has given her main one yet, and
+    only its provider is looked at."""
+    if cfg.llm.provider and cfg.llm.provider not in cfg.providers:
+        raise ValueError("unknown default model provider")
+    if none:
+        return
+    if not cfg.llm.provider and not cfg.llm.base_url:
+        raise ValueError("llm requires provider or base_url")
+    for route in cfg.model_routes.values():
+        if route.provider and route.provider != cfg.llm.provider and not route.model:
+            raise ValueError("a changed provider requires an explicit model")
+    validate_media_providers(cfg)
+    check_bedrock_purposes(cfg)
+
+
 def check_bedrock_purposes(cfg: Any) -> None:
     """Refuse a switched-on feature whose model calls exist only for chat completions."""
     features = (

@@ -37,13 +37,27 @@ log = logging.getLogger("nora.config_settings")
 #: it. It is the one stand-in: every other declared setting has a default, and the rules across
 #: keys that ask for one are left out there (`settings_unread`).
 UNREAD = "held in the database"
-_CONTEXT = "settings_unread"
+_CONTEXT, _NO_MODEL = "settings_unread", "no_model"
 
 
 def settings_unread(info: ValidationInfo) -> bool:
     """Whether the declared settings are unknown here. A rule that asks for one says nothing then:
     a start that reads them applies it, and every change of a setting does."""
     return bool(info.context and info.context.get(_CONTEXT))
+
+
+def no_model(info: ValidationInfo) -> bool:
+    """Whether nobody has given her a model yet. A rule about which models go together then says
+    nothing."""
+    return bool(info.context and info.context.get(_NO_MODEL))
+
+
+def lacks_model(data: Mapping[str, Any], stored: Stored) -> bool:
+    """Whether the database does not say yet what she thinks with: no model, or no provider where
+    the file gives no address of its own."""
+    llm = data.get("llm")
+    own = isinstance(llm, dict) and bool(llm.get("base_url"))
+    return not stored.get("llm.model") or not (own or stored.get("llm.provider"))
 
 
 class SettingsConfig(BaseModel):
@@ -296,19 +310,22 @@ class Built:
 
 def build(
     data: Mapping[str, Any], base: Path, stored: Stored | None = None, *, unread: bool = False,
+    may_lack_model: bool = False,
 ) -> Built:
     """Validate the whole configuration: the file, with the declared settings of `stored` where it
-    is given. A stored value that is not allowed is left out and named; anything else wrong raises
+    is given. A stored value that is not allowed is left out and named; what else is wrong raises
     `ConfigError`. `unread` leaves out the rules that ask for a declared setting."""
     from nora.config import Config, ConfigError
 
     held = {name: value for name, value in (stored or {}).items() if name in SETTINGS}
     refused = {name for name, value in held.items() if not SETTINGS[name].takes(value)}
-    context = {"base": base, _CONTEXT: unread}
+    # Two values make a model: while one of them is missing she has none, not half of one.
+    none = may_lack_model and stored is not None and lacks_model(data, held)
+    context = {"base": base, _CONTEXT: unread, _NO_MODEL: none}
     while True:
         whole = data if stored is None else _merged(data, {
             name: SETTINGS[name].shut if name in refused else value
-            for name, value in held.items()})
+            for name, value in held.items()} | ({"llm.model": ""} if none else {}))
         try:
             return Built(Config.model_validate(whole, context=context), frozenset(refused))
         except ValidationError as exc:
@@ -351,16 +368,18 @@ def database_url(data: Mapping[str, Any], base: Path) -> str:
     return url
 
 
-def _read_stored(data: Mapping[str, Any], base: Path) -> Stored:
+def _read_stored(data: Mapping[str, Any], base: Path) -> tuple[Stored, bool]:
+    """What is stored, and whether she may go without a model: none is, and none ever was."""
     from sqlalchemy.exc import SQLAlchemyError
 
     from nora.config import ConfigError
     from nora.infra.sql.engine import DatabaseRefusedError
-    from nora.infra.sql.settings import read_settings
+    from nora.infra.sql.settings import had_model, read_settings
 
     url = database_url(data, base)
     try:
-        return read_settings(url)
+        stored = read_settings(url)
+        return stored, lacks_model(data, stored) and not had_model(url)
     except DatabaseRefusedError as exc:
         raise ConfigError(str(exc)) from None
     except SQLAlchemyError as exc:  # its own words may quote the address
@@ -381,10 +400,12 @@ def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Co
             data = copy.deepcopy(data)
             _put(data, SETTINGS["llm.model"].path, UNREAD)
         return build(data, base, unread=True).config
-    stored = _read_stored(data, base)
+    stored, new = _read_stored(data, base)
     if names := in_two_places(data, stored):
         raise ConfigError(two_places(names))
-    built = build(data, base, stored)
+    built = build(data, base, stored, may_lack_model=new)
+    if not built.config.llm.model:
+        log.warning("no model is set: she answers nobody until a provider and a model are")
     for name in sorted(built.refused):
         holds = SETTINGS[name].default if SETTINGS[name].shut is None else SETTINGS[name].shut
         log.warning("this release does not allow the stored value of %s: %r holds", name, holds)
@@ -395,11 +416,14 @@ def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Co
 
 def with_credentials(
     cfg: Config, base: Path, *, require_secrets: bool = True, starting: bool = False,
-    main_model: bool = True,
+    reads_settings: bool = True,
 ) -> Config:
-    """The settings with their credentials at hand, those a start needs demanded. `main_model` is
-    False where the caller does not know who answers it, and then its key is not demanded."""
+    """The settings with their credentials at hand, those a start needs demanded. The key of the
+    main model is not where the database says who answers it, and says nobody or was not read."""
     from nora.config import ConfigError
+
+    known = cfg.settings.source == "file" or bool(
+        cfg.llm.model and (reads_settings or cfg.llm.provider))
 
     if cfg.llm.provider:
         if cfg.llm.provider not in cfg.providers:  # unchecked where the settings are not read
@@ -414,8 +438,10 @@ def with_credentials(
         if require_secrets:
             default = cfg.providers[cfg.llm.provider] if cfg.llm.provider else cfg.llm
             routed = [cfg.providers[r.provider] for r in cfg.model_routes.values() if r.provider]
-            for endpoint in (*([default] if main_model else []), *routed):
-                if not (isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK):
+            for endpoint in (*([default] if known else []), *routed):
+                # Where keys can be given here, one that is missing is given while she runs.
+                if not (cfg.custody.on or (
+                        isinstance(endpoint, ProviderConfig) and endpoint.api == BEDROCK)):
                     secret.require(cfg.credentials, endpoint.api_key_env)
             if cfg.social.accounts.enabled:
                 secret.require(cfg.credentials, cfg.social.accounts.credential_env)

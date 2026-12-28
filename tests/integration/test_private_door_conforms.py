@@ -45,13 +45,15 @@ OTHER_CREDENTIAL, OTHER_RECOGNISER = issue_service_credential()
 NARROW_CREDENTIAL, NARROW_RECOGNISER = issue_service_credential()
 OPERATOR = "generated-operator-token"
 BRIDGE = ServiceRegistration(
-    name="example-bridge", contracts=frozenset({ContractName.INTAKE, ContractName.VOICE}),
+    name="example-bridge",
+    contracts=frozenset({ContractName.INTAKE, ContractName.VOICE, ContractName.SYSTEM}),
+    collections=frozenset({"system.own-credentials"}),
     kinds=frozenset({"intake.event", "intake.woken_utterance", "voice.playback_event"}),
     sources=frozenset({PLATFORM}),
     platform_account=f"{PLATFORM}:{ACCOUNT}")
 OTHER = replace(BRIDGE, name="other-bridge", platform_account=f"{PLATFORM}:other-account")
 #: Registered for the contract, and for none of its kinds.
-NARROW = ServiceRegistration(name="narrow", contracts=BRIDGE.contracts)
+NARROW = ServiceRegistration(name="narrow", contracts=BRIDGE.contracts - {ContractName.SYSTEM})
 _ordinal = itertools.count(1000)
 
 
@@ -165,6 +167,7 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
     assert sorted(report.unchecked) == sorted([
         # A line that is held open, which this suite does not speak on.
         "GET /v1/voice/live-passes: the suite has no check of `call`",
+        "GET /v1/system/own-credentials: its filters are not tried: version",
         "GET /v1/system/queues/{id}: the list is empty, so nothing is read by its id",
         "POST /v1/intake/operations event: one identity from two callers: a bridge derives it "
         "from its own account's event", *by_nature])

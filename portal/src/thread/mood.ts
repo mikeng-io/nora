@@ -22,6 +22,7 @@ export function stir(by: "typed" | "spoke") {
 /** That she answers or works is seen here, so it counts for more than what was last recorded of her. While she gives no answer at all, that she works is only what was read before. */
 export function moodOf(state: HerState | null, step: Step | null, by: "typed" | "spoke" | null): Mood {
   if (by === "spoke") return "speaking";
+  if (step === "noModel") step = null; // she is there, and at nothing
   if (step && step !== "taken" && state !== "silent") return "thinking";
   if (state !== "awake") return "away";
   if (step) return "thinking";

@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from nora.domain.connections import NoOutsideKeyError, OutsideKey, key_now
+
 from .directions import Journey, candidates_note, describe, read_journey
 from .http import post_json
 from .places import PLACES_SEARCH_URL, Place, PlaceResolution, PlaceResolver, bias
@@ -80,7 +82,7 @@ class RouteClient:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: OutsideKey,
         routes_url: str = ROUTES_URL,
         places_url: str = PLACES_SEARCH_URL,
         resolver: PlaceResolver | None = None,
@@ -117,6 +119,8 @@ class RouteClient:
                 by=by, prefer=prefer, depart_after=depart_after,
                 local_places=local_places,
             )
+        except NoOutsideKeyError:
+            return describe(origin, destination, chosen, None, reachable=False)
         except Exception:
             # Degrade unexpected collaborator errors to unavailable so they cannot abort the
             # turn.
@@ -252,7 +256,7 @@ class RouteClient:
             elif depart:
                 body["departureTime"] = depart
         payload = await post_json(
-            self._routes_url, api_key=self._api_key,
+            self._routes_url, api_key=await key_now(self._api_key),
             field_mask=ROUTES_FIELD_MASK, body=body,
             timeout_seconds=self._timeout_seconds,
         )

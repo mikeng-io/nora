@@ -27,7 +27,7 @@ from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
 from nora.domain.rollup import room_key
 from nora.domain.usage import ModelCall
-from nora.infra.sql.setting_reads import SettingChange
+from nora.infra.sql.setting_reads import ConfigurationChange, change_id
 from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.location.app.places import PlaceReads
 from nora.location.domain.saved_places import UnitPlace
@@ -77,8 +77,10 @@ CANNOT_PAGE: dict[Key, str] = {
     ("management", "links"): "answers the whole list in one page",
     ("management", "proofs"): "answers the whole list in one page",
     ("management", "client-sign-ins"): "answers the whole list in one page",
+    ("management", "connections"): "answers the whole list in one page",
     ("management", "rooms"): "answers the whole list in one page",
     ("management", "settings"): "answers the whole list in one page",
+    ("management", "set-up-steps"): "answers the whole list in one page",
     ("management", "doctrine-layers"): "answers in one page, false where no start recorded any",
     ("system", "health"): "answers the whole list in one page",
     ("system", "health", "interruptions"): "answers in one page, whose `covers` says what it holds",
@@ -86,10 +88,12 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "installations"): "there is one, and it is the whole list",
     ("system", "setups"): "there is one, and it is the whole list",
     ("presence", "statistics"): "one answer for one person",
+    ("system", "own-credentials"): "one answer for the one connection a service is of",
     ("system", "queues"): "answers the whole list in one page",
     ("files", "media", "marks"): "answers the whole list in one page",
     ("files", "references"): "answers the whole list in one page",
     ("management", "pass-counts"): "there is one, and it is the whole list",
+    ("management", "prices"): "answers the whole list in one page",
     ("management", "usage"): "answers in one page, false while something is left out of its sums",
     ("system", "tools"): "answers the whole list in one page",
     ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
@@ -469,12 +473,14 @@ async def _passes(env: dict[str, Any]) -> list[Page]:
 class _HeldChanges:
     """Three changes of one setting, the newest first, and those after a place among them."""
 
-    rows = tuple(SettingChange(f"generated-{n}", "llm.model", None, f"generated/{n}", None,
-                               ago(hours=n)) for n in (1, 2, 3))
+    rows = tuple(ConfigurationChange(f"generated-{n}", "setting", "llm.model", None,
+                                     f"generated/{n}", None, ago(hours=n)) for n in (1, 2, 3))
 
-    async def setting_changes(self, *, limit: int, before: Any = None) -> tuple[Any, ...]:
+    async def configuration_changes(
+        self, *, kinds: Any, limit: int, before: Any = None,
+    ) -> tuple[Any, ...]:
         left = [r for r in self.rows
-                if before is None or (r.at, r.operation_id, r.name) < before]
+                if before is None or (r.at, change_id(r)) < before]
         return tuple(left[:limit])
 
 
@@ -487,7 +493,7 @@ async def _configuration_changes(_env: dict[str, Any]) -> list[Page]:
     reads = DoorSettings(cfg=unused, record=held, requests=unused, names=nobody)
 
     async def fetch(cursor: str | None) -> Page:
-        page = await reads.changes(cursor, 1)
+        page = await reads.changes(frozenset(), cursor, 1)
         return page.complete, page.next_cursor
     return await _follow(fetch)
 

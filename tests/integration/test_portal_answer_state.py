@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -18,7 +19,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.infra.sql import transcript_history
-from nora.infra.sql.schema import BRIDGE_WORK, MESSAGE_DELETE, MESSAGES
+from nora.infra.sql.schema import BRIDGE_WORK, DEPLOY_REVISION, MESSAGE_DELETE, MESSAGES
 from tests.integration.portal_world import (
     FORMER,
     OTHER,
@@ -102,6 +103,44 @@ async def test_a_message_waits_then_is_worked_on_then_answered_and_each_has_its_
                                   ("Fixture three", "waiting")]
 
 
+async def _starts(world: World, model: str) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.insert(DEPLOY_REVISION).values(
+            started_at=datetime.now(UTC), manifest_status="ok", version="8.1.0",
+            settings={"llm.model": model}))
+
+
+async def test_without_a_model_a_message_waits_and_says_so_and_is_answered_once_she_has_one(
+    world, door,
+):
+    async def told() -> list[tuple[str, str | None]]:
+        lines = [m for m in reversed(await door.lines()) if m["author"] == "person"]
+        return [(m["answer"]["state"], m["answer"]["waits_for"]) for m in lines]
+
+    async def taken_up(times: int, **how: Any) -> Echo:
+        nora = process(world, Echo(), **how)
+        try:
+            for _ in range(times):
+                async with world.engine.begin() as conn:
+                    await conn.execute(sa.update(BRIDGE_WORK).values(due_at=sa.func.now()))
+                await nora.run_next()
+        finally:
+            await nora.close()
+        return nora.model
+
+    await _starts(world, "")
+    for text in ("Fixture one", "Fixture two"):
+        await door.send(text)
+    silent = await taken_up(8, has_model=False)  # more often than a turn that fails is tried
+    assert (silent.invocations, await told()) == (0, [("waiting", "model"), ("waiting", None)])
+    assert (await turn_row(world, await newest_turn(world) - 1))["attempts"] == 0
+
+    await _starts(world, "talker")  # she has one now, and has not come to it yet
+    assert await told() == [("waiting", None)] * 2
+    await taken_up(2)
+    assert await told() == [("answered", None)] * 2
+
+
 # --- done when 2 -------------------------------------------------------------
 
 
@@ -139,7 +178,8 @@ async def test_silence_a_refusal_a_last_failure_and_a_lost_direct_read_alike_as_
         ("intentional_skip", None)]
     assert [m["author"] for m in lines] == ["person"] * 4  # no line of hers came
     alike = [{k: v for k, v in m.items() if k not in ("id", "sent_at")} for m in lines]
-    assert alike == [alike[0]] * 4 and alike[0]["answer"] == {"state": "ended", "step": None}
+    assert alike == [alike[0]] * 4
+    assert alike[0]["answer"] == {"state": "ended", "step": None, "waits_for": None}
 
 
 # --- done when 3 -------------------------------------------------------------
@@ -268,7 +308,7 @@ async def test_a_turn_read_that_fails_keeps_the_lines_unknown_and_the_page_parti
     assert read["from"] == {"source": "graph.messages", "complete": False,
                             "failed": ["graph.messages.answers"]}
     assert [(m["author"], m["answer"]) for m in read["payload"]["items"]] == [
-        ("nora", None), ("person", {"state": "unknown", "step": None})]
+        ("nora", None), ("person", {"state": "unknown", "step": None, "waits_for": None})]
 
 
 async def test_more_lines_of_hers_than_one_read_returns_is_unknown_never_an_end(
@@ -283,7 +323,8 @@ async def test_more_lines_of_hers_than_one_read_returns_is_unknown_never_an_end(
     assert read["from"] == {"source": "graph.messages", "complete": False,
                             "failed": ["graph.messages.answers"]}
     assert [(m["author"], m["answer"]) for m in read["payload"]["items"]] == [
-        ("nora", None), ("nora", None), ("person", {"state": "unknown", "step": None})]
+        ("nora", None), ("nora", None),
+        ("person", {"state": "unknown", "step": None, "waits_for": None})]
 
 
 async def test_a_line_with_no_turn_is_unknown_on_a_whole_page(world, door):
@@ -296,4 +337,4 @@ async def test_a_line_with_no_turn_is_unknown_on_a_whole_page(world, door):
 
     assert read["from"]["complete"] is True
     assert [m["answer"] for m in read["payload"]["items"]] == [
-        {"state": "unknown", "step": None}]
+        {"state": "unknown", "step": None, "waits_for": None}]

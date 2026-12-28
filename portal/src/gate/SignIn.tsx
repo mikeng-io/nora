@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { MessageCircle } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@portal/ui/button";
-import emblem from "../../../assets/nora-emblem.svg";
 import { api } from "../api/client";
 import { demo } from "../api/demo";
 import { q } from "../api/queries";
-import { inLanguage, t } from "../i18n";
+import { t } from "../i18n";
 import { neverLeft, signedOut } from "../shell/session";
 import { Waiting, Waking } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -16,20 +15,13 @@ import { LegalLinks } from "./Legal";
 import { Passkey, type End } from "./Passkey";
 import { Provider, providersOf } from "./Provider";
 import { cameBack, checked, take, undone } from "./returned";
+import { Mark, Story } from "./Story";
 import { canPasskey } from "./webauthn";
 
 const STORY = ["signin.story.1", "signin.story.2", "signin.story.3", "signin.story.4"] as const;
 
 /** What is said of a way back that opened nothing yet. Why Nora refuses one she does not say, so it is not guessed at. */
 const CAME = { answer: "provider.checking", left: "provider.left", failed: "provider.failed", over: "provider.over", refused: "provider.refused", away: "provider.away", in: "provider.checking" } as const;
-
-const words = inLanguage((l) => new Intl.Segmenter(l, { granularity: "word" }));
-/** A sentence in the pieces it may break between: its words, each with what follows it. */
-function pieces(text: string): string[] {
-  const all: string[] = [];
-  for (const { segment, isWordLike } of words().segment(text)) isWordLike || !all.length ? all.push(segment) : all.push(all.pop() + segment);
-  return all;
-}
 
 /** What was shown opened a session, is refused, or could not be checked. One of the wrong form is refused as a question; any other failure is no word about it. */
 const opened = async (call: Promise<{ data?: unknown; response: Response }>): Promise<End> => {
@@ -74,19 +66,11 @@ export function SignIn({ next = "/" }: { next?: string }) {
     });
   }, []);
 
-  const mark = <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>;
   return (
     <main className="gate split">
-      <section className="story">
-        {mark}
-        <h1 aria-label={t("signin.story")}>{pieces(t("signin.story")).map((w, i) => <span key={i} aria-hidden="true"><span style={{ animationDelay: `${i * 70}ms` }}>{w.trimEnd()}</span>{w.endsWith(" ") && " "}</span>)}</h1>
-        <p className="gist">{t("signin.gist")}</p>
-        <ol>
-          {STORY.map((k, i) => <li key={k} className={i > 1 ? "will" : undefined} style={{ "--at": `${480 + i * 170}ms` } as CSSProperties}>{t(k)}</li>)}
-        </ol>
-      </section>
+      <Story title={t("signin.story")} gist={t("signin.gist")} lines={STORY.map((k) => t(k))} from={2} />
       <div className="box">
-        {mark}
+        <Mark />
         {ended && <p className="note" role="status">{t("signin.ended")}</p>}
         {back && <p ref={came} tabIndex={-1} className={back.why === "answer" ? "soft" : "note"} role="status">{t(CAME[back.why], back.at && { platform: t(`platform.${back.at}`) })}</p>}
         {back?.why === "answer" ? <Waiting /> : <>

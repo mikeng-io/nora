@@ -151,6 +151,10 @@ def _submitted(result: HttpResult) -> Outcome:
     if result.status is HttpStatus.OK:
         return complete()
     if result.status is HttpStatus.DENIED and isinstance(result.body, dict):
+        error = result.body.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
+        if isinstance(code, int) and code >= 500:  # its database failed, and it says 400
+            return unavailable(f"status:{code}")
         return denied("refused")
     if result.status is HttpStatus.CONFLICT:
         error = result.body.get("error") if isinstance(result.body, dict) else None

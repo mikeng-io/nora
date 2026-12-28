@@ -118,7 +118,7 @@ services:
       # account identity.
       - NORA_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/signal.jsonl
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_SIGNAL_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18090
       # Tracing — the wrapper's env contract (deploy/signal-bridge/wrapper.py
@@ -182,7 +182,7 @@ services:
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/discord.jsonl
       # The music queue/session stores AND the fenced action ledger are real
       # SQL — same DSN shape every consumer gets.
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_DISCORD_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18093
     command: ["--config", "/app/config.toml"]
@@ -254,7 +254,7 @@ services:
       - NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/whatsapp.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_WHATSAPP_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       # Tracing (deploy/whatsapp-bridge/tracing.js `otlpEndpoint`): the same
       # collector the app's [obs.tracing] writes to. Unset traces nothing —
       # initTracing returns the null surface and capture never notices.
@@ -325,7 +325,7 @@ services:
       - NORA_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_INSTAGRAM_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       # Tracing (docs/design/platform/instagram.md): OTLP to the host's
       # collector, the same endpoint Nora exports to. The collector routes the
       # spans to Jaeger (and to Langfuse when a trace carries a model call).
@@ -526,7 +526,7 @@ services:
       # The Postgres record store (cutover 2026-08-07, DEC-51). asyncpg-shaped;
       # the sync/Alembic driver is derived from it; Nora runs migrations at
       # startup. Password from .env (DEC-8), never inlined.
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+      - DATABASE_URL=${NORA_MAIN_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
       # Langfuse OTLP auth. Optional by design: tracing is never load-bearing, so an
       # unset value must degrade to no-auth rather than refuse to boot — hence `:-`
       # and not `:?`. config.toml's obs.tracing.headers_env names this variable; the
@@ -725,7 +725,7 @@ services:
         condition: service_healthy
     environment:
       # Same DATABASE_URL shape as nora's: the two processes share one store.
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+      - DATABASE_URL=${NORA_PRESENCE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
       # Life360 creds are `:-` not `:?` on purpose: a compose-level `:?` failure
       # aborts `docker compose up` for EVERY service, while an unset value here
       # lets the collector itself refuse to start with its readable
@@ -778,7 +778,7 @@ services:
         # startup, so it needs a SERVING Postgres, not merely a spawned one.
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+      - DATABASE_URL=${NORA_ANALYTICS_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
       - TZ=Asia/Hong_Kong
     volumes:
       - ./config.toml:/app/config.toml:ro
@@ -1401,7 +1401,7 @@ x-nora-portal:
       command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]
       # What the door reads and nothing else. The wrapper adds the names config.toml gives them.
       environment:
-        DATABASE_URL: postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+        DATABASE_URL: ${NORA_DOOR_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
         RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
         RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
         MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}

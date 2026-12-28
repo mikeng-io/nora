@@ -201,7 +201,7 @@ export const q = {
   /** Asked before anybody is signed in, so it waits for nobody. An app that codes are sent through may stop or come back while the page is open;
       while none works, it is asked again until one does. */
   ways: queryOptions({ queryKey: ["ways"], queryFn: ways, networkMode: "always", staleTime: 60_000, refetchInterval: ({ state }) => !!state.data?.codes_unavailable && 20_000 / pace() }),
-  /** What this installation offers and allows, the same for everyone. No notice tells of a feature that is switched under Manage, so it is read again while the page is looked at. */
+  /** What this installation offers and allows, the same for everyone. No notice tells of a feature that is switched in the control panel, so it is read again while the page is looked at. */
   installation: queryOptions({ queryKey: ["installation"], queryFn: () => read(api.GET("/v1/system/installations")), staleTime: 60_000, refetchInterval: () => 60_000 / pace() }),
   /** Whether the one who asks may call her, and what a call is. It is another's to switch and no notice tells of that, so it is read again now and then. */
   callOffers: queryOptions({ queryKey: ["call-offers"], queryFn: () => read(api.GET("/v1/voice/call-offers")), staleTime: 60_000, refetchInterval: () => (5 * 60_000) / pace() }),
@@ -209,10 +209,11 @@ export const q = {
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),
   places: queryOptions({ queryKey: ["managed", "places"], queryFn: places }),
+  others: queryOptions({ queryKey: ["managed", "panel", "instances"], queryFn: () => import("./panel").then((m) => m.others()) }),
   /** How this installation is set up. Only whoever looks after the primary unit finds it. */
   setup: queryOptions({ queryKey: ["managed", "setup"], queryFn: () => read(api.GET("/v1/system/setups")), refetchInterval: () => 60_000 / pace() }),
   standing: (place: string) => queryOptions({ queryKey: ["managed", "standing", place], queryFn: () => standing(place) }),
-  keepers: (within: string) => queryOptions({ queryKey: ["managed", "keepers", within], queryFn: () => keepers(within) }),
+  keepers: (within: string, rooms: boolean) => queryOptions({ queryKey: ["managed", "keepers", within, rooms], queryFn: () => keepers(within, rooms) }),
   holders: (within: string, named = "") => infiniteQueryOptions({
     queryKey: ["managed", "holders", within, named],
     queryFn: ({ pageParam }) => holders(within, named, pageParam),

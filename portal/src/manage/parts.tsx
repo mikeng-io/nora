@@ -149,7 +149,8 @@ export function ToSay({ title, note, lines }: { title: string; note: string; lin
   );
 }
 
-function Words({ children }: { children: string }) {
+/** Some words to take along, exactly as they are to be said. */
+export function Words({ children }: { children: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <button type="button" className="tell" onClick={() => void navigator.clipboard.writeText(children).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2000); })}>
