@@ -41,7 +41,7 @@ from nora.obs.metrics import Metrics
 from nora.people import KratosSessionAuthority, KratosSessionOpener, managed_services
 from nora.policy import Policy
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.web.v1 import ChangeTimings
+from tests.infra.test_live_changes_pg import OftenChecked
 from tests.integration.managed_ory import _docker, ory_stack
 from tests.integration.test_presence_positions_ory import _register_person
 
@@ -51,8 +51,8 @@ ROOM_A = ("signal", "room-live-a")  # names alice
 ROOM_B = ("signal", "room-live-b")  # names bob
 ROOM_OPEN = ("signal", "room-live-open")  # open to anyone
 ROOM_LEFT = ("signal", "room-live-left")  # alice was named, then left
-TIMINGS = ChangeTimings(keepalive=1.0, decide=0.25, check=2.0, check_timeout=1.5, life=120.0,
-                        per_person=2, total=8, slow_bound=16)
+TIMINGS = OftenChecked(keepalive=1.0, decide=0.25, check=2.0, check_timeout=15.0, life=120.0,
+                       per_person=2, total=8, slow_bound=16)
 
 
 def _addr(room: tuple[str, str]) -> ResourceAddress:

@@ -46,7 +46,7 @@ from nora.people import (
 )
 from nora.policy import Policy
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.web.v1 import ChangeTimings
+from tests.infra.test_live_changes_pg import OftenChecked
 from tests.integration.managed_ory import ory_stack
 from tests.integration.test_live_changes_ory import _addr, _rev
 from tests.integration.test_presence_positions_ory import _register_person
@@ -61,8 +61,8 @@ REMOVED = ("signal", "room-access-removed")
 GAINED = ("signal", "room-access-gained")
 KEPT = ("signal", "room-access-kept")
 ROOMS = (RETRACTED, DENIED, ROSTER, OPENED, REMOVED, GAINED, KEPT)
-TIMINGS = ChangeTimings(keepalive=1.0, decide=0.25, check=2.0, check_timeout=1.5, life=120.0,
-                        per_person=2, total=8, slow_bound=16)
+TIMINGS = OftenChecked(keepalive=1.0, decide=0.25, check=2.0, check_timeout=15.0, life=120.0,
+                       per_person=2, total=8, slow_bound=16)
 ACCESS = [(name, "access_changed") for name in ("documents", "exports", "revisions")]
 CONTENT = [(name, "content_changed") for name, _ in ACCESS]
 

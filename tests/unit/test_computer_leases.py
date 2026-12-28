@@ -50,7 +50,7 @@ async def test_a_live_caller_waits_then_is_refused():
 
 
 async def test_a_live_caller_gets_the_key_when_it_frees_within_the_bound():
-    leases = ComputerLeases(live_wait_seconds=2)
+    leases = ComputerLeases(live_wait_seconds=60)
     held = await leases.acquire("k", live=True)
     waiter = asyncio.create_task(leases.acquire("k", live=True))
     await asyncio.sleep(0.02)

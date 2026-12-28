@@ -20,7 +20,7 @@ from nora.domain.api import SESSION_COOKIE_NAME
 from nora.obs import bootstrap
 from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from tests.builders import override_config
-from tests.fakes import ends
+from tests.hang_guard import ends
 from tests.integration.public_door_world import PORTAL_ORIGIN, door_config, door_world, ory
 
 pytestmark = pytest.mark.integration

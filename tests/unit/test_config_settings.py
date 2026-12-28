@@ -56,6 +56,14 @@ def test_every_declaration_takes_its_type_and_default_from_the_config_model():
     assert SETTINGS["cognition.quiet_seconds"].bounds == {"ge": 0, "le": 604_800}
 
 
+def test_every_setting_has_a_short_name_of_its_own_that_an_address_holds_as_it_is():
+    slugs = [setting.slug for setting in SETTINGS.values()]
+    assert [slug for slug in slugs if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", slug)] == []
+    assert len(set(slugs)) == len(slugs)
+    # The address of a setting's page named it by its whole name before; that one leads on.
+    assert set(slugs).isdisjoint(SETTINGS)
+
+
 def test_every_setting_and_each_of_its_choices_has_its_words_in_every_language():
     """A choice that is a name, as a provider or a time zone is, is shown as it is."""
     assert set(WORDS) == set(SETTINGS)
@@ -159,7 +167,8 @@ def test_what_a_setting_guards_stays_shut_while_its_stored_value_is_not_allowed(
     example_config_path, monkeypatch,
 ):
     # Its default is open, so that shut and default can be told apart.
-    guard = Setting("engagement.reactions.enabled", "generated", "generated", shut=False)
+    guard = Setting(
+        "engagement.reactions.enabled", "generated", "generated", "generated", shut=False)
     monkeypatch.setattr(config_settings, "SETTINGS", {guard.name: guard})
     data, base = read_file(example_config_path), example_config_path.parent
     assert guard.default is True
