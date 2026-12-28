@@ -969,4 +969,6 @@ export const hans: Said = {
   "price.takeLater": "取消这个价格",
   "step.model.away": "她暂时没有回应，可能正在重新启动并使用这个模型。",
   "step.model.silent": "她还没有回应。可以在她的主机上查看原因。",
+
+  "con.tried": "现正为 {name} 试用另一个。完成之前不能再提供其他的。",
 };

@@ -105,7 +105,7 @@ const ToYou = () => <p><Link to="/you" search={{ view: "control" }} data-slot="b
 
 /** Which of several services, where there is a choice, and then what that one takes. */
 function One({ all, every, everything, label }: { all: Connection[]; every: Connection[]; everything: boolean; label: string }) {
-  const [id, setId] = useState<string | null>(null), way = all.find((c) => c.id === id) ?? all.find((c) => c.trying) ?? all.find((c) => c.credential) ?? all[0];
+  const [id, setId] = useState<string | null>(null), way = all.find((c) => c.id === id) ?? all.find((c) => c.being_tried) ?? all.find((c) => c.credential) ?? all[0];
   if (!way) return <p className="soft">{p("con.doneAtHost")}</p>;
   return (
     <>

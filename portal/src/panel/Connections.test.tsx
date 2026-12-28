@@ -150,15 +150,69 @@ test("where no answer came it is looked for by its id, and what was given is not
   expect(lost).toHaveBeenCalledTimes(1);
 }, 15_000);
 
+/** Somebody else gives one a credential. */
+async function theirs(subject: string, value: string) {
+  const { beginConnecting, connections } = await import("../api/sample/connections"), id = crypto.randomUUID(), at = connections().items.find((c) => c.id === subject)!;
+  await act(async () => { beginConnecting({ id, kind: "give_credential", subject, values: { [at.asks[0]!]: value }, revision: at.revision }, "person-theo"); });
+  return id;
+}
+/** All that the page says of how one ended, for as long as it is looked at. */
+function hears() {
+  const all = new Set<string>(), look = () => { const now = said(); if (now) all.add(now); }, watch = new MutationObserver(look);
+  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return () => { watch.disconnect(); return [...all]; };
+}
+
 test("one is tried at a time, and whoever else comes sees how it stands and can stop it", async () => {
   await one("exa");
   await proven();
-  const { beginConnecting } = await import("../api/sample/connections");
-  await act(async () => { beginConnecting({ id: crypto.randomUUID(), kind: "give_credential", subject: "exa", values: { key: "k" }, revision: "c0" }); });
+  await theirs("exa", "a-key-123");
   await sees(() => expect(main().querySelector(".cp-give h2")?.textContent).toBe("Connecting Exa"));
   expect(field()).toBeNull();
   await press(button(main(), "Stop"));
   await sees(() => expect([said(), !!field()]).toEqual(["It was stopped. Nothing was changed.", true]));
+}, 15_000);
+
+test("how one ended that somebody else tried is told to them alone, so the page is read again and says nothing of its own", async () => {
+  await one("exa");
+  for (const [value, state] of [["a-wrong-one", "Not set up"], ["a-key-123", "Not used yet"]] as const) {
+    const heard = hears();
+    await theirs("exa", value);
+    await sees(() => expect(main().querySelector(".cp-give h2")?.textContent).toBe("Connecting Exa"));
+    await sees(() => expect([main().querySelector(".cp-give h2")?.textContent === "Connecting Exa", main().querySelector(".cp-top")!.textContent]).toEqual([false, expect.stringContaining(state)]));
+    expect(heard()).toEqual([]);
+  }
+}, 20_000);
+
+test("a yes to what somebody else tried is followed by its own id, and what came of it is said", async () => {
+  await one("threads");
+  await proven();
+  const id = await theirs("threads", "a-token-1"), { api } = await import("../api/client"), get = api.GET.bind(api) as (...of: unknown[]) => Promise<{ data?: { payload: { outcome: string } } }>;
+  // That she has done it is told a while after it ended what was tried.
+  let late = 2;
+  const asked = vi.spyOn(api, "GET").mockImplementation((async (path: string, init: { params?: { path?: { id: string } } }) => {
+    const came = await get(path, init), of = init?.params?.path?.id;
+    return path === "/v1/management/operations/{id}" && of !== id && came.data?.payload.outcome === "complete" && late-- > 0 ? { ...came, data: { ...came.data, payload: { ...came.data.payload, outcome: "pending" } } } : came;
+  }) as never);
+  await sees(() => expect(main().querySelector(".cp-account")?.textContent).toBe("@nora.sample"));
+  // She takes note of it first, and what was tried has ended by when it is done.
+  (await demo()).next.set("slow");
+  await press(button(main(), "Yes, that is hers"));
+  await sees(() => expect(said()).toBe("It works. She is @nora.sample on Threads now."));
+  const looked = new Set((asked.mock.calls as unknown as [string, { params: { path: { id: string } } }][]).filter(([path]) => path === "/v1/management/operations/{id}").map(([, init]) => init.params.path.id));
+  expect([looked.has(id), looked.size]).toEqual([true, 2]);
+}, 20_000);
+
+test("whoever can do nothing with what is being tried is told that there is something, and not that it is done elsewhere", async () => {
+  const keys = (all: Place[]) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x));
+  await one("threads", { places: keys });
+  expect(main().textContent).toContain("It is done on her own machine.");
+  const id = await theirs("threads", "a-token-1");
+  await sees(() => expect(main().querySelector(".cp-one-way > div")!.textContent).toBe("Something is being tried for Threads just now. Nothing else can be given until that has ended."));
+  expect(controls()).toEqual([]);
+  // The sample tells them no more than Nora does.
+  const { connections, lookConnecting } = await import("../api/sample/connections"), { being_tried: tried, trying, revision } = connections().items.find((c) => c.id === "threads")!;
+  expect([tried, trying, await lookConnecting(id), revision]).toEqual([true, null, null, expect.stringMatching(/^[0-9a-f]{32}$/)]);
 }, 15_000);
 
 /* what is done with one */
@@ -320,8 +374,8 @@ test("a code is drawn for the page that asked for it, and it goes once the phone
 test("a code that another page asked for is not drawn here, for its key is held there", async () => {
   await one("whatsapp");
   await proven();
-  const [{ beginConnecting }, { makeKey }] = await Promise.all([import("../api/sample/connections"), import("../manage/sealed")]), { key } = await makeKey();
-  await act(async () => { beginConnecting({ id: crypto.randomUUID(), kind: "link_account", subject: "whatsapp", key, revision: "c0" }); });
+  const [{ beginConnecting, connections }, { makeKey }] = await Promise.all([import("../api/sample/connections"), import("../manage/sealed")]), { key } = await makeKey();
+  await act(async () => { beginConnecting({ id: crypto.randomUUID(), kind: "link_account", subject: "whatsapp", key, revision: connections().items.find((c) => c.id === "whatsapp")!.revision }); });
   await sees(() => expect(main().querySelector(".cp-give [role=status]")?.textContent).toBe("The code is shown on the page where this was begun."));
   expect(main().querySelector(".qr")).toBeNull();
 }, 15_000);

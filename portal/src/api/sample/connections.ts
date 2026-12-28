@@ -39,7 +39,7 @@ const holdsAll = () => holdsEverything(standing.places());
 
 /* how one is made */
 
-type Try = { id: string; subject: string; by: "paste" | "scan" | "sign_in"; ends: "well" | "turned_away" | "other_account" | "no_answer"; first: boolean; looks: number; key?: string; outcome: Connecting["outcome"]; state: Connecting["state"]; reason: Connecting["reason"]; account: string | null };
+type Try = { id: string; subject: string; /** Whose try it is. */ who: string; by: "paste" | "scan" | "sign_in"; ends: "well" | "turned_away" | "other_account" | "no_answer"; first: boolean; looks: number; key?: string; outcome: Connecting["outcome"]; state: Connecting["state"]; reason: Connecting["reason"]; account: string | null };
 const tries = new Map<string, Try>();
 /** The sample is forgotten when the browser goes to a provider, so this one try is kept for the way back. */
 const AWAY = "nora.sample.away";
@@ -47,6 +47,8 @@ const back = attempt(() => JSON.parse(sessionStorage.getItem(AWAY) ?? "null") as
 if (back) tries.set(back.id, back);
 const going = (subject: string) => [...tries.values()].find((t) => t.subject === subject && t.outcome === "pending");
 const ACCOUNTS: Record<string, string> = { telegram: "@nora_sample_bot", discord: "Nora#0417", threads: "@nora.sample", signal: "… 5530", whatsapp: "… 5530", life360: "Friends" };
+/** Whether they may go on with it or leave it: whoever may manage her connections, and of a first account whoever holds everything. */
+const goesOn = (t: Try) => holdsAll() || !t.first, mine = (t: Try) => t.who === you.id;
 const answer = (t: Try, more: Partial<Connecting> = {}): Connecting => ({ id: t.id, subject: t.subject, outcome: t.outcome, state: t.outcome === "pending" ? t.state : null, reason: t.reason, account: t.account, sealed: null, url: null, ...more });
 const ended = (t: Try, reason: Connecting["reason"]) => Object.assign(t, { outcome: "rejected", state: null, reason });
 
@@ -63,7 +65,7 @@ const digest = (of: string) => [1, 2, 3, 4].map((n) => [...of].reduce((h, c) => 
 const inOrder = (told: Told[]) => { const models = told.filter((c) => c.kind === "models"), at = told.indexOf(models[0]!); return [...told.slice(0, at), ...models.sort((a, b) => Number(b.used) - Number(a.used)), ...told.slice(at + models.length)]; };
 const all = (): Connection[] => inOrder(BASE().map((c) => ({ ...c, ...changed.get(c.id) }))).map((c) => {
   const on = going(c.id), state = on && c.state === "not_set_up" ? (on.state === "answered" ? "waiting" : "connecting") : c.state;
-  return { ...c, state, offers: offered(c), being_tried: !!on, trying: on?.id ?? null, revision: digest(`${c.id} ${times.get(c.id) ?? 0}`) };
+  return { ...c, state, offers: offered(c), being_tried: !!on, trying: on && (mine(on) || goesOn(on)) ? on.id : null, revision: digest(`${c.id} ${times.get(c.id) ?? 0}`) };
 });
 export const connections = () => ({ items: all(), complete: true });
 
@@ -78,10 +80,10 @@ export function forgetConnections() {
 }
 /** What the sample's services make of what was typed: anything is taken but these words. */
 const endsOf = (values: string[]): Try["ends"] => (values.some((v) => /wrong/i.test(v)) ? "turned_away" : values.some((v) => /other/i.test(v)) ? "other_account" : values.some((v) => /late/i.test(v)) ? "no_answer" : "well");
-export function beginConnecting(op: { id: string } & (GiveCredential | LinkAccount | SignInThere)): Connecting {
+export function beginConnecting(op: { id: string } & (GiveCredential | LinkAccount | SignInThere), who = you.id): Connecting {
   const at = all().find((c) => c.id === op.subject)!;
   const by = op.kind === "give_credential" ? "paste" : op.kind === "link_account" ? "scan" : "sign_in";
-  const t: Try = { id: op.id, subject: op.subject, by, ends: op.kind === "give_credential" ? endsOf(Object.values(op.values)) : "well", first: !at.bound, looks: 0, ...(op.kind === "link_account" && { key: op.key }), outcome: "pending", state: by === "sign_in" ? "away" : "asked", reason: null, account: null };
+  const t: Try = { id: op.id, subject: op.subject, who, by, ends: op.kind === "give_credential" ? endsOf(Object.values(op.values)) : "well", first: !at.bound, looks: 0, ...(op.kind === "link_account" && { key: op.key }), outcome: "pending", state: by === "sign_in" ? "away" : "asked", reason: null, account: null };
   if (befalls("first")) { make(op.subject, { credential: at.credential && given(0, theo), since: ago(0) }); record("credential_replaced", op.subject, { name: at.name, by: theo }); announce("manage"); return answer(ended(t, "stale_revision")); }
   if (at.revision !== op.revision) return answer(ended(t, "stale_revision"));
   if (going(op.subject)) return answer(ended(t, "waiting"));
@@ -100,10 +102,14 @@ function works(t: Try) {
   forgotten();
   announce("manage");
 }
-/** One look of the page at what is under way. Each brings it a step further. */
+/** One look of the page at what is under way. Each brings it a step further. What somebody else tried is told only while it runs and to who may go on with it, and its account while it waits for a yes that is theirs to give. */
 export async function lookConnecting(id: string): Promise<Connecting | null> {
-  const t = tries.get(id);
-  if (!t) return null;
+  const t = tries.get(id), is = t ? await stepped(t) : null;
+  if (!t || !is || mine(t)) return is;
+  return is.outcome !== "pending" || !goesOn(t) ? null : { ...is, account: is.state === "answered" && holdsAll() ? is.account : null };
+}
+async function stepped(t: Try): Promise<Connecting> {
+  const { id } = t;
   if (t.outcome !== "pending" || t.state === "answered") return answer(t);
   const looks = t.looks++;
   if (t.by === "scan" && looks >= 1 && looks < 8) { t.state = "showing"; return answer(t, { sealed: await seal(codeRows(looks >> 2), { id, key: t.key! }) }); }

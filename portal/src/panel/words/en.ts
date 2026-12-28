@@ -968,4 +968,6 @@ export const en = {
   "price.takeLater": "Take it back",
   "step.model.away": "She isn't answering right now. She may be starting anew with this model.",
   "step.model.silent": "She isn't answering yet. On her own machine it can be seen why.",
+
+  "con.tried": "Something is being tried for {name} just now. Nothing else can be given until that has ended.",
 };

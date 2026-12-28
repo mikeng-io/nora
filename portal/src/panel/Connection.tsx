@@ -58,11 +58,11 @@ type Asks = { everything: boolean; others?: boolean };
 /** Makes one, follows how that goes, and does whatever else can be done with it. */
 export function Connect({ way, all, everything, others = false }: { way: Way; all: Way[] } & Asks) {
   const { offers, state, at_host: atHost, kind, lacks = [] } = way, name = nameOfWay(way);
-  const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), trying = own?.id ?? seen;
+  const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), /* The last one that ended here. The list may tell of it for a moment longer. */ [past, setPast] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
-  if (!own && way.trying && way.trying !== seen && way.trying !== said?.id) setSeen(way.trying);
-  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), /* The list still tells of the one that has ended here, and offers nothing for as long. */ behind = !!said && way.trying === said.id, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && way.id === "whatsapp" && !gives && state !== "not_set_up";
-  const ended = (how: Connecting) => { setSaid(how); setOwn(null); setSeen(null); setGiving(how.outcome !== "complete"); };
+  if (!own && way.trying && way.trying !== seen && way.trying !== past) setSeen(way.trying);
+  const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), behind = !!past && way.trying === past, /* Somebody else tries something, and these can do nothing with it. */ apart = way.being_tried && !way.trying && !trying, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && way.id === "whatsapp" && !gives && state !== "not_set_up";
+  const ended = (how: Connecting | null) => { if (how) did.current = true; setPast(trying); setSaid(how); setOwn(null); setSeen(null); setGiving(!!how && how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
   const main = useRef<HTMLDivElement>(null), did = useRef(false);
@@ -72,11 +72,12 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
       {said && <Ended how={said} way={way} />}
       {needs(state) && state !== "waiting" && !trying && !said && <p className="note bad"><span>{whyOut(way)}</span></p>}
       {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
+      {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
       {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}
       {again && <LinkAgain out={state === "needs_you"} />}
       {!begins && !trying && <Does way={way} all={all} onDo={() => { did.current = true; setSaid(null); }} onReplace={gives === "replace" ? () => { setSaid(null); setGiving(true); } : undefined} />}
-      {!offers.length && !trying && !behind && (!again || others) && <p className="soft">{p(others ? "ways.others" : atHost && way.way !== "scan" ? "con.heldAtHost" : wants && way.way !== "host" && kind === "chat" && !way.bound && !everything ? "con.everyAction" : "con.doneAtHost")}</p>}
+      {!offers.length && !trying && !behind && !apart && (!again || others) && <p className="soft">{p(others ? "ways.others" : atHost && way.way !== "scan" ? "con.heldAtHost" : wants && way.way !== "host" && kind === "chat" && !way.bound && !everything ? "con.everyAction" : "con.doneAtHost")}</p>}
       {lacks.length > 0 && state === "connected" && <Lacking lacks={lacks} name={name} />}
     </div>
   );
@@ -182,11 +183,21 @@ function Elsewhere({ way, onLeave, onBegun, onSaid }: Beginning) {
 }
 
 const LOOK_MS = 2_000;
-/** One that is being made, by whoever asked for it. It is asked after until it has ended, and that is what keeps a code going. */
-function Making({ id, own, way, onEnd }: { id: string; own: Own | null; way: Way; onEnd: (how: Connecting) => void }) {
+/** One that ended without anything to show for it. */
+const endedBy = (way: Way, id: string, reason: Connecting["reason"]): Connecting => ({ id, subject: way.id, outcome: "rejected", state: null, reason, account: null });
+/** One that is being made, by whoever asked for it. It is asked after until it has ended, and that is what keeps a code going. How one ended that somebody else began is told to them alone, so of that nothing is said here (`null`) but what came of what was pressed on this page. */
+function Making({ id, own, way, onEnd }: { id: string; own: Own | null; way: Way; onEnd: (how: Connecting | null) => void }) {
   const client = useQueryClient(), name = nameOfWay(way), here = useRef<HTMLDivElement>(null), [rows, setRows] = useState<string[] | null>(null);
-  const { data, error, isFetched } = useQuery({ queryKey: ["managed", "panel", "connecting", id], queryFn: async () => ({ is: await lookAt(id) }), refetchInterval: ({ state }) => (state.data?.is && state.data.is.outcome !== "pending" ? false : LOOK_MS), staleTime: 0, gcTime: 0, retry: false });
+  const { data, error, isFetched, refetch } = useQuery({ queryKey: ["managed", "panel", "connecting", id], queryFn: async () => ({ is: await lookAt(id) }), refetchInterval: ({ state }) => (state.data?.is && state.data.is.outcome !== "pending" ? false : LOOK_MS), staleTime: 0, gcTime: 0, retry: false });
   const { ask, busy, says } = useChange(({ reason }) => (reason === "left" ? null : p(`con.why.${reason as "failed"}`, { name }))), is = data?.is ?? null, over = isFetched && !error && (is ? is.outcome !== "pending" : true), state = is?.state ?? "asked", sealed = is?.sealed;
+  // A yes or a no is an operation of its own, and is followed by its own id. Whether it ended this one is seen once this one is read again.
+  const [answering, setAnswering] = useState(false), [came, setCame] = useState<Connecting | null>(null);
+  const say = async (what: { yes: string } | "no") => {
+    setAnswering(true);
+    const done = (await ask(what === "no" ? { kind: "leave_connecting", subject: way.id, trying: id } : { kind: "accept_account", subject: way.id, trying: id, account: what.yes }))?.payload as Connecting | undefined, now = done && (await refetch());
+    if (now?.isSuccess && !now.data.is) setCame(what === "no" ? (done!.outcome === "complete" ? endedBy(way, id, "left") : null) : done!.outcome === "pending" ? null : { ...done!, account: done!.account ?? what.yes });
+    setAnswering(false);
+  };
   // The key to a code is held by this page alone, so nothing may load it anew meanwhile.
   useOnlyHere(!!own?.key);
   // What was pressed is gone, so the keyboard goes on here.
@@ -199,10 +210,10 @@ function Making({ id, own, way, onEnd }: { id: string; own: Own | null; way: Way
   const end = useRef(onEnd);
   useEffect(() => { end.current = onEnd; });
   useEffect(() => {
-    if (!over) return;
+    if (!over || answering) return;
     void client.invalidateQueries({ queryKey: ["managed"], predicate: ({ queryKey }) => queryKey[2] !== "connecting" });
-    end.current(is ?? { id, subject: way.id, outcome: "rejected", state: null, reason: "no_such_attempt", account: null });
-  }, [over]); // eslint-disable-line react-hooks/exhaustive-deps
+    end.current(is ?? came ?? (own ? endedBy(way, id, "no_such_attempt") : null));
+  }, [over, answering]); // eslint-disable-line react-hooks/exhaustive-deps
   const answered = state === "answered" && is?.account;
   return (
     <div ref={here} className="cp-give" tabIndex={-1} aria-labelledby={`making-${id}`} role="group">
@@ -214,8 +225,8 @@ function Making({ id, own, way, onEnd }: { id: string; own: Own | null; way: Way
       {own?.unsafe && <p className="small danger cp-raw" role="alert">{p("con.unsafe", { address: own.unsafe })}</p>}
       {says}
       <div>
-        {answered && <Button disabled={busy} onClick={() => void ask({ kind: "accept_account", subject: way.id, trying: id, account: is.account! })}>{p("con.yes")}</Button>}
-        <Button variant={answered ? "outline" : "ghost"} disabled={busy} onClick={() => void ask({ kind: "leave_connecting", subject: way.id, trying: id })}>{p(answered ? "con.no" : "con.stop")}</Button>
+        {answered && <Button disabled={busy} onClick={() => void say({ yes: is.account! })}>{p("con.yes")}</Button>}
+        <Button variant={answered ? "outline" : "ghost"} disabled={busy} onClick={() => void say("no")}>{p(answered ? "con.no" : "con.stop")}</Button>
       </div>
     </div>
   );
