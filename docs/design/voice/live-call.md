@@ -6,6 +6,7 @@ owns:
   - live pass: "the one engagement pass that lasts as long as a live call and speaks for itself"
   - speech model: "a model that hears sound and answers in sound by itself, with no text step between"
   - call host: "the process that carries a live call's sound between its page and the speech model, for the live pass that the main process holds"
+  - followed face: "one face in a live call's camera, held together from picture to picture for as long as it is in view; a name belongs to it and to no single picture"
   - call request: "what a person asks for in a live call that the live pass may not or cannot do itself, answered in writing by a called pass of the same room and then said aloud"
 area: voice
 links:
@@ -34,9 +35,9 @@ people it names. Nothing else depends on it.
 
 | part | does | never does |
 |---|---|---|
-| **the call page** | takes the microphone, and the camera when asked; plays her voice; shows what she is doing | hold a credential, or reach the speech model itself |
-| **the call host** | a process of its own: holds the line to the speech model and carries sound both ways | read the graph, build a context, or decide what she says |
-| **the live pass**, in the main process | gives the call its context, runs its looks, guards and records its words, opens its call requests, ends it | carry sound |
+| **the call page** | takes the microphone, and the camera when asked; plays her voice; shows what she is doing and whom she sees | hold a credential, or reach the speech model itself |
+| **the call host** | a process of its own: holds the line to the speech model, carries sound both ways and marks the camera's pictures as it is told | read the graph, build a context, or decide what she says or who somebody is |
+| **the live pass**, in the main process | gives the call its context, runs its looks, follows who is in the picture, guards and records its words, opens its call requests, ends it | carry sound |
 | **the speech model** | hears, thinks, asks for a look, speaks | read the graph, or act, by itself |
 
 **How sound and pictures travel.** The page reaches the [public door](../api/callers.md#two-doors-one-api),
@@ -91,20 +92,56 @@ If that context cannot be built, there is no call.
 
 ### Who is in the picture
 
-While the camera is on she knows whom she is looking at, without being asked. The call
-host gives the main process the newest picture, one at a time. There
-[recognition](../media/recognition.md) compares it and consent is asked, and the speech model
-is told whenever who is there has changed. The talk never waits for it.
+While the camera is on she knows whom she is looking at, without being asked, and which face is
+whose. A camera gives single pictures, and a face turned away cannot be recognised, so recognising
+each picture by itself would lose somebody each time they look aside. Therefore a **name belongs to a
+followed face**, never to one picture.
 
-- **It has a switch of its own**, off until the operator turns it on, and recognises only
-  whom [consent](../media/consent.md) lets it. A no counts from the next picture on.
-- **A name needs a *sure* answer that holds over several pictures**, because a name said
-  aloud cannot be taken back. Everybody else is somebody she does not know, and nothing
-  says why.
-- *Nobody is there*, *somebody she does not know* and *she could not look* are three
-  different things to be told. When the camera goes off, who was there is past.
+| step | done by | what |
+|---|---|---|
+| **find** | the live pass | [recognition](../media/recognition.md#on-the-camera-of-a-live-call) finds the faces of the newest picture, one picture at a time, compares them and asks for consent |
+| **follow** | the live pass | joins each face to the followed face it continues, or begins a new one |
+| **mark** | the call host | draws round each face of that same picture its number and who it is, or that she does not know them |
+| **tell** | the call host | gives the speech model the marked picture and, when who is there has changed, one line in words |
+
+The talk never waits for it. A picture that is not marked within a short bound goes on plain, never
+with the marks of an earlier one, and a plain picture says nothing of who is there.
+
+**Following a face**
+
+- A face continues a followed one when it is **like** what that was a moment ago. A face too turned or too
+  blurred to compare continues the one that was **in its place** in the picture before, and none that was
+  out of sight between. A place says nothing once somebody else is not where they were, for then the
+  camera may have moved. So somebody who turns their head stays who they are, also before a moving
+  camera, and somebody else in the same seat does not become them. In doubt it is a new face.
+- **A name needs a *sure* answer that holds over several pictures**, because a name said aloud
+  cannot be taken back. After that a face too turned or too blurred to compare says nothing against it.
+- **The name goes, and must be won again,** when the face is seen clearly and is not like its person's own
+  pictures, or for several clear pictures not surely, when it can no longer be told which of two faces is which, for both of them, and when
+  [consent](../media/consent.md) no longer lets that person be recognised, from the next picture on.
+- Two faces in one picture never have one name.
+- A face out of sight for a moment is still there. After that it has left, and a face that
+  appears is a new one. When the camera goes off or is changed for the other one, everybody has left.
+
+**What she is told**
+
+- **The words are what counts, a mark only says which face they mean.** Anybody can hold up a sign with
+  a name on it, so a name that the words do not give is only something written in the picture.
+- The line says who is there now, from left to right, who came back and who left. Somebody who was
+  named before in this call *comes back* and is no news to be greeted. A head turned away is no change.
+- Everybody without a name is somebody she does not know, in the mark as in the words, and nothing says why.
+  *Nobody is there*, *somebody she does not know* and *she could not look* are three different things to be told.
 - **Knowing is not announcing.** She speaks as anybody does who sees somebody they know come in,
   and reads out no list.
+
+**What holds beside it**
+
+- **It has a switch of its own**, off until the operator turns it on, and recognises only
+  whom [consent](../media/consent.md) lets it.
+- **The caller sees the same marks** on the page, over their own picture, so a mistake shows at once.
+  They may also have all that was measured shown there, to see or to show others how it works. Those
+  are the real numbers and none is made up, they reach that page alone, and of somebody without a
+  name they never say whom they are like.
 - **A face settles nothing.** It proves neither who speaks nor whose call it is. That
   somebody else is there never makes her freer. A caller chooses where they take a call, so what the
   call may use is theirs, as in any private chat.
@@ -112,8 +149,9 @@ is told whenever who is there has changed. The talk never waits for it.
   she does not know, as far as they may be recognised themselves. She then knows them by it until the
   call ends. It is their word and proves nothing, it is never set on a face that may be somebody
   else's she knows, and only their own call hears of it.
-- **Nothing of it is learned or kept**: no reference, no sighting, and what was measured
-  goes with the picture, or with the call where the caller said it was theirs. A name she says stands in her line like any other word.
+- **Nothing of it is learned or kept**: no reference, no sighting, no mark. What was measured of a face
+  is held in memory while the face is followed and goes with it, or with the call where the caller
+  said it was theirs. A name she says stands in her line like any other word.
 
 ## What she can do
 
@@ -203,8 +241,8 @@ call is the exception to that, and this narrow:
 - The camera is a press of its own and shows, all the while, what it sends.
 - Other people may be in earshot or in the picture. They are the caller's to tell.
 - [Who is in the picture](#who-is-in-the-picture) is worked out by Nora's own matcher. The
-  names reach the provider as words of the live pass's context. References and what was
-  measured of a face never do.
+  provider gets the names as words of the live pass's context and as marks on the picture, which also
+  say where each face is. References and what was measured of a face never leave.
 - The provider's credential stays with the call host.
 
 ## When it fails
@@ -213,7 +251,7 @@ call is the exception to that, and this narrow:
 |---|---|
 | the model cannot be reached, or the line is lost | she says nothing more, the page says that the call ended, and the lines so far stay |
 | a look fails | she says that she cannot get at it now |
-| faces cannot be compared | the call goes on, and she says when asked that she cannot tell who is there |
+| faces cannot be compared | the call goes on with plain pictures, and she says when asked that she cannot tell who is there |
 | a call request fails | it ends as any [answer](../web/chat.md#while-she-works) that will not come |
 
 The written conversation works throughout. A call is never the only way to reach her.
@@ -231,5 +269,12 @@ The written conversation works throughout. A call is never the only way to reach
 - **A call host of its own**, as voice and every platform have one: a stream of sound stays
   out of the process that thinks, and the main process stays unreachable from the internet.
 
+- **Faces are followed, bodies are not.** Finding bodies needs another model and more pictures a
+  second, to help only while somebody has their back turned.
+- **The picture is marked and not replaced by a description**, because people hold things up and ask
+  what they are.
+
 **The reading that would reopen this**: calls in which she says what no look supports, though
-told to look first; or in which call requests are so slow that people stop making them.
+told to look first; in which call requests are so slow that people stop making them; in which a
+name stays on somebody who took another's place; or in which people are often lost with their
+back turned.

@@ -111,6 +111,21 @@ export function sampleLine(to: Listener): Line {
   const see = () => {
     const shows: [after: number, status: "ok" | "unavailable", names: string[], others: number][] = [[1, "ok", [], 1], [9, "ok", [you.name, mei.name], 1], [17, "unavailable", [], 0], [22, "ok", [you.name], 0]];
     seen = shows.map(([after, status, names, others]) => setTimeout(() => tell({ type: "in_view", status, names, others, may_be_you: others === 1 && !names.includes(you.name) }), after * 1_000));
+    // The same people, once a second as she looks: they sway a little and one of them looks aside now and then.
+    const now = (second: number) => shows.findLast(([after]) => after <= second) ?? shows[0]!;
+    for (let s = 1; s <= 120; s++) seen.push(setTimeout(() => {
+      const [, status, names, others] = now(s);
+      if (status !== "ok") return;
+      const there = [...names, ...Array<null>(others).fill(null)], wide = Math.min(0.26, 0.7 / there.length);
+      tell({ type: "faces", took_seconds: 0.038 + 0.014 * Math.sin(s * 1.7), faces: there.map((name, i) => {
+        const aside = i === 0 && s % 9 > 6, sway = Math.sin(s * 0.8 + i * 2);
+        return {
+          number: name === null ? 9 : [you.name, mei.name].indexOf(name) + 1, name, box: [(i + 0.5) / there.length - wide / 2 + sway * 0.03, 0.26 + 0.02 * Math.cos(s + i), wide, wide * 1.6],
+          joined: s === 1 ? "new" : aside ? "place" : "likeness", pictures: s, steady: s === 1 ? null : aside ? 0.31 : 0.9 + 0.06 * sway, likeness: name === null ? null : aside ? 0.28 : 0.66 + 0.08 * sway,
+          score: 0.93 + 0.02 * sway, turn: aside ? 0.46 : 0.08 * sway, sharpness: 180 + 60 * sway, size: Math.round(wide * 700),
+        };
+      }) });
+    }, s * 1_000));
   };
   const unsee = () => { seen.forEach(clearTimeout); seen = []; };
   const close = () => { on = false; unsee(); for (const go of [...waits]) go(); };

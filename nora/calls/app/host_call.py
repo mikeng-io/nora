@@ -12,7 +12,8 @@ import itertools
 import logging
 import time
 from collections import Counter
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
@@ -21,6 +22,7 @@ from nora.calls.app.page_stream import (
     Asked,
     CameraOff,
     Ended,
+    FaceInView,
     FromPage,
     HangUp,
     Heard,
@@ -49,6 +51,7 @@ from nora.calls.app.pass_stream import (
     OwnFace,
     PassEnded,
     PeopleInView,
+    PictureFaces,
     Read,
     Request,
     RequestState,
@@ -118,6 +121,8 @@ class Limits:
     late: float = 3.0
     #: How long after a line has sounded its page may still say how much of it was heard.
     unheard: float = 4.0
+    #: How long a picture waits for its marks before she is given it plain.
+    unmarked: float = 0.4
 
 
 class PageLine(Protocol):
@@ -141,13 +146,15 @@ class _Theirs:
 class HostCall:
     def __init__(
         self, *, page: PageLine, held: PassLine, speech: SpeechLine, limits: Limits,
-        recalls: bool, knows_faces: bool, clock: Callable[[], float] = time.monotonic,
+        recalls: bool, knows_faces: bool,
+        mark: Callable[[bytes, Sequence[FaceInView]], bytes] | None = None,
+        clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         today: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._page, self._held, self._speech = page, held, speech
         self._limits, self._recalls, self._knows_faces = limits, recalls, knows_faces
-        self._clock, self._sleep = clock, sleep
+        self._clock, self._sleep, self._mark = clock, sleep, mark
         self.used: Counter[str] = Counter()
         self._ids = itertools.count(1)
         self._her: HerLine | None = None
@@ -161,6 +168,14 @@ class HostCall:
         self._recalling: str | None = None
         self._looked = 0
         self._asking = False  # her turn so far asked for something
+        self._pictures = itertools.count(1)
+        #: The picture that waits for its marks, and what gives one to her plain when they are late.
+        self._unmarked: tuple[int, bytes, float] | None = None
+        self._late: set[asyncio.Task[None]] = set()
+        self._times_off = 0
+        #: How long each marked picture waited for its marks, in seconds, and how many went plain.
+        self.marked_after: list[float] = []
+        self.plain = 0
         self._view: str | None = None
         self._memory: str | None = None
         self._answers: list[str] = []
@@ -191,7 +206,9 @@ class HostCall:
         finally:
             for way in ways:
                 way.cancel()
-            await asyncio.gather(*ways, return_exceptions=True)
+            for late in self._late:
+                late.cancel()
+            await asyncio.gather(*ways, *self._late, return_exceptions=True)
             await self._close_lines()
         await self._page.say(Ended(reason=reason))
         return reason
@@ -216,7 +233,8 @@ class HostCall:
                 case Picture():
                     await self._pictured(told)
                 case CameraOff():
-                    self._view = "(camera) The camera is off."
+                    self._times_off += 1
+                    self._view, self._unmarked = "(camera) The camera is off.", None
                     if self._knows_faces:
                         await self._held.tell(Unseen())
                     await self._between()
@@ -238,9 +256,45 @@ class HostCall:
             jpeg = base64.b64decode(picture.jpeg, validate=True)
         except (binascii.Error, ValueError):
             return
-        await self._speech.see(jpeg)
-        if self._knows_faces:
-            await self._held.tell(Seen(jpeg=picture.jpeg))
+        if not self._knows_faces:
+            await self._speech.see(jpeg)
+            return
+        number = next(self._pictures)
+        await self._plain()  # the one before, when its marks have not come
+        self._unmarked = number, jpeg, self._clock()
+        late = asyncio.create_task(self._plain_when_late(number))
+        self._late.add(late)
+        late.add_done_callback(self._late.discard)
+        await self._held.tell(Seen(number=number, jpeg=picture.jpeg))
+
+    async def _plain_when_late(self, number: int) -> None:
+        await self._sleep(self._limits.unmarked)
+        if self._unmarked is not None and self._unmarked[0] == number:
+            await self._plain()
+
+    async def _plain(self) -> None:
+        waits, self._unmarked = self._unmarked, None
+        if waits is not None:
+            self.plain += 1
+            with suppress(ConnectionError):  # a line that is lost ends the call by itself
+                await self._speech.see(waits[1])
+
+    async def _faces(self, told: PictureFaces) -> None:
+        """Mark the picture that these are the faces of, unless she was given it already."""
+        await self._page.say(told.faces)
+        waits = self._unmarked
+        if waits is None or waits[0] != told.number:
+            return
+        self._unmarked = None
+        jpeg, before = waits[1], self._times_off
+        if told.faces.faces and self._mark is not None:
+            try:
+                jpeg = await asyncio.to_thread(self._mark, jpeg, told.faces.faces)
+            except Exception as exc:  # noqa: BLE001 — a picture that cannot be drawn on goes plain
+                log.warning("a picture could not be marked: %s", type(exc).__name__)
+        if before == self._times_off:
+            self.marked_after.append(self._clock() - waits[2])
+            await self._speech.see(jpeg)
 
     # ---- the live pass ------------------------------------------------------------------------
 
@@ -268,6 +322,8 @@ class HostCall:
                     self._view = told.said
                     await self._page.say(told.view)
                     await self._between()
+                case PictureFaces():
+                    await self._faces(told)
                 case PassEnded():
                     return told.reason
         return "unavailable"

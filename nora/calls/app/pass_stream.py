@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
-from nora.calls.app.page_stream import MAX_PICTURE_CHARS, InView, LineId, Word
+from nora.calls.app.page_stream import MAX_PICTURE_CHARS, Faces, InView, LineId, Word
 
 #: The private door's address of it.
 PASSES_PATH = "/v1/voice/live-passes"
@@ -94,9 +94,10 @@ class Request(_Told):
 
 
 class Seen(_Told):
-    """The newest picture of the camera."""
+    """The newest picture of the camera, by a number that no other of this call has."""
 
     type: Literal["seen"] = "seen"
+    number: Annotated[int, Field(ge=1)]
     jpeg: Annotated[str, StringConstraints(min_length=4, max_length=MAX_PICTURE_CHARS)]
 
 
@@ -200,6 +201,14 @@ class PeopleInView(BaseModel):
     said: str
 
 
+class PictureFaces(BaseModel):
+    """The faces of the picture that came with this number, to mark it and for the page."""
+
+    type: Literal["picture_faces"] = "picture_faces"
+    number: int
+    faces: Faces
+
+
 class PassEnded(BaseModel):
     """The main process ended the call."""
 
@@ -209,6 +218,6 @@ class PassEnded(BaseModel):
 
 FromPass = Annotated[
     PassOpened | Refused | Read | StopLine | LookAnswer | LookShown | RequestState | PeopleInView
-    | PassEnded,
+    | PictureFaces | PassEnded,
     Field(discriminator="type")]
 FROM_PASS: TypeAdapter[FromPass] = TypeAdapter(FromPass)

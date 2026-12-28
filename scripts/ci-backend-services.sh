@@ -31,7 +31,15 @@ ory() {
   docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up -d --wait --wait-timeout 90
 }
 
-names=(redis browser ory media)
+images() {
+  # Nearly every machine needs them. Fetched here, a lost download is not a red test.
+  local image
+  for image in $(grep -oE '^(pgvector|rustfs)/[^@]+' .github/ci-images.txt); do
+    docker pull --quiet "$(python3 -m scripts.ci_images ref "$image")"
+  done
+}
+
+names=(redis browser ory media images)
 pids=()
 for name in "${names[@]}"; do
   # Each line is printed as it comes, so a part that hangs still shows how far it got.
