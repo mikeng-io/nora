@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import logging
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
@@ -67,6 +67,7 @@ IngestOutcome = Literal[
     "delete_recorded",      # recorded beside the message it deletes
     "delete_orphaned",      # no message on record to attach it to; dropped
     "delete_refused",       # an author-only delete naming someone else's message
+    "link_step",            # a private step of a first account; code answered, nothing recorded
 ]
 
 _OUTCOMES: frozenset[str] = frozenset(get_args(IngestOutcome))
@@ -132,8 +133,11 @@ class IngestPipeline:
         transcriber: Transcriber | None = None,
         comprehension: MediaComprehension | None = None,
         language: str = "",
+        link_step: Callable[[NormalizedMessage], Awaitable[bool]] | None = None,
     ) -> None:
-        """None for media sources or blob storage leaves custody disabled."""
+        """None for media sources or blob storage leaves custody disabled. `link_step` says
+        whether a private message was a step of a first account, which goes no further."""
+        self._link_step = link_step
         self._audit = audit
         self._access = access
         self._policy = policy
@@ -212,6 +216,10 @@ class IngestPipeline:
         # never here.
         if message.touch is None and not waited:
             m.inc("nora_messages_total", platform=message.platform)
+
+        if self._link_step is not None and await self._link_step(message):
+            _outcome(m, message, "link_step")
+            return IngestResult(message=None, decision=None, outcome="link_step")
 
         # The ROOM gate, before anything is written: a conversation the
         # operator has not allowlisted is not recorded at all.

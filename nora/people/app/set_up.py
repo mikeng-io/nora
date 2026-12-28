@@ -17,7 +17,7 @@ from types import MappingProxyType
 from typing import Any
 
 from nora.domain.access_contract import (
-    MANAGEMENT_ACTIONS,
+    Action,
     Effect,
     Identity,
     Statement,
@@ -33,7 +33,7 @@ from nora.domain.managed import (
     denied,
     unavailable,
 )
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed_ports import BindingStore, IdentityRegistry, TopologySource
 from nora.domain.management import (
     Actor,
     ActorKind,
@@ -69,13 +69,13 @@ def new_set_up_secret() -> str:
     return secrets.token_urlsafe(32)
 
 
-def _looks_after(person_id: str) -> OperationRecord:
+def _looks_after(person_id: str, actions: frozenset[Action]) -> OperationRecord:
     """The journaled gift of every management action: recorded, and still to be published."""
     operation = Operation(
         operation_id=f"set-up:{person_id}", kind="delegate",
         actor=Actor(ActorKind.INSTALLATION, person_id="installation:local"),
         target=Target(TargetKind.SCOPE, scope=INSTANCE_SCOPE),
-        payload=Delegation(subject=Identity(person_id), actions=MANAGEMENT_ACTIONS),
+        payload=Delegation(subject=Identity(person_id), actions=actions),
         observed_revisions={"authority": "unversioned"})
     return OperationRecord(
         operation.operation_id, operation.kind, OperationJournalState.INCOMPLETE,
@@ -93,11 +93,11 @@ class SetUp:
     def __init__(
         self, *, links: SetUpLinks, bindings: BindingStore, registry: IdentityRegistry,
         proofs: ProofAuthority, opener: SessionOpener, authority: AuthorityService,
-        portal_origin: str, name: str,
+        topology: TopologySource, portal_origin: str, name: str,
     ) -> None:
         self._links, self._bindings, self._registry = links, bindings, registry
         self._proofs, self._opener, self._authority = proofs, opener, authority
-        self._origin = portal_origin
+        self._topology, self._origin = topology, portal_origin
         #: What she is called, for whoever holds the link.
         self.name = name
 
@@ -129,7 +129,8 @@ class SetUp:
         self, secret: str, *, ceremony: str, created: Mapping[str, Any],
     ) -> tuple[Outcome, OpenedSession | None]:
         """Register whoever made the passkey, let them look after her, use the link up and give
-        their session. Stopped anywhere before that, the same again goes on."""
+        their session. Stopped before that, the same again goes on, unless Kratos had spent the
+        passkey's challenge and not kept it: then a new passkey is asked for."""
         first = await self._links.begun(secret, ceremony)
         if isinstance(first, Ended):  # before Kratos is asked for anything
             return _over(first), None
@@ -141,18 +142,18 @@ class SetUp:
         outcome, opened = await self._opener.open_session(external_id=first.person_id)
         if opened is None:
             return unavailable(outcome.detail), None
-        kept = False
+        kept, given = False, self._topology.management_actions
         try:
             ended = await self._links.look_after(
-                secret, ceremony, operation=_looks_after(first.person_id), statements=[
+                secret, ceremony, operation=_looks_after(first.person_id, given), statements=[
                     Statement(
                         Identity(first.person_id), action, INSTANCE, Effect.ALLOW, authored())
-                    for action in sorted(MANAGEMENT_ACTIONS, key=lambda one: one.value)])
+                    for action in sorted(given, key=lambda one: one.value)])
             if ended is not Ended.YOURS:
                 return _over(ended), None
             log.info("somebody looks after this Nora now, by the set-up link")
             await record_passkey_session(self._bindings, opened.session.session_id, passkey)
-            await self._publish(first.person_id)
+            await self._publish(first.person_id, given)
             kept = True
             return complete(), opened
         finally:
@@ -176,9 +177,9 @@ class SetUp:
             return unavailable(noted.detail), None
         return complete(), replace(held, account=ALONE)
 
-    async def _publish(self, person_id: str) -> None:
+    async def _publish(self, person_id: str, given: frozenset[Action]) -> None:
         """Bring the actions in force. If that fails the running Nora does it: they are given."""
-        published = await self._authority.apply_replay(_looks_after(person_id))
+        published = await self._authority.apply_replay(_looks_after(person_id, given))
         if published.status is not OutcomeStatus.COMPLETE:
             log.warning("what the first person may do waits to be published: %s", published.detail)
 

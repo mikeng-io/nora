@@ -45,6 +45,13 @@ async def test_send_posts_content_to_the_channel_from_the_conversation_id(rest_s
     }
 
 
+@pytest.mark.parametrize(("room", "ok"), [("@me/2", True), ("1/2", False), ("2", False)])
+async def test_a_private_send_goes_to_a_private_channel_only(rest_server, room, ok):
+    sender = DiscordSender("tok", base_url=str(rest_server.make_url("")).rstrip("/"))
+    assert (await sender.send(ConversationTarget("discord", room, "dm"), "hello")).ok is ok
+    assert len(rest_server.calls) == int(ok)
+
+
 async def test_send_authenticates_with_the_bot_token(rest_server):
     sender = DiscordSender("my-secret-token", base_url=str(rest_server.make_url("")).rstrip("/"))
 

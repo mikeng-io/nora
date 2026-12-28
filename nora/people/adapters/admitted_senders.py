@@ -4,7 +4,10 @@ that may look at the account bindings. It holds no address that writes either.""
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -12,6 +15,7 @@ import aiohttp
 from nora.domain.admitted_senders import AdmittedSenders, SendersUnreadableError
 from nora.infra.ory import KetoClient, OrySession
 from nora.infra.sql.identity_views import stored_ids_on
+from nora.infra.sql.managed_claims import first_account_door
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.adapters.file_backend import FileTopologySource
@@ -24,6 +28,8 @@ if TYPE_CHECKING:
 
     from nora.config_identity import ManagedOryConfig
     from nora.policy import Policy
+
+log = logging.getLogger("nora.people.admitted_senders")
 
 OpenSession = Callable[["ManagedOryConfig", aiohttp.ClientSession], Awaitable[OrySession]]
 
@@ -39,6 +45,7 @@ class ManagedSenders:
         self._http: aiohttp.ClientSession | None = None
         self._grants: KetoGrantStore | None = None
         self._opening = asyncio.Lock()
+        self._door_unread = False
 
     async def _store(self, managed: ManagedOryConfig) -> KetoGrantStore:
         async with self._opening:
@@ -60,8 +67,19 @@ class ManagedSenders:
         authority = AuthorityService(
             SqlBindingStore(self._engine), SqlStatementRecord(self._engine),
             await self._store(managed), FileTopologySource(policy))
-        return await admitted_senders(
+        admitted = await admitted_senders(
             authority, policy, platform, await stored_ids_on(self._engine, platform))
+        try:
+            until, unlink = await first_account_door(self._engine, platform)
+        except Exception as error:  # noqa: BLE001 — nobody new is let in, and all others stay
+            if not self._door_unread:
+                log.error("who waits for a first account cannot be read: %s", type(error).__name__)
+            self._door_unread = True
+            return admitted
+        self._door_unread = False
+        if until is not None and until <= datetime.now(UTC):
+            until = None
+        return replace(admitted, link_until=until, unlink=unlink)
 
     async def close(self) -> None:
         if self._http is not None:

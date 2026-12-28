@@ -448,8 +448,10 @@ KNOWN_CALLS = {
                                'PresenceStore.replace_places publish': 1},
  # A nudge is no act: it ends a loop's pause and says only that recorded work waits.
  'domain/work_nudges.py': {'send_nudge nudges.send': 1},
- # The one write of the resource registry: it records its operation in the same transaction.
- 'infra/sql/registry_rows.py': {'SqlRegistryTransaction.write_registry sa.delete table': 1},
+ # The one write of the resource registry: it records its operation in the same transaction, on
+ # which the change notice of each changed place is queued.
+ 'infra/sql/registry_rows.py': {'SqlRegistryTransaction.write_registry sa.delete table': 1,
+                                'SqlRegistryTransaction.announce publish': 1},
  # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
  # A portal line's change notice is queued on the line's own transaction, part of that act.
@@ -585,6 +587,7 @@ KNOWN_CALLS = {
  'testing/fakes.py': {'FakeSandboxRuntime.edit self.put': 1,
                       'FakeSandboxRuntime.write_text self.put': 1},
  'testing/signal_daemon.py': {'FakeSignalDaemon.emit self._events.put event': 1},
+ 'infra/sql/managed_claims.py': {'SqlFirstAccounts.claim_account publish': 1},
  'infra/sql/managed_handoff.py': {'complete_import sa.delete MANAGED_IDENTITY_HOLD': 1},
  'infra/sql/managed_identity.py': {'SqlBindingStore.release_identity_hold publish': 1,
                                    'SqlBindingStore.release_identity_hold sa.delete MANAGED_IDENTITY_HOLD': 1,
@@ -597,11 +600,13 @@ KNOWN_CALLS = {
                                       'consolidate_people sa.delete MANAGED_SCOPED_NAME': 1,
                                       'consolidate_people sa.delete MANAGED_PERSON': 1},
  # A statement's change notice is queued on its own transaction, and again when it is in force.
- 'infra/sql/statement_record.py': {'SqlStatementRecord.change publish': 1,
+ 'infra/sql/statement_record.py': {'write_statements publish': 1,
                                    'SqlStatementRecord.tell_in_force publish': 1,
-                                   'SqlStatementRecord.change sa.delete ACCESS_STATEMENT': 1,
+                                   'write_statements sa.delete ACCESS_STATEMENT': 1,
                                    'SqlStatementRecord.clear_blocks sa.delete MANAGED_AUTHORITY_BLOCK': 1},
  'people/app/holder_link.py': {'HolderLinkService._open PendingLink.request operation': 1},
+ # What the rows say, brought to the grant store; the operation that changed them is journaled.
+ 'people/app/registry_steps.py': {'RegistryChanges.in_force self.authority.publish': 1},
  'platform/signal/consent.py': {'SignalLinkDelivery.deliver.send self._sender.send': 1,
                                'SignalLinkDelivery.deliver send': 1},
  'subject/environment.py': {

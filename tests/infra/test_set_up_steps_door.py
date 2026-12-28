@@ -49,6 +49,7 @@ class Door:
     client: Any
     world: World
     engine: Any
+    cfg: Any
     fresh: dict[str, bool] = field(default_factory=lambda: {"is": True})
 
     async def read(self, person: str = "first") -> dict[str, Any]:
@@ -96,7 +97,7 @@ def _passkey(holder: str) -> HeldProof:
 
 
 async def _door(world: World, engine: Any, cfg: Any, aiohttp_client: Any) -> Door:
-    made = Door(None, world, engine)
+    made = Door(None, world, engine, cfg)
 
     async def _missing(_caller: Any) -> MissingProof | None:
         return None if made.fresh["is"] else MissingProof(
@@ -163,6 +164,16 @@ async def _first(world: World) -> None:
     world.proofs.hold(_passkey("first"))
 
 
+async def test_groups_and_rooms_are_done_here_once_her_record_holds_them(
+    new: Door, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await new.starts()
+    assert (await new.steps())["group"]["at_host"] and (await new.steps())["room"]["at_host"]
+    monkeypatch.setattr(type(new.world.topology), "record", object())
+    told = await new.steps()
+    assert not told["group"]["at_host"] and not told["room"]["at_host"]
+
+
 async def test_a_new_nora_tells_her_first_person_what_is_left_and_what_it_keeps(new: Door) -> None:
     await new.starts()
     told = await new.steps()
@@ -175,6 +186,15 @@ async def test_a_new_nora_tells_her_first_person_what_is_left_and_what_it_keeps(
     # The file of the host holds the settings here, and the groups and rooms.
     assert [step for step in ORDER if told[step]["at_host"]] == [
         "model", "second_model", "group", "account", "own_account", "room"]
+
+
+async def test_their_own_chat_is_claimed_here_once_codes_can_be_made(
+    new: Door,
+) -> None:
+    """Without the key of the codes, which the host has, no code can be made."""
+    assert (await new.steps())["own_account"]["at_host"]
+    new.cfg._credentials = {new.cfg.otp.secret_env: "synthetic-code-key"}
+    assert not (await new.steps())["own_account"]["at_host"]
 
 
 async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_is_gone(
@@ -195,6 +215,11 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
     await new.reports("", "down")  # she has an account there, though it does not work now
     assert left_is(await left(), "second_model",
                    "group", "own_account", "room", "answer")
+    await new.world.bindings.register(
+        person=new.world.bindings.people["first"], account=ManagedAccount(
+            account_id="place", person_id="first", platform="life360", state=AccountState.BOUND,
+            identifiers=frozenset({Identifier("life360", "member_id", "synthetic-member")})))
+    assert left_is(await left(), "group", "own_account", "room", "answer"), "it is no chat"
     await new.world.bindings.register(
         person=new.world.bindings.people["first"], account=ManagedAccount(
             account_id="chat", person_id="first", platform="signal", state=AccountState.BOUND,

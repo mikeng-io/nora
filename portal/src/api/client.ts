@@ -124,7 +124,7 @@ export function needsProof(error: unknown): Act | null {
 export const known = (came: Act & { payload?: object }) => came.outcome !== "unavailable" || (came.payload as { outcome?: string } | undefined)?.outcome === "unavailable";
 
 /** What became of an operation, why, and what Nora says of it. Whatever has not ended may still have happened, so it is said as unanswered. */
-export async function acted<P extends object>(call: Promise<Answer<{ outcome: Schemas["OperationOutcome"]; payload?: P | null }>>): Promise<Act & { payload?: P }> {
+export async function acted<P extends object>(call: Promise<Answer<{ outcome: Schemas["OperationOutcome"]; payload?: P | null; when?: string }>>): Promise<Act & { payload?: P }> {
   const { data, error, response } = await call;
   if (response.status === 401 || (error as { error?: string } | undefined)?.error === "different_person") throw new SignedOut();
   const unproven = needsProof(error);
@@ -137,5 +137,5 @@ export async function acted<P extends object>(call: Promise<Answer<{ outcome: Sc
     return { outcome: "unavailable", ...(payload && (data?.outcome === "pending" || (payload as { outcome?: string }).outcome === "unavailable") && { payload }) };
   }
   const payload = data?.payload, reason = (payload as { reason?: string | null } | null | undefined)?.reason;
-  return { outcome, ...(reason && { reason }), ...(payload && { payload }) };
+  return { outcome, ...(reason && { reason }), ...(payload && { payload }), ...(data?.when && { when: data.when }) };
 }

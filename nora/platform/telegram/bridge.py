@@ -45,6 +45,7 @@ from nora.platform.bridge.service import (
     DurableActionService,
     JournalCaptureSink,
     JournalPublisher,
+    admits_command,
     admitted,
 )
 from nora.platform.bridge.serving import JOURNAL_BROKEN, bridge_part, health_parts
@@ -243,7 +244,8 @@ class TelegramBridge:
             if (isinstance(me, dict) and isinstance(me.get("id"), int)
                     and isinstance(me.get("username"), str)):
                 names = {me["username"], *(me.get("active_usernames") or ())}
-                self.me = BotSelf(me["id"], frozenset(str(n).lower() for n in names if n))
+                self.me = BotSelf(me["id"], frozenset(str(n).lower() for n in names if n),
+                                  me["username"] or None)
                 self.privacy_mode = not bool(me.get("can_read_all_group_messages"))
                 self.state = "called"
                 return True
@@ -308,7 +310,8 @@ class TelegramBridge:
         msg = parsed.message
         proj = await self._admission()
         if not admitted(proj, conversation_id=msg.conversation_id, sender_id=msg.sender_id,
-                        conversation_type=msg.conversation_type):
+                        conversation_type=msg.conversation_type) and not admits_command(
+                            proj, self._admission_list.first_account, msg):
             self._count("denied", "admission")
             return
         with bt.producer_span(PLATFORM, kind="message") as carrier:
@@ -362,7 +365,7 @@ class TelegramBridge:
         if self.me is None or self.state == "token_refused":  # signed out: nobody's account now
             return None
         own = str(self.me.user_id)
-        return [OwnAccountItem(id=own, name=None, accounts=[own])]
+        return [OwnAccountItem(id=own, name=self.me.username, accounts=[own])]
 
     async def rooms(self, query: PlatformRoomsQuery) -> Sequence[PlatformRoomItem] | None:
         """A group's title. A chat the bot cannot see is no room of its."""

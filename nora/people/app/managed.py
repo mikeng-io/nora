@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from typing import cast
 from uuid import uuid4
 
@@ -70,8 +71,11 @@ from nora.people.app.managed_profile import (
     ScopedProfileService,
 )
 from nora.people.app.presence_identity import ManagedPresenceAccounts
+from nora.people.app.registry_inside import SignsFromInside
+from nora.people.app.registry_steps import RegistryChanges
 from nora.people.app.unlinked_proofs import UNLINK_STEPS, UnlinkedProofs
 from nora.people.domain.grant_store import GrantStore
+from nora.people.domain.member_lists import MemberListReads
 from nora.people.domain.proofs import ProofAuthority
 from nora.people.domain.statement_record import StatementRecord
 
@@ -98,6 +102,8 @@ class ManagedServices:
         record_circles: CircleRecord | None = None,
         proofs: ProofAuthority | None = None,
         client_sign_ins: ClientSignInCleanup | None = None,
+        member_lists: MemberListReads | None = None,
+        tool_servers: Mapping[str, str] | None = None,
     ) -> None:
         self.bindings = bindings
         self._client_sign_ins = client_sign_ins
@@ -109,10 +115,13 @@ class ManagedServices:
         self.freshness = freshness or ObservationFreshness()
         self.proofs = proofs
         unlinked = None if proofs is None else UnlinkedProofs(bindings, statements, proofs)
-        self.registration = RegistrationService(bindings, registry, unlinked)
+        self.registration = RegistrationService(bindings, registry, unlinked, topology)
         self.authority = AuthorityService(
             bindings, statements, grants, topology, self.freshness
         )
+        self.registry_changes = RegistryChanges(
+            bindings, statements, topology, self.authority, member_lists, tool_servers or {})
+        self.signs_from_inside = SignsFromInside(self.registry_changes, registry)
         self.publication = LinkPublicationService(
             bindings, statements, self.authority, registry, links, unlinked,
         )
@@ -136,7 +145,9 @@ class ManagedServices:
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""
         finished: list[OperationRecord] = []
+        # The authority publishes, which brings in force every change of the registry as well.
         for service in (self.publication, self.authority, self.profile, self.scoped_profile,
+                        self.signs_from_inside,
                         *((self._client_sign_ins,) if self._client_sign_ins else ())):
             try:
                 finished.extend(await service.reconcile())
@@ -164,11 +175,12 @@ class RegistrationService:
 
     def __init__(
         self, bindings: BindingStore, registry: IdentityRegistry,
-        proofs: UnlinkedProofs | None = None,
+        proofs: UnlinkedProofs | None = None, topology: TopologySource | None = None,
     ) -> None:
         self._bindings = bindings
         self._registry = registry
         self._proofs = proofs
+        self._topology = topology
 
     async def apply(self, op: Operation) -> Outcome:
         try:
@@ -205,6 +217,10 @@ class RegistrationService:
             replay = await self._completed_registration(op)
             if replay is not None:
                 return replay
+            # Whoever asks looked before the lock was theirs; the place may be gone since.
+            if self._topology is not None and not await self._topology.scope_exists(
+                    cast(AccountRegistration, op.payload).scope):
+                return denied("unknown-scope")
             resumed = await self._resume_registration(op)
             if resumed is not None:
                 return resumed

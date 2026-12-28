@@ -1,7 +1,7 @@
 // The set-up of the sample's Nora: which steps are done, one's first chat account, and a Nora who is new and has nothing yet, for whoever comes by the set-up link.
 import { nowMs } from "../../now";
 import type { Schemas } from "../client";
-import type { AwaitAccount, Awaited, ClaimAccount, Claimed, PutAside, Step } from "../panel";
+import type { AwaitAccount, CameFrom, ClaimAccount, OfFirst, PutAside, Step } from "../panel";
 import type { Whole } from "../proposed";
 import { connections, forgetConnections } from "./connections";
 import { standing } from "./manage";
@@ -30,26 +30,46 @@ export function putAside({ kind, subject }: PutAside) {
 
 /* one's first chat account */
 
-/** For how long she answers strangers, and how many wrong codes end that. */
-const WAITS_MS = 10 * 60_000, TRIES = 3;
-let waiting: { until: number; left: number } | null = null;
-/** What she answers with in the sample; a few others stand for how it can go otherwise. */
-const CODES: Record<string, Claimed> = { "7K2M-9QXD": { account: { platform: "telegram", name: "Ines", digits: "4127" } }, "TAKEN": { reason: "account_taken" }, "SHUT": { reason: "account_restricted" }, "TWICE": { reason: "account_unproven" } };
-export function awaitAccount(_: AwaitAccount): Awaited | { reason: string } {
+/** How many wrong codes end it. */
+const WRONG = 5;
+/** She answers for a quarter of an hour. The sample's time runs fast at first, so here it is as long as for a link code. */
+const WAITS_MS = 3 * 3_600_000;
+let waiting: { id: string; until: number; left: number } | null = null;
+const told = (platform: string, name: string | null, digits: string | null): CameFrom => ({ platform, name, digits });
+/** What she answers with in the sample; the others stand for how it can go otherwise. */
+const CODES: Record<string, { account: CameFrom; reason?: OfFirst["reason"] }> = {
+  "7K2M9QXD4TBH": { account: told("telegram", "Ines", null) }, "S1GN": { account: told("signal", "Ines", "4127") }, "BARE": { account: told("signal", null, null) },
+  "TAKEN": { account: told("whatsapp", "Ines", "0932"), reason: "account_taken" }, "SHUT": { account: told("signal", "Ines", "4127"), reason: "account_restricted" },
+  "TW1CE": { account: told("signal", "Ines", "4127"), reason: "account_unproven" }, "TW1CETHERE": { account: told("instagram", "ines.k", null), reason: "account_unproven" },
+};
+/** As she reads one, however its letters were typed. */
+const read = (code: string) => code.toUpperCase().replace(/[- ]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+const lasts = () => !!waiting && waiting.until > nowMs();
+type Answered = Partial<OfFirst>;
+/** Asked anew, an earlier wait is over. The same one asked again begins nothing. */
+export function awaitAccount({ id }: AwaitAccount & { id: string }): Answered {
+  if (begun.has(id)) return waiting?.id === id && lasts() ? where() : { until: null, reach: null, makes_codes: null };
   if (sampleState.claimed) return { reason: "account_held" };
-  waiting = { until: nowMs() + WAITS_MS, left: TRIES };
-  return { until: new Date(waiting.until).toISOString(), reach: connections().items.filter((c) => c.kind === "chat" && c.state === "connected").map(({ id, account }) => ({ platform: id, account })) };
+  begun.add(id);
+  waiting = { id, until: nowMs() + WAITS_MS, left: WRONG };
+  return where();
 }
-export function claimAccount({ code, confirmed }: ClaimAccount): Claimed {
-  if (!waiting || waiting.until < nowMs()) return { reason: "not_waiting" };
-  const known = CODES[code.trim().toUpperCase()];
-  if (!known) { if (--waiting.left <= 0) waiting = null; return { reason: waiting ? "no_such_code" : "not_waiting" }; }
+const begun = new Set<string>();
+/** What opens a chat with her, by platform. */
+const HERS: Record<string, string> = { signal: "+15550195530", whatsapp: "+15550195530", telegram: "nora_sample_bot", discord: "Nora", instagram: "nora.sample" };
+/** She says it once for each wait, and of WhatsApp she can't at first. */
+const where = (): Answered => ({ until: new Date(waiting!.until).toISOString(), makes_codes: true, reach: connections().items.filter((c) => c.kind === "chat" && c.state === "connected").map(({ id }) => ({ platform: id, account: id === "whatsapp" && begun.size === 1 ? null : HERS[id]! })) });
+export function claimAccount({ code, confirmed }: ClaimAccount): Answered {
+  if (!lasts()) return { reason: "not_waiting" };
+  const known = CODES[read(code)];
+  if (!known) { if (--waiting!.left <= 0) waiting = null; return { reason: waiting ? "no_such_code" : "not_waiting" }; }
   if (known.reason) return known;
   if (!confirmed) return { ...known, reason: "account_unconfirmed" };
   waiting = null;
   sampleState.claimed = true;
+  sampleState.first = known.account;
   announce("you");
-  return { reason: null, ...known };
+  return known;
 }
 
 /* the set-up link */
@@ -71,7 +91,7 @@ export function beginSession({ secret }: Schemas["sign_in.set-up-session.request
   if (first) return no(first);
   if (secret === "late") return no(409);
   if (shut.has(secret)) return no(shut.get(secret)!);
-  Object.assign(sampleState, { anew: true, answered: false, claimed: false, lacksModel: true, signedInAgain: true });
+  Object.assign(sampleState, { anew: true, answered: false, claimed: false, first: null, lacksModel: true, signedInAgain: true });
   standing.empty();
   forgetConnections();
   unsetAll();

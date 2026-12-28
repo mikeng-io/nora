@@ -128,7 +128,8 @@ instead, as for the handoff.
 
 Review the read-only plan, then repeat the invocation with `apply` in place of
 `plan`. It delegates `manage_members`, `manage_grants`, and `delegate` at that
-scope, and with `--scope-kind instance`, which needs no `--scope-id`, also
+scope, and no `manage_rooms`: the policy file holds the rooms, and nobody changes them
+elsewhere. With `--scope-kind instance`, which needs no `--scope-id`, it also delegates
 `manage_settings` and `manage_credentials`. Exit `0` confirms the plan or the completed delegation, `2` means
 refused, and `3` means unavailable or incomplete. Repeat the same `apply`
 after an interruption to resume its journal. A completed retry returns the
@@ -211,8 +212,8 @@ What it brings along, and what is not the same afterwards:
 - **Channels under `ignore` and `ambient` become ids**, those of the channels Nora last
   saw. A channel that is called so later is not among them.
 - **A server the file does not name, but whose channels it lists, takes only the channels it is
-  given.** No access statement may stand on such a server: it would count for the rooms
-  by the tree and not in what Nora answers from. Put it on the rooms or on the unit.
+  given.** An access statement that stands on such a server refuses the import: it counted for
+  nobody so far, and would from then on. Put it on the rooms or on the unit.
 - **Rooms come in another order**: by unit and label, not as the file lists them. So the room
   lines of her prompt change their order, and the prompts before and after the switch
   are not byte for byte equal. A server's member list may also be read through another

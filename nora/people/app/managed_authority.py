@@ -73,6 +73,7 @@ from nora.people.app.managed_ops import (
     _step_done,
     _steps_for,
     _unrecorded,
+    finish_published,
 )
 from nora.people.app.one_question import asked_together
 from nora.people.app.senders import current_senders
@@ -80,6 +81,7 @@ from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.managed")
+_TREE_TRIES = 2  # how often a question is asked while the tree moves on under it
 
 
 class AuthorityService:
@@ -116,6 +118,8 @@ class AuthorityService:
 
     async def _publish(self) -> Outcome:
         """Must run inside `bindings.mutation()` from reading the record through read-back."""
+        # Under the lock that every change of tree or statements takes: this is all there is.
+        await self._topology.refresh(anew=True)
         # A rebuild from half the rooms would withdraw everybody's access to the other half.
         if (unknown := await self._rooms_unknown()) is not None:
             return unknown
@@ -131,14 +135,15 @@ class AuthorityService:
         if skipped:
             log.warning(
                 "authority publish skipped %d statement(s) refused by current registry",
-                skipped,
-            )
+                skipped)
         outcome = await self._grants.rebuild(registry, publishable)
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
         cleared = await self._statements.clear_blocks()
         if cleared.status is not OutcomeStatus.COMPLETE:
             return cleared
+        if self._topology.rooms_on_record:
+            await finish_published(self._bindings)
         return complete()
 
     async def check(
@@ -168,6 +173,15 @@ class AuthorityService:
             return tuple(check_unavailable("store-failure") for _ in questions)
 
     async def _check_many(self, questions: Sequence[AccessQuestion]) -> tuple[CheckResult, ...]:
+        """Answers of one tree: where it moved on meanwhile, they are asked once more."""
+        for _ in range(_TREE_TRIES):
+            tree = await self._topology.refresh()
+            results = await self._ask(questions)
+            if await self._topology.refresh() == tree:
+                return results
+        return tuple(check_unavailable("grants-changing") for _ in questions)
+
+    async def _ask(self, questions: Sequence[AccessQuestion]) -> tuple[CheckResult, ...]:
         blocked = await self._statements.blocked_subjects()
         if ANYONE in blocked:  # it may reach every asker
             return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
@@ -285,6 +299,10 @@ class AuthorityService:
         payload = op.payload
         if not isinstance(payload, (AccessChange, Delegation)):
             return None
+        if (Action.MANAGE_ROOMS in payload.actions and op.kind in ("grant_access", "delegate")
+                and not self._topology.rooms_on_record):
+            # It would apply to nothing, and a release from before it reads no statement of it.
+            return denied("rooms-at-host")
         registry = await self._topology.registry()
         subject = await self._canonical_subject(payload.subject)
         for action in sorted(payload.actions, key=lambda a: a.value):

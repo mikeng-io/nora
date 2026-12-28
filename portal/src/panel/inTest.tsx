@@ -20,7 +20,7 @@ vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
 let root: Root | undefined;
 export let box: HTMLElement;
-type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL) => Response | null; oneGroup?: boolean; /** What was read on the page before. */ read?: QueryClient };
+type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL, request: Request) => Response | null | Promise<Response | null>; oneGroup?: boolean; /** What was read on the page before. */ read?: QueryClient };
 /** One page of the panel beside its menu, over a fresh sample or, with `real`, over a Nora who answers as the sample but where that says otherwise. */
 export async function open(page: PageName, { item, search = {}, until = "h1, [data-sent]", places, real, oneGroup = false, read }: Asks = {}) {
   vi.restoreAllMocks();
@@ -28,7 +28,7 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   at.went.length = 0;
   if (real) {
     vi.stubEnv("VITE_NORA_DATA", "api");
-    vi.stubGlobal("fetch", async (request: Request) => real(new URL(request.url)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
+    vi.stubGlobal("fetch", async (request: Request) => (await real(new URL(request.url), request)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
   }
   const [{ default: PanelPage }, { default: Menu }, { addressOf }, { ProofAsked }, { session }, { demo }, { standing }, { onAnnounce }, { newCache }] = await Promise.all([
     import("./PanelPage"), import("./Menu"), import("./pages"), import("../shell/proof"), import("../shell/session"), import("../api/demo"), import("../api/sample/manage"), import("../api/sample/state"), import("../api/cache"),
@@ -37,6 +37,8 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   if (places) { const all = standing.places; vi.spyOn(standing, "places").mockImplementation(() => places(all())); }
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   const client = read ?? newCache();
+  // A page left up goes on asking, also when the test is over and its window is gone.
+  if (root) await gone();
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
@@ -63,7 +65,7 @@ export const type = (field: Element | null | undefined, text: string) => act(asy
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, text);
   field!.dispatchEvent(new Event("input", { bubbles: true }));
 });
-export const gone = async () => { await act(async () => root!.unmount()); box.remove(); };
+export const gone = async () => { await act(async () => root!.unmount()); root = undefined; box.remove(); };
 /** Chooses something from one of the lists of a page, or of a part of it. */
 export async function choose(list: string, name: string, within: Element = main()) {
   await press(within.querySelector(`[role=combobox][aria-label="${list}"]`) ?? [...within.querySelectorAll("[role=combobox]")].find((c) => (c.getAttribute("aria-labelledby") ?? "").split(" ").some((id) => document.getElementById(id)?.textContent === list)));
@@ -109,7 +111,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.doUnmock("../api/sample/panel");
   vi.doUnmock("../api/sample/health");
-  await act(async () => root?.unmount());
+  if (root) await gone();
   document.body.replaceChildren();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

@@ -32,6 +32,7 @@ __main__.py: runtime.prune_loop if deps.lapsed_files is not None and (not self.d
 __main__.py: runtime.prune_loop if deps.usage is not None and (not self.driven)
 __main__.py: runtime.prune_loop if keeps_horizons(self.cfg)
 __main__.py: runtime.start_adapters
+__main__.py: say_where_forever if self.cfg.identity.backend == 'managed' and (not self.driven)
 __main__.py: self._adopt_pending
 __main__.py: self._record_revisions
 __main__.py: self._update_last_event_age

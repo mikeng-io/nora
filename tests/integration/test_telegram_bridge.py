@@ -22,6 +22,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_reader import StreamReader
+from nora.app.own_reach import reached_at
 from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundQuote
@@ -330,6 +331,22 @@ async def test_a_denied_room_or_sender_leaves_nothing_and_is_still_confirmed(wor
     assert 'outcome="uncaptured",reason="no_content"} 1.0' in metrics
 
 
+async def test_a_stranger_is_read_for_the_one_command_of_a_first_account_while_somebody_waits(
+        world):
+    world.project()
+    (world.tmp / "proj" / "telegram.first-account.json").write_text(
+        json.dumps({"link_until_ms": 4_000_000_000_000, "unlink_senders": []}))
+    for said in ("hello", "!!!link me", "!!!unlink", "!!!link"):
+        last = world.fake.push(message=_message(STRANGER, said, STRANGER_USER))
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _confirmed_past(world, last)
+    [taken] = world.envelopes_in_journal()
+    assert (taken["message"]["body"], taken["conversation_type"], taken["conversation_id"]) == (
+        "!!!link", "dm", str(STRANGER))
+    assert not taken.get("receipt")
+
+
 async def test_an_anonymous_admins_message_names_no_person_even_in_a_person_only_grant(world):
     """The stand-in `from` user carries a person's id here; it must not admit a DM or match."""
     world.project(rooms=[], dm_allowed_senders=[str(SENDER)])
@@ -536,6 +553,18 @@ async def _registry(client: TestClient) -> AdapterRegistry:
             enabled=True, mode="bridge", base_url=str(client.make_url("")).rstrip("/"))),
         metrics=Metrics(), bridge_credentials={"telegram": CREDENTIAL}, sleep=_fast,
         clock=lambda: float(next(ticks)))
+
+
+async def test_nora_tells_where_to_write_to_her_by_what_her_bot_is_called_now(world):
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _until(lambda: bridge.state == "reading")
+    registry = await _registry(await world.client(bridge))
+    await registry.recover("telegram", sleep=_fast)
+    assert await reached_at(registry) == {"telegram": "nora_test_bot"}
+    bridge.state = "token_refused"
+    assert await reached_at(registry) == {"telegram": None}, "whose bot it was is told as hers"
+    await registry.adapters["telegram"].close()
 
 
 async def test_an_unreachable_telegram_degrades_this_platform_only(world):

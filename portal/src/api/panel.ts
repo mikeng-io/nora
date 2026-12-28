@@ -5,7 +5,7 @@ import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/
 import { calendarDay, dateOfDay } from "../time";
 import { api, read, Unavailable, Unserved, type Schemas } from "./client";
 import { answered, demo } from "./demo";
-import type { Person, Read, Whole } from "./proposed";
+import type { Read, Whole } from "./proposed";
 
 
 /* ───── settings, for manage settings ───── */
@@ -68,27 +68,11 @@ export type Connecting = Pick<Schemas["ConnectionChange"], "id" | "subject"> & {
   url?: string | null;
 };
 
-/* ───── groups, servers and rooms: what *management* `resources` tells besides and its operations, of feat/registry-operations at 1429cf4355, for manage rooms ───── */
+/* ───── groups, servers and rooms: what *management* `resources` tells besides and its operations, for manage rooms ───── */
 
-/** More of one resource, told only to whoever may manage rooms on it and only where Nora can change it: while the host's file holds the rooms there is none of it. What is empty is left out. It is apart here because the contract does not name it yet. */
-export type Registered = {
-  /** Another value for each change of it, which every operation names back. Missing: it can't be changed here. The instance has none. */
-  revision?: string | null;
-  /** What Nora calls it, where somebody chose that, and of a unit its name. People are shown what the platform calls it. */
-  label?: string | null;
-  /** Of a server: whether a channel that appears becomes a room by itself, and what its rooms have unless they have their own. */
-  server?: { takes_new_channels: boolean; ambient: boolean; location_disclosure: boolean; tools: string[] } | null;
-  /** Of a room of a server: which of its settings are its own. The rest follow the server's. */
-  own?: ("ambient" | "location_disclosure" | "tools")[] | null;
-  /** Since when it waits for a sign from inside, and by whom it was added. `member_list`: whether its platform's member list can give the sign, or only somebody's word in the room. */
-  waiting?: { since: string; by: Person; member_list: boolean } | null;
-  /** Of a group: whether words said inside a room put it there (docs/design/identity/administration.md). Missing: she takes none, so nobody is told to say them. */
-  words_inside?: boolean | null;
-  /** Somebody took it away. It is `retired` too, and can be brought back. */
-  removed?: boolean | null;
-  /** The tool servers there are to choose from. Of the instance alone. */
-  tool_servers?: { id: string; name: string }[] | null;
-};
+/** More of one resource, told only to whoever may manage rooms on it and only where Nora can change it: while the host's file holds the rooms there is none of it. What is empty is left out. */
+export type Registered = Partial<Pick<Schemas["ResourceItem"], "revision" | "label" | "server" | "own" | "waiting" | "words_inside" | "removed" | "tool_servers">>;
+// The generated types of these six hold every field for one that must be there, also what may be left out, so they are written here.
 /** Adds a group of people. The first one is the primary, and whoever makes it may talk with her there and in private. */
 export type AddUnit = { kind: "add_unit"; name: string };
 /** Adds a room or a server by the id its platform gives it. It waits for a sign from inside; a channel of a server that is here does not. One that was taken away from this unit comes back by it. */
@@ -142,14 +126,14 @@ export type Step = Schemas["SetUpStepItem"];
 /** Says that a step can wait, for everybody, or asks for it again. */
 export type PutAside = Omit<Schemas["set_up_step_operations.put_aside_step"] | Schemas["set_up_step_operations.take_up_step"], "id">;
 
-/** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. */
-export type AwaitAccount = { kind: "await_account" };
-/** Until when she answers strangers, null once that is over, and where she can be written to: her account on each platform, where it is known. */
-export type Awaited = { until: string | null; reach: { platform: string; account: string | null }[] | null };
-/** Brings the code. Without `confirmed` it changes nothing, is not recorded and is `rejected` as `account_unconfirmed` with whose account it came from; with it the account is theirs. */
-export type ClaimAccount = { kind: "claim_account"; code: string; confirmed: boolean };
-/** `reason`: `no_such_code`, wrong, old or used; `not_waiting`, the time is over or too many were wrong; `account_taken`, it is somebody's, and joining it is a link; `account_restricted`; `account_held`, they have one already; `not_allowed`, they manage nothing; `linking_not_set_up`; `account_unproven`, it may be one that she knows by its other address; `account_unconfirmed`. */
-export type Claimed = { reason?: string | null; account?: { platform: string; name: string | null; digits: string | null } | null };
+/** Somebody without a chat account says that they are about to write to Nora in private (docs/design/identity/linking.md, The first account). For some minutes she answers `!!!link` with a code. Asked again by the same id it is the same one, and says whether it still lasts. */
+export type AwaitAccount = Omit<Schemas["management_operations.await_account"], "id">;
+/** Brings the code. Without `confirmed` it changes nothing, and is `account_unconfirmed` with whose account it came from. */
+export type ClaimAccount = Omit<Schemas["management_operations.claim_account"], "id">;
+/** What comes back of both: until when she answers, where, and whether she gives codes at all, or whose chat a code came from. */
+export type OfFirst = Pick<Schemas["ManagementOperationItem"], "until" | "reach" | "makes_codes" | "account" | "reason">;
+/** Whose chat a code came from. Its name is what that chat calls itself, which anybody may choose. */
+export type CameFrom = Schemas["ClaimedAccountItem"];
 
 /* ───── what she did and what it took ───── */
 
@@ -217,7 +201,7 @@ export type Length = (typeof LENGTHS)[number];
 /** Passes of units alone, for whoever may manage settings: none of a private room is in any number, and nobody's name. Days and hours are of Nora's timezone. */
 export type PassCounts = Schemas["PassCount"];
 
-/** Every operation of the panel that the contract does not name yet, each asked for on `POST management/operations` with fresh proof. */
+/** Every operation of the panel, each asked for on `POST management/operations` with fresh proof. */
 export type Asked = SetSetting | UnsetSetting | GiveCredential | LinkAccount | SignInThere | AcceptAccount | LeaveConnecting | PauseConnection | Disconnect
   | AddUnit | AddRoom | ChangeResource | MoveResource | RemoveResource | RestoreResource | PutAside | AwaitAccount | ClaimAccount | SetPrice | UnsetPrice;
 

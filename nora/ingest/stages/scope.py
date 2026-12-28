@@ -26,6 +26,7 @@ async def run(*, message: NormalizedMessage, policy: Policy, metrics: Any) -> bo
             "private message (platform=%s) — not recorded, not answered", message.platform,
         )
         return False
+    await policy.refresh()
     if policy.conversation(message.platform, message.conversation_id) is not None:
         return True
     metrics.inc("nora_denied_conversations_total", platform=message.platform)

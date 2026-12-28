@@ -64,6 +64,7 @@ from nora.platform.bridge.service import (
     DurableActionService,
     JournalCaptureSink,
     JournalPublisher,
+    admits_command,
     admitted,
     receipt_intent_ids,
     receipt_via,
@@ -78,7 +79,7 @@ from nora.platform.bridge.serving import (
 )
 from nora.platform.signal.bridge_reads import SignalReads
 from nora.platform.signal.media import SignalMediaSource
-from nora.platform.signal.parser import parse_event, parse_observations
+from nora.platform.signal.parser import parse_event, parse_link_command, parse_observations
 from nora.platform.signal.poll import SignalPolls
 from nora.platform.signal.react import SignalReactor
 from nora.platform.signal.send import SignalSender
@@ -392,7 +393,8 @@ class Bridge:
         await self._handle(event, own=True)
 
     async def _handle(self, event: dict, *, own: bool = False) -> None:
-        msg = parse_event(event, own_account=self.cfg.signal_account)
+        msg = (parse_event(event, own_account=self.cfg.signal_account)
+               or parse_link_command(event, own_account=self.cfg.signal_account))
         parsed = parse_observations(  # her own acts are recorded, never her own messages
             event, own_account="" if own else self.cfg.signal_account,
             account_key=self.cfg.account_key)
@@ -408,7 +410,8 @@ class Bridge:
         conversation_type = (msg.conversation_type if msg is not None
                              else "group")
         if not _admitted(proj, conversation_id, sender_id,
-                         conversation_type):
+                         conversation_type) and not (msg is not None and admits_command(
+                             proj, self._admission.first_account, msg)):
             return  # denied room: no body, no attachment bytes, no capture
         # A message and its first observation ride ONE envelope/obligation;
         # any further observations are observation-only envelopes on their

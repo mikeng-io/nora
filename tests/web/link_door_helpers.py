@@ -32,8 +32,11 @@ from nora.domain.managed import (
     Verdict,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.memory import talked_privately
 from nora.obs.metrics import Metrics
 from nora.people import AccountSessions, PortalLinks
+from nora.people.app.first_account import FirstAccountChecks
 from nora.people.app.holder_link import HolderLinkService
 from nora.people.app.managed import ManagedServices
 from nora.testing.grant_store import FakeGrantStore
@@ -86,14 +89,40 @@ class LinkWorld:
             self.bindings, self.statements, FakeGrantStore(),
             FakeTopologySource(rooms={}, units={UNIT.id}),
             self.registry, self.links, proofs=FakeProofAuthority())
+        #: Who turned recognition or the reading of their social accounts off.
+        self.said_no: set[str] = set()
+        self.talked: set[str] = set()
+        self.found_at: dict[str, str | None] | None = {
+            "signal": "+15550199999", "telegram": "nora_test_bot"}
+
+        async def said_no(person_id: str) -> bool:
+            return person_id in self.said_no
+
         self.holder = HolderLinkService(
             self.bindings, self.registry, self.links, self.services.publication,
-            self.services.registration, clock=self.now, code_key=code_key)
+            self.services.registration, clock=self.now, code_key=code_key,
+            first_accounts=FirstAccountChecks(self.statements, said_no, self._talked))
         self.portal = PortalLinks(
             bindings=self.bindings, sessions=self.sessions, links=self.links,
-            publication=self.services.publication, service=self.holder, clock=self.now)
+            publication=self.services.publication, service=self.holder, clock=self.now,
+            reach=["signal", "telegram"], sleep=self._she_looks)
         self._registered = datetime(2026, 1, 1, tzinfo=UTC)
         self.client: Any = None
+
+    async def _she_looks(self, _seconds: float) -> None:
+        """The running Nora takes her turn while the door waits; None where she is away."""
+        if self.found_at is not None and self.holder.first is not None:
+            await self.holder.first.say_where(self._found_at)
+
+    async def _found_at(self) -> dict[str, str | None]:
+        assert self.found_at is not None
+        return self.found_at
+
+    async def _talked(self, chat: Any, holder: Any, own: Any) -> bool:
+        # The fakes keep no transcript: a test of theirs says who talked with Nora in private.
+        if isinstance(self.bindings, SqlBindingStore):
+            return await talked_privately(self.bindings._engine, chat, holder, own)
+        return bool(self.talked & set(holder) - set(own))
 
     def now(self) -> datetime:
         return datetime.now(UTC) + self.ahead
@@ -156,12 +185,14 @@ class LinkWorld:
             operation_id=f"seed-{uuid4()}")
 
     async def do(
-        self, token: str, kind: str, subject: str, *, op_id: str | None = None, **said: str,
+        self, token: str, kind: str, subject: str | None = None, *, op_id: str | None = None,
+        **said: Any,
     ) -> dict[str, Any]:
         """One operation's answer: its payload, or its outcome alone where there is none."""
+        about = {} if subject is None else {"subject": subject}
         response = await self.client.post(
             OPERATIONS, headers={"Authorization": f"Bearer {token}"},
-            json={"id": op_id or str(uuid4()), "kind": kind, "subject": subject, **said})
+            json={"id": op_id or str(uuid4()), "kind": kind, **about, **said})
         body = await response.json()
         return body.get("payload") or body
 

@@ -111,11 +111,6 @@
    "Whereis.locate": 182
   }
  },
- "nora/app/api.py": {
-  "functions": {
-   "public_operations": 121
-  }
- },
  "nora/app/bridge_queue.py": {
   "file_lines": 999,
   "functions": {
@@ -128,9 +123,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1007,
+  "file_lines": 1005,
   "functions": {
-   "_compose_dependencies": 716
+   "_compose_dependencies": 712
   }
  },
  "nora/app/computer_queue.py": {
@@ -250,7 +245,7 @@
   "file_lines": 1506
  },
  "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1380,
+  "file_lines": 1377,
   "functions": {
    "DiscordBridge._observation_events": 200
   }

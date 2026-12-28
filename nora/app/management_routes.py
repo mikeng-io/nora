@@ -31,6 +31,7 @@ from nora.people import (
     AuthorityService,
     DoorPeople,
     RecognitionOperations,
+    RegistryReads,
     SessionAuthority,
     SocialChoiceOperations,
     StatementRecord,
@@ -49,7 +50,8 @@ from nora.web.v1 import CollectionRoute
 def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
     """What somebody may do with connections here."""
     return functools.partial(
-        read_by_management, topology=topology, authority=authority, manages=held_of)
+        read_by_management, topology=topology, authority=authority,
+        manages=functools.partial(held_of, given=topology.management_actions))
 
 
 def management_routes(
@@ -76,6 +78,7 @@ def management_routes(
     usage: UsageReads | None,
     prices: DoorPrices | None,
     steps: SetUpSteps | None,
+    registry: RegistryReads | None = None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -90,7 +93,7 @@ def management_routes(
     if topology is not None and authority is not None:
         routes.append(resources_route(
             topology=topology, authority=authority, room_label=room_label,
-            server_label=server_label, unit_label=unit_label))
+            server_label=server_label, unit_label=unit_label, registry=registry))
     if recorded_health is not None:
         if topology is None or authority is None:
             raise ValueError("recorded_health, topology and authority go together")

@@ -147,7 +147,7 @@ export function createPipeline({
   let outageTold = false;
 
   /** Room admission. While nobody can say, the drop is counted by reason and logged once. */
-  function admits(conversationId, senderId, conversationType) {
+  function admits(conversationId, senderId, conversationType, msg = null) {
     const reason = projection.accessUnknown;
     if (reason) {
       inc('nora_bridge_access_unknown_drops_total', { reason });
@@ -156,7 +156,8 @@ export function createPipeline({
       return false;
     }
     outageTold = false;
-    if (projection.admitted(conversationId, senderId, conversationType)) return true;
+    if (projection.admitted(conversationId, senderId, conversationType)
+        || projection.admitsCommand(msg)) return true;
     inc('bridge_capture_total', { outcome: 'denied' });
     return false;
   }
@@ -208,7 +209,7 @@ export function createPipeline({
       sent_ms: msg.timestamp || null,
       message_id: msg.message_id,
     } : parsed.route;
-    if (!admits(route.conversation_id, route.sender_id, route.conversation_type)) {
+    if (!admits(route.conversation_id, route.sender_id, route.conversation_type, msg)) {
       if (!outageTold) jlog('capture.denied', { conv_type: route.conversation_type, kind });
       return;
     }

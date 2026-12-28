@@ -10,6 +10,8 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+from nora.domain.actions import ActionOwner
+from nora.domain.models import ConversationTarget
 from nora.domain.ports import (
     DiscordPresenceState,
     VoiceChannelRef,
@@ -172,6 +174,29 @@ async def test_adapter_delegates_identity_and_health(control, server):
     assert identity.primary == "999"
     health = await adapter.health()
     assert health.connected is True
+    assert await adapter.own_address() == await adapter.own_handle() is not None
+
+
+async def test_a_discord_facade_answers_the_one_private_chat_and_keeps_its_owner(
+    control, server, monkeypatch,
+):
+    async def act(self, operation):
+        return {"outcome": "complete", "messages": ["1"]}
+
+    async def nobody(address):
+        return False
+
+    monkeypatch.setattr(BridgeAdapter, "_act", act)
+    root = BridgeDiscordAdapter(
+        delegate=BridgeAdapter("discord", BridgeEndpoint(
+            base_url=str(server.make_url("")).rstrip("/"), token=TOKEN), dm_gate=nobody),
+        control=control, speaker=None)
+    owner = ActionOwner(kind="otp_challenge", id="c-1")
+    bound = root.answering("@me/77").bind_owner(owner)
+    assert bound.action_owner == owner
+    assert [(await one.send(target=ConversationTarget("discord", room, "dm"), text="hello")).ok
+            for one, room in ((bound, "@me/77"), (bound, "@me/78"), (root, "@me/77"))
+            ] == [True, False, False]
 
 
 async def test_a_caller_the_bridge_does_not_know_is_told_nothing(aiohttp_server):

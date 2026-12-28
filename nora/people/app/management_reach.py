@@ -261,6 +261,7 @@ async def read_reach(
     resource; any answer it could not give leaves the whole reach unavailable."""
     if caller.kind is not CallerKind.PERSON or caller.person_id is None:
         return unavailable("non-person-caller"), None
+    tree = await topology.refresh()
     registry = await topology.registry()
     if not isinstance(registry, PolicyRegistry):
         return unavailable("registry-undescribed"), None
@@ -284,6 +285,8 @@ async def read_reach(
     verdicts = tuple(result.verdict for result in results)
     if any(verdict not in (Verdict.ALLOWED, Verdict.DENIED) for verdict in verdicts):
         return unavailable("reach-unavailable"), None
+    if await topology.refresh() != tree:
+        return unavailable("reach-unavailable"), None  # described as one tree, answered of another
     held_actions = {
         address: frozenset(
             action for offset, action in enumerate(_ASKED)

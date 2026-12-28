@@ -36,11 +36,20 @@ from nora.people.adapters.grants_api import (
 from nora.people.adapters.management_api import LookItem
 from nora.people.adapters.management_reach_api import _ActionName
 from nora.people.adapters.proofs_api import AppCode, Ceremony, PasskeyCreation
+from nora.people.adapters.registry_api import (
+    REGISTRY_MODELS,
+    EffectsItem,
+    RegistryOperation,
+    effects_item,
+    registry_asked,
+)
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.grant_operations import GrantOperations
 from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.portal_links import (
     APPROVE_LINK,
+    AWAIT_ACCOUNT,
+    CLAIM_ACCOUNT,
     LINK_CODE,
     REFUSE_LINK,
     UNLINK,
@@ -54,6 +63,7 @@ from nora.people.app.recognition import (
     TURN_ON_RECOGNITION,
     RecognitionOperations,
 )
+from nora.people.app.registry_operations import RegistryOperations
 from nora.people.app.session_operations import (
     END_SESSION,
     LINK,
@@ -159,6 +169,25 @@ class UnlinkOperation(_OwnAccount):
     kind: Literal["unlink"]
 
 
+class AwaitAccountOperation(_OwnChoice):
+    """Typed request body for `await_account`: the asking person, who manages something and has
+    no chat account, is about to write to Nora from the one that is to be theirs. Until `until`
+    she answers `!!!link` in private with a code. Asked anew, an earlier wait is over."""
+
+    kind: Literal["await_account"]
+
+
+class ClaimAccountOperation(_OwnChoice):
+    """Typed request body for `claim_account`: the code of the private chat. Unless `confirmed`, it
+    is an `account_unconfirmed` with its `account`. One `account_unproven` may be known by another
+    address: claim from a chat that shows both, on another platform, or have it done at the host."""
+
+    kind: Literal["claim_account"]
+    code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]
+    confirmed: Annotated[bool, Field(
+        description="The person knows the `account` they were shown as their own.")] = False
+
+
 class _SeenLink(BaseModel):
     """An operation on one open request, naming the `revision` the person was shown: what
     changed since is rejected as `stale_revision`."""
@@ -226,7 +255,9 @@ class RemoveProofOperation(_OwnChoice):
 ManagementKind = Literal[
     "end_session", "turn_off_recognition", "turn_on_recognition", "acknowledge_recognition",
     "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
-    "approve_link", "refuse_link", "unlink", "add_proof", "remove_proof", "grant", "retract",
+    "approve_link", "refuse_link", "unlink", "await_account", "claim_account", "add_proof",
+    "remove_proof", "grant", "retract", "add_unit", "add_room", "add_space", "change_resource",
+    "move_resource", "remove_resource", "restore_resource",
 ]
 
 
@@ -239,10 +270,28 @@ class SubjectProofItem(BaseModel):
     added_at: datetime
 
 
+class ReachedAtItem(BaseModel):
+    """One platform on which Nora can be written to in private."""
+
+    platform: str
+    account: str | None = Field(None, description=(
+        "What opens a chat with her: her number on Signal and WhatsApp, else her public name. "
+        "None where her own bridge can't tell it now."))
+
+
+class ClaimedAccountItem(BaseModel):
+    """Whose chat a code came from. `name` is what that chat calls itself, which anybody may
+    choose; `digits` are the last of its phone number, where the platform tells it."""
+
+    platform: str
+    name: str | None = None
+    digits: str | None = None
+
+
 class ManagementOperationItem(BaseModel):
-    """One recorded `management` operation: echoed ids, kind, outcome and reason. A choice and
-    a profile have no subject. An incomplete change of access is finished by Nora, never sent
-    again; one refused as `no_second_factor` is not recorded, so its id may be."""
+    """One recorded `management` operation. A choice and a profile have no subject. Nora finishes
+    an incomplete change of access, never sent again. A refusal as `no_second_factor` and a
+    `claim_account` without `confirmed` are not recorded, so their id may be."""
 
     id: str
     kind: ManagementKind
@@ -256,8 +305,17 @@ class ManagementOperationItem(BaseModel):
     code: Annotated[str | None, Field(repr=False, description=(
         "`link_code`: the code, also when the operation is sent again. None once it lapsed or "
         "was used, and none when the operation is read back."))] = None
-    until: Annotated[datetime | None, Field(
-        description="When `code` lapses; with the code only.")] = None
+    until: Annotated[datetime | None, Field(description=(
+        "When `code` lapses, with the code only; `await_account`: until when Nora answers, None "
+        "once that is over."))] = None
+    #: `await_account`: where she can be written to, while the wait lasts.
+    reach: list[ReachedAtItem] | None = None
+    makes_codes: Annotated[bool | None, Field(description=(
+        "`await_account`: whether this Nora gives codes at all, False without the key she makes "
+        "them with. None where she did not answer in time, and with it no `account` is told."
+        ))] = None
+    #: `claim_account`: whose chat the code came from, whatever became of a right one.
+    account: ClaimedAccountItem | None = None
     #: Null where nothing was recorded: the id is another operation's, or proof was wanting.
     recorded_at: datetime | None = None
     #: Once an allow was taken back: the asked actions something allows even so, not what or
@@ -269,6 +327,9 @@ class ManagementOperationItem(BaseModel):
     #: With `subject_proofs_unconfirmed` alone, which is not recorded either: what the subject
     #: holds, for the caller to ask them which are theirs and send `their_proofs`.
     proofs: list[SubjectProofItem] | None = None
+    #: Of a room, a server or a unit: with `unconfirmed`, which is not recorded, for the caller to
+    #: say that it is meant; and with the change once it is made. Null in a record read back.
+    effects: EffectsItem | None = None
 
 
 def _to_item(record: ManagementOperation) -> ManagementOperationItem:
@@ -282,17 +343,22 @@ def _to_item(record: ManagementOperation) -> ManagementOperationItem:
         "state": record.state,
         "code": record.code,
         "until": record.until,
+        "reach": None if record.reach is None else [vars(one) for one in record.reach],
+        "makes_codes": record.makes_codes,
+        "account": None if record.account is None else vars(record.account),
         "recorded_at": record.recorded_at,
         "still": None if record.still is None else list(record.still),
         "revision": record.revision,
         "proofs": None if record.proofs is None else [
             {"id": p.id, "kind": p.kind, "added_at": p.added_at} for p in record.proofs],
+        "effects": effects_item(record.effects),
     })
 
 
 def _command(body: BaseModel) -> LinkCommand | None:
     """The one link command a request body names, or None for a body of another subject."""
-    if not isinstance(body, (_OwnAccount, _SeenLink)):
+    if not isinstance(body, (
+            _OwnAccount, _SeenLink, AwaitAccountOperation, ClaimAccountOperation)):
         return None
     return LinkCommand(**body.model_dump(exclude={"id"}))
 
@@ -325,11 +391,15 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (APPROVE_LINK, ApproveLinkOperation),
     (REFUSE_LINK, RefuseLinkOperation),
     (UNLINK, UnlinkOperation),
+    (AWAIT_ACCOUNT, AwaitAccountOperation),
+    (CLAIM_ACCOUNT, ClaimAccountOperation),
     (ADD_PROOF, AddProofOperation),
     (REMOVE_PROOF, RemoveProofOperation),
     *GRANT_MODELS,
+    *REGISTRY_MODELS,
 )
-_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {kind for kind, _ in GRANT_MODELS}
+_ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {
+    kind for kind, _ in (*GRANT_MODELS, *REGISTRY_MODELS)}
 
 
 def management_operations_route(
@@ -345,12 +415,13 @@ def management_operations_route(
     links: PortalLinks | None = None,
     proofs: OwnProofs | None = None,
     grants: GrantOperations | None = None,
+    registry: RegistryOperations | None = None,
     issuer: Issuer | None = None,
     clock: Callable[[], datetime] = _now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition`, `social`, `looks`, `links`, `proofs` or `grants` their kinds answer
-    unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
+    Without `recognition`, `social`, `looks`, `links`, `proofs`, `grants` or `registry` their kinds
+    are unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
@@ -400,6 +471,9 @@ def management_operations_route(
         elif isinstance(body, (GrantOperation, RetractOperation)):
             answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if grants is None
                       else await grants.submit(request.caller, statement_asked(body)))
+        elif isinstance(body, RegistryOperation):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if registry is None
+                      else await registry.submit(request.caller, registry_asked(body)))
         else:
             answer = await _own(request.caller, body)
         return _answered(answer)
@@ -408,6 +482,9 @@ def management_operations_route(
         request: OperationRequest,
     ) -> OperationAnswer[ManagementOperationItem] | None:
         body = request.payload
+        if registry is not None and isinstance(body, RegistryOperation):
+            first = await registry.refused_first(request.caller, registry_asked(body))
+            return None if first is None else _answered(first)
         if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
             return None
         refused = await grants.refused_first(request.caller, statement_asked(body))
@@ -422,6 +499,8 @@ def management_operations_route(
         if read.outcome is ReadOutcome.NOTHING_FOUND and grants is not None:
             # The same journal: an id is held by one kind, whichever reads it.
             read = await grants.get(request.caller, operation_id=request.item_id)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and registry is not None:
+            read = await registry.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

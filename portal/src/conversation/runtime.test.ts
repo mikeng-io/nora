@@ -1,12 +1,13 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 type Line = { id: string; author: "person" | "nora"; text: string; sent_at: string };
 type Op = { id: string; text: string; reply_to: { message_id: string; part: string | null } | null };
 const said = (n: number, by: Line["author"] = "nora"): Line => ({ id: String(n), author: by, text: `line ${n}`, sent_at: new Date(1_700_000_000_000 + n * 60_000).toISOString() });
 
+const up: Root[] = [];
 /** The conversation as a page holds it, with Nora answering from `lines`, two to a page; `takes` is what she does with a message. */
 async function conversation(lines: Line[], takes: (op: Op) => [number, unknown], waits = false) {
   const from = { source: "t", complete: true, failed: [] }, posts: Op[] = [];
@@ -32,6 +33,7 @@ async function conversation(lines: Line[], takes: (op: Op) => [number, unknown],
   let held!: ReturnType<typeof useConversation>;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRoot(document.createElement("div"));
+  up.push(root);
   await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(() => ((held = useConversation(waits)), null)))));
   const messages = () => held.runtime.thread.getState().messages;
   return { say, mark, writtenBy, back: () => messages().map((m) => (m.metadata.custom as { held?: boolean }).held), partOf, unsent, posts, client, held: () => held, texts: () => messages().map((m) => (m.content[0] as { text: string }).text), when: () => messages().map((m) => (m.metadata.custom as { when: string }).when) };
@@ -46,7 +48,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "locks", { configurable: true, value: { request: (_: string, __: unknown, work: () => Promise<void>) => (last = last.then(work)) } });
   localStorage.clear();
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+afterEach(async () => { vi.useRealTimers(); for (const page of up.splice(0)) await act(async () => page.unmount()); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 test("where the person went back, new lines do not push the oldest out", async () => {
   const lines = [1, 2, 3, 4].map((n) => said(n));

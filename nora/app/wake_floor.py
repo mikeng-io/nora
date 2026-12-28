@@ -117,6 +117,7 @@ class WakeRoomFloor:
 
     async def room_keys(self, unit: str) -> tuple[dict[str, str], frozenset[str]]:
         """Return the canonical room for each known alias, and the direct aliases."""
+        await _rights(self._policy.refresh())  # a room that moved away is read no more for it
         _, keys, direct = await _rights(self._authority.unit_room_index(unit))
         return keys, direct
 

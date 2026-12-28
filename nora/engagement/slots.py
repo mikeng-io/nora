@@ -26,6 +26,9 @@ T = TypeVar("T")
 
 #: Seconds between a direct turn's attempts to take a room a peer holds.
 WAIT_SECONDS = 0.5
+#: How often a hold is renewed within its lease: three missed renewals still leave a live holder
+#: its room.
+_RENEWALS = 4
 
 
 class RoomHold:
@@ -88,11 +91,11 @@ class RoomHold:
             self._task.cancel()
 
     async def _keep(self) -> None:
-        """Renew every quarter lease: three missed renewals still leave a live holder its room."""
+        """Renew the hold for as long as its work runs."""
         if self._holds is None:
             return
         while not self.ended:
-            await asyncio.sleep(self._holds.seconds / 4)
+            await asyncio.sleep(self._holds.seconds / _RENEWALS)
             if await self._renew() is False or not self.alive():
                 if not self.ended:
                     self.lose()
@@ -170,6 +173,8 @@ class ConversationSlots:
     async def _take(self, key: Key) -> RoomHold | None:
         hold = RoomHold(room_key(*key), self._holds)
         try:
+            if self._policy is not None:
+                await self._policy.refresh()  # the room may be gone, or of another unit, by now
             taken = await hold.take(self._handoff.get(key))
         except Exception as exc:  # noqa: BLE001 — an unreadable slot is busy, never free
             log.warning("room hold take failed (%s)", type(exc).__name__)

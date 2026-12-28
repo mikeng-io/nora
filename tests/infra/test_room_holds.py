@@ -2,7 +2,8 @@
 
 Each `ConversationSlots` over its own engine stands for one process. A hold running out is time
 passing on Postgres's clock: `_age` moves its expiry into the past instead of sleeping for it.
-One case runs the holder as a real OS process and kills it.
+No lease here is short, since a busy machine lets a short one run out; `often` renews a long one
+every 0.05 s. One case runs the holder as a real OS process and kills it.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import sys
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 
 import pytest
@@ -30,6 +32,7 @@ from nora.domain.managed import AccountState, ManagedAccount
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
+from nora.engagement import slots
 from nora.engagement.slots import ConversationSlots
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.room_holds import SqlRoomHolds
@@ -56,6 +59,13 @@ NAME = "signal:g1"
 DIRECT = ("signal", "b0000001-0000-4000-8000-000000000001")
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[2]
+LEASE = 60.0
+
+
+@pytest.fixture
+def often(monkeypatch):
+    """Every hold is renewed each 0.05 s, however long its lease."""
+    monkeypatch.setattr(slots, "_RENEWALS", LEASE / 0.05)
 
 
 @pytest.fixture
@@ -63,11 +73,11 @@ async def processes(clean_pg_url):
     """A factory of processes' slots, each over its own engine, disposed after the test."""
     engines = []
 
-    def process(*, seconds: float = 60.0, kind: type = SqlRoomHolds) -> ConversationSlots:
+    def process(*, kind: type = SqlRoomHolds) -> ConversationSlots:
         engine = create_sql_engine(clean_pg_url)
         engines.append(engine)
         return ConversationSlots(
-            maxlen=4, spawn=asyncio.ensure_future, holds=kind(engine, seconds=seconds))
+            maxlen=4, spawn=asyncio.ensure_future, holds=kind(engine, seconds=LEASE))
 
     yield process
     for engine in engines:
@@ -319,9 +329,9 @@ async def test_a_clean_stop_frees_the_room_at_once(clean_pg_url, processes):
 
 
 async def test_a_holder_that_loses_its_hold_stops_and_never_touches_the_new_holders_row(
-    clean_pg_url, processes,
+    clean_pg_url, processes, often,
 ):
-    a, b = processes(seconds=0.4), processes()
+    a, b = processes(), processes()
     stopped = asyncio.Event()
     outcome: list = []
 
@@ -343,7 +353,7 @@ async def test_a_holder_that_loses_its_hold_stops_and_never_touches_the_new_hold
     running = asyncio.create_task(turn())
     await _until(lambda: _row(clean_pg_url))
     first = (await _row(clean_pg_url))[1]
-    # Positive control: while its hold lives the holder renews it every 0.1 s.
+    # Positive control: while its hold lives the holder renews it.
     await _until(lambda: _changed(clean_pg_url, first))
 
     await _age(clean_pg_url)
@@ -355,8 +365,8 @@ async def test_a_holder_that_loses_its_hold_stops_and_never_touches_the_new_hold
     assert await _row(clean_pg_url) == before == (taken.holder, before[1])
 
 
-async def _changed(url, held_until):
-    row = await _row(url)
+async def _changed(url, held_until, room: str = NAME):
+    row = await _row(url, room)
     return row is not None and row[1] != held_until
 
 
@@ -432,14 +442,14 @@ async def test_a_poll_or_vote_leaves_only_under_a_confirmed_hold(
 
 
 async def test_a_poll_whose_hold_ran_out_while_it_was_recorded_does_not_leave(
-    clean_pg_url, processes, store, doctrine,
+    clean_pg_url, processes, store, doctrine, monkeypatch,
 ):
-    a = processes(seconds=0.3, kind=_Freezable)
+    a = processes()
     hold = await a.try_acquire(ROOM)
     sink = _Polls()
 
     async def speak():
-        return await _ask(_deliverer(_Stalls(store, a._holds, 0.4), doctrine, sink), "too late")
+        return await _ask(_deliverer(_Stalls(store, monkeypatch), doctrine, sink), "too late")
 
     assert await hold.run(speak()) == "hold_unconfirmed"
     assert hold.lost and not hold.spoke and sink.left == []
@@ -447,40 +457,30 @@ async def test_a_poll_whose_hold_ran_out_while_it_was_recorded_does_not_leave(
 
 
 class _Stalls:
-    """The record store, on which the process freezes for `seconds` before writing; its hold's
-    renewals freeze with it."""
+    """The record store, on which the process freezes before writing: when it wakes, its clock
+    is past its hold's lease and nothing was renewed."""
 
-    def __init__(self, store, holds, seconds: float) -> None:
-        self._store, self._holds, self._seconds = store, holds, seconds
+    def __init__(self, store, monkeypatch) -> None:
+        self._store, self._monkeypatch = store, monkeypatch
 
     async def append(self, **kw):
-        self._holds.frozen = True
-        await asyncio.sleep(self._seconds)
+        self._monkeypatch.setattr(slots, "monotonic", lambda: monotonic() + LEASE)
         return await self._store.append(**kw)
 
     def __getattr__(self, name):
         return getattr(self._store, name)
 
 
-class _Freezable(SqlRoomHolds):
-    frozen = False
-
-    async def renew(self, room, holder):
-        if self.frozen:
-            await asyncio.Event().wait()
-        return await super().renew(room, holder)
-
-
 async def test_a_holder_that_stalls_after_confirming_past_its_hold_sends_nothing(
-    clean_pg_url, processes, store, doctrine,
+    clean_pg_url, processes, store, doctrine, monkeypatch,
 ):
-    a = processes(seconds=0.3, kind=_Freezable)
+    a = processes()
     hold = await a.try_acquire(ROOM)
     sink = SinkSender()
     outcomes: list = []
 
     async def speak():
-        deliverer = _deliverer(_Stalls(store, a._holds, 0.4), doctrine, sink)
+        deliverer = _deliverer(_Stalls(store, monkeypatch), doctrine, sink)
         outcomes.append((await deliverer.deliver("too late"), deliverer.last_outcome))
 
     await hold.run(speak())  # the turn ends by itself: its own outcome says it was refused
@@ -611,13 +611,19 @@ async def test_one_process_alone_speaks_as_before_and_waits_out_its_own_crash(
 
 
 class _SlowClaims:
-    """B's job store, whose claim takes `seconds`: a slow preparation before she speaks."""
+    """The job store, whose claim lasts until the room's hold was renewed: a slow preparation."""
 
-    def __init__(self, store, seconds: float) -> None:
-        self._store, self._seconds = store, seconds
+    def __init__(self, store, url: str, room: str) -> None:
+        self._store, self._url, self._room = store, url, room
 
     async def claim(self, job_id):
-        await asyncio.sleep(self._seconds)
+        hold, first = CURRENT_HOLD.get(), (await _row(self._url, self._room))[1]
+        sure = hold._valid_until
+
+        async def renewed():  # in the row and for the holder itself
+            return hold._valid_until > sure and await _changed(self._url, first, self._room)
+
+        await _until(renewed)
         return await self._store.claim(job_id)
 
     def __getattr__(self, name):
@@ -640,8 +646,10 @@ async def _confirmed_speech(spoken: list) -> str:
     return "sent"
 
 
-async def test_a_job_delivery_holds_its_room_through_a_slow_preparation(clean_pg_url, processes):
-    a = processes(seconds=0.3)
+async def test_a_job_delivery_holds_its_room_through_a_slow_preparation(
+    clean_pg_url, processes, often,
+):
+    a = processes()
     job, spoken = _job(), []
     jobs = _store(clean_pg_url, "a")
     try:
@@ -650,7 +658,8 @@ async def test_a_job_delivery_holds_its_room_through_a_slow_preparation(clean_pg
         async def speak(occasion):
             return await _confirmed_speech(spoken)
 
-        poller = _delivery(_SlowClaims(jobs, 0.6), a, speak, job)  # twice the hold's lease
+        slow = _SlowClaims(jobs, clean_pg_url, f"{job.platform}:{job.conversation_id}")
+        poller = _delivery(slow, a, speak, job)
         await poller.tick()
         assert spoken == ["delivered"]
         assert (await jobs.get(job.id)).state.value == "done"

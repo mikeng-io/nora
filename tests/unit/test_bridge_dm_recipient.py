@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from nora.domain.actions import ActionOwner
 from nora.domain.models import ConversationTarget
 from nora.platform.bridge import client
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
@@ -80,3 +81,26 @@ async def test_a_recipient_lookup_that_fails_for_a_moment_costs_no_message(op, m
     result = await getattr(wire, op)(target=ConversationTarget("whatsapp", "room-a", "dm"),
                                      **ACTS[op])
     assert (result.ok, wire.left) == (True, [op])
+
+
+@pytest.mark.parametrize("op", ACTS)
+async def test_a_facade_that_answers_a_chat_writes_there_and_in_no_other(op, monkeypatch):
+    left: list[str] = []
+
+    async def act(self: BridgeAdapter, operation: Mapping[str, Any]) -> dict[str, Any]:
+        left.append(operation["kind"])
+        return {"outcome": "complete", "messages": ["1"]}
+
+    monkeypatch.setattr(BridgeAdapter, "_act", act)
+    root = BridgeAdapter("whatsapp", BridgeEndpoint("http://bridge.invalid", "synthetic"),
+                         dm_gate=_gate(False))
+    asked = ConversationTarget("whatsapp", "room-a", "dm")
+    other = ConversationTarget("whatsapp", "room-b", "dm")
+    answering = root.answering("room-a")
+    owned = answering.bind_owner(ActionOwner(kind="otp_challenge", id="c-1"))
+    for facade, target, leaves in ((answering, asked, True), (owned, asked, True),
+                                   (answering, other, False), (owned, other, False),
+                                   (root, asked, False)):
+        assert (await getattr(facade, op)(target=target, **ACTS[op])).ok is leaves
+    assert left == [op, op]
+    assert owned.action_owner == ActionOwner(kind="otp_challenge", id="c-1")

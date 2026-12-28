@@ -25,6 +25,7 @@ class IdentityResolver:
         Only the canonical id is returned, never another account or its aliases.
         """
         try:
+            await self._topology.refresh()
             exists = await self._topology.scope_exists(scope)
             if not isinstance(exists, bool):
                 return IdentityResolution(ResolutionStatus.UNAVAILABLE)

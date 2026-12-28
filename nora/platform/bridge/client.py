@@ -7,6 +7,7 @@ import asyncio
 import functools
 import hashlib
 import logging
+import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from dataclasses import replace
 from typing import Any, TypeVar
@@ -120,6 +121,11 @@ def file_key(name: str) -> str:
     return str(uuid5(NAMESPACE_URL, f"nora:bridge-file:{name}"))
 
 
+#: Where people write to a phone number, and how one is written. An id of digits is none.
+_NUMBERED = frozenset({"signal", "whatsapp"})
+_NUMBER = re.compile(r"\+[0-9]{8,15}")
+
+
 class BridgeAdapter(DegradeLatch):
     """One per platform account in bridge mode. Its liveness latch is
     `DegradeLatch`'s; a `bind_owner` facade shares the root's latch."""
@@ -142,6 +148,14 @@ class BridgeAdapter(DegradeLatch):
         self._ordinal = 0
         self._unowned = uuid4().hex  # in the ids of acts that are nobody's work
         self._known: PlatformIdentity | None = None
+        self._answers: str | None = None
+
+    def answering(self, conversation_id: str) -> BridgeAdapter:
+        """A facade that may write to the one private chat it answers, whoever that is: to give
+        a code of a first account there, or say what became of it."""
+        bound = self.bind_owner(self._owner)
+        bound._answers = conversation_id
+        return bound
 
     def bind_owner(self, owner: ActionOwner | None) -> BridgeAdapter:
         """A facade with a durable action owner — how a fenced work identity
@@ -151,6 +165,7 @@ class BridgeAdapter(DegradeLatch):
                               dm_gate=self._dm_gate)
         bound._transport_owner = self._transport_owner or self
         bound._calls = bound._transport_owner._calls
+        bound._answers = self._answers
         # One latch for the root and every facade: a work-bound or OTP send
         # can never pass a degraded root (platform-liveness.md).
         bound.share_latch(bound._transport_owner)
@@ -298,6 +313,22 @@ class BridgeAdapter(DegradeLatch):
         name = accounts[0].get("name") if accounts else None
         return name if isinstance(name, str) else None
 
+    async def own_address(self) -> str | None:
+        """What a person needs to open a private chat with Nora: her number where the platform
+        goes by one, else her public name. None when the bridge does not tell it now."""
+        try:
+            accounts = await self._calls.own_accounts()
+        except BridgeUnavailableError:
+            return None
+        if len(accounts) != 1 or not isinstance(accounts[0], Mapping):
+            return None  # nobody can say which of them is meant
+        name, forms = accounts[0].get("name"), accounts[0].get("accounts")
+        if self.platform not in _NUMBERED:
+            return name if isinstance(name, str) and name else None
+        numbers = [form for form in forms if isinstance(form, str) and _NUMBER.fullmatch(form)
+                   ] if isinstance(forms, list) else []
+        return numbers[0] if len(numbers) == 1 else None
+
     async def listen(self, *, on_message: Callable[[NormalizedMessage],
                                                    Awaitable[None]]) -> None:
         # Inbound is owned by the stream reader, not the adapter; idle so
@@ -327,7 +358,7 @@ class BridgeAdapter(DegradeLatch):
 
     async def _recipient_allowed(self, target: ConversationTarget) -> bool:
         """Refuse an unadmitted 1:1 here, because the bridge has no policy file."""
-        if target.conversation_type != "dm":
+        if target.conversation_type != "dm" or target.conversation_id == self._answers:
             return True
         if self._dm_gate is None:
             return not self._dm_recipients or target.conversation_id in self._dm_recipients
