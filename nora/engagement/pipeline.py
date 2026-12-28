@@ -125,7 +125,6 @@ def _outcome_label(trace: TagTrace | None) -> str:
     return label
 
 
-
 def _room_attributes(message: NormalizedMessage) -> dict[str, str]:
     """A direct room's address names its person: a `dm` turn's spans carry no room."""
     if message.conversation_type == "dm":
@@ -139,7 +138,6 @@ def _turn_ids(message: NormalizedMessage, ctx: TagContext) -> tuple[str | None, 
         return ("-", "-", "-")
     return (message.conversation_id, message.sender_id,
             ctx.tagger.person_id if ctx.tagger else None)
-
 
 
 class EngagementPipeline:
@@ -297,10 +295,11 @@ class EngagementPipeline:
         persisted_admission: dict[str, Any] | None = None,
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
         event_id: str = "", slot_key: Key | None = None,
-        again: bool = False, begins: Callable[[], Awaitable[bool]] | None = None,
+        again: bool = False, note: Callable[[bool], Awaitable[bool]] | None = None,
+        last_try: bool = False,
     ) -> str:
         """The durable claim owns the slot. Admission is kept before any effect, so that a retry
-        cannot debounce itself, and `begins` before the first that may last: False prevents it.
+        cannot debounce itself, and `note` before the first that may last: False prevents it.
         The turn is in the trace of the message that asked for it, under the queue's attempt."""
         message = request.message
         adapter = bound_adapter or self._adapter_for(message.platform)
@@ -340,7 +339,7 @@ class EngagementPipeline:
             disposition: dict[str, str] = {}
             await self._run_admitted(request, identity, indicator,
                                      adapter=adapter, disposition=disposition, slot_key=slot_key,
-                                     begins=begins)
+                                     note=note, last_try=last_try)
             return disposition.get("value", "handler_error")
 
     async def take_mark_back(self, request: EngagementRequest, adapter: Any) -> None:
@@ -372,11 +371,13 @@ class EngagementPipeline:
     async def _run_admitted(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None,
-        *, slot_key: Key | None = None, begins: Callable[[], Awaitable[bool]] | None = None,
+        *, slot_key: Key | None = None, note: Callable[[bool], Awaitable[bool]] | None = None,
+        last_try: bool = False,
     ) -> None:
         """A durable turn runs under its worker's hold; a direct one takes, runs and releases."""
         if disposition is not None:
-            await self._run_occasion(request, identity, indicator, adapter, disposition, begins)
+            await self._run_occasion(request, identity, indicator, adapter, disposition, note,
+                                     last_try)
             return
         msg = request.message
         key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
@@ -397,7 +398,7 @@ class EngagementPipeline:
     async def _run_occasion(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any, disposition: dict[str, str] | None,
-        begins: Callable[[], Awaitable[bool]] | None = None,
+        note: Callable[[bool], Awaitable[bool]] | None = None, last_try: bool = False,
     ) -> None:
         """Give each admitted turn its own span, including turns drained from the queue."""
         with span(
@@ -407,7 +408,7 @@ class EngagementPipeline:
                "nora.occasion": request.occasion, **_room_attributes(request.message)},
         ):
             if request.occasion == "room_command":
-                if begins is not None and not await begins():  # it acts at once, by no tool
+                if note is not None and not await note(False):  # it acts at once, by no tool
                     return
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter, disposition=disposition)
@@ -416,10 +417,11 @@ class EngagementPipeline:
                     ReplyAccess.of_sender(self._access, request.message, self._metrics,
                                           pause=self._pause),
                     durable=disposition is not None,
-                    keeps_lines=request.message.platform == PORTAL, begins=begins)
+                    keeps_lines=request.message.platform == PORTAL, note=note, last_try=last_try)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
                                      disposition=disposition, again=again,
                                      steps=(again.calls, *step_watch.begin(adapter, self._spawn)))
+                await again.settle()
                 if disposition is not None:
                     disposition["value"] = again.disposition(
                         disposition.get("value", "handler_error"))
@@ -730,9 +732,10 @@ class EngagementPipeline:
                 )
             trace = None
         finally:
+            again.ended = (disposition or {}).get("value", "")
             await _settle_turn_pass(
-                failure_reason=None if again.again else failure_reason,
-                handle=None if again.again else handle,
+                failure_reason=None if again.put_off else failure_reason,
+                handle=None if again.put_off else handle,
                 act_scope=act_scope, tag_id=request.tag_id,
             )
             # Settle the indicator on every exit, including timeouts and guard vetoes.
@@ -778,7 +781,7 @@ class EngagementPipeline:
                 "nora.latency_seconds": total,
                 "nora.llm_seconds": llm_elapsed,
             })
-            if failure_reason not in (None, "no_send_call") and not again.again:
+            if failure_reason not in (None, "no_send_call") and not again.put_off:
                 failed(failure_reason)
             # A partial send settles the indicator but still needs its own outcome
             # signal.

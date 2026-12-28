@@ -1,6 +1,6 @@
-"""What becomes of a turn that access or a stop cut off: it runs again whole only when that
-repeats nothing. A tool that may have changed something, or words of hers in the room, keep it from
-running again; it then ends as a failure an operator can see."""
+"""What becomes of a turn that access, a stop or a fault cut off: it runs again whole only when
+that repeats nothing. A tool that may have changed something, or words of hers in the room, keep it
+from running again; it then ends as a failure an operator can see."""
 
 from __future__ import annotations
 
@@ -10,21 +10,24 @@ from collections.abc import Awaitable, Callable
 
 from nora.agent.lasting_calls import NOT_RECORDED, LastingCalls
 from nora.agent.reply_access import ACCESS_UNAVAILABLE, UNANSWERED, ReplyAccess
+from nora.domain.room_hold import CURRENT_HOLD
 from nora.memory import ActRefused
 
 from .stages import deliver
 
 log = logging.getLogger("nora.engagement.run_again")
+#: The outcomes of a run that failed by itself, which the queue tries again.
+_FAILED = ("llm_error", "handler_error")
 
 
 class RunAgain:
-    """One turn's record of what it may have left behind. `durable`: a queue can run it again.
-    `keeps_lines`: words of hers in this room are settled when it does, so they do not stop it.
-    `begins` keeps that record where the next run reads it, and says whether this one may go on."""
+    """One turn's record of what it may have left behind. `durable`: a queue can run it again, after
+    a failure only before `last_try`. `keeps_lines`: words of hers here are settled when it does, so
+    they do not stop it. `note` keeps the record for the next run; False: this one may not go on."""
 
     def __init__(
         self, permit: ReplyAccess, *, durable: bool, keeps_lines: bool = False,
-        begins: Callable[[], Awaitable[bool]] | None = None,
+        note: Callable[[bool], Awaitable[bool]] | None = None, last_try: bool = False,
     ) -> None:
         self.permit = permit
         self._durable = durable
@@ -32,23 +35,26 @@ class RunAgain:
         self._keeps_lines = keeps_lines
         self.calls = LastingCalls(self.begin)
         self.cut_off = False  # by whoever stops her, and not by a deadline or a fault of the turn
-        self._begins, self._begun, self._one = begins, begins is None, asyncio.Lock()
+        self.ended = ""  # the run's outcome, once it has one
+        self._note, self._begun, self._one = note, note is None, asyncio.Lock()
+        self._last_try = last_try
 
     async def begin(self) -> bool:
         """Before anything that may last: have it kept once, or let it not be done."""
         async with self._one:
-            if not self._begun and self._begins is not None:
+            if not self._begun and self._note is not None:
                 try:
-                    self._begun = await self._begins()
+                    self._begun = await self._note(False)
                 except Exception as error:  # noqa: BLE001 — what is not kept may not be done
                     log.error("a turn's first act could not be recorded (%s)", type(error).__name__)
         return self._begun
 
     async def allowed(self) -> bool:
-        """`ReplyAccess.allowed`, with the send kept before it goes."""
+        """`ReplyAccess.allowed`, with the send kept before it goes. A line that is settled when
+        the turn runs again needs no such record: the line is one."""
         if not await self.permit.allowed():
             return False
-        if not await self.begin():
+        if not self._keeps_lines and not await self.begin():
             raise ActRefused(NOT_RECORDED)
         return True
 
@@ -58,9 +64,28 @@ class RunAgain:
         return self._durable and not said and not self.calls.any
 
     @property
-    def again(self) -> bool:
-        """Whether the turn runs again whole, so that this run is no end of it."""
+    def unheard(self) -> bool:
+        """Whether all it let out was refused because the room's hold had run out."""
+        hold = CURRENT_HOLD.get()
+        return (self._durable and self.ended in ("vetoed", *_FAILED)
+                and not self.cut_off and not self.calls.any
+                and hold is not None and hold.lost and not hold.spoke)
+
+    @property
+    def put_off(self) -> bool:
+        """Whether the run was only interrupted, so that nothing of it is kept as an outcome."""
         return self.waits or (self.cut_off and self.left_nothing)
+
+    @property
+    def again(self) -> bool:
+        """Whether the turn runs again whole, so that its mark stays."""
+        failed = self.ended in _FAILED and not self._last_try
+        return self.put_off or self.unheard or (failed and self.left_nothing)
+
+    async def settle(self) -> None:
+        """What was kept before a send that nobody heard no longer holds."""
+        if self._begun and self._note is not None and self.unheard:
+            await self._note(True)
 
     @property
     def owed(self) -> bool:

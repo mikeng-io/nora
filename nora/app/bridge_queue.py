@@ -942,7 +942,8 @@ class WorkRunner:
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
             admission_sink=sink, event_id=work.event_id or "", slot_key=slot_key,
-            again=again, begins=lambda: turn_access.begins(self, work))
+            again=again, note=lambda owed: turn_access.note(self, work, owed),
+            last_try=work.attempts >= 5)
         if disposition == turn_access.ACCESS_UNAVAILABLE:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
@@ -962,13 +963,11 @@ class WorkRunner:
             # Stopped because a peer may hold the room: reparked by `_dispatch`, never counted.
             raise HoldLost
         else:
-            # llm_error/handler_error: retried while attempts remain; the
-            # started-action fence above keeps a reclaim from replaying a
-            # turn whose effect may already have landed.
+            # llm_error/handler_error: retried while attempts remain; the fence above
+            # keeps a turn whose effect may already have landed from being replayed.
             state = ("failed_retained" if work.attempts >= 5
                      else "retryable_failure")
-            # A run that failed by itself is not repeated over its mark; one that was cut off is.
-            result = {"disposition": disposition, "owed_again": False}
+            result = {"disposition": disposition}
         ok = await self._finish(work, state, result)
         if ok and state in WORK_TERMINAL:
             # Retry a lost acknowledgement after durable ingest handoff.

@@ -1,7 +1,7 @@
-"""A turn that left nothing but its progress mark runs again: after a stop, and when its reply
-waits for access, as its message does at ingest, put back without spending an attempt. Access is
-asked about before another model call is paid for. The turn's row says so until the moment before
-the first thing that may last, and from then on the ledger decides."""
+"""A turn that left nothing but its progress mark runs again: after a stop, after a failure of its
+own while attempts remain, and when its reply waits for access, as its message does at ingest, put
+back without spending an attempt. Access is asked about before another model call is paid for. The
+turn's row says so until just before the first thing that may last; then it never runs again."""
 
 from __future__ import annotations
 
@@ -23,17 +23,20 @@ def owed_again(work: Any) -> bool:
 
 
 def has_acted(work: Any, ledger: list[dict[str, Any]]) -> bool:
-    """Whether an earlier run may have done what a second one would do twice. A mark put again
-    changes nothing; a row that is more than one is believed before the turn's own word."""
+    """Whether an earlier run may have done what a second one would do twice. The turn's own word
+    decides, and an act in the ledger that is more than a progress mark is believed before it."""
+    if (work.result or {}).get("owed_again") is False:
+        return True
     begun = [action for action in ledger if action["state"] in _BEGUN]
     return bool(begun) and not (
         owed_again(work) and all(action["op"] == "react" for action in begun))
 
 
-async def begins(runner: Any, work: Any) -> bool:
-    """Say, before it, that the turn does something that may last. False: another has the turn."""
+async def note(runner: Any, work: Any, owed: bool) -> bool:
+    """Say whether the turn may run again: not, before it does something that may last. False:
+    another has the turn."""
     owned: bool = await runner._store.set_owed_again(
-        work.id, generation=work.generation, owed=False)
+        work.id, generation=work.generation, owed=owed)
     return owned
 
 
