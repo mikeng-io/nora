@@ -169,9 +169,9 @@ type Of = { length: Length };
 
 /** Over how many days it is told how busy she was. */
 const useLength = (): [Length, ReturnType<typeof useView>[1]] => { const [view, show] = useView(); return [LENGTHS.find((n) => String(n) === view.days) ?? LENGTHS[0], show]; };
-/** How busy she was and what that took, over the days that are chosen here for all of it. */
 /** Drawn again with a new answer or a new day, and not each time the page tells the time: a chart takes long to draw. */
 type OfDay = { today: number };
+/** How busy she was and what that took, over the days that are chosen here for all of it. */
 const Busy = ({ today }: OfDay) => <><Numbers today={today} /><Charts today={today} /></>;
 /** What it comes to, below the days that are chosen. */
 const Numbers = memo(function Numbers(_: OfDay) {

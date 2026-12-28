@@ -312,9 +312,11 @@ test("while the page tells the time again its charts stand as they were drawn", 
   Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 600, 280);
   onTestFinished(() => { Element.prototype.getBoundingClientRect = own; });
   await open("overview");
-  const ages = () => [...card("Connections").querySelectorAll(".small")].map((x) => x.textContent).join(), before = ages(), bars = [...main().querySelectorAll(".recharts-bar-rectangles > *, .recharts-area > *")];
-  expect(bars.length).toBeGreaterThan(4);
-  await sees(() => expect(ages()).not.toBe(before));
+  const ages = () => [...card("Connections").querySelectorAll(".small")].map((x) => x.textContent).join(), drawn = () => [...main().querySelectorAll(".recharts-bar-rectangles > *, .recharts-area > *")];
+  await sees(() => expect(drawn().length).toBeGreaterThan(4));
+  const before = ages(), bars = drawn();
+  // A minute of the sample passes, which takes some seconds.
+  await sees(() => expect(ages()).not.toBe(before), 15_000);
   expect(bars.filter((b) => !b.isConnected)).toEqual([]);
 });
 
