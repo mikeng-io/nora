@@ -36,7 +36,7 @@ from nora.platform.bridge.intake import IntakeProducer, IntakeSettings
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.operations import BridgeActionRecords
 from nora.platform.bridge.projection import projected_room_unit
-from nora.platform.bridge.queue import StreamProducer
+from nora.platform.bridge.queue import StreamProducer, stream_name
 from nora.platform.bridge.service import (
     DurableActionService,
     JournalCaptureSink,
@@ -74,7 +74,7 @@ if BOT_TOKEN and (not ACCOUNT_KEY or ACCOUNT_KEY == "default" or not ACCOUNT_KEY
         "-", "").replace("_", "").isalnum()):
     raise SystemExit(
         "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
-STREAM = f"nq:in:{PLATFORM}:{ACCOUNT_KEY}"
+STREAM = stream_name(PLATFORM, ACCOUNT_KEY)
 # Nora may ask for the player and for speech here too, and the audio controllers report to them.
 SERVICES = services_from_env(
     os.environ,

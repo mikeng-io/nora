@@ -76,6 +76,17 @@ joins that network too, and the cohort has a fourth service, `portal-issuer`.
 - **A release from before the web app** still applies, for rollback. The wrapper says so and removes the three.
 - Komodo's own service list does not name them, as with the Ory services.
 
+## More than one agent
+
+Where [`nora instance`](../../docs/operations/instances.md) added agents, the wrapper brings each of them to the release after
+the first, and a deployment on which one failed counts as failed. It needs the folder `instance/` beside it: a
+wrapper without that folder deploys the first agent alone. `komodo_deploy.py`, `secret_delivery.py`,
+`verify-deploy.py`, `nora_host.py` and `instance/` are of one version, and `/app/host` of Nora's image has them.
+
+After [`nora instance prepare`](../../docs/operations/instances.md#make-the-first-agent-ready-once), it is a deployment
+that starts the first agent's processes on their own logins. Every deployment first removes what a killed one had made
+and not started, for beside that Compose may start nothing.
+
 ## The call host
 
 A release also describes the [call host](../../docs/operations/configuration.md#live-calls) in the

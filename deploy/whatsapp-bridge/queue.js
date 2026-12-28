@@ -37,18 +37,19 @@ export const ENQUEUE_LUA_SHA1 = createHash('sha1').update(ENQUEUE_LUA, 'utf8').d
 export const CONSUMER_GROUP = 'nora-v1';
 /** More waiting entries than this are not looked through: then nobody is told what is finished. */
 const MOST_PENDING = 10_000;
-export const DEDUPE_PREFIX = 'nq:dedupe:';
+// What every key of this Nora begins with: Redis refuses her any other.
+const prefix = () => process.env.NORA_QUEUE_PREFIX || 'nq:';
 
 export function streamName(platform, accountKey) {
-  return `nq:in:${platform}:${accountKey}`;
+  return `${prefix()}in:${platform}:${accountKey}`;
 }
 
 export function dedupeKey(eventId) {
-  return `${DEDUPE_PREFIX}${eventId}`;
+  return `${prefix()}dedupe:${eventId}`;
 }
 
 export function sourceKey(stream, sourceKey_) {
-  return `nq:src:${stream}:${sourceKey_}`;
+  return `${prefix()}src:${stream}:${sourceKey_}`;
 }
 
 export class StreamProducer {
@@ -71,7 +72,7 @@ export class StreamProducer {
       keys: [
         this.stream,
         sourceKey(this.stream, envelope.source_key),
-        DEDUPE_PREFIX,
+        dedupeKey(''),
         dedupeKey(envelope.event_id),
       ],
       arguments: [payload, envelope.event_id],

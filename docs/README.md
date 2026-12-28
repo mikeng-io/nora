@@ -187,6 +187,7 @@
 | operations | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) | signing Nora's own provider account in for read-only file access |
 | operations | [operations/github.md](operations/github.md) | how the GitHub repository, its Actions, security features and review bots are run |
 | operations | [operations/install.md](operations/install.md) | what works for installing Nora today and what blocks a clean-host first install |
+| operations | [operations/instances.md](operations/instances.md) | how another agent is added beside the first on one host, looked after, stopped and deleted |
 | operations | [operations/observability.md](operations/observability.md) | how observability is deployed, instrumented, queried and recovered |
 | operations | [operations/ory.md](operations/ory.md) | the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against |
 | operations | [operations/outbound-fetches.md](operations/outbound-fetches.md) | the public destination boundary for previews and media |

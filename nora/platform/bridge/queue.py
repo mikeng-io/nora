@@ -4,6 +4,7 @@ receipt. Keep Lua semantics aligned across JavaScript and Go bridges."""
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Sequence
 from typing import Any
 
@@ -30,20 +31,28 @@ redis.call('SET', KEYS[2], ARGV[2])
 return {id, ARGV[2]}
 """.strip()
 
-DEDUPE_PREFIX = "nq:dedupe:"
-SRC_PREFIX = "nq:src:"
 CONSUMER_GROUP = "nora-v1"
 
 
+def queue_prefix() -> str:
+    """What every key of this Nora begins with. Redis refuses her any other, so two agents on one
+    server keep apart."""
+    return os.environ.get("NORA_QUEUE_PREFIX") or "nq:"
+
+
+def stream_name(platform: str, account_key: str) -> str:
+    return f"{queue_prefix()}in:{platform}:{account_key}"
+
+
 def dedupe_key(event_id: str) -> str:
-    return DEDUPE_PREFIX + event_id
+    return f"{queue_prefix()}dedupe:{event_id}"
 
 
 def src_key(stream: str, source_key: str) -> str:
     """The rotation-stable dedupe lookup — plaintext source identity is private
     but already travels inside the stream entry, so a mapping key adds nothing
     to the exposure envelope."""
-    return f"{SRC_PREFIX}{stream}:{source_key}"
+    return f"{queue_prefix()}src:{stream}:{source_key}"
 
 
 #: More waiting entries than this are not looked through: then nobody is told what is taken.
@@ -70,7 +79,7 @@ class StreamProducer:
             keys=[
                 self.stream,
                 src_key(self.stream, envelope.source_key),
-                DEDUPE_PREFIX,
+                dedupe_key(""),
                 dedupe_key(envelope.event_id),
             ],
             args=[payload, envelope.event_id],

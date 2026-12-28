@@ -505,8 +505,7 @@ def payload_from_dict(kind: str, d: dict[str, Any]) -> ObservationPayload:
 @dataclass(frozen=True)
 class Observation:
     """Preserve the source target independently of the acting account and subject. None means
-    the source named no target.
-    """
+    the source named no target."""
 
     object_kind: ObjectKind
     scope: SourceScope
@@ -525,6 +524,7 @@ class Observation:
     source_position: int | None = None
     revision_scope: str = ""
     coverage: Coverage = field(default_factory=Coverage)
+    by_bot: bool = False  # as `NormalizedMessage.by_bot`: recorded, and wakes nobody
 
     def __post_init__(self) -> None:
         if self.object_kind not in OBJECT_KINDS:

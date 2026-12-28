@@ -27,6 +27,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -74,12 +75,16 @@ func NewQueue(url, platform, accountKey, group string) (*Queue, error) {
 	if err != nil {
 		return nil, err
 	}
+	prefix := os.Getenv("NORA_QUEUE_PREFIX") // Redis refuses this Nora every key without it
+	if prefix == "" {
+		prefix = "nq:"
+	}
 	return &Queue{
 		client: redis.NewClient(opts),
 		script: redis.NewScript(enqueueLua),
-		stream: "nq:in:" + platform + ":" + accountKey,
-		dedupe: "nq:dedupe:",
-		src:    "nq:src:",
+		stream: prefix + "in:" + platform + ":" + accountKey,
+		dedupe: prefix + "dedupe:",
+		src:    prefix + "src:",
 		group:  group,
 	}, nil
 }

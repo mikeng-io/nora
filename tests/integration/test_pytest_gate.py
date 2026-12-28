@@ -290,6 +290,17 @@ def test_failed_run_keeps_a_cost_receipt_without_double_counting_workers(tmp_pat
     assert phase["servers"] == []
 
 
+def test_a_worker_that_crashes_is_named_and_the_other_tests_still_run(tmp_path):
+    root = _project(tmp_path)
+    (root / "test_crash.py").write_text(
+        "import os, signal\n\ndef test_crash():\n    os.kill(os.getpid(), signal.SIGKILL)\n"
+    )
+    result = _pytest(root, "-n", "2")
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "crashed while running 'test_crash.py::test_crash'" in result.stdout
+    assert "1 failed, 2 passed" in result.stdout
+
+
 def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):
     root = _project(tmp_path)
     subprocess.run(["git", "init", "-q"], cwd=root, check=True)

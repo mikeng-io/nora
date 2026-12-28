@@ -6,6 +6,9 @@ services:
     image: nora-komodo-periphery:2.4.0-python
     volumes:
       - "${NORA_RUNTIME_ROOT:?}:${NORA_RUNTIME_ROOT:?}:ro"
+      # Only where `nora instance prepare` was run: a release writes that agent's rendered files here
+      # (docs/operations/instances.md). Docker would make a missing folder as root.
+      # - "${NORA_RUNTIME_ROOT:?}/instances:${NORA_RUNTIME_ROOT:?}/instances"
       # Same host inode, not merely the same pathname in a different namespace.
       # Create once as the deploy operator if absent; never replace/delete it.
       - /tmp/nora-deploy.lock:/run/nora-deploy.lock

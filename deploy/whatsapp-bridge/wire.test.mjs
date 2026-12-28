@@ -21,7 +21,7 @@ import {
 } from './envelope.js';
 import { Journal, JournalError } from './journal.js';
 import {
-  DEDUPE_PREFIX, ENQUEUE_LUA, ENQUEUE_LUA_SHA1, StreamProducer, dedupeKey, sourceKey, streamName,
+  ENQUEUE_LUA, ENQUEUE_LUA_SHA1, StreamProducer, dedupeKey, sourceKey, streamName,
 } from './queue.js';
 import { requestHash } from './store.js';
 
@@ -148,6 +148,15 @@ test('stream and dedupe names follow the wire namespace', () => {
   assert.equal(dedupeKey('v1:abc'), 'nq:dedupe:v1:abc');
   assert.equal(sourceKey('nq:in:whatsapp:acct-1', 'SK'),
     'nq:src:nq:in:whatsapp:acct-1:SK');
+
+  process.env.NORA_QUEUE_PREFIX = 'nq-two:';
+  try {
+    assert.equal(streamName('whatsapp', 'acct-1'), 'nq-two:in:whatsapp:acct-1');
+    assert.equal(dedupeKey('v1:abc'), 'nq-two:dedupe:v1:abc');
+    assert.equal(sourceKey('s', 'SK'), 'nq-two:src:s:SK');
+  } finally {
+    delete process.env.NORA_QUEUE_PREFIX;
+  }
 });
 
 /**
