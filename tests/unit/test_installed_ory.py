@@ -409,7 +409,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
             "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
         before["healthcheck"]["test"] = after["healthcheck"]["test"]
     # Redis may load its own file. No release makes it again, so only the host's own step brings it.
-    old_redis, new_redis = (model["services"]["redis"] for model in (old_model, new_model))
+    old_redis = old_model["services"]["redis"]
     old_redis["entrypoint"] = [
         part.replace("'user default off'", "'user default off resetpass ~* &* +@all'")
         for part in old_redis["entrypoint"]]
