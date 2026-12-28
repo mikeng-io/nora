@@ -50,9 +50,11 @@ _PAUSE_SECONDS = 0.25
 _LOCK_TIMED_OUT, _DEADLOCK = "55P03", "40P01"
 
 _HISTORY = "SELECT count(*) FROM row_history WHERE table_name = ANY(:gone)"
-#: Up to the backup every row counts, since then only new ones: a delete keeps a row the backup has,
-#: and the one trigger that still writes marks rows as retired.
-_NEW_IN_HISTORY = _HISTORY + " AND (id <= :upto OR op = 'insert')"
+#: Up to the backup every row counts. Since then not a delete, whose row the backup has, nor what
+#: the one trigger that still writes marks as retired; any other can hold words that no file has.
+_NEW_IN_HISTORY = _HISTORY + """
+    AND (id <= :upto OR op <> 'delete' AND NOT (op = 'update' AND table_name IN (
+        'extraction', 'extraction_claim', 'extraction_queue')))"""
 
 #: Runs with its owner's rights, because no process may write the history; so it names the tables.
 _FORGET = f"""
@@ -62,7 +64,8 @@ _FORGET = f"""
             DELETE FROM row_history WHERE id IN (
                 SELECT id FROM row_history
                  WHERE table_name = ANY('{{{",".join(TABLES)}}}'::text[])
-                 ORDER BY table_name, recorded_at LIMIT most)
+                 ORDER BY table_name, recorded_at
+                 LIMIT least(greatest(coalesce(most, 0), 0), 10000))
             RETURNING 1)
         SELECT count(*) FROM gone
     $$
@@ -125,6 +128,10 @@ def upgrade() -> None:
     conn = op.get_bind()
     _refuse_what_no_backup_holds(conn)
     conn.exec_driver_sql(_FORGET)
+    # The role of the main process alone, which is who takes the history.
+    op.execute("REVOKE ALL ON FUNCTION nora_forget_dropped_history(integer) FROM PUBLIC")
+    op.execute("GRANT EXECUTE ON FUNCTION nora_forget_dropped_history(integer) "
+               "TO nora_credential_opener")
     _between_the_messages(conn)
 
 

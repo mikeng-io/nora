@@ -3293,6 +3293,7 @@ LIMIT 1
 LIMIT 1
 LIMIT 1
 LIMIT 1
+LIMIT least(greatest(coalesce(most, 0), 0), 10000))
 LOOP
 LOOP
 LOOP
@@ -3423,7 +3424,7 @@ ORDER BY o.id LIMIT 1
 ORDER BY revision DESC LIMIT 1) r ON true
 ORDER BY s.from_ms DESC, s.id DESC LIMIT 1;
 ORDER BY s.from_ms DESC, s.id DESC LIMIT 3) near
-ORDER BY table_name, recorded_at LIMIT most)
+ORDER BY table_name, recorded_at
 PERFORM FROM documents WHERE id = substring(dest FROM 10)::uuid FOR UPDATE;
 PERFORM nora_episode_search_sync_build(NEW.id);
 PERFORM nora_graph_notify(

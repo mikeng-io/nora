@@ -20,6 +20,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
+from sqlalchemy.engine import make_url
 
 from nora.infra.sql.dropped_history import DroppedHistory
 from nora.infra.sql.engine import create_sql_engine, create_sync_engine
@@ -53,6 +54,18 @@ def _hold(engine: sa.Engine, reminders: int) -> None:
     with engine.begin() as conn:
         for _ in range(reminders):
             conn.execute(_REMINDER)
+
+
+def _extracted(engine: sa.Engine) -> int:
+    """A message with an extraction, which the old trigger retires once the message changes."""
+    with engine.begin() as conn:
+        message = conn.scalar(_MESSAGE)
+        conn.execute(sa.text(
+            "INSERT INTO extraction (id, unit, platform, origin_room, source_ids, context_ids,"
+            " snapshot, version, model, state)"
+            " VALUES (1, 'u', 'signal', 'g1', ARRAY[:id], '{}', '{}', 1, 'm', 'done')"),
+            {"id": message})
+    return message
 
 
 def _counted(engine: sa.Engine, rows: dict[str, int], *, history: int | None = None) -> None:
@@ -97,18 +110,31 @@ def test_history_alone_needs_a_backup_too(old, before_the_drop_url):
     assert _left(old) == set(DROP.TABLES)
 
 
-def test_after_the_backup_a_retired_or_deleted_row_is_no_loss_and_a_new_one_is(
-    old, before_the_drop_url,
-):
+def test_after_the_backup_a_retired_or_deleted_row_is_no_loss(old):
     _hold(old, 2)
-    _counted(old, {"reminders": 2})
+    message = _extracted(old)
+    _counted(old, {"reminders": 2, "extraction": 1})
     with old.begin() as conn:
-        conn.execute(sa.text("UPDATE reminders SET state = 'cancelled'"))
+        conn.execute(sa.text("UPDATE messages SET body = 'hi' WHERE id = :id"), {"id": message})
         conn.execute(sa.text("DELETE FROM reminders"))
+        assert conn.scalar(sa.text("SELECT state FROM extraction")) == "retired"
     with old.connect() as conn:
         DROP._refuse_what_no_backup_holds(conn)
+
+
+@pytest.mark.parametrize("since", [
+    "UPDATE reminders SET text = 'new words'",
+    "UPDATE reminders SET text = 'new words'; DELETE FROM reminders",
+    "INSERT INTO reminders SELECT (r).* FROM (SELECT jsonb_populate_record(t, jsonb_build_object("
+    "'id', gen_random_uuid())) r FROM reminders t) one; DELETE FROM reminders",
+], ids=["changed", "changed-and-deleted", "added-and-deleted"])
+def test_words_written_after_the_backup_stop_it(old, before_the_drop_url, since):
+    """The tables hold no more rows than the backup counted; only the history tells."""
     _hold(old, 1)
-    with pytest.raises(RuntimeError, match=r"rows of row_history \(3\)"):
+    _counted(old, {"reminders": 1})
+    with old.begin() as conn:
+        conn.exec_driver_sql(since)
+    with pytest.raises(RuntimeError, match=r"rows of row_history \(2\)"):
         run_migrations(before_the_drop_url)
     assert _left(old) == set(DROP.TABLES)
 
@@ -172,13 +198,7 @@ def test_messages_that_stay_held_stop_it_and_nothing_changed(old, monkeypatch):
 
 def test_a_message_edited_meanwhile_is_no_deadlock(old, before_the_drop_url):
     """The edit has retired its old extraction and is not yet through when the drop begins."""
-    with old.begin() as conn:
-        message = conn.scalar(_MESSAGE)
-        conn.execute(sa.text(
-            "INSERT INTO extraction (id, unit, platform, origin_room, source_ids, context_ids,"
-            " snapshot, version, model, state)"
-            " VALUES (1, 'u', 'signal', 'g1', ARRAY[:id], '{}', '{}', 1, 'm', 'done')"),
-            {"id": message})
+    message = _extracted(old)
     _counted(old, {"extraction": 1})
     edited = threading.Event()
 
@@ -222,6 +242,29 @@ async def test_nora_takes_the_history_in_batches_and_goes_on_after_a_stop(
     with old.connect() as conn:
         assert conn.scalar(_COPIES) == 0
         assert conn.scalar(sa.text("SELECT count(*) FROM row_history")) == others > 0
+
+
+def test_only_the_main_process_takes_the_history_and_never_all_at_once(old, before_the_drop_url):
+    _hold(old, 3)
+    _counted(old, {"reminders": 3})
+    run_migrations(before_the_drop_url)
+    forget = "SELECT nora_forget_dropped_history({})".format
+    with own_logins(before_the_drop_url) as logins:
+        with old.connect() as conn:
+            allowed = {process for process, url in logins.items() if conn.scalar(sa.text(
+                "SELECT has_function_privilege(:login, 'nora_forget_dropped_history(integer)', "
+                "'EXECUTE')"), {"login": make_url(url).username})}
+            assert allowed == {"main"}
+            assert not conn.scalar(sa.text(
+                "SELECT has_function_privilege('public', "
+                "'nora_forget_dropped_history(integer)', 'EXECUTE')"))
+        with old.begin() as conn:
+            assert [conn.scalar(sa.text(forget(most))) for most in ("NULL", -1, 0)] == [0, 0, 0]
+            conn.execute(sa.text(
+                "INSERT INTO row_history (table_name, row_key, op, image, recorded_at) "
+                "SELECT 'reminders', jsonb_build_object('id', n), 'insert', '{}', now() "
+                "FROM generate_series(1, 10000) n"))
+            assert [conn.scalar(sa.text(forget(1_000_000))) for _ in range(2)] == [10_000, 3]
 
 
 def test_a_database_that_never_held_a_row_needs_no_backup(old, before_the_drop_url):
