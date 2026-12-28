@@ -309,6 +309,10 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
         against. `None` means none recorded."""
         ...
 
+    async def member_list_marks(self) -> tuple[SourceObservation, ...]:
+        """The mark of every accepted member list, one for each source, collection and scope."""
+        ...
+
     async def record_observation(self, observation: SourceObservation) -> Outcome:
         """Persist `observation` as this source's newest accepted mark —
         ordering is decided by the caller under `mutation()`; this write

@@ -105,6 +105,16 @@ test("a step that a reload left behind goes, so the next Back is not lost on it"
   await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.talk]).toEqual([false, undefined]));
 });
 
+test("an update reload carries an open phone sheet across once without adding a second Back step", async () => {
+  history.pushState(null, "", "/settings");
+  history.pushState({ talk: true, __TSR_index: 1, __TSR_key: "k", key: "k" }, "", "/settings");
+  sessionStorage.setItem("nora/newer-talk", "1");
+  const p = await portal(390, null);
+  await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.talk, sessionStorage.getItem("nora/newer-talk")]).toEqual([true, true, null]));
+  await act(async () => p.router.history.back());
+  await p.until(() => expect([p.talk.open.get(), p.router.history.location.state.talk]).toEqual([false, undefined]));
+});
+
 test("on Circle it stands beside the page from a wider window on, and closes and comes back on the way there and away", async () => {
   const p = await portal(1200, "/settings"), { beside } = await import("./state"), go = (to: "/circle" | "/settings") => act(async () => void p.router.navigate({ to }));
   const stands = () => [p.address(), beside.get(), p.talk.open.get(), p.el.querySelector(".frame")!.className];
