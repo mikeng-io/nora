@@ -4,6 +4,7 @@ import type { Schemas } from "../api/client";
 import type { Place } from "../api/managed";
 import type { Connection } from "../api/panel";
 import { addressOfWay } from "./Connections";
+import { priceName } from "./names";
 import { answering, box, button, controls, gone, main, open, press, proven, sees, standing, type } from "./inTest";
 
 const field = () => main().querySelector<HTMLInputElement>("form input");
@@ -674,9 +675,26 @@ test.each([false, true])("a kind of connection that this version doesn't know is
 
 
 test("every connection has a short address of its own, whatever a provider of models is called", () => {
-  const ids = ["telegram", "exa", "google_maps", "models", "models.openrouter", "models.anthropic", "models.exa", "models.google-maps", "models.models", "models.OpenRouter", "models.openrouter ", "models.my_proxy", "models.my-proxy", "models.a.b", "models.a-2e-b", "models.id-a", "models.中"];
+  const ids = ["telegram", "exa", "google_maps", "models", "models.openrouter", "models.anthropic", "models.exa", "models.google-maps", "models.models", "models.OpenRouter", "models.openrouter ", "models.my_proxy", "models.my-proxy", "models.a.b", "models.中", "models.漢"];
   const addresses = ids.map(addressOfWay);
-  expect(addresses.filter((a) => !/^\/panel\/connections\/[a-z0-9-]+$/.test(a))).toEqual([]);
+  expect(addresses.filter((a) => !/^\/panel\/connections\/[a-z0-9._~-]+$/.test(a))).toEqual([]);
   expect(new Set(addresses).size).toBe(ids.length);
   expect(["google_maps", "models.openrouter", "models.anthropic"].map(addressOfWay)).toEqual(["/panel/connections/google-maps", "/panel/connections/openrouter", "/panel/connections/anthropic"]);
+});
+
+test("a name that isn't plain in an address is told there as a model's price is", () => {
+  expect(addressOfWay("models.Open Router")).toBe(`/panel/connections/${priceName("Open Router")}`);
+  expect(addressOfWay("models.Open Router")).toMatch(/\/open-router~[0-9a-f]{8}$/);
+});
+
+test("a provider of models that is called as a service is has the sum behind its name, and each of the two opens its own page", async () => {
+  const items: Outside[] = [{ ...plain, id: "exa", kind: "search", name: "Exa", state: "connected", offers: ["pause"] }, { ...plain, id: "models.exa", kind: "models", name: "exa", state: "connected", offers: ["pause"] }];
+  await open("connections", { real: serves([], items) });
+  const links = rows().map((row) => row.querySelector("th a")!.getAttribute("href")!).sort();
+  expect(links).toEqual(["/panel/connections/exa", expect.stringMatching(/^\/panel\/connections\/exa~[0-9a-f]{8}$/)]);
+  for (const [link, purpose] of [[links[0]!, "Web search"], [links[1]!, "Models"]]) {
+    await gone();
+    await one(link!.split("/").at(-1)!, { real: serves([], items) });
+    expect(main().querySelector(".cp-top")!.textContent).toContain(purpose);
+  }
 });

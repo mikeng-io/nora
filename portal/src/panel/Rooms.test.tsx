@@ -72,9 +72,10 @@ test.each([wide, narrow])("a server without rooms, also one that waits, stays wh
   expect(listed(at_.phone)).toContain("Book nook");
   await gone();
   await open("rooms", { ...at_, places: SHUT, search: { platform: "discord" } });
-  expect([listed(at_.phone).includes("Book nook"), found()]).toEqual([true, "4 rooms"]);
+  // What is counted is what is there: the server without rooms is no room, and is said too.
+  expect([listed(at_.phone).includes("Book nook"), found()]).toEqual([true, "4 rooms, 1 server"]);
   await type(main().querySelector("input[type=search]"), "nook");
-  expect([listed(at_.phone), found()]).toEqual([["Book nook"], "0 rooms"]);
+  expect([listed(at_.phone), found()]).toEqual([["Book nook"], "1 server"]);
   await gone();
   // Its service can be asked for though no room is on it.
   await open("rooms", { ...at_, places: (all) => all.filter((x) => !x.id.startsWith("room-crag-")), search: { platform: "discord" } });

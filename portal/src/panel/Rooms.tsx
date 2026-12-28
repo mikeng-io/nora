@@ -50,6 +50,8 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
   const rows = [...items.filter((x) => !headOf(x)), ...full.flatMap(within)].filter((x) => (!only || x.platform === only) && named(find, nameOf(x), lies(x) && nameOf(lies(x)!)));
   const group = (x: Place) => { const server = headOf(x); return server ? { id: server.id, name: <ServerHead server={server} phone={phone} /> } : null; };
   const everywhere = () => { setFind(""); show({ platform: undefined }); }, onWhich = on.length > 1 && <Choice named label={p("rooms.platform")} value={only ?? ALL} onChoose={(to) => show({ platform: to === ALL ? undefined : to })} items={[{ value: ALL, label: p("rooms.anyPlatform") }, ...on.map((x) => ({ value: x, label: platformName(x) }))]} />;
+  /** What is left of them: the rooms, and each server that is a row for having none. */
+  const found = (left: Place[]) => { const bare = left.filter((x) => x.kind === "space").length; return parts([(left.length > bare || !bare) && pn("rooms.found", left.length - bare), bare > 0 && pn("rooms.foundServers", bare)]); };
   const none = <div className="cp-empty"><p><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</p>{!phone && can && <AddTo to="new" name="rooms.add" />}</div>;
   const table = (
     <div className="cp-rooms">
@@ -58,7 +60,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
         says={(x) => parts([platformName(x.platform ?? ""), ordered && lies(x) && nameOf(lies(x)!)])} short={(x) => inShort(x, ordered ? lies(x) : undefined)}
         {...(rooms.length > MANY && { find: { label: p("rooms.find"), value: find, onFind: setFind } })}
         {...((rooms.length > MANY || only) && onWhich && { filters: { controls: onWhich, chosen: Number(!!only), onClear: everywhere } })}
-        {...(narrowed && { count: pn("rooms.found", rows.filter((x) => x.kind === "room").length) })} />
+        {...(narrowed && { count: found(rows) })} />
     </div>
   );
   const whose = !can && <p className="small soft">{managesRooms(unit) ? whyNot(unit) : t("manage.addRoomNote")}</p>;

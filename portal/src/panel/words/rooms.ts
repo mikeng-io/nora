@@ -172,6 +172,8 @@ export const rooms = inEach({
     "rooms.find": "Find a room",
     "rooms.found.one": "{count} room",
     "rooms.found.other": "{count} rooms",
+    "rooms.foundServers.one": "{count} server",
+    "rooms.foundServers.other": "{count} servers",
     "rooms.platform": "Service",
     "rooms.anyPlatform": "any",
 
@@ -366,6 +368,8 @@ export const rooms = inEach({
     "rooms.find": "尋找聊天室",
     "rooms.found.one": "{count} 個聊天室",
     "rooms.found.other": "{count} 個聊天室",
+    "rooms.foundServers.one": "{count} 個伺服器",
+    "rooms.foundServers.other": "{count} 個伺服器",
     "rooms.platform": "平台",
     "rooms.anyPlatform": "全部",
 
@@ -560,6 +564,8 @@ export const rooms = inEach({
     "rooms.find": "查找聊天室",
     "rooms.found.one": "{count} 个聊天室",
     "rooms.found.other": "{count} 个聊天室",
+    "rooms.foundServers.one": "{count} 个服务器",
+    "rooms.foundServers.other": "{count} 个服务器",
     "rooms.platform": "平台",
     "rooms.anyPlatform": "全部",
 
