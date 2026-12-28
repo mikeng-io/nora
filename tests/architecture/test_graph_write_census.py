@@ -109,9 +109,15 @@ def _planted(body: str, **others: str) -> Counter[Write]:
     ("delete", "def write(conn): conn.execute(sa.text('WITH d AS (DELETE FROM \"claim\")'))"),
     ("delete", "def write(conn): conn.execute(sa.text(f'DELETE FROM {CLAIM.name} WHERE true'))"),
     ("insert", "def write(conn): conn.execute(sa.text('INSERT ' + 'INTO claim (id)'))"),
+    ("delete", "def write(conn):\n    stmt = CLAIM.delete()\n    conn.execute(stmt)"),
+    ("insert", "def write(): return CLAIM.insert()"),
+    ("delete", "def write(conn):\n    tables = []\n    tables.append(CLAIM)\n"
+               "    for table in tables: conn.execute(sa.delete(table))"),
+    ("update", "def write(conn): conn.execute(sa.text('UPDATE claim AS \"c\" SET id = 1'))"),
 ], ids=["insert", "pg-insert-from-select", "table-method", "update-by-module", "delete-by-metadata",
         "table-variable", "table-loop", "table-mapping", "text-insert", "text-update",
-        "text-delete-in-cte", "text-with-table-name", "text-in-parts"])
+        "text-delete-in-cte", "text-with-table-name", "text-in-parts", "statement-in-a-name",
+        "statement-returned", "grown-list", "text-quoted-alias"])
 def test_a_new_direct_write_is_outside_the_census(action, body):
     found = _planted(body)
     assert found == Counter({Write("nora.planted", "write", action, "claim"): 1})
@@ -119,27 +125,56 @@ def test_a_new_direct_write_is_outside_the_census(action, body):
         _require_equal(found, Counter())
 
 
-@pytest.mark.parametrize("call", [
-    "_put(conn, CLAIM)", "_put(conn, table=CLAIM)", "elsewhere.Store().put(conn, CLAIM)",
-    "_through(conn, CLAIM)",
-])
-def test_handing_a_table_to_a_helper_that_writes_it_is_a_write(call):
-    found = _planted(
-        "from nora import elsewhere\n"
-        "def _put(conn, table): conn.execute(sa.insert(table))\n"
-        "def _through(conn, table): _put(conn, table)\n"
-        f"def write(conn): {call}\n"
-        "def other(conn): _put(conn, SETTING_REQUEST)",
-        elsewhere="class Store:\n    def put(self, conn, table): conn.execute(sa.insert(table))",
-    )
-    assert found == Counter({Write("nora.planted", "write", "insert", "claim"): 1})
+_HELPERS = """
+def put(conn, table): conn.execute(sa.insert(table))
+def lay(conn, table=CLAIM): conn.execute(sa.insert(table))
+class Store:
+    def keep(self, conn, table): conn.execute(sa.insert(table))
+"""
+
+
+def _calling(body: str) -> Counter[Write]:
+    found = _planted(body, helpers=_HELPERS, facade="from nora.helpers import put as save")
+    return Counter({write: count for write, count in found.items()
+                    if write.module == "nora.planted"})
+
+
+@pytest.mark.parametrize(("table", "body"), [
+    ("claim", "from nora import helpers\ndef write(conn): helpers.put(conn, CLAIM)"),
+    ("claim", "from nora.helpers import put as save\ndef write(conn): save(conn, table=CLAIM)"),
+    ("claim", "from nora.facade import save\ndef write(conn): save(conn, CLAIM)"),
+    ("claim", "from nora.helpers import lay\ndef write(conn): lay(conn)"),
+    ("claim", "from nora.helpers import Store\ndef write(conn): Store().keep(conn, CLAIM)"),
+    ("claim", "from nora.helpers import put\ndef _through(conn, table): put(conn, table)\n"
+              "def write(conn): _through(conn, CLAIM)"),
+    (UNDECIDED, "from nora.helpers import Store\ndef write(conn): Store().keep(conn, chosen())"),
+    (UNDECIDED, "from nora.helpers import put\ndef write(args): put(*args)"),
+    (UNDECIDED, "from nora.helpers import put\ndef write(run): run(put, CLAIM)"),
+    (UNDECIDED, "def write(conn, table): conn.execute(sa.insert(table))"),
+], ids=["by-module", "by-alias", "through-a-facade", "by-default", "method", "two-steps",
+        "method-with-unknown-table", "starred", "handed-on", "without-a-caller"])
+def test_handing_a_table_to_a_helper_that_writes_it_is_a_write(table, body):
+    assert _calling(body) == Counter({Write("nora.planted", "write", "insert", table): 1})
+
+
+def test_a_call_that_is_another_functions_is_no_graph_write():
+    other = "from nora.helpers import put as save\ndef write(conn): save(conn, SETTING_REQUEST)"
+    assert not _calling(other)
+    assert not _calling("def write(queue): queue.put(1)")
+    hidden = "def write(client, request): client.put(**request)"
+    assert _calling(hidden)
+    far = {"nora.far": hidden, "nora.helpers": _HEAD + _HELPERS}
+    found = scan_writes({name: ast.parse(text) for name, text in far.items()})
+    assert not [write for write in found if write.module == "nora.far"]
 
 
 @pytest.mark.parametrize("body", [
     "def write(conn): conn.execute(sa.insert(chosen(conn)))",
     "def write(conn): conn.execute(sa.text(f'INSERT INTO {chosen(conn)} (id)'))",
     "def write(conn): conn.execute(sa.text('INSERT INTO ' + chosen(conn)))",
-    "def _put(conn, table): conn.execute(sa.insert(table))\ndef write(conn): _put(conn, chosen())",
+    "def write(conn, x): conn.execute(sa.text(' '.join(['INSERT INTO', x])))",
+    "def write(conn, x): conn.execute(sa.text(f'INSERT INTO graph_{x} (id)'))",
+    "def write(run): run(sa.insert, CLAIM)",
 ])
 def test_a_write_whose_table_cannot_be_followed_is_listed_as_undecided(body):
     assert _planted(body) == Counter({Write("nora.planted", "write", "insert", UNDECIDED): 1})
