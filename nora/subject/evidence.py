@@ -24,12 +24,9 @@ from .obtain import Subject
 __all__ = [
     "Evidence",
     "EvidenceUnavailableError",
-    "HeldEvent",
     "HeldMedia",
     "HeldMessage",
-    "HeldNote",
     "HeldOuting",
-    "HeldRevision",
     "evidence_at",
 ]
 
@@ -68,35 +65,6 @@ class HeldMedia:
 
 
 @dataclass(frozen=True, slots=True)
-class HeldRevision:
-    written_at: int
-    body: str
-    #: The note's head at the instant.
-    current: bool
-
-
-@dataclass(frozen=True, slots=True)
-class HeldNote:
-    id: str
-    title: str
-    anchor_date: int | None
-    retired: bool
-    revisions: tuple[HeldRevision, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class HeldEvent:
-    id: str
-    title: str
-    #: When it starts and ends, epoch ms; `None` when the row set none.
-    when_ms: int | None
-    end_ms: int | None
-    venue: str | None
-    status: str
-    people: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
 class HeldOuting:
     id: int
     valid_from_ms: int
@@ -110,8 +78,6 @@ class Evidence:
     at: datetime
     messages: tuple[HeldMessage, ...] = ()
     media: tuple[HeldMedia, ...] = ()
-    notes: tuple[HeldNote, ...] = ()
-    events: tuple[HeldEvent, ...] = ()
     outings: tuple[HeldOuting, ...] = ()
     #: `None` when the case names no window; otherwise its length in days and
     #: every outing of the unit's current Rollup build inside it.
@@ -127,7 +93,6 @@ _VISIBLE_HELD_ROWS = (
     "AND NOT nora_aggregate_unavailable(:unit, :t, image->>'id') "
     "AND (:t <> 'media_objects' OR NOT nora_media_revoked(:unit, image->>'sha256')) "
 )
-# Use the same history cut and current visibility for prefix and exact lookup.
 _HELD = sa.text(
     "SELECT image" + _VISIBLE_HELD_ROWS + "AND row_key = CAST(:k AS jsonb) "
     "ORDER BY recorded_at DESC, id DESC LIMIT 1"
@@ -140,9 +105,6 @@ async def evidence_at(
     at: datetime,
     messages: Sequence[int] = (),
     media: Sequence[str] = (),
-    #: Notes and events by the first 8 hex of their uuid (`evals.recall`).
-    notes: Sequence[str] = (),
-    events: Sequence[str] = (),
     outings: Sequence[int] = (),
     window_days: int | None = None,
 ) -> Evidence:
@@ -155,22 +117,6 @@ async def evidence_at(
     engine = create_readonly_sql_engine(subject.database_url)
     try:
         async with engine.connect() as conn:
-            async def resolve(table: str, prefix: str) -> str:
-                """Resolve a unique visible key in the requested scope."""
-                if not re.fullmatch(r"[0-9a-f]{8}", prefix):
-                    raise EvidenceUnavailableError(f"{prefix!r} is not an 8-hex id prefix")
-                found = (await conn.execute(sa.text(
-                    "SELECT DISTINCT row_key->>'id'" + _VISIBLE_HELD_ROWS
-                    + "AND row_key->>'id' LIKE :p AND "
-                    "((:t = 'note' AND image->>'unit' = :unit) OR "
-                    "(:t = 'events' AND (image->>'unit_id' = :unit "
-                    "OR image->>'conversation_id' = :room))) LIMIT 2"
-                ), {"t": table, "p": f"{prefix}%", "at": at,
-                    "unit": subject.unit, "room": conversation_id})).scalars().all()
-                if len(found) != 1:
-                    raise EvidenceUnavailableError(f"no unique held {table} record for {prefix}")
-                return str(found[0])
-
             async def held(table: str, key: dict[str, Any]) -> dict[str, Any]:
                 image = (await conn.execute(_HELD, {
                     "t": table, "k": json.dumps(key), "at": at, "unit": subject.unit,
@@ -194,54 +140,6 @@ async def evidence_at(
             for sha in media:
                 row = await held("media_objects", {"sha256": str(sha)})
                 out_media.append(_media(row))
-
-            out_notes = []
-            for prefix in notes:
-                note_id = await resolve("note", str(prefix))
-                row = await held("note", {"id": note_id})
-                if row.get("unit") != subject.unit:
-                    raise EvidenceUnavailableError(f"note {note_id} is not in the case's own unit")
-                revisions = (await conn.execute(sa.text(
-                    "SELECT id, written_at, body FROM note_revision "
-                    "WHERE note_id = CAST(:n AS uuid) AND recorded_at <= :at "
-                    "ORDER BY written_at, recorded_at"
-                ), {"n": str(note_id), "at": at})).all()
-                if not revisions:
-                    raise EvidenceUnavailableError(
-                        f"note {note_id} held no revision at {at.isoformat()}"
-                    )
-                head = str(row.get("head_revision_id") or "")
-                retired_at = row.get("retired_at")
-                out_notes.append(HeldNote(
-                    id=str(note_id), title=str(row.get("title") or ""),
-                    anchor_date=row.get("anchor_date"),
-                    retired=retired_at is not None and int(retired_at) <= _ms(at),
-                    revisions=tuple(
-                        HeldRevision(
-                            written_at=int(r.written_at), body=str(r.body or ""),
-                            current=str(r.id) == head,
-                        )
-                        for r in revisions
-                    ),
-                ))
-
-            out_events = []
-            for prefix in events:
-                event_id = await resolve("events", str(prefix))
-                row = await held("events", {"id": event_id})
-                in_room = row.get("conversation_id") == conversation_id
-                if not in_room and row.get("unit_id") != subject.unit:
-                    raise EvidenceUnavailableError(
-                        f"event {event_id} is neither in the case's room nor its unit"
-                    )
-                out_events.append(HeldEvent(
-                    id=str(event_id), title=str(row.get("title") or ""),
-                    when_ms=_instant(row.get("when"), what=f"event {event_id}'s start"),
-                    end_ms=_instant(row.get("end"), what=f"event {event_id}'s end"),
-                    venue=row.get("venue_name") or row.get("venue_text") or None,
-                    status=str(row.get("status") or ""),
-                    people=tuple(str(p) for p in row.get("people") or ()),
-                ))
 
             out_outings = []
             if outings:
@@ -269,7 +167,7 @@ async def evidence_at(
         await engine.dispose()
     return Evidence(
         at=at, messages=tuple(out_messages), media=tuple(out_media),
-        notes=tuple(out_notes), events=tuple(out_events), outings=tuple(out_outings),
+        outings=tuple(out_outings),
         window_days=window_days, window_outings=window,
     )
 
@@ -312,19 +210,6 @@ async def _window(conn: Any, *, unit: str, at: datetime, days: int) -> tuple[Hel
 
 def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
-
-
-def _instant(value: Any, *, what: str) -> int | None:
-    """Parse history timestamps as epoch ms and raise rather than invent a judge time."""
-    if value is None:
-        return None
-    try:
-        parsed = datetime.fromisoformat(str(value))
-    except ValueError as exc:
-        raise EvidenceUnavailableError(f"{what} is not a time: {value!r}") from exc
-    if parsed.tzinfo is None:
-        raise EvidenceUnavailableError(f"{what} carries no timezone: {value!r}")
-    return _ms(parsed)
 
 
 def _message(row: dict[str, Any]) -> HeldMessage:

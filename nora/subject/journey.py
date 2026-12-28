@@ -27,9 +27,7 @@ from nora.infra.sql.schema import (
     BRIDGE_EVENT,
     BRIDGE_WORK,
     MESSAGES,
-    REMINDERS,
 )
-from nora.infra.sql.stimuli import SqlStimulusStore
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
@@ -231,9 +229,6 @@ class JourneyDriver:
 
     async def start(self) -> None:
         await prepare_effect_reads(self.engine, self.subject.environment)
-        # The opening cut and live scheduler must see the same committed seed.
-        await SqlStimulusStore(self.engine).view(
-            unit=self.subject.unit, mode="live", now_ms=self.semantic_now_ms(), limit=1)
         self.opening_wakes = {(row["unit"], row["id"])
                               for row in await graph_wake_passes(self.engine)}
         self.task = asyncio.create_task(self.app.run())
@@ -461,21 +456,6 @@ class JourneyDriver:
         diagnostic = {"expected": {"match": match}, **census}
         return (f"the expected graph wake claim did not close within {seconds:g}s; "
                 f"wake diagnostic {json.dumps(diagnostic, sort_keys=True, separators=(',', ':'))}")
-
-    async def wait_delivery(self, *, seconds: float = 30) -> None:
-        """Every queued bridge action confirmed and every reminder `done`."""
-        async with asyncio.timeout(seconds):
-            while True:
-                self._require_running()
-                actions = await self.rows(BRIDGE_ACTION)
-                reminders = await self.rows(REMINDERS)
-                if any(row["state"] == "failed" for row in reminders):
-                    raise EvidenceError(f"a reminder failed: {reminders!r}")
-                if (actions and reminders
-                        and all(row["state"] == "confirmed" for row in actions)
-                        and all(row["state"] == "done" for row in reminders)):
-                    return
-                await asyncio.sleep(0.05)
 
     async def stop(self) -> None:
         """The one teardown: end the app task, shut the app down, release the

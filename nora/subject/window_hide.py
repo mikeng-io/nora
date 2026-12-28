@@ -1,4 +1,4 @@
-"""Hide recorded reminder deliveries from a disposable eval clone before window replay.
+"""Hide recorded deliveries from a disposable eval clone before window replay.
 
 Deleting the matched `messages` rows and every referencing row from the disposable
 clone avoids `messages.hidden_at` (the revocation mechanism, which triggers
@@ -7,14 +7,13 @@ revocation overlays and aggregate revocation markers that Nora could observe).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.models import parse_mentions_json
 from nora.infra.sql.cognitive_graph_schema import (
@@ -40,92 +39,6 @@ from nora.infra.sql.schema import (
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.sandbox_trial import is_disposable_clone
-
-DELIVERY_WINDOW_SECONDS = 60
-
-
-@dataclass(frozen=True, slots=True)
-class HiddenDeliveries:
-    """Recorded reminder delivery messages removed from a disposable clone."""
-
-    count: int
-    message_ids: tuple[int, ...]
-    reminder_count: int
-
-
-_MATCH_DELIVERIES_SQL = sa.text("""
-    SELECT r.id AS reminder_id,
-           m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts,
-           m.event_at
-      FROM reminders r
-      CROSS JOIN LATERAL (
-          SELECT msg.id, msg.graph_id, msg.unit, msg.platform, msg.conversation_id, msg.ts,
-                 COALESCE(
-                     msg.occurred_at, msg.asserted_at, to_timestamp(msg.ts / 1000.0)
-                 ) AS event_at
-            FROM messages msg
-           WHERE msg.is_nora = 1
-             AND msg.platform = r.platform
-             AND msg.conversation_id = r.conversation_id
-             AND COALESCE(
-                     msg.occurred_at, msg.asserted_at, to_timestamp(msg.ts / 1000.0)
-                 ) >= r.fired_at
-             AND COALESCE(
-                     msg.occurred_at, msg.asserted_at, to_timestamp(msg.ts / 1000.0)
-                 ) <= r.fired_at + make_interval(secs => :window_seconds)
-           ORDER BY COALESCE(
-                        msg.occurred_at, msg.asserted_at, to_timestamp(msg.ts / 1000.0)
-                    ), msg.id
-           LIMIT 1
-      ) m
-     WHERE r.outcome = 'sent' AND r.fired_at IS NOT NULL
-     ORDER BY m.id, r.id
-""")
-
-
-def _in_any_window(
-    at: datetime, windows: Sequence[tuple[datetime, datetime | None]] | None,
-) -> bool:
-    if windows is None:
-        return True
-    return any(at > since and (until is None or at <= until) for since, until in windows)
-
-
-async def _find_recorded_deliveries(
-    conn: AsyncConnection,
-    *,
-    keep: frozenset[int] = frozenset(),
-    windows: Sequence[tuple[datetime, datetime | None]] | None,
-) -> tuple[list[dict[str, Any]], int]:
-    if windows is not None and not windows:
-        return [], 0
-    matched = (await conn.execute(
-        _MATCH_DELIVERIES_SQL, {"window_seconds": DELIVERY_WINDOW_SECONDS},
-    )).mappings().all()
-    by_message: dict[int, dict[str, Any]] = {}
-    reminders: set[Any] = set()
-    kept: set[int] = set()
-    for row in matched:
-        if not _in_any_window(row["event_at"], windows):
-            continue
-        if row["id"] in keep:
-            kept.add(row["id"])
-            continue
-        reminders.add(row["reminder_id"])
-        msg_id = int(row["id"])
-        if msg_id not in by_message:
-            by_message[msg_id] = {
-                "id": msg_id,
-                "graph_id": row["graph_id"],
-                "unit": row["unit"],
-                "platform": row["platform"],
-                "conversation_id": row["conversation_id"],
-                "ts": int(row["ts"]),
-            }
-    if keep != kept:
-        raise EvidenceError("requested delivery not found in replay windows")
-    return [by_message[mid] for mid in sorted(by_message)], len(reminders)
-
 
 async def _collect_child_keys(
     conn: AsyncConnection, msg_ids: list[int],
@@ -260,22 +173,6 @@ async def _delete_deliveries_in(
         await _delete_graph_keys(conn, child_graph_keys, set())
 
 
-async def hide_recorded_reminder_deliveries(
-    engine: AsyncEngine,
-    *,
-    keep: frozenset[int] = frozenset(),
-    windows: Sequence[tuple[datetime, datetime | None]] | None = None,
-) -> HiddenDeliveries:
-    """Delete recorded reminder delivery messages (and all references) in `windows`."""
-    async with engine.begin() as conn:
-        rows, reminder_count = await _find_recorded_deliveries(conn, windows=windows, keep=keep)
-        if not rows:
-            return HiddenDeliveries(count=0, message_ids=(), reminder_count=0)
-        await _delete_deliveries_in(conn, rows)
-    ids = tuple(int(row["id"]) for row in rows)
-    return HiddenDeliveries(count=len(ids), message_ids=ids, reminder_count=reminder_count)
-
-
 async def replace_called_exchange(
     database_url: str, *, platform: str, room: str, cut: datetime, request: int, reply: int,
 ) -> str:
@@ -306,18 +203,21 @@ async def replace_called_exchange(
         await engine.dispose()
 
 
-async def hide_clone_recorded_reminder_deliveries(
-    database_url: str,
-    *,
-    keep: frozenset[int] = frozenset(),
-    windows: Sequence[tuple[datetime, datetime | None]] | None = None,
-) -> HiddenDeliveries:
-    """Delete recorded reminder deliveries from a disposable eval clone database."""
-    name = make_url(database_url).database or ""
-    if not is_disposable_clone(name):
-        raise EvidenceError("hiding recorded reminder deliveries requires a disposable eval clone")
+async def hide_clone_recorded_deliveries(database_url: str, message_ids: Collection[int]) -> None:
+    """Delete recorded messages of Nora's, with all that refers to them, from a disposable clone."""
+    if not is_disposable_clone(make_url(database_url).database or ""):
+        raise EvidenceError("hiding recorded deliveries requires a disposable eval clone")
+    if not message_ids:
+        return
     engine = harness_engine(database_url)
+    m = MESSAGES.c
     try:
-        return await hide_recorded_reminder_deliveries(engine, windows=windows, keep=keep)
+        async with engine.begin() as conn:
+            rows = (await conn.execute(sa.select(
+                m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts,
+            ).where(m.id.in_(message_ids), m.is_nora == 1).order_by(m.id))).mappings().all()
+            if len(rows) != len(set(message_ids)):
+                raise EvidenceError("a recorded delivery of the window is no message of Nora's")
+            await _delete_deliveries_in(conn, [dict(row) for row in rows])
     finally:
         await engine.dispose()
