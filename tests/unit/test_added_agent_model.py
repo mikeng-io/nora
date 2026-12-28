@@ -3,6 +3,7 @@ nothing of the first agent in it. Compose reads the real file; no server is aske
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -133,6 +134,15 @@ def test_an_agent_on_this_machine_alone_has_no_issuer(release, home):
     made = _render(release, agent)
     assert not {"hydra", "hydra-migrate", "portal-issuer"} & set(made["services"])
     assert "ory-issuer" not in made["networks"]
+
+
+def test_its_keto_is_made_anew_when_a_release_brings_other_permissions(release, home):
+    changed = copy.deepcopy(release)
+    changed["x-nora-ory"]["configs"]["ory-namespaces"]["content"] += "// one rule more"
+    told = [{name: one["labels"].get("io.nora.files")
+             for name, one in _render(given, _agent(home))["services"].items()}
+            for given in (release, changed)]
+    assert {name for name in told[0] if told[0][name] != told[1][name]} == {"keto", "keto-migrate"}
 
 
 def test_every_line_span_and_count_says_whose_it_is_and_the_first_agent_says_nothing(release, home):

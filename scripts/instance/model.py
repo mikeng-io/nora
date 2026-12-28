@@ -6,6 +6,7 @@ its own files and addresses, and that the shared servers are not part of it."""
 from __future__ import annotations
 
 import copy
+import hashlib
 import ipaddress
 import json
 import re
@@ -151,7 +152,8 @@ def _mapped(environment: Any) -> dict[str, Any]:
 def render(release: dict[str, Any], agent: Agent, *, networks: set[str],
            named: dict[str, set[str]], settings: str = "") -> dict[str, Any]:
     """The agent's whole model. It holds no secret: each is named and stands in the agent's file.
-    `settings` tells one state of its files from another, for Compose looks at no file's words."""
+    `settings` tells one state of its files from another, for Compose looks at no file's words, nor
+    at those it writes itself."""
     whole = _whole(release, agent)
     wanted = [*services(agent), *MIGRATIONS, *(("hydra-migrate",) if agent.secure else ())]
     made: dict[str, Any] = {}
@@ -171,6 +173,9 @@ def render(release: dict[str, Any], agent: Agent, *, networks: set[str],
         service["labels"] = {LABEL: agent.project}
         if any(one.endswith("/app/config.toml:ro") for one in service.get("volumes", [])):
             service["labels"]["io.nora.settings"] = settings
+        if written := [whole["configs"][one["source"]] for one in service.get("configs", [])]:
+            words = json.dumps(written, sort_keys=True).encode()
+            service["labels"]["io.nora.files"] = hashlib.sha256(words).hexdigest()[:16]
         service.pop("ports", None)
         _bind_inside(name, service)
     made["portal-relay"]["ports"] = [f"127.0.0.1:{agent.port}:8080"]
