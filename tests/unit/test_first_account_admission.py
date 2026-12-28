@@ -59,6 +59,21 @@ def test_only_while_somebody_waits_and_the_list_is_in_force() -> None:
     assert not _takes(SAID, {})
 
 
+@pytest.mark.parametrize("until", [
+    str(LATER), float(LATER), True, None, [LATER], {"ms": LATER}, "soon"],
+    ids=["digits", "fraction", "yes", "nothing", "list", "object", "word"])
+def test_a_time_of_another_type_lets_nobody_in(until: Any) -> None:
+    assert not _takes(SAID, {**WAITS, "link_until_ms": until})
+
+
+@pytest.mark.parametrize("senders", [
+    "+15550100001", {"+15550100001": True}, 15550100001, True, None, [15550100001],
+    [["+15550100001"]]],
+    ids=["text", "object", "number", "yes", "nothing", "numbers", "lists"])
+def test_senders_of_another_type_let_nobody_undo(senders: Any) -> None:
+    assert not _takes(replace(SAID, body="!!!unlink"), {**WAITS, "unlink_senders": senders})
+
+
 def test_only_a_claimed_account_may_undo_and_at_any_time() -> None:
     undo = replace(SAID, body="!!!unlink")
     assert not _takes(undo)

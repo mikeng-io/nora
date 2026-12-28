@@ -170,9 +170,9 @@ class AwaitAccountOperation(_OwnChoice):
 
 
 class ClaimAccountOperation(_OwnChoice):
-    """Typed request body for `claim_account`: the code Nora gave in the private chat. Without
-    `confirmed` it is rejected as `account_unconfirmed` with the `account` it came from. An
-    `account_unproven` may be one that Nora knows by its other address, until a list tells both."""
+    """Typed request body for `claim_account`: the code of the private chat. Unless `confirmed`, it
+    is an `account_unconfirmed` with its `account`. One `account_unproven` may be known by another
+    address: claim from a chat that shows both, on another platform, or have it done at the host."""
 
     kind: Literal["claim_account"]
     code: Annotated[str, Field(min_length=1, max_length=64, repr=False)]

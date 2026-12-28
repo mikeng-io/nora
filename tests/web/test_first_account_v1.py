@@ -452,7 +452,10 @@ async def test_a_chat_that_shows_one_address_waits_until_a_list_tells_whose_the_
 
 
 @pytest.mark.parametrize("told", [{NEW}, {NEW, PHONE}], ids=["as it was", "with its number"])
-async def test_a_claim_that_was_undone_stops_no_member_list(world, told):
+@pytest.mark.parametrize("ends", ["claimed again", "left"])
+async def test_a_claim_that_was_undone_stops_the_member_list_until_it_is_claimed_or_leaves(
+        world, told, ends):
+    """A list with nobody's account in it is not taken as one where everybody is known."""
     assert await _listed(world, {NEW}, {OTHER}) is OutcomeStatus.COMPLETE
     ada = await world.newcomer("ada")
     await world.do(ada, "await_account")
@@ -460,10 +463,15 @@ async def test_a_claim_that_was_undone_stops_no_member_list(world, told):
     assert (await world.claim(ada, await world.code(chat)))["outcome"] == "complete"
     assert (await world.holder.undo_claim(chat, asked_by="m1")).status is OutcomeStatus.COMPLETE
 
-    late = Identifier("signal", "uuid", "c0000001-0000-4000-8000-000000000010")
-    assert await _listed(world, told, {OTHER}, {late}) is OutcomeStatus.COMPLETE
-    assert await world.holder_of(late), "the rest of the list was not read"
+    assert await _listed(world, told, {OTHER}) is OutcomeStatus.INCOMPLETE
     assert await world.holder_of(NEW) is None, "a list gave an unlinked account to somebody"
+    if ends == "left":
+        assert await _listed(world, {OTHER}) is OutcomeStatus.COMPLETE
+        return
+    ada = await world.sign_in("ada", None, passkey=True)
+    await world.do(ada, "await_account")
+    assert (await world.claim(ada, await world.code(chat)))["outcome"] == "complete"
+    assert await _listed(world, told, {OTHER}) is OutcomeStatus.COMPLETE
 
 
 async def test_a_claim_by_the_wrong_person_is_undone_in_the_chat_and_claimed_anew(world):

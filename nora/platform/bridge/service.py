@@ -151,8 +151,10 @@ def admits_command(
         return False
     opened = first_account()
     if command == "unlink":
-        return message.sender_id in set(opened.get("unlink_senders") or ())
-    return int(time.time() * 1000) < int(opened.get("link_until_ms") or 0)
+        senders = opened.get("unlink_senders")
+        return isinstance(senders, list) and message.sender_id in senders
+    until = opened.get("link_until_ms")
+    return type(until) is int and int(time.time() * 1000) < until
 
 
 def receipt_intent_ids(journal: Journal) -> frozenset[str]:

@@ -99,8 +99,9 @@ account. Its first is **claimed**, not linked, because there is no second holder
 - **She answers strangers only while somebody waits**, for some minutes. The code is as short-lived and used once as
   any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
 - **Where a chat shows one of an account's two addresses**, a number or the platform's own id, and Nora knows an account
-  there by the other kind alone, nobody can say whether they are the same. The claim is refused until a member list tells
-  both: one account is never two identities.
+  there by the other kind alone, nobody can say whether they are the same. The claim is refused: one account is never two
+  identities. They claim from a chat that shows both, or on another platform, or the operator at the host
+  [names as administrator](access.md#two-records-one-meaning) the identity that has the account already.
 - It is recorded as the person's act. The other holders of a management action are told in private, on Signal,
   WhatsApp or Telegram, or where they claimed their own first account. Whoever has only Discord, Instagram or a
   passkey is told nowhere, and the log says that somebody was not.
@@ -186,3 +187,7 @@ detaches the binding and revokes the sessions and access that binding carried, t
 by a passkey added through it included, also while the sign-in service is away. The
 alias and historical authors remain, no earlier permission state is restored, and
 no data is split. Splitting history is a separate, explicitly scoped operation.
+
+While an unlinked account is still in a room, also one whose claim was undone, that room's
+[member list](registration.md#roster-synchronisation) stops: it stays as last taken until the
+account is linked again or leaves.

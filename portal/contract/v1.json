@@ -17327,7 +17327,7 @@
    },
    "management_operations.claim_account": {
     "additionalProperties": false,
-    "description": "Typed request body for `claim_account`: the code Nora gave in the private chat. Without\n`confirmed` it is rejected as `account_unconfirmed` with the `account` it came from. An\n`account_unproven` may be one that Nora knows by its other address, until a list tells both.",
+    "description": "Typed request body for `claim_account`: the code of the private chat. Unless `confirmed`, it\nis an `account_unconfirmed` with its `account`. One `account_unproven` may be known by another\naddress: claim from a chat that shows both, on another platform, or have it done at the host.",
     "properties": {
      "code": {
       "maxLength": 64,

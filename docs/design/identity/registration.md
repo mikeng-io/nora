@@ -11,7 +11,6 @@ links:
   - {to: docs/design/identity/access.md, rel: uses}
   - {to: docs/design/identity/administration.md, rel: uses}
   - {to: docs/design/identity/identity.md, rel: uses}
-  - {to: docs/design/identity/linking.md, rel: uses}
 ---
 
 # Registration
@@ -87,8 +86,6 @@ reconciliation repairs missed events.
   derived from that collection.
 - Registering an observed account grants no access and claims no other identity's
   account.
-- An account that was [unlinked](linking.md#unlinking) is nobody's, and a list gives it to nobody: it counts as no
-  member there, and stops nobody else from being read.
 - **Every room's list is read now and then**, also where nobody calls Nora: when she
   starts and some times a day, one room after the other. What the platform
   [calls the room](resources.md#what-a-room-is-called) comes with it.
