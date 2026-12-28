@@ -51,8 +51,8 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     human or bot. One guest closes it in that room for as long as they are there, and nowhere else:
     what the room's own people know from it stays theirs, in their private chats too. The one it is
     about need not be there. A place a member saved is the unit's too, and may also be named in a
-    group where somebody tells where they are (12). What Nora makes herself is the unit's only when
-    all of its sources are.
+    group where somebody of the unit tells where they are (12). What Nora makes herself is the unit's
+    only when all of its sources are.
 
 ## What may cross, and only when somebody asks
 
