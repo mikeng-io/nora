@@ -85,7 +85,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['python']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -273,7 +273,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['go']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     strategy:
       matrix:
         module: [deploy/instagram-bridge, deploy/http-egress]
@@ -326,7 +326,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['dependency-review']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 4 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
