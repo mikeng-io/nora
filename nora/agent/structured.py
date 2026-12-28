@@ -15,6 +15,8 @@ from strands.models.openai import OpenAIModel
 from strands.types.exceptions import MaxTokensReachedException
 from strands.types.traces import AttributeValue as StrandsAttributeValue
 
+from nora.domain.connections import OutsideKey
+
 from .factory import MAX_TOKENS_NOTICE_INFIX, MAX_TOKENS_NOTICE_PREFIX
 from .punctuation import DashFreeOpenAIModel
 from .replay_capture import hooks as replay_hooks
@@ -46,7 +48,7 @@ class StructuredResult:
 
 
 def build_structured_model(
-    *, base_url: str, api_key: str, model_id: str, max_tokens: int,
+    *, base_url: str, api_key: OutsideKey, model_id: str, max_tokens: int,
     temperature: float, reasoning_effort: str = "none",
     tool_choice: str = FIRST_CALL, default_headers: dict[str, str] | None = None,
     http_client: Any = None,

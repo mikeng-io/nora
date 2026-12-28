@@ -220,9 +220,9 @@ _RECOGNISER_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 @dataclass(frozen=True)
 class ServiceRegistration:
-    """One of Nora's own services, never an identity: the contracts it may reach, the
-    `contract.kind`s it may submit, whom it speaks for, and the `contract.collection`s it may
-    read (None is all of its contracts). Nothing it sends widens it."""
+    """One of Nora's own services, never an identity: the contracts and `contract.kind`s it may use,
+    whom it speaks for, the `contract.collection`s it may read (None is all of its contracts) and
+    the one connection whose credential it is handed. Nothing it sends widens it."""
 
     name: str
     contracts: frozenset[ContractName]
@@ -230,6 +230,7 @@ class ServiceRegistration:
     sources: frozenset[str] = frozenset()
     platform_account: str | None = None
     collections: frozenset[str] | None = None
+    connection: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.name, str) or not _SERVICE_NAME_RE.fullmatch(self.name):

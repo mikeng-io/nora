@@ -252,7 +252,7 @@ def _add_get_subcommand(
     )
     get_cmd.set_defaults(func=cmd_get)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
-    add_auth_subcommand(subparsers, parent)
+    add_auth_subcommand(subparsers, parent, lambda args: _database_url(_config(args)))
 
 
 def add_migrate_subcommand(

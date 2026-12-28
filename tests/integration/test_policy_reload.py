@@ -8,8 +8,10 @@ import pytest
 
 from nora.analytics.composition import build_rollup
 from nora.app.composition import build_dependencies
+from nora.config_reload import ReloadFiles
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
+from nora.obs.metrics import Metrics
 from nora.presence.composition import build_collector
 from tests.builders import override_config
 from tests.test_composition import cfg as cfg
@@ -412,3 +414,32 @@ async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
     finally:
         await deps.background.cancel_all()
         await deps.audit.aclose()
+
+
+_IN_A_UNIT = (
+    'default = "deny"\n[units.home]\nworkspace = "home"\n'
+    '[[conversations]]\nplatform = "signal"\nid = "g1"\nlabel = "g1"\npersons = "*"\n'
+    'unit = "home"\n'
+)
+
+
+@pytest.mark.parametrize("emptied", [
+    'default = "deny"\n[units.home]\nworkspace = "home"\n', "",
+], ids=["units kept", "no bytes"])
+async def test_a_reload_that_would_allow_nothing_is_refused_and_the_rooms_stay(
+    tmp_path, caplog, emptied,
+):
+    policy, identity = tmp_path / "policy.toml", tmp_path / "identity.toml"
+    policy.write_text(_IN_A_UNIT)
+    identity.write_text("")
+    metrics = Metrics()
+    files = ReloadFiles(policy_path=policy, identity_path=identity, ai_peer="nora",
+                        metrics=metrics)
+
+    policy.write_text(emptied)
+    await files.apoll()
+
+    assert [room.primary_id for room in files.policy.rooms()] == ["g1"]
+    assert metrics.get(
+        "nora_config_reloads_total", file="policy.toml", outcome="refused") == 1
+    assert "lists no conversation" in caplog.text

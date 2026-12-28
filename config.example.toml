@@ -33,7 +33,7 @@ mode = "bridge"
 # SIGNAL_BRIDGE_ACCOUNT_KEY at bridge-projection; never derived from the number.
 account_key = "signal-acct-1"
 account = ""                     # empty = derive from the signal-cli daemon
-enabled = true                   # false with no other platform enabled refuses to start
+enabled = true                   # without SIGNAL_ACCOUNT its bridge waits, not set up
 
 [platforms.discord]
 enabled = false                  # off by default
@@ -934,6 +934,24 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # recognition = false              # true: she is told who the camera shows; needs [media.recognition]
 # quiet_seconds = 30               # a call in which nobody speaks ends after so long
 # longest_seconds = 600
+
+# [custody] — credentials given while Nora runs; off while absent. One the host holds always counts
+# first. How it is switched on: docs/operations/configuration.md «Credentials given while she runs».
+
+# [custody]
+# instance = "nora"                # what each sealed value is bound to; never change it
+
+# public_key = "<printed by nora auth master-key>"
+# master_key_file = "/app/state/master-key"  # former_key_file: the one before, for one start
+
+# Telegram's bridge asks for its token on the private door, so [api] private_host as above.
+# [api.services.telegram-bridge]
+
+# contracts = ["system"]
+# collections = ["system.own-credentials"]
+
+# connection = "telegram"
+# recogniser_env = "NORA_SERVICE_TELEGRAM_BRIDGE"
 
 # An audio controller, only where Nora holds the Discord connection herself (mode = "direct"):
 # contracts = ["voice"], kinds = ["voice.playback_event"], and private_host as above.

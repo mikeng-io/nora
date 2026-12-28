@@ -113,7 +113,7 @@
  },
  "nora/app/api.py": {
   "functions": {
-   "public_routes": 122
+   "public_operations": 121
   }
  },
  "nora/app/bridge_queue.py": {
@@ -130,7 +130,7 @@
  "nora/app/composition.py": {
   "file_lines": 1007,
   "functions": {
-   "_compose_dependencies": 717
+   "_compose_dependencies": 716
   }
  },
  "nora/app/computer_queue.py": {
@@ -157,7 +157,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2122
+  "file_lines": 2114
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -990,7 +990,7 @@
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_projection.py": {
-  "file_lines": 989,
+  "file_lines": 987,
   "internal_docstrings": 1
  },
  "tests/unit/test_cognition_agent_runner.py": {
@@ -1099,7 +1099,7 @@
  },
  "tests/unit/test_installed_ory.py": {
   "functions": {
-   "test_base_wrapper_accepts_the_key_off_release": 131
+   "test_base_wrapper_accepts_the_key_off_release": 127
   }
  },
  "tests/unit/test_judge_source_names_speakers.py": {

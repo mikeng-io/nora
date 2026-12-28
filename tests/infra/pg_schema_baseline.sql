@@ -60,6 +60,8 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -160,6 +162,7 @@ $q$, rows_query) INTO content;
 ), 'unlabelled place')
 ), family(id) AS (
 ), touches(room, ts) AS (
+);
 );
 );
 );
@@ -700,6 +703,7 @@ ADD CONSTRAINT graph_media_revocation_pkey PRIMARY KEY (unit, sha256, owner_kind
 ADD CONSTRAINT graph_refusal_pkey PRIMARY KEY (id);
 ADD CONSTRAINT graph_replay_ready_state_pkey PRIMARY KEY (unit);
 ADD CONSTRAINT graph_restore_revocation_pkey PRIMARY KEY (unit, key_kind, key_value);
+ADD CONSTRAINT host_connection_pkey PRIMARY KEY (service);
 ADD CONSTRAINT instagram_summons_comment_id_key UNIQUE (comment_id);
 ADD CONSTRAINT instagram_summons_message_id_key UNIQUE (message_id);
 ADD CONSTRAINT instagram_summons_pkey PRIMARY KEY (id);
@@ -1151,6 +1155,7 @@ ALTER TABLE ONLY public.graph_stimulus
 ALTER TABLE ONLY public.graph_stimulus
 ALTER TABLE ONLY public.graph_stimulus_claim
 ALTER TABLE ONLY public.graph_stimulus_claim
+ALTER TABLE ONLY public.host_connection
 ALTER TABLE ONLY public.instagram_summons
 ALTER TABLE ONLY public.instagram_summons
 ALTER TABLE ONLY public.instagram_summons
@@ -1576,6 +1581,8 @@ AND NOT nora_graph_revoked(p_unit, p_id, 'messages', image->>'message_id')
 AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
 AND NOT nora_graph_revoked(s.unit, place.graph_id)
 AND NOT nora_media_revoked(p_unit, image->>'sha256');
+AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(current_user, (
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_daybook') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.rooms ? touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_response') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR concat(a.platform, ':', a.conversation_id) = touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_tie') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.build_lineage @> jsonb_build_array(jsonb_build_array('message', NULL, touch.room)))))
@@ -1682,6 +1689,8 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1691,6 +1700,8 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -2557,6 +2568,7 @@ CONSTRAINT fact_supersede_source_is_timed_check CHECK (((supersede_source IS NUL
 CONSTRAINT fact_supersession_is_timed_check CHECK (((superseded_by IS NULL) = (superseded_at IS NULL))),
 CONSTRAINT fact_term_fits_the_ceiling_check CHECK (((length(subject_id) <= 800) AND (length(object_literal) <= 800))),
 CONSTRAINT fact_warrant_kind_check CHECK ((warrant_kind = ANY (ARRAY['source'::text, 'premises'::text, 'observation'::text, 'stated'::text])))
+CONSTRAINT host_connection_service_check CHECK ((btrim(service) <> ''::text))
 CONSTRAINT language_observation_instruction_sha256_check CHECK (((instruction_sha256 IS NULL) OR (instruction_sha256 ~ '^[0-9a-f]{64}$'::text))),
 CONSTRAINT language_observation_model_check CHECK (((model IS NULL) OR (length(btrim(model)) > 0)))
 CONSTRAINT memory_work_item_attempts_check CHECK (((attempts >= 0) AND (attempts <= 5))),
@@ -2694,7 +2706,9 @@ CREATE FUNCTION public.computer_exports_refuse_change() RETURNS trigger
 CREATE FUNCTION public.extraction_retire(source integer) RETURNS void
 CREATE FUNCTION public.extraction_source_changed() RETURNS trigger
 CREATE FUNCTION public.nora_aggregate_unavailable(p_unit text, p_family text, p_native text) RETURNS boolean
+CREATE FUNCTION public.nora_ask_connection(p_id text, p_kind text, p_person text, p_asked jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_attachment_digests(p_media text) RETURNS SETOF text
+CREATE FUNCTION public.nora_connection_operation_is_mains() RETURNS trigger
 CREATE FUNCTION public.nora_credential_event_refuse_change() RETURNS trigger
 CREATE FUNCTION public.nora_deed_revoked(p_unit text, p_started text, p_intention text, p_items jsonb) RETURNS boolean
 CREATE FUNCTION public.nora_document_anchor(dest text) RETURNS public.nora_act_outcome
@@ -3105,6 +3119,7 @@ CREATE TABLE public.graph_restore_revocation (
 CREATE TABLE public.graph_search (
 CREATE TABLE public.graph_stimulus (
 CREATE TABLE public.graph_stimulus_claim (
+CREATE TABLE public.host_connection (
 CREATE TABLE public.instagram_summons (
 CREATE TABLE public.intention (
 CREATE TABLE public.intention_stop (
@@ -3256,6 +3271,7 @@ CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.com
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_exports_append_only BEFORE DELETE OR UPDATE ON public.computer_exports FOR EACH ROW EXECUTE FUNCTION public.computer_exports_refuse_change();
 CREATE TRIGGER computer_exports_no_truncate BEFORE TRUNCATE ON public.computer_exports FOR EACH STATEMENT EXECUTE FUNCTION public.computer_exports_refuse_change();
+CREATE TRIGGER connection_operation_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.managed_operation FOR EACH ROW EXECUTE FUNCTION public.nora_connection_operation_is_mains();
 CREATE TRIGGER credential_event_append_only BEFORE DELETE OR UPDATE OR TRUNCATE ON public.credential_event FOR EACH STATEMENT EXECUTE FUNCTION public.nora_credential_event_refuse_change();
 CREATE TRIGGER document_search AFTER INSERT ON public.document_revision FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
 CREATE TRIGGER document_search AFTER INSERT ON public.document_state FOR EACH ROW EXECUTE FUNCTION public.nora_document_sync();
@@ -3669,9 +3685,13 @@ END
 END
 END
 END
+END
+END
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3829,6 +3849,7 @@ FROM source_health h WHERE h.source = p_source AND h.scope = p_scope AND h.at_ms
 FROM source_health h WHERE true
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
+IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
 IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
 IF EXISTS (SELECT FROM claim
@@ -3904,6 +3925,7 @@ IF old_image IS NOT NULL THEN
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_id IS NULL OR p_unit IS NULL THEN RETURN; END IF;
 IF p_keys IS NULL THEN
+IF p_kind IS NULL OR p_kind NOT IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect') THEN
 IF p_native_message IS NOT NULL THEN
 IF p_outcome = newest.outcome AND p_at - newest.until_ms <= 300000 THEN
 IF p_source = 'activity_event' AND image->>'event' <> 'milestone' THEN
@@ -3991,6 +4013,7 @@ INSERT INTO graph_replay_receipt_input (unit, graph_id, pass_id)
 INSERT INTO graph_search (unit, graph_id, table_name, text, state, exposure, origin_room, identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
 INSERT INTO graph_search (unit, graph_id, table_name, text, state, exposure, origin_room, identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
 INSERT INTO graph_search (unit, graph_id, text, table_name, state, exposure, origin_room, identities, lineage, occurred_at, asserted_at, valid_from, valid_to)
+INSERT INTO managed_operation (operation_id, kind, state, snapshot, actor)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO row_history (id, table_name, row_key, op, image, recorded_at)
 INSERT INTO source_health_stretch (source, scope, outcome, from_ms, until_ms)
@@ -4048,6 +4071,8 @@ LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
+LANGUAGE plpgsql SECURITY DEFINER
+LANGUAGE plpgsql SECURITY DEFINER
 LANGUAGE plpgsql STRICT
 LANGUAGE sql
 LANGUAGE sql
@@ -4224,12 +4249,14 @@ NO MINVALUE
 ON CONFLICT (graph_id, unit) DO UPDATE SET
 ON CONFLICT (graph_id, unit) DO UPDATE SET
 ON CONFLICT (graph_id, unit) DO UPDATE SET state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to;
+ON CONFLICT (operation_id) DO NOTHING;
 ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT (unit, family, native_key) DO UPDATE SET
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
+OR (TG_OP <> 'INSERT' AND OLD.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect')))
 OR (p_state = 'retired' AND p_part = 'situation'))
 OR EXISTS (SELECT FROM edge e
 OR EXISTS (SELECT FROM forget_request
@@ -4297,11 +4324,15 @@ PERFORM pg_notify('nora_changes', p_payload);
 PERFORM set_config('nora.graph_notices_' || p_kind,
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
+RAISE EXCEPTION 'the main process alone records what became of a connection'
+RAISE EXCEPTION 'this kind is not asked of a connection'
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
+RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+RETURN FOUND;
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
@@ -4448,6 +4479,7 @@ SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(781507, 0);
 SELECT pg_advisory_xact_lock(hashtextextended(
 SELECT place.label FROM presence_derived_places place
+SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 SELECT s.outcome, s.until_ms FROM source_health_stretch s
 SELECT set_config('nora.graph_visibility', 'held', true);
 SELECT source, scope, outcome, min(at_ms), max(at_ms) FROM (
@@ -4641,6 +4673,9 @@ UPDATE registry SET table_name = candidates[1]
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
+USING ERRCODE = 'insufficient_privilege';
+USING ERRCODE = 'insufficient_privilege';
+VALUES (p_id, p_kind, 'pending', p_asked, p_person)
 VALUES (p_source, p_scope, p_outcome, p_at, p_at);
 VALUES (p_unit, p_id, candidate.text, candidate.table_name, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
 VALUES (p_unit, p_id, p_source, candidate.text, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
@@ -4777,6 +4812,8 @@ account_key text NOT NULL,
 account_key text NOT NULL,
 account_key text NOT NULL,
 account_key text,
+account_name text,
+account_name text,
 account_proof jsonb,
 accuracy_m double precision,
 act text NOT NULL,
@@ -7622,6 +7659,7 @@ sequence jsonb,
 series_anchor_at timestamp with time zone,
 series_id uuid,
 served_model text,
+service text NOT NULL,
 service text NOT NULL,
 service text NOT NULL,
 service text NOT NULL,

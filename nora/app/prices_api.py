@@ -213,8 +213,9 @@ def prices_route(reads: DoorPrices, *, by_management: ByManagement) -> Collectio
         callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         description="Each model that answered in a unit, and each that a price was set for, with "
         "its maker's list price, what was set here and since when; for whoever may manage "
-        "settings, and nothing found for anybody else. A model that private rooms alone used is "
-        "not told, and one that is only listed is not there: a price can be set for either.",
+        "settings, and nothing found for anybody else. A model that no unit used, but "
+        "a private room or the trial of a key, is not told, and one that is only listed is not "
+        "there: a price can be set for either.",
     )
 
 

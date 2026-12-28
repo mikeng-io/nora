@@ -13,6 +13,7 @@ from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.oauth_keepalive import KeepaliveTiming, KeptLane, OAuthKeepalive
 from nora.app.startup import StartupError
 from nora.config import Config, DescriberConfig
+from nora.domain.connections import model_service
 from nora.domain.ports import BlobStore, ImageGenerator
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.blobs.cipher import BlobCipher
@@ -73,7 +74,8 @@ def _direct_describer_clients(cfg: Config) -> dict[str, AsyncOpenAI]:
     clients: dict[str, AsyncOpenAI] = {}
     for name in sorted(set(_describe_providers(cfg).values()) & set(cfg.providers)):
         endpoint = cfg.providers[name]
-        api_key = cfg.credentials.get(endpoint.api_key_env, "")
+        api_key = cfg.key_for(
+            model_service(name), cfg.credentials.get(endpoint.api_key_env, ""))
         if not api_key:
             log.warning(
                 "media describer provider %r has no configured credential — "

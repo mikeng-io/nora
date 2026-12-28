@@ -46,6 +46,8 @@ type Part struct {
 	Store   Ledger
 	Custody *bridge.Custody
 	Metrics *bridge.Metrics
+	// NotSetUp says that no credential was ever given, so the bridge waits; nil where one was.
+	NotSetUp func() bool
 	// NotCapturing is the one word for why what arrives cannot be kept, "" while it can.
 	NotCapturing func() string
 	// StartedAt is when the program began.

@@ -950,20 +950,26 @@
           "intake.rename_place",
           "intake.save_place",
           "intake.stop",
+          "management.accept_account",
           "management.acknowledge_recognition",
           "management.add_notified_device",
           "management.add_proof",
           "management.approve_link",
+          "management.disconnect",
           "management.end_session",
+          "management.give_credential",
           "management.grant",
+          "management.leave_connecting",
           "management.link",
           "management.link_code",
+          "management.pause_connection",
           "management.profile",
           "management.refuse_link",
           "management.relink",
           "management.remove_notified_device",
           "management.remove_proof",
           "management.renew_notified_device",
+          "management.resume_connection",
           "management.retract",
           "management.set_price",
           "management.set_setting",
@@ -1117,6 +1123,99 @@
      "by"
     ],
     "title": "ConfigurationChangeItem",
+    "type": "object"
+   },
+   "ConnectionChange": {
+    "description": "How what was asked of a connection stands.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whose it is, once the service said so and where it says so.",
+      "title": "Account"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "turned_away",
+         "other_account",
+         "no_answer",
+         "waiting",
+         "lapsed",
+         "left",
+         "failed",
+         "stale_revision",
+         "not_allowed",
+         "at_host",
+         "not_connected",
+         "not_offered",
+         "no_such_attempt"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was changed. `turned_away`: the service does not take it. `other_account`: it belongs to another account than before. `waiting`: another one is being tried. `lapsed`: nobody went on for ten minutes. `not_allowed`: a first account takes every management action. `at_host`: the host's file holds it. `not_offered`: it can't be done here.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "asked",
+         "trying",
+         "answered"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "While it goes on: `asked`, `trying` while the service is asked, `answered` once it said whose account it is and somebody has to say that it is meant.",
+      "title": "State"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "ConnectionChange",
     "type": "object"
    },
    "ConnectionItem": {
@@ -1324,6 +1423,41 @@
      "attestationObject"
     ],
     "title": "CreatedPasskey",
+    "type": "object"
+   },
+   "CredentialInUse": {
+    "description": "That there is one. Nothing tells what it is, or a part of it.",
+    "properties": {
+     "by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the host's file holds it."
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Since when it is in use. Null where the host's file holds it.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "since",
+     "by"
+    ],
+    "title": "CredentialInUse",
     "type": "object"
    },
    "DayNumbers": {
@@ -5500,6 +5634,180 @@
     "title": "OperationOutcome",
     "type": "string"
    },
+   "OutsideConnection": {
+    "description": "One outside service that Nora uses or could use.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "By the name the service gives it: a handle, or a phone by its last four digits. Null where it has none or it is not known.",
+      "title": "Account"
+     },
+     "asks": {
+      "description": "What is pasted, by the names it is kept under.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Asks",
+      "type": "array"
+     },
+     "at_host": {
+      "description": "Whether the host's file holds the credential. It works, and is changed there.",
+      "title": "At Host",
+      "type": "boolean"
+     },
+     "bound": {
+      "description": "Whether it is known which account it was, also after it was disconnected: only that one is taken back here.",
+      "title": "Bound",
+      "type": "boolean"
+     },
+     "credential": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CredentialInUse"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while there is none."
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "description": "What it is used for.",
+      "enum": [
+       "chat",
+       "models",
+       "search",
+       "maps",
+       "positions"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When anybody but Nora last wrote in a group there, never in private.",
+      "title": "Last Written At"
+     },
+     "name": {
+      "description": "What the service is called.",
+      "title": "Name",
+      "type": "string"
+     },
+     "offers": {
+      "description": "What the caller can do with it now.",
+      "items": {
+       "enum": [
+        "connect",
+        "replace",
+        "pause",
+        "resume",
+        "disconnect"
+       ],
+       "type": "string"
+      },
+      "title": "Offers",
+      "type": "array"
+     },
+     "revision": {
+      "description": "Another value for each change, which an operation names back.",
+      "title": "Revision",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "state": {
+      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it has not answered. `needs_you` where the service turned the account away. `unknown` where nothing tells.",
+      "enum": [
+       "not_set_up",
+       "waiting",
+       "connecting",
+       "connected",
+       "needs_you",
+       "paused",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "trying": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The id of the operation that is making it now, for `GET management/operations/{id}`.",
+      "title": "Trying"
+     },
+     "used": {
+      "description": "Whether her settings have her use it now. One that is not used can be given a key first, and then be chosen.",
+      "title": "Used",
+      "type": "boolean"
+     },
+     "way": {
+      "description": "How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host.",
+      "enum": [
+       "paste",
+       "scan",
+       "sign_in",
+       "host"
+      ],
+      "title": "Way",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "name",
+     "way",
+     "asks",
+     "account",
+     "bound",
+     "state",
+     "since",
+     "last_written_at",
+     "credential",
+     "used",
+     "at_host",
+     "offers",
+     "trying",
+     "revision"
+    ],
+    "title": "OutsideConnection",
+    "type": "object"
+   },
    "OwnPriceItem": {
     "description": "One price that was set here.",
     "properties": {
@@ -6556,6 +6864,45 @@
      "complete"
     ],
     "title": "PagePayload[OfferItem]",
+    "type": "object"
+   },
+   "PagePayload_OutsideConnection_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OutsideConnection"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OutsideConnection]",
     "type": "object"
    },
    "PagePayload_PassCount_": {
@@ -14516,6 +14863,307 @@
     "title": "ReadEnvelope[PagePayload[ConfigurationChangeItem]]",
     "type": "object"
    },
+   "connection_operations.accept_account": {
+    "additionalProperties": false,
+    "description": "Says that `account`, as it was shown, is meant. Only then a first account counts.",
+    "properties": {
+     "account": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Account",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "accept_account",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "trying": {
+      "description": "The operation that brought it.",
+      "format": "uuid",
+      "title": "Trying",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "trying",
+     "account"
+    ],
+    "title": "AcceptAccount",
+    "type": "object"
+   },
+   "connection_operations.disconnect": {
+    "additionalProperties": false,
+    "description": "Ends one and removes its credential. Which account it was stays known.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "disconnect",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "Disconnect",
+    "type": "object"
+   },
+   "connection_operations.give_credential": {
+    "additionalProperties": false,
+    "description": "Gives what the service asks for, for the first time or in place of what is there, which\nworks on until the new one worked. No value is in any answer, record or log.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "give_credential",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "values": {
+      "additionalProperties": {
+       "format": "password",
+       "type": "string",
+       "writeOnly": true
+      },
+      "description": "By the names in `asks` of the connection, each one word of 8 to 3000 characters.",
+      "maxProperties": 4,
+      "minProperties": 1,
+      "title": "Values",
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "values",
+     "revision"
+    ],
+    "title": "GiveCredential",
+    "type": "object"
+   },
+   "connection_operations.leave_connecting": {
+    "additionalProperties": false,
+    "description": "Leaves what is under way. What was given for it is removed, and what worked works on.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "leave_connecting",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "trying": {
+      "format": "uuid",
+      "title": "Trying",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "trying"
+    ],
+    "title": "LeaveConnecting",
+    "type": "object"
+   },
+   "connection_operations.pause_connection": {
+    "additionalProperties": false,
+    "description": "Stops one that keeps its account and its credential.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pause_connection",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "PauseConnection",
+    "type": "object"
+   },
+   "connection_operations.resume_connection": {
+    "additionalProperties": false,
+    "description": "Goes on with one that was paused.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "resume_connection",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "ResumeConnection",
+    "type": "object"
+   },
+   "connections.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OutsideConnection_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OutsideConnection]]",
+    "type": "object"
+   },
    "doctrine_layers.list": {
     "properties": {
      "from": {
@@ -16606,6 +17254,9 @@
         "$ref": "#/components/schemas/FeatureOperationItem"
        },
        {
+        "$ref": "#/components/schemas/ConnectionChange"
+       },
+       {
         "$ref": "#/components/schemas/SettingOperationItem"
        },
        {
@@ -16652,7 +17303,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem, PriceOperationItem]]",
+    "title": "ReadEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem]]",
     "type": "object"
    },
    "management_operations.refuse_link": {
@@ -16743,6 +17394,9 @@
         "$ref": "#/components/schemas/FeatureOperationItem"
        },
        {
+        "$ref": "#/components/schemas/ConnectionChange"
+       },
+       {
         "$ref": "#/components/schemas/SettingOperationItem"
        },
        {
@@ -16789,7 +17443,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, SettingOperationItem, PriceOperationItem]]",
+    "title": "OperationEnvelope[Union[ManagementOperationItem, NotifiedDeviceOperationItem, RelinkItem, FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem]]",
     "type": "object"
    },
    "management_operations.retract": {
@@ -26925,6 +27579,101 @@
     ]
    }
   },
+  "/v1/management/connections": {
+   "get": {
+    "description": "Every outside service this release knows that Nora uses or could use, in one page, for whoever may manage credentials on the instance, and nothing found for anybody else. No credential and no part of one is in it.",
+    "operationId": "list_connections",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/connections.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/connections.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "Tell what Nora is connected to outside and how each stands.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "connections",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "connections",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/management/doctrine-layers": {
    "get": {
     "description": "Her character, law and practice by the version that runs, and nothing of what they say; for whoever may manage settings, and nothing found for anybody else. The answer is not complete where her last start recorded none.",
@@ -27676,20 +28425,26 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "accept_account": "#/components/schemas/connection_operations.accept_account",
           "acknowledge_recognition": "#/components/schemas/management_operations.acknowledge_recognition",
           "add_notified_device": "#/components/schemas/notified_device_operations.add_notified_device",
           "add_proof": "#/components/schemas/management_operations.add_proof",
           "approve_link": "#/components/schemas/management_operations.approve_link",
+          "disconnect": "#/components/schemas/connection_operations.disconnect",
           "end_session": "#/components/schemas/management_operations.end_session",
+          "give_credential": "#/components/schemas/connection_operations.give_credential",
           "grant": "#/components/schemas/management_operations.grant",
+          "leave_connecting": "#/components/schemas/connection_operations.leave_connecting",
           "link": "#/components/schemas/management_operations.link",
           "link_code": "#/components/schemas/management_operations.link_code",
+          "pause_connection": "#/components/schemas/connection_operations.pause_connection",
           "profile": "#/components/schemas/management_operations.profile",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
           "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
           "renew_notified_device": "#/components/schemas/notified_device_operations.renew_notified_device",
+          "resume_connection": "#/components/schemas/connection_operations.resume_connection",
           "retract": "#/components/schemas/management_operations.retract",
           "set_price": "#/components/schemas/price_operations.set_price",
           "set_setting": "#/components/schemas/setting_operations.set_setting",
@@ -27771,6 +28526,24 @@
          },
          {
           "$ref": "#/components/schemas/feature_operations.turn_off_feature"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.give_credential"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.accept_account"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.leave_connecting"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.pause_connection"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.resume_connection"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.disconnect"
          },
          {
           "$ref": "#/components/schemas/setting_operations.set_setting"
@@ -27955,6 +28728,12 @@
      "relink",
      "turn_on_feature",
      "turn_off_feature",
+     "give_credential",
+     "accept_account",
+     "leave_connecting",
+     "pause_connection",
+     "resume_connection",
+     "disconnect",
      "set_setting",
      "unset_setting",
      "set_price",
@@ -27985,6 +28764,12 @@
      "relink",
      "turn_on_feature",
      "turn_off_feature",
+     "give_credential",
+     "accept_account",
+     "leave_connecting",
+     "pause_connection",
+     "resume_connection",
+     "disconnect",
      "set_setting",
      "unset_setting",
      "set_price",
@@ -28651,7 +29436,7 @@
   },
   "/v1/management/prices": {
    "get": {
-    "description": "Each model that answered in a unit, and each that a price was set for, with its maker's list price, what was set here and since when; for whoever may manage settings, and nothing found for anybody else. A model that private rooms alone used is not told, and one that is only listed is not there: a price can be set for either.",
+    "description": "Each model that answered in a unit, and each that a price was set for, with its maker's list price, what was set here and since when; for whoever may manage settings, and nothing found for anybody else. A model that no unit used, but a private room or the trial of a key, is not told, and one that is only listed is not there: a price can be set for either.",
     "operationId": "list_prices",
     "responses": {
      "200": {

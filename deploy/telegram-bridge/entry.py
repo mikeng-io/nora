@@ -8,7 +8,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+from collections.abc import Coroutine
 from pathlib import Path
+from typing import Any
 
 import redis.asyncio as aioredis
 from aiohttp import web
@@ -21,7 +23,13 @@ from nora.obs.bootstrap import end_tracing, start_tracing_from_environment
 from nora.obs.logging import setup_logging
 from nora.obs.metrics import Metrics
 from nora.platform.bridge.intake import IntakeSettings
-from nora.platform.bridge.serving import end_serving, services_from_env
+from nora.platform.bridge.own_credential import (
+    CREDENTIAL_ENV,
+    PrivateDoor,
+    say_at_host,
+    serve_with_own,
+)
+from nora.platform.bridge.serving import end_serving, serve_not_set_up, services_from_env
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 
@@ -75,15 +83,43 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
         await engine.dispose()
 
 
+def _waiting(env: dict[str, str]) -> Coroutine[Any, Any, None]:
+    return serve_not_set_up("telegram", services=services_from_env(env),
+                            port=int(env.get("NORA_BRIDGE_PORT", "18094")))
+
+
+async def _with_the_hosts(env: dict[str, str], door: PrivateDoor) -> None:
+    telling = asyncio.ensure_future(say_at_host(door))
+    try:
+        await run(config_from_env(env), env)
+    finally:
+        telling.cancel()
+
+
+def serving(env: dict[str, str]) -> Coroutine[Any, Any, None]:
+    """The bridge, or without a bot token the wait for one: no reader, journal or database. Where
+    it was told of Nora's private door, it takes there what was given to her."""
+    door = PrivateDoor.from_env(env)
+    if env.get("TELEGRAM_BOT_TOKEN"):
+        return run(config_from_env(env), env) if door is None else _with_the_hosts(env, door)
+    if door is None:
+        return _waiting(env)
+    config_from_env({**env, "TELEGRAM_BOT_TOKEN": "0:none"})  # a wrong setting stops the start
+    return serve_with_own(
+        door, waiting=lambda: _waiting(env),
+        running=lambda token: run(config_from_env({**env, "TELEGRAM_BOT_TOKEN": token}), env))
+
+
 def main() -> None:
     env = dict(os.environ)
     secrets = [env.get(k, "") for k in ("TELEGRAM_BOT_TOKEN", "NORA_BRIDGE_CORRELATION_KEY",
+                                         CREDENTIAL_ENV,
                                          # The variable that holds the collector's credential.
                                          env.get("NORA_TRACING_HEADERS_ENV", ""))]
     setup_logging(service="telegram-bridge", level=env.get("NORA_LOG_LEVEL", "INFO"),
                   format="json", secrets=[s for s in secrets if s])
     start_tracing_from_environment(env, service_name="telegram-bridge")
-    asyncio.run(until_stopped(run(config_from_env(env), env)))
+    asyncio.run(until_stopped(serving(env)))
     end_tracing()
 
 

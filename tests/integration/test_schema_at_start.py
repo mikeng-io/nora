@@ -7,8 +7,7 @@ import asyncio
 import importlib.util
 import logging
 import sys
-import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,6 +38,7 @@ from nora.infra.sql.migrations_runner import (
 )
 from nora.presence.composition import build_collector, open_collector
 from tests.builders import override_config
+from tests.process_logins import own_logins
 
 ROOT = Path(__file__).resolve().parents[2]
 EARLIER = "0192_group_music"
@@ -220,35 +220,49 @@ def _schema(url: str) -> list[tuple[object, ...]]:
             "ORDER BY 1, 2, 3").fetchall()
 
 
+#: Whose login each start has; a process under managed identity has the same.
+_LOGIN = {_nora: "main", _presence: "presence", _analytics: "analytics",
+          _managed_presence: "presence", _managed_analytics: "analytics",
+          _discord: "discord_bridge", _signal: "signal_bridge", _telegram: "telegram_bridge"}
+
+
 @pytest.fixture
-def narrow_url(pg_url: str) -> str:
-    """The database through a role that reads and writes rows and cannot create a table."""
-    role = "narrow_" + uuid.uuid4().hex
-    _run_sql(pg_url, f"CREATE ROLE {role} LOGIN PASSWORD 'generated'",
-             f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {role}",
-             f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}")
-    url = make_url(pg_url).set(
-        username=role, password="generated",  # noqa: S106 — a throwaway role's
-    ).render_as_string(hide_password=False)
-    with pytest.raises(psycopg.errors.InsufficientPrivilege):
-        _run_sql(url, "CREATE TABLE refused (id int)")
-    return url
+def logins(pg_url: str) -> Iterator[dict[str, str]]:
+    """Each process's own login, which reads and writes rows and cannot create a table."""
+    with own_logins(pg_url) as made:
+        for url in made.values():
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                _run_sql(url, "CREATE TABLE refused (id int)")
+        yield made
 
 
 @pytest.mark.parametrize("revision", [None, NEWER], ids=["current", "ahead"])
 @pytest.mark.parametrize("start", STARTS)
 async def test_a_process_that_does_not_migrate_starts_on_a_current_or_newer_schema(
-    start, revision, process, pg_url, narrow_url, caplog,
+    start, revision, process, pg_url, logins, caplog,
 ):
     if revision:
         _at_revision(pg_url, revision)
     before = _schema(pg_url)
-    process.monkeypatch.setenv("DATABASE_URL", narrow_url)
+    process.monkeypatch.setenv("DATABASE_URL", logins[_LOGIN[start]])
     with caplog.at_level(logging.WARNING, logger="nora.infra.sql.migrations_runner"):
         async with start(process) as engine, engine.connect() as conn:
-            assert await conn.scalar(sa.text("SELECT current_user")) != make_url(pg_url).username
+            assert await conn.scalar(sa.text("SELECT current_user")) == make_url(
+                logins[_LOGIN[start]]).username
     assert (NEWER in caplog.text) is bool(revision)
     assert _schema(pg_url) == before
+
+
+@pytest.mark.parametrize("start", STARTS)
+async def test_a_process_told_nothing_starts_with_its_own_login_on_a_current_schema(
+    start, process, pg_url, logins,
+):
+    process.config.write_text(
+        process.config.read_text().replace("migrate_at_start = false\n", ""))
+    process.monkeypatch.delenv("NORA_STORE_MIGRATE_AT_START")
+    process.monkeypatch.setenv("DATABASE_URL", logins[_LOGIN[start]])
+    async with start(process) as engine, engine.connect() as conn:
+        assert await conn.scalar(sa.text("SELECT current_user")) != make_url(pg_url).username
 
 
 @pytest.mark.parametrize("start", STARTS)
