@@ -116,7 +116,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf }: 
                 {!drops && <> <span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? (OF_MODEL.includes(id) ? "set.first" : "set.now") : "set.later")}</span></>}
               </p>
             )}
-            {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at && <> <Link className="cp-go" to={key.at as never}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</p>}
+            {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at === "host" ? ` ${p("set.keyAtHost")}` : key.at && key.at !== "others" && <> <Link className="cp-go" to={key.at.to as never}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</p>}
             {says}
             {/* What is on its way can't be taken back here. */}
             {!noted && <div>

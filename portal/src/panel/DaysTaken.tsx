@@ -2,7 +2,7 @@ import { nowMs } from "../now";
 import { BRITISH, calendarDay, dayOfDate, onDay, writer, writtenDay } from "../time";
 import type { Row } from "./charts";
 import { Bars } from "./dash";
-import { counted, few, money, tokensOf } from "./parts";
+import { counted, few, money, moneyAt, tokensOf } from "./parts";
 import { together, type Used } from "./used";
 import { p, pn } from "./words";
 
@@ -27,7 +27,7 @@ export function DaysTaken({ days, by, high, said = false }: { days: Used[]; by: 
   if (!one || more.length) return <p className="soft">{p(one ? "use.currencies" : "use.nothingPriced")}</p>;
   return (
     <>
-      <Bars {...drawn} broken say={(n) => money(n, one.currency)} series={[{ id: "cost", name: label, colour: "var(--c-1)" }]} />
+      <Bars {...drawn} broken say={(n) => money(n, one.currency)} axis={(n, step) => moneyAt(n, one.currency, step)} series={[{ id: "cost", name: label, colour: "var(--c-1)" }]} />
       {!said && whole.unpriced + whole.untold > 0 && <p className="small soft">{p("use.notWhole")}</p>}
     </>
   );
