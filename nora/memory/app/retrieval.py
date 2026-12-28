@@ -159,7 +159,7 @@ class RetrievalService:
                 degraded = await self._seed(graph, anchors, walk, query)
                 settled = await graph.recent_settled() if anchors.include_settled else Candidates()
                 deeds = await graph.recent_deeds() if anchors.include_settled else Candidates()
-                walk.cause = walk.cause or settled.cause or deeds.cause
+                walk.cause = walk.cause or settled.cause or deeds.cause or graph.left_out
                 if not walk.distances and not settled.ids and not deeds.ids:
                     return RetrievalResult(
                         "partial" if walk.limits or walk.cause else "nothing_found", bounds,
@@ -180,6 +180,7 @@ class RetrievalService:
                 for graph_id in (*settled.ids, *deeds.ids):
                     walk.distances.setdefault(graph_id, 0)
                 rows = await graph.load(walk.distances, already_shown)
+                walk.cause = walk.cause or graph.left_out
         except RetrievalUnavailableError as exc:
             return RetrievalResult("unavailable", bounds, cause=str(exc), claims=claims)
         if any(row.unavailable for row in rows):
@@ -230,6 +231,7 @@ class RetrievalService:
                     walk.collect(Candidates(tuple(key for key, _ in fresh.links)), 1)
                 near = dict.fromkeys((k for k in matches.near if k not in walk.distances), 0)
                 rows = await graph.load(walk.distances | near, already_shown)
+                left_out = graph.left_out
         except RetrievalUnavailableError as exc:
             return RetrievalResult("unavailable", bounds, cause=str(exc))
         if matches.unavailable_inputs and not rows:
@@ -238,7 +240,8 @@ class RetrievalService:
         if matches.exact_count is not None:
             coverage = "complete" if matches.exact_complete else "partial"
         cause = ("aggregate_input_revoked" if matches.unavailable_inputs else
-                 edge_cause(rows) or (fresh.cause if fresh else None) or matches.near_cause)
+                 edge_cause(rows) or (fresh.cause if fresh else None) or left_out
+                 or matches.near_cause)
         partial = (
             coverage == "partial" or matches.filtered_overflow or cause is not None
             or bool(walk.limits) or bool(fresh and fresh.outside_window)

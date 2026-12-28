@@ -18,6 +18,7 @@ import sqlalchemy as sa
 
 from nora.conversation.domain.line_files import encode_file_key, file_id
 from nora.conversation.domain.portal_message import files_envelope
+from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.api import ContractName, decode_cursor, encode_cursor
 from nora.domain.blobs import PIECE_BYTES
 from nora.domain.changes import Change, ChangeKind, export_change, media_lost
@@ -225,6 +226,27 @@ async def test_access_that_cannot_be_read_is_unavailable_and_never_empty(world: 
     for path in ("attachments?unit=u1", f"attachments/{item}", f"blobs/{blob}"):
         response = await world.get(f"/v1/files/{path}", "p1")
         assert (response.status, (await response.json())["outcome"]) == (503, "unavailable")
+
+
+async def test_a_file_said_of_somebody_before_they_joined_is_closed_to_them(world: World) -> None:
+    said = await world.send(SIGNAL)
+    keys = await world.keys()
+    async with world.engine.connect() as conn:
+        record = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == said))
+
+    async def links(unit: str) -> tuple[AcquaintanceLink, ...]:
+        return (AcquaintanceLink("entity:ada", frozenset({"p1"}), records=frozenset({record})),
+                ) if unit == "u1" else ()
+
+    world.access.acquaintance_links = links
+    await world.nowhere(keys)
+    assert await world.keys("p2") == keys, "whoever was there still has it"
+
+    async def down(_: str) -> tuple[AcquaintanceLink, ...]:
+        raise OSError("down")
+
+    world.access.acquaintance_links = down
+    assert (await world.list())["outcome"] == "unavailable"
 
 
 async def _removed(world: World, message: int) -> None:

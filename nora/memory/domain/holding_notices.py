@@ -97,8 +97,9 @@ class HoldingsView:
             return True
         for unit, before in earlier.scopes.items():
             now = self.scopes.get(unit)
-            if now is None or any(not was <= is_ for was, is_ in zip(
-                    _reach(before), _reach(now), strict=True)):
+            if now is None or now.before.closes_more_than(before.before) or any(
+                    not was <= is_ for was, is_ in zip(
+                        _reach(before), _reach(now), strict=True)):
                 return True
         return False
 
