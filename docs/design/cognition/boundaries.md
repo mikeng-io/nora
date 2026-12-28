@@ -52,7 +52,7 @@ Who may know what is decided by the [golden principles](../principles.md), with 
 - The **origin room** binds where an act about a row lands. A named room that does not
   resolve is refused, and so is a delivery without one; neither is redirected.
 - **Nora keeps nothing from those who may know it.** The people of a room share all that comes
-  from it. Exposure, what somebody asked her to forget, disputed or opted out
+  from it, but for what was held about one of them [before they joined](acquaintances.md#what-was-said-of-them-before). Exposure, what somebody asked her to forget, disputed or opted out
   of, what is held about another person on a [member's pages](query-engine.md#authority) and a
   part's own [stricter limit](../system/read-path.md#what-a-part-may-add) narrow it. Something that must be kept from a member
   does not belong with her in that room.
@@ -122,7 +122,7 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   screens — follow
   the repository's content-check operating mode, off by default
   ([ADR 0030](../../adr/0030-content-filters-are-disabled-by-default-and-reversible.md)).
-  When enabled they fail closed. Who may be told where somebody is, and what a guest closes, is no
+  When enabled they fail closed. Who may be told where somebody is, and what somebody unknown closes, is no
   content check but a [principle](../principles.md). It, scope, consent, availability and the
   three-state results never switch off.
 - Silence is a valid outcome of every delivering pass.

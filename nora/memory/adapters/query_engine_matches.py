@@ -106,7 +106,7 @@ def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     scope = read._audience.scope if read._audience is not None else None
     if scope is not None and scope.search_rooms is not None:
         statement = statement.where(m.origin_room.in_(scope.search_rooms))
-    if read._audience is not None:
+    if read._audience is not None and request.this_room:
         statement = statement.where(m.origin_room.in_(sorted(read._audience.aliases)))
     if request.person_ids:
         statement = statement.where(m.identities.overlap(list(request.person_ids)))

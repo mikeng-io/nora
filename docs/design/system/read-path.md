@@ -53,17 +53,22 @@ search. It works inside the search all the same: it hands over conditions, and t
 
 | for | readers | rooms | the unit's things | location and play |
 |---|---|---|---|---|
-| **a room**: a group, or a voice channel | everybody in it now | this one, and the unit's groups whose people include every reader; never a private chat | while no guest is there | location where it is on here, of those who share it here; play as the unit's things; neither while a guest is there |
-| **oneself**: a private chat on any platform, a call, one's own pages | one identity | its private chats, and the groups it is in | when it is in the unit | its own; location of those who share it in a group it is in where location is on; play as the unit's things. A guest in the group changes neither |
+| **a room**: a group, or a voice channel | everybody in it now | this one, and the unit's groups whose people include every reader; never a private chat | while no guest is there | where location is on here: location of those in one of these rooms who share it and have it on there; play as the unit's things |
+| **oneself**: a private chat on any platform, a call, one's own pages | one identity | its private chats, and the groups it is in | when it is in the unit | its own; location of those in one of these groups who share it, where it is on; play as the unit's things. A guest in the group closes neither |
 | **thinking alone** | nobody | the unit's groups; or one private chat with the groups its identity is in | yes | yes |
 | **sending** | whoever is where it arrives | as for that place | as there | as there |
 
 - All of it stays inside one unit.
+- What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
+  no clearance that has them among its readers. Which acquaintance is whom, and which messages
+  the closed notes cite, is read where the lists of people are read, once for every caller: code reads those ids alone, before
+  there is a clearance, and shows them to nobody. They are part of the clearance, so the search and the guard both decide by them.
 - What rests on where somebody was, on what they played or on a saved place follows the last two columns, also in the room
   it was written in.
 - What Nora makes while thinking alone shows nobody anything by itself. It keeps its sources, and they decide later.
 - A clearance for sending is asked for just before it leaves, for people come and go.
-- What depends on a list of people that could not be read is *unavailable*, never *nothing*. The place's own records still answer.
+- What depends on a list of people that could not be read is *unavailable*, never *nothing*. The place's own records still answer,
+  except what tells of an acquaintance who is linked to somebody: who is there decides that.
 
 ## The guard
 
