@@ -157,12 +157,14 @@ class BridgeAdapter(DegradeLatch):
         bound._answers = conversation_id
         return bound
 
-    def bind_owner(self, owner: ActionOwner | None) -> BridgeAdapter:
+    def bind_owner(self, owner: ActionOwner | None, *, after: int = 0) -> BridgeAdapter:
         """A facade with a durable action owner — how a fenced work identity
-        reaches its sends. Owns its ordinal; borrows the root's transport."""
+        reaches its sends. Owns its ordinal; borrows the root's transport.
+        `after`: how many acts of the owner stand already and are not repeated."""
         bound = BridgeAdapter(self.platform, self._endpoint, owner,
                               dm_recipients=self._dm_recipients,
                               dm_gate=self._dm_gate)
+        bound._ordinal = after
         bound._transport_owner = self._transport_owner or self
         bound._calls = bound._transport_owner._calls
         bound._answers = self._answers

@@ -5,14 +5,21 @@ turn's row says so until just before the first thing that may last; then it neve
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from nora.agent.reply_access import ACCESS_UNAVAILABLE as ACCESS_UNAVAILABLE
 from nora.agent.reply_access import TIMED_OUT as TIMED_OUT
 from nora.agent.reply_access import UNANSWERED as UNANSWERED
 from nora.agent.reply_access import ReplyAccess
+from nora.app.bridge_payloads import _decision_from_dict
+from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import EngagementRequest
+from nora.engagement.stages.indicate import ACK, GAVE_UP
+from nora.platform.bridge.rehydrate import message_from_dict
+
+log = logging.getLogger("nora.app.turn_access")
 
 #: Seconds a turn that failed by itself waits before each further try; after them it has ended.
 _PAUSES = (5.0, 15.0, 30.0, 60.0, 120.0)
@@ -35,13 +42,9 @@ def has_acted(work: Any, ledger: list[dict[str, Any]]) -> bool:
         owed_again(work) and all(action["op"] == "react" for action in begun))
 
 
-def last_try(work: Any) -> bool:
-    return bool(work.attempts >= len(_PAUSES))
-
-
 def after_failure(work: Any) -> tuple[str, float | None]:
     """The state a failure leaves the turn in, and in how many seconds it is due again."""
-    if last_try(work):
+    if work.attempts >= len(_PAUSES):
         return "failed_retained", None
     return "retryable_failure", _PAUSES[work.attempts]
 
@@ -57,6 +60,56 @@ async def note(runner: Any, work: Any, owed: bool) -> bool:
 async def put_back(runner: Any, work: Any) -> None:
     await runner._store.set_owed_again(work.id, generation=work.generation, owed=True)
     await runner._repark(work, seconds=None, waiting_for=ACCESS_UNAVAILABLE)
+
+
+def closing(ledger: list[dict[str, Any]], *, may: bool = True) -> tuple[bool, bool]:
+    """What is left to do for the mark of a turn that ends: take the 👀 away, and put the ⚠️ where
+    it `may` stand and nothing was said, or may have been. One 👀, a ⚠️ and what is taken back are
+    marks; every other act that was begun is an answer."""
+    begun = [act for act in ledger if act["state"] in _BEGUN]
+    marks = [(act["request"].get("emoji"), bool(act["request"].get("remove")), act["state"])
+             for act in begun if act["op"] == "react"]
+    put = [emoji for emoji, removed, _ in marks if not removed]
+    if ACK not in put:
+        return False, False
+    put.remove(ACK)
+    answered = len(marks) < len(begun) or any(emoji != GAVE_UP for emoji in put)
+    return ((ACK, True, "confirmed") not in marks,
+            may and not answered and (GAVE_UP, False, "confirmed") not in marks)
+
+
+def request_of(work: Any) -> EngagementRequest:
+    payload = work.payload
+    return EngagementRequest(
+        message=message_from_dict(payload["message"]),
+        decision=_decision_from_dict(payload["decision"]), tag_id=payload["tag_id"],
+        # Older work rows default to an ordinary tag.
+        occasion=payload.get("occasion", "tag"), message_row_id=payload.get("message_row_id"))
+
+
+async def end_mark(runner: Any, work: Any) -> None:
+    """Before a turn ends without a known answer, close the mark it left on the message: ⚠️ where
+    nothing was said, and none where something may have been. A turn that has ended may put none,
+    and one whose mark is closed never runs again, so that is kept first."""
+    owner = f"w-{work.id}"
+    try:
+        if not any(closing(await runner._store.owner_actions("work", owner))):
+            return
+        if not await note(runner, work, False):
+            return
+        request = request_of(work)
+        may = not await runner._ingest.withdrawn(request.message, request.message_row_id) and (
+            runner._access is None or bool(await ReplyAccess.of_sender(
+                runner._access, request.message, runner._metrics).ask()))
+        ledger = await runner._store.owner_actions("work", owner)  # last: a send may just have left
+        clear, gave_up = closing(ledger, may=may)
+        await runner._engagement.end_mark(
+            request, runner._adapters[work.platform].bind_owner(
+                ActionOwner("work", owner, work.generation),
+                after=1 + max(int(act["action_id"].rsplit(":", 1)[1]) for act in ledger)),
+            clear=clear, gave_up=gave_up)
+    except Exception as error:  # noqa: BLE001 — the turn ends whatever becomes of its mark
+        log.warning("work %s: its mark was not closed (%s)", work.id, type(error).__name__)
 
 
 async def _skip(

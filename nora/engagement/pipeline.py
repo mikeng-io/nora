@@ -298,7 +298,6 @@ class EngagementPipeline:
         admission_sink: Callable[[str], Awaitable[None]] | None = None,
         event_id: str = "", slot_key: Key | None = None,
         again: bool = False, note: Callable[[bool], Awaitable[bool]] | None = None,
-        last_try: bool = False,
     ) -> str:
         """The durable claim owns the slot. Admission is kept before any effect, so that a retry
         cannot debounce itself, and `note` before the first that may last: False prevents it.
@@ -339,14 +338,19 @@ class EngagementPipeline:
             # RUN_NOW both run now — a bridge work row left "queued" has no
             # dispatcher to free it.
             disposition: dict[str, str] = {}
-            await self._run_admitted(request, identity, indicator,
-                                     adapter=adapter, disposition=disposition, slot_key=slot_key,
-                                     note=note, last_try=last_try)
+            await self._run_admitted(request, identity, indicator, adapter=adapter, note=note,
+                                     disposition=disposition, slot_key=slot_key)
+            await indicate.quiet(indicator)
             return disposition.get("value", "handler_error")
 
     async def take_mark_back(self, request: EngagementRequest, adapter: Any) -> None:
         """Take back the progress mark of a turn that waited and may not run again."""
         await indicate.take_back(self._begin_indicator(request, adapter=adapter, again=True))
+
+    async def end_mark(self, request: EngagementRequest, adapter: Any, **what: bool) -> None:
+        """Close the mark of a turn that ends without an answer, by the queue that ends it."""
+        acts = getattr(self._audit, "delivery_acts", None)
+        await indicate.end(adapter, request, self._metrics, acts, **what)
 
     def _begin_indicator(self, request: EngagementRequest, adapter: Any = None,
                          again: bool = False) -> Indicator | None:
@@ -374,12 +378,10 @@ class EngagementPipeline:
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None,
         *, slot_key: Key | None = None, note: Callable[[bool], Awaitable[bool]] | None = None,
-        last_try: bool = False,
     ) -> None:
         """A durable turn runs under its worker's hold; a direct one takes, runs and releases."""
         if disposition is not None:
-            await self._run_occasion(request, identity, indicator, adapter, disposition, note,
-                                     last_try)
+            await self._run_occasion(request, identity, indicator, adapter, disposition, note)
             return
         msg = request.message
         key = slot_key if slot_key is not None else (msg.platform, msg.conversation_id)
@@ -400,7 +402,7 @@ class EngagementPipeline:
     async def _run_occasion(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any, disposition: dict[str, str] | None,
-        note: Callable[[bool], Awaitable[bool]] | None = None, last_try: bool = False,
+        note: Callable[[bool], Awaitable[bool]] | None = None,
     ) -> None:
         """Give each admitted turn its own span, including turns drained from the queue."""
         with span(
@@ -419,7 +421,7 @@ class EngagementPipeline:
                     ReplyAccess.of_sender(self._access, request.message, self._metrics,
                                           pause=self._pause),
                     durable=disposition is not None,
-                    keeps_lines=request.message.platform == PORTAL, note=note, last_try=last_try)
+                    keeps_lines=request.message.platform == PORTAL, note=note)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
                                      disposition=disposition, again=again,
                                      steps=(again.calls, *step_watch.begin(adapter, self._spawn)))
@@ -737,9 +739,8 @@ class EngagementPipeline:
                 failure_reason=failure_reason, handle=handle, put_off=again.put_off,
                 act_scope=act_scope, tag_id=request.tag_id,
             )
-            # Settle the indicator on every exit, including timeouts and guard vetoes.
-            indicate.resolve(indicator=None if again.permit.refused or again.again else indicator,
-                             delivered=delivered, spawn=self._spawn)
+            if not again.permit.refused and (delivered or disposition is None):
+                indicate.resolve(indicator=indicator, delivered=delivered, spawn=self._spawn)
             total = time.perf_counter() - started
             if trace is not None and self._tag_trace_store is not None:
                 source = msg.platform + ":" + msg.conversation_id

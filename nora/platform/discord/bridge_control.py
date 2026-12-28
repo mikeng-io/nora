@@ -369,9 +369,9 @@ class BridgeDiscordAdapter(DegradeLatch):
         # by the same state the delegate's sends are.
         self.share_latch(delegate)
 
-    def bind_owner(self, owner: ActionOwner | None) -> BridgeDiscordAdapter:
+    def bind_owner(self, owner: ActionOwner | None, *, after: int = 0) -> BridgeDiscordAdapter:
         bound = BridgeDiscordAdapter(
-            delegate=self._delegate.bind_owner(owner),
+            delegate=self._delegate.bind_owner(owner, after=after),
             control=self._control, speaker=self._speaker)
         bound._owns_control = False
         return bound

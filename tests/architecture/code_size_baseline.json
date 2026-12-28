@@ -112,7 +112,7 @@
   }
  },
  "nora/app/bridge_queue.py": {
-  "file_lines": 999,
+  "file_lines": 995,
   "functions": {
    "WorkRunner._run_ingest": 155
   }
@@ -193,7 +193,7 @@
  },
  "nora/engagement/pipeline.py": {
   "functions": {
-   "EngagementPipeline._run_turn": 351
+   "EngagementPipeline._run_turn": 350
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
