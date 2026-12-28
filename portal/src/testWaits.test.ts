@@ -34,6 +34,10 @@ test("no test sets how soon a thing must come", () => {
   expect(Object.entries(files).flatMap(([file, text]) => own(file, text))).toEqual([]);
 });
 
+test("where people are is put into a page by `positionsIn` alone, for the page reads it anew within seconds", () => {
+  expect(Object.entries(files).filter(([, text]) => /setQueryData(<[^(]*>)?\(\["positions"\]/.test(text)).map(([file]) => file)).toEqual([]);
+});
+
 test("a wait outlasts the time it was given", async () => {
   const from = performance.now();
   await vi.waitFor(() => expect(performance.now() - from).toBeGreaterThan(200), { timeout: 20 });
