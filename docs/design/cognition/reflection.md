@@ -133,8 +133,9 @@ find out. A gathering deserves thought when it
 
 ## Think
 
-One gathering is before her in the whole [story](story.md), and she [finds out what is going on](story.md#orientation) by herself: what is new in it, what was held, how it is joined, when it
-was. She answers two questions, and writes only what an answer changes:
+One gathering is before her in the whole [story](story.md): what is new in it, what was held, how it is joined, when it
+was. She [finds out what is going on](story.md#orientation) by herself, and [asks the graph what is related to
+it](story.md#what-the-graph-adds). Then she answers two questions, and writes only what an answer changes:
 
 1. **What happened, and why?**
    - What belongs together here, and what is behind it? Where two things could be, she holds both.

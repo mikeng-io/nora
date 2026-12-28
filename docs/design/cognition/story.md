@@ -2,7 +2,7 @@
 class: design
 subject: "the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it"
 owns:
-  - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who, what has been going on, what happened, how it stands now, her own part, and what is not known"
+  - story: "everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known"
   - orientation: "what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading"
 area: cognition
 links:
@@ -27,7 +27,7 @@ they are. The examples are invented.
 
 | part | answers | from | among friends | at work |
 |---|---|---|---|---|
-| **the people** | who are they, what is between them, how do their days usually go? | profiles, [relations](relations.md), their own past | Ben works late on Fridays; Ana and Mia are close | Tom builds, Mia leads |
+| **who and what it is about** | which people, groups, places, projects, things and matters, what is between them, how is it usually with each? | [entities](graph.md) and their profiles, [relations](relations.md), their own past | Ben works late on Fridays; the lake house is cold in winter | Tom builds, Mia leads; the client pays late |
 | **the unit** | what has been going on lately, what is planned, what is open? | open matters, how they talk | dinner on Saturday, the place is open | the release on Friday |
 | **what happened** | what was said, who did what, when, where and how? | every event of every source, in one order of time | Ana left early, Ben posted a story, Carl laughed at it | the review was moved, Tom left the channel |
 | **right now** | who is where, with whom, doing what, since when, and when was that last seen? | the latest of each source | four at the table, Ben on the way | all in the call but Tom |
@@ -41,8 +41,8 @@ they are. The examples are invented.
 - **An exchange stays together.** What people do while they talk stands between their messages; what others talk about
   at the same time in another room stands beside it, never in the middle of it.
 - **An event stands at the time it happened**, also when Nora hears of it later, and then it says so.
-- **Something is unusual only against its own past**: a place somebody is every day says little, and the first time
-  there says much.
+- **Something is unusual only against its own past**, a project as much as a person: a place somebody is every day says
+  little, and the first time there says much.
 - **Code tells who, what, when, where, and as much of how as was recorded. Why is Nora's to find.** Nothing in the
   story is a conclusion of code, and what Nora already believes stands in it as her belief.
 - **What is not known is said**, because a gap that is not named reads as nothing having happened: a source that is
@@ -92,6 +92,24 @@ fit that, and what else it could be**.
 A story she cannot make sense of is a result too. She holds what she does not know as open, and
 may want to find out.
 
+## What the graph adds
+
+The story is the situation as it is now. What it means often lies in what is long past, and that is not in it. So
+the picture is made in two moves:
+
+| | who | brings | among friends | at work |
+|---|---|---|---|---|
+| **[prefetch](loop.md#actions)** | code | the situation, before Nora thinks | everybody is at the lake house | the release goes out today |
+| **[discover](loop.md#actions)** | Nora | what in the graph is related to it, and what became of that | the last time there, the heating failed at night | after the last two releases somebody asked for the notes |
+
+- **Anything in the story can be asked about**: a person, a group, a place, a project, a thing, a matter, a kind of
+  occasion. Which of them, and what about it, is Nora's to judge, and is [never listed](cycle.md#rules).
+- **It is asked before anything is concluded**, and also when nothing in the story looks like a question.
+- **What comes back joins the story and may lead further**: what it is linked to, what is like it, what came after it.
+  She goes on until nothing new connects or a bound stops her.
+- **Finding nothing is a result**, and not being able to look is another.
+- In a conversation she goes only as far as the answer can wait.
+
 ## Knowing is not saying
 
 Two things are decided apart, and in this order:
@@ -118,5 +136,6 @@ Two things are decided apart, and in this order:
 
 **The reading that would reopen this**: given the whole story, Nora still takes words at their face where the rest
 says otherwise; the same sources in blocks of their own, asked the same two questions, are understood as well; it grows so
-long that a shorter one understands better; or something a room may not know is found to have shaped what she did there.
+long that a shorter one understands better; something a room may not know is found to have shaped what she did there; or, told to look for
+what is related, she still does not ask, and code has to show her first what there is to ask about.
 **For a conversation**: her answers there turn out hardly ever to miss what a story would have shown.

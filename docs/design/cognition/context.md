@@ -44,7 +44,7 @@ bounds. Passes differ only in those.
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance. A [live call](../voice/live-call.md#what-she-knows) begins without words to seed from, so there it is what is remembered since yesterday began |
 
-**Together they are the [story](story.md)**, and no block is called that: the people are profiles and relations, the
+**Together they are the [story](story.md)**, and no block is called that: who and what it is about are profiles and relations, the
 unit is its situations and open matters, Nora's own part is what is in mind with her intentions and deeds, and each
 block says what it could not learn.
 
@@ -102,7 +102,7 @@ condition and basis. Long related aggregates show a preview and a handle for
 reading the full row under the same scope.
 
 A wake shows each [step](reflection.md) only what that step needs: the quick look the [story](story.md) beside what is
-**in mind**, the thinking the same story with one gathering opened. A wake reads in the story's own order: the people; the unit
+**in mind**, the thinking the same story with one gathering opened. A wake reads in the story's own order: who and what it is about; the unit
 and what is open; what happened; how it stands now; Nora's own part; what is not known; then what she can use.
 
 ## Per pass
