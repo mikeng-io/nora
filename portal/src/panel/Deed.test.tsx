@@ -2,6 +2,8 @@ import { expect, test, vi } from "vitest";
 import type { Place } from "../api/managed";
 import { answering, gone, main, open, press, rows, sees } from "./inTest";
 
+const first = `wake:${"1".padStart(64, "0")}`;
+const changeId = (n: number) => String(n).padStart(32, "0");
 const steps = () => [...main().querySelectorAll(".cp-order > li")].map((li) => [...li.children].map((c) => c.textContent).filter(Boolean));
 const facts = () => Object.fromEntries([...main().querySelectorAll(".told > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
 const head = () => [main().querySelector("h1")!.textContent, main().querySelector(".top .soft")!.textContent, main().querySelector(".top .st")?.textContent];
@@ -12,17 +14,17 @@ test("a pass leads to an address of its own, with each thing that it did in its 
   await open("activity");
   await press(rows()[0]);
   await sees(() => expect(main().querySelector(".cp-all a")).not.toBeNull());
-  expect(main().querySelector(".cp-all a")!.getAttribute("href")).toBe("/panel/activity/pass-0-0");
+  expect(main().querySelector(".cp-all a")!.getAttribute("href")).toBe(`/panel/activity/pass-${encodeURIComponent(first)}`);
   await gone();
-  await open("activity", { item: "pass-0-0" });
+  await open("activity", { item: `pass-${first}` });
   expect(head()).toEqual(["Answer", expect.stringMatching(/^Friends, .+, \d\d:\d\d$/), "Sent"]);
-  expect(steps().map(([, what]) => what)).toEqual(["Answering people talker-large-1209", "Used Places", "Answering people talker-large-1209", "Sent a message on Telegram"]);
+  expect(steps().map(([, what]) => what)).toEqual(["Answering people talker-large-1209", "Used graph_read", "Answering people talker-large-1209", "Sent a message on Telegram"]);
   expect([steps()[0]![0], steps()[0]!.slice(2), steps().at(-1)!.at(-1)]).toEqual(["at the start", [expect.stringMatching(/ sec, [\d.]+K in, 110 out$/), "Done"], "Sent"]);
-  expect(facts()).toEqual({ "Woken by": "A message to her", Took: "6.2 sec", Models: "talker-large answered by talker-large-1209 2 calls, 14.1K in, 220 out", "Cost at list price": expect.stringMatching(/^US\$0\.\d\d$/), Tools: "Places", "What she sent": "Sent", "What she wrote down": "Nothing that is still held" });
+  expect(facts()).toEqual({ "Woken by": "A message to her", Took: "6.2 sec", Models: "talker-large answered by talker-large-1209 2 calls, 14.1K in, 220 out", "Cost at list price": expect.stringMatching(/^US\$0\.\d\d$/), Tools: "graph_read", "What she sent": "Sent", "What she wrote down": "Nothing that is still held" });
 });
 
 test("what it did besides sending stands among the rest with how it ended, what went elsewhere names no place, and of what it wrote down only how much is told", async () => {
-  const { pass, passes } = await sample(), wrote = passes({}, null).items.find((x) => x.tools.includes("Documents"))!, thought = passes({ kind: "reflection" }, null).items[0]!;
+  const { pass, passes } = await sample(), wrote = passes({}, null).items.find((x) => x.tools.includes("document_revise"))!, thought = passes({ kind: "reflection" }, null).items[0]!;
   await answering(() => ({ pass: (id: string) => { const of = pass(id); return of && { ...of, acts: [...of.acts, { at: of.acts[0]?.at ?? of.began_at, act: "outside_tool", state: "uncertain" }, { at: of.began_at, act: "helper", state: "failed" }] }; } }));
   await open("activity", { item: `pass-${wrote.id}` });
   const told = steps().map(([, what, ...rest]) => [what, rest.at(-1)]);
@@ -45,18 +47,18 @@ test("its parts are what the whole says, and a call without an answer is told as
 });
 
 test.each<[string, string, Record<string, string>, string | undefined]>([
-  ["c1", "Changed a setting: Effort", { "From and to": "Default to Medium" }, "/panel/behaviour/llm.reasoning_effort"],
-  ["c3", "Theo now looks after Book circle", { Group: "Book circle" }, "/panel/people"],
-  ["c4", "New version", { "From and to": "8.0.31 to 8.1.0" }, "/panel/instance"],
-  ["c6", "Added a room: #lifts", { Group: "Friends" }, "/panel/rooms/room-crag-lifts"],
-  ["c7", "Replaced a key: Google Maps", {}, "/panel/connections/google_maps"],
+  [changeId(1), "Changed a setting: Effort", { "From and to": "Default to Medium" }, "/panel/behaviour/llm.reasoning_effort"],
+  [changeId(3), "Theo now looks after Book circle", { Group: "Book circle" }, "/panel/people"],
+  [changeId(4), "New version", { "From and to": "8.0.31 to 8.1.0" }, "/panel/instance"],
+  [changeId(6), "Added a room: #lifts", { Group: "Friends" }, "/panel/rooms/room-crag-lifts"],
+  [changeId(7), "Replaced a key: Google Maps", {}, "/panel/connections/google_maps"],
 ])("the change %s tells what it was, and leads to how that is now", async (id, what, told, to) => {
   await open("activity", { item: `change-${id}` });
   expect([head()[0], facts(), now()]).toEqual([what, told, to]);
 });
 
 test("one that failed says why, and a changed room which part of it, but not what somebody wrote there", async () => {
-  await open("activity", { item: "change-c8" });
+  await open("activity", { item: `change-${changeId(8)}` });
   expect([head()[2], main().querySelector(".note")!.textContent]).toEqual(["Failed", "Google Maps doesn't take it. It was removed."]);
   await gone();
   const { changeResource } = await import("../api/sample/registry"), { resourceList } = await import("../api/sample/manage"), { changesMade } = await import("../api/sample/record"), room = resourceList().payload!.items.find((x) => x.id === "room-crag-lifts")!;
@@ -66,7 +68,7 @@ test("one that failed says why, and a changed room which part of it, but not wha
 });
 
 test("where what was changed is not there any more, or its page is not theirs, nothing leads there", async () => {
-  await open("activity", { item: "change-c6", places: (all) => all.filter((x) => x.id !== "room-crag-lifts") });
+  await open("activity", { item: `change-${changeId(6)}`, places: (all) => all.filter((x) => x.id !== "room-crag-lifts") });
   expect([head()[0], now()]).toEqual(["Added a room: #lifts", undefined]);
 });
 
@@ -79,33 +81,33 @@ test("an address of something that is on no record says so", async () => {
 });
 
 test("one that the list has already stands at once while all of it is read, and stays with a word where that can't be", async () => {
-  const real = (url: URL) => (url.pathname === "/v1/management/passes/0-0" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null);
-  await open("activity", { item: "pass-0-0", real });
+  const real = (url: URL) => (url.pathname === `/v1/management/passes/${encodeURIComponent(first)}` ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null);
+  await open("activity", { item: `pass-${first}`, real });
   expect([main().querySelector(".cp-order"), main().querySelector(".note.bad")!.textContent]).toEqual([null, expect.stringContaining("can't be read right now")]);
   await gone();
   const { client } = await open("activity", { real });
   await gone();
-  await open("activity", { item: "pass-0-0", real, read: client });
+  await open("activity", { item: `pass-${first}`, real, read: client });
   await sees(() => expect([head(), facts()["Woken by"], facts().Cost, main().querySelector(".note.bad")?.textContent]).toEqual([["Answer", expect.stringContaining("Friends"), "Sent"], "A message to her", undefined, expect.stringContaining("What it did one after the other can't be read right now")]));
 });
 
 test("a change that the list has stands with a word where it can't be read again", async () => {
-  const real = (url: URL) => (url.pathname === "/v1/management/configuration-changes/c1" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null), { client } = await open("activity", { real });
+  const real = (url: URL) => (url.pathname === `/v1/management/configuration-changes/${changeId(1)}` ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null), { client } = await open("activity", { real });
   await gone();
-  await open("activity", { item: "change-c1", real, read: client });
+  await open("activity", { item: `change-${changeId(1)}`, real, read: client });
   await sees(() => expect([head()[0], main().querySelector(".note.bad")?.textContent]).toEqual(["Changed a setting: Effort", expect.stringContaining("can't be read right now")]));
 });
 
 test("what she did and what was changed are asked for one at a time by their own ids, by the right to her settings alone", async () => {
   const asked: string[] = [], real = (url: URL) => { asked.push(url.pathname); return null; };
-  await open("activity", { item: "pass-0-0", real });
-  expect([asked.includes("/v1/management/passes/0-0"), asked.includes("/v1/management/passes"), steps().length]).toEqual([true, false, 4]);
+  await open("activity", { item: `pass-${first}`, real });
+  expect([asked.includes(`/v1/management/passes/${encodeURIComponent(first)}`), asked.includes("/v1/management/passes"), steps().length]).toEqual([true, false, 4]);
   await gone();
-  await open("activity", { item: "change-c1", real });
-  expect([asked.includes("/v1/management/configuration-changes/c1"), head()[0]]).toEqual([true, "Changed a setting: Effort"]);
+  await open("activity", { item: `change-${changeId(1)}`, real });
+  expect([asked.includes(`/v1/management/configuration-changes/${changeId(1)}`), head()[0]]).toEqual([true, "Changed a setting: Effort"]);
   const { sampleFetch } = await import("../api/sample/fetch"), { standing } = await import("../api/sample/manage"), all = standing.places();
   vi.spyOn(standing, "places").mockImplementation(() => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_settings") })));
-  for (const path of ["passes/0-0", "configuration-changes/c1", "prices"]) expect([path, (await (await sampleFetch(new Request(`http://nora.test/v1/management/${path}`))).json() as { outcome: string }).outcome]).toEqual([path, "nothing_found"]);
+  for (const path of [`passes/${encodeURIComponent(first)}`, `configuration-changes/${changeId(1)}`, "prices"]) expect([path, (await (await sampleFetch(new Request(`http://nora.test/v1/management/${path}`))).json() as { outcome: string }).outcome]).toEqual([path, "nothing_found"]);
 });
 
 /** One change of a connection, as Nora tells it. */
@@ -136,12 +138,12 @@ test("a provider without a name of its own is called by what it is, and one that
 
 test("the address of something she did is on no record for whoever may manage her connections alone, and is not asked for", async () => {
   const asked: string[] = [], keys = (all: Place[]) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x));
-  await open("activity", { item: "pass-0-0", places: keys, real: (url) => { asked.push(url.pathname); return null; } });
+  await open("activity", { item: `pass-${first}`, places: keys, real: (url) => { asked.push(url.pathname); return null; } });
   expect([main().textContent!.includes("There is no such record."), asked.filter((path) => path.includes("passes"))]).toEqual([true, []]);
   await gone();
-  await open("activity", { item: "change-c1", places: keys });
+  await open("activity", { item: `change-${changeId(1)}`, places: keys });
   expect(main().textContent).toContain("There is no such record.");
   await gone();
-  await open("activity", { item: "change-c7", places: keys });
+  await open("activity", { item: `change-${changeId(7)}`, places: keys });
   expect(head()[0]).toBe("Replaced a key: Google Maps");
 });
