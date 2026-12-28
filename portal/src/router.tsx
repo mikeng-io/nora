@@ -170,7 +170,12 @@ const documents = createRoute({
   staticData: { called: "nav.documents" },
   loaderDeps: ({ search: { tab, room } }) => ({ tab, room }),
   loader: ({ deps }) => { toDocuments(deps.tab, deps.room); return DocumentsPage.preload?.(); },
-  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string } => ({ tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined, room: typeof s.room === "string" && s.room ? s.room : undefined }),
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string; sort?: string; page?: number } => ({
+    tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined,
+    room: typeof s.room === "string" && s.room ? s.room : undefined,
+    sort: typeof s.sort === "string" && s.sort ? s.sort : undefined,
+    page: Number(s.page) > 1 ? Number(s.page) : undefined,
+  }),
   component: function Documents() {
     const { tab = "documents", room } = documents.useSearch();
     return <DocumentsPage tab={tab} room={room} />;
@@ -181,6 +186,8 @@ const file = createRoute({
   getParentRoute: () => frame,
   path: "/files/$id",
   staticData: { called: "files.tab" },
+  // A file's own address carries none of the Files table's query parameters (A4).
+  validateSearch: (): { tab?: undefined; room?: undefined; sort?: undefined; page?: undefined } => ({ tab: undefined, room: undefined, sort: undefined, page: undefined }),
   loader: ({ params }) => { toFile(params.id); return FilePage.preload?.(); },
   component: function File() {
     const { id } = file.useParams();

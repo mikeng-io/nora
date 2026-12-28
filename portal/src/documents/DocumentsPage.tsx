@@ -16,7 +16,8 @@ import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { dotted } from "./files";
 import { DocumentView, readDocument } from "./render";
-import { FileRow, madeRow, RoomFiles } from "./RoomFiles";
+import FilesTable from "./FilesTable";
+import { madeRow, RoomFiles } from "./RoomFiles";
 import { sought } from "./search";
 import { sheetName } from "./sheet";
 import { calledRoom, useRoomName } from "../shell/rooms";
@@ -43,7 +44,7 @@ export default function DocumentsPage({ tab, room }: { tab: Tab; room?: string |
       {one.data?.outcome === "nothing_found" ? <NotThere>{t("room.notThere")}</NotThere>
         : tab !== "files" ? <Documents state={tab === "archived" ? "archived" : "active"} room={room} />
         : !room ? <Files />
-        : r ? <RoomFiles key={r.id} unit={r.unit} room={r.id} />
+        : r ? <RoomFiles key={r.id} unit={r.unit} room={r.id} render={(rows) => <FilesTable rows={rows} whose partial />} />
         : <><ReadNotice error={one.error} what={t("read.room")} />{one.isPending && <Waiting what={t("read.files")} />}</>}
     </div>
   );
@@ -114,9 +115,7 @@ function Files() {
   const roomName = useRoomName();
   return (
     <Held read={useQuery(q.files)} what={t("read.files")} none={<First of="files" title="files.none"><p className="soft">{t("files.noneBrings")}</p></First>}>{({ items }) => (
-      <ul className="list">
-        {items.map((f) => <FileRow key={f.id} row={madeRow(f)} room={f.room && roomName(f.room)} />)}
-      </ul>
+      <FilesTable rows={items.map((f) => ({ ...madeRow(f), room: f.room && roomName(f.room) }))} />
     )}</Held>
   );
 }
