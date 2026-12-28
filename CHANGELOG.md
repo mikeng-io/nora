@@ -1,5 +1,29 @@
 # Changelog
 
+## [8.0.71](https://github.com/mikeng-io/nora/compare/v8.0.70...v8.0.71) (2026-12-28)
+
+
+### Features
+
+* **cli:** count the files only a bridge holds as a command of nora ([87d93b7](https://github.com/mikeng-io/nora/commit/87d93b7646a8370839ee9f5cdf53cfd2b94aab8e))
+* **cognition:** bring Clearance back, to go in with the Discord repair ([ee94a75](https://github.com/mikeng-io/nora/commit/ee94a7571e35ee62c89febf2d17efec8a9f4df86))
+* **location:** where somebody is asks Clearance as a note does ([b46d7a1](https://github.com/mikeng-io/nora/commit/b46d7a143e7469c967db33fdaca0eda12e3f847f))
+
+
+### Bug Fixes
+
+* **bridges:** clear nothing before it is allowed, and count by age what only a bridge has ([f8471fe](https://github.com/mikeng-io/nora/commit/f8471fe290c07b42ea2e299f1f83b6986a74066b))
+* **bridges:** count every file a bridge holds, and never fill the disk with a copy ([58a226f](https://github.com/mikeng-io/nora/commit/58a226f2c581a00fcd4a5a1f469f9f1400f5f126))
+* **bridges:** let go of what Nora has finished with after seven days ([1b9d524](https://github.com/mikeng-io/nora/commit/1b9d524edb2acd383d21c0793d71995f72f5ff7a))
+* **deploy:** keep the passwords of Redis out of its command ([5814296](https://github.com/mikeng-io/nora/commit/5814296ccb222692ae193420bb5eaca59c475aed))
+* **discord:** mention only who may read the channel ([b78fcbf](https://github.com/mikeng-io/nora/commit/b78fcbfc724c71c5c06308e24e3acf0fde163149))
+* **discord:** tell who may read a channel, not who is on its server ([e7feef4](https://github.com/mikeng-io/nora/commit/e7feef4194aa21ee6d615a8382b1a0afaacc57eb))
+* **location:** say that a list could not be read, and ask before a saved place is named ([4aed937](https://github.com/mikeng-io/nora/commit/4aed93796db86c5fb0cee843dc1cafc7983310df))
+* **location:** the tools say so when they could not read who is here ([e1c6b0b](https://github.com/mikeng-io/nora/commit/e1c6b0bf8f5675a7810b82920564338aec67b440))
+* **platform:** ask of one room who is in it, everywhere a list is used ([0004699](https://github.com/mikeng-io/nora/commit/000469905b82eb218448d5e6a2856b918c101568))
+* **whatsapp-bridge:** measure and read the journal through one open file ([f3b9845](https://github.com/mikeng-io/nora/commit/f3b98456d2b3783e8b9abbcdfd9d726a5d116980))
+* **whatsapp-bridge:** write the journal's copy through one open file ([8e13a58](https://github.com/mikeng-io/nora/commit/8e13a58cc861d581313a3d1a5c8a54f21d30c947))
+
 ## [8.0.70](https://github.com/mikeng-io/nora/compare/v8.0.69...v8.0.70) (2026-12-28)
 
 
