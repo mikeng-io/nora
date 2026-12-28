@@ -646,7 +646,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     global _audit_hook_installed
     # Registration precedes pytest's path discovery and the initial conftests.
     if not _audit_hook_installed:
-        sys.addaudithook(_audit_event)
+        sys.addaudithook(_audit_event)  # noqa: TID251 - for the whole run, and in no test
         os.register_at_fork(after_in_child=_stop_auditing_child)
         _audit_hook_installed = True
 
