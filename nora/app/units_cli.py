@@ -192,6 +192,8 @@ async def _refusals(
         reasons.append("it is the primary unit")
     if places := await erasure.places_in(erasing.unit):
         reasons.append(f"{places} rooms or servers are still in it")
+    if erasing.taken:
+        reasons.append("since a run began, another unit was given a room or server of it")
     reasons += [f"the setting {name} names it"
                 for name in await erasure.settings_naming(erasing.unit)]
     if cfg.policy_file.expanduser().exists():

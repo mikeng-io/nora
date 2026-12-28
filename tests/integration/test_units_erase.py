@@ -147,6 +147,18 @@ async def test_it_refuses_while_a_settings_file_names_the_unit_or_its_room(
     assert await world.count("messages") == 3
 
 
+async def test_it_refuses_to_go_on_once_another_unit_was_given_its_room(world, capsys) -> None:
+    erasure = SqlUnitErasure(world.engine)
+    await erasure.begin(await erasure.names_of("going"))
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        await conn.execute(sa.text(
+            "UPDATE messages SET unit = 'next' WHERE conversation_id = 'chat-going'"))
+    assert await world() == 1
+    assert "another unit was given a room or server of it" in capsys.readouterr().out
+    assert await world.count("messages") == 3
+
+
 async def test_a_step_that_the_database_stops_is_said_and_the_next_run_goes_on(
     world, capsys, monkeypatch,
 ) -> None:

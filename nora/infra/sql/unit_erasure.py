@@ -80,6 +80,8 @@ class Erasing:
     begun: bool = False
     # Rooms another unit has rows of too, so that what says no unit there is left alone.
     shared: tuple[str, ...] = field(default=(), compare=False)
+    # How many of its places another unit was given since a run began.
+    taken: int = 0
 
 
 class SqlUnitErasure:
@@ -104,8 +106,13 @@ class SqlUnitErasure:
             row = (await conn.execute(sa.select(UNIT_ERASURE).where(
                 UNIT_ERASURE.c.unit == unit))).one_or_none()
             now = await _named(conn, unit)
-        if row is None:
-            return now
+            if row is None:
+                return now
+            taken = len(await _shared(conn, unit, row.chats)) + int(await conn.scalar(sa.text(
+                "SELECT (SELECT count(*) FROM room WHERE unit_key <> :unit AND key = ANY(:names)) "
+                "+ (SELECT count(*) FROM space WHERE unit_key <> :unit AND key = ANY(:names))",
+                ).bindparams(_texts("names")), {"unit": unit, "names": row.names}) or 0)
+
         # A run that was stopped long ago may meet a room that came since.
         def both(before: Iterable[str], since: Iterable[str]) -> tuple[str, ...]:
             return tuple(sorted({*before, *since}))
@@ -113,7 +120,7 @@ class SqlUnitErasure:
         return Erasing(
             unit, both(row.names, now.names), both(row.rooms, now.rooms),
             both(row.chats, now.chats), both(row.guilds, now.guilds), tuple(row.hashes),
-            True, now.shared)
+            True, now.shared, taken)
 
     async def may_erase(self) -> bool:
         """Whether this login owns the tables; no other gets past what refuses a deletion."""
@@ -149,12 +156,13 @@ class SqlUnitErasure:
         found: dict[str, tuple[int, int]] = {}
         async with self._engine.connect() as conn:
             for table in dict.fromkeys((*ERASED, *LOOSENED)):
-                rows = sum([await _scalar(
+                # A row that would be erased is among those that would be loosened.
+                rows = max([await _scalar(
                     conn, f"SELECT count(*) FROM {table} t WHERE {held.rows()}", erasing)
                     for held in _held(table)])
                 versions = 0
                 if table in HISTORY_TABLES:
-                    versions = sum([await _scalar(
+                    versions = max([await _scalar(
                         conn, "SELECT count(*) FROM row_history h WHERE h.table_name = "
                         f"'{table}' AND ({held.earlier()})", erasing) for held in _held(table)])
                 if rows or versions:
@@ -274,11 +282,12 @@ class SqlUnitErasure:
     ) -> int:
         gone = 0
         act = f"DELETE FROM {table} t" if change is None else f"UPDATE {table} t SET {change}"
+        most = "" if table in WHOLE else f"LIMIT {_FOUND}"
         while found := await self._read(
-                f"SELECT t.ctid::text FROM {table} t WHERE {where} LIMIT {_FOUND}", erasing):
+                f"SELECT t.ctid::text FROM {table} t WHERE {where} {most}", erasing):
             before = gone
             # A row written since it was found has another place, and the next read finds it.
-            for places in batched(found, _FOUND if table in WHOLE else _BATCH):
+            for places in batched(found, len(found) if table in WHOLE else _BATCH):
                 async with self._erasing(erasing, kept=change is not None) as conn:
                     if table == "presence_fixes":
                         await _lead_over(conn, erasing.unit, places)
@@ -441,6 +450,20 @@ async def _lead_over(conn: AsyncConnection, unit: str, places: Collection[str]) 
         {"unit": unit, "places": list(places)})
 
 
+async def _shared(conn: AsyncConnection, unit: str, chats: Iterable[str]) -> set[str]:
+    # A person's private chat is theirs, and a room that was another unit's keeps what was that's.
+    return set(await conn.scalars(sa.text("""
+        SELECT c FROM unnest(:asked) c WHERE EXISTS (
+            SELECT 1 FROM messages m WHERE m.conversation_id = c
+              AND (m.unit <> :unit OR m.conversation_type <> 'group'))
+        OR EXISTS (SELECT 1 FROM platform_observation o
+                   WHERE o.conversation_id = c AND o.unit <> :unit)
+        OR EXISTS (SELECT 1 FROM tag_trace g WHERE g.conversation_id = c AND g.unit <> :unit)
+        OR EXISTS (SELECT 1 FROM platform_address a JOIN room r ON r.key = a.room_key
+                   WHERE a.native_id = c AND r.unit_key <> :unit)
+        """).bindparams(_texts("asked")), {"unit": unit, "asked": sorted(set(chats))}))
+
+
 async def _named(conn: AsyncConnection, unit: str) -> Erasing:
     """Everything that names the unit, from the registry and from the rows of its rooms."""
     params = {"unit": unit}
@@ -456,17 +479,7 @@ async def _named(conn: AsyncConnection, unit: str) -> Erasing:
         "SELECT platform, conversation_id FROM platform_observation WHERE unit = :unit"), params)}
     servers = {tuple(row) for row in await conn.execute(sa.text(
         "SELECT platform::text, native_id FROM space WHERE unit_key = :unit"), params)}
-    # A person's private chat is theirs, and a room that was another unit's keeps what was that's.
-    shared = set(await conn.scalars(sa.text("""
-        SELECT c FROM unnest(:asked) c WHERE EXISTS (
-            SELECT 1 FROM messages m WHERE m.conversation_id = c
-              AND (m.unit <> :unit OR m.conversation_type <> 'group'))
-        OR EXISTS (SELECT 1 FROM platform_observation o
-                   WHERE o.conversation_id = c AND o.unit <> :unit)
-        OR EXISTS (SELECT 1 FROM tag_trace g WHERE g.conversation_id = c AND g.unit <> :unit)
-        OR EXISTS (SELECT 1 FROM platform_address a JOIN room r ON r.key = a.room_key
-                   WHERE a.native_id = c AND r.unit_key <> :unit)
-        """).bindparams(_texts("asked")), params | {"asked": sorted({c for _, c in chats})}))
+    shared = await _shared(conn, unit, {chat for _, chat in chats})
     own = sorted((platform, chat) for platform, chat in chats if chat not in shared)
     names = {unit, unit_address(unit).key, object_handle("unit", unit_address(unit).key),
              computer_unit_scope(unit), *keys}

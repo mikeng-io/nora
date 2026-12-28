@@ -255,7 +255,7 @@ WRITE_SQL_OWNERS = {
     # deletion alone. Only counts are printed; nothing reaches a model.
     ("nora.infra.sql.unit_tables", "Held._with"),
     *(("nora.infra.sql.unit_erasure", name) for name in (
-        "_named", "_scalar", "_text", "_hashes", "_lead_over", "_drop_made",
+        "_named", "_shared", "_scalar", "_text", "_hashes", "_lead_over", "_drop_made",
         "SqlUnitErasure._read", "SqlUnitErasure._versions", "SqlUnitErasure._work_off",
         "SqlUnitErasure._drop", "SqlUnitErasure.quicken", "SqlUnitErasure.count",
         "SqlUnitErasure._hashes_of", "SqlUnitErasure.files_held",

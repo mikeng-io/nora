@@ -9,6 +9,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.infra.sql import unit_erasure
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import ErasingElsewhereError, SqlUnitErasure
 from nora.infra.sql.unit_tables import ERASED, LOOSENED
@@ -202,6 +203,30 @@ async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
     assert await _values(engine, "SELECT (snapshot->>'rows')::int > 0 FROM managed_operation "
                                  "WHERE kind = 'erase_unit'") == [True]
     assert await _values(engine, "SELECT count(*) FROM unit_erasure") == [0]
+
+
+async def test_a_stopped_run_sees_that_another_unit_was_given_its_room(engine) -> None:
+    erasure = SqlUnitErasure(engine)
+    await erasure.begin(await erasure.names_of("going"))
+    assert (await erasure.names_of("going")).taken == 0
+    await _run(engine, "UPDATE room SET unit_key = 'next' WHERE unit_key = 'going'")
+    assert (await erasure.names_of("going")).taken > 0
+    await _run(engine, "UPDATE room SET unit_key = 'going' WHERE key <> 'x' AND unit_key = 'next'",
+               "UPDATE messages SET unit = 'next' WHERE unit = 'going'")
+    assert (await erasure.names_of("going")).taken == 1
+
+
+async def test_rows_that_point_at_each_other_go_together_however_many(engine, monkeypatch) -> None:
+    one, two = "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"
+    copy = ("INSERT INTO note SELECT (jsonb_populate_record(n, jsonb_build_object('id', '{}', "
+            "'replaced_by', '{}'))).* FROM note n WHERE unit = 'going' AND id::text > '0001'")
+    await _run(engine, copy.format(one, two), copy.format(two, one))
+    monkeypatch.setattr(unit_erasure, "_FOUND", 1)
+    monkeypatch.setattr(unit_erasure, "_BATCH", 1)
+
+    await _erase(engine)
+
+    assert await _values(engine, "SELECT unit FROM note ORDER BY unit") == ["last", "next"]
 
 
 async def test_the_erasing_writes_no_version_of_what_it_erases(engine) -> None:
