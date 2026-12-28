@@ -569,6 +569,15 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
 
 
 @pytest.fixture(scope="session", autouse=True)
+def no_forgotten_client_is_closed_in_another_test() -> Iterator[None]:
+    """OpenAI's library closes a client nobody closed as soon as Python collects it, in whatever
+    loop runs then: that of another test, whose log gets the error."""
+    with after_import(
+            ("openai._base_client",), lambda m: delattr(m.AsyncHttpxClientWrapper, "__del__")):
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
 def isolated_evaluation_template(request: pytest.FixtureRequest) -> Iterator[None]:
     with when_template_needed(lambda: request.getfixturevalue("evaluation_config")):
         yield
