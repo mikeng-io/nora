@@ -37,8 +37,17 @@ def _env(event_id: str, *, account: str, conv: str, source: str) -> Envelope:
         message={"id": event_id, "body": "hello"})
 
 
-def _ready(starts: int = 1) -> LogMessageWaitStrategy:
-    return LogMessageWaitStrategy("Ready to accept connections", times=starts)
+READY = "Ready to accept connections"
+
+
+def _until_started(container: DockerContainer, starts: int) -> None:
+    """LogMessageWaitStrategy ignores its `times`, and finds the start before a restart."""
+    seen = 0
+    for line in container.get_wrapped_container().logs(stream=True, follow=True):
+        seen += line.count(READY.encode())
+        if seen == starts:
+            return
+    raise AssertionError(f"Redis ended before its start number {starts}")
 
 
 def _compose_redis(passwords: dict[str, str], **kwargs) -> DockerContainer:
@@ -48,7 +57,7 @@ def _compose_redis(passwords: dict[str, str], **kwargs) -> DockerContainer:
     start = [re.sub(r"\$\{NORA_ADDED_AGENTS:\+.*?; \} &&\}", "", part).replace("$$", "$")
              for part in service["entrypoint"]]
     return (DockerContainer(image_for_ci(service["image"]))
-            .with_exposed_ports(6379).waiting_for(_ready()).with_tmpfs_mount(acl_directory)
+            .with_exposed_ports(6379).waiting_for(LogMessageWaitStrategy(READY)).with_tmpfs_mount(acl_directory)
             .with_envs(**{ROLE_VARS[name]: pw for name, pw in passwords.items()})
             .with_kwargs(entrypoint=start, **kwargs))
 
@@ -262,7 +271,7 @@ async def test_what_waits_and_its_duplicate_marks_survive_every_new_start(passwo
         assert None not in before[3]
 
         first.get_wrapped_container().restart()
-        _ready(starts=2).wait_until_ready(first)
+        _until_started(first, starts=2)
         assert await _probe(_urls(first, passwords)["nq-inspector"], held) == before
 
         first.get_wrapped_container().stop()
