@@ -456,7 +456,9 @@ KNOWN_CALLS = {
  'domain/work_nudges.py': {'send_nudge nudges.send': 1},
  # The one write of the resource registry: it records its operation in the same transaction, on
  # which the change notice of each changed place is queued.
- 'infra/sql/registry_rows.py': {'SqlRegistryTransaction.write_registry sa.delete table': 1,
+ 'infra/sql/registry_rows.py': {'SqlRegistryTransaction.let_room_go sa.delete PLATFORM_ADDRESS': 1,
+                                'SqlRegistryTransaction.let_room_go sa.delete TOOL_PERMIT': 1,
+                                'SqlRegistryTransaction.write_registry sa.delete table': 1,
                                 'SqlRegistryTransaction.announce publish': 1},
  # A hold is no act: who holds a room, a unit's reflection or an identity, and until when.
  'infra/sql/room_holds.py': {'SqlRoomHolds.release sa.delete table': 1},
