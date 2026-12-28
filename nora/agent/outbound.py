@@ -237,7 +237,7 @@ class OutboundComposer:
                 "nora_outbound_mentions_total", outcome="roster_unavailable",
             )
             return None
-        for member in roster.members:
+        for member in roster.readers:
             shared = ids & member
             if not shared:
                 continue

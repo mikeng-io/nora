@@ -107,10 +107,16 @@ async def test_a_channel_that_is_not_held_has_no_list(world):
     assert roster.available is False
 
 
-async def test_a_bridge_that_does_not_say_who_is_in_the_channel_has_no_list(world, monkeypatch):
-    """A bridge from before it told this gives the whole server's list."""
+@pytest.mark.parametrize("told", [
+    pytest.param([None], id="a bridge from before it said so"),
+    pytest.param(["false"], id="not yes or no"), pytest.param([True, None], id="said of some"),
+    pytest.param([], id="nobody, not even her")])
+async def test_a_bridge_that_does_not_say_who_is_in_the_channel_has_no_list(
+    world, monkeypatch, told,
+):
     async def servers_list(_query):
-        return [PlatformMemberItem(id=MEMBER, name=None, accounts=[MEMBER])]
+        return [PlatformMemberItem.model_construct(
+            id=str(n), name=None, accounts=[str(n)], in_room=said) for n, said in enumerate(told)]
 
     monkeypatch.setattr(world["bridge"].reads, "members", servers_list)
     roster = await BridgeRoster("discord", world["endpoint"]).roster(conversation_id=CONV)

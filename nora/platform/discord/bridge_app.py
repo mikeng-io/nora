@@ -90,7 +90,7 @@ from .parser import (
 )
 from .poll_action import create_poll
 from .react import DiscordReactor
-from .roster import held_member_rows, live_client
+from .roster import channel_readers, held_member_rows, live_client
 from .self_id import render_handle
 from .send import DEFAULT_API_BASE, DiscordSender
 from .voice_presence import DiscordVoicePresence
@@ -329,9 +329,8 @@ class DiscordBridge:
         # FIFO of `(session_id, s)` captured by `_record_wire_frame`.
         # Bounded — a provenance buffer that grows without bound is a leak.
         self._frames: dict[tuple[str, ...], Any] = {}
-        # Outbound sends/reacts go through the SAME REST implementations the
-        # adapter used — mention resolution, allowed_mentions, rate-limit and
-        # thread semantics are theirs, not reimplemented here.
+        # Outbound sends/reacts go through the SAME REST implementations the adapter used — mention
+        # resolution, allowed_mentions, rate-limit and thread semantics are theirs, not redone here.
         self._sender = DiscordSender(
             bot_token, base_url=api_base, member_rows=self._member_rows)
         self._reactor = DiscordReactor(bot_token, base_url=api_base)
@@ -356,6 +355,7 @@ class DiscordBridge:
         self._presence = DiscordPresence(adapter=shim)
         self.reads = DiscordReads(
             client=self.current_client, account=self._own_account, member_rows=self._member_rows,
+            readers=lambda room: channel_readers(self.current_client(), self._listener, room),
             channels=self._channels, presence=self._presence, voice=self._voice_presence)
         #: The player's own surface, None without one.
         self.tool: DiscordMusicToolBridge | None = (

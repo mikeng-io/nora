@@ -20,7 +20,6 @@ from nora.platform.bridge.contract import (
 from nora.platform.discord.channels import ClientChannelDirectory, placement_of
 from nora.platform.discord.discord_presence import DiscordPresence
 from nora.platform.discord.mention_resolve import member_names
-from nora.platform.discord.roster import channel_readers
 from nora.platform.discord.voice_presence import DiscordVoicePresence
 from nora.web.v1 import RoomRef
 
@@ -39,14 +38,17 @@ def _halves(room: str) -> tuple[str, str]:
 
 class DiscordReads:
     """`BridgeReads` over the bridge's client. `account` is Nora's id and handle, None before the
-    gateway told them; `member_rows` a server's whole list, None unless it is held whole."""
+    gateway told them; `member_rows` a server's whole list and `readers` who of it may read a room,
+    each None unless it is held whole."""
 
     def __init__(
         self, *, client: Callable[[], Any], account: Callable[[], tuple[str, str | None] | None],
-        member_rows: Callable[[str], list[dict] | None], channels: ClientChannelDirectory,
+        member_rows: Callable[[str], list[dict] | None],
+        readers: Callable[[str], frozenset[str] | None], channels: ClientChannelDirectory,
         presence: DiscordPresence, voice: DiscordVoicePresence,
     ) -> None:
         self._client, self._account, self._member_rows = client, account, member_rows
+        self._readers = readers
         self._channels, self._presence, self._voice = channels, presence, voice
 
     async def own_accounts(self) -> Sequence[OwnAccountItem] | None:
@@ -106,7 +108,7 @@ class DiscordReads:
         """The members of the server. Asked of a room, each says whether they may read it."""
         guild_id = _halves(query.room)[0] if query.room is not None else str(query.within)
         rows = self._member_rows(guild_id)
-        readers = None if query.room is None else channel_readers(self._client(), query.room)
+        readers = None if query.room is None else self._readers(query.room)
         if rows is None or (query.room is not None and readers is None):
             return None
         told = []

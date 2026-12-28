@@ -164,7 +164,7 @@ class PresenceReader:
             return None
         if not roster.available:
             return None
-        return sum(1 for account in roster.members if not account & self._self_ids)
+        return sum(1 for account in roster.readers if not account & self._self_ids)
 
     async def _states(self, networks: set[str]) -> dict[str, TransportState]:
         ordered = sorted(networks)

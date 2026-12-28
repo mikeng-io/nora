@@ -536,9 +536,10 @@ class BridgeRoster:
         forms = [member.get("accounts") for member in members.items]
         if any(not isinstance(ids, list) or not ids
                or any(not isinstance(i, str) or not i for i in ids) for ids in forms) or (
-                self.platform == "instagram" and not forms):  # a chat has her in it at least
+                self.platform in ("discord", "instagram") and not forms):  # she is in it at least
             return unread
-        if self.platform == "discord" and any(m.get("in_room") is None for m in members.items):
+        if self.platform == "discord" and not all(
+                isinstance(member.get("in_room"), bool) for member in members.items):
             return unread  # Its list is the whole server's, and nobody says who is in the channel.
         return replace(
             unread, available=True, members=tuple(frozenset(ids or ()) for ids in forms),

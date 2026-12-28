@@ -281,7 +281,9 @@ def _config_loads(since: datetime, until: datetime) -> sa.Select[Any]:
 
 def _roster_loads(rooms: Sequence[RoomKey], since: datetime, until: datetime) -> sa.Select[Any]:
     r, before = ROOM_ROSTER.c, ROOM_ROSTER.alias("before").c
-    return sa.select(r.platform, r.conversation_id, r.observed_at, r.members).where(sa.or_(*(
+    return sa.select(
+        r.platform, r.conversation_id, r.observed_at, r.members, r.outside,
+    ).where(sa.or_(*(
         sa.and_(r.platform == platform, r.conversation_id == room, sa.or_(
             r.id == sa.select(before.id).where(
                 before.platform == platform, before.conversation_id == room,
@@ -313,9 +315,7 @@ def _spans(
             if hasattr(change, "file"):
                 files[change.file] = said[(change.file, change.content_sha256)]
             else:
-                members[(change.platform, change.conversation_id)] = (
-                    None if change.members is None
-                    else frozenset(form for member in change.members for form in member))
+                members[(change.platform, change.conversation_id)] = _who_read(change)
         spans.append(AudienceSpan(
             from_ms=start, to_ms=end,
             # Who shared each circle by the backend in force, None where that is not known.
@@ -324,6 +324,14 @@ def _spans(
             rooms={room: _room_then(files.get("policy.toml"), room, members.get(room))
                    for room in rooms}))
     return tuple(spans)
+
+
+def _who_read(seen: Any) -> frozenset[str] | None:
+    """The accounts that could read the room then, or None where that is not known."""
+    if seen.members is None or (seen.platform == "discord" and seen.outside is None):
+        return None  # A server's list from before it said who of it is in the channel.
+    return frozenset(
+        form for member in seen.members for form in member).difference(seen.outside or ())
 
 
 def _room_then(

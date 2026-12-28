@@ -1,6 +1,5 @@
-"""Domain ports and their value types. Keep parameters keyword-only so callers can
-survive added options. Live reads distinguish unavailable sources from successful
-empty results."""
+"""Domain ports and their value types. Keep parameters keyword-only so callers can survive added
+options. Live reads distinguish unavailable sources from successful empty results."""
 
 from __future__ import annotations
 
@@ -227,10 +226,13 @@ class Roster:
     available: bool
     members: tuple[frozenset[str], ...] = ()
     member_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
-    # Of `members`, ids of who may not read the room: a Discord list is its whole server's.
-    outside: frozenset[str] = field(default=frozenset(), compare=False)
+    outside: frozenset[str] = frozenset()  # ids of `members`, on a server's list, not in the room
     room_name: str = field(default="", compare=False)
     server_name: str = field(default="", compare=False)
+
+    @property
+    def readers(self) -> tuple[frozenset[str], ...]:  # who is in the room: ask it, not `members`
+        return tuple(account for account in self.members if not account & self.outside)
 
 
 @dataclass(frozen=True)
@@ -506,11 +508,9 @@ class StimulusStore(Protocol):
 
 @dataclass(frozen=True)
 class NewCarry:
-    """An unseen stimulus deferred by a closed wake, committed with its outcome.
-
-    `strike` is a legacy storage column, always zero for new carries.
-    `waits` retains unreadable input without starting a wake by itself.
-    """
+    """An unseen stimulus deferred by a closed wake, committed with its outcome. `strike` is a
+    legacy storage column, always zero for new carries. `waits` retains unreadable input without
+    starting a wake by itself."""
 
     unit: str
     stimulus_id: int

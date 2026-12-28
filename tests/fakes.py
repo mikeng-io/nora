@@ -450,6 +450,7 @@ class FakeDiscordMember:
         self.global_name: str | None = None
         self.bot = False
         self.system = False
+        self._roles: tuple[int, ...] = ()
         self.voice = voice
         self.status = "online"
         self.activities: list = []
@@ -463,6 +464,7 @@ class FakeDiscordGuild:
         self._members: dict[int, FakeDiscordMember] = {}
         self.unavailable = False
         self.chunked = True
+        self.default_role = SimpleNamespace(id=guild_id)
 
     @property
     def text_channels(self) -> list[FakeDiscordChannel]:
@@ -477,6 +479,9 @@ class FakeDiscordGuild:
 
     def get_channel(self, channel_id: int):
         return next((c for c in self.channels if c.id == channel_id), None)
+
+    def get_role(self, role_id: int):
+        return None
 
     def add_member(self, member: FakeDiscordMember) -> FakeDiscordMember:
         self._members[member.id] = member

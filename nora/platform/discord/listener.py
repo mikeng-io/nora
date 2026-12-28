@@ -51,6 +51,8 @@ class DiscordListener:
         self.connected = False
         self.last_event_at: float | None = None
         self.outage_guilds: set[str] = set()
+        #: Roles that were deleted: whoever had one is still held with its id.
+        self.gone_roles: set[int] = set()
 
     async def on_guild_unavailable(self, guild: Any) -> None:
         """Mark the guild's held members stale: discord.py keeps it cached and
@@ -58,6 +60,9 @@ class DiscordListener:
         Only a full `on_ready` reloads members and clears `outage_guilds`."""
         self.outage_guilds.add(str(guild.id))
         log.warning("discord guild %s unavailable; its member list is stale", guild.id)
+
+    async def on_guild_role_delete(self, role: Any) -> None:
+        self.gone_roles.add(role.id)
 
     async def listen(
         self,
@@ -202,7 +207,7 @@ class DiscordListener:
             on_raw_reaction_clear_emoji, on_guild_channel_pins_update,
             on_thread_create, on_raw_thread_update, on_raw_thread_delete,
             on_member_join, on_raw_member_remove, on_member_update,
-            on_guild_channel_update, on_guild_role_update,
+            on_guild_channel_update, on_guild_role_update, self.on_guild_role_delete,
             on_scheduled_event_create, on_scheduled_event_update,
             on_scheduled_event_delete, on_scheduled_event_user_add,
             on_scheduled_event_user_remove, on_disconnect, self.on_guild_unavailable,

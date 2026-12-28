@@ -103,21 +103,30 @@ def held_member_rows(
     ]
 
 
-def channel_readers(client: Any, room: str) -> frozenset[str] | None:
+def channel_readers(
+    client: Any, listener: DiscordListener | None, room: str,
+) -> frozenset[str] | None:
     """The ids of who may read the channel of `"<guild_id>/<channel_id>"` by its permissions; None
-    where the client does not hold the channel, or it is a private thread."""
+    for a private thread, and where the client does not hold the channel or a role that may let
+    somebody in: discord.py passes over a role it does not hold, and answers that they may not."""
     guild_id, _, channel_id = room.partition("/")
     held = channel_id.isascii() and channel_id.isdecimal() and client is not None
     channel = client.get_channel(int(channel_id)) if held else None
-    placed = placement_of(channel)
-    if (channel is None or placed is None or placed.refused is not None
-            or str(channel.guild.id) != guild_id):
+    placed, guild = placement_of(channel), getattr(channel, "guild", None)
+    if (channel is None or listener is None or placed is None or placed.refused is not None
+            or guild is None or str(guild.id) != guild_id or guild.default_role is None):
         return None
+    readers = set()
     try:
-        return frozenset(str(member.id) for member in channel.guild.members
-                         if channel.permissions_for(member).view_channel)
+        for member in guild.members:
+            if channel.permissions_for(member).view_channel:
+                readers.add(str(member.id))
+            elif any(guild.get_role(role) is None and role not in listener.gone_roles
+                     for role in member._roles):
+                return None
     except discord.ClientException:  # a thread whose channel is not held
         return None
+    return frozenset(readers)
 
 
 class HeldRoster:
@@ -131,10 +140,10 @@ class HeldRoster:
         self._client, self._listener = client, listener
 
     async def roster(self, *, conversation_id: str) -> Roster:
-        client = self._client()
+        client, listener = self._client(), self._listener()
         guild_id = _guild_half(conversation_id)
-        rows = None if guild_id is None else held_member_rows(client, self._listener(), guild_id)
-        readers = None if rows is None else channel_readers(client, conversation_id)
+        rows = None if guild_id is None else held_member_rows(client, listener, guild_id)
+        readers = None if rows is None else channel_readers(client, listener, conversation_id)
         if rows is None or readers is None:
             return Roster(available=False)
         channel = client.get_channel(int(conversation_id.partition("/")[2]))

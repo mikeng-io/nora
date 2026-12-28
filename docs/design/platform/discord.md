@@ -36,7 +36,8 @@ is present only where policy admits her.
 - The people of a channel are those who may read it by its permissions. Discord lists members for the
   whole server alone, so the bridge gives that list and says of each member whether they are in the
   channel. Whoever is not is no reader there and is located nowhere in it. Where the permissions
-  cannot be read, who is in the channel is unavailable.
+  cannot be read, who is in the channel is unavailable. The recorded list says it too, so somebody
+  let into a channel later was no reader of it on the days before.
 - A sender is a Discord user id, resolved to a person through
   [identity](../identity/identity.md). A Discord account with no
   identity binding stays unresolved: in a group room it matches only what

@@ -9,6 +9,7 @@ not in, 500 for an outage.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import discord
 import pytest
@@ -221,8 +222,23 @@ async def test_a_channel_whose_readers_cannot_be_told_has_no_list(fault):
 
         channel.permissions_for = unheld
 
-    assert channel_readers(gateway, ROOM) is None
-    assert (await _held(gateway, await _connected(gateway), ROOM)).available is False
+    listener = await _connected(gateway)
+    assert channel_readers(gateway, listener, ROOM) is None
+    assert (await _held(gateway, listener, ROOM)).available is False
+
+
+async def test_a_role_is_waited_for_until_it_is_there_or_was_deleted():
+    """Its members keep a deleted role in what the client holds, for as long as it runs."""
+    guild = _guild()
+    guild.channels[0].closed_to.add(int(BOT))
+    guild.get_member(int(BOT))._roles = (77,)
+    gateway = FakeDiscordClient([guild])
+    listener = await _connected(gateway)
+    assert (await _held(gateway, listener, ROOM)).available is False
+
+    await gateway._handlers["on_guild_role_delete"](SimpleNamespace(id=77))
+
+    assert (await _held(gateway, listener, ROOM)).outside == {BOT}
 
 
 async def test_a_loaded_guild_answers_its_members_from_the_held_list():
