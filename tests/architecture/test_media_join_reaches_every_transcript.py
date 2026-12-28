@@ -137,16 +137,6 @@ _UNJOINED_BY_OWN_SQL = {
     "nora/infra/sql/graph_exchanges.py": (
         "indexes aggregate text with bare media handles and scoped member citations"
     ),
-    "nora/infra/sql/snapshot.py": (
-        "the point-in-time reconstruction reads `messages` directly and returns "
-        "`body` as stored, so a row that had media shows the bare "
-        "`[image a3f2c1]` handle rather than what the photo was. `MediaJoin` "
-        "needs a store, a screen and a metrics sink, all above `nora.infra`; "
-        "reaching it from here would invert this module's own layering. The "
-        "limitation is stated in the module docstring and is closed by building "
-        "the reconstruction's transcript one layer up, not by importing the "
-        "join downwards."
-    ),
 }
 
 #: Modules that read `MESSAGES.c.body` with their own SQL and are NOT
@@ -156,6 +146,10 @@ _UNJOINED_BY_OWN_SQL = {
 #: reader added later and never listed here passes both gates silently — the
 #: exact failure this file exists to catch, one AST shape further down.
 _NOT_A_RAW_READER = {
+    "nora/subject/sandbox.py": (
+        "the seed's whole transcript as of an instant, through `transcript_select`; its reads "
+        "that build a prompt stand in BUILDERS"
+    ),
     "nora/memory/adapters/condition_matcher.py": (
         "matches a visible message against an exact condition and passes its witness to the "
         "intention lifecycle; renders no transcript"
@@ -178,12 +172,6 @@ _NOT_A_RAW_READER = {
     # stored and no model sees it, so there is nothing to media-join.
     "nora/infra/sql/rollups.py": (
         "matches a member's body against her name and keeps a boolean, renders no transcript"
-    ),
-    # The memory index copies a message's body into its node and joins its
-    # attachments' readings into their own nodes itself.
-    "nora/infra/sql/memory_index.py": (
-        "projects a message into its index node and joins its readings itself, "
-        "renders no transcript"
     ),
     # Both read a body only to tell a sticker, which its line names, from a sent picture.
     "nora/infra/sql/attachment_notices.py": (

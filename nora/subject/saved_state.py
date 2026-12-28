@@ -7,14 +7,13 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.history import CAPTURE_SETTING
-from nora.infra.sql.schema import EVENT_REVISION, EVENT_RSVPS, EVENTS, METADATA, ROW_HISTORY
+from nora.infra.sql.schema import METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import copied_tables
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.sandbox_trial import (
     _DELTA,
     _GRAPH_SOURCES,
-    _clear_future_event_venues,
     _moment,
     _prune,
     _refresh_graph,
@@ -34,13 +33,12 @@ _GRAPH_HEADS = {"claim", "intention", "claim_support", "lesson_tally", "intentio
 _SAVED_INPUTS = (_GRAPH_SOURCES - _GRAPH_HEADS) | {
     "registry", "graph_replay_receipt", "media_objects", "blob_tombstone", "room_roster",
     "presence_fixes", "presence_member_state", "source_health", "rollup_build",
-    "social_perception", "reminders",
+    "social_perception",
 }
 # No process lease, bridge deduplication or pending queue belongs to a fresh subject.
 _RESET_ON_CLONE = (
     "bridge_action", "bridge_work", "bridge_event_alias", "bridge_event", "browser_tasks",
-    "compute_job_lease", "computer_tasks", "stimulus_pending", "memory_projection_queue",
-    "memory_index_state", "room_hold", "work_hold",
+    "compute_job_lease", "computer_tasks", "room_hold", "work_hold",
 )
 
 
@@ -53,15 +51,6 @@ async def _head_keys(conn: AsyncConnection) -> set[tuple[str, str]]:
         keys.update((unit, graph_id) for unit, graph_id in await conn.execute(
             sa.select(c.unit, key).where(key.is_not(None))))
     return keys
-
-
-async def _prune_event_children(
-    conn: AsyncConnection, predicate: sa.TextClause, params: dict[str, object],
-) -> None:
-    """Remove only children of events being pruned. Their own clocks may predate a backfill."""
-    removed = sa.select(EVENTS.c.id).where(predicate)
-    for child in (EVENT_REVISION, EVENT_RSVPS):
-        await conn.execute(sa.delete(child).where(child.c.event_id.in_(removed)), params)
 
 
 async def rewind_saved_state(url: str, before_ms: int) -> None:
@@ -88,23 +77,14 @@ async def rewind_saved_state(url: str, before_ms: int) -> None:
                 await conn.execute(sa.delete(METADATA.tables[table]))
             for table in reversed(tables):
                 if table in changed:
-                    if table == EVENTS.name:
-                        await _prune_event_children(conn, sa.text("""
-                            id IN (SELECT (row_key->>'id')::uuid FROM trial_delta
-                                   WHERE table_name = 'events' AND image IS NULL)
-                        """), {})
                     await _prune(conn, table, before_ms)
             for table in tables:
                 if table in changed:
                     await _restore(conn, table)
-            # A backfilled image can already carry a later venue resolution.
-            await _clear_future_event_venues(conn, at)
             for table in reversed(tables):
                 # An update without a usable earlier image cannot seed a replay.
                 predicate = clocks["public", table].observed_sql()
                 if predicate:
-                    if table == EVENTS.name:
-                        await _prune_event_children(conn, sa.text(predicate), params)
                     await conn.execute(sa.text(
                         f'DELETE FROM "{table}" WHERE {predicate}'  # noqa: S608
                     ), params)

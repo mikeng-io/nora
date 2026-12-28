@@ -24,7 +24,7 @@ CALLED_WORDS: sa.ColumnElement[Any] = sa.literal_column(_CALLED, _KEYS)
 
 
 def index_words(search: sa.Table, claim: sa.Table) -> None:
-    """Declare the two indexes that revision 0243 makes."""
+    """Declare the two indexes that revision 0244 makes."""
     search.append_constraint(sa.Index(
         "idx_graph_search_words", sa.text(_TEXT), postgresql_using="gin",
         postgresql_with={"fastupdate": "off"}))

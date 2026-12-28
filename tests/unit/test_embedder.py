@@ -383,24 +383,6 @@ def test_the_safe_length_cannot_overflow_at_the_worst_measured_rate():
     assert embedder_module.UBATCH == 2048
 
 
-def test_the_embedded_kinds_are_every_kind_but_the_hubs_and_the_episodes():
-    """Hubs and the Rollup episodes are lexical only; every other kind
-    gets a vector, so a new kind is a decision here, not a silent default."""
-    from nora.domain.memory_index import EMBEDDED_KINDS, EPISODE_KINDS, HUB_KINDS, NODE_KINDS
-
-    assert set(EMBEDDED_KINDS) == set(NODE_KINDS) - set(HUB_KINDS) - set(EPISODE_KINDS)
-
-
-@pytest.mark.parametrize(("media_type", "from_bytes"), [
-    ("image/jpeg", True), ("image/webp", True), ("image/gif", True), ("IMAGE/PNG", True),
-    ("video/mp4", False), ("audio/ogg", False), ("application/pdf", False), ("", False),
-])
-def test_an_image_a_sticker_or_a_gif_is_embedded_from_its_bytes(media_type, from_bytes):
-    from nora.domain.memory_index import embeds_bytes
-
-    assert embeds_bytes(media_type) is from_bytes
-
-
 def test_the_embedder_service_runs_the_measured_flags_with_a_pinned_marker():
     """The measured memory flags, the image token cap the server ties to -ub,
     and a marker that survives a restart."""

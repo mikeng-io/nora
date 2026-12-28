@@ -421,18 +421,6 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.aggregate_crossings",
-    "symbol": "SqlAggregateCrossings.publish_crossings",
-    "fingerprint": "75a576a49b65c84e301f",
-    "count": 1,
-    "tables": "presence_stays",
-    "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
-    "guard": "guarded",
-    "reachable_from": null,
-    "replaces": "8041fbe1dbedb5bd6e68",
-    "replacement_reason": "The same guarded read, narrowed to the unit for which the stay is unusual."
-  },
-  {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.discard_rows",
     "fingerprint": "4776eba92003d2b13fcf",
@@ -441,18 +429,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the same exact batch of live rows retired or deleted in this transaction."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.presence_planes",
-    "fingerprint": "c7c6e2c3afd40df751f8",
-    "count": 1,
-    "tables": "presence_derived_places, presence_stays, presence_trips",
-    "purpose": "Placement provenance for bounded presence evidence",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded",
-    "replaces": "1752c84b17c516e0911a",
-    "replacement_reason": "The same guarded read, narrowed to a place of the unit that is written."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -489,6 +465,18 @@
     "tables": "presence_derived_places, presence_stays, presence_trips",
     "purpose": "Placement provenance for bounded presence evidence",
     "guard": "guarded"
+  },
+  {
+    "module": "nora.infra.sql.aggregate_writes",
+    "symbol": "AggregateWrites.presence_planes",
+    "fingerprint": "c7c6e2c3afd40df751f8",
+    "count": 1,
+    "tables": "presence_derived_places, presence_stays, presence_trips",
+    "purpose": "Placement provenance for bounded presence evidence",
+    "approved_rewrite": "held-rollup-coverage",
+    "guard": "guarded",
+    "replaces": "1752c84b17c516e0911a",
+    "replacement_reason": "The same guarded read, narrowed to a place of the unit that is written."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -1329,46 +1317,6 @@
     "guard": "guarded"
   },
   {
-    "module": "nora.infra.sql.event_evidence",
-    "symbol": "_message_rooms",
-    "fingerprint": "7c65e1d4cf41766cd42f",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Room/lineage metadata used by older evidence stores",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.event_evidence",
-    "symbol": "_room_key_of",
-    "fingerprint": "87e4d81c4ba23b33639c",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Single message access ancestry",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.event_evidence",
-    "symbol": "rollup_lineage",
-    "fingerprint": "1303956b132c5cb185a8",
-    "count": 1,
-    "tables": "presence_stays, presence_trips, rollup_colocation, rollup_outing",
-    "purpose": "Provenance for selected legacy event evidence",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.event_evidence",
-    "symbol": "rollup_lineage",
-    "fingerprint": "dbec569817aacbe465b4",
-    "count": 1,
-    "tables": "presence_stays, presence_trips, rollup_colocation, rollup_outing",
-    "purpose": "Provenance for selected legacy event evidence",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
     "module": "nora.infra.sql.fetched_pages",
     "symbol": "SqlFetchedPageStore.get",
     "fingerprint": "cfd26dd38c8af0d4a016",
@@ -1377,149 +1325,6 @@
     "purpose": "Per conversation URL cache can hold registered source evidence",
     "approved_rewrite": "web-cache-revocations",
     "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "during",
-    "fingerprint": "bcaa4c8861bc4886c746",
-    "count": 1,
-    "tables": "messages and legacy relation evidence",
-    "purpose": "Legacy tool's interval reads shared messages",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "form_batch",
-    "fingerprint": "939bdb7b86c7d05b5776",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Narrative group projection consumes message window; classify legacy path before migration. **Cross-unit workflow.** Get the unit from the selected arrival cohort, then seek its message IDs inside that unit.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "form_batch",
-    "fingerprint": "af7d488a56fde2b3fad1",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Narrative group projection consumes message window; classify legacy path before migration. **Cross-unit workflow.** Get the unit from the selected arrival cohort, then seek its message IDs inside that unit.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "message_arrival",
-    "fingerprint": "1adf77c7433428d38973",
-    "count": 1,
-    "tables": "messages, message_edit",
-    "purpose": "Reads full existing message and newest edit before writing legacy arrival metadata.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "message_arrival",
-    "fingerprint": "efe438e3edd250112d2b",
-    "count": 1,
-    "tables": "messages, message_edit",
-    "purpose": "Reads full existing message and newest edit before writing legacy arrival metadata.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_rollups",
-    "fingerprint": "088541551fc11f0514f9",
-    "count": 1,
-    "tables": "presence_stays, rollup_colocation, rollup_outing, rollup_response",
-    "purpose": "Legacy projection reads current build rows by unit/family. **Cross-unit workflow.** Bound source and legacy projection legs by the current build unit; schedule each authorized unit independently.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_rollups",
-    "fingerprint": "3bd7ec3975a4a2f13b2a",
-    "count": 1,
-    "tables": "presence_stays, rollup_colocation, rollup_outing, rollup_response",
-    "purpose": "Legacy projection reads current build rows by unit/family. **Cross-unit workflow.** Bound source and legacy projection legs by the current build unit; schedule each authorized unit independently.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_rollups",
-    "fingerprint": "934b50e7863d7032d3fe",
-    "count": 1,
-    "tables": "presence_stays, rollup_colocation, rollup_outing, rollup_response",
-    "purpose": "Legacy projection reads current build rows by unit/family. **Cross-unit workflow.** Bound source and legacy projection legs by the current build unit; schedule each authorized unit independently.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_rollups",
-    "fingerprint": "b46ca5b1e63ecbbd6b96",
-    "count": 1,
-    "tables": "presence_stays, rollup_colocation, rollup_outing, rollup_response",
-    "purpose": "Legacy projection reads current build rows by unit/family. **Cross-unit workflow.** Bound source and legacy projection legs by the current build unit; schedule each authorized unit independently.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_source",
-    "fingerprint": "1adf77c7433428d38973",
-    "count": 1,
-    "tables": "messages, message_reaction and source tables by kind",
-    "purpose": "Legacy projection's source inputs can be registered; remove or migrate legacy path on proof. **Cross-unit workflow.** Project registered inputs inside explicit authorized placement units. Fan-out registration orchestrates separate reads where needed.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_source",
-    "fingerprint": "6bf691ae93ef3b24fb4b",
-    "count": 1,
-    "tables": "messages, message_reaction and source tables by kind",
-    "purpose": "Legacy projection's source inputs can be registered; remove or migrate legacy path on proof. **Cross-unit workflow.** Project registered inputs inside explicit authorized placement units. Fan-out registration orchestrates separate reads where needed.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "project_source",
-    "fingerprint": "e8b6e6c4b91d7703e319",
-    "count": 1,
-    "tables": "messages, message_reaction and source tables by kind",
-    "purpose": "Legacy projection's source inputs can be registered; remove or migrate legacy path on proof. **Cross-unit workflow.** Project registered inputs inside explicit authorized placement units. Fan-out registration orchestrates separate reads where needed.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
-  },
-  {
-    "module": "nora.infra.sql.graph_projection",
-    "symbol": "source_revision",
-    "fingerprint": "aff86218de8b07faf345",
-    "count": 1,
-    "tables": "social_item_state and source table by kind",
-    "purpose": "Previous source revision for projection, includes already placed inputs",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Projects legacy memory_node or LEGACY_RELATION through the standalone graph-project/audit replay and legacy index. E6 reads graph_search and typed Cognitive Graph rows, without starting either legacy projector."
   },
   {
     "module": "nora.infra.sql.graph_replay_prepare",
@@ -2029,200 +1834,6 @@
     "proof": "The independent retention sweep and its maintenance command prune by policy. Turn/wake/replay/evidence reads probe the distinct coverage metadata rather than running this pruning scan."
   },
   {
-    "module": "nora.infra.sql.memory_graph",
-    "symbol": "SqlMemoryGraph.walk",
-    "fingerprint": "1513a403e1d2bd6e4d34",
-    "count": 1,
-    "sql": "dynamic",
-    "tables": "Unresolved SQL boundary",
-    "purpose": "SQL execution site found by the round-one scanner expansion",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No production module binds or constructs the legacy memory graph store; only tests build it.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No production module binds or constructs the legacy memory graph store; only tests build it.",
-      "proof_kind": "off-e6-static",
-      "trace": "C real-entry cross-check, 114 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_district_cities",
-    "fingerprint": "6855289e2bc30c8c1992",
-    "count": 1,
-    "tables": "rollup_outing",
-    "purpose": "Geographic city aggregation for scoped legacy records query",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_during",
-    "fingerprint": "2b6dfa80f77c001b8036",
-    "count": 1,
-    "tables": "messages, rollup_daybook",
-    "purpose": "Legacy during read uses current registered-capable tables",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_during",
-    "fingerprint": "b8c91b1f86db2deb1ed5",
-    "count": 1,
-    "tables": "messages, rollup_daybook",
-    "purpose": "Legacy during read uses current registered-capable tables",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_episodes",
-    "fingerprint": "5a2007a4a2eff70d74da",
-    "count": 1,
-    "tables": "rollup_outing",
-    "purpose": "Outings within requested evidence window",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_episodes",
-    "fingerprint": "e9afd33ae86db2475061",
-    "count": 1,
-    "tables": "rollup_outing",
-    "purpose": "Outings within requested evidence window",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_hidden",
-    "fingerprint": "e6dcbfe7cf1aaf8e38b5",
-    "count": 1,
-    "tables": "social_item_state",
-    "purpose": "Current source hide state for index projection",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_project_message",
-    "fingerprint": "4c68bd5acbcba0b7a053",
-    "count": 1,
-    "tables": "messages, message_edit",
-    "purpose": "Legacy index projection of shared records; keyed native ID",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_project_message",
-    "fingerprint": "4d1815bb90b650ce5521",
-    "count": 1,
-    "tables": "messages, message_edit",
-    "purpose": "Legacy index projection of shared records; keyed native ID",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_project_message",
-    "fingerprint": "7e046cf26051015fd94f",
-    "count": 1,
-    "tables": "messages, message_edit",
-    "purpose": "Legacy index projection of shared records; keyed native ID",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_project_social",
-    "fingerprint": "276be7aa46035e82c2e1",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Legacy text projection of indexed source item after hide check",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_project_social",
-    "fingerprint": "6466a0ab4eaf42d7e2ee",
-    "count": 1,
-    "tables": "social_item, social_item_state",
-    "purpose": "Legacy text projection of indexed source item after hide check",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_room_of",
-    "fingerprint": "12e303124f9295f0c205",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Native id to transcript room; disclosure check",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_source_of",
-    "fingerprint": "2588c1f3ea43be446e48",
-    "count": 1,
-    "tables": "messages, social_item",
-    "purpose": "Load source data for selected legacy search result",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_source_of",
-    "fingerprint": "edc90b105c8d039ad283",
-    "count": 1,
-    "tables": "messages, social_item",
-    "purpose": "Load source data for selected legacy search result",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "_stale",
-    "fingerprint": "eaff8ce0c05206ed96c6",
-    "count": 1,
-    "census_omission": true,
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
-    "module": "nora.infra.sql.memory_index",
-    "symbol": "media_types",
-    "fingerprint": "418f96452c3ed7ff892f",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Selected message's media annotation",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "Legacy index maintenance and its standalone operator rebuild use these queries. Engine vector, replay and sandbox index run only on graph_search, with no invocation of the legacy memory index."
-  },
-  {
     "module": "nora.infra.sql.migrations_runner",
     "symbol": "prepare_graph_query_schema.check_room_fill",
     "fingerprint": "3fc6369eeb1e56a283c1",
@@ -2332,18 +1943,6 @@
   },
   {
     "module": "nora.infra.sql.mobility",
-    "symbol": "SqlMobilityStore.tagged_places",
-    "fingerprint": "4e1bf36c58461aadbe76",
-    "count": 1,
-    "tables": "presence_places",
-    "purpose": "Tagged head match by subject/circle in collector/compute. **Cross-unit workflow.** Read separate unit placements for the authorized circle/subject and keep native input on the collector path.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded",
-    "replaces": "69dcd330d95c3d472207",
-    "replacement_reason": "The same guarded read leaves out the saved places of a unit that is off."
-  },
-  {
-    "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.trips_for_subject",
     "fingerprint": "fa0b24d71afd624fe149",
     "count": 1,
@@ -2382,6 +1981,18 @@
     }
   },
   {
+    "module": "nora.infra.sql.mobility",
+    "symbol": "SqlMobilityStore.tagged_places",
+    "fingerprint": "4e1bf36c58461aadbe76",
+    "count": 1,
+    "tables": "presence_places",
+    "purpose": "Tagged head match by subject/circle in collector/compute. **Cross-unit workflow.** Read separate unit placements for the authorized circle/subject and keep native input on the collector path.",
+    "approved_rewrite": "held-rollup-coverage",
+    "guard": "guarded",
+    "replaces": "69dcd330d95c3d472207",
+    "replacement_reason": "The same guarded read leaves out the saved places of a unit that is off."
+  },
+  {
     "module": "nora.infra.sql.mobility_writes",
     "symbol": "MobilityWrites._save_identity",
     "fingerprint": "99240d26482be31d35be",
@@ -2390,42 +2001,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact placed native row whose identity will be rewritten in the same transaction."
-  },
-  {
-    "module": "nora.infra.sql.notes",
-    "symbol": "_revision_lineage",
-    "fingerprint": "0302c76480f2b0f1ff4c",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Citation inputs for old note revision",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
-    "module": "nora.infra.sql.notes",
-    "symbol": "_room_key_of",
-    "fingerprint": "4aed377bf2331c282e33",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Resolve room from selected legacy evidence ID",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "No runtime or eval binding constructs this legacy store, and the real E6 entry cross-check never reached the site.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
   },
   {
     "module": "nora.infra.sql.observation_heads",
@@ -3335,12 +2910,12 @@
     "proof": "Reads the keys of the exact search rows updated in this batch to derive the inline prefix. The batch is used only by online preparation."
   },
   {
-    "module": "nora.infra.sql.snapshot",
-    "symbol": "_transcript",
+    "module": "nora.subject.sandbox",
+    "symbol": "_transcript_at",
     "fingerprint": "43d11fa0f89f771fd8b0",
-    "count": 2,
+    "count": 1,
     "tables": "messages and message_edit via transcript_select",
-    "purpose": "Operator reconstruction of cut transcript from legacy surface; latest edit by event cutoff",
+    "purpose": "The room's transcript as it stood at an instant, latest edit by the cut, to seed a trial",
     "guard": "guarded"
   },
   {
@@ -3887,24 +3462,6 @@
     "proof": "Private poller cadence or a background perception worker reads these rows. Composition starts neither in the isolated E6 subject; trial social tools read the separate guarded frame surfaces."
   },
   {
-    "module": "nora.infra.sql.standing",
-    "symbol": "_derived",
-    "fingerprint": "45663beb3b0c474a044c",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Legacy standing evidence resolves graph-capable source rows",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The only runtime store binding calls read_as_of. The legacy write helper is absent from the real E6 entry trace.",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The only runtime store binding calls read_as_of. The legacy write helper is absent from the real E6 entry trace.",
-      "proof_kind": "off-e6-static",
-      "trace": "B4 real-entry cross-check, 113 passed, zero site hits"
-    }
-  },
-  {
     "module": "nora.infra.sql.tool_call_log",
     "symbol": "SqlToolCallLogStore.recent",
     "fingerprint": "f1677fde15acf9e7a482",
@@ -4087,7 +3644,7 @@
     }
   },
   {
-    "module": "nora.memory.adapters.admission_store",
+    "module": "nora.memory.adapters.write_engine",
     "symbol": "_computed_about",
     "fingerprint": "0093e2e285c3bd93ae30",
     "replaces": "98356b8fe82e6d0b1735",
@@ -4108,7 +3665,7 @@
     }
   },
   {
-    "module": "nora.memory.adapters.admission_store",
+    "module": "nora.memory.adapters.write_engine",
     "symbol": "_lesson_inventory",
     "fingerprint": "fa52d8593194094ce2b6",
     "count": 1,
@@ -6234,45 +5791,7 @@
   },
   {
     "module": "nora.subject.effects",
-    "symbol": "_history_scope",
-    "fingerprint": "8728000815f056217d70",
-    "count": 1,
-    "tables": "H image fields and dynamic tables",
-    "purpose": "Filter before/after scope using row image and related sources",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "operational-metadata",
-    "proof": "The legacy history scope checks the owner entity unit and key, without projecting entity content.",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The legacy history scope checks the owner entity unit and key, without projecting entity content.",
-      "proof_kind": "structural-statement",
-      "owner": "bbd72ba896a1106d2e25"
-    }
-  },
-  {
-    "module": "nora.subject.effects",
-    "symbol": "_history_scope",
-    "fingerprint": "f32e1d8754900139bebc",
-    "count": 1,
-    "tables": "H image fields and dynamic tables",
-    "purpose": "Filter before/after scope using row image and related sources",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "operational-metadata",
-    "proof": "The legacy history scope checks the owner relation unit and key, without projecting relation content.",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The legacy history scope checks the owner relation unit and key, without projecting relation content.",
-      "proof_kind": "structural-statement",
-      "owner": "bbd72ba896a1106d2e25"
-    }
-  },
-  {
-    "module": "nora.subject.effects",
-    "symbol": "_visible_effect_source",
+    "symbol": "_visible_receipt",
     "fingerprint": "bf9e9b439bff268571cb",
     "count": 1,
     "approved_rewrite": "delivery-evidence-revocations",
@@ -6287,24 +5806,6 @@
     "guard": "excused",
     "excuse": "operational-metadata",
     "proof": "Captures numerical row positions, work ids and settlement status for the evidence cut. Payload and transcript evidence are selected separately."
-  },
-  {
-    "module": "nora.subject.effects",
-    "symbol": "effect_boundary",
-    "fingerprint": "b607eb1b4cd6eddfbf02",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "proof": "The opening effect boundary reads the maximum numeric primary key of each enumerated effect family, without fetching a source row.",
-    "reachable_from": null,
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The opening effect boundary reads the maximum numeric primary key of each enumerated effect family, without fetching a source row.",
-      "proof_kind": "structural-statement",
-      "owner": "3efbc76aefc4a5f1de30"
-    },
-    "excuse": "operational-metadata"
   },
   {
     "module": "nora.subject.effects",
@@ -6327,28 +5828,10 @@
   },
   {
     "module": "nora.subject.effects",
-    "symbol": "journey_receipts",
-    "fingerprint": "4bf04d400d25bf6a4a1c",
-    "count": 1,
-    "tables": "Dynamic messages, graph_stimulus_claim and operational/legacy receipt sources",
-    "purpose": "Entire graph-relevant sandbox receipt population by source",
-    "approved_rewrite": "delivery-evidence-revocations",
-    "guard": "guarded",
-    "reachable_from": null,
-    "proof": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
-    "reclassification": {
-      "from": "open",
-      "to": "guarded",
-      "reason": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
-      "proof_kind": "shared-visibility"
-    }
-  },
-  {
-    "module": "nora.subject.effects",
     "symbol": "read_effects.read",
-    "fingerprint": "5140a0b440742c46ee5a",
+    "fingerprint": "b290dab84b37fe1d44ce",
     "count": 1,
-    "tables": "Dynamic effect sources, H",
+    "tables": "row_history",
     "purpose": "Deltas between effect boundaries include revisions, deletes and exact writes",
     "guard": "guarded",
     "reachable_from": null,
@@ -6358,14 +5841,16 @@
       "to": "guarded",
       "reason": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
       "proof_kind": "shared-visibility"
-    }
+    },
+    "replaces": "5140a0b440742c46ee5a",
+    "replacement_reason": "The tables from before the graph are gone; what is left of the read names its tables."
   },
   {
     "module": "nora.subject.effects",
     "symbol": "read_effects.read",
-    "fingerprint": "7dfe53f02b4e229099a2",
+    "fingerprint": "45cbd751ba37923ff04e",
     "count": 1,
-    "tables": "Dynamic effect sources, H",
+    "tables": "bridge_action, messages",
     "purpose": "Deltas between effect boundaries include revisions, deletes and exact writes",
     "guard": "guarded",
     "reachable_from": null,
@@ -6375,17 +5860,9 @@
       "to": "guarded",
       "reason": "Shared visibility guards graph claim and message history, current messages and linked bridge receipt content.",
       "proof_kind": "shared-visibility"
-    }
-  },
-  {
-    "module": "nora.subject.effects",
-    "symbol": "sent_message_bodies",
-    "fingerprint": "166cd1077708b3a8524d",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Eval sandbox read-back of recorded Nora sends",
-    "approved_rewrite": "delivery-evidence-revocations",
-    "guard": "guarded"
+    },
+    "replaces": "7dfe53f02b4e229099a2",
+    "replacement_reason": "The tables from before the graph are gone; what is left of the read names its tables."
   },
   {
     "module": "nora.subject.evidence",
@@ -6443,17 +5920,6 @@
     "guard": "guarded",
     "replaces": "f9e7871f37696a65fc19",
     "proof": "Claim completion requires a visible exact message anchor."
-  },
-  {
-    "module": "nora.subject.journey_state",
-    "symbol": "JourneyState.verify",
-    "fingerprint": "ca9511e08f5ae85e74d7",
-    "count": 1,
-    "tables": "messages, H of messages",
-    "purpose": "Compares restored and original IDs/provenance around named anchor",
-    "guard": "excused",
-    "excuse": "operational-metadata",
-    "proof": "Confirms exact native ID equality of held and restored room rows before composing the subject. Transcript rendering independently loads revocation-guarded payloads."
   },
   {
     "module": "nora.subject.sandbox",
@@ -6627,82 +6093,6 @@
     "replaces": "a35a27a3d4386e118386"
   },
   {
-    "module": "scripts.memory_graph_spike",
-    "symbol": "acts",
-    "fingerprint": "25c6c239d2d610fd2de6",
-    "count": 1,
-    "tables": "legacy action tables",
-    "purpose": "Fingerprint the spike snapshot's action rows.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-      "proof_kind": "off-e6-static",
-      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
-    }
-  },
-  {
-    "module": "scripts.memory_graph_spike",
-    "symbol": "acts",
-    "fingerprint": "a170cdef81a265b9d74c",
-    "count": 1,
-    "tables": "messages",
-    "purpose": "Count sends in the spike snapshot.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-      "proof_kind": "off-e6-static",
-      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
-    }
-  },
-  {
-    "module": "scripts.memory_graph_spike",
-    "symbol": "cypher",
-    "fingerprint": "7e14a0329ef8269e866d",
-    "count": 1,
-    "tables": "Apache AGE graph",
-    "purpose": "Run the spike's AGE graph comparison.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-      "proof_kind": "off-e6-static",
-      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
-    }
-  },
-  {
-    "module": "scripts.memory_graph_spike",
-    "symbol": "rows",
-    "fingerprint": "1513a403e1d2bd6e4d34",
-    "count": 1,
-    "tables": "legacy graph and action tables",
-    "purpose": "Execute a spike-only SQL statement.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-    "scanner_discovery": "70ac3e92bfe583af7d47203638d62f4f667204d5",
-    "reclassification": {
-      "from": "open",
-      "to": "off-e6",
-      "reason": "The pinned call inventory disconnects the retired spike reads from E6 entry points.",
-      "proof_kind": "off-e6-static",
-      "trace": "Autonomous wake census: real snapshot and freeze, zero legacy spike calls"
-    }
-  },
-  {
     "module": "scripts.snapshot_block_equivalence",
     "symbol": "_main",
     "fingerprint": "9961d9d5165a913c34b2",
@@ -6746,22 +6136,11 @@
     "symbol": "rewind_saved_state",
     "fingerprint": "0d5dcbf128fe999f8c69",
     "count": 1,
-    "owner": "7199b5a42b3d3fdbf82b",
+    "owner": "90bc34f6fea5de32e1f2",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
     "proof": "The catalog predicates delete future runtime state on the disposable clone before composition. No record leaves the transaction."
-  },
-  {
-    "module": "nora.subject.saved_state",
-    "symbol": "rewind_saved_state",
-    "fingerprint": "c0cb4a2faf043edee7bf",
-    "count": 1,
-    "owner": "7199b5a42b3d3fdbf82b",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "The same catalog predicate selects only event IDs for dependent deletes inside the disposable clone. No record leaves the transaction."
   },
   {
     "module": "nora.subject.sandbox_trial",
@@ -6867,18 +6246,7 @@
     "symbol": "_prune_mobility",
     "fingerprint": "7996ec0d848511899f52",
     "count": 1,
-    "owner": "5e8f07a44c85a9afd279",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "trusted-trial-cut",
-    "proof": "Runs against a disposable eval clone before composition. SQL writes remain inside that clone and verification exposes only counts."
-  },
-  {
-    "module": "nora.subject.sandbox_trial",
-    "symbol": "_prune_mobility",
-    "fingerprint": "d4a7c88a1521a6d1c521",
-    "count": 1,
-    "owner": "5e8f07a44c85a9afd279",
+    "owner": "cb18553b8694269c2763",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -6999,7 +6367,7 @@
     "symbol": "_trim",
     "fingerprint": "74900ebedd914d1c737d",
     "count": 1,
-    "owner": "de072099e6ebe1622220",
+    "owner": "8d51edbbeb2f30e7574a",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
@@ -7085,24 +6453,28 @@
   {
     "module": "nora.subject.window_hide",
     "symbol": "<module>",
-    "fingerprint": "ebdddd873261d54b63a8",
+    "fingerprint": "9ce45a6a6303f5dc5139",
     "count": 1,
-    "tables": "messages, reminders (raw SQL)",
-    "purpose": "Recorded reminder deliveries to hide from a disposable window-replay clone",
+    "tables": "messages (raw SQL)",
+    "purpose": "The recorded deliveries a case names, to delete them from its disposable clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds.",
+    "replaces": "ebdddd873261d54b63a8",
+    "replacement_reason": "The tables from before the graph are gone; what is left of the read names its tables."
   },
   {
     "module": "nora.subject.window_hide",
     "symbol": "_find_recorded_deliveries",
-    "fingerprint": "35127f6a049456c05aac",
+    "fingerprint": "c85c8f2fe166544c86c9",
     "count": 1,
-    "tables": "messages, reminders (raw SQL)",
-    "purpose": "Executes the recorded-delivery match on the disposable clone",
+    "tables": "messages (raw SQL)",
+    "purpose": "Executes the look for the named deliveries on the disposable clone",
     "guard": "unguarded",
     "reachable_from": [],
-    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds."
+    "proof": "Runs only against a disposable eval clone (is_disposable_clone) before the trial is composed; the rows select recorded reminder deliveries to delete, and evidence records only counts and window bounds.",
+    "replaces": "35127f6a049456c05aac",
+    "replacement_reason": "The tables from before the graph are gone; what is left of the read names its tables."
   },
   {
     "module": "nora.subject.window_hide",
@@ -7355,556 +6727,6 @@
     "proof": "Lists other units with a wake claim in flight or an unruled partial, so a unit switch waits for settled state; returns unit names only."
   },
   {
-    "module": "nora.memory.adapters.cutover",
-    "symbol": "_inputs",
-    "fingerprint": "31bc7944f2596a1fa091",
-    "count": 1,
-    "owner": "a97b916ed5db107a8d36",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Lists the person ids named by the offline cutover result's social rows, to read each one's opt-out; returns ids only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover",
-    "symbol": "_refuse_unimported",
-    "fingerprint": "e353136affe75433f1a1",
-    "count": 1,
-    "owner": "f18f80482d985e037cf4",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts the registered claims of the finished copy and of the offline result, to refuse a step before the import; returns one count each."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_broken_constraints",
-    "fingerprint": "8df7ff5c21ed75014fd7",
-    "count": 1,
-    "owner": "34309198db0d84167936",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Lists the constraints left NOT VALID on the offline cutover result, to validate each in a rolled-back transaction; returns names only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_cited_only_in_old_builds",
-    "fingerprint": "00ae2241499ec926e8f4",
-    "count": 1,
-    "owner": "a168fc0a20f6960fccdd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts cited statistics rows on the offline cutover result that are registered as live and that the current build doesn't hold; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_cited_only_in_old_builds",
-    "fingerprint": "10036f0a7f8a060c5ee4",
-    "count": 1,
-    "owner": "a168fc0a20f6960fccdd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts cited statistics rows on the offline cutover result that are registered as live and that the current build doesn't hold; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_cited_only_in_old_builds",
-    "fingerprint": "3f39617ea4ebe7f3955a",
-    "count": 1,
-    "owner": "a168fc0a20f6960fccdd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts cited statistics rows on the offline cutover result that are registered as live and that the current build doesn't hold; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_cited_only_in_old_builds",
-    "fingerprint": "a16d12bb92352c86e792",
-    "count": 1,
-    "owner": "a168fc0a20f6960fccdd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts cited statistics rows on the offline cutover result that are registered as live and that the current build doesn't hold; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_claimable_before",
-    "fingerprint": "fa6f8183fbde946f37a9",
-    "count": 1,
-    "owner": "72082cbb7ebc3198a738",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts unclaimed due stimuli from before the stop whose intention is a visible open head the settle didn't write, on the offline cutover result; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_count",
-    "fingerprint": "d68bb746b6958098dd14",
-    "count": 1,
-    "owner": "bd64223d036fb01fa5bb",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Runs one of the cutover check's count statements on the offline result; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_hidden_searchable",
-    "fingerprint": "500138f28fb92fcd6a9c",
-    "count": 1,
-    "owner": "241b85a40d49fe5b4f9f",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts search rows of hidden messages on the offline cutover result; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "_speakers",
-    "fingerprint": "1bd681ef7e64110d99ec",
-    "count": 1,
-    "owner": "aeb5f715b8b614fe2c14",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts open, visible intentions that choose their moment, by writer, on the offline cutover result; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_check",
-    "symbol": "check_settled",
-    "fingerprint": "e48f8e987f213379a31d",
-    "count": 1,
-    "owner": "0a8ebad328869a241b01",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts claimed wake claims on the offline cutover result; returns one count."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_check_source_wakes",
-    "fingerprint": "7777dec7cbc54ac484bd",
-    "count": 1,
-    "owner": "660a4227e0e07783f2bb",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Lists unit, pass_id and claimant of in-flight wake claims in the finished copy to refuse an unsettled cutover import; returns claim keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_check_source_wakes",
-    "fingerprint": "f6e093f1732e0643f8ca",
-    "count": 1,
-    "owner": "660a4227e0e07783f2bb",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Lists distinct unit and pass_id of parked wake claims in the finished copy to detect unruled partial wakes before cutover import; returns pass keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_count_production_and_skipped",
-    "fingerprint": "49c2e0ab5e01b1525cf9",
-    "count": 1,
-    "owner": "4e5d9982d46256ca38c6",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Checks whether a production table has any row in the finished copy before streaming primary-key counts; returns a single 1/None probe."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_count_production_and_skipped",
-    "fingerprint": "82d839978fd58c3217b5",
-    "count": 1,
-    "owner": "4e5d9982d46256ca38c6",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts matching primary-key batches on target for production tables during offline cutover import; returns one integer count per batch."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_count_production_and_skipped",
-    "fingerprint": "f673ed256c119a0d995a",
-    "count": 1,
-    "owner": "4e5d9982d46256ca38c6",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads the circle, place and unit keys target holds for a batch of circles during offline cutover import; returns keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_pair_social_copies",
-    "fingerprint": "65ddec7be417dd05bc12",
-    "count": 1,
-    "owner": "d64e6063918ffd00d1c4",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Probes target social tables by (unit, graph_id) batches to skip identical copies without loading rows; returns keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_pair_social_copies",
-    "fingerprint": "a0bd29a8548ac790e879",
-    "count": 1,
-    "owner": "d64e6063918ffd00d1c4",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Fetches only target social rows that match unmatched source natural keys and keeps a digest of each to pair random multi-unit social copy ids; offline cutover only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_pair_social_copies",
-    "fingerprint": "ba20841578455e472e9d",
-    "count": 1,
-    "owner": "d64e6063918ffd00d1c4",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads source item-about edges only for translated social source ids to recompute their edge ids; returns edge keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_pass_wrote",
-    "fingerprint": "1bc97ae2ad28f138eefd",
-    "count": 1,
-    "owner": "d05d9c0068dbf5e8251b",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Builds per-table EXISTS predicates by unit and pass id to test whether a parked pass left graph rows; returns no row data."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_pass_wrote",
-    "fingerprint": "c84195917821b7c80db4",
-    "count": 1,
-    "owner": "d05d9c0068dbf5e8251b",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Evaluates whether a parked pass left any graph row in the finished copy to refuse unruled partial wakes before cutover import; returns one boolean."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_read_unworked_stimuli",
-    "fingerprint": "2d758021401694d95ae6",
-    "count": 1,
-    "owner": "94bb467bee67b7302c8d",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts wake-eligible stimuli without a closed wake claim per unit, UTC month, revocation state and trigger labels; returns counts and labels only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_scan_copy_tables",
-    "fingerprint": "cab3b69164ec64c5289d",
-    "count": 1,
-    "owner": "1bf62a8383c017b0769b",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Probes target copy tables by primary-key batches to refuse target_conflict before writing; returns at most one conflicting key."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_scan_derived_tables",
-    "fingerprint": "457311102961ba790941",
-    "count": 1,
-    "owner": "cf730db79b9564810823",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Probes target entity rows only for source key batches to verify pointer agreement; returns pointer metadata columns only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_scan_derived_tables",
-    "fingerprint": "aa9889bc6dbf6a7ac814",
-    "count": 1,
-    "owner": "cf730db79b9564810823",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Probes target edge rows only for non-rebuilt source key batches to verify about-edge agreement; returns edge key and endpoint columns only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_select_named_audit_rows",
-    "fingerprint": "1d29838721bff967366d",
-    "count": 1,
-    "owner": "21c1899c877a55c4f4ff",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Probes target audit tables by matched primary keys to detect conflicts; returns id, unit and graph_id only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_select_named_audit_rows",
-    "fingerprint": "3b96b942006523c5ce96",
-    "count": 1,
-    "owner": "21c1899c877a55c4f4ff",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads only source audit rows named by unresolved staged graph references during offline cutover import; never reaches a model."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import",
-    "symbol": "_select_named_audit_rows",
-    "fingerprint": "baecb8ad5443717ce86c",
-    "count": 1,
-    "owner": "21c1899c877a55c4f4ff",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Anti-joins staged target temp refs against target registry to find candidate named audit keys; returns (unit, ref_id) pairs only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "_collect_and_assign_history_ids",
-    "fingerprint": "0ace22877352b7b91792",
-    "count": 1,
-    "owner": "c4adccb001c6a6be49ab",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads source row_history id and superseded_by only for staged row keys via idx_row_history_key; returns history keys only, no image payloads."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "_collect_and_assign_history_ids",
-    "fingerprint": "22eba2ef0d831e075226",
-    "count": 1,
-    "owner": "c4adccb001c6a6be49ab",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Inserts collected source history ids into the transaction-local temp table on target; offline cutover bookkeeping only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "_collect_and_assign_history_ids",
-    "fingerprint": "508a1e73ae12d0c4a1cc",
-    "count": 1,
-    "owner": "c4adccb001c6a6be49ab",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Updates target sequence ids in the transaction-local history id temp table; offline cutover bookkeeping only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "_collect_and_assign_history_ids",
-    "fingerprint": "6a9a9c0b3af612485a0a",
-    "count": 1,
-    "owner": "c4adccb001c6a6be49ab",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Streams staged history keys from the transaction-local temp table in bounded batches; returns table_name and orig_key only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "_read_missing_evidence",
-    "fingerprint": "3b96b942006523c5ce96",
-    "count": 1,
-    "owner": "05e68944ce8071142c23",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads only source evidence rows absent from target to compute tombstone content digests and occurred_at; offline cutover only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "_registry_rows",
-    "fingerprint": "f25df34d6cc309ecb8ae",
-    "count": 1,
-    "owner": "8b1ac61e084ae738be31",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads source registry metadata only for a batch of staged keys, to copy an owned entry, write a tombstone or compare a reference; offline cutover only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "advance_sequences",
-    "fingerprint": "a6375437db434308b45b",
-    "count": 1,
-    "owner": "3b02d36291abd08ce608",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads the maximum integer id of each imported sequence table inside the cutover import transaction to advance its Postgres sequence; returns one integer per table."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "analyze_temp_tables",
-    "fingerprint": "58b3353efb8c068c2ea9",
-    "count": 1,
-    "owner": "0d35a156c1da989e0acd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Collects planner statistics for the transaction-local staging tables; returns nothing."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "check_existing_references",
-    "fingerprint": "32fb1ca2743cc5c3fa14",
-    "count": 1,
-    "owner": "4b8599611b2599d30d94",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Joins staged references against target registry to refuse an id that names another kind or table of row; returns registry keys, kind and table only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "create_temp_tables",
-    "fingerprint": "a8e5d6e0237239eae070",
-    "count": 1,
-    "owner": "2be4ae1970e82c9e2f02",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Creates transaction-scoped ON COMMIT DROP staging temp tables on the target connection for bounded-memory cutover import."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "keyset_batches",
-    "fingerprint": "391af846f5c0935a1b81",
-    "count": 1,
-    "owner": "fac2810336c66b196a60",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Streams presence_places rows in bounded ordered batches during offline cutover import; never reaches a model."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "keyset_batches",
-    "fingerprint": "6af29f5881d202398b70",
-    "count": 1,
-    "owner": "fac2810336c66b196a60",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Streams source table rows or primary keys in bounded keyset batches during offline cutover import; never reaches a model."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "read_row_count",
-    "fingerprint": "ccb11d2f83b3fb1ad9ac",
-    "count": 1,
-    "owner": "fc739f22b054c1250644",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Counts rows per table (or filtered rebuilt edges) during offline cutover import for the per-rule report; returns one integer."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "resolve_missing_refs",
-    "fingerprint": "344dd47855e7e29f23ee",
-    "count": 1,
-    "owner": "b3a9dfb57e42f1a62b45",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Anti-joins staged references against target registry in bounded batches to find those absent from target; returns unit, ref_id and the staging tables only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "stage_metadata",
-    "fingerprint": "1f9ab30fa1129744df59",
-    "count": 1,
-    "owner": "eacf302c25eaa5c76edd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Stages copied row registry owner keys into the target temp table; keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "stage_metadata",
-    "fingerprint": "bb3a3c4288e69a4a0148",
-    "count": 1,
-    "owner": "eacf302c25eaa5c76edd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Stages copied row history keys into the target temp table; keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "stage_metadata",
-    "fingerprint": "bc22f1b50d8dcd6bf542",
-    "count": 1,
-    "owner": "eacf302c25eaa5c76edd",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Stages typed graph reference keys into the target temp table; keys only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "write_history",
-    "fingerprint": "b927b55399d50bf257ba",
-    "count": 1,
-    "owner": "1807a68ed381ebe3cb51",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads source row_history images by primary key only for staged imported rows in bounded batches to renumber and copy history into target; offline cutover only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "write_imported_tables",
-    "fingerprint": "86681aae4ff911f0e0ed",
-    "count": 1,
-    "owner": "6f385e19f4ffad3b03e5",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads selected source audit rows by primary key in bounded batches to insert into target; offline cutover only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "write_imported_tables",
-    "fingerprint": "e69849ba3346f9bb77d7",
-    "count": 1,
-    "owner": "6f385e19f4ffad3b03e5",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Reads only staged non-target entity and edge rows from source by (unit, id) batches to insert into target; offline cutover only."
-  },
-  {
-    "module": "nora.memory.adapters.cutover_import_io",
-    "symbol": "write_owned_registry",
-    "fingerprint": "ad2e1ffdea8b30912fff",
-    "count": 1,
-    "owner": "900f5f502639a7add6d7",
-    "guard": "excused",
-    "excuse": "backfill-bookkeeping",
-    "reachable_from": null,
-    "proof": "Joins staged owned registry keys against target registry to refuse target_conflict before inserting; returns at most one conflicting key."
-  },
-  {
     "module": "nora.infra.sql.spoken_lines",
     "symbol": "call_lines",
     "fingerprint": "44e92cde5375775caa2c",
@@ -8013,5 +6835,17 @@
     "excuse": "wake-bookkeeping",
     "reachable_from": null,
     "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.infra.sql.aggregate_crossings",
+    "symbol": "SqlAggregateCrossings.publish_crossings",
+    "fingerprint": "75a576a49b65c84e301f",
+    "count": 1,
+    "tables": "presence_stays",
+    "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
+    "guard": "guarded",
+    "reachable_from": null,
+    "replaces": "8041fbe1dbedb5bd6e68",
+    "replacement_reason": "The same guarded read, narrowed to the unit for which the stay is unusual."
   }
 ]

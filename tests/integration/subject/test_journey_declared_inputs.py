@@ -20,7 +20,6 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from evals.rebuilt.journey_turns import _admission_declared
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.schema import BRIDGE_EVENT
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
@@ -29,13 +28,11 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import (
     JourneyDriver,
-    declared_envelope,
-    declared_source,
 )
-from nora.subject.journey_world import action_records, signal_actions
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.testing.signal_daemon import FakeSignalDaemon
 from tests.integration.subject.protocol_services import services
+from tests.integration.subject.signal_actions import action_records, signal_actions
 from tests.ports import lease_port
 
 # The driver prepares eval indexes — DDL — so every case owns a database.
@@ -125,7 +122,7 @@ async def test_declared_input_survives_real_ingress_and_admission(
     async with _world(clean_pg_url, tmp_path, "declared") as subject:
         driver = JourneyDriver(subject)
         async with _running(driver):
-            declared = declared_envelope(_declaration())
+            declared = Envelope.from_fields(_declaration())
             incoming, event, work = await driver.ingress_declared(declared)
         assert incoming is declared
         assert event["state"] == "done"
@@ -162,7 +159,7 @@ async def test_declared_input_with_a_foreign_reader_is_unavailable(
             for fields in (_declaration(account_key="other-actor"),
                            _declaration(platform="whatsapp",
                                         account_key="declared-acct")):
-                declared = declared_envelope(fields)
+                declared = Envelope.from_fields(fields)
                 with pytest.raises(EvidenceError,
                                    match="no running bridge reader"):
                     await driver.ingress_declared(declared)
@@ -194,32 +191,3 @@ async def test_generated_input_still_crosses_the_same_boundary(
         assert len(rows) == 1
 
 
-async def test_a_deduped_declaration_cannot_borrow_the_firsts_payload(
-        clean_pg_url, evaluation_config, tmp_path, monkeypatch):
-    """Production dedupe aliases a second declaration to the first's
-    canonical event: the settled row's payload stays the FIRST envelope's
-    while the declared input is the second's. The turn's admission check
-    compares the declaration to the admitted payload, never to the
-    shared alias — the foreign body is a named refusal before any judge.
-    """
-    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    async with _world(clean_pg_url, tmp_path, "deduped") as subject:
-        driver = JourneyDriver(subject)
-        async with _running(driver):
-            first = declared_envelope(_declaration())
-            await driver.ingress_declared(first)
-            fields = _declaration()
-            fields["message"] = {
-                **fields["message"],
-                "body": "the second declared body",
-                "raw": {"dataMessage": {
-                    "message": "the second declared body"}}}
-            second = declared_envelope(fields)
-            incoming, event, _work = await driver.ingress_declared(second)
-        assert incoming is second
-        wire = (event["payload"] or {}).get("envelope") or {}
-        assert (wire.get("message") or {}).get("body") == "the declared body"
-        ctx = {"envelope": second, "source": declared_source(second),
-               "input": "the second declared body",
-               "event_id": second.event_id}
-        assert _admission_declared(ctx, event) == "admission_declared_foreign"

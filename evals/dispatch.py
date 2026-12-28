@@ -59,58 +59,15 @@ def _is_write_or_send_tool(item: EvidenceItem) -> bool:
     return bool(tool) and not is_read_only_tool(tool)
 
 
-def _standing_key(item: EvidenceItem) -> tuple[str, ...] | None:
-    """Group key for collapsing standing revisions per conversation."""
-    try:
-        payload = json.loads(item.text)
-    except ValueError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    source = payload.get("source")
-    row = payload.get("row")
-    if not isinstance(source, str) or not isinstance(row, dict):
-        return None
-    if source == "row_history" and isinstance(row.get("image"), dict):
-        table = str(row.get("table_name") or source)
-        record = row["image"]
-    else:
-        table = source
-        record = row
-    platform = record.get("platform")
-    conversation = record.get("conversation_id")
-    if not isinstance(platform, str) or not isinstance(conversation, str):
-        return None
-    if table in {"standing", "standing_revision"}:
-        return ("standing", platform, conversation)
-    row_id = record.get("id")
-    return (table, platform, conversation, str(row_id)) if row_id is not None else None
-
-
-def _collapse_standing(items: tuple[EvidenceItem, ...]) -> tuple[EvidenceItem, ...]:
-    """Keep only the latest standing revision per conversation, preserving order."""
-    latest: dict[tuple[str, ...], int] = {}
-    keys: list[tuple[str, ...] | None] = []
-    for index, item in enumerate(items):
-        key = _standing_key(item) if dict(item.fields).get("type") == "standing" else None
-        keys.append(key)
-        if key is not None:
-            latest[key] = index
-    return tuple(
-        item for index, item in enumerate(items)
-        if (key := keys[index]) is None or latest[key] == index
-    )
-
-
 def window_judge_projection(projection: Projection) -> Projection:
-    """Project a window stimulus to room facts, write/send tools, and latest standing."""
+    """Project a window stimulus to room facts and write/send tools."""
     shown = tuple(_original(
         (item for item in projection.shown if not _is_model_shown(item)), projection,
     ))
     did = tuple(_original(
         (item for item in projection.did if _is_write_or_send_tool(item)), projection,
     ))
-    happened = _collapse_standing(tuple(_original(projection.happened, projection)))
+    happened = tuple(_original(projection.happened, projection))
     return Projection(
         scope=tuple(_original(projection.scope, projection)),
         stimulus=next(iter(_original((projection.stimulus,), projection)), None),

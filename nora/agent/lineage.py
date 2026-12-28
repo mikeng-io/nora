@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Protocol, TypeVar
+from typing import Any
 
 from ..domain.acquaintances import (
     AcquaintanceLink,
@@ -38,20 +38,9 @@ from ..domain.live import LiveMapping, LiveSequence
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..policy import Conversation, Policy
-from .room import Room
 from .whereis import Circle
 
 log = logging.getLogger("nora.agent.lineage")
-
-
-class _ProfileDisclosure(Protocol):
-    @property
-    def location(self) -> bool: ...
-    @property
-    def location_subjects(self) -> tuple[str, ...]: ...
-
-
-_ProfileItem = TypeVar("_ProfileItem", bound=_ProfileDisclosure)
 
 __all__ = [
     "PREDICATES",
@@ -327,18 +316,3 @@ class LineagePolicy:
                             unknown_members=snapshot.unknown,
                             circles_unread=snapshot.circles_unread)
         return result.with_live(live)
-
-
-async def profile_lines_for(
-    lines: tuple[_ProfileItem, ...], target: RenderRoom, room: Room,
-) -> tuple[_ProfileItem, ...]:
-    """Apply the location boundary, reading the roster only if needed."""
-    if any(line.location for line in lines):
-        target = target.with_live((await room.scope()).live())
-    def permitted(line: _ProfileItem) -> bool:
-        if not line.location:
-            return True
-        subjects = line.location_subjects
-        return bool(subjects) and all(_presence(
-            LineageEntry(PRESENCE, person, None), target) for person in subjects)
-    return tuple(line for line in lines if permitted(line))

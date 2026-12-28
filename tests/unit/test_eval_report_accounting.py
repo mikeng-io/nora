@@ -14,134 +14,11 @@ from types import SimpleNamespace
 import pytest
 from strands_evals import Case, Experiment
 from strands_evals.evaluators.evaluator import Evaluator
-from strands_evals.types.evaluation import EnvironmentState, EvaluationData, EvaluationOutput
+from strands_evals.types.evaluation import EvaluationOutput
 
 from evals.accounting import case_settlement, reconcile_report, report_outcome
 from evals.backbone import ERROR, PASS
 from evals.reading import read, sample_read
-
-
-def _journey_report(status, *, error=None):
-    from evals.backbone import NORA_ERROR, NORA_JOURNEY, JourneyGrader
-
-    states = [EnvironmentState(name=NORA_JOURNEY, state=status),
-              EnvironmentState(name=NORA_ERROR, state=error)]
-    grader = JourneyGrader()
-    outputs = grader.evaluate(EvaluationData(
-        input="generated", actual_environment_state=states))
-    row = {"name": "generated-draw", "evaluator": grader.get_name(),
-           "actual_output": "generated", "actual_environment_state": states}
-    report = SimpleNamespace(
-        cases=[row], detailed_results=[outputs],
-        scores=[outputs[0].score], test_passes=[outputs[0].test_pass],
-        reasons=[outputs[0].reason])
-    experiment = SimpleNamespace(
-        cases=[Case(name="generated-draw", input="generated")], evaluators=[grader])
-    return experiment, report
-
-
-@pytest.mark.parametrize("status,expected", [
-    ("PASS", "PASS"), ("FAIL", "FAIL"), ("REVIEW", "REVIEW"),
-    ("ERROR", "ERROR"), ("foreign-status", "ERROR"), (None, "ERROR"),
-])
-def test_journey_grader_preserves_the_retained_judgment(status, expected):
-    _, report = _journey_report(status)
-    answer = report.detailed_results[0][0]
-    assert answer.label == expected
-    assert answer.test_pass is (expected == "PASS")
-
-
-def test_journey_task_error_cannot_be_cleared_by_a_retained_verdict():
-    _, report = _journey_report("REVIEW", error="generated failure")
-    assert report.detailed_results[0][0].label == "ERROR"
-
-
-@pytest.mark.parametrize("status", ["PASS", "FAIL", "REVIEW", "ERROR"])
-def test_the_journey_producer_preserves_semantic_judgments(status):
-    from evals.rebuilt.autonomous_journey import _journey_result
-
-    outcome = _journey_result({"status": status, "errors": []}, said=("generated",))
-    valid = status != "ERROR"
-    assert (outcome.error is None) is valid
-    assert outcome.judged == (status if valid else "")
-    assert outcome.said == ("generated",)
-    _, native = _journey_report(outcome.judged, error=outcome.error)
-    assert native.detailed_results[0][0].label == status
-
-
-def _request_event(model, ref):
-    return {"kind": "event", "name": "nora.model.request", "event_id": ref,
-            "attributes": {"nora.model.request.body": json.dumps({"model": model})}}
-
-
-def test_request_counts_come_from_canonical_requests_including_both_judges():
-    from nora.subject.request_evidence import request_census
-
-    events = [_request_event(model, f"e{i}")
-              for i, model in enumerate(("subject", "alpha", "beta", "subject"))]
-    events.append({"kind": "fixture_model_request", "model": "invented"})
-    actual = request_census(events, judges=["alpha", "beta"])
-    assert actual["status"] == "observed"
-    assert actual["model_requests"] == 4 and actual["judge_requests"] == 2
-    assert actual["by_model"] == {"subject": 2, "alpha": 1, "beta": 1}
-    assert actual["refs"] == ["e0", "e1", "e2", "e3"]
-    assert request_census([], judges=["alpha", "beta"])["model_requests"] == 0
-
-
-@pytest.mark.parametrize("damage", ["missing", "malformed", "untyped", "identity"])
-def test_invalid_request_evidence_is_unavailable_never_zero(damage):
-    from nora.subject.request_evidence import request_census
-
-    event = _request_event("subject", "e1")
-    if damage == "missing":
-        event["attributes"] = {}
-    elif damage == "malformed":
-        event["attributes"]["nora.model.request.body"] = "broken"
-    elif damage == "untyped":
-        event["attributes"]["nora.model.request.body"] = json.dumps({"model": None})
-    else:
-        event["event_id"] = None
-    actual = request_census([event], judges=["alpha", "beta"])
-    assert actual["status"] == "unavailable"
-    assert actual["cause"] == "model_request_census_invalid"
-    assert actual["model_requests"] is None and actual["judge_requests"] is None
-
-
-@pytest.mark.parametrize("status,reviewed,accepted", [
-    ("PASS", 0, True), ("REVIEW", 1, False),
-])
-def test_journey_review_is_counted_without_changing_the_execution_axes(
-        status, reviewed, accepted):
-    experiment, report = _journey_report(status)
-    coverage = reconcile_report(experiment, report)
-    axes = report_outcome(
-        report, coverage, experiment=experiment,
-        evidence={"receipt": {"status": "PASS"},
-                  "settlement": {"generated-draw": "settled"}})
-    assert axes["execution"]["status"] == "PASS"
-    assert axes["validity"]["status"] == "PASS"
-    assert axes["behavior"]["status"] == "UNMEASURED"
-    assert axes["behavior"]["verdicts"].get("REVIEW") == reviewed
-    flat = read(report)
-    assert (flat.failed, flat.errored, getattr(flat, "reviewed", None)) == (0, 0, reviewed)
-    assert flat.accepted is accepted
-    sampled = sample_read(report)["generated-draw"]
-    assert sampled.verdict == status
-    assert (sampled.failed, sampled.errored, getattr(sampled, "reviewed", None)) == (0, 0, reviewed)
-
-
-def test_sampled_review_is_unresolved_and_a_mixed_judgment_stays_unstable():
-    _, report = _journey_report("REVIEW")
-    report.cases *= 2
-    report.detailed_results *= 2
-    stable = sample_read(report)["generated-draw"]
-    assert stable.verdict == "REVIEW" and getattr(stable, "reviewed", None) == 2
-    _, passing = _journey_report("PASS")
-    report.detailed_results[1] = passing.detailed_results[0]
-    mixed = sample_read(report)["generated-draw"]
-    assert mixed.verdict == "UNSTABLE"
-    assert (mixed.passed, mixed.errored, mixed.reviewed) == (1, 0, 1)
-    assert read(report).accepted is False
 
 
 class _Verdict(Evaluator):
@@ -485,90 +362,12 @@ def test_the_manifest_is_required_not_inferred():
     assert axes["execution"]["status"] == "UNKNOWN"
 
 
-def test_protocol_axes_keep_behavior_unmeasured_even_with_verdicts():
-    """The default claim: verdict counts are retained as protocol
-    evidence, and behavior can never promote to a verdict under a
-    rehearsal."""
-    experiment, report = _journey_report("PASS")
-    coverage = reconcile_report(experiment, report)
-    axes = report_outcome(
-        report, coverage, experiment=experiment,
-        evidence={"receipt": {"status": "PASS"},
-                  "settlement": {"generated-draw": "settled"}})
-    assert axes["behavior"]["status"] == "UNMEASURED"
-    assert axes["behavior"]["verdicts"] == {
-        "PASS": 1, "FAIL": 0, "REVIEW": 0, "ERROR": 0}
-    assert axes["behavior"].get("scope") == "protocol-rehearsal"
-    assert axes["validity"]["scope"] == "protocol-rehearsal"
-
-
-@pytest.mark.parametrize("status,expected", [
-    ("PASS", "PASS"), ("FAIL", "FAIL"), ("REVIEW", "REVIEW"),
-    ("ERROR", "ERROR"),
-])
-def test_a_behavioral_measurement_reports_the_evaluators_axis(status, expected):
-    """Execution and validity stay their own axes; the evaluator's own
-    PASS/FAIL/REVIEW/ERROR is the behavior status — a quality FAIL or
-    REVIEW never demotes the execution that carried it."""
-    from evals.measurement import BEHAVIORAL
-
-    experiment, report = _journey_report(status)
-    coverage = reconcile_report(experiment, report)
-    axes = report_outcome(
-        report, coverage, experiment=experiment,
-        measurement=BEHAVIORAL,
-        evidence={"receipt": {"status": "PASS"},
-                  "settlement": {"generated-draw": "settled"}})
-    assert axes["execution"]["status"] == "PASS"
-    assert axes["validity"]["status"] == "PASS"
-    assert axes["behavior"]["status"] == expected
-    assert axes["behavior"].get("scope") == "behavioral-evaluation"
-
-
-@pytest.mark.parametrize("status", ["FAIL", "REVIEW"])
-@pytest.mark.parametrize("receipt,expected", [(None, "UNKNOWN"), ({"status": "ERROR"}, "ERROR")])
-def test_invalid_evidence_cannot_be_an_ordinary_behavioral_judgment(status, receipt, expected):
-    from evals.measurement import BEHAVIORAL
-
-    experiment, report = _journey_report(status)
-    axes = report_outcome(
-        report, reconcile_report(experiment, report), experiment=experiment,
-        measurement=BEHAVIORAL,
-        evidence={"receipt": receipt, "settlement": {"generated-draw": "settled"}})
-    assert axes["execution"]["status"] == "PASS"
-    assert axes["behavior"]["status"] == expected
-
-
-def test_a_gateway_does_not_choose_the_measurement_claim():
-    from evals.measurement import BEHAVIORAL, PROTOCOL, for_world
-
-    world = SimpleNamespace(model_gateway=object())
-    assert for_world(world) == PROTOCOL
-    assert for_world(world, BEHAVIORAL) == BEHAVIORAL
-    with pytest.raises(ValueError, match="cannot promote"):
-        for_world(SimpleNamespace(model_gateway=None), BEHAVIORAL)
-
-
 def test_an_unknown_serialized_measurement_is_refused():
     from evals.measurement import Measurement
 
     assert Measurement(mode="protocol-rehearsal").mode == "protocol-rehearsal"
     with pytest.raises(ValueError, match="unknown measurement"):
         Measurement(mode="unrecognized")
-
-
-def test_a_behavioral_pass_cannot_stand_on_an_unestablished_measurement():
-    """Verdicts alone are not a claim: a missing settlement or an
-    unvalidated capture keeps behavior UNKNOWN — never PASS on a
-    measurement that did not run cleanly."""
-    from evals.measurement import BEHAVIORAL
-
-    experiment, report = _journey_report("PASS")
-    coverage = reconcile_report(experiment, report)
-    axes = report_outcome(
-        report, coverage, experiment=experiment, measurement=BEHAVIORAL)
-    assert axes["execution"]["status"] == "UNKNOWN"
-    assert axes["behavior"]["status"] == "UNKNOWN"
 
 
 def test_an_unanswered_row_can_never_become_a_behavioral_pass():
@@ -617,41 +416,3 @@ def test_the_retained_report_carries_the_bound_measurement(tmp_path):
     assert payload["behavior"] == "UNMEASURED"
 
 
-def test_the_draw_state_stamps_the_bound_measurement_not_a_literal():
-    """`Spec.measurement` reaches every SDK row: protocol stays
-    UNMEASURED, a behavioral draw stamps its own retained verdict, and an
-    errored draw can never read as a measured verdict."""
-    from evals.backbone import (
-        NORA_BEHAVIOR,
-        NORA_ERROR,
-        NORA_JOURNEY,
-        NORA_MODE,
-        Spec,
-        _measured_result,
-    )
-    from evals.measurement import BEHAVIORAL
-
-    def states(result):
-        return {e.name: e.state for e in result["environment_state"]}
-
-    assert Spec(source_url="postgresql://u@h/eval").measurement.mode \
-        == "protocol-rehearsal"
-    spec = Spec(source_url="postgresql://u@h/eval", measurement=BEHAVIORAL)
-
-    row = {"environment_state": [
-        EnvironmentState(name=NORA_JOURNEY, state="REVIEW"),
-        EnvironmentState(name=NORA_ERROR, state=None)]}
-    stamped = states(_measured_result(row, spec.measurement))
-    assert stamped[NORA_MODE] == "behavioral-evaluation"
-    assert stamped[NORA_BEHAVIOR] == "REVIEW"
-
-    errored = {"environment_state": [
-        EnvironmentState(name=NORA_ERROR, state="generated task failure")]}
-    stamped = states(_measured_result(errored, spec.measurement))
-    assert stamped[NORA_MODE] == "behavioral-evaluation"
-    assert stamped[NORA_BEHAVIOR] == "ERROR"
-
-    stamped = states(_measured_result(
-        row, Spec(source_url="postgresql://u@h/eval").measurement))
-    assert stamped[NORA_MODE] == "protocol-rehearsal"
-    assert stamped[NORA_BEHAVIOR] == "UNMEASURED"

@@ -18,11 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, GRAPH_SEARCH, RE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import (
-    EVENTS,
-    EXTRACTION,
-    EXTRACTION_ATTEMPT,
     MESSAGES,
-    PRESENCE_CORRIDOR_SPEED,
     PRESENCE_CORRIDORS,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_FIXES,
@@ -293,19 +289,18 @@ async def test_chained_moment_trial_matches_a_direct_rewind(registered_trial):
                     "SELECT id, ts, body, graph_id, unit FROM messages ORDER BY id",
                     "SELECT id, unit, kind FROM registry ORDER BY id, unit",
                     "SELECT graph_id, unit, text FROM graph_search ORDER BY graph_id, unit",
-                    "SELECT culture_key, body FROM culture_revision ORDER BY id",
                     "SELECT ts FROM presence_fixes ORDER BY ts",
                     "SELECT writer, src_id, dst_id FROM edge ORDER BY writer, src_id, dst_id",
                 )])
         assert states[0] == states[1]
         assert {row.body for row in states[0][0]} == {"earlier body", "held at the trial cut"}
-        assert states[0][4] == []
-        assert {edge.src_id for edge in states[0][5] if edge.writer == "SqlCognitiveGraph"} == {
+        assert states[0][3] == []
+        assert {edge.src_id for edge in states[0][4] if edge.writer == "SqlCognitiveGraph"} == {
             registered_trial[2]
         }
         assert registered_trial[3] not in {
-            edge.src_id for edge in states[0][5]
-        } | {edge.dst_id for edge in states[0][5]}
+            edge.src_id for edge in states[0][4]
+        } | {edge.dst_id for edge in states[0][4]}
 
 
 async def test_chained_rewind_prunes_a_registered_birth_without_history(registered_trial):
@@ -455,14 +450,10 @@ async def test_chained_rewind_drops_future_mobility_and_its_graph_rows(registere
             subject_id="generated-subject", place_id=places["held-place"],
             build_id=build, build_lineage={}, recorded_at=T1, updated_ts=BEFORE_MS + 1,
         ))
-        corridor = await conn.scalar(sa.insert(PRESENCE_CORRIDORS).values(
+        await conn.execute(sa.insert(PRESENCE_CORRIDORS).values(
             subject_id="generated-subject", build_id=build, build_lineage={},
             sequence=["generated road"], sample_count=2, first_seen_ts=BEFORE_MS - 1000,
             last_seen_ts=BEFORE_MS + 1, recorded_at=T1,
-        ).returning(PRESENCE_CORRIDORS.c.id))
-        await conn.execute(sa.insert(PRESENCE_CORRIDOR_SPEED).values(
-            subject_id="generated-subject", corridor_id=corridor, hour_of_week=1,
-            p50_kmh=10, p90_kmh=15, sample_count=2, updated_ts=BEFORE_MS,
         ))
         for hour, key, place, update in (
             (1, "held-bin", "held-place", BEFORE_MS),
@@ -518,38 +509,8 @@ async def test_chained_rewind_drops_future_mobility_and_its_graph_rows(registere
     assert cuts[0]["mobility_deleted"].get("presence_occupancy", 0) == 0
     assert cuts[1]["mobility_deleted"] == {
         "presence_occupancy": 2, "presence_place_rhythm": 1, "presence_derived_places": 1,
-        "presence_corridors": 1, "presence_corridor_speed": 1,
+        "presence_corridors": 1,
     }
-
-
-async def test_rewind_clears_unrecorded_event_venue_resolution(registered_trial):
-    url, trial, _, _ = registered_trial
-    event = uuid4()
-    schedule = T2 + timedelta(days=5)
-    resolved = {
-        "venue_place_id": "generated-id", "venue_name": "generated-venue",
-        "venue_address": "generated-address", "venue_rating": 4.0, "venue_price_level": "high",
-        "venue_maps_url": "https://example.invalid/", "venue_district": "generated-district",
-        "venue_city": "generated-city", "venue_resolved_at": LATER,
-    }
-    async with trial.begin() as conn:
-        await conn.execute(sa.insert(EVENTS).values(
-            id=event, conversation_id=ROOM[1], title="generated", created_by="generated",
-            created_at=T1, when=schedule, venue_text="as stated", status="confirmed", **resolved,
-        ))
-        await conn.execute(sa.update(ROW_HISTORY).where(
-            ROW_HISTORY.c.table_name == "events",
-        ).values(op="backfill", recorded_at=T1))
-    await trim_trial(url, BEFORE_MS, T2)
-    async with trial.connect() as conn:
-        row = (await conn.execute(sa.select(EVENTS).where(EVENTS.c.id == event))).mappings().one()
-        assert row["when"] == schedule
-        assert row["venue_text"] == "as stated"
-        assert row["created_at"] == T1
-        assert row["status"] == "confirmed"
-        assert {key: row[key] for key in resolved} == {
-            key: "" if key == "venue_price_level" else None for key in resolved
-        }
 
 
 async def test_vacuumed_kept_moments_can_be_cloned_and_keep_their_gate_receipt(
@@ -630,32 +591,22 @@ async def test_moment_survey_reports_both_gates_and_drops_its_chain(
 async def test_rewind_refuses_an_update_it_has_no_earlier_image_of(registered_trial, tmp_path):
     url, trial, _, _ = registered_trial
     async with trial.begin() as conn:
-        parent = await conn.scalar(sa.insert(EXTRACTION).values(
-            unit=UNIT, platform=ROOM[0], origin_room=ROOM[1], source_ids=[], context_ids=[],
-            snapshot={}, version=1, model="generated", created_at=T1, due_at=T1,
-        ).returning(EXTRACTION.c.id))
-        attempt = await conn.scalar(sa.insert(EXTRACTION_ATTEMPT).values(
-            extraction_id=parent, attempt=1, model="generated", started_at=T1,
-        ).returning(EXTRACTION_ATTEMPT.c.id))
-        await conn.execute(sa.update(EXTRACTION).where(EXTRACTION.c.id == parent).values(
-            retired_at=LATER, state="retired",
-        ))
+        await conn.execute(sa.text(
+            "CREATE TABLE generated_unrecorded (created_at timestamptz, retired_at timestamptz)"))
+        await conn.execute(sa.text(
+            "INSERT INTO generated_unrecorded VALUES (:created, :retired)",
+        ), {"created": T1, "retired": LATER})
 
     with (
         evidence_run(tmp_path) as evidence,
-        pytest.raises(EvidenceError, match=r"unreverted updates \(extraction=1\)"),
+        pytest.raises(EvidenceError, match=r"unreverted updates \(generated_unrecorded=1\)"),
     ):
         await trim_trial(url, BEFORE_MS, T2)
     [gate] = [row for row in read_events(evidence.path) if row["kind"] == "trial.cut"]
     assert gate["status"] == "ERROR"
-    assert gate["unreverted_updates"] == {"extraction": 1}
+    assert gate["unreverted_updates"] == {"generated_unrecorded": 1}
     async with trial.connect() as conn:
-        assert (await conn.execute(sa.select(
-            EXTRACTION.c.retired_at, EXTRACTION.c.state,
-        ).where(EXTRACTION.c.id == parent))).one() == (LATER, "retired")
-        assert await conn.scalar(sa.select(EXTRACTION_ATTEMPT.c.extraction_id).where(
-            EXTRACTION_ATTEMPT.c.id == attempt,
-        )) == parent
+        assert await conn.scalar(sa.text("SELECT retired_at FROM generated_unrecorded")) == LATER
 
 
 async def test_rewind_applies_fk_delete_actions_in_replica_mode(registered_trial):

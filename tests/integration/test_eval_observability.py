@@ -50,7 +50,7 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
                             evaluators=[backbone.MeetsGrader()])
     monkeypatch.setattr(cli, "experiment_for", lambda *a, **k: (
         experiment, backbone.nora_task(backbone.Spec(source_url="", entry="tag"))))
-    monkeypatch.setattr(cli, "census", lambda _, *, cohort, plugins: "generated census")
+    monkeypatch.setattr(cli, "census", lambda _, *, plugins: "generated census")
     with eval_live_slot() as fd:
         evidence = capture(fd)
         with evidence.capture(trace.get_tracer_provider()):
@@ -58,12 +58,7 @@ def test_real_case_request_tools_results_logs_and_report_are_durable(evidence_ro
             evidence.exit_code = 0
     data = rows(evidence)
     assert len(requests) == 2  # actual SDK formatting and tool execution ran
-    from scripts.cognition_loop.trajectory import terminal_response
 
-    terminal = terminal_response(data)
-    assert terminal["status"] == "observed", terminal
-    assert terminal["text"].strip() == "6"
-    assert terminal["attempt_id"] and terminal["invocation_id"]
     dispatched = [r for r in data if r["kind"] == "event" and r["name"] == "nora.model.request"]
     assert [json.loads(r["attributes"]["nora.model.request.body"]) for r in dispatched] == requests
     saved = [(r, e) for r in data if r["kind"] == "span_finished" for e in r["events"]
@@ -627,7 +622,6 @@ async def test_adverse_nested_and_reused_attribution(evidence_root, nested):
 @pytest.mark.parametrize("nested", [True, False], ids=["nested", "reuse"])
 async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
     from nora.subject.eval_evidence import validate_events
-    from scripts.cognition_loop.trajectory import terminal_response
     from tests.integration.eval_observability_env import nested_or_reused
 
     with eval_live_slot() as fd:
@@ -662,18 +656,11 @@ async def test_sdk_invocation_attribution_and_windows(evidence_root, nested):
             and event["attributes"].get("attempt_id") == raw["attempt_id"]
         )
         assert raw_native[0]["name"] == "chat"
-        terminal = terminal_response(events)
-        assert terminal["status"] == "observed" and terminal["text"] == "parent answer"
-        assert terminal["invocation_id"] == first
-        assert terminal["attempt_id"] != first_call["attempt_id"]
     else:
         assert len(requests) == 2
         windows = [events[starts[i]["order"] - 1:starts[i + 1]["order"] - 1] if i == 0
                    else events[starts[i]["order"] - 1:] for i in range(2)]
         for i, window in enumerate(windows):
-            terminal = terminal_response(window)
-            assert terminal["status"] == "observed" and terminal["text"] == f"answer {i + 1}"
-            assert terminal["invocation_id"] == (first, second)[i]
             assert all(e["invocation_id"] == (first, second)[i] for e in window
                        if e["kind"] in ("call_started", "call_finished", "transport_response"))
 

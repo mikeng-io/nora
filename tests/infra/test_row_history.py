@@ -138,30 +138,6 @@ async def test_one_rows_chain_is_every_version_it_held(engine: Any) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_retired_entry_restores_as_the_live_row_it_was(engine: Any) -> None:
-    """`notebook_entry.retired` is written in place by `topic_set_status`: a
-    restore at T must hand back the live row T held, not today's retired
-    head — the same mutable-head pattern `events` carries."""
-    async with engine.begin() as conn:
-        await conn.execute(sa.text(
-            "INSERT INTO notebook_entry (id, kind, unit, subject) "
-            "VALUES ('generated-entry', 'topic', 'generated-unit', 'racing')"
-        ))
-    between = await _now(engine)
-    async with engine.begin() as conn:
-        await conn.execute(sa.text(
-            "UPDATE notebook_entry SET retired = true WHERE id = 'generated-entry'"
-        ))
-
-    [then, now] = [
-        await _held(engine, "notebook_entry", m)
-        for m in (between, await _now(engine))
-    ]
-    assert [r["retired"] for r in then] == [False]
-    assert [r["retired"] for r in now] == [True]
-
-
-@pytest.mark.asyncio
 async def test_a_second_open_version_is_refused(engine: Any) -> None:
     async with engine.begin() as conn:
         await conn.execute(sa.text(

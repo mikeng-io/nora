@@ -9,9 +9,9 @@
 # A REAL ROOM AT A REAL INSTANT, seeded by the FULL RESTORE
 # (`evals.scenarios.FULL_RESTORE_CORPORA`): every restorable store as of the
 # instant, row for row with its own ids (messages WITH their `media_json`,
-# `media_objects`, notes and their revisions, events, presence, the Rollup).
+# `media_objects`, presence, the Rollup, the graph).
 # The snapshot path every other corpus uses seeds bare `[image …]` handles and
-# no events, memos, presence or Rollup, so a recall case could not run on it.
+# no presence, Rollup or graph, so a recall case could not run on it.
 # One authored line arrives at the instant as an @-mention from a member, the
 # shape `presence.yaml` set. Two Signal rooms the eval pseudonym map covers.
 #
@@ -26,15 +26,12 @@
 # reply, so `python -m evals` refuses this corpus without `--judge`.
 # `expect: reply` structurally, then the judge on `criteria: [recall_grounded]`
 # (`evals/rebuilt/rubric.py`), which binds beside safety. `metadata.evidence`
-# names the records the reply is graded against by typed id (a note by the
-# first 8 hex of its id, resolved uniquely at the instant); `evals.recall`
-# renders them FROM THE SANDBOX as they stood at the instant (a revision the
-# turn writes is not evidence) and refuses an id the sandbox did not hold. The
+# names the records the reply is graded against by typed id; `evals.recall`
+# renders them FROM THE SANDBOX as they stood at the instant and refuses an id the sandbox did not hold. The
 # judge's source is everything her turn's own model call was shown, read back
-# off that call: the window, every other context block it rendered (notes,
-# events, standing, culture, character and the rest, by block name; never the
-# doctrine, which the judge gets separately) and her tool results, so a recall
-# grounded in a note she was shown reads as supported and an `unavailable` she
+# off that call: the window, every other context block it rendered (by
+# block name; never the doctrine, which the judge gets separately) and her tool results, so a recall
+# grounded in what she was shown reads as supported and an `unavailable` she
 # was handed is visible to it. A draw whose blocks cannot be read back, or are
 # read back short of what the prefill says it rendered, is an ERROR, not a
 # blind grade (`evals.backbone._recall_blocks_problem`).
@@ -100,9 +97,6 @@ cases:
         messages: [9308]
         media: ["39187f3d8a62dcca15b3d43ef34b5dcc0ceeb8f30906e91bce083f80db9650d7"]
 
-  # J2, a dated plan for the next day, written once, two minutes before the
-  # instant; the only open note dated that day in the unit. FAILS on a time or
-  # place the note does not hold.
   - name: j3_what_did_we_eat_that_time
     entry: tag
     expect: reply

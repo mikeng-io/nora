@@ -37,9 +37,6 @@ from nora.memory.adapters.graph_state import entity_anchor_aliases as entity_anc
 from nora.memory.adapters.graph_state import unit_edges as unit_edges
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
-from nora.memory.adapters.legacy_agenda import (
-    seed_scheduled_intention as seed_scheduled_intention,
-)
 from nora.memory.adapters.matters import SqlMattersToJoin as SqlMattersToJoin
 from nora.memory.adapters.matters import hang as hang
 from nora.memory.adapters.matters import unhang as unhang
@@ -104,6 +101,7 @@ from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.adapters.watch_results import (
     raise_watch_changed as raise_watch_changed,
 )
+from nora.memory.adapters.write_engine import SqlGraphWriteEngine
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -242,9 +240,9 @@ def told_sightings(
 ) -> SqlToldSightings:
     """What media asks when a person says that a picture shows them."""
     rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
-    store = SqlAdmissionStore(rows, SqlCognitiveGraph(engine), engine,
-                              support=claim_support(engine, timezone=timezone))
-    return SqlToldSightings(engine, rows, store, registration.revisions)
+    writes = SqlGraphWriteEngine(
+        engine, SqlCognitiveGraph(engine), support=claim_support(engine, timezone=timezone))
+    return SqlToldSightings(engine, rows, writes, registration.revisions)
 
 
 def condition_matcher(

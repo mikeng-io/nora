@@ -49,7 +49,6 @@ from nora.infra.sql.schema import (
     REVISION_BLOB,
     ROW_HISTORY,
 )
-from nora.memory import BEFORE_THE_GRAPH
 
 __all__ = [
     "BACKFILLED",
@@ -72,7 +71,7 @@ __all__ = [
 EXCEPTED: tuple[str, ...] = (
     "the Rollup before migration 0071 (step 2): its history starts there, so a "
     "T before it holds no Rollup rows",
-    "the memory before the graph: its tables stay empty, and a backup alone holds them",
+    "the memory before the graph: its tables are gone, and a backup alone holds them",
 )
 
 CONFIG_FILES: tuple[str, ...] = ("config.toml", "policy.toml", "identity.toml")
@@ -86,7 +85,7 @@ class SnapshotRefusedError(RuntimeError):
 
 def copied_tables() -> tuple[str, ...]:
     """Every table a restore fills, in foreign-key order (parents first)."""
-    wanted = (set(HISTORY_TABLES) | set(APPEND_ONLY)) - BEFORE_THE_GRAPH
+    wanted = set(HISTORY_TABLES) | set(APPEND_ONLY)
     return tuple(t.name for t in METADATA.sorted_tables if t.name in wanted)
 
 
@@ -190,8 +189,8 @@ async def _require_history(conn: AsyncConnection) -> None:
 
 
 def _copied_history(at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
-    """The versions held at `at`, without those of the tables that a copy leaves empty."""
-    return (ROW_HISTORY.c.recorded_at <= at, ROW_HISTORY.c.table_name.not_in(BEFORE_THE_GRAPH))
+    """The versions held at `at` of the tables that a copy fills."""
+    return (ROW_HISTORY.c.recorded_at <= at, ROW_HISTORY.c.table_name.in_(copied_tables()))
 
 
 async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:

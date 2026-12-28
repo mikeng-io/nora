@@ -8,7 +8,7 @@ import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.memory.domain.retrieval import EvidenceHandle, RetrievalAnchors
-from nora.testing.memory_index import bag_of_words
+from nora.testing.query_embedder import bag_of_words
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,

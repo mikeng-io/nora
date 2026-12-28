@@ -14,7 +14,7 @@ from nora.domain.identity import room_handle
 from nora.subject.effects import result_values
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import default_policy
-from nora.testing.causal_protocol import texts
+from nora.testing.chat_completions import texts
 from tests.integration.subject.eval_runner_support import (
     IDENTITY,
     JUDGE,

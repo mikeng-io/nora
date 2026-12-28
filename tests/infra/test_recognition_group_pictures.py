@@ -35,7 +35,7 @@ from nora.people import AuthorityService
 from nora.policy import Policy
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
 

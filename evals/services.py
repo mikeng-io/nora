@@ -12,16 +12,10 @@ from nora.subject.case_world import CaseWorld
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.recorded_services import RecordedServices
 
-#: A manifest entry without `kind` stays the positional recording;
-#: `journey_world` is the declarative plan the live-clock drive opens.
-JOURNEY_KIND = "journey_world"
+#: A manifest entry without `kind` stays the positional recording.
 ROUTING_KIND = "routing_recording"
 WORLD_KIND = "world"
 ROUTING_CORPUS = "tool_selection"
-_JOURNEY_KEYS = frozenset({
-    "kind", "policy", "room", "identity", "overrides", "judges",
-    "model_gateway", "external", "generated_bindings",
-})
 
 
 @dataclass(frozen=True)
@@ -35,8 +29,8 @@ class ServiceInputs:
                         sha256=hashlib.sha256(self.raw).hexdigest())
 
 
-def _gateway(name: str, entry: dict[str, Any], judges: list) -> Any:
-    """The plan's credential-free model boundary, including both judges, or None."""
+def _gateway(name: str, entry: dict[str, Any]) -> Any:
+    """The plan's credential-free model boundary, or None."""
     from nora.subject.model_gateway import ModelGateway
 
     declared = entry.get("model_gateway")
@@ -52,10 +46,6 @@ def _gateway(name: str, entry: dict[str, Any], judges: list) -> Any:
         raise ValueError(
             f"service plan for {name!r} declares no model "
             "identities for its model gateway")
-    if not set(judges) <= set(models):
-        raise ValueError(
-            f"service plan for {name!r} declares a model gateway "
-            "whose identities omit a declared judge alias")
     try:
         return ModelGateway(
             upstream=declared["upstream"], models=frozenset(models))
@@ -63,65 +53,6 @@ def _gateway(name: str, entry: dict[str, Any], judges: list) -> Any:
         raise ValueError(
             f"service plan for {name!r} declares an invalid model "
             f"gateway: {exc}") from None
-
-
-def _journey_plan(name: str, entry: dict[str, Any]) -> Any:
-    """One declarative `JourneyServices`, or a refusal of its plan."""
-    from nora.subject.journey_world import JourneyServices
-
-    if set(entry) - _JOURNEY_KEYS or not {"kind", "policy", "judges"} <= set(entry):
-        raise ValueError(f"journey service plan for {name!r} is malformed")
-    judges = entry["judges"]
-    if (not isinstance(judges, list) or len(judges) != 2
-            or not all(isinstance(m, str) and m for m in judges)
-            or len(set(judges)) != 2):
-        raise ValueError(
-            f"journey service plan for {name!r} declares not exactly two "
-            "distinct judge aliases")
-    if not isinstance(entry["policy"], str) or not entry["policy"]:
-        raise ValueError(f"journey service plan for {name!r} declares no policy")
-    room = entry.get("room", ["signal", "g1"])
-    if (not isinstance(room, (list, tuple)) or len(room) != 2
-            or not all(isinstance(r, str) and r for r in room)):
-        raise ValueError(f"journey service plan for {name!r} declares no room")
-    identity = entry.get("identity", "")
-    if not isinstance(identity, str):
-        raise ValueError(f"journey service plan for {name!r} declares no identity")
-    overrides = entry.get("overrides") or {}
-    if not isinstance(overrides, dict):
-        raise ValueError(
-            f"journey service plan for {name!r} declares no overrides object")
-    generated = entry.get("generated_bindings", [])
-    if not isinstance(generated, list) or not all(isinstance(v, str) for v in generated):
-        raise ValueError(f"journey service plan for {name!r} has invalid generated bindings")
-    external = entry.get("external")
-    recorded = None
-    if external is not None:
-        if not isinstance(external, dict):
-            raise ValueError(
-                f"journey service plan for {name!r} declares a malformed "
-                "external recording")
-        try:
-            if external.get("kind", "recorded") == WORLD_KIND:
-                recorded = CaseWorld({k: v for k, v in external.items() if k != "kind"})
-            elif external.get("kind", "recorded") == "recorded":
-                recorded = RecordedServices({k: v for k, v in external.items() if k != "kind"})
-            else:
-                raise ValueError("unknown external kind")
-        except ValueError as exc:
-            raise ValueError(
-                f"journey service plan for {name!r} declares an invalid "
-                f"external recording: {exc}") from None
-    try:
-        return JourneyServices(
-            policy=entry["policy"], room=(str(room[0]), str(room[1])),
-            identity=identity, overrides=dict(overrides),
-            judge_models=(judges[0], judges[1]),
-            model_gateway=_gateway(name, entry, judges), external=recorded,
-            generated_bindings=tuple(generated))
-    except ValueError as exc:
-        raise ValueError(
-            f"journey service plan for {name!r}: {exc}") from None
 
 
 def _plan_for(corpus: str, name: str, entry: Any) -> Any:
@@ -134,7 +65,7 @@ def _plan_for(corpus: str, name: str, entry: Any) -> Any:
     if kind == ROUTING_KIND:
         if corpus != ROUTING_CORPUS or set(entry) != {"kind", "model_gateway", "external"}:
             raise ValueError(f"invalid routing service plan for {corpus}:{name}")
-        gateway = _gateway(name, entry, [])
+        gateway = _gateway(name, entry)
         if gateway is None:
             raise ValueError(f"routing service plan for {name!r} requires a model gateway")
         return RecordedServices(entry["external"], model_gateway=gateway)
@@ -145,8 +76,6 @@ def _plan_for(corpus: str, name: str, entry: Any) -> Any:
             return CaseWorld({k: v for k, v in entry.items() if k != "kind"})
         except ValueError as exc:
             raise ValueError(f"world service plan for {name!r}: {exc}") from None
-    if kind == JOURNEY_KIND:
-        return _journey_plan(name, entry)
     raise ValueError(f"unknown service kind {kind!r} for {name!r}")
 
 

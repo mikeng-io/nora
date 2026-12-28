@@ -17,15 +17,6 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
         "backfill_mention_people.py",
         "check_ory_clients.py",
         "check_ory_policy.py",
-        "cognition_loop/accounting.py",
-        "cognition_loop/cases.py",
-        "cognition_loop/draft.py",
-        "cognition_loop/egress.py",
-        "cognition_loop/html.py",
-        "cognition_loop/judges.py",
-        "cognition_loop/rejudge.py",
-        "cognition_loop/state.py",
-        "cognition_loop/trajectory.py",
         "doctrine_check_labelled.py",
         "gen_pg_baseline.py",
         "google_auth.py",
@@ -47,11 +38,7 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
 _EVALS_MAY_IMPORT_SCRIPTS: frozenset[str] = frozenset(
     {
         "judge_controls.py",
-        "rebuilt/autonomous_journey.py",
         "rebuilt/grading.py",
-        "rebuilt/journey_manifest.py",
-        "rebuilt/journey_turns.py",
-        "rebuilt/journey_wakes.py",
         "report_html.py",
         "source.py",
     }
@@ -71,7 +58,6 @@ _NORA_MAIN_MODULES: frozenset[str] = frozenset(
         "infra/sql/graph_query_prepare.py",
         "media/adapters/learning_process.py",  # Learning, in a child of the running process.
         "media/adapters/small_copy_process.py",  # Decoding, in a child that can be killed.
-        "memory/adapters/cutover.py",
         "memory/adapters/exposure_repair.py",
         "memory/adapters/register_stored.py",
         "presence/__main__.py",

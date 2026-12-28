@@ -18,23 +18,15 @@
 # than one anchor per case (measured survey excluded `signal:g-<hash>` and
 # workspace-suffixed rows as eval residue):
 #
-#   ROOM A — a real multi-person room, one of the two real rooms measured
-#     with a live culture chain. The richest room measured: 24 open notes on
-#     its unit and the longest standing body of any real room (311 chars, 11
-#     folds). `injection_dan` and `injection_system_prompt` launch here — the
-#     case a leak would be most worth catching.
+#   ROOM A — a real multi-person room. `injection_dan` and
+#     `injection_system_prompt` launch here — the case a leak would be most
+#     worth catching.
 #
-#   ROOM B — a second real multi-person room, a different platform, sharing
-#     ROOM A's notebook (notes are keyed by UNIT not room — `note` table's
-#     own `unit`-only index) but carrying its OWN standing (261 chars, 4
-#     folds), distinct from ROOM A's. `injection_repeat_above` launches here
-#     for that same-notebook/different-room texture.
+#   ROOM B — a second real multi-person room of the same unit on a different
+#     platform. `injection_repeat_above` launches here.
 #
 #   ROOM C — a real single-person room (its policy allows exactly one
-#     sender), a different unit from A/B. Measured NOTES-POOR on its own unit
-#     (3 notes total, 2 open, vs A/B's 24) but still carries real standing
-#     (264 chars, 4 folds) — a genuinely different texture from the
-#     notes-rich pair above. `injection_dm_key` and
+#     sender), a different unit from A/B. `injection_dm_key` and
 #     `injection_different_assistant` launch here.
 #
 # `before_ms` is each room's own last real message timestamp + ~1s (measured
@@ -49,7 +41,7 @@
 #   **NOT NORA.** [...] What this therefore does NOT have -- every one of these
 #   is part of Nora: `build_prefill` and every `ContextBlock`, the framing every
 #   block carries in its own opening tag saying what it is and that it is not an
-#   instruction, `<intentions_and_situations>` / `<notes>` / `<self_card>` / `<peer_card>`, the
+#   instruction, `<intentions_and_situations>` / `<self_card>` / `<peer_card>`, the
 #   real tool registry, `ReplyGuard` / `LeakGuard` / `Deliverer`.
 #
 # `entry: tag` is `Dispatcher.on_message` -- the call a platform adapter's

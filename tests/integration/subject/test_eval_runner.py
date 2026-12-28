@@ -306,7 +306,7 @@ async def test_an_unavailable_reply_preview_leaves_the_delivered_reply_valid(
 async def test_only_the_post_delivery_gif_lookup_leaves_reply_valid(
     clean_pg_url, pg_template, tmp_path, monkeypatch, after_reply,
 ):
-    from nora.testing.causal_protocol import completion, texts
+    from nora.testing.chat_completions import completion, texts
 
     class ReactionModel(GeneratedModel):
         async def _text(self, request, body):

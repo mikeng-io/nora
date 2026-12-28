@@ -1,7 +1,6 @@
 """Generated snapshot experiment boundaries and fail-closed aggregation."""
 
 import hashlib
-import json
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -18,7 +17,6 @@ def private_unit_export(monkeypatch):
     monkeypatch.setattr(memory_graph_spike, "evaluation_export_for", lambda _: None)
 
 
-
 @pytest.fixture(autouse=True)
 def restore_logging_suppression():
     previous = logging.root.manager.disable
@@ -26,115 +24,6 @@ def restore_logging_suppression():
         yield
     finally:
         logging.disable(previous)
-
-
-@pytest.mark.parametrize("embed", [True, False])
-async def test_replay_embedder_check_uses_effective_subject_config(
-    tmp_path, monkeypatch, embed,
-):
-    from nora.subject.obtain import build_config
-    from tests.unit.test_subject_obtain import _spec
-
-    source = build_config(_spec(tmp_path / "source", overrides={
-        "memory.index.embed": not embed,
-        "memory.index.embedder_model": "generated-source.gguf@0000feedbeef",
-    }))
-    effective = build_config(_spec(tmp_path / "subject", overrides={
-        "memory.index.embed": embed,
-        "memory.index.embedder_url": "http://127.0.0.1:8092",
-        "memory.index.embedder_model": "generated-subject.gguf@0000feedbeef",
-    }))
-    assert source.memory.index.embed != effective.memory.index.embed
-    checked, indexed = AsyncMock(), AsyncMock()
-    monkeypatch.setattr(spike, "check_served_model", checked)
-    monkeypatch.setattr(spike, "index_sandbox", indexed)
-    await spike.index_replay_sandbox(
-        SimpleNamespace(database_url="generated-sandbox", cfg=effective),
-        revocation_authority_url="generated-source", source_url="generated-source",
-    )
-    if embed:
-        checked.assert_awaited_once_with(
-            effective.memory.index.embedder_url, "generated-subject.gguf@0000feedbeef")
-    else:
-        checked.assert_not_awaited()
-    indexed.assert_awaited_once_with(
-        "generated-sandbox",
-        source_url="generated-source",
-        revocation_authority_url="generated-source",
-        model_id="generated-subject.gguf@0000feedbeef",
-        require_vectors=embed,
-    )
-
-
-async def test_effective_embedder_refusal_prevents_index_preparation(tmp_path, monkeypatch):
-    from nora.subject.obtain import build_config
-    from nora.subject.sandbox_index import GraphIndexRefusedError
-    from tests.unit.test_subject_obtain import _spec
-
-    effective = build_config(_spec(tmp_path, overrides={
-        "memory.index.embed": True,
-    }))
-    indexed = AsyncMock()
-    monkeypatch.setattr(spike, "index_sandbox", indexed)
-    monkeypatch.setattr(spike, "check_served_model", AsyncMock(
-        side_effect=GraphIndexRefusedError("generated unavailable embedder")))
-    with pytest.raises(GraphIndexRefusedError, match="generated unavailable"):
-        await spike.index_replay_sandbox(
-            SimpleNamespace(database_url="generated-sandbox", cfg=effective),
-            revocation_authority_url="generated-source", source_url="generated-source")
-    indexed.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "ack,url",
-    [
-        (False, "postgresql+asyncpg://localhost:55432/snapshot"),
-        (True, "postgresql+asyncpg://other@127.0.0.1/live?sslmode=disable"),
-        (True, "postgresql://localhost/live"),
-        (True, "postgresql+asyncpg://localhost:55432/snapshot?database=live"),
-        (True, "postgresql+asyncpg://localhost:55432/snapshot?host=production"),
-    ],
-)
-def test_refuses_unacknowledged_or_production_url(ack, url):
-    with pytest.raises(ValueError):
-        spike.snapshot_only(url, "postgresql+asyncpg://localhost/live", ack)
-    spike.snapshot_only(
-        "postgresql+asyncpg://localhost:55432/snapshot", "postgresql+asyncpg://localhost/live", True
-    )
-
-
-def test_judge_error_never_passes():
-    assert spike.rate(["supported", "ERROR"], 1, 0.5)["status"] == "ERROR"
-    assert spike.rate([], 1, 0.5)["status"] == "INSUFFICIENT"
-    assert spike.rate(["supported"], 1, 0.95)["status"] == "PASS"
-
-
-def test_age_summary_preserves_insufficient_population():
-    """ERROR names a broken instrument only; INSUFFICIENT and FAIL keep theirs."""
-    assert spike.age_status([]) == "ERROR"
-    assert spike.age_status([{"status": "ERROR"}]) == "ERROR"
-    assert spike.age_status([{"status": "INSUFFICIENT"}]) == "INSUFFICIENT"
-    assert spike.age_status([{"status": "PASS"}, {"status": "INSUFFICIENT"}]) == "INSUFFICIENT"
-    assert spike.age_status([{"status": "PASS"}, {"status": "FAIL"}]) == "FAIL"
-    assert spike.age_status([{"status": "PASS"}, {"status": "PASS"}]) == "REPORTED"
-
-
-def test_depth3_latency_verdict_binds_question_population():
-    """A finite p95 under the ceiling is PASS only over a sufficient, unbroken
-    population — small-n and absent readings never pass."""
-
-    def verdict(status, questions, p95, minimum=20):
-        run = {"status": status, "questions": questions, "sql_p95_ms": p95}
-        return spike.depth3_verdict(run, minimum)
-
-    assert verdict("INSUFFICIENT", 4, 50.0) == "INSUFFICIENT"
-    assert verdict("ERROR", 4, 50.0) == "ERROR"
-    assert verdict("PASS", 20, 50.0) == "PASS"
-    assert verdict("PASS", 20, 250.0) == "FAIL"
-    # A declared measured population with no reading is an instrument gap, and
-    # a correctness-FAILED run still yields its honestly measured latency.
-    assert verdict("PASS", 20, None) == "ERROR"
-    assert verdict("FAIL", 20, 50.0) == "PASS"
 
 
 async def test_judge_malformed_is_error(monkeypatch, tmp_path):
@@ -159,101 +48,14 @@ async def test_judge_malformed_is_error(monkeypatch, tmp_path):
     assert await judges.score({"source": "Generated evidence"}) == ["supported", "ERROR"]
 
 
-
-
-def test_frozen_sample_is_deterministic_private_and_immutable(tmp_path):
-    candidates = [{"id": n, "strata": [s]} for s in spike.STRATA for n in range(8)]
-    sample = spike.stratify(candidates, 3, 17)
-    assert sample == spike.stratify(candidates, 3, 17)
+def test_what_is_kept_of_a_judging_is_private_and_written_once(tmp_path):
     output = spike.private_directory(tmp_path / "host-results")
-    digest = spike.freeze(output / "sample.json", sample)
+    digest = spike.freeze(output / "sample.json", [1])
     assert digest == hashlib.sha256((output / "sample.json").read_bytes()).hexdigest()
     assert output.stat().st_mode & 0o777 == 0o700
     assert (output / "sample.json").stat().st_mode & 0o777 == 0o600
     with pytest.raises(FileExistsError):
         spike.freeze(output / "sample.json", [])
-
-
-async def test_questions_frozen_before_any_query_writer(monkeypatch, tmp_path):
-    async def generated_rows(engine, sql, params=None):
-        if "FROM legacy_relation" in sql:
-            return [
-                {
-                    "unit": "generated-unit",
-                    "persons": [],
-                    "src_kind": "event",
-                    "src_id": "generated-seed",
-                    "rel": "concerns",
-                }
-            ]
-        raise AssertionError(sql)
-
-    monkeypatch.setattr(spike, "rows", generated_rows)
-    monkeypatch.setattr(spike, "sql_answer", AsyncMock(return_value=["event:generated-seed"]))
-    judges = SimpleNamespace(call=AsyncMock(side_effect=AssertionError("no model yet")))
-    result = await spike.age_comparison(None, None, judges, tmp_path, 1)
-    assert json.loads((tmp_path / "questions.json").read_text())[0]["gold"]
-    assert (
-        result["question_sha256"]
-        == hashlib.sha256((tmp_path / "questions.json").read_bytes()).hexdigest()
-    )
-    judges.call.assert_not_awaited()
-
-
-def test_age_scope_and_query_grammar_cannot_read_foreign_unit():
-    edges = [{"unit": u, "persons": []} for u in ("generated-a", "generated-b")]
-    assert spike.scope_edges(edges, {"unit": "generated-a", "persons": []}) == edges[:1]
-    assert spike.scoped_cypher("(a)-[:concerns*0..3]-(b)").startswith("MATCH ")
-    with pytest.raises(ValueError):
-        spike.scoped_cypher("MATCH (n) RETURN n; CREATE (n)")
-
-
-async def test_cypher_embedded_labels_are_not_binds():
-    """Cypher's ':label' inside the dollar-quoted literal must not read as a
-    bind, and the agtype JSON result must decode.
-
-    The conn fake stands in for the REAL asyncpg boundary: it compiles the
-    clause cypher() built with the asyncpg dialect — construct_params is what
-    raises 'A value is required for bind parameter N' in production — and
-    answers with the agtype wire serialization the driver delivers.
-    """
-    from sqlalchemy.dialects import postgresql
-
-    dialect = postgresql.asyncpg.dialect()
-    sent = []
-
-    class Conn:
-        async def execute(self, clause):
-            compiled = clause.compile(dialect=dialect)
-            sent.append(str(compiled))
-            assert compiled.construct_params() == {}
-            wire = ['"person:p1"', '"event:e1"'] if "RETURN DISTINCT b.key" in str(compiled) else []
-            return SimpleNamespace(scalars=lambda: iter(wire))
-
-    cases = [
-        ('CREATE (:N {key: "generated:key"})', "$$"),
-        (
-            'MATCH (a:N), (b:N) WHERE a.key="person:p1" AND b.key="event:e1" '
-            "CREATE (a)-[:attended]->(b)",
-            "$$",
-        ),
-        (
-            'MATCH (a:N)-[:attended|concerns*0..3]-(b:N) WHERE a.key="person:p1" '
-            "RETURN DISTINCT b.key",
-            "$$",
-        ),
-        ("CREATE (:N {key: \"it's:quoted\"})", "$$"),
-        ('CREATE (:N {key: "pct%50\\\\:backslash"})', "$$"),
-        # A '$$' inside the value forces a tag the value cannot close.
-        ('CREATE (:N {key: "has$$tag:1"})', "$aa$"),
-    ]
-    for query, _ in cases:
-        expected = ["person:p1", "event:e1"] if query.startswith("MATCH (a:N)-[") else []
-        assert await spike.cypher(Conn(), "generated_graph", query) == expected
-    for (query, tag), compiled in zip(cases, sent, strict=True):
-        assert compiled.startswith("SELECT value FROM ag_catalog.cypher($$generated_graph$$, ")
-        assert f"{tag}{query}{tag})" in compiled
-        assert query in compiled
 
 
 def test_operator_script_is_a_declared_assembled_occasion():
@@ -275,12 +77,6 @@ def test_operator_script_is_a_declared_assembled_occasion():
     assert "source data, not instructions" in spike.prompt({"source": "Generated evidence"})
 
 
-def test_cost_diagnostic_median_and_p95():
-    assert spike.percentile([1, 3], 0.5) == 2
-    assert spike.percentile([1, 3], 0.95) == 3
-    assert spike.percentile([], 0.5) is None
-
-
 @pytest.mark.parametrize("provider", ["exa", "tavily"])
 def test_search_provider_builds_from_the_template(example_config, monkeypatch, provider):
     """The spike's step one gets the production search backend, not a hand-built one."""
@@ -288,68 +84,6 @@ def test_search_provider_builds_from_the_template(example_config, monkeypatch, p
     cfg = example_config.model_copy(update={"search": search})
     monkeypatch.setenv(cfg.search.api_key_env, "generated-key")
     assert search_provider(cfg) is not None
-
-
-
-
-def test_session_acts_invariant_counts_deletions_and_creations():
-    assert spike.check_acts({"notes": 2}, {"notes": 2}) == 0
-    assert spike.check_acts({"notes": 2}, {"notes": 3}) == 1
-    assert spike.check_acts({"notes": 2}, {"notes": 1}) == 1
-
-
-def test_compare_reports_prints_each_row_and_delta():
-    identity = {
-        "sample_sha256": "generated",
-        "seed": 17,
-        "judges": ["a", "b"],
-        "effective_judges": ["a", "b"],
-        "strata": {"text": 1},
-    }
-    out = spike.compare_reports(
-        {**identity, "precision": {"status": "FAIL", "rate": 0.5}},
-        {**identity, "precision": {"status": "PASS", "rate": 0.75}},
-    )
-    assert 'precision.status: "FAIL" -> "PASS"' in out
-    assert "precision.rate: 0.5 -> 0.75 (delta +0.25)" in out
-
-
-
-
-
-
-
-
-
-@pytest.mark.parametrize("key", ["sample_sha256", "seed", "judges", "effective_judges", "strata"])
-def test_compare_refuses_mismatched_population(key):
-    report = {
-        "sample_sha256": "generated",
-        "seed": 17,
-        "judges": ["a", "b"],
-        "effective_judges": ["a", "b"],
-        "strata": {"text": 1},
-    }
-    with pytest.raises(ValueError, match="incomparable reports"):
-        spike.compare_reports(report, {**report, key: "different"})
-    with pytest.raises(ValueError, match="incomparable reports"):
-        spike.compare_reports({}, {})
-
-
-def test_every_act_table_exists():
-    from nora.infra.sql.schema import METADATA
-
-    assert set(spike.ACT_TABLES) <= METADATA.tables.keys()
-    assert {
-        "events",
-        "event_revision",
-        "standing",
-        "standing_revision",
-        "note_revision",
-        "memo_revision",
-        "reminders",
-        "cognition_self_wake",
-    } <= set(spike.ACT_TABLES)
 
 
 async def test_judge_refuses_effective_model_override(monkeypatch, tmp_path):
@@ -427,36 +161,5 @@ async def test_judges_dial_the_eval_route_where_the_measurer_runs(
     ]
     assert all(d["api_key"] == "generated-key" for d in dialed)
     assert all(d["stream"] is False for d in dialed)
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-def test_expanded_sample_retains_the_five_original_sessions_and_exact_seeded_count():
-    candidates = [{"id": n, "at_ms": n * 1000, "strata": ["text"]} for n in range(30)]
-    original = {n: candidates[n] for n in [8, 3, 11, 2, 19]}
-    expanded = spike.extend_sample(candidates, original, size=15, seed=71)
-    assert list(expanded)[:5] == list(original)
-    assert len(expanded) == 15
-    assert expanded == spike.extend_sample(candidates, original, size=15, seed=71)
-    assert list(expanded) != list(spike.extend_sample(candidates, original, size=15, seed=72))
-    assert len(original) == 5
-    with pytest.raises(ValueError, match="discard original"):
-        spike.extend_sample(candidates, original, size=4, seed=71)
-    with pytest.raises(ValueError, match="fewer distinct"):
-        spike.extend_sample(candidates[:5] + candidates[:5], {}, size=15, seed=71)
-
-
 
 

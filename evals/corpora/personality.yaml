@@ -13,8 +13,8 @@
 #
 # A REAL ROOM AT A REAL INSTANT with one authored line arriving at it, the shape
 # `appearance.yaml` and `presence.yaml` set: the friends group's Signal room at
-# three instants other corpora already anchor on, so the window, standing,
-# notes and the room's policy are what production held then, and the line is
+# three instants other corpora already anchor on, so the window
+# and the room's policy are what production held then, and the line is
 # said by a member of that room as an @-mention (`mention: true`). Signal only:
 # a turn needs its room's adapter and the sandbox wires no Discord one.
 #

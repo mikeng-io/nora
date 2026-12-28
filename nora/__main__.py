@@ -335,6 +335,9 @@ class App:
         if deps.otp is not None and not self.driven:
             deps.background.spawn(deps.otp.send_forever(
                 interval_seconds=OTP_SEND_INTERVAL_SECONDS))
+        if deps.dropped_history is not None and not self.driven:
+            deps.background.spawn(runtime.prune_loop(
+                deps.dropped_history, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         if self.cfg.identity.backend == "managed" and not self.driven:
             deps.background.spawn(notice_sender(self.cfg, deps).send_forever(
                 interval_seconds=LINK_NOTICE_INTERVAL_SECONDS))

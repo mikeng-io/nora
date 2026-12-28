@@ -8,7 +8,7 @@ from typing import Any
 
 from nora.app import source_health
 from nora.domain.social_stream import Failed, FailureKind, Page
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 from tests.integration.test_social_poller import (  # noqa: F401 - fixtures
     ADA,
     BEA,

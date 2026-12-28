@@ -35,8 +35,8 @@ def _nullable(conn: sa.Connection) -> bool:
         "WHERE table_name = 'otp_challenge' AND column_name = 'code_hash'")).scalar_one() == "YES"
 
 
-def test_a_request_without_its_code_survives_the_migration_down_and_up(clean_pg_url):
-    engine = sa.create_engine(make_url(clean_pg_url).set(drivername="postgresql+psycopg"))
+def test_a_request_without_its_code_survives_the_migration_down_and_up(before_the_drop_url):
+    engine = sa.create_engine(make_url(before_the_drop_url).set(drivername="postgresql+psycopg"))
     try:
         with engine.begin() as conn:
             _challenge(conn, CODED, "b" * 64)
@@ -46,13 +46,13 @@ def test_a_request_without_its_code_survives_the_migration_down_and_up(clean_pg_
             for claimed, code_hash in ((CLAIMED, "c" * 64), (CLOSED, None)):
                 conn.execute(sa.text("INSERT INTO otp_claim (challenge_id, code_hash) "
                                      "VALUES (:id, :hash)"), {"id": claimed, "hash": code_hash})
-        command.downgrade(alembic_config(clean_pg_url), _BEFORE)
+        command.downgrade(alembic_config(before_the_drop_url), _BEFORE)
         with engine.connect() as conn:
             assert _hashes(conn) == {CODED: "b" * 64, CLAIMED: "c" * 64, WAITING: "0" * 64,
                                      CLOSED: "0" * 64}
             assert not _nullable(conn)
             assert conn.execute(sa.text("SELECT to_regclass('otp_claim')")).scalar_one() is None
-        command.upgrade(alembic_config(clean_pg_url), "head")
+        command.upgrade(alembic_config(before_the_drop_url), "head")
         with engine.begin() as conn:
             assert _nullable(conn)
             assert len(_hashes(conn)) == 4

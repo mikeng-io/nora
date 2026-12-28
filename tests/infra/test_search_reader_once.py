@@ -32,7 +32,7 @@ from nora.people.app.managed_authority import AuthorityService
 from nora.testing import FakeRosterSource
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import SinkSender
 from tests.infra.test_pass_anchors import NOW

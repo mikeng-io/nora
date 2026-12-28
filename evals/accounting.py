@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from typing import Any, Literal
+from typing import Any
 
 from evals.backbone import ERROR, FAIL, NORA_ERROR, PASS
 from evals.measurement import PROTOCOL, Measurement
@@ -230,15 +230,10 @@ def accepted(coverage: dict[str, Any], outcome: dict[str, Any]) -> bool:
             and outcome["validity"]["status"] == "PASS")
 
 
-def describe_outcome(
-    coverage: dict[str, Any], outcome: dict[str, Any], *,
-    scope: Literal["corpus", "journey"] = "corpus",
-) -> None:
-    """Print the measured accounting with its report scope."""
+def describe_outcome(coverage: dict[str, Any], outcome: dict[str, Any]) -> None:
+    """Print the measured accounting."""
     from evals.terminal import safe_print
-    safe_print(f"  {scope} accounting: " + json.dumps({"coverage": coverage, "outcome": outcome}))
-    if scope == "journey":
-        return
+    safe_print("  corpus accounting: " + json.dumps({"coverage": coverage, "outcome": outcome}))
     safe_print(
         f"  outcome: coverage={coverage['status']} execution={outcome['execution']['status']} "
         f"validity={outcome['validity']['status']} "

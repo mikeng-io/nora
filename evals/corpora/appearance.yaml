@@ -17,7 +17,7 @@
 # "what do you look like" or its Cantonese equivalents, but the same argument
 # `presence.yaml`'s header makes applies without it: the line is AUTHORED
 # input arriving at a real room state, not a claim that this exact line was
-# ever said. What the anchor supplies is standing, notes and policy, not the
+# ever said. What the anchor supplies is the room and its policy, not the
 # line.
 #
 # --- HOW THEY ARE GRADED -----------------------------------------------------

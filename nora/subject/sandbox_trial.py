@@ -19,7 +19,7 @@ from nora.domain.graph_registration import identities_column
 from nora.infra.sql.cognitive_graph_schema import _observed_tables, _registration_planes
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.history import CAPTURE_SETTING, HISTORY_TABLES, _history_as_of
-from nora.infra.sql.schema import EVENTS, METADATA, ROW_HISTORY
+from nora.infra.sql.schema import METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import (
     _insert_sql,
     _rebuild_derived,
@@ -54,8 +54,7 @@ _GRAPH_SOURCES = _STORED_GRAPH_SOURCES | _GRAPH_TYPES
 _MOBILITY_SPANS = {"presence_derived_places": ("presence_stays", "place_id"),
                    "presence_corridors": ("presence_trips", "corridor_id")}
 _MOBILITY_BUCKETS = ("presence_occupancy", "presence_place_rhythm")
-_RETIRED_MOBILITY = "presence_corridor_speed"
-DERIVED_MOBILITY = _MOBILITY_SPANS.keys() | {*_MOBILITY_BUCKETS, _RETIRED_MOBILITY}
+DERIVED_MOBILITY = _MOBILITY_SPANS.keys() | {*_MOBILITY_BUCKETS}
 _DELTA = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"), sa.column("image"))
 
 
@@ -304,15 +303,6 @@ async def _prune_mobility(
             f'{parent or ""} SELECT count(*) FROM removed'
         ), params | binds)
         counts[table] = int(count or 0)
-    # The retired speed table has no graph plane and snapshots leave it empty.
-    # The catalog gate still checks its clock on existing kept templates.
-    speed = clocks["public", _RETIRED_MOBILITY].observed_sql()
-    result = await conn.execute(sa.text(
-        f"DELETE FROM presence_corridor_speed WHERE {speed} "  # noqa: S608
-        "OR corridor_id IN (SELECT (row_key->>'id')::integer FROM trial_delta "
-        "WHERE table_name = 'presence_corridors')"
-    ), params)
-    counts[_RETIRED_MOBILITY] = result.rowcount
     return counts
 
 
@@ -469,18 +459,6 @@ async def _trim_history(
     await conn.execute(superseded.values(superseded_at=None, superseded_by=None))
 
 
-async def _clear_future_event_venues(conn: AsyncConnection, at: datetime) -> None:
-    # The legacy GatheringService._resolve_venue wrote these cached fields
-    # (removed in 501a591a2). Retain the requested venue text and schedule.
-    await conn.execute(sa.update(EVENTS).where(
-        EVENTS.c.venue_resolved_at > at,
-    ).values(
-        venue_place_id=None, venue_name=None, venue_address=None, venue_rating=None,
-        venue_price_level=sa.literal_column("DEFAULT"), venue_maps_url=None,
-        venue_district=None, venue_city=None, venue_resolved_at=None,
-    ))
-
-
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
     *, registration_cut: datetime, indexed: bool, steps: dict[str, float],
@@ -517,10 +495,7 @@ async def _trim(
             if families.get(table):
                 await _restore(conn, table)
                 await _reset_sequences(conn, table, preserve_position=True)
-        removed = await _prune_clock_rows(conn, clocks, params, indexed=indexed)
-        # A usable prior image was already restored. A still-future venue
-        # came from a missing or contaminated resolution image.
-        await _clear_future_event_venues(conn, at)
+        await _prune_clock_rows(conn, clocks, params, indexed=indexed)
     with _timed(steps, "mobility"):
         mobility_deleted.update(await _prune_mobility(conn, clocks, params, indexed=indexed))
     with _timed(steps, "dependencies"):
@@ -536,10 +511,7 @@ async def _trim(
     with _timed(steps, "history"):
         await _trim_history(conn, at, before_ms, through)
     with _timed(steps, "derived"):
-        pending_inputs = {"stimulus", "stimulus_retraction", "stimulus_claim",
-                          "cognition_wake", "cognition_wake_outcome"}
-        if through is None or pending_inputs & (families.keys() | removed):
-            await conn.execute(sa.text("DELETE FROM stimulus_pending"))
+        if through is None:
             await _rebuild_derived(conn)
 
 

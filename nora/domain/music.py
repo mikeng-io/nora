@@ -122,6 +122,6 @@ class MusicSessionStore(Protocol):
     async def aclose(self) -> None: ...
 
 
-# Re-exported, not re-implemented (as `nora.domain.gatherings` does): a naive
+# Re-exported, not re-implemented (from `nora.domain.reminders`): a naive
 # `added_at` names no instant for the same reason it names none for a
 # reminder, and two copies of that check would have to be kept in sync.

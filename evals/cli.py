@@ -90,19 +90,10 @@ def eval_parser() -> argparse.ArgumentParser:
     ap.add_argument("--list", action="store_true", help="list corpora and exit")
     ap.add_argument("--services", type=Path,
                     help="private per-corpus/draw HTTP recordings for protocol rehearsal")
-    ap.add_argument(
-        "--journey-cohort", type=Path, metavar="FILE",
-        help="the declared private journey cohort: a versioned file of "
-             "version-2 live-clock cases and the two judge aliases, "
-             "required by the autonomous_journey corpus (selected by name; "
-             "never part of --all or --class). Its plans are finite "
-             "generated worlds declared per case in --services, and the "
-             "run requires an explicit --run-budget. Generated-world input "
-             "is protocol evidence only — behavior stays UNMEASURED")
     ap.add_argument("--measure", choices=MEASURES, default="protocol",
                     help="the bound claim: `protocol` rehearsal (behavior "
                          "UNMEASURED, including declared gateway fixtures) or "
-                         "`behavioral` — declared journeys or tool selection with a model gateway")
+                         "`behavioral` — tool selection with a model gateway")
     ap.add_argument(
         "--case", action="append", dest="cases", metavar="NAME",
         help="run only these cases of the named corpus; repeatable. A "

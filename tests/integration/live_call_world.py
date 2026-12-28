@@ -23,7 +23,7 @@ from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import wire as memory_wire
 from nora.memory.adapters.act_store import recover_pass_stimuli
 from nora.obs.metrics import Metrics
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.integration.portal_world import (
     PERSON,
     UNIT,

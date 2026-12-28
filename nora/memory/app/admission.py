@@ -78,11 +78,10 @@ from nora.memory.domain.conditions import (
     trigger_identity,
     trigger_places,
 )
-from nora.memory.domain.delivery_identity import DuplicateDeliveryError
-from nora.memory.domain.graph import StaleBaseError
 from nora.memory.domain.matters import MATTERS, same_company
 from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
+from nora.memory.domain.write_engine import WriteContext
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
 
@@ -403,19 +402,19 @@ class AdmissionService:
                 if isinstance(data, CreateClaim) and data.part == "grade":
                     await self._store.check_grade(context.unit, data)
                 return stored, related
-            stored = replace(stored, trigger=await self._store.persist_admitted_proposal(
-                choice, context, stored, checked_law=checked_law,
-                skill_rules=self._rules_for(data),
-            ))
+            outcome = await self._store.writes.write(
+                WriteContext.of_pass(context, shown),
+                replace(choice, checked_law=checked_law, skill_rules=self._rules_for(data)),
+            )
         except AdmissionWriteRefusedError as exc:
             return exc.refusal, ()
-        except StaleBaseError:
-            return Refusal("stale_base", "base"), ()
-        except DuplicateDeliveryError as exc:
-            return Refusal(exc.anonymous_reason or "duplicate_delivery", exc.intention), ()
         except AdmissionUnavailableError as exc:
             return Unavailable(data.id, exc.commit_uncertain), related
-        return stored, related
+        if isinstance(outcome, Refusal):
+            return outcome, ()
+        if isinstance(outcome, Unavailable):
+            return outcome, related
+        return replace(stored, trigger=outcome.trigger), related
 
     async def _same_matter(
         self, proposal: Proposal, choice: Admitted, context: PassContext,
@@ -608,7 +607,7 @@ class AdmissionService:
                     refusal := await self._wake_room(row, {})
                 ):
                     return refusal
-            return await self._store.close(proposal.id, proposal.witness, context)
+            return await self._store.writes.write(WriteContext.of_pass(context, shown), proposal)
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 
@@ -631,10 +630,7 @@ class AdmissionService:
                 return Refusal("invalid_field", "deed")
             if deed.deed_revision is not None and proposal.revision > deed.deed_revision:
                 return Refusal("invalid_field", "revision")
-            return await self._store.answer_deed(
-                proposal.deed_id, proposal.revision, proposal.written,
-                proposal.dismissal_reason, context,
-            )
+            return await self._store.writes.write(WriteContext.of_pass(context, shown), proposal)
         except AdmissionUnavailableError as exc:
             return Unavailable(proposal.id, exc.commit_uncertain)
 

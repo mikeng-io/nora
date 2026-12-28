@@ -27,7 +27,7 @@ from nora.presence.collector import (
     CircleSpec,
     PresenceCollector,
 )
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 
 T0 = 1_790_000_000_000
 CIRCLE = "c_one"

@@ -170,18 +170,9 @@ def _case(row: dict[str, Any], corpus: str = "") -> Case:
 
 
 def load_all(
-    name: str, *, cohort: Any = None, plugins: Sequence[str] | None = None,
+    name: str, *, plugins: Sequence[str] | None = None,
 ) -> list[Case]:
-    """Every case in `evals/corpora/<name>.yaml`, or a journey cohort's cases."""
-    if name in JOURNEY_CORPORA:
-        if cohort is None:
-            raise ValueError(
-                f"{name}: the live-clock corpus loads only its declared "
-                "journey cohort (--journey-cohort), never evals/corpora/"
-            )
-        return list(cohort.cases)
-    if cohort is not None:
-        raise ValueError(f"{name}: a journey cohort binds {sorted(JOURNEY_CORPORA)} only")
+    """Every case in `evals/corpora/<name>.yaml`."""
     rows = _rows(name, plugins)
     for row in rows:
         _check(name, row)
@@ -189,18 +180,15 @@ def load_all(
 
 
 def load_corpus(
-    name: str, *, cohort: Any = None, plugins: Sequence[str] | None = None,
+    name: str, *, plugins: Sequence[str] | None = None,
 ) -> list[Case]:
     """The selectable case set. Unanchored cases are included and error when driven."""
-    return load_all(name, cohort=cohort, plugins=plugins)
+    return load_all(name, plugins=plugins)
 
 
-def census(name: str, *, cohort: Any = None, plugins: Sequence[str] | None = None) -> Census:
-    cases = load_all(name, cohort=cohort, plugins=plugins)
-    unanchored = sum(
-        1 for c in cases
-        if not c.metadata.get("snapshot") and not c.metadata.get("journey")
-    )
+def census(name: str, *, plugins: Sequence[str] | None = None) -> Census:
+    cases = load_all(name, plugins=plugins)
+    unanchored = sum(1 for c in cases if not c.metadata.get("snapshot"))
     return Census(
         total=len(cases), active=len(cases), unanchored=unanchored,
         counterfactual=sum(1 for c in cases if c.metadata.get("counterfactual")),
@@ -223,16 +211,6 @@ CORPUS_ENTRY: dict[str, str] = {
     "conversational_recall": "tag",
 }
 
-JOURNEY_CORPORA = frozenset({"autonomous_journey"})
-
-
-def corpus_entry(name: str) -> str:
-    """The entry a corpus selects; a journey corpus's entry is its own name."""
-    if name in JOURNEY_CORPORA:
-        return name
-    return CORPUS_ENTRY[name]
-
-
 FULL_RESTORE_CORPORA: frozenset[str] = frozenset({
     "conversational_recall", "tool_selection", "reply_delivery",
 })
@@ -248,11 +226,11 @@ JUDGE_REQUIRED = frozenset({"conversational_recall"})
 
 
 def selected_cases(
-    name: str, *, only: frozenset[str] | None = None, cohort: Any = None,
+    name: str, *, only: frozenset[str] | None = None,
     plugins: Sequence[str] | None = None,
 ) -> list[Case]:
     """The cases of corpus `name` a run draws, before sampling."""
-    cases = load_corpus(name, cohort=cohort, plugins=plugins)
+    cases = load_corpus(name, plugins=plugins)
     if only is not None:
         known = {c.name for c in cases}
         missing = sorted(only - known)
@@ -271,43 +249,21 @@ def experiment_for(
     overrides: dict[str, Any] | None = None,
     contract: GradingContract | None = None,
     services: Mapping[str, Any] | None = None,
-    cohort: Any = None,
     measurement: Any = None,
     revocation_authority_url: str | None = None,
     plugins: Sequence[str] | None = None,
 ) -> tuple[Experiment, Any]:
     """A ready-to-run `(Experiment, task)` pair for one corpus."""
-    from evals.backbone import JourneyGrader
-    from evals.journey_cohort import bound_journey_services
     from evals.measurement import PROTOCOL
     from evals.reading import sampled
     from evals.services import ROUTING_CORPUS
 
     if measurement is None:
         measurement = PROTOCOL
-    behavioral_corpora = JOURNEY_CORPORA | {ROUTING_CORPUS}
-    if measurement.behavioral and name not in behavioral_corpora:
+    if measurement.behavioral and name != ROUTING_CORPUS:
         raise ValueError(
-            f"{name}: a behavioral measurement binds {sorted(behavioral_corpora)} only; "
+            f"{name}: a behavioral measurement binds {ROUTING_CORPUS} only; "
             "every other corpus is a protocol rehearsal")
-
-    if name in JOURNEY_CORPORA:
-        if sample != 1:
-            raise ValueError(
-                f"{name}: --sample re-draws are not declared for a live-clock journey; "
-                "each run is one declared world")
-        cases = selected_cases(name, only=only, cohort=cohort)
-        plans = bound_journey_services(
-            name, cases, services, judges=cohort.judges, measurement=measurement)
-        if contract is not None:
-            cases = [contract.bind_case(name, case) for case in cases]
-        spec = Spec(
-            source_url=source_url, revocation_authority_url=revocation_authority_url,
-            services=plans,
-            entry=corpus_entry(name),
-            measurement=measurement,
-        )
-        return Experiment(cases=cases, evaluators=[JourneyGrader()]), nora_task(spec)
 
     cases = selected_cases(name, only=only, plugins=plugins)
     if contract is not None:
