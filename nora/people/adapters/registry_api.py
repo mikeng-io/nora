@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from nora.domain.registry_rows import NOTE_LENGTH
 from nora.people.app.registry_reads import Managed
 from nora.people.app.registry_stage import Effects, RegistryAsked, Setting
 from nora.web.v1 import PersonRef
@@ -32,7 +33,7 @@ _Named = Annotated[str, Field(min_length=1, max_length=128), AfterValidator(_tri
 _Words = StringConstraints(
     strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00-\x1f\x7f]+$")
 _Line = StringConstraints(
-    strip_whitespace=True, min_length=1, max_length=500, pattern=r"^[^\x00-\x1f\x7f]+$")
+    strip_whitespace=True, min_length=1, max_length=NOTE_LENGTH, pattern=r"^[^\x00-\x1f\x7f]+$")
 _Name = Annotated[str, _Words]
 _Revision = Annotated[str, Field(min_length=1, max_length=64, description=(
     "The `revision` that `resources` showed. Another one there now refuses the change as "
