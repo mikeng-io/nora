@@ -17,14 +17,14 @@ import { p } from "./words";
 import "./panel.css";
 
 /** The pages in the parts people look for them in: who is there, how she works, what she did, and what she runs on. */
-const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections", "behaviour"], ["activity", "usage", "health"], ["instance", "set-up"]];
+const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections", "behaviour"], ["audit-log", "usage", "health"], ["instance", "set-up"]];
 
 /** What has an address in one of these is opened on the page itself, and leaves it by being closed. */
 const ON_PAGE: PageName[] = ["behaviour", "set-up"];
 
 /** The control panel's own menu, in place of the portal's. It names only the pages that are there for whoever looks, and the instance it is about. */
 export default function PanelMenu({ path, phone }: { path: string; phone: boolean }) {
-  const { places, pages } = usePages(), others = useOthers(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`));
+  const { places, pages } = usePages(), others = useOthers(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`)) || /* A price is of Usage. */ (page === "usage" && at.startsWith("/panel/prices/"));
   const back = <ArrowLeft className="i" aria-hidden="true" />, mark = (page: PageName) => page === "health" && <Lamp />;
   if (phone) {
     const open = PAGES.find(here);

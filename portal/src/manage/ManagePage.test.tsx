@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { Action, Change, Place, Statement } from "../api/managed";
 
-vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>, useSearch: () => ({}), useBlocker: () => {}, useNavigate: () => async () => {} }));
+vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: ReactNode }) => <a href="/">{children}</a>, useSearch: () => ({}), useBlocker: () => {}, useNavigate: () => async () => {}, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }) }));
 // The glass window of the proof as a plain one: what is tried here is what it is given and what it does.
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 vi.mock("glisse", () => ({
@@ -17,7 +17,7 @@ type StatementItem = Omit<Statement, "resource">;
 type Known = Schemas["PersonItem"];
 type Reads = { places?: (all: Place[]) => Place[]; statements?: (all: Statement[], place: string) => StatementItem[]; people?: (all: Known[], within: string) => Known[] | null };
 /** The page over a fresh sample, or over what is made of it, whose person proved who they are just now unless said otherwise. */
-async function open(view: "people" | "rooms" = "people", { proven = true, until = ".soul, .room", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
+async function open(view: "people" | "rooms" = "people", { proven = true, until = ".soul, .cp-rooms tbody tr", places, statements, people }: Reads & { proven?: boolean; until?: string } = {}) {
   const { ManagePage } = await import("./ManagePage");
   const { ProofAsked } = await import("../shell/proof");
   const { session } = await import("../shell/session");
@@ -634,7 +634,7 @@ test("a suspended person is said to be, and nothing of theirs is changed meanwhi
 test("whoever looks after a server alone is not told to register a room to it", async () => {
   await open("rooms", { places: (all) => all.filter((p) => p.id === "place-crag" || p.parent === "place-crag").map((p) => (p.id === "place-crag" ? { ...p, parent: null } : p)) });
   expect(box.querySelector(".top p")!.textContent).toContain("Crag club · ");
-  expect([...box.querySelectorAll(".server, .room")].map((r) => r.querySelector("a")!.textContent)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
+  expect([...box.querySelectorAll(".cp-server-head a, tbody th[scope=row] a")].map((a) => a.textContent)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
   expect(box.textContent).not.toContain("!!!");
 });
 
@@ -756,9 +756,9 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
   await act(async () => root!.unmount());
   vi.restoreAllMocks();
   await open("rooms");
-  const gone = [...box.querySelectorAll(".room")].find((r) => r.querySelector("a")?.textContent === "#summer-trip")!;
+  const gone = [...box.querySelectorAll("tbody tr")].find((r) => r.querySelector("a")?.textContent === "#summer-trip")!;
   expect(gone.textContent).toContain("No longer there");
-  expect(box.querySelector(".room")!.textContent).toContain("Signal, takes in everything said");
+  expect([...box.querySelector("tbody tr:not([data-group])")!.querySelectorAll("th, td")].map((c) => c.textContent)).toEqual([expect.stringContaining("Signal"), expect.any(String), "Everything", expect.any(String), expect.any(String)]);
 });
 
 test("the row that was pressed stays where it was, though another above it closes", async () => {
@@ -1007,7 +1007,7 @@ test("nobody is offered to give themselves a management action, not even one the
 test("what is about oneself is said to oneself", async () => {
   await open();
   await openUp("You");
-  expect(box.querySelector(".person1")!.textContent).toContain("In the portal they are shown to you alone.");
+  expect(box.querySelector(".person1")!.textContent).toContain("In the web app they are shown to you alone.");
   await press(button(at("All of Friends"), "Shut out"));
   expect(at("All of Friends").textContent).toContain("This is about you. Nora stops answering you in all of Friends");
   expect(button(at("All of Friends"), "Shut yourself out")).toBeDefined();

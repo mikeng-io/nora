@@ -117,5 +117,5 @@ test("a client that a person would have to approve is not let through here, and 
 test.each(["/sign-in/issuer/error?error=invalid_client&error_description=Call+0800+now", "/sign-in/issuer/login", "/sign-in/issuer/login?login_challenge=", "/sign-in/issuer/consent?login_challenge=c"])("what cannot be handed on is said, without a word of its address and without asking Nora (%s)", async (to) => {
   await load(to);
   await sees(() => expect(said()).toContain("could not go on"));
-  expect([asked, box.textContent!.includes("0800"), box.textContent!.includes("invalid")]).toEqual([[], false, false]);
+  expect([box.querySelector("h1")?.textContent, asked, box.textContent!.includes("0800"), box.textContent!.includes("invalid")]).toEqual(["Sign in", [], false, false]);
 });

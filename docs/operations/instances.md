@@ -77,7 +77,7 @@ Every process of the first agent is PostgreSQL's superuser and the object store'
 read any other agent. `nora instance prepare` changes it. Do it days before the first `add`, and see that she is well on it.
 
 - **It says what it will do and asks.** It refuses, with nothing changed, while one of her processes is not well or would
-  keep a server's own password.
+  keep a server's own password, or while Redis still needs [its step](bridge-operations.md#before-redis-first-starts-with-its-loading-rights).
 - **What stops:** PostgreSQL and Redis start anew, for some seconds each, then her own processes. With Compose alone the command
   starts those too. On a release host it ends with a request: run `DeployStack`, then the same command once more.
   Do it soon. `.env` has the new lines by then, so the next release that comes by itself switches her processes.

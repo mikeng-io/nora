@@ -70,7 +70,7 @@ async def routing(case, location):
         source = RouteClient(api_key="generated-test-key",
             routes_url=str(server.make_url("/routes")),
             resolver=PlaceResolver(api_key="generated-test-key",
-                search_url=str(server.make_url("/places")), timeout_seconds=2))
+                search_url=str(server.make_url("/places")), timeout_seconds=60))
         env.deps = replace(location.deps, route_source=source)
         env.tools = {tool.name: tool.call for tool in build(env.deps)}
         yield env

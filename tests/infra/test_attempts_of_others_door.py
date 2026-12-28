@@ -105,7 +105,7 @@ async def test_a_key_or_an_account_known_before_may_be_left_by_any_who_manage_th
         # As a round of the main process that was cut off leaves it.
         await nora.sql("UPDATE managed_operation SET steps = cast(:steps AS jsonb) "
                        "WHERE operation_id = :id", id=given["id"], steps=json.dumps(
-                           {"now": "answered", "account": {"key": "7001", "name": HERS.name}}))
+                           {"now": "answered", "account": {"key": HERS.key, "name": HERS.name}}))
         for person, account in ((HELPER, None), (SECOND, HERS.name), (MANAGER, HERS.name)):
             found = await read(nora, given["id"], person)
             assert found is not None and (found["outcome"], found["account"]) == (

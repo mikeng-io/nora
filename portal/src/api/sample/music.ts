@@ -52,6 +52,7 @@ const asSong = (s: Found & { added_by?: Song["added_by"] }) => ({ picture: pictu
 
 export const sampleMusic = {
   lists: (unit: string) => ok(page([list(unit)])),
+  empty: (unit: string) => ok(page([{ unit, revision: 0, now: null, next: [], player: null } satisfies List])),
   songs: () => ok(page([...new Map(held.before.toReversed().map((s) => [s.track, asSong(s)])).values()].reverse(), "newest")),
   song(track: string) {
     const one = SONGS.find((s) => s.track === track);

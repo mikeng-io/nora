@@ -32,7 +32,7 @@ A bridge produces [items](../cognition/observation.md) and performs
 | part | responsibility |
 |---|---|
 | **bridge** (one per platform and instance) | the account session; normalising native events once; admission before capture; the durable journal; media custody; synchronous sends, reactions and reads |
-| **hand-over** | one of two, by the bridge's configuration: the **queue**, one ordered stream of captured events per platform account with pending-delivery state, persisted across app restarts; or [`intake`](../api/contracts.md#telling-nora-something), to which the bridge submits each event as an operation, keeping its own place in the journal |
+| **hand-over** | one of two, by the bridge's configuration: the **queue**, one ordered stream of captured events per platform account with pending-delivery state, persisted across restarts of the app and of the queue itself; or [`intake`](../api/contracts.md#telling-nora-something), to which the bridge submits each event as an operation, keeping its own place in the journal |
 | **app side** | one client for every bridge; one stream reader per queue stream, and the owner of bridge events in `intake`, which record an event and its work by one rule; the ingest and engagement work that follows |
 | **action record** | each outbound effect's identity, request, state and platform reference |
 

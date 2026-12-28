@@ -218,9 +218,8 @@ function Inside({ away }: { away: boolean }) {
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}><span>Nora</span><Wrote /></Button>
         )}
         <Undone />
-        {me ? <Suspense><Outlet /><Opened /></Suspense> : <><Away /><Opened /></>}
-        {/* What is asked of somebody as a person does not come between their work as an administrator. */}
-        {me && page !== "panel" && <FacesAsked />}
+        {/* What is asked of somebody as a person does not come between their work as an administrator, follows the page heading, and waits inside Suspense with lazy pages. */}
+        {me ? <Suspense><Outlet /><Opened />{page !== "panel" && <FacesAsked />}</Suspense> : <><Away /><Opened /></>}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
@@ -243,7 +242,7 @@ function Rail({ inert }: { inert: boolean }) {
   const phone = onPhone.use();
   if (isPanel(path)) {
     const menu = <Suspense><PanelMenu path={path} phone={phone} /></Suspense>;
-    return phone ? <div className="rail" inert={inert}>{menu}</div> : <Glaze className="rail" inert={inert}>{menu}</Glaze>;
+    return phone ? <div role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>{menu}</div> : <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>{menu}</Glaze>;
   }
   if (phone) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
@@ -260,7 +259,7 @@ function Rail({ inert }: { inert: boolean }) {
           <Link key={p.to} to={p.to} className="nav" aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
-            {p.to === "/status" && <Lamp />}
+            {p.to === "/health" && <Lamp />}
             {p.to === "/music" && <SoundMark />}
           </Link>
         );

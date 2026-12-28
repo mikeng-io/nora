@@ -6,7 +6,7 @@ import { sheet } from "./testSheet";
 // Imported, it would be empty here: no style is loaded in a test.
 const read = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8"), css = read("styles.css");
 /** What is loaded with the control panel alone. */
-const panel = sheet(join(import.meta.dirname, "panel/panel.css"));
+const panel = sheet(join(import.meta.dirname, "panel/panel.css")) + read("status/status.css");
 const code = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !f.includes(".test.") && !f.startsWith("ui/")).map((f) => readFileSync(join(import.meta.dirname, f), "utf8")).join("\n");
 
 /** Every rule outside of a condition, as its selectors and what it sets. */
@@ -33,7 +33,8 @@ test("outside of a condition no plain name is laid out twice, for every page sha
   expect(shared(css + panel)).toEqual([]);
 });
 
-test("the question about faces is not seen beside a window that asks something else", () => {
+test("the question about faces is a row in the page, not an overlay, and is not seen beside another window", () => {
+  expect(rules(css).find(({ of }) => of.includes(".faceask"))?.sets).not.toMatch(/position\s*:\s*(sticky|fixed)/);
   expect(rules(css).find(({ of }) => of.includes(".faceask[data-under]"))?.sets).toContain("visibility: hidden");
 });
 

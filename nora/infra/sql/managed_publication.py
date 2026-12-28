@@ -29,6 +29,7 @@ from nora.infra.sql.schema_managed import (
     MANAGED_PERSON,
     MANAGED_SCOPED_NAME,
 )
+from nora.infra.sql.schema_registry import RESOURCE
 
 
 async def drop_membership_support(
@@ -258,6 +259,11 @@ async def consolidate_people(
     await conn.execute(sa.insert(MANAGED_ALIAS).values(
         former_person_id=former, person_id=survivor,
     ))
+    survivor_id = sa.select(MANAGED_PERSON.c.id).where(
+        MANAGED_PERSON.c.person_id == survivor).scalar_subquery()
+    await conn.execute(sa.update(RESOURCE).where(RESOURCE.c.waiting_for_id.in_(
+        sa.select(MANAGED_PERSON.c.id).where(MANAGED_PERSON.c.person_id == former),
+    )).values(waiting_for_id=survivor_id))
     await conn.execute(sa.delete(MANAGED_PERSON).where(
         MANAGED_PERSON.c.person_id == former,
     ))

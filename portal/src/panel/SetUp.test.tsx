@@ -22,7 +22,7 @@ test("a new Nora's steps stand in their order, the first that is left is open, a
   expect([Object.keys(states()), on(), left()]).toEqual([NAMES, "A model", "7 steps are left."]);
   expect(main().querySelectorAll(".cp-doing")).toHaveLength(1);
   // Each has an address of its own, whether it is the next one or not.
-  expect([...main().querySelectorAll(".cp-over")].map((a) => a.getAttribute("href"))).toEqual(["model", "second_model", "group", "account", "own_account", "room", "answer"].map((s) => `/panel/set-up/${s}`));
+  expect([...main().querySelectorAll(".cp-over")].map((a) => a.getAttribute("href"))).toEqual(["model", "second_model", "group", "account", "own_account", "room", "answer"].map((s) => `/panel/set-up/${s.replace("_", "-")}`));
 });
 
 test("a step can be opened out of its turn at its own address, and one that is done opens none", async () => {
@@ -75,7 +75,7 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await press(button(doing(), "It's mine"));
   await passed("Your own chat account", "A room", "2 steps are left.");
   // It is said in the room itself, so nobody has to look for its id.
-  expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends unit");
+  expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends group");
 }, 30_000);
 
 test("the sample says where she is written to as Nora does: once for each wait, by what opens a chat there, and of one platform not at first", async () => {
@@ -99,7 +99,7 @@ test("a step that is put aside is asked for no more and says so, and is found ag
   expect([on(), left(), button(doing(), "Take it up again")?.disabled]).toEqual(["Your own chat account", "6 steps are left.", false]);
   await gone();
   await open("instance");
-  const again = [...main().querySelectorAll("a")].find((a) => a.getAttribute("href") === "/panel/set-up/own_account");
+  const again = [...main().querySelectorAll("a")].find((a) => a.getAttribute("href") === "/panel/set-up/own-account");
   expect(again?.textContent).toBe("Take it up again Your own chat account");
   expect(again?.closest("li")!.querySelector(".soft")!.textContent).toBe("Nora doesn't know yet which chat account is yours.");
   // What runs here is told to whoever looks after her, also while there is no group yet.
@@ -156,7 +156,7 @@ test("a Nora who has a model and whose key is paused is not said to start anew",
     connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "models.openrouter" ? { ...c, state: "paused" } : c)) }; },
   }));
   await open("set-up");
-  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
+  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Needs you, paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
 });
 
 test("what is written to her before she has a model waits for one, and is answered once she runs with it", async () => {

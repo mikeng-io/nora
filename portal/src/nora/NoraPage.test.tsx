@@ -120,7 +120,7 @@ test("where Nora serves none of it yet, she herself and the ways on are there, w
   for (const what of ["tools", "skills"] as const) serves(what, () => ({ error: "not_found" }), 404);
   await show();
   expect([said("h1"), said("h2"), said(".note, .nothing, .tacked"), said(".unserved")]).toEqual([["Nora"], [], [], ["What she can do and what she has learned can't be shown here yet."]]);
-  expect([...box.querySelectorAll(".onward a")].map((a) => a.getAttribute("href"))).toEqual(["/you", "/status"]);
+  expect([...box.querySelectorAll(".onward a")].map((a) => a.getAttribute("href"))).toEqual(["/you", "/health"]);
 });
 
 test("each read is made as Nora takes it: the tools with nothing more, and her skills once for everyone and once for each unit", async () => {
@@ -139,6 +139,17 @@ test("what she can do and her skills fail each for itself, and can be asked for 
   await act(async () => box.querySelector<HTMLButtonElement>(".note.bad button")!.click());
   await vi.waitFor(() => onceDone(() => expect([said(".note.bad"), said(".hung b")]).toEqual([[], ["Works things out"]])));
   expect([tools.length, skills.length - before]).toEqual([1, 0]);
+});
+
+test("when what she can do is empty or unreadable, it says which instead of 'nothing here yet'", async () => {
+  can([]);
+  await show();
+  expect(said(".blk:first-of-type .nothing")).toEqual(["Nora has no tools turned on here. Whoever runs Nora can turn them on."]);
+  await act(async () => root.unmount());
+  client = newCache();
+  serves("tools", () => nothing());
+  await show();
+  expect(said(".blk:first-of-type .nothing")).toEqual(["What she can do can't be read here."]);
 });
 
 const MORE = "There is more than could be shown here.";
@@ -203,19 +214,19 @@ test("her next step is told once every group of rooms was read, with the way to 
   expect(box.querySelector(NEXT)).toBeNull();
 });
 
-test("why she cannot answer stands beside it and leads to Status, and while she is well nothing does", async () => {
+test("why she cannot answer stands beside it and leads to Health, and while she is well nothing does", async () => {
   const part = (id: string, state: "ok" | "degraded" | "unavailable" | "unknown", reason: "not_asked" | null = null) => ({ id, state, reason, since: null, last_event_at: null, first_recorded_at: null });
   const why = async (...parts: ReturnType<typeof part>[]) => {
     health.of = ok(page(parts, "id"));
     client = newCache();
     await show();
-    const told = [box.querySelector(".hail p")!.textContent, box.querySelector('.hail a[href="/status"]')?.textContent];
+    const told = [box.querySelector(".hail p")!.textContent, box.querySelector('.hail a[href="/health"]')?.textContent];
     await act(async () => root.unmount());
     return told;
   };
   expect(await why(part("model", "unavailable"), part("messages", "ok"))).toEqual(["Can't answer right now", "Her AI model is down."]);
   expect(await why(part("model", "degraded"), part("messages", "ok"))).toEqual(["Awake", "Her AI model is slow."]);
-  // A part that has nothing to do with answering is told on Status alone.
+  // A part that has nothing to do with answering is told on Health alone.
   expect(await why(part("model", "ok"), part("files", "degraded"))).toEqual(["Awake", undefined]);
   expect(await why(part("model", "unknown"), part("messages", "unknown"))).toEqual(["State unknown", "Her AI model can't be checked."]);
   // Nobody has written since she started, and that is no news.
@@ -230,7 +241,7 @@ test("why she cannot answer stands beside it and leads to Status, and while she 
   health.of = ok(page([part("model", "degraded")], "id"));
   client = newCache();
   await show();
-  expect(box.querySelector('.hail a[href="/status"]')).not.toBeNull();
+  expect(box.querySelector('.hail a[href="/health"]')).not.toBeNull();
   await act(async () => { client.getQueryCache().find({ queryKey: q.health.queryKey })!.setState({ status: "error", error: new Unavailable() }); await new Promise((r) => setTimeout(r)); });
-  expect([box.querySelector(".hail p")!.textContent, box.querySelector('.hail a[href="/status"]')]).toEqual(["Doesn't answer", null]);
+  expect([box.querySelector(".hail p")!.textContent, box.querySelector('.hail a[href="/health"]')]).toEqual(["Doesn't answer", null]);
 });

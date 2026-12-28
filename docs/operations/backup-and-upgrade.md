@@ -406,8 +406,13 @@ run `DeployStack`.
 From a release whose bridges kept everything, the bridges wait after the upgrade until you [allow their first
 clearing](bridge-operations.md#what-a-bridge-keeps-and-its-first-clearing).
 
-Three upgrades need extra care before deploying:
+Five upgrades need extra care before deploying:
 
+- **With a PostgreSQL of your own that is older than 18:** upgrade the server first. The least version is **18**. On an
+  older one the new release looks before it changes anything, says what it needs and does not start, and the release before
+  still runs with that database. The PostgreSQL that comes with Compose is new enough.
+- **A Redis from before its `default` user could load its file:** without [these steps](bridge-operations.md#before-redis-first-starts-with-its-loading-rights)
+  the first `docker compose up -d` can have Nora answer messages that are days old.
 - **Protocol changes between Nora and bridges/voice:** follow the stop/replace order in [bridge operations](bridge-operations.md#replacing-the-bridges-together-with-nora).
 - **`signal-cli` upgrades:** its store can migrate one way. Take and prove a backup first.
 - **From a release with workspaces:** the [instance](../design/identity/resources.md) is the top of the tree, and
