@@ -55,6 +55,7 @@ class BotSelf:
 
     user_id: int
     usernames: frozenset[str]  # lowercased, without "@"
+    username: str | None = None  # as people find her by
 
 
 def utf16_slice(text: str, offset: int, length: int) -> str | None:

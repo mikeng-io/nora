@@ -69,7 +69,8 @@ _STANDING: dict[str, LinkStanding] = {"waiting": "waiting", "linked": "linked"}
 
 @dataclass(frozen=True)
 class ReachedAt:
-    """One account Nora is written to at in private, None where only its platform is known."""
+    """What a person needs to open a private chat with Nora on one platform: her number or her
+    public name, None where it cannot be told now."""
 
     platform: str
     account: str | None = None
@@ -96,6 +97,8 @@ class ManagementOperation:
     revision: str | None = None
     #: Where a first account can be written from now, while its holder waits.
     reach: tuple[ReachedAt, ...] | None = None
+    #: With it, whether codes are given at all: None until the Nora who gives them answered.
+    makes_codes: bool | None = None
     #: Whose chat a claim code came from, told with the answer that asks for it and once after.
     account: ClaimedFrom | None = None
     #: The subject's strong proofs, with the refusal that asks which of them are theirs.

@@ -119,8 +119,9 @@ this command opens as `nora run` does.
 
 A sweep also does one pass of the upkeep that nobody records as work: what the
 settings let end by its age or number, files no message took, old drafts, and
-with managed identity half-finished changes, link notices and the accounts
-people sign in with at another platform. A pass that fails is logged and
+with managed identity half-finished changes, link notices, where somebody who
+claims a [first account](../design/identity/linking.md#the-first-account) can write to her,
+and the accounts people sign in with at another platform. A pass that fails is logged and
 counted, does not change the answer, and has its next turn at the next sweep.
 
 The sweep alone also reviews what Nora guessed and has fallen due. A review that

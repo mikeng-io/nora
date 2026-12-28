@@ -3,12 +3,14 @@ their intervals, for one who runs without loops and is asked to sweep instead.""
 
 from __future__ import annotations
 
+import functools
 import importlib
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nora.app.link_notices import notice_sender
+from nora.app.own_reach import say_where
 
 log = logging.getLogger("nora.app.work_upkeep")
 
@@ -34,7 +36,8 @@ class Upkeep:
         if cfg.identity.backend == "managed":
             self._passes += [
                 ("reconcile", deps.managed_services.reconcile),
-                ("link_notices", notice_sender(cfg, deps).send_owed)]
+                ("link_notices", notice_sender(cfg, deps).send_owed),
+                ("first_account_where", functools.partial(say_where, deps))]
             if cfg.identity.managed.sign_in_providers:
                 self._passes.append(("provider_accounts", self._provide_accounts))
 

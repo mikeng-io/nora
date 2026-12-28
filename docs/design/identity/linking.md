@@ -78,7 +78,9 @@ chat of an account they hold:
 An identity made with the [set-up link](../system/connections.md#set-up-from-nothing) has a passkey and no
 account. Its first is **claimed**, not linked, because there is no second holder to ask:
 
-1. In the portal, with their passkey, the person says that they are about to write to Nora.
+1. In the portal, with their passkey, the person says that they are about to write to Nora. She answers where: her
+   number or public name on each platform she has an account on, as its bridge tells it at that moment. What it can't tell
+   is said to be unknown, never taken from the settings.
 2. They send her `!!!link` in private from their account, and she answers there with a code
    and whose sign-in it would add the chat to.
 3. They type the code in the portal. The page shows which account it came from, by platform, name and the last
@@ -89,8 +91,8 @@ account. Its first is **claimed**, not linked, because there is no second holder
   tab go on with the same one, and on another device the code is typed without asking.
 - **It proves both ends.** Only whoever reads that private chat has the code, and only whoever holds the passkey can
   use it. It needs no sign-in at the platform, so it works wherever Nora is written to in private.
-- **Only for an identity that holds no account now.** The second is linked like anybody's. Only one that holds a
-  management action can wait for its first.
+- **Only for an identity that holds no chat account now.** One that only tells where somebody is can't be linked and is
+  no first. The second is linked like anybody's. Only one that holds a management action can wait for its first.
 - **The account must be nobody's yet.** One that was registered [by itself](registration.md) and never signed in, linked or
   was allowed more than its member list gave counts as nobody's, and what it said stays its own. One that is suspended,
   denied something or said no to something does not, nor one Nora has exchanged private words with: whoever held the
