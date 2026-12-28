@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.53](https://github.com/mikeng-io/nora/compare/v8.0.52...v8.0.53) (2026-12-28)
+
+
+### Features
+
+* **access:** make the instance the one top of the resource tree ([dda5cd4](https://github.com/mikeng-io/nora/commit/dda5cd42d06a5a1812bef5815aa344993fc313a8))
+
+
+### Bug Fixes
+
+* **access:** ask for manage settings by its one name ([c5be267](https://github.com/mikeng-io/nora/commit/c5be2673e49fc0e4583a7881ddc1fce72dd6d4d6))
+* **access:** give the registry's instance its one key, and restore past times ([16d437f](https://github.com/mikeng-io/nora/commit/16d437fe5fc6144f9a4c887e5d93354e00ebafb0))
+* **access:** let Nora alone move what stood on a workspace, and mend the way back ([5e7df65](https://github.com/mikeng-io/nora/commit/5e7df653310e044113fb62695cdbb51cb89ccf2a))
+* **deploy:** remake a service when the files its release writes into it change ([6efa39b](https://github.com/mikeng-io/nora/commit/6efa39be6c1cc9a54c0abf458f1170eca1fb5854))
+
 ## [8.0.52](https://github.com/mikeng-io/nora/compare/v8.0.51...v8.0.52) (2026-12-28)
 
 
