@@ -226,7 +226,8 @@ class MobilityWrites:
             picked = await self._aggregates.store_presence(conn, table, values, old=prior)
             if picked is None:
                 raise AssertionError("presence aggregate identity was not written")
-            return picked
+            # `picked` is the first unit's copy; the caller goes on with the one it named.
+            return picked if row_id is None else row_id
 
     async def delete_places(self, *, subject_id: str, place_ids: list[int]) -> None:
         if not place_ids:
@@ -271,8 +272,10 @@ class MobilityWrites:
             by_identity.setdefault(identity, []).append(started_ts)
         async with self._engine.begin() as conn:
             columns = table.c
+            mine = await self._aggregates.of_today(table, subject_id)
             for identity, started in by_identity.items():
                 target = sa.update(table).where(
+                    mine,
                     columns.subject_id == subject_id, columns.build_id == build,
                     columns.state == "live",
                     columns.started_ts == sa.any_(sa.literal(started, sa.ARRAY(sa.BigInteger))),

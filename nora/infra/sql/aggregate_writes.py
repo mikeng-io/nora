@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -389,19 +389,37 @@ class AggregateWrites:
                     picked = existing.get("id")
         return picked
 
+    async def of_today(self, table: sa.Table, subject: str) -> sa.ColumnElement[bool]:
+        """The subject's rows a write may change: those of the units they are in now, and those
+        of no unit. A copy elsewhere stays as it was."""
+        reg = self.registration
+        return sa.true() if reg is None else sa.or_(
+            table.c.unit.is_(None), table.c.unit.in_(await reg.scope.person_units(subject)))
+
+    async def _rows_of_today(self, rows: Sequence[RowData]) -> list[RowData]:
+        """`of_today` of rows that are read already."""
+        reg = self.registration
+        if reg is None:
+            return list(rows)
+        units = {subject: await reg.scope.person_units(subject)
+                 for subject in {row["subject_id"] for row in rows}}
+        return [row for row in rows
+                if row["unit"] is None or row["unit"] in units[row["subject_id"]]]
+
     async def span_copies(
         self,
         conn: AsyncConnection,
         table: sa.Table,
         row_id: int,
     ) -> list[RowData]:
+        """The row in each unit its subject is in now."""
         first = (
             (await conn.execute(sa.select(table).where(table.c.id == row_id))).mappings().first()
         )
         if first is None:
             return []
         columns = _POSITIONS[table.name]
-        return list(
+        return await self._rows_of_today(
             (
                 await conn.execute(
                     sa.select(table).where(
@@ -430,17 +448,33 @@ class AggregateWrites:
             .mappings()
             .all()
         )
-        await self.retire(conn, table, rows)
+        await self.retire(conn, table, await self._rows_of_today(rows))
         await conn.execute(sa.delete(table).where(*where, table.c.graph_id.is_(None)))
+
+    def _is_off(self, unit: str) -> bool:
+        return self.registration is not None and unit not in self.registration.scope.units_on()
+
+    async def carry_over(self, conn: AsyncConnection, previous: int, new: int) -> None:
+        """Move what the units that are off have in the build `previous` to `new`, where they
+        find it when they are put back."""
+        if self.registration is None:
+            return
+        on = self.registration.scope.units_on()
+        for name in COMPUTED_TABLES:
+            table = METADATA.tables[name]
+            await conn.execute(sa.update(table).where(
+                table.c.build_id == previous, table.c.state == "live",
+                table.c.unit.not_in(on),
+            ).values(build_id=new))
 
     async def retire_missing_build(
         self,
         conn: AsyncConnection,
         new: int,
     ) -> None:
-        """Retire what the build `new` no longer has, from whichever older build it is live. What
-        a build begun after it has stays live for that one's own switch to judge. An earlier one
-        still marked as being computed may have been killed, and would keep its rows for good."""
+        """Retire what the build `new` no longer has, from whichever older build it is live, but not
+        what a unit that is off has, for which nothing was computed. What a build begun later has
+        stays for its own switch to judge; an earlier one still being computed may be dead."""
         building = set((await conn.execute(sa.select(ROLLUP_BUILD.c.id).where(
             ROLLUP_BUILD.c.status == "building", ROLLUP_BUILD.c.id > new))).scalars())
         for name in COMPUTED_TABLES:
@@ -467,7 +501,8 @@ class AggregateWrites:
                 .all()
             )
             # Retiring a row retires its copy in every build, so once is enough: by the newest.
-            held = {(row["unit"], row["graph_id"]) for row in rows if row["build_id"] in building}
+            held = {(row["unit"], row["graph_id"]) for row in rows
+                    if row["build_id"] in building or self._is_off(row["unit"])}
             left = {key: row for row in sorted(rows, key=lambda row: row["build_id"])
                     if (key := (row["unit"], row["graph_id"])) not in held}
             await self.retire(conn, table, left.values())

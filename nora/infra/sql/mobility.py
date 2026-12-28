@@ -7,7 +7,7 @@ from __future__ import annotations
 import time
 from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -104,6 +104,21 @@ def _ms(column: Any) -> Any:
     return sa.cast(sa.func.floor(sa.extract("epoch", column) * 1000), sa.BigInteger)
 
 
+#: Where there is no audience one unit's copy is read, the same of all four: the first of these
+#: that has any of the subject says which.
+_COPIED = (PRESENCE_STAYS, PRESENCE_TRIPS, PRESENCE_DERIVED_PLACES, PRESENCE_CORRIDORS)
+
+
+class _ReadFrom(NamedTuple):
+    """The build, whether rows of no unit count for the audience, and, where there is none, whom
+    is read about and which units they are in now; None for units nobody can say."""
+
+    build: Any
+    legacy: bool
+    subject: str | None = None
+    units: Collection[str] | None = None
+
+
 class SqlMobilityStore(MobilityWrites):
     def __init__(
         self,
@@ -152,9 +167,9 @@ class SqlMobilityStore(MobilityWrites):
         return self._build_id
 
     def _build_scope(
-        self, build: tuple[Any, bool], table: sa.Table, *, unavailable: bool = False,
+        self, build: _ReadFrom, table: sa.Table, *, unavailable: bool = False,
     ) -> Any:
-        build_id, legacy = build
+        build_id, legacy, subject, units = build
         row = table.c
         unit = self._audience_unit
         visible = graph_visible(table, unit=unit)
@@ -164,27 +179,44 @@ class SqlMobilityStore(MobilityWrites):
         if unit is not None and not legacy:
             return scoped & (row.unit == unit)
 
-        scope = table.alias("scope_copy")
-        # An unavailable unit copy still displaces the subject's unplaced build.
-        owner = scope.c.state == "live" if unit is None else scope.c.unit == unit
-        canonical = (
-            sa.select(sa.func.min(scope.c.unit))
-            .where(
-                scope.c.build_id == build_id,
-                scope.c.subject_id == row.subject_id,
-                owner,
+        copies = []
+        for held in _COPIED if unit is None else (table,):
+            scope = held.alias("scope_copy")
+            last = scope.c.started_ts if "started_ts" in scope.c else scope.c.last_seen_ts
+            # An unavailable unit copy still displaces the subject's unplaced build.
+            owner = scope.c.unit == unit if unit is not None else sa.and_(
+                scope.c.state == "live",
+                scope.c.unit.is_not(None) if units is None else scope.c.unit.in_(units))
+            # One just added has only what came since, and that must not replace another's.
+            copies.append(
+                sa.select(scope.c.unit)
+                .where(
+                    scope.c.build_id == build_id,
+                    scope.c.subject_id == (row.subject_id if unit is not None else subject),
+                    owner,
+                )
+                .group_by(scope.c.unit)
+                .order_by(sa.func.max(last).desc(), sa.func.count().desc(), scope.c.unit)
+                .limit(1)
+                .correlate(table)
+                .scalar_subquery()
             )
-            .correlate(table)
-            .scalar_subquery()
-        )
-        return scoped & row.unit.is_not_distinct_from(canonical)
+        return scoped & row.unit.is_not_distinct_from(sa.func.coalesce(*copies))
 
-    def _in_build(self, build: tuple[Any, bool], table: sa.Table) -> Any:
+    def _in_build(self, build: _ReadFrom, table: sa.Table) -> Any:
         return sa.and_(self._build_scope(build, table),
                        ~aggregate_unavailable(table, unit=self._audience_unit))
 
-    async def _read_scope(self, subject: str) -> tuple[int, bool]:
-        return await self._read_build(), await self._legacy_allowed(subject)
+    async def _read_scope(self, subject: str) -> _ReadFrom:
+        build = await self._read_build()
+        if self._audience_unit is not None:
+            return _ReadFrom(build, await self._legacy_allowed(subject))
+        registration, units = self._aggregates.registration, None
+        if registration is not None:
+            units = await registration.scope.known_person_units(subject)
+            if units is None:
+                raise RuntimeError("who is in which unit cannot be read")
+        return _ReadFrom(build, False, subject, units)
 
     async def _legacy_allowed(self, subject: str) -> bool:
         registration = self._aggregates.registration
@@ -506,9 +538,11 @@ class SqlMobilityStore(MobilityWrites):
 
     async def places_for_subjects(self, subjects: Collection[str]) -> list[DerivedPlace]:
         """`places_for_subject` of many, in one statement for all that are read alike."""
-        alike: dict[bool, list[str]] = {}
+        alike: dict[bool | str, list[str]] = {}
         for subject in sorted(set(subjects)):
-            alike.setdefault(await self._legacy_allowed(subject), []).append(subject)
+            alone = self._audience_unit is None  # each is read from a copy of their own
+            alike.setdefault(
+                subject if alone else await self._legacy_allowed(subject), []).append(subject)
         return [place for first, *also in alike.values()
                 for place in await self.places_for_subject(subject_id=first, also=also)]
 
@@ -520,7 +554,7 @@ class SqlMobilityStore(MobilityWrites):
         )
         unit = self._audience_unit
         visibility = (graph_visible(table) if unit is None
-                      else self._build_scope((table.c.build_id, True), table))
+                      else self._build_scope(_ReadFrom(table.c.build_id, True), table))
         async with self._reads.connect() as conn:
             row = (await conn.execute(stmt.where(visibility))).first()
         if row is None or (unit is not None and row.unit is None
@@ -532,9 +566,13 @@ class SqlMobilityStore(MobilityWrites):
         """Every live Life360 saved place across every circle; each one is its
         own place, never merged with another."""
         places = PRESENCE_PLACES.c
+        registration = self._aggregates.registration
+        # What a unit that is off still has may be gone from the circle since.
+        named = sa.true() if registration is None else sa.or_(
+            places.unit.is_(None), places.unit.in_(registration.scope.units_on()))
         stmt = (
             sa.select(PRESENCE_PLACES).ext(distinct_on(places.circle_id, places.place_id))
-            .where(places.state == "live", graph_visible(PRESENCE_PLACES))
+            .where(places.state == "live", graph_visible(PRESENCE_PLACES), named)
             .order_by(places.circle_id, places.place_id, places.updated_ms.desc())
         )
         async with self._reads.connect() as conn:

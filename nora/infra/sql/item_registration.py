@@ -148,6 +148,9 @@ class RegistrationPolicy(Protocol):
     @property
     def conversations(self) -> Sequence[_Conversation]: ...
 
+    @property
+    def declared_units(self) -> Set[str] | None: ...
+
     def conversation(self, platform: str, conversation_id: str) -> _Conversation | None: ...
 
     def rooms(self) -> Sequence[_Conversation]: ...
@@ -353,6 +356,11 @@ class RegistrationScope:
         await SqlCognitiveGraph.item_about_in(
             conn, _item_edges(candidates, targets), historical=historical,
         )
+
+    def units_on(self) -> frozenset[str]:
+        """Every unit the policy names now. Any other is off, and what it holds stays as it is."""
+        named = {room.unit for room in self._policy.conversations if room.unit}
+        return frozenset(named | (self._policy.declared_units or set()))
 
     def room_unit(self, platform: str, room: str) -> str | None:
         conversation = self._policy.conversation(platform, room)

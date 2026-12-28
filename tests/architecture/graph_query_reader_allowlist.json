@@ -2285,15 +2285,15 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore._build_scope",
-    "fingerprint": "96f1171861daeb59c087",
+    "fingerprint": "b8a7e22b46c7f450b8cf",
     "count": 1,
     "approved_rewrite": "held-rollup-coverage",
     "guard": "excused",
     "reachable_from": null,
-    "replaces": "3959d30c165b056de524",
-    "replacement_reason": "The placement-only witness considers just the requesting unit for legacy fallback and retains a revoked scoped copy as a blocker.",
+    "replaces": "96f1171861daeb59c087",
+    "replacement_reason": "Where no audience asks, the copy read is the whole one among the units the person is in now, no longer the one with the first key.",
     "excuse": "operational-metadata",
-    "proof": "The aggregate alias projects only unit for one build and subject. A revoked scoped copy must still displace the unplaced aggregate."
+    "proof": "The aggregate alias projects only unit for one build and subject; its times only order the copies. A revoked scoped copy must still displace the unplaced aggregate."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -2378,12 +2378,14 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.tagged_places",
-    "fingerprint": "69dcd330d95c3d472207",
+    "fingerprint": "4e1bf36c58461aadbe76",
     "count": 1,
     "tables": "presence_places",
     "purpose": "Tagged head match by subject/circle in collector/compute. **Cross-unit workflow.** Read separate unit placements for the authorized circle/subject and keep native input on the collector path.",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "69dcd330d95c3d472207",
+    "replacement_reason": "The same guarded read leaves out the saved places of a unit that is off."
   },
   {
     "module": "nora.infra.sql.mobility",

@@ -108,6 +108,10 @@ agree.
   episode is provenance in the collector's store, not an edge.
 - A computed episode cites the presence events it rests on, so a read that reaches
   either reaches the other.
+- Each unit a person is in has a copy of its own of their stays and trips, and of the places,
+  hours and routes computed over them. They are computed for the units the person is in now:
+  one more or one less changes nothing in another's copy, and what a
+  [unit that is off](../identity/resources.md) holds stays as it is, through a rebuild too.
 - Each presence event references [source coverage](../cognition/observation.md#source-coverage)
   for its **proof interval**: from the last admitted fix
   before an arrival, or from a departure until the next admitted fix; a fix the fold does not admit never bounds it. The collector
