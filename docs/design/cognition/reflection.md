@@ -48,8 +48,8 @@ flowchart TB
 | step | who | is given | leaves |
 |---|---|---|---|
 | **gather** | code | what came in, and the look around when it is due | the [story](story.md), and in it the gatherings that are new, each with its [area](cycle.md#the-area) |
-| **notice** | model, one quick look | the story, and what is **in mind** | what is going on; which gatherings deserve thought, and what each touches; two that belong together become one |
-| **think** | model, one gathering at a time | the story around it, that gathering in full, what it touches, [what is between the people](relations.md), her lessons, her open intentions, what she can do | what she understood, and what she will do about it |
+| **notice** | model, one quick look | the story, and what is **in mind** | which gatherings deserve thought, and what each touches; two that belong together become one |
+| **think** | model, one gathering at a time | the same story, that gathering in full, what it touches, [what is between the people](relations.md), her lessons, her open intentions, what she can do | what she understood, and what she will do about it |
 | **settle** | code | what was written for each gathering | each gathering finished, passed over, or given back |
 
 | one day | among friends | at work |
@@ -112,7 +112,7 @@ Code composes the [story](story.md) first. A gathering is a part of it, whatever
 
 ## Notice
 
-First she finds out [what is going on](story.md#orientation), and then what of it matters.
+It [orients](story.md#orientation) only to tell what matters. What it took to be going on is not handed on: it was a quick look.
 
 Without something to hold it against, nothing matters more than anything else. **In mind** are Nora's own wants,
 always; and, near what came in, what people want, what she [expects](expecting.md) and what she wants to
@@ -133,7 +133,7 @@ find out. A gathering deserves thought when it
 
 ## Think
 
-One gathering is before her as part of its [story](story.md): what is new in it, what was held, how it is joined, when it
+One gathering is before her in the whole [story](story.md), and she [finds out what is going on](story.md#orientation) by herself: what is new in it, what was held, how it is joined, when it
 was. She answers two questions, and writes only what an answer changes:
 
 1. **What happened, and why?**
@@ -212,8 +212,8 @@ only written down teaches nothing.
 - **A gathering is finished when it has been thought about and decided**, or passed over. Each is settled by itself:
   when a reflection is cut off, what was finished stays finished, and the others are given back and come
   first the next time.
-- **It costs what matters, not what came in.** The quick look reads the story and may run on another model;
-  the thinking opens one gathering at a time, and only those that deserve it.
+- **It costs what matters, not what came in.** Every step begins with the same story, which is read again at little cost; the
+  thinking opens one gathering at a time, and only those that deserve it.
 - **What was told in private stays there** ([principles](../principles.md)): it guides nothing elsewhere. A
   [direct room](../identity/direct-messages.md) has a reflection of its own.
 

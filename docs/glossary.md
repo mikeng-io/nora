@@ -278,7 +278,7 @@
 | optional part | a process an instance may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest |  | [design/system/README.md](design/system/README.md) |
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | organising | Nora putting what she holds in order: bringing together what is one thing, naming what has formed, ending what is over, seeing what is missing; it changes how her mind is arranged and makes nothing truer |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
-| orientation | what Nora makes of a story: what is going on, why, and where it is heading |  | [design/cognition/story.md](design/cognition/story.md) |
+| orientation | what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading |  | [design/cognition/story.md](design/cognition/story.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | own site account | an account of Nora's on a site she reads, held by a signed-in browser and not by a messaging bridge |  | [design/social/accounts.md](design/social/accounts.md) |
