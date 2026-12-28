@@ -7,6 +7,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from nora.domain.connections import NoOutsideKeyError, OutsideKey, key_now
+
 from ._http import POST_FAILED, post_json
 from ._shared import (
     MAX_IMAGE_LINKS,
@@ -48,7 +50,7 @@ class ExaSearchProvider:
     def __init__(
         self,
         *,
-        api_key: str,
+        api_key: OutsideKey,
         url: str = EXA_SEARCH_URL,
         contents_url: str = EXA_CONTENTS_URL,
         search_type: str = "auto",
@@ -74,6 +76,8 @@ class ExaSearchProvider:
         """
         try:
             return await self._search(query)
+        except NoOutsideKeyError:
+            return dict(UNAVAILABLE_SEARCH)
         except Exception:
             # Treat unexpected search errors as unavailable so they cannot abort the turn.
             log.exception("exa search failed")
@@ -128,6 +132,8 @@ class ExaSearchProvider:
         """
         try:
             return await self._fetch(url, max_chars)
+        except NoOutsideKeyError:
+            return dict(UNAVAILABLE_FETCH)
         except Exception:
             # Treat unexpected extraction errors as unavailable so they cannot abort the turn.
             log.exception("exa contents failed")
@@ -226,7 +232,7 @@ class ExaSearchProvider:
         """Return None on request failure without exposing the API key in logs."""
         payload = await post_json(
             url, body,
-            headers={"x-api-key": self._api_key, "Content-Type": "application/json"},
+            headers={"x-api-key": await key_now(self._api_key), "Content-Type": "application/json"},
             timeout_seconds=self._timeout_seconds, log=log, label=what,
         )
         return None if payload is POST_FAILED else payload

@@ -53,6 +53,7 @@ from nora.people.adapters.recognition_choice import (
 )
 from nora.people.adapters.sessions_api import SessionItem as SessionItem
 from nora.people.adapters.sessions_api import sessions_route as sessions_route
+from nora.people.adapters.set_up_api import set_up_steps as set_up_steps
 from nora.people.adapters.sign_in_api import SignInCodeRequest as SignInCodeRequest
 from nora.people.adapters.sign_in_api import SignInCodeResponse as SignInCodeResponse
 from nora.people.adapters.sign_in_api import SignInSessionRequest as SignInSessionRequest
@@ -97,6 +98,7 @@ from nora.people.app.managed_authority import AuthorityService as AuthorityServi
 from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
 from nora.people.app.management_reach import Reach as Reach
+from nora.people.app.management_reach import looks_after_instance as looks_after_instance
 from nora.people.app.management_reach import looks_after_primary as looks_after_primary
 from nora.people.app.management_reach import read_by_management as read_by_management
 from nora.people.app.onboarding import OnboardingRule as OnboardingRule
@@ -132,6 +134,10 @@ from nora.people.app.room_invocation import (
     parse_room_command as parse_room_command,
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
+from nora.people.app.session_operations import journal_id as journal_id
+from nora.people.app.set_up import SET_UP_PAGE as SET_UP_PAGE
+from nora.people.app.set_up import SetUp as SetUp
+from nora.people.app.set_up import new_set_up_secret as new_set_up_secret
 from nora.people.app.sign_in import CodeSignIn as CodeSignIn
 from nora.people.app.social_choice import SocialChoiceOperations as SocialChoiceOperations
 from nora.people.domain.first_account import NOT_UNDONE_TEXT as NOT_UNDONE_TEXT

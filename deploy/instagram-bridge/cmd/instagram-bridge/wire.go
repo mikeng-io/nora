@@ -67,6 +67,7 @@ func wire(o gateway.Options, startedAt time.Time, comments app.CommentPolicy, d 
 	part := &httptransport.Part{
 		App: svc, Callers: callers, Custody: d.custody, Metrics: d.metrics,
 		NotCapturing: sink.NotCapturing, StartedAt: startedAt,
+		NotSetUp: func() bool { return !o.Store.HasCredential() },
 	}
 	if d.actions != nil { // a nil store in the interface would not be nil
 		part.Store = d.actions
@@ -118,9 +119,6 @@ func durableFromEnv(journalPath, redisURL, dsn, projectionDir, accountKey, keyHe
 	}
 	if redisURL == "" {
 		missing = append(missing, "NORA_REDIS_URL")
-	}
-	if accountKey == "" {
-		missing = append(missing, "NORA_BRIDGE_ACCOUNT_KEY")
 	}
 	if keyHex == "" {
 		missing = append(missing, "NORA_BRIDGE_CORRELATION_KEY")

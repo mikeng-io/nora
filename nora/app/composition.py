@@ -175,11 +175,11 @@ class Dependencies:
     #: The clock this graph runs on, named so a harness can ask for it.
     clock: Callable[[], datetime]
 
-    adapter: SignalAdapter | BridgeAdapter
+    adapter: SignalAdapter | BridgeAdapter | None  # None without Signal
     # Keep the concrete Signal adapter available for platform-specific callers alongside the full
     # registry.
     registry: AdapterRegistry
-    account: str | None  # her Signal account; None while Signal is degraded
+    account: str | None  # her Signal account; None while Signal tells none
     doctrine: Doctrine
     doctrine_store: DoctrineStore
     debounce: Debounce
@@ -255,6 +255,7 @@ class Dependencies:
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
     live_passes: Any = None  # the private door's line for live calls
+    custody: Any = None  # what was given to her to connect with, where that can be done
 
 
 def wall_clock() -> datetime:
@@ -330,8 +331,7 @@ async def _compose_dependencies(
     )
     audit = _stores_audit.audit
     owner.own_audit(audit)
-    _location_stores = _location_wire.stores(engine=engine)
-    mobility = _location_stores.mobility
+    mobility = _location_wire.stores(engine=engine).mobility
     _stores_runtime_stores = runtime_stores(
         engine, metrics, lambda work: background.spawn(work), keep_usage=clock is wall_clock)
     compute_jobs = _stores_runtime_stores.compute_jobs
@@ -360,10 +360,8 @@ async def _compose_dependencies(
     _stores_obs_stores = obs_stores(engine=engine)
     reasoning_strip_store = _stores_obs_stores.reasoning_strip_store
     tag_trace_store = _stores_obs_stores.tag_trace_store
-    _stores_observation = observation(engine=engine)
-    observation_store = _stores_observation.observation_store
-    _media_stores = _media_wire.stores(engine=engine, metrics=metrics)
-    media_objects = _media_stores.media_objects
+    observation_store = observation(engine=engine).observation_store
+    media_objects = _media_wire.stores(engine=engine, metrics=metrics).media_objects
     _documents_stores = _documents_wire.stores(engine=engine)
     documents_store = _documents_stores.documents_store
     _location_route = _location_wire.route(cfg=cfg)
@@ -968,7 +966,7 @@ async def _compose_dependencies(
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
         otp=otp, link_holder=_first.holder, slots=slots, job_results=_fire_compute_poller,
-        live_passes=live_passes,
+        live_passes=live_passes, custody=_stores_backend.custody,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=audit,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
@@ -976,7 +974,8 @@ async def _compose_dependencies(
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
         story_expiry=story_expiry, owed_readings=comprehension, usage=_stores_runtime_stores.usage,
         area_loops=area_loops(
-            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters),
+            cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
+            _stores_backend.custody),
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),

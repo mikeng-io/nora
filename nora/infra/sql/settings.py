@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.engine import create_sync_engine
+from nora.infra.sql.schema import DEPLOY_REVISION
 from nora.infra.sql.schema_managed import SETTING
 
 Value = str | int | float | bool
@@ -43,6 +44,23 @@ def read_settings(url: str) -> dict[str, Value]:
             if conn.scalar(sa.select(sa.func.to_regclass(SETTING.name))) is None:
                 return {}
             return _values(conn.execute(_READ))
+    finally:
+        engine.dispose()
+
+
+def had_model(url: str) -> bool:
+    """Whether any start on record had a model, or did not say: then one that finds none has lost
+    it. Asked as `read_settings` is."""
+    engine = create_sync_engine(url)
+    started, settings = sa.exists().select_from(DEPLOY_REVISION), DEPLOY_REVISION.c.settings
+    try:
+        with engine.connect() as conn:
+            if conn.scalar(sa.select(sa.func.to_regclass(DEPLOY_REVISION.name))) is None:
+                return False
+            if conn.scalar(sa.select(sa.func.to_regclass(SETTING.name))) is not None:
+                started = started.where(sa.or_(
+                    settings.is_(None), settings["llm.model"].astext != ""))
+            return bool(conn.scalar(sa.select(started)))
     finally:
         engine.dispose()
 

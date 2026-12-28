@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0232_first_account"
-down_revision = "0231_instance"
+revision = "0234_first_account"
+down_revision = "0232_connections"
 branch_labels = None
 depends_on = None
 

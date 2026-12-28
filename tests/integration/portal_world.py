@@ -188,7 +188,7 @@ class Process:
 def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeStore | None = None,
              access: Any = None, lines: SqlTranscriptHistory | None = None, graph: Any = None,
              graph_tools: Any = None, asked_about: Any = None, custody: Custody | None = None,
-             cards: Any = None, platform: Any = None) -> Process:
+             cards: Any = None, platform: Any = None, has_model: bool = True) -> Process:
     """One Nora process over the world's database. `graph` and `graph_tools` are what its pass and
     its registry use of the graph, and `cards` what grounds a card. The group is on `platform`, or
     on a sink."""
@@ -231,7 +231,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         allowlist=world.policy, access=access,
         live_platforms=lambda: frozenset({PORTAL}),
         portal=PortalTurns(access=access, policy=world.policy, acts=store.delivery_acts,
-                           lines=SqlTranscriptHistory(world.engine)))
+                           lines=SqlTranscriptHistory(world.engine), has_model=has_model))
     return Process(runner, model, sink, metrics, store, background)
 
 

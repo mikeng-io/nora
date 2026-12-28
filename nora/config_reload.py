@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from pathlib import Path
@@ -65,6 +66,10 @@ class RestartRequiredError(ValueError):
     """A field's consumer is built at boot; refuse this entire candidate."""
 
 
+class ReloadRefusedError(ValueError):
+    """A candidate that is read well and must not be applied; its text is ours, safe to log."""
+
+
 #: The agent's config.toml: its path and the bytes it was parsed from.
 BootConfig = tuple[Path, bytes]
 
@@ -74,6 +79,40 @@ class Recorder(Protocol):
     refuses the reload, so live state never runs ahead of its record."""
 
     async def record_reload(self, file: str, path: Path, content: str) -> None: ...
+
+    async def recorded_contents(self, file: str) -> list[str]: ...
+
+
+def _lists_rooms(content: str) -> bool:
+    try:
+        return bool(tomllib.loads(content).get("conversations"))
+    except ValueError:
+        return False
+
+
+async def _answer_nothing_allowed(
+    policy: Policy, recorder: Recorder, *, platforms_on: bool,
+    sleep: Callable[[float], Awaitable[object]],
+) -> None:
+    """With a platform on, an emptied file would end every waiting message as refused."""
+    if policy.conversations:
+        return
+    delay = BOOT_RETRY_SECONDS
+    while True:
+        try:
+            listed = any(map(_lists_rooms, await recorder.recorded_contents("policy.toml")))
+            break
+        except Exception:  # unknown is not "never": nothing is served until it is read
+            log.exception("whether an earlier policy.toml listed rooms cannot be read; retrying")
+            await sleep(delay)
+            delay = min(delay * 2, BOOT_RETRY_MAX_SECONDS)
+    if listed and platforms_on:
+        raise PolicyError(
+            "policy.toml lists no conversation and an earlier one recorded here did. Nora does "
+            "not start on it, so that what waits for her keeps waiting. Put the rooms back, or "
+            "switch every platform off.")
+    log.warning("policy.toml lists no conversation, so Nora answers no room%s",
+                ". An earlier one recorded here listed rooms" if listed else "")
 
 
 class FileReload(Generic[T]):
@@ -122,6 +161,9 @@ class FileReload(Generic[T]):
         except RestartRequiredError as exc:
             log.warning("%s reload requires restart: %s", self.path.name, exc)
             record_reload(self.metrics, self.path.name, "restart_required")
+        except ReloadRefusedError as exc:
+            log.warning("%s reload refused: %s; the last good one stays", self.path.name, exc)
+            record_reload(self.metrics, self.path.name, "refused")
         except Exception as exc:  # noqa: BLE001 — retain the last good state on any validation failure
             # Loader exceptions may quote private TOML values. Name the error
             # class, never serialize their input or a source path into logs.
@@ -197,7 +239,7 @@ class ReloadFiles:
         self, *, policy_path: Path, identity_path: Path, ai_peer: str, metrics: Metrics,
         validate_persons: Callable[[Persons], object] = lambda _: None,
         policy_channels: ChannelDirectory | None = None, strict_boot: bool = False,
-        discovered_rooms: DiscoveredRooms | None = None,
+        discovered_rooms: DiscoveredRooms | None = None, platforms_on: bool = True,
     ) -> None:
         # Each file read once: the bytes parsed are the bytes the boot records.
         identity_bytes = _read_once(identity_path, PersonsError, "persons", strict=strict_boot)
@@ -206,6 +248,7 @@ class ReloadFiles:
         if discovered_rooms is None and policy_channels is not None:
             discovered_rooms = DiscoveredRooms()
         self.discovered_rooms = discovered_rooms
+        self.platforms_on = platforms_on
 
         def policy_loader(path: Path, source: bytes | None = None) -> Policy:
             return load_policy(path, channels=policy_channels, discovery=self.discovered_rooms,
@@ -217,6 +260,10 @@ class ReloadFiles:
         boot_policy = self.policy.current
 
         def check_policy(candidate: Policy) -> None:
+            # Nothing allowed is a first set-up only: an emptied file would have the bridges drop
+            # what arrives, for good.
+            if self.policy.conversations and not candidate.conversations:
+                raise ReloadRefusedError("it lists no conversation and the running one does")
             if candidate.registry.primary_unit() != boot_policy.registry.primary_unit():
                 raise RestartRequiredError("policy.units primary unit")
             if candidate.declared_units != boot_policy.declared_units:
@@ -241,6 +288,9 @@ class ReloadFiles:
         With `boot_config` (the agent's path and the bytes it parsed), first
         record what it booted with, retrying until durable; nothing serves before."""
         if boot_config is not None:
+            # Asked first: a file she does not start on is never recorded as one she ran on.
+            await _answer_nothing_allowed(
+                self.policy, recorder, platforms_on=self.platforms_on, sleep=sleep)
             path, data = boot_config
             boot = [("config.toml", path, data.decode("utf-8", "replace")),
                     *((f.name, f.path, f.boot_text) for f in self.files)]

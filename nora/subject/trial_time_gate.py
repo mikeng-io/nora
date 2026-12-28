@@ -64,7 +64,7 @@ _CLOCKLESS = {
     "first_account_door",  # A view of the operation journal, for the bridges alone.
     "managed_link_request", "legacy_relation_evidence",  # Existence from row history.
     "bridge_event_alias", "fact_premise", "note_entity",  # Excluded from the snapshot.
-    "connection", "credential",  # Likewise: a sandbox connects nothing.
+    "connection", "credential", "host_connection",  # Likewise: a sandbox connects nothing.
 }
 # Numeric durations and counters whose names resemble epoch milliseconds.
 _NOT_CLOCKS = {

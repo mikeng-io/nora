@@ -28,6 +28,7 @@ from .app.settings_cli import add_settings_subcommands
 from .app.source_health import SAMPLE_SECONDS, record_messages_forever, record_model_forever
 from .app.startup import StartupError as StartupError
 from .app.stopping import STOP_SIGNALS as STOP_SIGNALS
+from .app.stopping import begin_again, serve_until
 from .app.stopping import run_until_stopped as run_until_stopped
 from .app.telegram_inside import TelegramInside
 from .app.usage import add_list_prices
@@ -41,6 +42,7 @@ from .obs.errors import setup_errors
 from .obs.health import build_health_app, serve
 from .obs.logging import heartbeat, setup_logging
 from .people import OPERATOR_TOKEN_ENV
+from .policy import PolicyError
 from .web.bridge import register_bridge_routes
 from .web.v1.services import Services
 
@@ -107,7 +109,7 @@ async def build_app(
         await beside(cfg)
     try:
         deps = await build_dependencies(cfg, boot_config=(config_path, source), loops=loops)
-    except ModelChoiceError as exc:
+    except (ModelChoiceError, PolicyError) as exc:
         raise StartupError(str(exc)) from exc
     return App(cfg=cfg, deps=deps, config_path=config_path, services=services, driven=not loops,
                live=LiveSettings(cfg, config_path))
@@ -138,7 +140,7 @@ class App:
 
     @property
     def account(self) -> str | None:
-        """Her Signal account, or None while Signal is degraded."""
+        """Her Signal account, or None while Signal tells none."""
         return self.deps.account
 
     @property
@@ -288,7 +290,10 @@ class App:
             deps.metrics,
         )
         try:
-            await asyncio.gather(*adapter_tasks)
+            # With no platform on she serves on until she is stopped.
+            serving = asyncio.gather(*adapter_tasks) if adapter_tasks else asyncio.Event().wait()
+            await serve_until(
+                asyncio.Event() if self.live is None else self.live.start_again, serving)
         finally:
             if deps.computer_lifecycle is not None:
                 await deps.computer_lifecycle.close()
@@ -480,15 +485,18 @@ def main() -> int:
 
     setup_logging(service="nora", level="INFO", format="json", secrets=[])
 
-    async def _run() -> None:
+    async def _run() -> bool:
         app = await build_app(Path(args.config))
-        await run_until_stopped(app)
+        stopped = await run_until_stopped(app)
+        return not stopped and app.live is not None and app.live.start_again.is_set()
 
     try:
-        asyncio.run(_run())
+        again = asyncio.run(_run())
     except StartupError as exc:
         log.error("startup failed: %s", exc)
         return 1
+    if again:
+        begin_again()
     return 0
 
 

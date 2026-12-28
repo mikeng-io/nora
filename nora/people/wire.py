@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from nora.people.app.portal_links import PortalLinks
     from nora.people.app.proofs import OwnProofs
     from nora.people.app.provider_sign_in import ProviderSignIn
+    from nora.people.app.set_up import SetUp
     from nora.people.app.social_choice import SocialChoiceOperations
     from nora.people.domain.member_lists import MemberListReads
     from nora.people.domain.proofs import ProofAuthority
@@ -466,6 +467,21 @@ def own_proofs(
         tell=None if engine is None else functools.partial(publish_alone, engine),
         providers=tuple(sorted(offered_providers(cfg))),
     )
+
+
+def set_up(
+    services: ManagedServices, *, cfg: Any, engine: AsyncEngine, opener: SessionOpener,
+) -> SetUp:
+    """How the first person comes in, while nobody looks after this Nora."""
+    from nora.infra.sql.set_up_links import SqlSetUpLinks
+    from nora.people.app.set_up import SetUp
+
+    if services.proofs is None:
+        raise ValueError("the first person's passkey needs the service that holds them")
+    return SetUp(
+        links=SqlSetUpLinks(engine), bindings=services.bindings, registry=services.registry,
+        proofs=services.proofs, opener=opener, authority=services.authority,
+        portal_origin=cfg.api.public.portal_origin, name=cfg.doctrine.display_name)
 
 
 def manage_people_routes(

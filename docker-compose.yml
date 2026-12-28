@@ -102,7 +102,9 @@ services:
       - bridge-projection:/bridge-projection:ro
     environment:
       - XDG_DATA_HOME=/data
-      - SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:?set SIGNAL_ACCOUNT in .env}
+      # Without it the bridge waits, healthy, and signal-cli is not started. No platform's own
+      # variable is demanded here or below: each bridge demands its own once it is set up.
+      - SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:-}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
       # What recognises Nora, the projection publisher and, if wanted, the operator. Without the
       # first the bridge captures as ever and is not ready, and answers nobody.
@@ -114,9 +116,9 @@ services:
       # Opaque stream leg — must equal [platforms.signal] account_key in
       # config.toml. Never the registered number: the stream name is not an
       # account identity.
-      - NORA_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:?set SIGNAL_BRIDGE_ACCOUNT_KEY in .env}
+      - NORA_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/signal.jsonl
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_SIGNAL_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18090
       # Tracing — the wrapper's env contract (deploy/signal-bridge/wrapper.py
@@ -164,7 +166,7 @@ services:
       # bridge-only config truth.
       - ./config.toml:/app/config.toml:ro
     environment:
-      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:?set in .env}
+      - DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
       # Who may ask, as for the Signal bridge, and the voice controller, which
       # tells what became of what it played.
@@ -176,11 +178,11 @@ services:
       - VOICE_CONTROLLER_CREDENTIAL=${VOICE_CONTROLLER_CREDENTIAL:-}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
-      - NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:?set DISCORD_BRIDGE_ACCOUNT_KEY in .env}
+      - NORA_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/discord.jsonl
       # The music queue/session stores AND the fenced action ledger are real
       # SQL — same DSN shape every consumer gets.
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_DISCORD_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       - NORA_BRIDGE_ATTACH_DIR=/data/bridge/attachments
       - NORA_BRIDGE_PORT=18093
     command: ["--config", "/app/config.toml"]
@@ -249,10 +251,10 @@ services:
       - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
-      - NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:?set WHATSAPP_BRIDGE_ACCOUNT_KEY in .env}
+      - NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/whatsapp.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_WHATSAPP_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       # Tracing (deploy/whatsapp-bridge/tracing.js `otlpEndpoint`): the same
       # collector the app's [obs.tracing] writes to. Unset traces nothing —
       # initTracing returns the null surface and capture never notices.
@@ -320,10 +322,10 @@ services:
       - NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}
       - NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}
       - NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}
-      - NORA_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:?set INSTAGRAM_BRIDGE_ACCOUNT_KEY in .env}
+      - NORA_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-}
       - NORA_BRIDGE_JOURNAL=/data/bridge/journal/instagram.jsonl
       - NORA_BRIDGE_PROJECTION_DIR=/bridge-projection
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora
+      - DATABASE_URL=${NORA_INSTAGRAM_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}
       # Tracing (docs/design/platform/instagram.md): OTLP to the host's
       # collector, the same endpoint Nora exports to. The collector routes the
       # spans to Jaeger (and to Langfuse when a trace carries a model call).
@@ -394,7 +396,7 @@ services:
       # account_key in config.toml or that platform alone denies itself
       # (key_mismatch → enabled:false file + stale health); the fleet keeps
       # publishing the rest. A disabled platform needs no leg.
-      - SIGNAL_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:?set SIGNAL_BRIDGE_ACCOUNT_KEY in .env}
+      - SIGNAL_BRIDGE_ACCOUNT_KEY=${SIGNAL_BRIDGE_ACCOUNT_KEY:-default}
       - DISCORD_BRIDGE_ACCOUNT_KEY=${DISCORD_BRIDGE_ACCOUNT_KEY:-default}
       - WHATSAPP_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-default}
       - INSTAGRAM_BRIDGE_ACCOUNT_KEY=${INSTAGRAM_BRIDGE_ACCOUNT_KEY:-default}
@@ -489,13 +491,10 @@ services:
     # in-container healthcheck below hits the container's own 127.0.0.1:9100.
     ports: ["127.0.0.1:9100:9100"]
     depends_on:
-      signal-bridge:
-        # service_started only waits for the process to exist. Nora's first
-        # act is to call the bridge's action API, so she must wait for the
-        # daemon to be SERVING, not merely spawned.
-        condition: service_healthy
       # So that a release starts Nora after the bridges that understand her. One that stays
-      # unhealthy, or is left out, does not hold her back.
+      # unhealthy, or is left out, does not hold her back. `service_started` would only wait for
+      # the process to exist, and her first act is to ask each bridge who she is there.
+      signal-bridge: {condition: service_healthy, required: false}
       discord-bridge: {condition: service_healthy, required: false}
       whatsapp-bridge: {condition: service_healthy, required: false}
       instagram-bridge: {condition: service_healthy, required: false}
@@ -527,7 +526,7 @@ services:
       # The Postgres record store (cutover 2026-08-07, DEC-51). asyncpg-shaped;
       # the sync/Alembic driver is derived from it; Nora runs migrations at
       # startup. Password from .env (DEC-8), never inlined.
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+      - DATABASE_URL=${NORA_MAIN_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
       # Langfuse OTLP auth. Optional by design: tracing is never load-bearing, so an
       # unset value must degrade to no-auth rather than refuse to boot — hence `:-`
       # and not `:?`. config.toml's obs.tracing.headers_env names this variable; the
@@ -726,7 +725,7 @@ services:
         condition: service_healthy
     environment:
       # Same DATABASE_URL shape as nora's: the two processes share one store.
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+      - DATABASE_URL=${NORA_PRESENCE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
       # Life360 creds are `:-` not `:?` on purpose: a compose-level `:?` failure
       # aborts `docker compose up` for EVERY service, while an unset value here
       # lets the collector itself refuse to start with its readable
@@ -779,7 +778,7 @@ services:
         # startup, so it needs a SERVING Postgres, not merely a spawned one.
         condition: service_healthy
     environment:
-      - DATABASE_URL=postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+      - DATABASE_URL=${NORA_ANALYTICS_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
       - TZ=Asia/Hong_Kong
     volumes:
       - ./config.toml:/app/config.toml:ro
@@ -1402,7 +1401,7 @@ x-nora-portal:
       command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9111"]
       # What the door reads and nothing else. The wrapper adds the names config.toml gives them.
       environment:
-        DATABASE_URL: postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora
+        DATABASE_URL: ${NORA_DOOR_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
         RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
         RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
         MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}

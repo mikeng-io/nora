@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -36,8 +37,7 @@ def _msg(sender_id: str = "+852111", body: str = "hello") -> NormalizedMessage:
 
 
 def _pipeline(*, persons, policy, spawn, audit=None, allowlist=None,
-              media_sources=None, blobs=None, metrics=None,
-              transcriber=None, language="", access=None, link_step=None):
+              media_sources=None, blobs=None, metrics=None, access=None, **more):
     return IngestPipeline(
         audit=audit if audit is not None else FakeRecordStore(),
         policy=policy,
@@ -48,11 +48,7 @@ def _pipeline(*, persons, policy, spawn, audit=None, allowlist=None,
             persons=persons, policy=allowlist or permissive_policy())),
         metrics=metrics if metrics is not None else Metrics(),
         spawn=spawn,
-        media_sources=media_sources,
-        blobs=blobs,
-        transcriber=transcriber,
-        language=language,
-        link_step=link_step,
+        media_sources=media_sources, blobs=blobs, **more,
     )
 
 
@@ -510,21 +506,6 @@ async def _drive_scope_refused(metrics=None):
     return await pipeline.run(message=_msg(body="nora.000 hi"))
 
 
-async def _drive_link_step(metrics=None):
-    """A private step of a first account, which its own stage answered."""
-    store = FakeRecordStore()
-
-    async def answered(message: NormalizedMessage) -> bool:
-        return True
-
-    result = await _pipeline(
-        audit=store, persons=_known_persons(), policy=TriggerTextPolicy("nora.000"),
-        spawn=lambda c: c.close(), allowlist=_policy_of(), metrics=metrics,
-        link_step=answered).run(message=_msg(body="nora.000 hi"))
-    assert store.rows == [] and result.message is None, "the step went on"
-    return result
-
-
 async def _drive_audit_refused(monkeypatch, metrics=None):
     store = FakeRecordStore()
 
@@ -612,7 +593,9 @@ def _all_drivers(monkeypatch, metrics):
         "recorded": lambda: _drive_recorded(metrics),
         "engaged": lambda: _drive_engaged(metrics),
         "scope_refused": lambda: _drive_scope_refused(metrics),
-        "link_step": lambda: _drive_link_step(metrics),
+        "link_step": lambda: _pipeline(
+            persons=_known_persons(), policy=None, spawn=None, metrics=metrics,
+            link_step=AsyncMock(return_value=True)).run(message=_msg()),
         "sender_not_allowed": lambda: _drive_sender_not_allowed(metrics),
         "sender_unavailable": lambda: _drive_sender_unavailable(metrics),
         "audit_refused": lambda: _drive_audit_refused(monkeypatch, metrics),

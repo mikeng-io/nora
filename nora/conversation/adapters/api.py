@@ -92,6 +92,11 @@ class MessageAnswer(BaseModel):
         "`writing`: putting a message into words, whichever room it is for. `drafting`: saying "
         "it in another room, which is known only once it is written. Null when none of these "
         "fits, when it is not recorded, and in every other state.")
+    waits_for: Literal["model"] | None = Field(
+        default=None,
+        description="While `waiting`, what has to be there before she can answer: `model` while "
+        "nobody has given her one. The message is kept, and she answers it then. Null when it "
+        "only waits its turn, and in every other state.")
 
 
 class MessageCard(BaseModel):
@@ -153,7 +158,8 @@ def _to_item(shown: ShownMessage) -> MessageItem:
         about=None if shown.about is None else MessageAbout(
             kind=shown.about.kind, id=shown.about.id, name=shown.about.name),
         answer=None if shown.answer is None else MessageAnswer(
-            state=shown.answer.state, step=shown.answer.step),
+            state=shown.answer.state, step=shown.answer.step,
+            waits_for=shown.answer.waits_for),
         card=None if shown.card is None else _to_card(shown.id, shown.card),
         spoken=shown.spoken,
     )

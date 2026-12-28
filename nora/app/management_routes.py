@@ -6,7 +6,15 @@ import functools
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from nora.app.connections_api import (
+    Connections,
+    WhoConnects,
+    connections_route,
+    manages_credentials,
+    manages_everything,
+)
 from nora.app.installation_api import InstallationItem, installations_route
+from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
 from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
 from nora.app.setup_api import Setup, setups_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
@@ -21,7 +29,7 @@ from nora.people import (
     SocialChoiceOperations,
     StatementRecord,
     identities_route,
-    looks_after_primary,
+    looks_after_instance,
     manage_people_routes,
     read_by_management,
     resources_route,
@@ -30,6 +38,13 @@ from nora.people import (
     subjects_route,
 )
 from nora.web.v1 import CollectionRoute
+
+
+def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
+    """Who may manage credentials here, and who may choose a first account."""
+    asked = functools.partial(read_by_management, topology=topology, authority=authority)
+    return WhoConnects(credentials=functools.partial(asked, manages=manages_credentials),
+                       everything=functools.partial(asked, manages=manages_everything))
 
 
 def management_routes(
@@ -51,8 +66,10 @@ def management_routes(
     social: SocialChoiceOperations | None,
     setup: Setup | None,
     features: SqlFeatures | None,
+    connections: Connections | None,
     settings: DoorSettings | None,
     usage: UsageReads | None,
+    steps: SetUpSteps | None,
 ) -> list[CollectionRoute[Any]]:
     """Whom a person sees, the rooms they may view, what they manage, and Nora's state and offer."""
     reach = None if people is None else people.reach
@@ -79,7 +96,17 @@ def management_routes(
             raise ValueError("setup, topology and authority go together")
         routes.append(setups_route(setup, by_management=functools.partial(
             read_by_management, topology=topology, authority=authority,
-            manages=looks_after_primary)))
+            manages=looks_after_instance)))
+    if steps is not None:
+        if topology is None or authority is None:
+            raise ValueError("steps, topology and authority go together")
+        routes.append(set_up_steps_route(steps, by_management=functools.partial(
+            read_by_management, topology=topology, authority=authority,
+            manages=manages_instance)))
+    if connections is not None:
+        if topology is None or authority is None:
+            raise ValueError("connections, topology and authority go together")
+        routes.append(connections_route(connections, who=who_connects(topology, authority)))
     if settings is not None:
         if topology is None or authority is None:
             raise ValueError("settings, topology and authority go together")

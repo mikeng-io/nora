@@ -58,14 +58,15 @@ def test_the_overlay_runs_one_unpublished_bridge_on_the_private_network():
     bridge = overlay["services"]["telegram-bridge"]
     assert "ports" not in bridge and bridge["networks"] == ["nora"]
     env = dict(e.split("=", 1) for e in bridge["environment"])
-    assert env["NORA_BRIDGE_ACCOUNT_KEY"].startswith("${TELEGRAM_BRIDGE_ACCOUNT_KEY:?")
-    assert env["TELEGRAM_BOT_TOKEN"].startswith("${TELEGRAM_BOT_TOKEN:?")
+    # Neither is demanded: without a token the bridge waits, and with one it demands the leg.
+    assert env["NORA_BRIDGE_ACCOUNT_KEY"] == "${TELEGRAM_BRIDGE_ACCOUNT_KEY:-}"
+    assert env["TELEGRAM_BOT_TOKEN"] == "${TELEGRAM_BOT_TOKEN:-}"  # noqa: S105 — no secret
     projection = dict(e.split("=", 1) for e in overlay["services"]["bridge-projection"]
                       ["environment"])
-    assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"].startswith(
-        "${TELEGRAM_BRIDGE_ACCOUNT_KEY:?")
+    assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"] == "${TELEGRAM_BRIDGE_ACCOUNT_KEY:-default}"
     assert overlay["services"]["nora"]["environment"] == [
-        "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}"]
+        "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}",
+        "NORA_SERVICE_TELEGRAM_BRIDGE=${NORA_SERVICE_TELEGRAM_BRIDGE:-}"]
 
 
 def _entry():
@@ -102,3 +103,25 @@ def test_the_entry_reads_its_environment_and_keeps_the_token_out_of_its_repr():
 def test_the_entry_refuses_to_start_without_its_credentials(change, message):
     with pytest.raises(SystemExit, match=message):
         _entry().config_from_env({**_ENV, **change})
+
+
+@pytest.mark.parametrize(("env", "serves"), [
+    ({}, "run"),
+    ({"TELEGRAM_BOT_TOKEN": ""}, "_waiting"),
+    ({"TELEGRAM_BOT_TOKEN": "", "NORA_BRIDGE_CONNECTION_URL": "http://nora:9110",
+      "NORA_BRIDGE_CONNECTION_CREDENTIAL": "made-up"}, "serve_with_own"),
+    ({"NORA_BRIDGE_CONNECTION_URL": "http://nora:9110",
+      "NORA_BRIDGE_CONNECTION_CREDENTIAL": "made-up"}, "_with_the_hosts"),
+])
+def test_the_hosts_token_is_used_as_ever_and_else_nora_is_asked_where_she_can_be(
+        env, serves, monkeypatch):
+    entry, chosen = _entry(), []
+    for name in ("run", "_waiting", "serve_with_own", "_with_the_hosts"):
+        monkeypatch.setattr(entry, name, lambda *_a, _name=name, **_k: chosen.append(_name))
+    entry.serving({**_ENV, **env})
+    assert chosen == [serves]
+
+
+def test_half_of_what_asking_nora_takes_stops_the_start():
+    with pytest.raises(SystemExit, match="go together"):
+        _entry().serving({**_ENV, "NORA_BRIDGE_CONNECTION_URL": "http://nora:9110"})

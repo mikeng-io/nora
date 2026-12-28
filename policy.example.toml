@@ -9,8 +9,8 @@
 # person_id covers EVERY account that person holds, so allowlisting `miles`
 # admits his work number too.
 
-# Deny by default. An empty file allows nothing, and Nora refuses to start
-# rather than run mute.
+# Deny by default. A file that names no conversation allows nothing: Nora starts
+# and answers nobody. A missing or malformed file is refused.
 default = "deny"
 
 # ─────────────────────────────────────────────────────────────────────────────

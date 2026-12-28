@@ -1,5 +1,5 @@
-"""The master key as a file that only the main process may read, and its public half as another
-that the door reads.
+"""The master key as a file that only the main process may read, and its public half as a word of
+the settings, which is no secret.
 
 It is an X25519 key in PEM. It locks by HPKE (RFC 9180), the standard way to seal something to a
 public key, as `cryptography` implements it."""
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import stat
+from base64 import b64decode, b64encode
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag, UnsupportedAlgorithm
@@ -18,9 +19,7 @@ from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
     PrivateFormat,
-    PublicFormat,
     load_pem_private_key,
-    load_pem_public_key,
 )
 
 from nora.domain.credentials import MasterKeyError, SealBrokenError
@@ -30,25 +29,24 @@ _SUITE = Suite(KEM.X25519, KDF.HKDF_SHA256, AEAD.AES_256_GCM)
 _BEYOND_THE_OWNER = 0o077
 
 
-class FileLockingKey:
-    """The public half. Whoever has it can seal for this instance and open nothing."""
+class PublicHalf:
+    """Whoever has it can seal for this instance and open nothing. `text` is the raw key in
+    base64."""
 
     def __init__(self, key: X25519PublicKey) -> None:
         self._key = key
+        raw = key.public_bytes_raw()
+        self.text = b64encode(raw).decode()
         digest = hashes.Hash(hashes.SHA256())
-        digest.update(key.public_bytes_raw())
+        digest.update(raw)
         self.id = f"x25519:{digest.finalize().hex()[:32]}"
 
     @classmethod
-    def read(cls, path: Path) -> FileLockingKey:
+    def parse(cls, text: str) -> PublicHalf:
         try:
-            key = load_pem_public_key(path.read_bytes())
-        except (OSError, ValueError, UnsupportedAlgorithm):
-            raise MasterKeyError(
-                f"the public half of the master key cannot be read from {path}") from None
-        if not isinstance(key, X25519PublicKey):
-            raise MasterKeyError(f"{path} holds another kind of key than X25519")
-        return cls(key)
+            return cls(X25519PublicKey.from_public_bytes(b64decode(text, validate=True)))
+        except ValueError:
+            raise MasterKeyError("the public half of the master key is not one") from None
 
     def lock_data_key(self, data_key: bytes, bound_to: bytes) -> bytes:
         return _SUITE.encrypt(data_key, self._key, info=bound_to)
@@ -57,7 +55,7 @@ class FileLockingKey:
 class FileMasterKey:
     def __init__(self, key: X25519PrivateKey) -> None:
         self._key = key
-        self.public_half = FileLockingKey(key.public_key())
+        self.public_half = PublicHalf(key.public_key())
 
     @classmethod
     def read(cls, path: Path) -> FileMasterKey:
@@ -82,19 +80,12 @@ class FileMasterKey:
             raise SealBrokenError("a credential's key does not open in its place") from None
 
 
-def make_master_key(path: Path, public_path: Path) -> None:
-    """Write a new master key and its public half. A file that is there is never replaced,
+def make_master_key(path: Path) -> PublicHalf:
+    """Write a new master key and tell its public half. A file that is there is never replaced,
     because every credential locked under it would be lost."""
-    if path.exists() or public_path.exists():
-        raise FileExistsError("there is a master key or a public half already")
     key = X25519PrivateKey.generate()
-    for target, mode, content in (
-        (path, 0o600, key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())),
-        (public_path, 0o644, key.public_key().public_bytes(
-            Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)),
-    ):
-        with os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "wb") as file:
-            os.fchmod(file.fileno(), mode)  # a strict umask would keep the door from its half
-            file.write(content)
-            file.flush()
-            os.fsync(file.fileno())
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+        file.write(key.private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()))
+        file.flush()
+        os.fsync(file.fileno())
+    return PublicHalf(key.public_key())

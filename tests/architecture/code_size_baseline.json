@@ -111,11 +111,6 @@
    "Whereis.locate": 182
   }
  },
- "nora/app/api.py": {
-  "functions": {
-   "public_routes": 121
-  }
- },
  "nora/app/bridge_queue.py": {
   "file_lines": 999,
   "functions": {
@@ -130,7 +125,7 @@
  "nora/app/composition.py": {
   "file_lines": 1007,
   "functions": {
-   "_compose_dependencies": 717
+   "_compose_dependencies": 716
   }
  },
  "nora/app/computer_queue.py": {
@@ -157,7 +152,7 @@
   "file_lines": 969
  },
  "nora/config.py": {
-  "file_lines": 2122
+  "file_lines": 2114
  },
  "nora/domain/memory_admission.py": {
   "functions": {
@@ -990,7 +985,7 @@
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_projection.py": {
-  "file_lines": 989,
+  "file_lines": 987,
   "internal_docstrings": 1
  },
  "tests/unit/test_cognition_agent_runner.py": {
@@ -1099,7 +1094,7 @@
  },
  "tests/unit/test_installed_ory.py": {
   "functions": {
-   "test_base_wrapper_accepts_the_key_off_release": 131
+   "test_base_wrapper_accepts_the_key_off_release": 127
   }
  },
  "tests/unit/test_judge_source_names_speakers.py": {
@@ -1112,7 +1107,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_managed_authority.py": {
-  "file_lines": 876
+  "file_lines": 873
  },
  "tests/unit/test_markdown.py": {
   "internal_docstrings": 2
@@ -1217,7 +1212,7 @@
   "internal_docstrings": 2
  },
  "tests/unit/test_room_management.py": {
-  "file_lines": 902
+  "file_lines": 901
  },
  "tests/unit/test_routine_read.py": {
   "internal_docstrings": 3

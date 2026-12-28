@@ -13,7 +13,7 @@ import logging
 import os
 import time
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, get_args
 
@@ -81,14 +81,14 @@ UPDATE_OUTCOMES: frozenset[str] = frozenset(get_args(UpdateOutcome))
 class TelegramBridgeConfig:
     account_key: str
     services: Services  # who may ask this bridge
-    bot_token: str  # the bot's whole Telegram credential
+    bot_token: str = field(repr=False)  # the bot's whole Telegram credential
     api_base: str
     port: int
-    redis_url: str
-    database_url: str
+    redis_url: str = field(repr=False)
+    database_url: str = field(repr=False)
     journal_path: Path
     projection_dir: Path
-    correlation_key: bytes
+    correlation_key: bytes = field(repr=False)
     key_version: int
     intake: IntakeSettings | None = None  # set: handed over through `intake`, not Redis
 
