@@ -48,6 +48,17 @@ def _hang(monkeypatch: Any, owner: Any, name: str, *, after: bool = False) -> as
     return there
 
 
+def _shown(scene: Scene) -> list[str]:
+    """Her marks that stand on the message: one put twice is one."""
+    shown: dict[str, None] = {}
+    for seen in scene.bridge.seen:
+        if seen.startswith("-"):
+            shown.pop(seen[1:], None)
+        elif not seen.startswith("Fixture"):
+            shown[seen] = None
+    return list(shown)
+
+
 async def _marked(scene: Scene) -> None:
     while EYES not in scene.bridge.seen:  # noqa: ASYNC110 — the platform tells nobody
         await asyncio.sleep(0.01)
@@ -151,6 +162,8 @@ async def test_an_answer_that_may_have_gone_out_is_never_sent_again(
         await due(scene.world, scene.work)
     assert await scene.said() == said
     assert (scene.model.invocations, (await scene.row())["state"]) == (1, "uncertain")
+    # Where it may have been heard, no sign says that nothing comes.
+    assert _shown(scene) == ([] if said else [GAVE_UP])
 
 
 async def test_the_ledger_is_believed_before_the_turns_own_word(scenes, monkeypatch):
@@ -304,7 +317,8 @@ async def test_a_model_that_keeps_failing_is_tried_again_after_longer_and_longer
                                              " FROM bridge_work"))
         pauses.append(round(left))
     assert (pauses, row["state"]) == ([5, 15, 30, 60, 120], "failed_retained")
-    assert (await scene.said(), _gave_up(scene)) == ([], 1)
+    assert await scene.said() == []
+    assert scene.bridge.seen == [EYES, f"-{EYES}", GAVE_UP]
 
 
 async def test_a_fault_before_the_turn_began_has_the_same_pause(scenes, monkeypatch):
@@ -358,7 +372,7 @@ async def test_a_turn_that_hung_until_its_deadline_is_not_run_again(scenes, room
     row = await scene.row()
     assert (row["state"], row["result"]["disposition"]) == ("failed_retained", "timed_out")
     assert (scene.model.invocations, await scene.said()) == (0, [])
-    assert _gave_up(scene) == (room == "group")
+    assert scene.bridge.seen == ([EYES, f"-{EYES}", GAVE_UP] if room == "group" else [])
 
 
 def _acts(monkeypatch: Any, scene: Scene) -> Any:
@@ -388,7 +402,7 @@ async def test_a_turn_that_failed_after_it_acted_is_not_run_again(scenes, monkey
     for _ in range(2):
         await scene.look_again()
     assert (len(scene.relayed), (await scene.row())["state"]) == (1, "uncertain")
-    assert _gave_up(scene) == (room == "group")  # it is not tried again, so its mark is closed
+    assert scene.bridge.seen == ([EYES, f"-{EYES}", GAVE_UP] if room == "group" else [])
 
 
 @HOW

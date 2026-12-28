@@ -103,12 +103,10 @@ async def run(
     finally:
         if disposition is not None:
             disposition["value"] = outcome
-        # Resolved on every exit, exactly as the tag path's `finally` does:
-        # a faulted command must not strand its 👀, and a delivered reply
-        # settles ✅ through the same latch.
-        indicate.resolve(
-            indicator=indicator, delivered=delivered, spawn=spawn,
-        )
+        # Resolved exactly as the tag path's `finally` does: a faulted command must not
+        # strand its 👀, and a delivered reply settles ✅ through the same latch.
+        if delivered or disposition is None:
+            indicate.resolve(indicator=indicator, delivered=delivered, spawn=spawn)
         annotate(**{
             "nora.outcome": outcome,
             "nora.delivered": delivered,

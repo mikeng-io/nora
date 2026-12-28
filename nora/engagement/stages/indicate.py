@@ -15,14 +15,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nora.domain.models import ConversationTarget, NormalizedMessage
-from nora.domain.ports import ReactionResult
+from nora.domain.ports import EngagementRequest, ReactionResult
 
 log = logging.getLogger("nora.engagement.indicate")
 
 ACK = "\N{EYES}"                       # 👀 — accepted, working
 DONE = "\N{WHITE HEAVY CHECK MARK}"    # ✅ — replied
-#: How long a refused turn waits for its mark to go.
-TAKE_BACK_SECONDS = 5.0
+#: How long the end of a turn waits for its marks.
+MARK_SECONDS = 5.0
 GAVE_UP = "\N{WARNING SIGN}\N{VARIATION SELECTOR-16}"  # ⚠️ — finished with nothing to say
 
 
@@ -44,6 +44,8 @@ class Indicator:
     placed: asyncio.Event = field(default_factory=asyncio.Event)
     # First resolution wins because delivery and pipeline cleanup can both settle the indicator.
     settled: asyncio.Event = field(default_factory=asyncio.Event)
+    # Its last mark was asked of the platform, whatever became of it.
+    closed: asyncio.Event = field(default_factory=asyncio.Event)
     reaction_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     authored_reaction: bool = False
     reaction_confirmed: bool = False
@@ -52,6 +54,8 @@ class Indicator:
     again: bool = False
     delivery_acts: Any = None
     ordinal: int = 0
+    # Its acts are named by what they do, so that an end that was cut off can be made again.
+    ends: bool = False
 
 
 async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool = False) -> None:
@@ -80,6 +84,7 @@ async def _react(indicator: Indicator, emoji: str, *, phase: str, remove: bool =
         result = await call() if acts is None else await acts.run(
             "platform.progress", indicator.target, indicator.tag_id, ordinal, call,
             author=indicator.author, from_pass=False,
+            identity_key=f"{indicator.tag_id}:{phase}" if indicator.ends else None,
         )
         status = (
             "sent" if result is not None and result.ok
@@ -104,6 +109,13 @@ async def _place(indicator: Indicator) -> None:
 
 
 async def _resolve(indicator: Indicator, *, delivered: bool) -> None:
+    try:
+        await _replace(indicator, delivered=delivered)
+    finally:
+        indicator.closed.set()
+
+
+async def _replace(indicator: Indicator, *, delivered: bool) -> None:
     async with indicator.reaction_lock:
         if indicator.authored_reaction:
             if not indicator.reaction_confirmed:
@@ -133,7 +145,37 @@ async def take_back(indicator: Indicator | None) -> None:
             await _react(indicator, ACK, phase="clear", remove=True)
 
     with contextlib.suppress(TimeoutError):
-        await asyncio.wait_for(clear(), TAKE_BACK_SECONDS)
+        await asyncio.wait_for(clear(), MARK_SECONDS)
+    indicator.closed.set()
+
+
+async def quiet(indicator: Indicator | None) -> None:
+    """Until no mark of the run is under way: once its turn has ended, none may be put."""
+    if indicator is None:
+        return
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(MARK_SECONDS):
+            await indicator.placed.wait()
+            if indicator.settled.is_set() and not indicator.authored_reaction:
+                await indicator.closed.wait()
+
+
+async def end(
+    adapter: Any, request: EngagementRequest, metrics: Any, acts: Any, *,
+    clear: bool, gave_up: bool,
+) -> None:
+    """Take the progress mark from a turn that ends, and say that nothing comes if it does not."""
+    message = request.message
+    indicator = Indicator(
+        adapter=adapter, target=message.target(), author=message.sender_id,
+        timestamp=message.timestamp, message_id=message.message_id, tag_id=request.tag_id,
+        metrics=metrics, delivery_acts=acts, ends=True)
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(MARK_SECONDS):
+            if clear:
+                await _react(indicator, ACK, phase="clear", remove=True)
+            if gave_up:
+                await _react(indicator, GAVE_UP, phase="gave_up")
 
 
 def begin(
