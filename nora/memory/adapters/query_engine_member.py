@@ -18,6 +18,8 @@ from typing import Any, Literal, Protocol, TypeVar
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.agent.lineage import links_in
+from nora.domain.acquaintances import closed_to
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
 from nora.domain.whatsapp_jid import direct_identifier
@@ -43,6 +45,7 @@ from nora.memory.adapters.query_engine_ranges import (
     stop_ids,
     unsent_rows,
 )
+from nora.memory.adapters.query_engine_refusals import hides_somebody
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
@@ -129,6 +132,7 @@ async def member_scope(
             raise RetrievalUnavailableError("member_access_unavailable")
         family, mine = presented
         rooms, refs, direct_refs = await index.unit_room_index(unit)
+        links = await links_in(access, unit)
     except RetrievalUnavailableError:
         raise
     except Exception as exc:
@@ -153,6 +157,7 @@ async def member_scope(
         rooms=viewable - direct_rooms, direct=readable and unit in snapshot.direct_units,
         location_rooms=location, known=MappingProxyType(dict(known)),
         direct_rooms=direct_rooms, own_rooms=own,
+        before=closed_to(links, frozenset({viewer, *family})),
     )
     return scope, snapshot
 
@@ -216,7 +221,7 @@ class _MemberSession(SqlGraphRead):
         """The rows of `ids` the member may see, each decided as the first of its class."""
         rows = await read_classed_rows(self._conn, self._unit, ids, tables)
         await self._ask_unsent(rows.versions)
-        heads = rows.heads(self._unsent)
+        heads = rows.heads(self._unsent, self.scope.before.records)
         first = frozenset(heads.values())
         seen = await self._admit(
             {key: rows.routes[key] for key in first},
@@ -281,6 +286,9 @@ class _MemberSession(SqlGraphRead):
             # The engine answers a retention tombstone to every authority; a presentation
             # decides what it shows of one (query-engine.md «Authority»).
             return not removed
+        self._links_missed += hides_somebody(self.scope.before, route.source, image)
+        if not self.scope.before.permits((), route.graph_id, route.source):
+            return False
         if self._accounts and image.get("part") == SKILL_PART:
             return skill_account_permits(
                 self.scope, image=image, places=self._places, removed=removed,
@@ -318,13 +326,16 @@ class _MemberSession(SqlGraphRead):
         self.know_tables({key: table for table, ids in zip(
             ("intention", "claim"), kinds, strict=True) for key in ids})
         rows: list[GraphRow] = []
-        partial = False
+        partial, withheld = False, None
         for ids in kinds:
             opened = await self.open_rows(ids[:cap])
-            if opened.status == "unavailable":
+            if opened.status == "unavailable" and not opened.rows_withheld:
                 return opened
+            withheld = withheld or opened.cause
             rows.extend(opened.values)
             partial = partial or opened.status == "partial" or len(ids) > cap
+        if withheld is not None:
+            return GraphReadResult("unavailable", tuple(rows), cause=withheld)
         if partial:
             return GraphReadResult("partial", tuple(rows), GraphStop("range", "candidates"))
         return GraphReadResult("ok", tuple(rows))

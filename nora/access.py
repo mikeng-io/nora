@@ -13,6 +13,7 @@ from nora._file_access import check_file_scope
 from nora._managed_addresses import Presented, direct_on, presented_by
 from nora._member_lists import member_lists, on_any_list, rooms_with_unnamed
 from nora.domain.access_contract import Action
+from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
 from nora.domain.managed import (
@@ -29,11 +30,7 @@ from nora.domain.managed import (
     social_choice_id,
     split_room_scope_id,
 )
-from nora.domain.managed_ports import (
-    BindingStore,
-    IdentityRegistry,
-    TopologySource,
-)
+from nora.domain.managed_ports import BindingStore, IdentityRegistry, TopologySource
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import (
     ConversationTarget,
@@ -111,6 +108,9 @@ class IdentityAccess:
         self.names_in_rooms = False
         #: `nora.agent.face_names`, set by whoever reads member lists; until then no chat is told.
         self.tells_faces: Callable[[str, str], Awaitable[bool]] = _tells_nobody
+        #: Which acquaintance is whom in a unit, set by whoever opens the graph; None is unread.
+        self.acquaintance_links: (
+            Callable[[str], Awaitable[tuple[AcquaintanceLink, ...]]] | None) = None
         self._alias_ts = 0.0
         self._known: tuple[PersonRef, ...] = ()
 

@@ -311,6 +311,10 @@ class RetrievalUnavailableError(Exception):
 
 
 class ScopedGraph(Protocol):
+    @property
+    def left_out(self) -> str | None:
+        """Why something that could be for the readers was left out so far, if it was."""
+
     async def search_matches(
         self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches: ...

@@ -65,10 +65,11 @@ def _make__resolve_targets(deps):
         if not wanted:
             return {}
         try:
+            closed = await deps.closed_lines()
             found, gone = await store.by_ids(
                 platform=platform,
                 conversation_id=conversation_id,
-                ids=wanted[:_TARGET_MAX],
+                ids=[i for i in wanted if i not in closed][:_TARGET_MAX],
                 as_of_ms=as_of_ms,
             )
             named = await _name_rows(persons, deps.room, list(found.values()),

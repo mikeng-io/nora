@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from nora.domain.lineage import PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
+from nora.domain.acquaintances import LINES, Before
+from nora.domain.lineage import ACQUAINTANCE, PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, read_live_structure
 
 if TYPE_CHECKING:
@@ -44,13 +45,22 @@ async def refused_for_good(read: SqlGraphRead, ids: tuple[str, ...]) -> frozense
         image, revoked = versions[key]
         if revoked or image.get("state") == "hidden" or (
             not read._permits(route, image, False, social_blocked=key in blocked)
-            and not _may_recover(audience, image)
+            and not _may_recover(audience, route.source, image)
         ):
             refused.add(key)
     return frozenset(refused)
 
 
-def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
+def hides_somebody(before: Before, source: str, image: Mapping[str, Any]) -> bool:
+    """Whether nobody could look if a row tells of a reader: of an acquaintance, or in a line."""
+    if before.lines_unread and source in LINES:
+        return True
+    return before.unread and any(
+        entry.kind == ACQUAINTANCE
+        for entry in Lineage.from_json(image.get("lineage")).entries())
+
+
+def _may_recover(audience: _Audience, source: str, image: Mapping[str, Any]) -> bool:
     """Whether what refuses `image` may be a member, room or roster that is unknown just now."""
     scope, live = audience.scope, audience.reading.live
     origin = image.get("origin_room")
@@ -58,6 +68,8 @@ def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
     kinds = {entry.kind for entry in entries}
     refs = tuple(ref for ref in (origin, *(entry.origin for entry in entries)) if ref)
     unit = scope.clearance is not None and scope.clearance.unit
+    if scope.clearance is not None and hides_somebody(scope.clearance.before, source, image):
+        return True
     # What the unit's people decide: it opens once everybody here is known to be of the unit.
     of_unit = PLAY in kinds or (not unit and (not refs or SOCIAL in kinds))
     if audience.target.unknown_members or (of_unit and scope.unsettled) or (
