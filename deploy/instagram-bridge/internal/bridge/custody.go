@@ -99,6 +99,10 @@ func (c *Custody) Put(key string, r io.Reader, mediaType, fileName, pin string) 
 		if rec.SHA256 != hex.EncodeToString(sum[:]) {
 			return nil, ErrKeyConflict
 		}
+		// One that comes again is as new as one that comes first, or it could be released too early.
+		now := time.Now()
+		_ = os.Chtimes(c.binPath(key), now, now)
+		_ = os.Chtimes(c.metaPath(key), now, now)
 		if pin != "" && !contains(rec.Pins, pin) {
 			rec.Pins = append(rec.Pins, pin)
 			if err := c.writeMeta(rec); err != nil {
@@ -241,6 +245,46 @@ func (c *Custody) FetchURL(ctx context.Context, hc *http.Client, rawURL, key, pi
 		mediaType = "application/octet-stream"
 	}
 	return c.Put(key, resp.Body, mediaType, "", pin)
+}
+
+// spareFile is a file that may be released.
+type spareFile struct {
+	path string
+	size int64
+}
+
+// spare lists the files older than `limit` that belong to none of the events `kept`: what people sent
+// lies under a key made of its event's id.
+func (c *Custody) spare(kept map[string]bool, limit time.Time) (found []spareFile, err error) {
+	events := map[string]bool{}
+	for id := range kept {
+		events[strings.TrimSuffix(AttachmentKey(id, 0), "0")] = true
+	}
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if events[name[:strings.LastIndex(name, "-")+1]] {
+			continue
+		}
+		if st, err := entry.Info(); err == nil && st.Mode().IsRegular() && st.ModTime().Before(limit) {
+			found = append(found, spareFile{filepath.Join(c.dir, name), st.Size()})
+		}
+	}
+	return found, nil
+}
+
+// release takes a file away, unless the same one came anew meanwhile.
+func (c *Custody) release(file spareFile, limit time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	st, err := os.Lstat(file.path)
+	if err != nil || !st.ModTime().Before(limit) {
+		return nil
+	}
+	return os.Remove(file.path)
 }
 
 // Get returns the record and opens the object. It is an error (nil, false)

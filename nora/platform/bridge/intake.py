@@ -17,6 +17,7 @@ from typing import Any
 import aiohttp
 
 from .envelope import MAX_EVENT_ID_CHARS, Envelope, wire_ok
+from .journal import replace_durably
 
 log = logging.getLogger("nora.platform.bridge.intake")
 
@@ -50,12 +51,7 @@ def _write_atomically(path: Path, data: bytes) -> None:
         fh.write(data)
         fh.flush()
         os.fsync(fh.fileno())
-    os.replace(tmp, path)
-    dir_fd = os.open(path.parent, os.O_RDONLY)
-    try:
-        os.fsync(dir_fd)
-    finally:
-        os.close(dir_fd)
+    replace_durably(tmp, path)
 
 
 def _record_digest(record: Mapping[str, Any]) -> str:
@@ -94,6 +90,10 @@ class IntakeSpool:
         self.directory.mkdir(parents=True, exist_ok=True)
         _write_atomically(self.position_path, json.dumps(
             {"offset": offset, "last": _record_digest(last)}).encode())
+
+    def forget_position(self) -> None:
+        """The journal holds nothing that was handed over any more."""
+        self.position_path.unlink(missing_ok=True)
 
     def _held(self) -> list[dict[str, Any]]:
         if self._set_aside is None:

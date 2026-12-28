@@ -157,6 +157,21 @@ async def test_get_of_an_unheld_key_is_none_not_an_error(store):
     assert await store.get(key=absent) is None
 
 
+@pytest.mark.parametrize("store", ["filesystem", "rustfs"], indirect=True)
+async def test_a_store_says_whether_it_has_a_file(store):
+    assert not await store.has(key=hashlib.sha256(b"never stored").hexdigest())
+    assert await store.has(key=await store.put(data=b"has it"))
+
+
+async def test_asking_a_folder_whether_it_has_a_file_recovers_nothing(tmp_path):
+    aside = tmp_path / "ab" / f".{'c' * 62}.1.deleting"
+    aside.parent.mkdir()
+    aside.write_bytes(b"x")
+    store = FilesystemBlobStore(tmp_path, cipher=BlobCipher(bytes(range(32))))
+    assert not await store.has(key="ab" + "c" * 62)
+    assert aside.exists()
+
+
 async def test_empty_bytes_are_storable_and_are_not_absence(store):
     """A zero-byte attachment is a real thing that arrives. `get` returning
     `b""` must stay distinguishable from `get` returning None, or the store

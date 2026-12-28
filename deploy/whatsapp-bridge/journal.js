@@ -1,7 +1,11 @@
 /** The bridge's journal: one line `{length} {crc32} {json}` for each record, on disk before anything
  * is handed over, in the format of `nora/platform/bridge/journal.py` and by its rules. Which records
  * there are says `plan`: `envelope`, `enqueued`, `receipted`, `ambiguous` and `probe`. */
-import { closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+import {
+  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, rmSync,
+  statfsSync, writeSync,
+} from 'node:fs';
+import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { crc32 } from 'node:zlib';
 
@@ -16,6 +20,9 @@ const DEFAULT_MAX_BYTES = 512 * 1024 * 1024;
 /** How many records wait in memory at most; beyond that one is refused. */
 const MOST_HELD = 10_000;
 
+/** What a copy of the journal has to leave free on its disk, for what arrives meanwhile. */
+const LEFT_FREE = 16 * 1024 * 1024;
+
 function encodeRecord(record) {
   const payload = Buffer.from(JSON.stringify(record), 'utf8');
   const head = Buffer.from(`${payload.length} ${crc32(payload)} `, 'utf8');
@@ -26,12 +33,13 @@ function writeAll(fd, bytes) {
   for (let at = 0; at < bytes.length;) at += writeSync(fd, bytes, at);
 }
 
-/** The records, where the last whole line ends, and where damage begins that has a line after it.
+/** The records, where each whole line and the last of them ends, and where damage begins that has a line after it.
  * Only a last line can be torn, because a crash interrupts the last append. */
 function wholeLines(data) {
   const records = [];
+  const ends = [];
   let pos = 0, damage = null;
-  for (let nl; (nl = data.indexOf(0x0a, pos)) >= 0; pos = nl + 1) {
+  for (let nl; (nl = data.indexOf(0x0a, pos)) >= 0; pos = nl + 1, ends.push(pos)) {
     const [, size, crc] = /^(\d+) (\d+) /.exec(data.subarray(pos, Math.min(nl, pos + 32)).toString('latin1')) ?? [];
     const payload = data.subarray(pos + `${size} ${crc} `.length, nl);
     let record = null;
@@ -42,7 +50,7 @@ function wholeLines(data) {
     else if (nl + 1 >= data.length) break;
     else damage ??= pos;
   }
-  return { records, end: pos, damage };
+  return { records, ends, end: pos, damage };
 }
 
 /** The one owner of its file: it alone knows where the next line goes, and brings the end in order
@@ -163,45 +171,52 @@ export class Journal {
     return { records: records.length, work, pendingEnqueues, pendingReceipts };
   }
 
-  /**
-   * The compact keep-set: retained `ambiguous` diagnostics plus every record
-   * still owed work and the markers those pending records own. A pending
-   * receipt keeps its `enqueued` marker (its orig_event_id is the action
-   * owner); fully drained captures, probes and settled markers drop.
-   */
-  compactable(records) {
-    const pendingIds = new Set(this.plan(records).work.map((w) => w.envelope.event_id));
-    return records.filter((r) => {
-      if (r && r.ambiguous) return true;
-      // A record carrying committed transition states IS the durable
-      // transition ledger — drop it and a restart could not tell a stale
-      // redelivery from a genuine re-transition.
-      if (r && Array.isArray(r.transitions) && r.transitions.length) return true;
-      if (r && r.envelope) return pendingIds.has(r.envelope.event_id);
-      const id = (r && r.enqueued && r.enqueued.event_id)
-        || (r && r.receipted && r.receipted.event_id);
-      return typeof id === 'string' && pendingIds.has(id);
-    });
-  }
+  get #shorter() { return `${this.path}.shorter`; }
 
-  /** Rewrite the file with only the `keep` records, in one step. Never while records are held in
-   * memory, for they would be written twice. */
-  compact(keep) {
-    if (this.unwritable) return;
-    const tmp = `${this.path}.compact`;
-    const lines = Buffer.concat(keep.map(encodeRecord));
-    const fd = openSync(tmp, 'w');
-    try {
-      writeAll(fd, lines);
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
+  /** Take away a copy that did not become the journal, also one that a stop in the middle left. */
+  dropLeftover() { rmSync(this.#shorter, { force: true }); }
+
+  /** Take the lines at the places `gone` out of `count` lines read before. All is copied beside the
+   * others' work; only what was added meanwhile and the change of names hold them up. False, and
+   * nothing changed, where the file is not what was written to it, as after a failed write. */
+  async without(gone, count) {
+    if (this.#end === null) return false; // never looked at
+    const upto = this.#end;
+    const data = (await readFile(this.path)).subarray(0, upto);
+    const { records, ends, damage } = wholeLines(data);
+    if (damage !== null || records.length < count) throw new JournalError('the journal is not the one that was read');
+    const tmp = this.#shorter;
+    const kept = ends.map((end, i) => (gone.has(i) ? null : data.subarray(i ? ends[i - 1] : 0, end))).filter(Boolean);
+    const { bavail, bsize } = statfsSync(path.dirname(this.path));
+    if (bavail * bsize < kept.reduce((sum, line) => sum + line.length, LEFT_FREE)) {
+      throw Object.assign(new JournalError('the disk has no room for a copy of the journal'), { code: 'NoRoom' });
     }
-    renameSync(tmp, this.path);
-    this.#end = lines.length;
+    try {
+      const file = await open(tmp, 'w');
+      try {
+        await file.writeFile(Buffer.concat(kept));
+        await file.sync();
+        // Nothing else runs from here until the copy is the journal and its end is known.
+        const was = openSync(this.path, 'r');
+        try {
+          if (this.#end < upto || fstatSync(was).size !== this.#end) return false;
+          writeAll(file.fd, readFileSync(was).subarray(upto));
+        } finally {
+          closeSync(was);
+        }
+        fsyncSync(file.fd);
+        renameSync(tmp, this.path);
+        this.#end = fstatSync(file.fd).size;
+      } finally {
+        await file.close();
+      }
+    } finally {
+      this.dropLeftover(); // it may fill the disk; where it became the journal there is none
+    }
     try {
       const dir = openSync(path.dirname(this.path), 'r');
       try { fsyncSync(dir); } finally { closeSync(dir); }
     } catch { /* directory fsync is best-effort on some filesystems */ }
+    return true;
   }
 }

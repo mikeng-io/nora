@@ -24,7 +24,12 @@ from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.schema import BRIDGE_EVENT, BRIDGE_EVENT_ALIAS, BRIDGE_WORK
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
+from nora.platform.bridge.envelope import (
+    Envelope,
+    canonical_digest,
+    canonical_source_key,
+    event_id,
+)
 from nora.platform.bridge.intake import (
     EventSetAside,
     IntakeRefusedError,
@@ -122,6 +127,17 @@ async def test_an_event_by_either_route_records_one_event_one_work_and_one_answe
     assert (by_id[handed.event_id]["stream"], by_id[handed.event_id]["stream_id"]) == (
         "intake", handed.event_id)
     assert "stream" not in rows["work"][1]["payload"]
+
+
+async def test_an_arrival_is_unfinished_until_its_event_is_done(door) -> None:
+    done, still_open = _envelope("done", 1000), _envelope("open", 2000)
+    for envelope in (done, still_open):
+        await _submit(door, envelope)
+    async with door.store._engine.begin() as conn:
+        await door.store.set_event_state(conn, done.event_id, "done")
+    assert await door.store.unfinished_sources(platform=PLATFORM, account_key=ACCOUNT) == {
+        canonical_digest(still_open.source_key)}
+    assert not await door.store.unfinished_sources(platform=PLATFORM, account_key="other")
 
 
 async def test_the_same_id_with_a_different_source_is_rejected_and_changes_nothing(door) -> None:

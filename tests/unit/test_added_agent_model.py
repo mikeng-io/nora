@@ -385,6 +385,9 @@ def test_redis_starts_as_ever_until_the_first_agent_is_prepared(home):
     more = " { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&"
     assert "/data/agents" not in alone and beside.replace(more, "") == alone
     assert beside.index("user nq-inspector") < beside.index(more) < beside.index("chown redis")
+    # `docker inspect` shows this to everybody who may ask Docker: no value of a password is in it.
+    roles = [f"NORA_REDIS_{role}_PASSWORD" for role in ("PRODUCER", "CONSUMER", "INSPECTOR")]
+    assert not [role for role in roles if f"of-{role}" in start(**{r: f"of-{r}" for r in roles})]
 
 
 # --- where it is run ---
