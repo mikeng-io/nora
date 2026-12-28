@@ -632,6 +632,21 @@ async def test_posts_and_play_are_not_used_in_front_of_somebody_unknown_and_plac
         assert await _asks(unknown, room, source="presence_places"), "location is on in both"
 
 
+@pytest.mark.parametrize("opened", ["survivor", "former"])
+async def test_a_web_chat_is_whole_as_soon_as_two_identities_are_one(world, opened):
+    """Nothing told this process yet: the read itself says whose ids they were."""
+    anna = await world.id("anna")
+    assert await world.listed("anna", "ben", "dora") is OutcomeStatus.COMPLETE
+    dora = await world.id("dora")
+    joined = await world.bindings.consolidate(survivor=anna, former=dora)
+    assert joined.status is OutcomeStatus.COMPLETE and world.access.former_ids_for(anna) == ()
+    _, scope, _ = await world.reader.authority(
+        ReadingRoom(PORTAL, {"survivor": anna, "former": dora}[opened],
+                    LiveRoom(frozenset({anna}))), frozenset(), None)
+    for who in (anna, dora):
+        assert scope.clearance.permits({}, origin=f"{PORTAL}:{who}", source="messages"), who
+
+
 @pytest.mark.parametrize("private", [False, True])
 async def test_a_read_asks_as_much_of_the_identity_store_for_thirty_rooms_as_for_four(private):
     asked = []

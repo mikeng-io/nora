@@ -75,7 +75,7 @@ def names_private_chat(platform: str, conversation_id: str) -> bool:
         # Every WhatsApp server but the group one names an account or a feed, never a room.
         return jid.server.lower() != "g.us"
     if platform == "telegram":
-        return address.isdecimal()  # The id of a group is negative.
+        return address.isascii() and address.isdecimal()  # The id of a group is negative.
     if platform == "signal":
         address = re.sub(r"^(PNI|ACI):", "", address, flags=re.IGNORECASE)
     return _direct_address(platform, address) is not None

@@ -53,8 +53,8 @@ search. It works inside the search all the same: it hands over conditions, and t
 
 | for | readers | rooms | the unit's things | location and play |
 |---|---|---|---|---|
-| **a room**: a group, or a voice channel | everybody in it now | this one, and the unit's groups whose people include every reader; never a private chat | while no guest is there | location where it is on here, of those who share it here, whether or not a guest is there; play as the unit's things |
-| **oneself**: a private chat on any platform, a call, one's own pages | one identity | its private chats, and the groups it is in | when it is in the unit | its own; location of those who share it in a group it is in where location is on; play as the unit's things. A guest in the group changes neither |
+| **a room**: a group, or a voice channel | everybody in it now | this one, and the unit's groups whose people include every reader; never a private chat | while no guest is there | location where it is on here, of those who share it here, and with a guest there only of those who are in the group; play as the unit's things |
+| **oneself**: a private chat on any platform, a call, one's own pages | one identity | its private chats, and the groups it is in | when it is in the unit | its own; location of those who share it in a group it is in where location is on; play as the unit's things. A guest in the group closes neither |
 | **thinking alone** | nobody | the unit's groups; or one private chat with the groups its identity is in | yes | yes |
 | **sending** | whoever is where it arrives | as for that place | as there | as there |
 

@@ -197,7 +197,8 @@ async def test_whoever_was_seen_in_the_room_counts_with_whom_it_names() -> None:
 
 async def test_a_web_chat_of_somebody_in_no_room_of_the_unit_knows_nothing_of_it() -> None:
     assert await _asks(DORA, origin=f"{PORTAL}:{DORA}")
-    for known in ({"origin": F}, {"source": "social_item"}, {"source": "presence_places"}):
+    for known in ({"origin": F}, {"source": "social_item"}, {"source": "presence_places"},
+                  {"origin": F, "source": "entity", "pointer": True}):
         assert not await _asks(DORA, **known)
 
 
@@ -266,6 +267,7 @@ async def test_a_room_of_strangers_alone_is_told_where_nobody_is() -> None:
     on = {"people": {**PEOPLE, FRIENDS: set()}, "circles": SHARING, "on": {FRIENDS}}
     live = LiveRoom(frozenset(), unnamed=4)
     assert not await _asks(FRIENDS, live=live, lineage=_whereabouts(ANNA), **on)
+    assert not await _asks(FRIENDS, live=live, source="presence_places", **on)
 
 
 async def test_a_room_open_to_anyone_is_told_by_its_switch() -> None:
@@ -367,7 +369,8 @@ async def test_a_suspended_persons_private_chat_is_still_nobody_elses() -> None:
         for known in (said, {**said, "source": "entity", "pointer": True}):
             assert not await _asks(reader, suspended={CARL}, **known), reader
     assert await _asks(CARL, suspended={CARL}, **said)
-    for known in ({"origin": F}, {"source": "social_item"}, {"lineage": _whereabouts(CARL)}):
+    for known in ({"origin": F}, {"source": "social_item"}, {"lineage": _whereabouts(CARL)},
+                  {"origin": F, "source": "entity", "pointer": True}):
         assert not await _asks(CARL, suspended={CARL}, **known), "they may not use it now"
 
 

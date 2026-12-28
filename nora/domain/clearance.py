@@ -155,7 +155,7 @@ def for_room(target: RenderRoom) -> Clearance:
         rooms = rooms | _references(room for room, people in held if readers <= people)
         unit = readers <= frozenset[str]().union(*(people for _, people in held))
     located = ((_located(target, readers, strangers=not unit),)
-               if here.location and _counted(target, here) else ())
+               if here.location and readers and _counted(target, here) else ())
     return Clearance(here.references, rooms, unit=unit, located=located,
                      groups=_references(groups), aliases=target.aliases)
 
@@ -168,7 +168,7 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
     told = tuple(_located(target, people, strangers=room.unnamed)
                  for room, people in mine if room.location)
     return Clearance(own, own | _references(room for room, _ in mine), unit=bool(mine),
-                     located=told, groups=_references(groups), oneself=identity,
+                     located=told, groups=_references(groups if mine else ()), oneself=identity,
                      aliases=target.aliases)
 
 

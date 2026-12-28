@@ -43,11 +43,13 @@ class Readers:
         holder = (await self._access.direct_holder(PORTAL, here.primary_id)
                   if here.persons else None)
         if holder is None:
-            target = replace(target, room=replace(here, persons=None))
+            target = replace(target, room=replace(here, persons=None), rooms=())
             return target, for_room(target)
         chat = self.lineage.portal_room(holder) or here
-        chat = replace(chat, persons=frozenset({holder}),
-                       ids=here.ids | chat.ids | frozenset(self._access.former_ids_for(holder)))
+        # As this read found them, for what the process keeps may be older; a file has only that.
+        former = {old for old, now in target.aliases.items() if now == holder}
+        chat = replace(chat, persons=frozenset({holder}), ids=here.ids | chat.ids | former
+                       | frozenset(self._access.former_ids_for(holder)))
         here = replace(here, ids=chat.ids, persons=chat.persons)
         target = replace(target, room=here, rooms=(*target.rooms, chat))
         if _joined(target.live, holder):
