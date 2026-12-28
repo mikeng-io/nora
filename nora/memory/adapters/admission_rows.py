@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
@@ -42,6 +42,7 @@ from nora.memory.domain.events import Event
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 from nora.memory.domain.revisions import KEPT, NAMES
+from nora.memory.domain.told_of import acquaintances_in
 
 GRAPH_TABLES = {table.name: table for table in (CLAIM, EDGE, ENTITY, INTENTION)}
 _PLANES = (
@@ -216,6 +217,9 @@ class SqlAdmissionRows:
             output_kind=row.get("output_kind"),
             deed_revision=row.get("revision") if table == "graph_deed" else None,
             about_nora_only=bool(row.get("about_nora_only")),
+            about_acquaintances=frozenset[str]().union(*(
+                acquaintances_in(Lineage.from_json(held))
+                for held in row.get("about_lineages") or ())),
             deadline=row.get("deadline") if table == "intention" else None,
             drop_when_form=row.get("drop_when_form") if table == "intention" else None,
             drop_when=row.get("drop_when") if table == "intention" else None,
@@ -277,6 +281,18 @@ def _about_nora_only(table: sa.Table) -> sa.ColumnElement[bool]:
     )
 
 
+def _about_lineages(table: sa.Table) -> sa.ScalarSelect[Any]:
+    """The sources of every entity a row is about that is no pointer: they say who it is of."""
+    e_tbl, ent_tbl = EDGE.alias("told_of_edge"), ENTITY.alias("told_of_entity")
+    e, ent = e_tbl.c, ent_tbl.c
+    return sa.select(sa.func.jsonb_agg(ent.lineage)).select_from(
+        e_tbl.join(ent_tbl, (ent.unit == e.unit) & (ent.id == e.dst_id)),
+    ).where(
+        e.unit == table.c.unit, e.src_id == table.c.id, e.type == "about", e.state == "live",
+        ent.pointer_kind.is_(None),
+    ).scalar_subquery()
+
+
 def _select(table: sa.Table, id_column: str) -> sa.Select:
     visibility = (graph_visible(table) if id_column == "graph_id"
                   else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
@@ -321,6 +337,8 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
     if table.name == "intention":
         needed.extend((table.c.done_when, table.c.holds_while,
                        table.c.done_when_form, table.c.holds_while_form))
+    if table.name in ("claim", "intention"):
+        needed.append(_about_lineages(table).label("about_lineages"))
     if table.name == "claim":
         needed.append(_about_nora_only(table).label("about_nora_only"))
         needed.extend(table.c[name] for name in (*NAMES, *KEPT) if name != "window_end")

@@ -10,7 +10,7 @@ __all__ = ["LINES", "SAME_PERSON", "AcquaintanceLink", "Before", "LinksNotRead",
            "closed_to"]
 
 #: The attribute of the fact that is an acquaintance link: it is about both, who they are said to be
-#: and who they were known as. No writer is offered the word yet.
+#: and who they were known as. The reflection loop alone is offered the word.
 SAME_PERSON = "same_person"
 
 #: The tables of what was said in a room. A line names no acquaintance: only the links tell which

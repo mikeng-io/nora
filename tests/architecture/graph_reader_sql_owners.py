@@ -292,6 +292,8 @@ WRITE_SQL_OWNERS = {
     # Replay readiness: whether a touch's sender is Nora's; one boolean leaves SQL.
     ("nora.infra.sql.graph_replay_prepare", "_own_sender"),
     ("nora.memory.adapters.admission_rows", "SqlAdmissionRows._batch"),
+    # Which acquaintances a held row is about, for the row that revises it: their ids alone.
+    ("nora.memory.adapters.admission_rows", "_about_lineages"),
     # Children of an ended parent wait for reconsideration: the proactive gate and the
     # verify sweep read which are held; ids and one request stimulus leave SQL.
     ("nora.memory.adapters.ended_parents", "held_children"),
