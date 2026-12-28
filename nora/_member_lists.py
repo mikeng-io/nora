@@ -56,22 +56,6 @@ async def rooms_with_unnamed(
     return frozenset(closed)
 
 
-async def server_lists(
-    bindings: BindingStore, topology: TopologySource, rooms: Collection[Scope],
-) -> dict[Scope, frozenset[Scope]]:
-    """Where the list of each channel's server is kept: under the one channel it was read for, or
-    under the server. A room of no server is left out."""
-    marks = await bindings.member_list_marks()
-    found = {}
-    for room in rooms:
-        server = room.id.rpartition("/")[0].partition("/")[2]
-        held = [mark.scope for mark in marks if server and mark.collection == server
-                and await _lists(topology, mark, room, unplaced=False)]
-        if held:
-            found[room] = frozenset(held)
-    return found
-
-
 async def _lists(
     topology: TopologySource, mark: SourceObservation, room: Scope, *, unplaced: bool,
 ) -> bool:

@@ -11,12 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from nora._empty_persons import EmptyPersons, SocialPreferenceUnavailableError
 from nora._file_access import check_file_scope
 from nora._managed_addresses import Presented, direct_on, presented_by
-from nora._member_lists import (
-    member_lists,
-    on_any_list,
-    rooms_with_unnamed,
-    server_lists,
-)
+from nora._member_lists import member_lists, on_any_list, rooms_with_unnamed
 from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
@@ -762,16 +757,6 @@ class IdentityAccess:
             i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             for scope, (anyone, *known) in zip(scopes, views, strict=True))
 
-    async def _over_units(
-        self, rooms: Iterable[Scope], identities: Sequence[ManagedPerson],
-    ) -> frozenset[str]:
-        """Who has, or may have, a right over a whole unit of `rooms`, as an administrator does."""
-        units = {unit for room in rooms if (unit := await self._topology.parent_of(room))}
-        views = await self._views(sorted(units, key=lambda unit: unit.id), identities)
-        return frozenset(i.person_id for _, *known in views
-                         for i, v in zip(identities, known, strict=True)
-                         if v.verdict is not Verdict.DENIED)
-
     async def lineage_snapshot(self, scopes: tuple[Scope, ...]) -> LineageSnapshot:
         """A read waits for no writer: no managed mutation lock is held. The grant store keeps
         an answer only if no grant write overlapped it, else every verdict is unavailable and
@@ -789,10 +774,7 @@ class IdentityAccess:
         standings = await self._bindings.standings_of([i.person_id for i in identities])
         aliases = {former: standing.identity_ids[0]
                    for standing in standings.values() for former in standing.identity_ids[1:]}
-        lists = await server_lists(self._bindings, self._topology, asked)
-        rosters = await self._bindings.rosters_of(frozenset(asked).union(*lists.values()))
-        # Such a right lets somebody view every channel, so it does not say that they are in one.
-        over = await self._over_units(lists, identities)
+        rosters = await self._bindings.rosters_of(asked)
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
@@ -809,10 +791,9 @@ class IdentityAccess:
             unknown = unknown or unread
             members[scope.id] = None if unresolved.allowed or unread else frozenset(
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
-            listed = {aliases.get(row.person_id, row.person_id)
-                      for held in lists.get(scope, (scope,)) for row in rosters[held]}
-            present[scope.id] = (members[scope.id] or frozenset()) & listed - (
-                over if scope in lists else frozenset())
+            present[scope.id] = (members[scope.id] or frozenset()) & {
+                aliases.get(row.person_id, row.person_id)
+                for row in rosters[scope]}
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,

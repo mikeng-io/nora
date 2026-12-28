@@ -291,34 +291,15 @@ async def test_a_new_identifier_on_a_suspended_account_gives_nobody_the_room(wor
     assert not await world.known()
 
 
-@pytest.mark.parametrize("kept_under", [SERVER, _scope(HALL)], ids=["the server", "one channel"])
-async def test_the_people_of_a_channel_are_those_its_server_lets_view_it(world, kept_under):
-    """A server has one list, whatever it is kept under. Who may view a channel by a right over
-    everything, as an administrator may, is not in it for that."""
-    assert await world.listed("anna", "ben", "dora", scope=kept_under, collection="guild") is (
-        OutcomeStatus.COMPLETE)
-    anna, ben, dora = [await world.id(who, "discord") for who in ("anna", "ben", "dora")]
-    carl = await world.id("carl")
-
-    async def may_view(who, scope, effect=Effect.ALLOW):
-        address = await world.topology.address_of(scope)
-        await world.statements.change(operation_id=f"{who}-{scope.id}-{effect}", add=(
-            Statement(Identity(who), Action.VIEW, address, effect, authored()),))
-
-    for who in (anna, ben, dora):
-        await may_view(who, SERVER)
-    for who in (dora, carl):  # one is on the server's list, one is not
-        await may_view(who, UNIT)
-    await may_view(ben, _scope(LOUNGE), Effect.DENY)  # a channel that is not for everybody
+async def test_a_right_to_look_at_a_room_puts_nobody_in_it(world):
+    anna, ben, carl = [await world.id(who) for who in ("anna", "ben", "carl")]
+    assert await world.listed("anna", "ben") is OutcomeStatus.COMPLETE
+    address = await world.topology.address_of(UNIT)
+    await world.statements.change(operation_id="over-all", add=(
+        Statement(Identity(carl), Action.VIEW, address, Effect.ALLOW, authored()),))
     assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
-    seen, room = await world.snapshot(LOUNGE), _scope(LOUNGE).id
-    assert seen.members[room] == {anna, dora, carl}
-    assert seen.present[room] == {anna}
-    seen, room = await world.snapshot(HALL), _scope(HALL).id
-    assert seen.members[room] == {anna, ben, dora, carl}
-    assert seen.present[room] == {anna, ben}
-    both = await world.access.lineage_snapshot((_scope(LOUNGE), _scope(GAMES)))
-    assert carl in both.present[_scope(GAMES).id], "a room's own list says who is in it"
+    seen, room = await world.snapshot(), _scope(FRIENDS).id
+    assert (seen.members[room], seen.present[room]) == ({anna, ben, carl}, {anna, ben})
 
 
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
